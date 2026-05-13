@@ -249,14 +249,22 @@ bool FVulkanSemaphore::WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeou
 	return false;
 }
 
-uint64 FVulkanSemaphore::GetTimelineSemaphoreValue()
+void FVulkanSemaphore::GetTimelineSemaphoreValue(uint64& OutValue)
 {
 	checkf(IsTimeline(), TEXT("GetTimelineSemaphoreValue not available!  Semaphore was not created with EVulkanSemaphoreFlags::Timeline."));
-	uint64 Value = 0;
-	VERIFYVULKANRESULT(VulkanRHI::vkGetSemaphoreCounterValueKHR(Device.GetHandle(), SemaphoreHandle, (uint64_t*)&Value));
-	if (Value == MAX_uint64)
+	uint64_t TempValue = 0;
+	VERIFYVULKANRESULT(VulkanRHI::vkGetSemaphoreCounterValueKHR(Device.GetHandle(), SemaphoreHandle, &TempValue));
+	if (TempValue != MAX_uint64)
 	{
-		UE_LOGF(LogVulkanRHI, Warning, "Timeline semaphore value is MAX_uint64 (this can happen when the device is lost).");
+		OutValue = TempValue;
 	}
-	return Value;
+	else
+	{
+		// Limit how many times the message is printed (but leave a few so it is visible)
+		static int32 MessageCounter = 0;
+		if (MessageCounter++ < 10)
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "Timeline semaphore value is MAX_uint64 (this can happen when the device is lost).");
+		}
+	}
 }

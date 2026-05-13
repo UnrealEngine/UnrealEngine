@@ -505,7 +505,7 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 	if (bUseTimelineSemaphores)
 	{
 		checkSlow(TimelineSempahore);
-		CompletedTimelineSemaphoreValue = TimelineSempahore->GetTimelineSemaphoreValue();
+		TimelineSempahore->GetTimelineSemaphoreValue(CompletedTimelineSemaphoreValue);
 	}
 
 	int32 NumPayloads = 0;
@@ -525,7 +525,7 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 				if (Timeout > 0)
 				{
 					bSuccess = TimelineSempahore->WaitForTimelineSemaphoreValue(Payload->TimelineSemaphoreValue, Timeout);
-					CompletedTimelineSemaphoreValue = TimelineSempahore->GetTimelineSemaphoreValue();
+					TimelineSempahore->GetTimelineSemaphoreValue(CompletedTimelineSemaphoreValue);
 				}
 			}
 			else
