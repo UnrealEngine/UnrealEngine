@@ -98,6 +98,11 @@ void USequencerMixedAnimInstance::SetMixerTask(TSharedPtr<FAnimNextEvaluationTas
 	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().SetMixerTask(InEvalTask);
 }
 
+void USequencerMixedAnimInstance::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
+{
+	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().StagePendingNotifyBatches(MoveTemp(InBatches));
+}
+
 void FSequencerMixedAnimInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
 {
 	FAnimInstanceProxy::Initialize(InAnimInstance);
@@ -248,6 +253,14 @@ void FSequencerMixedAnimInstanceProxy::UpdateAnimationNode(const FAnimationUpdat
 			UpdateInputProxy(CurrentSourceProxy, SourceContext);
 		}
 	}
+
+	// PreUpdateAnimation has already cleared NotifyQueue and PostUpdateAnimation has not
+	// yet dispatched: the only window where adds will survive to dispatch this frame.
+	for (FSequencerMixerPendingNotifyBatch& Batch : PendingNotifyBatches)
+	{
+		NotifyQueue.AddAnimNotifies(/*bSrcIsLeader=*/true, Batch.Notifies, Batch.Weight);
+	}
+	PendingNotifyBatches.Reset();
 }
 
 void FSequencerMixedAnimInstanceProxy::LinkSourcePose(UAnimInstance* InSourceInstance, FAnimInstanceProxy* InSourceProxy)
@@ -286,6 +299,11 @@ void FSequencerMixedAnimInstanceProxy::SetSourceAnimInstance(UAnimInstance* Sour
 void FSequencerMixedAnimInstanceProxy::SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask)
 {
 	MixerTask = InEvalTask;
+}
+
+void FSequencerMixedAnimInstanceProxy::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
+{
+	PendingNotifyBatches = MoveTemp(InBatches);
 }
 
 namespace UE::MovieScene
@@ -475,6 +493,9 @@ namespace UE::MovieScene
 			if (SequencerInstance)
 			{
 				SequencerInstance->SetMixerTask(MixerTask);
+
+				SequencerInstance->StagePendingNotifyBatches(
+					UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(Linker, SkeletalMeshComponent, Target));
 			}
 			else if (!AnimInstanceTarget->HasFiredWarningForTarget())
 			{

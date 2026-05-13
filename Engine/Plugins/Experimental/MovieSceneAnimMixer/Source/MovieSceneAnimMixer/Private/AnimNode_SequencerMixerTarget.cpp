@@ -34,6 +34,17 @@ void FAnimNode_SequencerMixerTarget::Update_AnyThread(const FAnimationUpdateCont
 {
 	FAnimNode_Base::Update_AnyThread(Context);
 	SourcePose.Update(Context);
+
+	// PreUpdateAnimation has already cleared NotifyQueue and PostUpdateAnimation has not
+	// yet dispatched: the only window where adds will survive to dispatch this frame.
+	if (UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()))
+	{
+		FAnimSubsystem_SequencerMixer& MixerSubsystem = AnimInstance->GetSubsystem<FAnimSubsystem_SequencerMixer>();
+		for (FSequencerMixerPendingNotifyBatch& Batch : MixerSubsystem.ConsumePendingNotifyBatches(TargetName))
+		{
+			Context.AnimInstanceProxy->AddAnimNotifies(Batch.Notifies, Batch.Weight);
+		}
+	}
 }
 
 void FAnimNode_SequencerMixerTarget::Evaluate_AnyThread(FPoseContext& Output)

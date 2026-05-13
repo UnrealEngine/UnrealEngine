@@ -37,6 +37,9 @@
 #include "AnimSequencerInstanceProxy.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimationInstanceScope.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "BonePose.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -368,8 +371,32 @@ struct FGatherMixableSkeletalAnimations
 			AnimData.bAdditive = AnimData.AnimSequence.IsValid() ? AnimData.AnimSequence->IsValidAdditive() : false;
 			AnimData.bSuppressForceRootLock = OptionalRootMotionSettings && OptionalRootMotionSettings[Index].bForceRootLock;
 
-			// TODO: Need to create a mirroring task and add that if appropriate
-			// TODO: Notifies- perhaps this should be a part of the animnext side of things?
+
+			AnimData.PendingNotifies.Reset();
+
+			const float MoveDelta = EvalTime - PreviousEvalTime;
+			if (AnimData.bFireNotifies && !FMath::IsNearlyZero(MoveDelta))
+			{
+				// Per-section player ID so UAnimInstance's ActiveAnimNotifyState diff can
+				// distinguish two sections playing the same UAnimSequence on the same mesh.
+				const uint32 AssetPlayerInstanceID = HashCombine(
+					GetTypeHash(FObjectKey(AnimSection)),
+					GetTypeHash(FObjectKey(SkeletalMeshComponent)));
+
+				// Populate the notify references' context data directly. FAnimTickRecord::MakeContextData
+				// would be more natural but it inlines a private Engine helper we can't link against.
+				FAnimTickRecord StubRecord;
+				StubRecord.SourceAsset = AnimSequence;
+
+				FAnimNotifyContext NotifyContext(StubRecord);
+				AnimSequence->GetAnimNotifies(PreviousEvalTime, MoveDelta, NotifyContext);
+
+				for (FAnimNotifyEventReference& Ref : NotifyContext.ActiveNotifies)
+				{
+					Ref.AddContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>(AssetPlayerInstanceID);
+				}
+				AnimData.PendingNotifies = MoveTemp(NotifyContext.ActiveNotifies);
+			}
 
 			if (!EvalTask[Index].IsValid())
 			{ 

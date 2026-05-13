@@ -12,6 +12,8 @@
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/EvaluationProgram.h"
+#include "Animation/AnimNotifyQueue.h"
+#include "MovieSceneAnimMixerNotifyTypes.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
 class UMovieSceneAnimationMixerTrack;
@@ -100,6 +102,11 @@ struct FMovieSceneAnimMixerEntry
 	/** Bone match transform for this entry (set only when a valid match exists) */
 	TOptional<FTransform> BoneMatchTransform;
 
+	/** Per-section anim-notify references for this frame's evaluation window. Filled by
+	 *  FUpdateTaskEntities; moved out by BuildProgramFromEntries onto FMovieSceneAnimMixer::PendingNotifyBatches
+	 *  with a resolved blend weight. Not read directly by target consumer systems. */
+	TArray<FAnimNotifyEventReference> PendingNotifies;
+
 	inline bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
 		if (Priority == RHS.Priority)
@@ -143,6 +150,11 @@ struct FMovieSceneAnimMixer
 	TArray<TWeakPtr<FMovieSceneAnimMixerEntry>> WeakEntries;
 	TSharedPtr<UE::UAF::FEvaluationProgram> EvaluationProgram;
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
+
+	// Per-section anim-notify dispatch list, refreshed each frame alongside EvaluationProgram.
+	// Each batch carries one section's notifies with its final blend weight (intra-layer
+	// normalize * layer weight * exposure factor). Consumers move-and-clear this list.
+	TArray<FSequencerMixerPendingNotifyBatch> PendingNotifyBatches;
 
 	TWeakObjectPtr<UMovieSceneAnimationMixerTrack> OwnerTrack;
 	bool bNeedsResort = false;
@@ -258,6 +270,16 @@ public:
 
 	MOVIESCENEANIMMIXER_API TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FObjectKey InObject) const;
 	void AssignRootMotion(FObjectKey InObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
+
+	// Look up a mixer by (bound object, target).
+	TSharedPtr<FMovieSceneAnimMixer> FindMixer(const FMovieSceneAnimMixerKey& InKey) const;
+
+	// Move-and-erase the per-frame notify dispatch list from the mixer keyed by (BoundObject, Target).
+	// Empty when no mixer exists or no batches were produced this frame.
+	MOVIESCENEANIMMIXER_API static TArray<FSequencerMixerPendingNotifyBatch> ConsumeMixerNotifyBatches(
+		UMovieSceneEntitySystemLinker* Linker,
+		UObject* BoundObject,
+		const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target);
 
 	// Iterate all mixer layers known to this system and return the first one matching the predicate.
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* FindMixerLayer(

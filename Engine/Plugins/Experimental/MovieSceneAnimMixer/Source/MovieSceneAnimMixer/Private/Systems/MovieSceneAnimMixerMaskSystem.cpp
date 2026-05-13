@@ -100,7 +100,7 @@ void FMaskLayerAccumulation::AccumulateMask(UUAFBlendMask* BlendMask, double Eas
 
 	++NumContributingSections;
 
-	// Fast path: single section at full weight — can reference asset weights directly
+	// Fast path: single section at full weight - can reference asset weights directly
 	if (NumContributingSections == 1 && FMath::IsNearlyEqual(EasingWeight, 1.0, KINDA_SMALL_NUMBER))
 	{
 		bSingleSectionFullWeight = true;
@@ -160,7 +160,7 @@ TSharedPtr<FAnimNextEvaluationTask> FMaskLayerAccumulation::BuildBlendTask(float
 		return nullptr;
 	}
 
-	// Fast path: single section at full weight and layer weight is 1.0 —
+	// Fast path: single section at full weight and layer weight is 1.0 -
 	// reference the asset's bone weight arrays directly
 	if (bSingleSectionFullWeight && FMath::IsNearlyEqual(LayerWeight, 1.0f, KINDA_SMALL_NUMBER) && SingleContributingMask.IsValid())
 	{
@@ -254,6 +254,16 @@ struct FGatherMaskData
 			}
 
 			FLayerBlendTaskBuilder Builder;
+
+			// AccumulationBoneWeights stores damping (1 - MaskWeight); FLayerBlendTaskBuilder
+			// wants the max passthrough across all bones for the notify exposure pass.
+			float MaxBoneWeight = 0.0f;
+			for (float Damping : Accum.AccumulationBoneWeights)
+			{
+				MaxBoneWeight = FMath::Max(MaxBoneWeight, 1.0f - Damping);
+			}
+			Builder.MaskMaxBoneWeight = MaxBoneWeight;
+
 			if (Accum.NumContributingSections > 0)
 			{
 				// Build the task with ScaleFactor=1.0. The builder reconstructs it
