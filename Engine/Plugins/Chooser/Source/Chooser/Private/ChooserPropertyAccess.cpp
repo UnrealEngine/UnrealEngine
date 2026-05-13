@@ -446,18 +446,18 @@ namespace UE::Chooser
 						}
 						else
 						{
-							if (Context.Params[i].GetScriptStruct() != ExpectedStructType->Struct)
+							if (Context.Params[i].GetScriptStruct())
 							{
-								if (Context.Params[i].GetScriptStruct())
+								if (!Context.Params[i].GetScriptStruct()->IsChildOf(ExpectedStructType->Struct))
 								{
 									UE_LOGF(LogChooser, Error, "Chooser Table: %ls ContextData entry %d expects an struct of type %ls, but was passed a struct of type %ls.",
 										ToCStr(Chooser->GetName()), i, ToCStr(ExpectedStructType->Struct->GetName()), ToCStr(Context.Params[i].GetScriptStruct()->GetName()));
 								}
-								else
-								{
-									UE_LOGF(LogChooser, Error, "Chooser Table: %ls ContextData entry %d expects an struct of type %ls, but was passed a null struct parameter.",
-										ToCStr(Chooser->GetName()), i, ToCStr(ExpectedStructType->Struct->GetName()));
-								}
+							}
+							else
+							{
+								UE_LOGF(LogChooser, Error, "Chooser Table: %ls ContextData entry %d expects an struct of type %ls, but was passed a null struct parameter.",
+									ToCStr(Chooser->GetName()), i, ToCStr(ExpectedStructType->Struct->GetName()));
 							}
 						}
 					}
