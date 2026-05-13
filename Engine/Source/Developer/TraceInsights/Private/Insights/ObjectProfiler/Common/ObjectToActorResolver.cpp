@@ -33,13 +33,19 @@ DEFINE_LOG_CATEGORY_STATIC(LogObjectToActorResolver, Warning, All);
 namespace UE::Insights::ObjectProfiler
 {
 
-static constexpr bool GBuildPackageDependencyMapOnDigest = true;
-
 static constexpr bool GPerformInternalActorSearchDuringDFS = false;
 
-static constexpr bool GPerformInternalActorSearch = true;
+static bool GPerformInternalActorSearch = true;
+static FAutoConsoleVariableRef CVarPerformInternalActorSearch(
+	TEXT("Insights.MemorySnapshot.PerformInternalActorSearch"),
+	GPerformInternalActorSearch,
+	TEXT("Whether to perform batched internal actor search after DFS completes."));
 
-static constexpr int32 GReferenceChainSearchMode = (int32)EReferenceChainSearchMode::Default;
+static int32 GReferenceChainSearchMode = (int32)EReferenceChainSearchMode::Default;
+static FAutoConsoleVariableRef CVarReferenceChainSearchMode(
+	TEXT("Insights.MemorySnapshot.ReferenceChainSearchMode"),
+	GReferenceChainSearchMode,
+	TEXT("Reference chain search mode for internal actor search."));
 
 FBuildPackageDependencyMapBuilder::FBuildPackageDependencyMapBuilder(TSoftObjectPtr<UWorld> InRootPackage, const TArray<FName>& InTargetPackageNames)
 	: RootPackage(InRootPackage)
