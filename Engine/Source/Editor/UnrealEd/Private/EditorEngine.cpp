@@ -2446,7 +2446,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
 			for (FWorldContext& Context : WorldList)
 			{
-				if (Context.World() && Context.WorldType == EWorldType::PIE && !Context.RunAsDedicated && !GUseUnifiedTimeBudgetForStreaming)
+				if (!GUseUnifiedTimeBudgetForStreaming && Context.World() &&
+					(Context.WorldType == EWorldType::PIE || Context.WorldType == EWorldType::Game) && !Context.RunAsDedicated)
 				{
 					Context.World()->UpdateLevelStreaming();
 				}

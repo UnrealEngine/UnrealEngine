@@ -245,12 +245,6 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 
 	InViewport->SetCameraCut(bAnyPlayerCameraCut);
 
-	// Update level streaming.
-	if (!GUseUnifiedTimeBudgetForStreaming)
-	{
-		World->UpdateLevelStreaming();	
-	}
-
 	InCanvas->Clear(FLinearColor::Transparent);
 
 	// If a screen percentage interface was not set by one of the view extension, then set the legacy one.
