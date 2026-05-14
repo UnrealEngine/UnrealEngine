@@ -815,7 +815,7 @@ bool IsCrashReportAvailable(uint32 WatchedProcess, FSharedCrashContext& CrashCon
 			}
 			else
 			{
-				FPlatformProcess::Sleep(0.1); // Give the writer some time.
+				FPlatformProcess::Sleep(0.1f); // Give the writer some time.
 			}
 		}
 
