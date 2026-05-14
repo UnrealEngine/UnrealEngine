@@ -21,6 +21,11 @@ namespace EpicGames.Analytics.Generators
 		public const string AnalyticsTableGenPrefix = "AnalyticsTableGen";
 
 		/// <summary>
+		/// Shorthand prefix used in generated files.
+		/// </summary>
+		public const string AnalyticsTableGenSourcePrefix = "AGen";
+
+		/// <summary>
 		/// Generates the version file for the table gen.
 		/// </summary>
 		/// <returns>string representing the version.</returns>
