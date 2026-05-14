@@ -529,8 +529,9 @@ void FMeshView::Writeback()
 
 		const int32 SubmeshNumUVLayers = FMath::Min(DynamicMesh.Attributes()->NumUVLayers(), MeshPartition::FMeshData::MAX_SOURCE_UV_CHANNELS);
 
-		// Grow the uvs on the internal mesh to accept the new uvs.
-		// #todo: should this be handled in the definition, or ahead of time by modifier instance infos?
+		// Note the submesh path always reads/writes UVs, because otherwise submesh-based modifiers will clear existing UVs
+		// but we only grow additional UV layers if the write flag is enabled.
+		// #todo: should we control the number/growth of UV layers more systematically in the definition, or in the modifier instance infos?
 		if (EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs))
 		{
 			if (MeshInternal->GetNumSourceUVChannels() < SubmeshNumUVLayers)
@@ -587,6 +588,7 @@ void FMeshView::Writeback()
 		}
 
 		MeshInternal->ReserveAdditionalTriangles(DynamicMesh.TriangleCount());
+		const int32 CopyNumUVLayers = FMath::Min(MeshInternal->GetNumSourceUVChannels(), SubmeshUVOverlays.Num());
 		for (int SubmeshTriangleIndex : DynamicMesh.TriangleIndicesItr())
 		{
 			const Geometry::FIndex3i Triangle = DynamicMesh.GetTriangle(SubmeshTriangleIndex);
@@ -603,21 +605,18 @@ void FMeshView::Writeback()
 			}
 			MeshInternal->SetBaseID(FinalTID, BaseID);
 
-			if (EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs))
+			for (int32 ChannelIdx = 0; ChannelIdx < CopyNumUVLayers; ++ChannelIdx)
 			{
-				for (int32 ChannelIdx = 0; ChannelIdx < SubmeshUVOverlays.Num(); ++ChannelIdx)
-				{
-					Geometry::FDynamicMeshUVOverlay* SourceOverlay = SubmeshUVOverlays[ChannelIdx];
-					Geometry::FIndex3i ElementTri = SourceOverlay->GetTriangle(SubmeshTriangleIndex);
+				Geometry::FDynamicMeshUVOverlay* SourceOverlay = SubmeshUVOverlays[ChannelIdx];
+				Geometry::FIndex3i ElementTri = SourceOverlay->GetTriangle(SubmeshTriangleIndex);
 
-					if (ElementTri.A != INDEX_NONE)
+				if (ElementTri.A != INDEX_NONE)
+				{
+					for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
 					{
-						for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-						{
-							const int FinalVertexIndex = FinalTriangle[TriangleVertexIndex];
-							const FVector2f SourceUV = SourceOverlay->GetElement(ElementTri[TriangleVertexIndex]);
-							MeshInternal->SetVertexUV(FinalVertexIndex, SourceUV, ChannelIdx);
-						}
+						const int FinalVertexIndex = FinalTriangle[TriangleVertexIndex];
+						const FVector2f SourceUV = SourceOverlay->GetElement(ElementTri[TriangleVertexIndex]);
+						MeshInternal->SetVertexUV(FinalVertexIndex, SourceUV, ChannelIdx);
 					}
 				}
 			}
