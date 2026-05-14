@@ -439,6 +439,8 @@ private:
 	 */
 	TOptional<float> ForcedNextFromPosition;
 	TOptional<float> ForcedNextToPosition;
+	TOptional<float> ForcedLoopBoundaryPosition;
+	TOptional<float> ForcedLoopResumePosition;
 
 	UPROPERTY(Transient)
 	int32 DisableRootMotionCount;
