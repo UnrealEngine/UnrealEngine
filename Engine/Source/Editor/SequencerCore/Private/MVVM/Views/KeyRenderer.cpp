@@ -13,6 +13,8 @@
 
 #include "Async/ParallelFor.h"
 #include "Algo/Accumulate.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 
 #include "Rendering/DrawElementPayloads.h"
 
@@ -22,11 +24,25 @@ namespace UE::Sequencer
 void FKeyRenderer::Initialize(const FViewModelPtr& InViewModel)
 {
 	WeakViewModels = { InViewModel };
+
+	bEvaluatePartialKeysByGroup = false;
+	PartialKeyGroupIDsByModelID.Reset();
 }
 
 void FKeyRenderer::Initialize(const TSet<FWeakViewModelPtr>& InViewModels)
 {
 	WeakViewModels = InViewModels;
+
+	bEvaluatePartialKeysByGroup = false;
+	PartialKeyGroupIDsByModelID.Reset();
+}
+
+void FKeyRenderer::InitializeGrouped(const TSet<FWeakViewModelPtr>& InViewModels, TMap<uint32, uint32> InGroupIDsByModelID)
+{
+	WeakViewModels = InViewModels;
+
+	bEvaluatePartialKeysByGroup = true;
+	PartialKeyGroupIDsByModelID = MoveTemp(InGroupIDsByModelID);
 }
 
 bool FKeyRenderer::HasCurve() const
@@ -289,6 +305,24 @@ void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 	KeyDrawInfo.Empty();
 
 	// Walk through the current models and accumulate key renderer extensions for any collapsed children
+	TMap<uint32, int32> GroupIndices;
+
+	const auto GetGroupIndex = [this, &GroupIndices](const FViewModelPtr& CurrentViewModel) -> int32
+	{
+		const uint32 ModelID = CurrentViewModel->GetModelID();
+		const uint32* const PartialKeyGroupID = PartialKeyGroupIDsByModelID.Find(ModelID);
+		const uint32 GroupID = PartialKeyGroupID ? *PartialKeyGroupID : ModelID;
+
+		if (int32* const ExistingGroupIndex = GroupIndices.Find(GroupID))
+		{
+			return *ExistingGroupIndex;
+		}
+
+		const int32 NewGroupIndex = GroupIndices.Num();
+		GroupIndices.Add(GroupID, NewGroupIndex);
+		return NewGroupIndex;
+	};
+
 	for (const FWeakViewModelPtr& WeakViewModel : WeakViewModels)
 	{
 		const TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
@@ -309,10 +343,10 @@ void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 				continue;
 			}
 
-			TViewModelPtr<IKeyExtension> KeyRenderer = CurrentViewModel.ImplicitCast();
-			if (KeyRenderer)
+			if (const TViewModelPtr<IKeyExtension> KeyExtension = CurrentViewModel.ImplicitCast())
 			{
-				KeyDrawInfo.Emplace(KeyRenderer);
+				const int32 GroupIndex = bEvaluatePartialKeysByGroup ? GetGroupIndex(CurrentViewModel) : 0;
+				KeyDrawInfo.Emplace(KeyExtension, GroupIndex);
 			}
 
 			if (Params.bCollapseChildren == false)
@@ -420,6 +454,20 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		// and that we avoid floating point precision issues where there is only one key [(KeyTime + TimeOverlapThreshold) - KeyTime != TimeOverlapThreshold] for some floats
 		double CardinalKeyTime = CardinalKeyFrame + TimeOverlapThreshold*0.9994f;
 
+		TSet<int32> GroupsWithKeyAtCardinalTime;
+
+		if (bEvaluatePartialKeysByGroup)
+		{
+			for (const FCachedKeyDrawInformation& Info : KeyDrawInfo)
+			{
+				if (Info.NextUnhandledIndex < Info.FramesInRange.Num()
+					&& FMath::IsNearlyEqual(Info.FramesInRange[Info.NextUnhandledIndex].AsDecimal(), CardinalKeyTime, TimeOverlapThreshold))
+				{
+					GroupsWithKeyAtCardinalTime.Add(Info.GroupIndex);
+				}
+			}
+		}
+
 		// Track whether all of the keys are within the valid range
 		bool bIsInRange = true;
 		// Track whether a key is on a whole frame or a sub frame
@@ -463,6 +511,7 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		int32 NumHovered = 0;
 		int32 TotalNumKeys = 0;
 		int32 NumOverlaps = 0;
+		TMap<int32, FKeyDrawParams> GroupDrawParams;
 
 		static int32 MaxNumKeysToConsider = 500;
 
@@ -477,12 +526,18 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			}
 			if (Info.NextUnhandledIndex >= Info.FramesInRange.Num())
 			{
-				NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				if (!bEvaluatePartialKeysByGroup || GroupsWithKeyAtCardinalTime.Contains(Info.GroupIndex))
+				{
+					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				}
 				continue;
 			}
 			else if (!FMath::IsNearlyEqual(Info.FramesInRange[Info.NextUnhandledIndex].AsDecimal(), CardinalKeyTime, TimeOverlapThreshold))
 			{
-				NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				if (!bEvaluatePartialKeysByGroup || GroupsWithKeyAtCardinalTime.Contains(Info.GroupIndex))
+				{
+					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				}
 				continue;
 			}
 
@@ -490,18 +545,34 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			do
 			{
 				HandleKey(Info.FramesInRange[Info.NextUnhandledIndex]);
+				const FKeyDrawParams& CurrentDrawParams = Info.DrawParams[Info.NextUnhandledIndex];
 
 				if (!bFoundKey)
 				{
-					NewKey.Params = Info.DrawParams[Info.NextUnhandledIndex];
+					NewKey.Params = CurrentDrawParams;
 					bFoundKey = true;
 				}
-				else if (Info.DrawParams[Info.NextUnhandledIndex] != NewKey.Params)
+				else if (!bEvaluatePartialKeysByGroup && CurrentDrawParams != NewKey.Params)
 				{
 					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
 				}
 
-				NewKey.Params.ConnectionStyle |= Info.DrawParams[Info.NextUnhandledIndex].ConnectionStyle;
+				if (bEvaluatePartialKeysByGroup)
+				{
+					if (const FKeyDrawParams* const ExistingGroupDrawParams = GroupDrawParams.Find(Info.GroupIndex))
+					{
+						if (CurrentDrawParams != *ExistingGroupDrawParams)
+						{
+							NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+						}
+					}
+					else
+					{
+						GroupDrawParams.Add(Info.GroupIndex, CurrentDrawParams);
+					}
+				}
+
+				NewKey.Params.ConnectionStyle |= CurrentDrawParams.ConnectionStyle;
 
 				// Avoid creating FSequencerSelectedKeys unless absolutely necessary
 				FKeyHandle ThisKeyHandle = Info.HandlesInRange[Info.NextUnhandledIndex];

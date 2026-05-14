@@ -6,6 +6,7 @@
 #include "Math/Vector2D.h"
 #include "Math/Range.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
 #include "MVVM/Views/KeyDrawParams.h"
@@ -223,6 +224,11 @@ struct FKeyRenderer
 	UE_API void Initialize(const TSet<FWeakViewModelPtr>& InViewModels);
 
 	/**
+	 * Initialize this renderer with multiple generic models, evaluating partial keys independently per logical group
+	 */
+	UE_API void InitializeGrouped(const TSet<FWeakViewModelPtr>& InViewModels, TMap<uint32, uint32> InGroupIDsByModelID);
+
+	/**
 	 * Update any invalidated data required for drawing keys
 	 */
 	UE_API void Update(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
@@ -258,9 +264,10 @@ private:
 	struct FCachedKeyDrawInformation
 	{
 		/** Construction from the key area this represents */
-		FCachedKeyDrawInformation(TViewModelPtr<IKeyExtension> KeyExtension)
+		FCachedKeyDrawInformation(TViewModelPtr<IKeyExtension> KeyExtension, int32 InGroupIndex)
 			: NextUnhandledIndex(0)
 			, PreserveToIndex(0)
+			, GroupIndex(InGroupIndex)
 			, WeakKeyExtension(KeyExtension)
 		{
 			KeyExtension->UpdateCachedKeys(CachedKeys);
@@ -296,6 +303,9 @@ private:
 
 		/** Index into the array views for the first index proceeding a preserved range (TimesInRange.Num() if not) */
 		int32 PreserveToIndex;
+
+		/** Logical group used to evaluate partial keys independently when multiple channel groups share one renderer. */
+		int32 GroupIndex;
 
 		/** Cached array view retrieved from CachedKeys for the key frames that overlap the current time */
 		TArrayView<const FFrameTime> FramesInRange;
@@ -368,6 +378,12 @@ private:
 
 	/** The models that we are drawing keys for */
 	TSet<FWeakViewModelPtr> WeakViewModels;
+
+	/** Whether partial-key state should be evaluated independently per logical model group. */
+	bool bEvaluatePartialKeysByGroup = false;
+
+	/** Map from model ID to logical partial-key group ID. */
+	TMap<uint32, uint32> PartialKeyGroupIDsByModelID;
 
 	/** Array of cached draw info for each of the key areas that comprise this batch */
 	mutable TArray<FCachedKeyDrawInformation, TInlineAllocator<1>> KeyDrawInfo;
