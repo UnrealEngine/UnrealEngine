@@ -10,9 +10,9 @@ namespace Chaos
 		CHAOS_API bool bEnableAsyncInitBody = false;
 
 		FAutoConsoleVariableRef CVarEnableAsyncInitBody(
-		TEXT("p.Chaos.EnableAsyncInitBody"), 
+		TEXT("p.Chaos.EnableAsyncInitBody"),
 		bEnableAsyncInitBody,
-		TEXT("[Experimental] Allow body instances to be initialized outside of game thread (default is false)."),
+		TEXT("[Experimental] Master switch for async body instance creation AND destruction via FPhysScene_AsyncPhysicsStateJobQueue. When true, body init/term work runs on worker threads against pre-cached inputs (cache populated on the game thread). Read-only - must be set in DefaultEngine.ini before world init. Default is false."),
 		ECVF_ReadOnly);
 	}
 }

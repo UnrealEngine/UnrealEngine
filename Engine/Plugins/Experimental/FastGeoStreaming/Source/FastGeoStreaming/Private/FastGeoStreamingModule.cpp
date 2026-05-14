@@ -23,7 +23,7 @@ bool FFastGeoStreamingModule::bAllowAsyncRenderWork = true;
 FAutoConsoleVariableRef FFastGeoStreamingModule::CVarAllowAsyncRenderWork(
 	TEXT("FastGeo.AllowAsyncRenderWork"),
 	FFastGeoStreamingModule::bAllowAsyncRenderWork,
-	TEXT("Allow FastGeo to perform render state creation/destruction and PSO precaching asynchronously. Cooked builds only."),
+	TEXT("Cooked-only. When true, routes render-state Create/Destroy/PSO precache through the async UE::Tasks pipe (worker threads). When false, runs the same work synchronously in per-frame time-sliced ParallelFor passes on the game thread. Has no effect in editor or PIE - those always run synchronous time-sliced."),
 	ECVF_ReadOnly);
 #endif
 
