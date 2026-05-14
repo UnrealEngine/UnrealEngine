@@ -42,8 +42,9 @@ FAutoConsoleVariableRef FSimpleStreamableAssetManager::CVarUseSimpleStreamableAs
 TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager"),
 FSimpleStreamableAssetManager::GUseSimpleStreamableAssetManager,
 TEXT("Whether to use FSimpleStreamableAssetManager.\n")
-TEXT("If 0 (current default), StreamingAsset works with LevelStreamingManager by collecting UPrimitiveComponents mostly operating on GT.\n")
-TEXT("If non-zero, FSimpleStreamableAssetManager is enabled and integrates with SceneProxy to feed the system."),
+TEXT("If 0 (current default), the legacy texture streaming manager's per-UPrimitiveComponent path is used (component-based collection mostly on the game thread).\n")
+TEXT("If non-zero, FSimpleStreamableAssetManager is enabled and integrates with SceneProxy to feed the system.\n")
+TEXT("Read-only - must be set before FStreamingManagerCollection is constructed. Required by FastGeo Streaming."),
 ECVF_SetByGameSetting | ECVF_ReadOnly
 );
 

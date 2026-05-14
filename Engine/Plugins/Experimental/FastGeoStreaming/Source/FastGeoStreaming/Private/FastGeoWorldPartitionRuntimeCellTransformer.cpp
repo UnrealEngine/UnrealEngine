@@ -231,9 +231,9 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Serialize(FArchive& Ar)
 
 bool UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugModeEnabled = false;
 FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsDebugModeEnabled(
-	TEXT("FastGeo.EnableTransformerDebugMode"),
+	TEXT("FastGeo.Debug.Transformer"),
 	UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugModeEnabled,
-	TEXT("Set to true to enable FastGeoStreaming transformer debug mode (used in PIE and at cook time)."),
+	TEXT("When true, the FastGeo cell transformer logs a structured allow/reject/ignored report at cell transform time (used in PIE and at cook)."),
 	ECVF_Default);
 
 bool UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled = true;
