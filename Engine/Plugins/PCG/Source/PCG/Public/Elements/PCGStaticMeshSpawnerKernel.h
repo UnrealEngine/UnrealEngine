@@ -12,6 +12,7 @@ namespace PCGStaticMeshSpawnerKernelConstants
 {
 	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
 	const FName PrimitiveTablePinLabel = TEXT("PrimitiveTable");
+	const FName CullingCellMinMaxPositionsPinLabel = TEXT("CullingCellMinMaxPositions");
 }
 
 UCLASS()

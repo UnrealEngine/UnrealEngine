@@ -99,7 +99,7 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 		TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Hashes;
 		FBox BoundsOfAllCells(EForceInit::ForceInit);
 		
-		PopulateHashes(PrimitiveInfo, Hashes, BoundsOfAllCells);
+		PopulateHashes(PrimitiveInfo, SourceComponent->GetExecutionState().GetBounds(), Hashes, BoundsOfAllCells);
 		
 		if (BoundsOfAllCells.IsValid)
 		{

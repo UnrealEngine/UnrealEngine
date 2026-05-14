@@ -8,7 +8,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
-#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
+#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/Packing/PCGMeshSpawnerPacking.h"
@@ -33,8 +33,12 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
+#include "EngineDefines.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#if UE_ENABLE_DEBUG_DRAWING
+#include "DrawDebugHelpers.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawnerDataInterface)
 
@@ -50,6 +54,13 @@ namespace PCGStaticMeshSpawnerDataInterface
 		TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"),
 		false,
 		TEXT("Uses a component-less path for creating primitives."));
+
+#if UE_ENABLE_DEBUG_DRAWING
+	static TAutoConsoleVariable<bool> CVarCullingCellBoundsDebugDraw(
+		TEXT("pcg.RuntimeGeneration.ISM.CullingCellBoundsDebugDraw"),
+		false,
+		TEXT("When true, draws red debug boxes for per-culling-cell world bounds read back from GPU analysis."));
+#endif
 }
 
 void UPCGStaticMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
@@ -136,7 +147,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGStaticMeshSpawnerDataInterfaceParameters,)
 	SHADER_PARAMETER(FIntVector, NumCullingCells)
 	SHADER_PARAMETER(int32, NumCullingCellsTotal)
 	SHADER_PARAMETER(FVector3f, BoundsMin)
-	SHADER_PARAMETER(float, BucketExtent) // TODO rename
+	SHADER_PARAMETER(float, BucketExtent)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGStaticMeshSpawnerDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -279,6 +290,52 @@ void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* 
 	BoundsMin = FVector3f(Binding->GetExecutionSource()->GetExecutionState().GetBounds().Min);
 }
 
+bool UPCGStaticMeshSpawnerDataProvider::ReadbackMeshSelectionData(UPCGDataBinding* InBinding)
+{
+	if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
+	{
+		// Only by-attribute and primitive data table selection need to do readbacks.
+		return true;
+	}
+
+	if (AnalysisDataIndex == INDEX_NONE)
+	{
+		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel) : INDEX_NONE;
+	}
+
+	return AnalysisDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(AnalysisDataIndex);
+}
+
+bool UPCGStaticMeshSpawnerDataProvider::ReadbackPrimitiveData(UPCGDataBinding* InBinding)
+{
+	if (!bSpawningByPrimitiveData)
+	{
+		return true;
+	}
+
+	if (PrimitiveDataIndex == INDEX_NONE)
+	{
+		PrimitiveDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel) : INDEX_NONE;
+	}
+
+	return PrimitiveDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(PrimitiveDataIndex);
+}
+
+bool UPCGStaticMeshSpawnerDataProvider::ReadbackCullingCellMinMaxPositionData(UPCGDataBinding* InBinding)
+{
+	if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
+	{
+		return true;
+	}
+
+	if (CullingCellMinMaxPositionDataIndex == INDEX_NONE)
+	{
+		CullingCellMinMaxPositionDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel) : INDEX_NONE;
+	}
+
+	return CullingCellMinMaxPositionDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(CullingCellMinMaxPositionDataIndex);
+}
+
 bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread);
@@ -289,53 +346,24 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		return false;
 	}
 
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
+	const bool bAnalysisDataReadBack = ReadbackMeshSelectionData(InBinding);
+	const bool bPrimitiveDataReadBack = ReadbackPrimitiveData(InBinding);
+	const bool bCullingCellMinMaxPositionDataReadBack = ReadbackCullingCellMinMaxPositionData(InBinding);
 
-	// Obtain index of analysis data that we need to read back.
-	if (AnalysisDataIndex == INDEX_NONE)
-	{
-		if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
-		{
-			// Non by-attribute selection does not need to do any readbacks.
-			return true;
-		}
-
-		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel) : INDEX_NONE;
-
-		if (AnalysisDataIndex == INDEX_NONE)
-		{
-			// No analysis data to read back.
-			return true;
-		}
-	}
-
-	// Obtain index of primitive data that we need to read back.
-	if (PrimitiveDataIndex == INDEX_NONE && bSpawningByPrimitiveData)
-	{
-		PrimitiveDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel) : INDEX_NONE;
-
-		if (PrimitiveDataIndex == INDEX_NONE)
-		{
-			// No data to read back.
-			return true;
-		}
-	}
-
-	// Readback analysis data and primitive data if required. Poll until readback complete (returns true).
-	const bool bAnalysisDataReadBack = InBinding->ReadbackInputDataToCPU(AnalysisDataIndex);
-	const bool bPrimitiveDataReadBack = PrimitiveDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(PrimitiveDataIndex);
-	if (!bAnalysisDataReadBack || !bPrimitiveDataReadBack)
+	if (!bAnalysisDataReadBack || !bPrimitiveDataReadBack || !bCullingCellMinMaxPositionDataReadBack)
 	{
 		return false;
 	}
 
-	if (const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data))
+	const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex) ? InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data : nullptr;
+
+	if (const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(AnalysisData))
 	{
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData->ConstMetadata();
 		check(AnalysisMetadata);
 
-		const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueAttributeName);
-		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName);
+		const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueAttributeName);
+		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName);
 
 		if (AnalysisValueAttributeBase && AnalysisValueAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
 			AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
@@ -386,7 +414,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 			return true;
 		}
 	}
-	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data))
+	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(AnalysisData))
 	{
 		// Hardcoded data format - uint array containing pairs of (primitive ID, instance count) pairs.
 		// This path is not supported for by-attribute spawning, for which the primitive ID is the string key value, because
@@ -424,7 +452,123 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		}
 	}
 
+	const UPCGData* CullingCellMinMaxPosData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(CullingCellMinMaxPositionDataIndex) ? InBinding->GetInputDataCollection().TaggedData[CullingCellMinMaxPositionDataIndex].Data : nullptr;
+
+	if (const UPCGRawBufferData* CullingCellMinMaxPositionData = Cast<UPCGRawBufferData>(CullingCellMinMaxPosData))
+	{
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+		FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
+
+		// Data format: PositionStride uints per (primitive, culling cell).
+		// Layout: (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex) * PositionStride + channel
+		// BufferPrimitiveIndex is a 0-based sequential slot (= AttributeValue in the shader).
+		const TArray<uint32>& CullingCellData = CullingCellMinMaxPositionData->GetConstData();
+		const int32 Stride = PCGSMSpawnerAnalysisConstants::PositionStride;
+
+		if (ensure(CullingCellData.Num() % Stride == 0) && NumCullingCellsTotal > 0 && Context && Context->ExecutionSource.IsValid())
+		{
+			const FBox& ExecutionSourceBounds = Context->ExecutionSource->GetExecutionState().GetBounds();
+			const double DomainExpandProportion = 0.5;
+			const FBox ExpandedBounds = ExecutionSourceBounds.ExpandBy(DomainExpandProportion * ExecutionSourceBounds.GetSize());
+			const FVector& ExpandedMin = ExpandedBounds.Min;
+			const FVector& ExpandedMax = ExpandedBounds.Max;
+
+			const int32 NumPrimitivesInBuffer = CullingCellData.Num() / Stride / NumCullingCellsTotal;
+
+			if (NumPrimitivesInBuffer > 0)
+			{
+				auto AsFloat = [&CullingCellData](int32 Index) { return FGenericPlatformMath::AsFloat(CullingCellData[Index]); };
+
+				for (int32 BufferPrimitiveIndex = 0; BufferPrimitiveIndex < NumPrimitivesInBuffer; ++BufferPrimitiveIndex)
+				{
+					TArray<FBox> CullingCellBounds;
+					CullingCellBounds.Reserve(NumCullingCellsTotal);
+
+					for (int32 CullingCellIndex = 0; CullingCellIndex < NumCullingCellsTotal; ++CullingCellIndex)
+					{
+						const int32 BaseIndex = Stride * (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex);
+
+						FVector CullingCellMin, CullingCellMax;
+						// Min components are stored inverted (1.0 - pos) by the shader so it can use AtomicMax against a zero-initialized buffer; undo the inversion here.
+						CullingCellMin[0] = FMath::Lerp(ExpandedMin[0], ExpandedMax[0], 1.0 - AsFloat(BaseIndex + 0));
+						CullingCellMin[1] = FMath::Lerp(ExpandedMin[1], ExpandedMax[1], 1.0 - AsFloat(BaseIndex + 1));
+						CullingCellMin[2] = FMath::Lerp(ExpandedMin[2], ExpandedMax[2], 1.0 - AsFloat(BaseIndex + 2));
+						CullingCellMax[0] = FMath::Lerp(ExpandedMin[0], ExpandedMax[0], AsFloat(BaseIndex + 3));
+						CullingCellMax[1] = FMath::Lerp(ExpandedMin[1], ExpandedMax[1], AsFloat(BaseIndex + 4));
+						CullingCellMax[2] = FMath::Lerp(ExpandedMin[2], ExpandedMax[2], AsFloat(BaseIndex + 5));
+
+						if (CullingCellMin.X <= CullingCellMax.X && CullingCellMin.Y <= CullingCellMax.Y && CullingCellMin.Z <= CullingCellMax.Z)
+						{
+							CullingCellBounds.Emplace(CullingCellMin, CullingCellMax);
+						}
+						else
+						{
+							CullingCellBounds.Emplace(EForceInit::ForceInit); // Empty: no instances in this culling cell
+						}
+					}
+
+					// Union all cells to derive primitive bounds. Empty cells (zero-initialized) decode to invalid FBox(ForceInit) and contribute nothing.
+					FBox PrimitiveBounds(EForceInit::ForceInit);
+					for (const FBox& CellBox : CullingCellBounds)
+					{
+						PrimitiveBounds += CellBox;
+					}
+
+					if (PrimitiveBounds.IsValid)
+					{
+						// Store raw position bounds. Scale expansion is applied later in PrepareForExecute_GameThread once PrimitiveMeshBounds is available.
+						PrimitiveIdToWorldBounds.Add(BufferPrimitiveIndex, PrimitiveBounds);
+
+#if UE_ENABLE_DEBUG_DRAWING
+						if (PCGStaticMeshSpawnerDataInterface::CVarCullingCellBoundsDebugDraw.GetValueOnGameThread())
+						{
+							UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
+							for (const FBox& CullingCellBox : CullingCellBounds)
+							{
+								if (CullingCellBox.IsValid)
+								{
+									DrawDebugBox(World, CullingCellBox.GetCenter(), CullingCellBox.GetExtent(), FColor::Red, /*bPersistentLines=*/false, /*LifeTime=*/3.0f);
+								}
+							}
+						}
+#endif
+
+						PrimitiveIdToCullingCellWorldBounds.Add(BufferPrimitiveIndex, MoveTemp(CullingCellBounds));
+					}
+				}
+			}
+		}
+	}
+
 	return true;
+}
+
+void UPCGStaticMeshSpawnerDataProvider::ExpandPrimitiveBoundsByMeshBounds()
+{
+	for (FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+	{
+		const UStaticMesh* Mesh = Cast<UStaticMesh>(PrimitiveInfo.Descriptor.StaticMesh.Get());
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		const FBox MeshLocalBounds = Mesh->GetBounds().GetBox();
+		if (!MeshLocalBounds.IsValid)
+		{
+			continue;
+		}
+
+		// Per-axis farthest reach from the pivot (local origin), not from the mesh center.
+		// This handles asymmetric meshes (e.g. trees with pivot at base).
+		const FVector FarthestFromPivot(
+			FMath::Max(FMath::Abs(MeshLocalBounds.Min.X), FMath::Abs(MeshLocalBounds.Max.X)),
+			FMath::Max(FMath::Abs(MeshLocalBounds.Min.Y), FMath::Abs(MeshLocalBounds.Max.Y)),
+			FMath::Max(FMath::Abs(MeshLocalBounds.Min.Z), FMath::Abs(MeshLocalBounds.Max.Z)));
+
+		// Scale = 1.0: no per-instance scale data is available without a GPU readback pass.
+		PrimitiveInfo.Descriptor.WorldBounds = PrimitiveInfo.Descriptor.WorldBounds.ExpandBy(FarthestFromPivot.Size());
+	}
 }
 
 bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -584,6 +728,14 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	if (!bPrimitivesSetUp)
 	{
+		// Weighted spawning has no analysis pass, so PrimitiveIdToWorldBounds is never populated.
+		// Expand WorldBounds by the mesh's local extents so edge instances aren't incorrectly culled.
+		// todo_pcg: Investigate moving weighted spawning to use the analysis kernel.
+		if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
+		{
+			ExpandPrimitiveBoundsByMeshBounds();
+		}
+
 		if (!SetupPrimitives(Context, InBinding))
 		{
 			return false;
@@ -640,8 +792,11 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	SelectorAttributeId = INDEX_NONE;
 	SelectedMeshAttributeId = INDEX_NONE;
 	PrimitiveIdToInstanceRanges.Empty();
+	PrimitiveIdToWorldBounds.Empty();
+	PrimitiveIdToCullingCellWorldBounds.Empty();
 	AnalysisDataIndex = INDEX_NONE;
 	PrimitiveDataIndex = INDEX_NONE;
+	CullingCellMinMaxPositionDataIndex = INDEX_NONE;
 	bPrimitiveDescriptorsCreated = false;
 	PrimitiveInfos.Empty();
 	CustomFloatCount = 0;
@@ -771,10 +926,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			FPCGProceduralISMComponentDescriptor Descriptor;
 			Descriptor = SelectorByAttribute->TemplateDescriptor;
 			Descriptor.NumInstances = TotalInstanceCount;
-			Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
 			Descriptor.NumCustomFloats = CustomFloatCount;
 			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
 
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
+			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 			// Sanity check instance count.
 			if (!ensure(Descriptor.NumInstances <= TotalInputPointCount))
 			{
@@ -786,6 +942,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
 			PrimitiveInfo.Descriptor = MoveTemp(Descriptor);
 			PrimitiveInfo.InstanceRanges = MoveTemp(PrimitiveIdAndInstanceInfo.Value);
+
+			if (const TArray<FBox>* FoundCullingCellBounds = PrimitiveIdToCullingCellWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key))
+			{
+				PrimitiveInfo.CullingCellWorldBounds = *FoundCullingCellBounds;
+			}
 
 			// For by-attribute spawning, the primitive ID is the mesh path string key.
 			PrimitiveStringKeys.Add(PrimitiveIdAndInstanceInfo.Key);
@@ -825,7 +986,6 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		FPCGProceduralISMComponentDescriptor Descriptor;
 		Descriptor = SelectorPrimitiveData->TemplateDescriptor;
-		Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
 		Descriptor.NumCustomFloats = CustomFloatCount;
 
 		FPCGObjectOverrides PropertyOverrides(&Descriptor);
@@ -879,6 +1039,8 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			Descriptor.NumInstances = TotalInstanceCount;
 			Descriptor.StaticMesh = MeshPath;
 
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
+			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 			PropertyOverrides.Apply(PrimitiveId);
 
 			if (MaterialOverrideHelper.OverridesMaterials())
@@ -903,6 +1065,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			PrimitiveInfo.InstanceRanges = PrimitiveIdAndInstanceInfo.Value;
 			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
 			PrimitiveInfo.NumCullingCells = NumCullingCells;
+
+			if (const TArray<FBox>* FoundCullingCellBounds = PrimitiveIdToCullingCellWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key))
+			{
+				PrimitiveInfo.CullingCellWorldBounds = *FoundCullingCellBounds;
+			}
 
 			// Look up the mesh path string key value.
 			PrimitiveStringKeys.Add(InBinding->GetStringTable().IndexOfByKey(MeshPath));
@@ -968,10 +1135,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			FPCGProceduralISMComponentDescriptor Descriptor;
 			Descriptor = Entry.Descriptor;
-			Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
 			Descriptor.NumCustomFloats = CustomFloatCount;
 			Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
 
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(StringKeyValue);
+			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 			int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
 			if (SelectorWeighted->MeshEntries.Num() > 1)
@@ -1079,15 +1247,18 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		return false;
 	}
 
+	const int32 NumPrimitives = Factory->GetNumPrimitives();
+
 	if (Settings->bApplyMeshBoundsToPoints)
 	{
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
+		PrimitiveMeshBounds.Reserve(PrimitiveMeshBounds.Num() + NumPrimitives);
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
 		{
 			PrimitiveMeshBounds.Add(Factory->GetMeshBounds(PrimitiveIndex));
 		}
 	}
 
-	NumPrimitivesSetup = Factory->GetNumPrimitives();
+	NumPrimitivesSetup = NumPrimitives;
 
 	return true;
 }

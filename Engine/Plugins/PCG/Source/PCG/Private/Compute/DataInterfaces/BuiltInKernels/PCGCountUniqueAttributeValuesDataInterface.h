@@ -4,12 +4,51 @@
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "ShaderParameterMacros.h"
 
 #include "PCGCountUniqueAttributeValuesDataInterface.generated.h"
 
-class FPCGCountUniqueAttributeValuesDataInterfaceParameters;
+class UPCGDataBinding;
 
-/** Data Interface to marshal Count Unique Values kernel data to GPU. */
+/** Shader parameter struct holding the scalars shared by every attribute-analysis kernel. */
+BEGIN_SHADER_PARAMETER_STRUCT(FPCGAttributeAnalysisCommonShaderParameters,)
+	SHADER_PARAMETER(int32, AttributeToCountId)
+	SHADER_PARAMETER(int32, OutputValueAttributeId)
+	SHADER_PARAMETER(int32, OutputCountAttributeId)
+	SHADER_PARAMETER(uint32, EmitPerDataCounts)
+END_SHADER_PARAMETER_STRUCT()
+
+/** Common dispatch-time scalars shared by attribute-analysis proxy classes. */
+struct FPCGAttributeAnalysisCommonDispatchData
+{
+	int32 AttributeToCountId = INDEX_NONE;
+	int32 OutputValueAttributeId = INDEX_NONE;
+	int32 OutputCountAttributeId = INDEX_NONE;
+	bool bEmitPerDataCounts = true;
+};
+
+namespace PCGAttributeAnalysis
+{
+	/**
+	 * Copy the common dispatch data into a flat shader parameter struct.
+	 * Works for any TParameters that names these four fields directly (kept flat so both subclass param structs match).
+	 */
+	template<typename TParameters>
+	void WriteCommonDispatchParameters(TParameters& Params, const FPCGAttributeAnalysisCommonDispatchData& Data)
+	{
+		Params.AttributeToCountId = Data.AttributeToCountId;
+		Params.OutputValueAttributeId = Data.OutputValueAttributeId;
+		Params.OutputCountAttributeId = Data.OutputCountAttributeId;
+		Params.EmitPerDataCounts = Data.bEmitPerDataCounts ? 1u : 0u;
+	}
+}
+
+/**
+ * Data Interface to marshal Count Unique Values kernel data to GPU.
+ * Acts as the canonical base for attribute-analysis DIs: provides the four shared scalar UPROPERTYs, the shared HLSL getter
+ * emission, and the shared shader-function-prefix hook. Kernel-specific subclasses (e.g. SMSpawner Analysis) override the
+ * prefix and append extras to GetSupportedInputs/GetHLSL.
+ */
 UCLASS(ClassGroup = (Procedural))
 class UPCGCountUniqueAttributeValuesDataInterface : public UPCGComputeDataInterface
 {
@@ -18,10 +57,10 @@ class UPCGCountUniqueAttributeValuesDataInterface : public UPCGComputeDataInterf
 public:
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGCountUniqueAttributeValues"); }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider() const override;
+	virtual void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	virtual void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	virtual void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	virtual UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	FName GetAttributeToCountName() const { return AttributeToCountName; }
@@ -33,8 +72,9 @@ public:
 	bool GetOutputRawBuffer() const { return bOutputRawBuffer; }
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
-	int32 GetBucketingCellExtent() const { return BucketingCellExtent; }
-	void SetBucketingCellExtent(int32 InGrid) { BucketingCellExtent = InGrid; }
+protected:
+	/** Kernel-specific shader function prefix (e.g. "CountUniqueValues", "SMSpawnerAnalysis"). */
+	virtual const TCHAR* GetShaderFunctionPrefix() const { return TEXT("CountUniqueValues"); }
 
 protected:
 	UPROPERTY()
@@ -45,9 +85,6 @@ protected:
 
 	UPROPERTY()
 	bool bOutputRawBuffer = false;
-
-	UPROPERTY()
-	int32 BucketingCellExtent = 0;
 };
 
 UCLASS()
@@ -62,7 +99,7 @@ public:
 
 	//~ Begin UComputeDataProvider Interface
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
-	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	virtual FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
@@ -70,36 +107,22 @@ public:
 	FName AttributeToCountName;
 
 	int32 AttributeToCountId = INDEX_NONE;
-
 	int32 OutputValueAttributeId = INDEX_NONE;
-
 	int32 OutputCountAttributeId = INDEX_NONE;
 
 	bool bEmitPerDataCounts = true;
-
 	bool bOutputRawBuffer = false;
-
-	FVector3f BoundsMin = FVector3f::ZeroVector;
-	double BucketExtent = 0.0;
-	FIntVector NumBuckets = FIntVector(1, 1, 1);
 };
 
+/**
+ * Render proxy carrying only the common dispatch data. Suitable for the Count Unique Values kernel and any future
+ * attribute-analysis kernel whose Provider has no extras beyond what FPCGAttributeAnalysisCommonDispatchData represents.
+ */
 class FPCGCountUniqueAttributeValuesProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	struct FCountUniqueValuesData_RenderThread
-	{
-		int32 AttributeToCountId = INDEX_NONE;
-		int32 OutputValueAttributeId = INDEX_NONE;
-		int32 OutputCountAttributeId = INDEX_NONE;
-		bool bEmitPerDataCounts = true;
-		FVector3f BoundsMin = FVector3f::ZeroVector;
-		float BucketExtent = 0.0f;
-		FIntVector NumBuckets = FIntVector(1, 1, 1);
-	};
-
-	FPCGCountUniqueAttributeValuesProviderProxy(FCountUniqueValuesData_RenderThread InData)
-		: Data(MoveTemp(InData))
+	FPCGCountUniqueAttributeValuesProviderProxy(FPCGAttributeAnalysisCommonDispatchData InData)
+		: Data(InData)
 	{}
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
@@ -108,7 +131,7 @@ public:
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
-	using FParameters = FPCGCountUniqueAttributeValuesDataInterfaceParameters;
+	using FParameters = FPCGAttributeAnalysisCommonShaderParameters;
 
-	FCountUniqueValuesData_RenderThread Data;
+	FPCGAttributeAnalysisCommonDispatchData Data;
 };

@@ -75,6 +75,12 @@ void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefin
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint) // InValueToAdd
 		.AddReturnType(EShaderFundamentalType::Uint); // Value before add
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("AtomicMax"))
+		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+		.AddParam(EShaderFundamentalType::Uint) // InValueToMax
+		.AddReturnType(EShaderFundamentalType::Uint); // Value before max
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGRawBufferDataInterfaceParameters,)

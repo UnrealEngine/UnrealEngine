@@ -956,7 +956,8 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (uint2)\n"
 			"// Example: {0}_SetFloat({0}_DataIndex, ElementIndex, 'MyFloatAttr', MyValue);\n"
 			"void {0}_Set{type}(uint DataIndex, uint ElementIndex, 'AttributeName', {type} Value);\n"
-			"int {0}_AtomicAddInt(uint DataIndex, uint ElementIndex, 'IntAttributeName', int ValueToAdd); // Returns value before it was incremented.\n"),
+			"int {0}_AtomicAddInt(uint DataIndex, uint ElementIndex, 'IntAttributeName', int ValueToAdd); // Returns value before it was incremented.\n"
+			"uint {0}_AtomicMaxUint(uint DataIndex, uint ElementIndex, 'IntAttributeName', uint ValueToMax); // Returns value before max operation.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
@@ -1063,7 +1064,8 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 			"uint4 {0}_Load4(uint FirstElementIndex);\n"
 			"void {0}_Store(uint ElementIndex, uint Value);\n"
 			"void {0}_Store4(uint FirstElementIndex, uint4 Value);\n"
-			"uint {0}_AtomicAdd(uint ElementIndex, uint ValueToAdd); // Returns value before add.\n"),
+			"uint {0}_AtomicAdd(uint ElementIndex, uint ValueToAdd); // Returns value before add.\n"
+			"uint {0}_AtomicMax(uint ElementIndex, uint ValueToMax); // Returns value before max operation.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");

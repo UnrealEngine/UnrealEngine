@@ -7,7 +7,7 @@
 #include "PCGManagedResourceContainer.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGKernelHelpers.h"
-#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
+#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
@@ -181,18 +181,19 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
 		CreateParams.NodeOutputPinsToWire.Empty();
 
-		UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+		UPCGSMSpawnerAnalysisKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGSMSpawnerAnalysisKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 		CountKernel->SetAttributeName(SelectorByAttribute ? SelectorByAttribute->AttributeName : SelectorPrimitiveData->PrimitiveIndexAttribute);
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
 		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
-		CountKernel->SetBucketExtent(GetCullingCellSize());
+		CountKernel->SetCullingCellExtent(GetCullingCellSize());
 
 		if (SelectorPrimitiveData)
 		{
 			// The max number of unique primitives indices is the num elements in the input primitive data table.
 			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::UniqueValueTable);
-			OutEdges.Emplace(FPCGPinReference(PCGStaticMeshSpawner::PrimitiveTablePinLabel), FPCGPinReference(CountKernel, PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel));
+			CountKernel->SetMeshAttributeName(SelectorPrimitiveData->MeshAttribute);
+			OutEdges.Emplace(FPCGPinReference(PCGStaticMeshSpawner::PrimitiveTablePinLabel), FPCGPinReference(CountKernel, PCGAttributeAnalysisKernelConstants::UniqueValueTablePinLabel));
 		}
 		else
 		{
@@ -200,6 +201,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		}
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel));
+		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel));
 	}
 }
 

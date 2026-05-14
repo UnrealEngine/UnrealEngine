@@ -236,6 +236,9 @@ void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPin
 
 	// Used when spawning from primitive table. This data is not actually used by the kernel/on the GPU.
 	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel, FPCGDataTypeInfoParam::AsId());
+
+	// Used to receive per-culling-cell min/max position data.
+	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
 }
 
 void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
