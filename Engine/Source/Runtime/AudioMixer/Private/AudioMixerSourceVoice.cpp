@@ -48,6 +48,7 @@ namespace Audio
 		bEnableBusSends = false;
 		bEnableBaseSubmix = false;
 		bEnableSubmixSends = false;
+		bHasAttenuationSubmixSends = false;
 		bStopFadedOut = false;
 
 		PitchModBase = TNumericLimits<float>::Max();
@@ -70,6 +71,7 @@ namespace Audio
 			bEnableBusSends = InitParams.bEnableBusSends;
 			bEnableBaseSubmix = InitParams.bEnableBaseSubmix;
 			bEnableSubmixSends = InitParams.bEnableSubmixSends;
+			bHasAttenuationSubmixSends = InitParams.bHasAttenuationSubmixSends;
 
 			bIsBus = InitParams.AudioBusId != INDEX_NONE;
 
@@ -436,6 +438,6 @@ namespace Audio
 
 	bool FMixerSourceVoice::IsRenderingToSubmixes() const
 	{
-		return bEnableBaseSubmix || bEnableSubmixSends;
+		return bEnableBaseSubmix || bEnableSubmixSends || bHasAttenuationSubmixSends;
 	}
 }

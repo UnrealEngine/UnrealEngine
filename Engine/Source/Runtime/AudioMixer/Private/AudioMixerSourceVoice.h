@@ -170,6 +170,7 @@ namespace Audio
 		uint16 bEnableBusSends : 1;
 		uint16 bEnableBaseSubmix : 1;
 		uint16 bEnableSubmixSends : 1;
+		uint16 bHasAttenuationSubmixSends : 1;
 
 		bool IsRenderingToSubmixes() const;
 	};

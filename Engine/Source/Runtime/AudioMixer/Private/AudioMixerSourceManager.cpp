@@ -879,6 +879,7 @@ namespace Audio
 			SourceInfo.bEnableBusSends = false;
 			SourceInfo.bEnableBaseSubmix = false;
 			SourceInfo.bEnableSubmixSends = false;
+			SourceInfo.bHasAttenuationSubmixSends = false;
 			SourceInfo.bIsVorbis = false;
 			SourceInfo.bHasPreDistanceAttenuationSend = false;
 			SourceInfo.bModFiltersUpdated = false;
@@ -1269,6 +1270,7 @@ namespace Audio
 		SourceInfo.bEnableBusSends = false;
 		SourceInfo.bEnableBaseSubmix = false;
 		SourceInfo.bEnableSubmixSends = false;
+		SourceInfo.bHasAttenuationSubmixSends = false;
 		SourceInfo.bHasPreDistanceAttenuationSend = false;
 		SourceInfo.bModFiltersUpdated = false;
 
@@ -1566,6 +1568,7 @@ namespace Audio
 			SourceInfo.bEnableBusSends = InitParams.bEnableBusSends;
 			SourceInfo.bEnableBaseSubmix = InitParams.bEnableBaseSubmix;
 			SourceInfo.bEnableSubmixSends = InitParams.bEnableSubmixSends;
+			SourceInfo.bHasAttenuationSubmixSends = InitParams.bHasAttenuationSubmixSends;
 
 			// Copy the source effect chain if the channel count is less than or equal to the number of channels supported by the effect chain
 			if (InitParams.NumInputChannels <= InitParams.SourceEffectChainMaxSupportedChannels)
@@ -4442,7 +4445,7 @@ namespace Audio
 
 	bool FMixerSourceManager::FSourceInfo::IsRenderingToSubmixes() const
 	{
-		return bEnableBaseSubmix || bEnableSubmixSends;
+		return bEnableBaseSubmix || bEnableSubmixSends || bHasAttenuationSubmixSends;
 	}
 
 	void FMixerSourceManager::DoStallDiagnostics()

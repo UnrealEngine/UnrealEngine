@@ -485,6 +485,7 @@ namespace Audio
 			InitParams.bEnableBusSends = WaveInstance->bEnableBusSends;
 			InitParams.bEnableBaseSubmix = WaveInstance->bEnableBaseSubmix && !bForceAudioLinkOnAllSourcesCVAr;
 			InitParams.bEnableSubmixSends = WaveInstance->bEnableSubmixSends;
+			InitParams.bHasAttenuationSubmixSends = WaveInstance->AttenuationSubmixSends.Num() > 0;
 			InitParams.PlayOrder = WaveInstance->GetPlayOrder();
 			InitParams.ActiveSoundPlayOrder = WaveInstance->ActiveSound != nullptr ? WaveInstance->ActiveSound->GetPlayOrder() : INDEX_NONE;
 			bPreviousBusEnablement = WaveInstance->bEnableBusSends;
@@ -1561,11 +1562,7 @@ namespace Audio
 			OutTouchedSubmixes.Add(SubmixInstance);
 
 			// calculate send level based on distance if that method is enabled
-			if (!WaveInstance->bEnableSubmixSends)
-			{
-				SendLevel = 0.0f;
-			}
-			else if (InSendInfo.SendLevelControlMethod == ESendLevelControlMethod::Manual)
+			if (InSendInfo.SendLevelControlMethod == ESendLevelControlMethod::Manual)
 			{
 				if (InSendInfo.DisableManualSendClamp)
 				{
@@ -1684,16 +1681,22 @@ namespace Audio
 		TouchedSubmixes.Add(PreviousSubmixResolved);
 
 		// Attenuation Submix Sends. (these come from Attenuation assets).
-		// These are largely identical to SoundSubmix Sends, but don't specify a send stage, so we pass one here.		
+		// Gated independently by FSoundAttenuationSettings::bEnableSubmixSends upstream in
+		// FActiveSound::ParseAttenuation, so we do NOT gate them on the SoundBase's flag here.
 		for (const FAttenuationSubmixSendSettings& SendSettings : WaveInstance->AttenuationSubmixSends)
 		{
 			UpdateSubmixSendLevels(SendSettings, EMixerSourceSubmixSendStage::PostDistanceAttenuation, TouchedSubmixes);
 		}
-		
-		// Sound submix Sends. (these come from SoundBase derived assets).
-		for (FSoundSubmixSendInfo& SendInfo : WaveInstance->SoundSubmixSends)
+
+		// Sound submix Sends. (these come from SoundBase derived assets) — gated by SoundBase->bEnableSubmixSends.
+		// When the gate is closed the loop is skipped; the cleanup loop below will call ClearSubmixSendInfo
+		// for any submix that was previously sent to but is no longer in TouchedSubmixes.
+		if (WaveInstance->bEnableSubmixSends)
 		{
-			UpdateSubmixSendLevels(SendInfo, MixerSourcePrivate::SubmixSendStageToMixerSourceSubmixSendStage(SendInfo.SendStage), TouchedSubmixes);
+			for (FSoundSubmixSendInfo& SendInfo : WaveInstance->SoundSubmixSends)
+			{
+				UpdateSubmixSendLevels(SendInfo, MixerSourcePrivate::SubmixSendStageToMixerSourceSubmixSendStage(SendInfo.SendStage), TouchedSubmixes);
+			}
 		}
 		
 		// Anything we haven't touched this update we should now clear.

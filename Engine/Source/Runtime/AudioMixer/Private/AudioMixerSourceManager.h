@@ -182,6 +182,7 @@ namespace Audio
 		bool bEnableBusSends = false;
 		bool bEnableBaseSubmix = false;
 		bool bEnableSubmixSends = false;
+		bool bHasAttenuationSubmixSends = false;
 		bool bIsVorbis = false;
 		bool bIsSoundfield = false;
 		bool bIsSeeking = false;
@@ -584,6 +585,7 @@ namespace Audio
 			uint8 bEnableBusSends : 1;
 			uint8 bEnableBaseSubmix : 1;
 			uint8 bEnableSubmixSends : 1;
+			uint8 bHasAttenuationSubmixSends : 1;
 			uint8 bIsVorbis:1;
 			uint8 bIsSoundfield:1;
 			uint8 bHasPreDistanceAttenuationSend:1;
