@@ -72,7 +72,7 @@ struct FWordMutexQueueNode
 	template <bool bAvoidsTemporaryInstances = WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>>
 		requires bAvoidsTemporaryInstances
 	inline FWordMutexQueueNode()
-		: Event([]() -> FPlatformManualResetEvent&
+		: Event([]() -> FPlatformManualResetEvent& //-V546
 		{
 			thread_local WordMutex::Private::FThreadLocalEvent ThreadEvent;
 			FPlatformManualResetEvent& LocalEvent = ThreadEvent.Get();
