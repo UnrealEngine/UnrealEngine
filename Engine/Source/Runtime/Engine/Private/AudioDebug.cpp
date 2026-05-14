@@ -2602,7 +2602,7 @@ namespace Audio
 	}
 
 	void FAudioDebugger::CollectSubmixHierarchyNames(const TObjectPtr<USoundSubmix>& InSubmix,
-													 const TObjectPtr<USoundSubmix>& InMasterSubmix,
+													 const TObjectPtr<USoundSubmix>& InMainSubmix,
 													 const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix,
 													 TSet<FName>& OutNames) const
 	{
@@ -2613,7 +2613,7 @@ namespace Audio
 
 		// Walk up via ParentSubmix to collect ancestors.
 		// When an orphan submix (nullptr parent, non-dynamic) is encountered,
-		// continue to BaseDefault (or Master if no BaseDefault) to mirror
+		// continue to BaseDefault (or Main if no BaseDefault) to mirror
 		// the implicit routing the mixer applies at runtime.
 		TObjectPtr<USoundSubmixBase> Ancestor = InSubmix;
 		while (Ancestor)
@@ -2640,7 +2640,7 @@ namespace Audio
 				Ancestor = Parented->ParentSubmix;
 			}
 			// If no parent is defined explicitly, audio mixer will implicitly route the
-			// submix to the base default submix (if defined) or the master submix
+			// submix to the base default submix (if defined) or the main submix
 			// 
 			// Early out for dynamic submixes - the mixer explicitly skips auto-connecting these
 			// as they only connect via DynamicConnect() - if no parent is supplied they are considered
@@ -2649,14 +2649,14 @@ namespace Audio
 			{
 				break;
 			}
-			// Base default submix takes priority over master submix if project defines one
+			// Base default submix takes priority over main submix if project defines one
 			else if (InBaseDefaultSubmix && Ancestor != InBaseDefaultSubmix)
 			{
 				Ancestor = InBaseDefaultSubmix;
 			}
-			else if (InMasterSubmix && Ancestor != InMasterSubmix)
+			else if (InMainSubmix && Ancestor != InMainSubmix)
 			{
-				Ancestor = InMasterSubmix;
+				Ancestor = InMainSubmix;
 			}
 			// No parent - end of chain
 			else
@@ -2692,15 +2692,15 @@ namespace Audio
 
 	void FAudioDebugger::RefreshComputedSubmixMuteSoloChain()
 	{
-		// Grab the master submix and base default submix (if defined)
+		// Grab the main submix and base default submix (if defined)
 		const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
 
-		TObjectPtr<USoundSubmix> MasterSubmix = nullptr;
+		TObjectPtr<USoundSubmix> MainSubmix = nullptr;
 		TObjectPtr<USoundSubmix> BaseDefaultSubmix = nullptr;
 
 		if (AudioSettings != nullptr)
 		{
-			MasterSubmix = Cast<USoundSubmix>(AudioSettings->MasterSubmix.TryLoad());
+			MainSubmix = Cast<USoundSubmix>(AudioSettings->MasterSubmix.TryLoad());
 
 			if (AudioSettings->BaseDefaultSubmix.IsValid())
 			{
@@ -2709,8 +2709,8 @@ namespace Audio
 		}
 
 		TSet<FName> ComputedSoloNames;
-		ProcessExplicitlySoloedSubmixChains(MasterSubmix, BaseDefaultSubmix, ComputedSoloNames);
-		ProcessExplicitlySoloedMasterSubmixChains(MasterSubmix, BaseDefaultSubmix, ComputedSoloNames);
+		ProcessExplicitlySoloedSubmixChains(MainSubmix, BaseDefaultSubmix, ComputedSoloNames);
+		ProcessExplicitlySoloedMainSubmixChains(MainSubmix, BaseDefaultSubmix, ComputedSoloNames);
 
 		TSet<FName> ComputedMuteNames = ExplicitlyMutedSubmixes.Difference(ExplicitlySoloedSubmixes);
 
@@ -2721,7 +2721,7 @@ namespace Audio
 		});
 	}
 
-	void FAudioDebugger::ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	void FAudioDebugger::ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
 	{
 		// Iterate through the submixes that have been explicitly soloed.
 		// For each one - collect the names of submixes in their hierarchy
@@ -2737,28 +2737,28 @@ namespace Audio
 			// Submixes that have been explicitly soloed are always soloed
 			OutComputedSoloNames.Add(SoloedName);
 
-			AddImplicitSolosFromHierarchy(Submix, InMasterSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
+			AddImplicitSolosFromHierarchy(Submix, InMainSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
 		}
 	}
 
-	void FAudioDebugger::ProcessExplicitlySoloedMasterSubmixChains(const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	void FAudioDebugger::ProcessExplicitlySoloedMainSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
 	{
-		// When Master or BaseDefault is directly soloed, also collect orphan submixes
+		// When Main or BaseDefault is directly soloed, also collect orphan submixes
 		// (no explicit parent, non-dynamic) that implicitly route there at runtime,
 		// and walk their full descendant chains.
 
-		const FName MasterSubmixName = InMasterSubmix ? InMasterSubmix->GetFName() : NAME_None;
+		const FName MainSubmixName = InMainSubmix ? InMainSubmix->GetFName() : NAME_None;
 		const FName BaseDefaultSubmixName = InBaseDefaultSubmix ? InBaseDefaultSubmix->GetFName() : NAME_None;
 
-		const bool bExplicitlySoloedMasterOrBaseDefault = ExplicitlySoloedSubmixes.Contains(MasterSubmixName)
+		const bool bExplicitlySoloedMainOrBaseDefault = ExplicitlySoloedSubmixes.Contains(MainSubmixName)
 														|| ExplicitlySoloedSubmixes.Contains(BaseDefaultSubmixName);
 
-		if (!bExplicitlySoloedMasterOrBaseDefault)
+		if (!bExplicitlySoloedMainOrBaseDefault)
 		{
 			return;
 		}
 
-		// At least one of the master submixes is explicitly soloed
+		// At least one of the main submixes is explicitly soloed
 		// Find all submixes with no linked parent and implicitly link them (mirroring audio mixer behaviour)
 		for (TObjectIterator<USoundSubmix> It; It; ++It)
 		{
@@ -2778,25 +2778,25 @@ namespace Audio
 
 			// If the base default submix is defined, and this is not the base default submix, this submix will route to the base default
 			const bool bRoutesToBaseDefault = BaseDefaultSubmixName != NAME_None && SubmixName != BaseDefaultSubmixName;
-			const FName ImplicitParentName = bRoutesToBaseDefault ? BaseDefaultSubmixName : MasterSubmixName;
+			const FName ImplicitParentName = bRoutesToBaseDefault ? BaseDefaultSubmixName : MainSubmixName;
 
-			// If the implicit submix we are linked to (base or master) is not soloed, skip
+			// If the implicit submix we are linked to (base or main) is not soloed, skip
 			if (!OutComputedSoloNames.Contains(ImplicitParentName))
 			{
 				continue;
 			}
 
-			AddImplicitSolosFromHierarchy(Submix, InMasterSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
+			AddImplicitSolosFromHierarchy(Submix, InMainSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
 		}
 	}
 
-	void FAudioDebugger::AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	void FAudioDebugger::AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
 	{
 		// Grab the submix chain connected to this submix
 		// The additional submixes in this chain will be
 		// implicitly soloed
 		TSet<FName> HierarchyNames;
-		CollectSubmixHierarchyNames(InSubmix, InMasterSubmix, InBaseDefaultSubmix, HierarchyNames);
+		CollectSubmixHierarchyNames(InSubmix, InMainSubmix, InBaseDefaultSubmix, HierarchyNames);
 
 		for (const FName& Name : HierarchyNames)
 		{
