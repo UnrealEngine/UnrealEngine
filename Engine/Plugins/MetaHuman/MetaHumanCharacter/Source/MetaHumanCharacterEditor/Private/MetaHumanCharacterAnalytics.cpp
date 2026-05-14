@@ -79,7 +79,6 @@ namespace UE::MetaHuman::Analytics
 				return;
 			}
 			const FString FullEventName = EventNamePrefix + EventName;
-
 			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
 		}
 
@@ -98,6 +97,63 @@ namespace UE::MetaHuman::Analytics
 					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("LegacyBodyType"), static_cast<int32>(BodyType)));
 				}
 			}
+		}
+
+		/**
+		 * Optional overrides for tool-name suffixes. Keyed on the RAW command identifier (e.g. "BeginPresetsTool"). Starts empty
+		 */
+		const TMap<FString, FString>& GetToolNameOverrides()
+		{
+			static const TMap<FString, FString> Overrides = {
+				// Example placeholder, leave empty unless a tool's stripped name reads poorly on the wire.
+				// { TEXT("BeginSomeTool"), TEXT("FriendlyName") },
+			};
+			return Overrides;
+		}
+
+
+		FString DeriveToolEventSuffix(const FString& ToolNameString)
+		{
+			if (ToolNameString.IsEmpty())
+			{
+				return TEXT("Unknown");
+			}
+
+			if (const FString* Override = GetToolNameOverrides().Find(ToolNameString))
+			{
+				return *Override;
+			}
+
+			FString Result = ToolNameString;
+
+			if (Result.StartsWith(TEXT("Begin"), ESearchCase::CaseSensitive))
+			{
+				Result.RightChopInline(5, EAllowShrinking::No);
+			}
+
+			if (Result.EndsWith(TEXT("Tools"), ESearchCase::CaseSensitive))
+			{
+				Result.LeftChopInline(5, EAllowShrinking::No);
+			}
+			else if (Result.EndsWith(TEXT("Tool"), ESearchCase::CaseSensitive))
+			{
+				Result.LeftChopInline(4, EAllowShrinking::No);
+			}
+
+			if (Result.IsEmpty())
+			{
+				return TEXT("Unknown");
+			}
+
+			for (const TCHAR C : Result)
+			{
+				if (!FChar::IsAlnum(C) && C != TEXT('_'))
+				{
+					return TEXT("Unknown");
+				}
+			}
+
+			return Result;
 		}
 	}
 
@@ -203,23 +259,9 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
 		}
 
-		static TArray<FString, TInlineAllocator<4>> ToolNameIds =
-		{
-			TEXT("Blend"),
-			TEXT("Sculpt"),
-			TEXT("Model"),
-			TEXT("Move")
-		};
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ToolNameVersion"), TEXT("2")));
 
-		FString ToolEventId = TEXT("Unknown");
-		for (int32 ToolNameIdIndex = 0; ToolNameIdIndex < ToolNameIds.Num(); ToolNameIdIndex++)
-		{
-			if (ToolNameString.Contains(ToolNameIds[ToolNameIdIndex]))
-			{
-				ToolEventId = ToolNameIds[ToolNameIdIndex];
-				break;
-			}
-		}
+		const FString ToolEventId = Private::DeriveToolEventSuffix(ToolNameString);
 		FinishRecordEvent(TEXT("ToolActivate.") + ToolEventId, EventAttributes);
 	}
 
