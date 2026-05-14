@@ -126,10 +126,12 @@ struct FRigJointRecord
 	// Cached joint component pointer (see FRigBodyRecord for rationale).
 	FCachedRigComponent             CachedPhysicsJointComponent;
 
-	// These keys are filled in when the record is created, even if the original key is set to pick
-	// up the components automatically.
-	FRigComponentKey                ParentBodyComponentKey;
-	FRigComponentKey                ChildBodyComponentKey;
+	// Cached parent/child body components. These keys are filled in when the record is created,
+	// even if the original key is set to pick up the components automatically. Cached so the
+	// per-tick joint update can skip both the component TMap lookup and (via GetGlobalTransform
+	// on the cache) the element key TMap lookup.
+	FCachedRigComponent             CachedParentBodyComponent;
+	FCachedRigComponent             CachedChildBodyComponent;
 
 	// Things that are updated as the simulation progresses
 
@@ -150,10 +152,10 @@ struct FRigControlRecord
 	// Cached control component pointer (see FRigBodyRecord for rationale).
 	FCachedRigComponent             CachedPhysicsControlComponent;
 
-	// These keys are filled in when the record is created, even if the original key is set to pick
-	// up the components automatically.
-	FRigComponentKey                ParentBodyComponentKey;
-	FRigComponentKey                ChildBodyComponentKey;
+	// Cached parent/child body components (see FRigJointRecord for rationale). An invalid
+	// parent here indicates a sim-space control attached to the simulation actor.
+	FCachedRigComponent             CachedParentBodyComponent;
+	FCachedRigComponent             CachedChildBodyComponent;
 
 	// Things that are updated as the simulation progresses
 
