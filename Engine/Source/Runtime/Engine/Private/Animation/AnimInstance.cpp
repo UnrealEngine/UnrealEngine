@@ -3795,6 +3795,12 @@ void UAnimInstance::GetLinkedAnimGraphInstancesByTag(FName InTag, TArray<UAnimIn
 
 void UAnimInstance::LinkAnimGraphByTag(FName InTag, TSubclassOf<UAnimInstance> InClass)
 {
+	// This can be called from Blueprint, make sure no async work is ongoing
+	if (USkeletalMeshComponent* MeshComp = GetSkelMeshComponent())
+	{
+		HandleExistingParallelEvaluationTask(MeshComp);
+	}
+
 	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
 	{
 		if (const FAnimSubsystem_Tag* TagSubsystem = AnimBlueprintClass->FindSubsystem<FAnimSubsystem_Tag>())
@@ -3816,6 +3822,12 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 		UE_LOGF(LogAnimation, Warning, "Performing linked layer operations in initialization may produce unexpected results, please use the BlueprintLinkedAnimationLayersInitialized event to perform linked layer operations.");
 	}
 #endif
+
+	// This can be called from Blueprint, make sure no async work is ongoing
+	if (USkeletalMeshComponent* MeshComp = GetSkelMeshComponent())
+	{
+		HandleExistingParallelEvaluationTask(MeshComp);
+	}
 	
 	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
 	{
