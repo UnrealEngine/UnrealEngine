@@ -7379,13 +7379,19 @@ bool FDetailKeyFrameCacheAndHandler::IsPropertyKeyable(const UClass* InObjectCla
 		return true;
 	}
 
-	if (InObjectClass->IsChildOf(UAnimDetailsProxyInteger::StaticClass()) && 
+	if (InObjectClass->IsChildOf(UAnimDetailsProxyInteger::StaticClass()) &&
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyInteger, Integer))
 	{
 		return true;
 	}
 
-	if (InObjectClass->IsChildOf(UAnimDetailsProxyBool::StaticClass()) && 
+	if (InObjectClass->IsChildOf(UAnimDetailsProxyEnum::StaticClass()) &&
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyEnum, Enum))
+	{
+		return true;
+	}
+
+	if (InObjectClass->IsChildOf(UAnimDetailsProxyBool::StaticClass()) &&
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyBool, Bool))
 	{
 		return true;
