@@ -925,7 +925,37 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		SlowTask.EnterProgressFrame();
 
 		// STAGE III: Sort into correct compilation order. We want to compile root types before their derived (child) types:
-		auto HierarchyDepthSortFn = [](const FCompilerData& CompilerDataA, const FCompilerData& CompilerDataB)
+
+		// Compute each blueprint's intended hierarchy depth using ParentClass (not the
+		// stale GeneratedClass->SuperStruct). When the parent is itself in the compile
+		// batch we recurse so the full chain is resolved correctly.
+		TMap<const UBlueprint*, int32> IntendedDepths;
+		const auto ComputeIntendedDepth = [&](const UBlueprint* BP, auto& Self) -> int32
+		{
+			if (const int32* Cached = IntendedDepths.Find(BP))
+			{
+				return *Cached;
+			}
+			IntendedDepths.Add(BP, 0); // cycle guard against malformed hierarchies
+			int32 Depth = 0;
+			for (UClass* Iter = BP->ParentClass; Iter; Iter = Iter->GetSuperClass())
+			{
+				++Depth;
+				if (const UBlueprint* ParentBP = Cast<UBlueprint>(Iter->ClassGeneratedBy))
+				{
+					Depth += Self(ParentBP, Self);
+					break;
+				}
+			}
+			IntendedDepths.Add(BP, Depth);
+			return Depth;
+		};
+		for (FCompilerData& Data : CurrentlyCompilingBPs)
+		{
+			ComputeIntendedDepth(Data.BP, ComputeIntendedDepth);
+		}
+
+		auto HierarchyDepthSortFn = [&IntendedDepths](const FCompilerData& CompilerDataA, const FCompilerData& CompilerDataB)
 		{
 			UBlueprint& A = *(CompilerDataA.BP);
 			UBlueprint& B = *(CompilerDataB.BP);
@@ -943,7 +973,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			}
 
 			// BPs that do not yet have classes should be compiled last,
-			// so that we can guarantee their parent class is compiled 
+			// so that we can guarantee their parent class is compiled
 			// before them. We know they do not yet have child types
 			// because they have no class themselves:
 			if(A.GeneratedClass == nullptr && B.GeneratedClass == nullptr)
@@ -959,7 +989,13 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 				return true;
 			}
 
-			return FBlueprintCompileReinstancer::ReinstancerOrderingFunction(A.GeneratedClass, B.GeneratedClass);
+			const int32 DepthA = IntendedDepths.FindRef(&A);
+			const int32 DepthB = IntendedDepths.FindRef(&B);
+			if (DepthA != DepthB)
+			{
+				return DepthA < DepthB;
+			}
+			return A.GetFName().LexicalLess(B.GetFName());
 		};
 		CurrentlyCompilingBPs.Sort( HierarchyDepthSortFn );
 
