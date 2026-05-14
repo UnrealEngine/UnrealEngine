@@ -477,7 +477,15 @@ void UTakeRecorderSources::SetSectionStartTimecode(UMovieSceneSubSection* SubSec
 	SubSection->ExpandToFrame(RecordStartFrame + FFrameNumber(1));
 	SubSection->SetStartFrame(TRangeBound<FFrameNumber>::Inclusive(RecordStartFrame));
 
-	SubSection->GetSequence()->GetMovieScene()->SetPlaybackRange(TRange<FFrameNumber>(RecordStartFrame, RecordStartFrame + 1));
+	// If the section does not have a valid sequence, do not attempt to access it.
+	// It may not be valid if it was never created properly, such as when recording into a locked sequence.
+	if (UMovieSceneSequence* SubSectionSequence = SubSection->GetSequence())
+	{
+		if (UMovieScene* SubSectionMovieScene = SubSectionSequence->GetMovieScene())
+		{
+			SubSectionMovieScene->SetPlaybackRange(TRange<FFrameNumber>(RecordStartFrame, RecordStartFrame + 1));
+		}
+	}
 }
 
 
