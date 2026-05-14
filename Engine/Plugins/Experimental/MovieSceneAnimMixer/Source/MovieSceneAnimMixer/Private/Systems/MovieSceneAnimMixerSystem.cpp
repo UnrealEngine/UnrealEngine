@@ -155,93 +155,95 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 		const bool bHasLocation = !MixerEntry.RootMotionSettings->RootLocation.IsZero();
 		const bool bHasRotation = !MixerEntry.RootMotionSettings->RootRotation.IsIdentity();
 
-		if (MixerEntry.RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Override)
+		const EMovieSceneRootMotionTransformMode Mode = MixerEntry.RootMotionSettings->TransformMode;
+
+		// Per-frame offsets driven by TransformMode.
+		switch (Mode)
 		{
-			Conversion |= ESpaceConversions::RootTransformOverride;
-			RootTransform = FTransform(
-				MixerEntry.RootMotionSettings->RootRotation,
-				MixerEntry.RootMotionSettings->RootLocation);
-		}
-		else if (MixerEntry.RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Offset)
-		{
-			if (bHasLocation || bHasRotation)
-			{
-				Conversion |= ESpaceConversions::RootTransformOffset;
-				RootOffsetOrigin = MixerEntry.RootMotionSettings->RootOriginLocation;
+			case EMovieSceneRootMotionTransformMode::Override:
+				Conversion |= ESpaceConversions::RootTransformOverride;
 				RootTransform = FTransform(
 					MixerEntry.RootMotionSettings->RootRotation,
 					MixerEntry.RootMotionSettings->RootLocation);
-			}
+				break;
+
+			case EMovieSceneRootMotionTransformMode::Offset:
+			case EMovieSceneRootMotionTransformMode::AccumulatedOffset:
+			case EMovieSceneRootMotionTransformMode::BoneMatch:
+				if (bHasLocation || bHasRotation)
+				{
+					Conversion |= ESpaceConversions::RootTransformOffset;
+					RootOffsetOrigin = MixerEntry.RootMotionSettings->RootOriginLocation;
+					RootTransform = FTransform(
+						MixerEntry.RootMotionSettings->RootRotation,
+						MixerEntry.RootMotionSettings->RootLocation);
+				}
+				if (Mode == EMovieSceneRootMotionTransformMode::BoneMatch
+					&& MixerEntry.BoneMatchTransform.IsSet())
+				{
+					Conversion |= ESpaceConversions::BoneMatchOffset;
+				}
+				break;
+
+			case EMovieSceneRootMotionTransformMode::Asset:
+			default:
+				break;
 		}
-		else if (MixerEntry.RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::AccumulatedOffset)
+
+		// A section only uses the cache when it asked to. Otherwise a prior
+		// section's entry would silently anchor this one.
+		const bool bWantsCrossSectionAccumulation =
+			Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+		const bool bWantsLoopAccumulation =
+			MixerEntry.RootMotionSettings->LoopMode == EMovieSceneAnimLoopMode::AccumulatedOffset
+			&& Mode != EMovieSceneRootMotionTransformMode::Override;
+
+		if (bWantsCrossSectionAccumulation || bWantsLoopAccumulation)
 		{
 			UMovieSceneSection* OwnerSection = Cast<UMovieSceneSection>(MixerEntry.EntityOwner.ResolveObjectPtr());
 			UMovieSceneAnimationMixerTrack* MixerTrack = OwnerSection
 				? OwnerSection->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
+			UMovieSceneRootMotionSection* RootMotionSection = nullptr;
 			if (MixerTrack)
 			{
 				if (auto* TargetDecoration = MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>())
 				{
-					if (auto* RootMotionSection = TargetDecoration->GetRootMotionSection())
-					{
-						FFrameTime SectionStart(OwnerSection->HasStartFrame()
-							? OwnerSection->GetInclusiveStartFrame() : FFrameNumber(0));
-
-						FFrameTime CurrentTime = SectionStart;
-						if (Context.Linker && MixerEntry.InstanceHandle.IsValid())
-						{
-							CurrentTime = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle).GetTime();
-						}
-
-						bUseAccumulatedOffset = !RootMotionSection->AccumulatedOffsetCache.IsEmpty()
-							&& RootMotionSection->AccumulatedOffsetCache[0].StartFrame <= SectionStart;
-
-						if (bUseAccumulatedOffset)
-						{
-							Conversion |= ESpaceConversions::AccumulatedOffset;
-							ResolvedAnimSpaceAccumulatedTransform =
-								RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(CurrentTime, OwnerSection);
-						}
-					}
+					RootMotionSection = TargetDecoration->GetRootMotionSection();
 				}
+			}
+
+			if (RootMotionSection && OwnerSection)
+			{
+				const FFrameTime SectionStart(OwnerSection->HasStartFrame()
+					? OwnerSection->GetInclusiveStartFrame() : FFrameNumber(0));
+
+				bUseAccumulatedOffset = RootMotionSection->HasApplicableAccumulatedEntry(
+					SectionStart, OwnerSection, bWantsCrossSectionAccumulation);
 
 				if (bUseAccumulatedOffset)
 				{
+					FFrameTime CurrentTime = SectionStart;
+					if (Context.Linker && MixerEntry.InstanceHandle.IsValid())
+					{
+						CurrentTime = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle).GetTime();
+					}
+
+					Conversion |= ESpaceConversions::AccumulatedOffset;
+					ResolvedAnimSpaceAccumulatedTransform =
+						RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(
+							CurrentTime, OwnerSection, bWantsCrossSectionAccumulation);
+
 					if (auto* Settings = OwnerSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
 					{
 						if (Settings->bInitialRootTransformValid && Context.Linker && MixerEntry.InstanceHandle.IsValid())
 						{
-							const FMovieSceneContext& MovieContext = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
+							const FMovieSceneContext& MovieContext =
+								Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
 							ResolvedInitialRootTransform = Settings->GetInitialRootTransformAtTime(
 								MovieContext.GetTime(), MovieContext.GetFrameRate());
 						}
 					}
 				}
-			}
-
-			if (bHasLocation || bHasRotation)
-			{
-				Conversion |= ESpaceConversions::RootTransformOffset;
-				RootOffsetOrigin = MixerEntry.RootMotionSettings->RootOriginLocation;
-				RootTransform = FTransform(
-					MixerEntry.RootMotionSettings->RootRotation,
-					MixerEntry.RootMotionSettings->RootLocation);
-			}
-		}
-		else if (MixerEntry.RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::BoneMatch)
-		{
-			if (MixerEntry.BoneMatchTransform.IsSet())
-			{
-				Conversion |= ESpaceConversions::BoneMatchOffset;
-			}
-
-			if (bHasLocation || bHasRotation)
-			{
-				Conversion |= ESpaceConversions::RootTransformOffset;
-				RootOffsetOrigin = MixerEntry.RootMotionSettings->RootOriginLocation;
-				RootTransform = FTransform(
-					MixerEntry.RootMotionSettings->RootRotation,
-					MixerEntry.RootMotionSettings->RootLocation);
 			}
 		}
 	}

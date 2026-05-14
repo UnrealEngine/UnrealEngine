@@ -207,6 +207,14 @@ public:
 			== (uint8)EMovieSceneRootMotionKeepState::KeepState;
 	}
 
+	UPROPERTY()
+	FMovieSceneByteChannelDefaultOnly LoopModeChannel;
+
+	EMovieSceneAnimLoopMode GetLoopMode() const
+	{
+		return (EMovieSceneAnimLoopMode)LoopModeChannel.GetDefault().Get((uint8)EMovieSceneAnimLoopMode::AccumulatedOffset);
+	}
+
 	// Cached initial root transform at the section's start time, computed via
 	// isolated bake evaluation. Used by AccumulatedOffset mode to compute the
 	// delta from the animation's starting position.

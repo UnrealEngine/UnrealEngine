@@ -99,18 +99,22 @@ public:
 	/** Get the accumulated offset at a given time (world space) */
 	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetAt(FFrameTime Time) const;
 
-	/** Get the accumulated offset at a given time, only considering entries
-	 *  owned by the given section or from before the section's start. */
-	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const;
+	/** Section-filtered accumulated offset lookup. bAllowCrossSection lets the
+	 *  query see entries owned by other sections that fall before this section's
+	 *  start, for AccumulatedOffset-style chaining. */
+	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const;
 
 	/** Get the accumulated offset at a given time in animation space (pre-world conversion) */
 	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetAt(FFrameTime Time) const;
 
-	/** Get the anim-space accumulated offset, section-filtered. */
-	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const;
+	/** Anim-space variant of GetAccumulatedOffsetForSection. */
+	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const;
+
+	/** Existence check using the same filter rules as GetAccumulatedOffsetForSection. */
+	MOVIESCENEANIMMIXER_API bool HasApplicableAccumulatedEntry(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const;
 
 private:
-	FTransform FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace) const;
+	FTransform FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace, bool bAllowCrossSection) const;
 
 public:
 	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
