@@ -25,6 +25,8 @@ class FRHISamplerState;
 struct IPooledRenderTarget;
 class UTexture;
 class USceneCaptureComponent2D;
+class AActor;
+class FRenderTarget;
 
 enum class EPostProcessMaterialInput : uint32;
 
@@ -290,6 +292,24 @@ namespace UE
 		};
 
 		/**
+		 * Per-frame filter restricting compositing to a single viewport. Populated by the host
+		 * (see ACompositeActor) when ACompositeActor::bRestrictToActiveViewport is enabled, and
+		 * stored as a TOptional so the unset state represents "no restriction".
+		 * TargetRenderTarget is used for pointer comparison only and never dereferenced.
+		 *
+		 * Read only on the game thread today (see SVE::SetupView). Any future render-thread
+		 * consumer should reconsider TWeakObjectPtr / raw-pointer thread-safety before reading.
+		 */
+		struct FActiveViewportFilter
+		{
+			/** Target view actor, matched against FSceneView::ViewActor. */
+			TWeakObjectPtr<const AActor> TargetViewActor;
+
+			/** Target viewport render target (editor only). Pointer comparison only. */
+			const FRenderTarget* TargetRenderTarget = nullptr;
+		};
+
+		/**
 		 * Render-thread struct for scene view extension render work per frame.
 		 *
 		 * Populated on the game thread (typically via UCompositeCoreSubsystem::SetRenderWork)
@@ -326,6 +346,9 @@ namespace UE
 
 			/** View modes for which the compositing is allowed. */
 			TSet<EViewModeIndex> AllowedViewModes;
+
+			/** Optional per-frame filter restricting compositing to a single viewport (see FActiveViewportFilter). */
+			TOptional<FActiveViewportFilter> ActiveViewportFilter;
 
 			/** List of scene captures to render-update this frame. */
 			TArray<TWeakObjectPtr<USceneCaptureComponent2D>> SceneCapturesUpdateQueue;

@@ -130,8 +130,9 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 {
 	bHasCustomRenderWork = !InWork.IsEmpty();
 	MainRenderMode = MoveTemp(InWork.MainRenderMode);
-	// Copy since view modes are used on both game and render threads (see IsActiveForViewFamily)
+	// View modes are read on both threads (see IsAllowedForViewFamily); the active-viewport filter is only read on game thread (SetupView).
 	AllowedViewModes = InWork.AllowedViewModes;
+	ActiveViewportFilter = InWork.ActiveViewportFilter;
 	SceneCapturesUpdateQueue = MoveTemp(InWork.SceneCapturesUpdateQueue);
 
 	// External textures are intentionally NOT snapshotted here. The underlying FRHITexture is
@@ -154,6 +155,7 @@ void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
 	bHasCustomRenderWork = false;
 	MainRenderMode.Reset();
 	AllowedViewModes.Reset();
+	ActiveViewportFilter.Reset();
 	SceneCapturesUpdateQueue.Reset();
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
@@ -228,28 +230,71 @@ void FCompositeCoreSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewF
 void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
 	const bool bIsFirstView = (&InView == InViewFamily.Views[0]);
-	if (bIsFirstView)
+	if (!bIsFirstView)
 	{
-		// The family view mode is only accessible after SetupViewFamily is called currently.
-		if (!AllowedViewModes.IsEmpty() && !AllowedViewModes.Contains(InViewFamily.ViewMode))
+		return;
+	}
+
+	auto IsActiveViewportFilterMatchFn = [this, &InViewFamily]() -> bool
 		{
-			// Optionally disable primitive alpha holdout outside of allowed view modes
-			InViewFamily.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-		}
-		else if(!InView.bIsSceneCapture)
-		{
-			// Manually update scene captures that have been registered but aren't already updating every frame
-			for (TWeakObjectPtr<USceneCaptureComponent2D>& SceneCapture : SceneCapturesUpdateQueue)
+			if (!ActiveViewportFilter.IsSet())
 			{
-				if (SceneCapture.IsValid() && !SceneCapture->bCaptureEveryFrame)
+				return true;
+			}
+
+#if WITH_EDITOR
+			const UE::CompositeCore::FActiveViewportFilter& Filter = ActiveViewportFilter.GetValue();
+
+			// Active level viewport render target (pointer comparison only).
+			if (Filter.TargetRenderTarget != nullptr && InViewFamily.RenderTarget == Filter.TargetRenderTarget)
+			{
+				return true;
+			}
+
+			// Target actor unique ID (stays correct under WITH_STATE_STREAM, where FSceneViewOwner hides its pointer).
+			if (const AActor* TargetActor = Filter.TargetViewActor.Get())
+			{
+				const uint32 TargetActorId = TargetActor->GetUniqueID();
+				for (const FSceneView* View : InViewFamily.Views)
 				{
-					SceneCapture->CaptureSceneDeferred();
+					if (View != nullptr && View->ViewActor.ActorUniqueId == TargetActorId)
+					{
+						return true;
+					}
 				}
 			}
 
-			// Empty update queue
-			SceneCapturesUpdateQueue.Reset();
+			return false;
+#else
+			// No "active viewport" concept outside the editor; allow all eligible families.
+			return true;
+#endif
+		};
+
+	// The family view mode is only accessible after SetupViewFamily is called currently.
+	const bool bViewModeAllowed = AllowedViewModes.IsEmpty() || AllowedViewModes.Contains(InViewFamily.ViewMode);
+	const bool bViewportAllowed = IsActiveViewportFilterMatchFn();
+
+	if (!bViewModeAllowed || !bViewportAllowed)
+	{
+		// Clear AllowPrimitiveAlphaHoldout so registered holdouts don't punch black silhouettes
+		// in viewports where the merge pass will not run. IsAllowedForViewFamily reads this flag,
+		// so the same clear also skips BeginRenderViewFamily and the post-processing subscription.
+		InViewFamily.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	}
+	else if (!InView.bIsSceneCapture)
+	{
+		// Manually update scene captures that have been registered but aren't already updating every frame
+		for (TWeakObjectPtr<USceneCaptureComponent2D>& SceneCapture : SceneCapturesUpdateQueue)
+		{
+			if (SceneCapture.IsValid() && !SceneCapture->bCaptureEveryFrame)
+			{
+				SceneCapture->CaptureSceneDeferred();
+			}
 		}
+
+		// Empty update queue
+		SceneCapturesUpdateQueue.Reset();
 	}
 }
 
@@ -416,6 +461,7 @@ bool FCompositeCoreSceneViewExtension::IsAllowedForViewFamily(const FSceneViewFa
 		};
 
 	bool bIsAllowed = true;
+	// SetupView clears this flag when either the view-mode or active-viewport filter rejects the family.
 	bIsAllowed &= static_cast<bool>(InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout);
 
 	if (IsInRenderingThread())

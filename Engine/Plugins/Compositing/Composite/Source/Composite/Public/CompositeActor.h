@@ -112,7 +112,7 @@ public:
 
 	/** Camera actor getter. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const TSoftObjectPtr<AActor>& GetCameraActor();
+	UE_API const TSoftObjectPtr<AActor>& GetCameraActor() const;
 
 	/** Camera actor setter. */
 	UFUNCTION(BlueprintSetter, CallInEditor)
@@ -215,6 +215,15 @@ public:
 	/** Constrain composite rendering to specific view modes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeAllowedViewModes AllowedViewModes;
+
+	/**
+	 * When true, compositing is restricted to a single viewport: the one piloting CameraActor if any,
+	 * otherwise the active level viewport (editor only). Use for multi-viewport setups to avoid
+	 * scene-capture conflicts (e.g. Shadow Reflection Catcher), since per-actor captures render once
+	 * per frame from a single camera. No effect in standalone/cooked builds.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bRestrictToActiveViewport;
 
 private:
 	/**

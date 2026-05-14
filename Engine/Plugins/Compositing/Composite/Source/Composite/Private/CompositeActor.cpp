@@ -33,12 +33,11 @@
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/TransactionObjectEvent.h"
-
-/** The editor object. */
-extern UNREALED_API class UEditorEngine* GEditor;
+#include "UnrealClient.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeActor)
@@ -69,6 +68,30 @@ namespace UE
 				}
 
 				return {};
+			}
+
+			/** Resolve the per-frame active-viewport filter from the actor's policy. */
+			inline TOptional<UE::CompositeCore::FActiveViewportFilter> ResolveActiveViewportFilter(const ACompositeActor& InActor)
+			{
+				if (!InActor.bRestrictToActiveViewport)
+				{
+					return {};
+				}
+
+				UE::CompositeCore::FActiveViewportFilter Filter;
+
+				// View.ViewActor matches piloted cameras and the PIE/game primary view.
+				Filter.TargetViewActor = InActor.GetCameraActor().Get();
+
+#if WITH_EDITOR
+				// Active level viewport, matched by render-target pointer.
+				if (GEditor != nullptr)
+				{
+					Filter.TargetRenderTarget = GEditor->GetActiveViewport();
+				}
+#endif
+
+				return Filter;
 			}
 
 			/** Return solo layer from list. */
@@ -227,6 +250,7 @@ namespace UE
 				}
 				
 				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewModes);
+				RenderWork.ActiveViewportFilter = ResolveActiveViewportFilter(InCompositeActor);
 
 				// Heuristic reservation; actual count per pass may vary.
 				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerPass.Num() * 2);
@@ -259,6 +283,7 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	, ViewUserFlags{1}
 	, MainRenderOutput{ECompositeMainRenderOutputMode::Default}
 	, AllowedViewModes{ECompositeAllowedViewModes::Default}
+	, bRestrictToActiveViewport{false}
 	, bIsModifyingAProperty{false}
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -736,7 +761,7 @@ void ACompositeActor::SetCameraComponent(UCameraComponent* InComponent)
 	SetCameraActor(InComponent ? InComponent->GetOwner() : nullptr);
 }
 
-const TSoftObjectPtr<AActor>& ACompositeActor::GetCameraActor()
+const TSoftObjectPtr<AActor>& ACompositeActor::GetCameraActor() const
 {
 	return CameraActor;
 }
