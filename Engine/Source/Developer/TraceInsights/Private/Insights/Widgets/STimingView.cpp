@@ -3212,7 +3212,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			FName("GoToTime"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimeMarker"));
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView"));
 
 		TSharedPtr<SLogView> LogView = GetLogView();
 		const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
