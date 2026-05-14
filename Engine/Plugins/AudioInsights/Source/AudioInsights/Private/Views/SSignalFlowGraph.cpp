@@ -116,10 +116,6 @@ namespace UE::Audio::Insights
 		CachedGraphWidthLimits = FGraphLimits();
 		CachedTreeDepthPairs.Reset();
 		ContentPadding = FVector2D::ZeroVector;
-
-#if MUTE_SOLO_ENABLED
-		ClearDirectlySoloedSubmixTracker();
-#endif // MUTE_SOLO_ENABLED
 	}
 
 	void SSignalFlowGraph::ToggleOrientation()
@@ -1183,10 +1179,21 @@ namespace UE::Audio::Insights
 				OnNodeSelected.ExecuteIfBound(SelectedEntry);
 			})
 #if MUTE_SOLO_ENABLED
-			.OnSubmixSoloToggled(this, &SSignalFlowGraph::OnSubmixSoloToggled)
 			.IsDirectlySoloed_Lambda([this, EntryKey]()
 			{
-				return DirectlySoloedSubmixes.Contains(EntryKey);
+				FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+				if (AudioDeviceManager == nullptr)
+				{
+					return false;
+				}
+
+				const TSharedPtr<SSignalFlowGraphNode>* NodeWidget = NodeWidgets.Find(EntryKey);
+				if (NodeWidget == nullptr || !NodeWidget->IsValid())
+				{
+					return false;
+				}
+
+				return AudioDeviceManager->GetDebugger().IsSubmixExplicitlySoloed((*NodeWidget)->GetAssetFName());
 			})
 #endif // MUTE_SOLO_ENABLED
 #if WITH_EDITOR
@@ -1327,129 +1334,4 @@ namespace UE::Audio::Insights
 	}
 #endif // WITH_EDITOR
 
-#if MUTE_SOLO_ENABLED
-	void SSignalFlowGraph::OnSubmixSoloToggled(const FSignalFlowEntryKey& ToggledEntryKey)
-	{
-		if (DirectlySoloedSubmixes.Contains(ToggledEntryKey))
-		{
-			DirectlySoloedSubmixes.Remove(ToggledEntryKey);
-		}
-		else
-		{
-			DirectlySoloedSubmixes.Add(ToggledEntryKey);
-		}
-
-		RefreshSubmixSoloStates();
-	}
-
-	void SSignalFlowGraph::RefreshSubmixSoloStates()
-	{
-		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
-		if (AudioDeviceManager == nullptr)
-		{
-			return;
-		}
-
-		::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
-
-		// Clear all submix solos
-		for (const auto& [EntryKey, NodeWidget] : NodeWidgets)
-		{
-			if (EntryKey.EntryType != ESignalFlowEntryType::Submix)
-			{
-				continue;
-			}
-
-			if (NodeWidget.IsValid())
-			{
-				Debugger.SetSoloSubmix(NodeWidget->GetAssetFName(), false);
-			}
-		}
-
-		// Set solo on each directly-soloed submix and its ancestors/descendants
-		for (const FSignalFlowEntryKey& SoloedKey : DirectlySoloedSubmixes)
-		{
-			const TSharedPtr<SSignalFlowGraphNode>* NodeWidget = NodeWidgets.Find(SoloedKey);
-			if (NodeWidget == nullptr || !NodeWidget->IsValid())
-			{
-				continue;
-			}
-
-			const TSharedPtr<FSignalFlowDashboardEntry> EntryPtr = (*NodeWidget)->GetEntry();
-			if (!EntryPtr.IsValid())
-			{
-				continue;
-			}
-
-			Debugger.SetSoloSubmix((*NodeWidget)->GetAssetFName(), true);
-
-			TSet<FSignalFlowEntryKey> TraversedEntryKeys;
-			SetSoloAncestorSubmixes(Debugger, *EntryPtr, TraversedEntryKeys);
-			SetSoloDescendantSubmixes(Debugger, *EntryPtr, TraversedEntryKeys);
-		}
-	}
-
-	void SSignalFlowGraph::SetSoloAncestorSubmixes(::Audio::FAudioDebugger& InDebugger, const FSignalFlowDashboardEntry& InEntry, TSet<FSignalFlowEntryKey>& OutTraversedEntryKeys)
-	{
-		for (const auto& [OutputKey, SendInfo] : InEntry.Outputs)
-		{
-			if (OutputKey.EntryType != ESignalFlowEntryType::Submix || OutTraversedEntryKeys.Contains(OutputKey))
-			{
-				continue;
-			}
-
-			OutTraversedEntryKeys.Add(OutputKey);
-
-			const TSharedPtr<SSignalFlowGraphNode>* OutputNode = NodeWidgets.Find(OutputKey);
-			if (OutputNode == nullptr || !OutputNode->IsValid())
-			{
-				continue;
-			}
-
-			const TSharedPtr<FSignalFlowDashboardEntry> OutputEntry = (*OutputNode)->GetEntry();
-			if (!OutputEntry.IsValid())
-			{
-				continue;
-			}
-
-			InDebugger.SetSoloSubmix((*OutputNode)->GetAssetFName(), true);
-
-			SetSoloAncestorSubmixes(InDebugger, *OutputEntry, OutTraversedEntryKeys);
-		}
-	}
-
-	void SSignalFlowGraph::SetSoloDescendantSubmixes(::Audio::FAudioDebugger& InDebugger, const FSignalFlowDashboardEntry& InEntry, TSet<FSignalFlowEntryKey>& OutTraversedEntryKeys)
-	{
-		for (const FSignalFlowEntryKey& InputKey : InEntry.Inputs)
-		{
-			if (InputKey.EntryType != ESignalFlowEntryType::Submix || OutTraversedEntryKeys.Contains(InputKey))
-			{
-				continue;
-			}
-
-			OutTraversedEntryKeys.Add(InputKey);
-
-			const TSharedPtr<SSignalFlowGraphNode>* InputNode = NodeWidgets.Find(InputKey);
-			if (InputNode == nullptr || !InputNode->IsValid())
-			{
-				continue;
-			}
-
-			const TSharedPtr<FSignalFlowDashboardEntry> InputEntry = (*InputNode)->GetEntry();
-			if (!InputEntry.IsValid())
-			{
-				continue;
-			}
-
-			InDebugger.SetSoloSubmix((*InputNode)->GetAssetFName(), true);
-
-			SetSoloDescendantSubmixes(InDebugger, *InputEntry, OutTraversedEntryKeys);
-		}
-	}
-
-	void SSignalFlowGraph::ClearDirectlySoloedSubmixTracker()
-	{
-		DirectlySoloedSubmixes.Reset();
-	}
-#endif // MUTE_SOLO_ENABLED
 } // namespace UE::Audio::Insights

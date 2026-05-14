@@ -68,5 +68,7 @@ namespace UE::Audio::Insights
 		constexpr float MinZoomScale = 0.125f;
 		constexpr float MaxZoomScale = 2.0f;
 		constexpr float ScrollAnimInRangeThreshold = (1.e-2f);
+
+		constexpr float MuteSoloLowerAlpha = 0.6f;
 	}
 } // namespace UE::Audio::Insights

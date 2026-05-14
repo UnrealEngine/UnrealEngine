@@ -670,11 +670,6 @@ namespace UE::Audio::Insights
 				if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
 				{
 					AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
-
-					if (GraphWidgetContents.IsValid())
-					{
-						GraphWidgetContents->ClearDirectlySoloedSubmixTracker();
-					}
 				}
 				return FReply::Handled();
 			})
