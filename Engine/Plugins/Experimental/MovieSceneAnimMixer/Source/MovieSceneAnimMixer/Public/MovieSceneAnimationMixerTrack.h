@@ -212,7 +212,7 @@ public:
 
 	EMovieSceneAnimLoopMode GetLoopMode() const
 	{
-		return (EMovieSceneAnimLoopMode)LoopModeChannel.GetDefault().Get((uint8)EMovieSceneAnimLoopMode::AccumulatedOffset);
+		return (EMovieSceneAnimLoopMode)LoopModeChannel.GetDefault().Get((uint8)EMovieSceneAnimLoopMode::Accumulated);
 	}
 
 	// Cached initial root transform at the section's start time, computed via

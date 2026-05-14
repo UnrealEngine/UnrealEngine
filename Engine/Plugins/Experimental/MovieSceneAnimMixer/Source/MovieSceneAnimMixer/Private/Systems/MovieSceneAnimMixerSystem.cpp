@@ -195,7 +195,7 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 		const bool bWantsCrossSectionAccumulation =
 			Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
 		const bool bWantsLoopAccumulation =
-			MixerEntry.RootMotionSettings->LoopMode == EMovieSceneAnimLoopMode::AccumulatedOffset
+			MixerEntry.RootMotionSettings->LoopMode == EMovieSceneAnimLoopMode::Accumulated
 			&& Mode != EMovieSceneRootMotionTransformMode::Override;
 
 		if (bWantsCrossSectionAccumulation || bWantsLoopAccumulation)
