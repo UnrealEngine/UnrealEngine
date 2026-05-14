@@ -96,6 +96,12 @@ namespace Gauntlet
 			public static HordeStepMessage PushChangesFailure = new HordeStepMessage("PushChangesFailure", JobStepMessageLevels.Error);
 			public static HordeStepMessage CompileError = new HordeStepMessage("CompileError", JobStepMessageLevels.Error);
 
+			// UEFN multi-module workflow failures (source-content swap + external-content add/remove).
+			public static HordeStepMessage OpenSourceContentFailure = new HordeStepMessage("OpenSourceContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage CloseSourceContentFailure = new HordeStepMessage("CloseSourceContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage AddExternalContentFailure = new HordeStepMessage("AddExternalContentFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage RemoveExternalContentFailure = new HordeStepMessage("RemoveExternalContentFailure", JobStepMessageLevels.Error);
+
 			// Failures related to game/service functionality
 			public static HordeStepMessage LoginFailed = new HordeStepMessage("LoginFailed", JobStepMessageLevels.Error);
 			public static HordeStepMessage MatchmakingFailed = new HordeStepMessage("MatchmakingFailed", JobStepMessageLevels.Error);
