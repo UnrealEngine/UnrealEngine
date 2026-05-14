@@ -401,35 +401,59 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
 	UE::MetaHuman::Pipeline::FProcessComplete OnProcessComplete;
 
-	OnFrameComplete.AddLambda([this, InPromotedFrame, TrackingResultsPinName, bInSkipDiagnostics, InDepthFramePath, DepthMapDiagnosticsResultsPinName](const TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+	TSharedPtr<bool> bDepthDiagnosticsPopulated = MakeShared<bool>(false);
+
+	OnFrameComplete.AddLambda([this, InPromotedFrame, TrackingResultsPinName, bInSkipDiagnostics, InDepthFramePath, DepthMapDiagnosticsResultsPinName, bDepthDiagnosticsPopulated](const TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 	{
 		const FFrameTrackingContourData& TrackedData = InPipelineData->GetData<FFrameTrackingContourData>(TrackingResultsPinName);
 		InPromotedFrame->UpdateContourDataFromFrameTrackingContours(TrackedData, true);
 
 		if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty())
 		{
-			TMap<FString, FDepthMapDiagnosticsResult> CurDepthMapDiagnosticsResult(InPipelineData->MoveData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName));
-			check(CurDepthMapDiagnosticsResult.Num() == 1); // currently only supporting a single depthmap so should only be one result per frame
-			InPromotedFrame->DepthMapDiagnostics = CurDepthMapDiagnosticsResult.begin()->Value;
+			if (InPipelineData->HasData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName))
+			{
+				TMap<FString, FDepthMapDiagnosticsResult> CurDepthMapDiagnosticsResult(InPipelineData->MoveData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName));
+				check(CurDepthMapDiagnosticsResult.Num() == 1); // currently only supporting a single depthmap so should only be one result per frame
+				InPromotedFrame->DepthMapDiagnostics = CurDepthMapDiagnosticsResult.begin()->Value;
+				*bDepthDiagnosticsPopulated = true;
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Depth diagnostics data missing — depth calibration may be absent from capture data");
+			}
 		}
 	});
 
-	OnProcessComplete.AddLambda([this, bInSkipDiagnostics, InDepthFramePath, InPromotedFrame](TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+	OnProcessComplete.AddLambda([this, bInSkipDiagnostics, InDepthFramePath, InPromotedFrame, bDepthDiagnosticsPopulated](TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 	{
 
 		if (InPipelineData->GetExitStatus() != UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
 		{
-			UE_LOGF(LogMetaHumanIdentity, Warning, "Tracking process failed");
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed."), LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
+			const FString& ErrorNodeMessage = InPipelineData->GetErrorNodeMessage();
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Tracking process failed: %ls", *ErrorNodeMessage);
+			FText DialogMessage = ErrorNodeMessage.IsEmpty()
+				? LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed.")
+				: FText::Format(LOCTEXT("PromotedFrameProcessingFailedDetailed", "The promoted frame processing failed.\n\n{0}"), FText::FromString(ErrorNodeMessage));
+			FMessageDialog::Open(EAppMsgType::Ok, DialogMessage, LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
 		}
 		else if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty()) 
 		{
-			UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
-			FText DiagnosticsWarningMessage;
-			if (InPromotedFrame->DiagnosticsIndicatesProcessingIssue(Face->MinimumDepthMapFaceCoverage, Face->MinimumDepthMapFaceWidth,  DiagnosticsWarningMessage))
+			if (*bDepthDiagnosticsPopulated)
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
-				UE_LOGF(LogMetaHumanIdentity, Warning, "The frame contour tracking diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
+				UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
+				FText DiagnosticsWarningMessage;
+				if (Face && InPromotedFrame->DiagnosticsIndicatesProcessingIssue(Face->MinimumDepthMapFaceCoverage, Face->MinimumDepthMapFaceWidth,  DiagnosticsWarningMessage))
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "The frame contour tracking diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Depth diagnostics did not produce results. The camera calibration may be missing a depth calibration entry.");
+				FMessageDialog::Open(EAppMsgType::Ok,
+					LOCTEXT("DepthCalibrationMissing", "Depth footage is present but depth diagnostics could not be performed.\n\nThe camera calibration asset may be missing the depth calibration entry. Depth-related quality checks have been skipped."),
+					LOCTEXT("DepthCalibrationMissingTitle", "Depth Diagnostics Unavailable"));
 			}
 		}
 
