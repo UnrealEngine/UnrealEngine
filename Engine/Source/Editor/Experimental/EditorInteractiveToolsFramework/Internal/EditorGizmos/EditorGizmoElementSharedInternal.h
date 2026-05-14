@@ -193,13 +193,4 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 	 * Take care to only apply this once, and only to angles. A quat applied to a rotation corrects for this (so in effect, a positive angle in a quat is inverted when applied to X, Y).
 	 */
 	int8 GetClockwiseAngleSignForAxis(const EAxis::Type InAxis);
-	
-	/** 
-	 * Wrappers for ITF snapping settings AND legacy snapping settings to retrieve current snapping states, 
-	 * including those not yet implemented (but still work with) in ITF.  
-	 */
-
-	bool IsTranslationSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration);
-	bool IsRotationSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration);
-	bool IsScaleSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration);
 }

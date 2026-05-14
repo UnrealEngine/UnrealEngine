@@ -64,40 +64,4 @@ public:
 	 * @return true if scale snapping is enabled
 	 */
 	virtual bool IsScaleSnappingEnabled() const = 0;
-
-	/**
-	 * Get the names of all snap types owned by this policy.
-	 *
-	 * @return Array of snap type names
-	 */
-	virtual TArray<FName> GetSnapTypeNames() const = 0;
-
-	/**
-	 * @return true if the specified snap type is enabled
-	 */
-	virtual bool IsSnapTypeEnabled(FName InSnapTypeName) const = 0;
-
-	/**
-	 * Sets the enabled state of the specified snap type.
-	 * Unrecognized type names are ignored.
-	 *
-	 * @param InSnapTypeName    The snap type to modify
-	 * @param bEnabled          The desired enabled state
-	 */
-	virtual void SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled) = 0;
-
-	/**
-	 * @return true if any snap type owned by this policy is enabled.
-	 */
-	virtual bool IsAnySnapTypeEnabled() const
-	{
-		for (const FName& Name : GetSnapTypeNames())
-		{
-			if (IsSnapTypeEnabled(Name))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 };

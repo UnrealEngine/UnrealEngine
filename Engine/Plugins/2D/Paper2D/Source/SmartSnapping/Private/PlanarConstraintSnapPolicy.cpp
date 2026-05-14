@@ -1,15 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlanarConstraintSnapPolicy.h"
-#include "SnappingUtils.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FPlanarConstraintSnapPolicy
-
-namespace PlanarConstraintSnapPolicyLocals
-{
-	constexpr FLazyName SnapTypeName(TEXT("PlanarConstraint"));
-}
 
 FPlanarConstraintSnapPolicy::FPlanarConstraintSnapPolicy()
 {
@@ -62,33 +56,6 @@ bool FPlanarConstraintSnapPolicy::IsScaleSnappingEnabled() const
 	return false; // scale snapping not supported
 }
 
-TArray<FName> FPlanarConstraintSnapPolicy::GetSnapTypeNames() const
-{
-	return { PlanarConstraintSnapPolicyLocals::SnapTypeName };
-}
-
-bool FPlanarConstraintSnapPolicy::IsSnapTypeEnabled(FName InSnapTypeName) const
-{
-	if (InSnapTypeName == PlanarConstraintSnapPolicyLocals::SnapTypeName)
-	{
-		return IsEnabled();
-	}
-	return false;
-}
-
-void FPlanarConstraintSnapPolicy::SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled)
-{
-	if (InSnapTypeName == PlanarConstraintSnapPolicyLocals::SnapTypeName && IsEnabled() != bEnabled)
-	{
-		ToggleEnabled();
-	}
-}
-
-bool FPlanarConstraintSnapPolicy::IsAnySnapTypeEnabled() const
-{
-	return IsEnabled();
-}
-
 bool FPlanarConstraintSnapPolicy::IsEnabled() const
 {
 	return bIsEnabled;
@@ -98,6 +65,4 @@ void FPlanarConstraintSnapPolicy::ToggleEnabled()
 {
 	bIsEnabled = !bIsEnabled;
 	//@TODO: Persist to config
-
-	FSnappingUtils::OnSnapTypeToggled().Broadcast(PlanarConstraintSnapPolicyLocals::SnapTypeName, bIsEnabled);
 }

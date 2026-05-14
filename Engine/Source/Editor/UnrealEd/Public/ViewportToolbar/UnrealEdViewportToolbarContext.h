@@ -12,8 +12,6 @@
 
 #define UE_API UNREALED_API
 
-struct FToolMenuEntry;
-struct FToolUIAction;
 class FAssetEditorToolkit;
 class IPreviewProfileController;
 enum ERotationGridMode : int;
@@ -77,21 +75,6 @@ public:
 	
 	UE_API virtual void RefreshViewport();
 	
-	/** A global snapping flag indicating if snapping is enabled at all. */
-	UE_API virtual bool IsSnappingActive() const;
-
-	/** Whether one or more snapping options are enabled. */
-	UE_API virtual bool IsAnySnappingEnabled() const;
-
-	/**
-	 * Wraps a snap toggle's action so that the wrapper reports an Unchecked
-	 * check state whenever global snapping is disabled, regardless of the
-	 * underlying snap-type flag. Use this when adding entries to a snapping
-	 * submenu so disabling global snapping visually clears all child checkboxes.
-	 */
-	UE_API static FUIAction WithGlobalSnappingCheck(const FUIAction& InAction, const FName InSnappingTypeName);
-	UE_API static FToolUIAction WithGlobalSnappingCheck(const FToolUIAction& InAction, const FName InSnappingTypeName);
-
 	UE_API virtual FText GetGridSnapLabel() const;
 	UE_API virtual TArray<float> GetGridSnapSizes() const;
 	UE_API virtual bool IsGridSnapSizeActive(int32 GridSizeIndex) const;

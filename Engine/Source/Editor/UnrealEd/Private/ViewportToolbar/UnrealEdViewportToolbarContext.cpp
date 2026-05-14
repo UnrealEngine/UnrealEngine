@@ -1,14 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
-#include "ISnappingPolicy.h"
-#include "LevelEditorActions.h"
-#include "SnappingUtils.h"
-#include "ToolMenuEntry.h"
-#include "ViewportSnappingModule.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenuContext.h"
 
@@ -52,65 +47,6 @@ void UUnrealEdViewportToolbarContext::RefreshViewport()
 			Client->Invalidate();
 		}
 	}
-}
-
-bool UUnrealEdViewportToolbarContext::IsSnappingActive() const
-{
-	return GetDefault<ULevelEditorViewportSettings>()->IsSnappingActive();
-}
-
-bool UUnrealEdViewportToolbarContext::IsAnySnappingEnabled() const
-{
-	if (!IsSnappingActive())
-	{
-		return false;
-	}
-
-	if (const TSharedPtr<ISnappingPolicy> SnapManager = IViewportSnappingModule::GetSnapManager())
-	{
-		return SnapManager->IsAnySnapTypeEnabled();
-	}
-	return false;
-}
-
-FUIAction UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(const FUIAction& InAction, const FName /*InSnappingTypeName*/)
-{
-	FUIAction NewAction = InAction;
-
-	FGetActionCheckState OriginalCheckState = InAction.GetActionCheckState;
-
-	NewAction.GetActionCheckState = FGetActionCheckState::CreateLambda(
-		[OriginalCheckState]()
-		{
-			if (!GetDefault<ULevelEditorViewportSettings>()->IsSnappingActive())
-			{
-				return ECheckBoxState::Unchecked;
-			}
-			return OriginalCheckState.IsBound() ? OriginalCheckState.Execute() : ECheckBoxState::Unchecked;
-		}
-	);
-
-	return NewAction;
-}
-
-FToolUIAction UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(const FToolUIAction& InAction, const FName /*InSnappingTypeName*/)
-{
-	FToolUIAction NewAction = InAction;
-
-	FToolMenuGetActionCheckState OriginalCheckState = InAction.GetActionCheckState;
-
-	NewAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-		[OriginalCheckState](const FToolMenuContext& MenuContext)
-		{
-			if (!GetDefault<ULevelEditorViewportSettings>()->IsSnappingActive())
-			{
-				return ECheckBoxState::Unchecked;
-			}
-			return OriginalCheckState.IsBound() ? OriginalCheckState.Execute(MenuContext) : ECheckBoxState::Unchecked;
-		}
-	);
-
-	return NewAction;
 }
 
 FText UUnrealEdViewportToolbarContext::GetGridSnapLabel() const

@@ -1058,13 +1058,13 @@ bool SCustomizableObjectEditorViewportTabBody::IsProjectorCheckboxState(const UE
 
 void SCustomizableObjectEditorViewportTabBody::RotationGridSnapClicked()
 {
-	GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled() ? 1 : 0));
+	GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? 1 : 0));
 }
 
 
 bool SCustomizableObjectEditorViewportTabBody::RotationGridSnapIsChecked() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled();
+	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled;
 }
 
 

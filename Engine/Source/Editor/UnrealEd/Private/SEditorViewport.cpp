@@ -1364,12 +1364,8 @@ UWorld* SEditorViewport::GetWorld() const
 
 void SEditorViewport::OnToggleSurfaceSnap()
 {
-	// Route through SetSurfaceSnappingEnabled → SetSnapTypeEnabled so the
-	// FSnappingUtils::OnSnapTypeToggled listener enforces the mutual-exclusion /
-	// global-reactivation policy uniformly. Direct writes to SnapToSurface.bEnabled
-	// bypass the listener.
 	auto* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
-	Settings->SetSurfaceSnappingEnabled(!Settings->IsSurfaceSnappingEnabled());
+	Settings->SnapToSurface.bEnabled = !Settings->SnapToSurface.bEnabled;
 }
 
 bool SEditorViewport::OnIsSurfaceSnapEnabled()

@@ -1617,27 +1617,6 @@ void SLevelViewport::BindCommands()
 		);
 	}
 
-	// Map the global Snapping toggle so it can be assigned a keyboard shortcut.
-	UICommandListRef.MapAction(
-		FEditorViewportCommands::Get().Snapping,
-		FExecuteAction::CreateLambda(
-			[]()
-			{
-				if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
-				{
-					ViewportSettings->SetSnappingActive(!ViewportSettings->IsSnappingActive());
-				}
-			}
-		),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda(
-			[]()
-			{
-				return GetDefault<ULevelEditorViewportSettings>()->IsSnappingActive();
-			}
-		)
-	);
-
 	if ( ParentLevelEditor.IsValid() )
 	{
 		UICommandListRef.Append(ParentLevelEditor.Pin()->GetLevelEditorActions().ToSharedRef());

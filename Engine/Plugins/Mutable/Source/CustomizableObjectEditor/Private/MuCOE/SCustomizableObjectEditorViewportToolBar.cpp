@@ -600,13 +600,13 @@ void SCustomizableObjectEditorViewportToolBar::OnFOVValueChanged(float NewValue)
 
 ECheckBoxState SCustomizableObjectEditorViewportToolBar::IsRotationGridSnapChecked() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 
 void SCustomizableObjectEditorViewportToolBar::HandleToggleRotationGridSnap(ECheckBoxState InState)
 {
-	GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled() ? 1 : 0));
+	GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? 1 : 0));
 }
 
 

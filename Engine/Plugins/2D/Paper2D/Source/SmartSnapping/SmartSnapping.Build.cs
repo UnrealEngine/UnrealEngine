@@ -13,7 +13,6 @@ public class SmartSnapping : ModuleRules
 				"Slate",
 				"SlateCore",
 				"LevelEditor",
-				"UnrealEd",
 				"ViewportSnapping"
 			});
 	}

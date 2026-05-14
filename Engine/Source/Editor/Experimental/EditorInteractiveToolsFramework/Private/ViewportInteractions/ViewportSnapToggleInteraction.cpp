@@ -221,21 +221,21 @@ void UViewportSnapToggleInteraction::SetTRSSnapping(bool bEnable) const
 		{
 		case WM_Translate:
 		case WM_2D:
-			if (Settings->IsGridSnappingEnabled() != bEnable)
+			if (Settings->GridEnabled != bEnable)
 			{
 				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE GRID=%d"), bEnable));
 			}
 			break;
 
 		case WM_Rotate:
-			if (Settings->IsRotGridSnappingEnabled() != bEnable)
+			if (Settings->RotGridEnabled != bEnable)
 			{
 				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), bEnable));
 			}
 			break;
 
 		case WM_Scale:
-			if (Settings->IsScaleSnappingEnabled() != bEnable)
+			if (Settings->SnapScaleEnabled != bEnable)
 			{
 				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE SCALEGRID=%d"), bEnable));
 			}
@@ -277,13 +277,13 @@ void UViewportSnapToggleInteraction::CacheTRSSnapping()
 	switch (GetWidgetMode())
 	{
 	case UE::Widget::EWidgetMode::WM_Rotate:
-		bCachedTRSSnapping = LevelViewportSettings->IsRotGridSnappingEnabled();
+		bCachedTRSSnapping = LevelViewportSettings->RotGridEnabled;
 		break;
 	case UE::Widget::EWidgetMode::WM_Scale:
-		bCachedTRSSnapping = LevelViewportSettings->IsScaleSnappingEnabled();
+		bCachedTRSSnapping = LevelViewportSettings->SnapScaleEnabled;
 		break;
 	default:
-		bCachedTRSSnapping = LevelViewportSettings->IsGridSnappingEnabled();
+		bCachedTRSSnapping = LevelViewportSettings->GridEnabled;
 		break;
 	}
 }

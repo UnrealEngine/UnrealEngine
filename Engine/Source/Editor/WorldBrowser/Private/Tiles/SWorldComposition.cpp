@@ -864,7 +864,7 @@ protected:
 			{
 				SnappingDistanceWorld = BoundsSnappingDistance/GetZoomAmount();
 			}
-			else if (GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled())
+			else if (GetDefault<ULevelEditorViewportSettings>()->GridEnabled)
 			{
 				SnappingDistanceWorld = GEditor->GetGridSize();
 			}

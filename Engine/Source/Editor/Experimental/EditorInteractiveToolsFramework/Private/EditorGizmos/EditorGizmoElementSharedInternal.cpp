@@ -7,8 +7,6 @@
 #include "BaseGizmos/GizmoElementShared.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "FrameTypes.h"
-#include "ISnappingPolicy.h"
-#include "ViewportSnappingModule.h"
 
 namespace UE::Editor::InteractiveToolsFramework::Internal
 {
@@ -199,53 +197,5 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 	{
 		// Z is correct, others aren't
 		return InAxis == EAxis::Z ? 1 : -1;
-	}
-
-	bool IsTranslationSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration)
-	{
-		// We're effectively checking these twice - first in the ITF config, then in Legacy, but it acts as a reminder to phase out the legacy check
-		if (InSnappingConfiguration.bEnablePositionGridSnapping || InSnappingConfiguration.ObjectTransform.bEnable)
-		{
-			return true;
-		}
-
-		if (const TSharedPtr<ISnappingPolicy> SnapManager = IViewportSnappingModule::GetSnapManager())
-		{
-			return SnapManager->IsTranslationSnappingEnabled();
-		}
-
-		return false;
-	}
-
-	bool IsRotationSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration)
-	{
-		// We're effectively checking these twice - first in the ITF config, then in Legacy, but it acts as a reminder to phase out the legacy check
-		if (InSnappingConfiguration.bEnableRotationGridSnapping)
-		{
-			return true;
-		}
-
-		if (const TSharedPtr<ISnappingPolicy> SnapManager = IViewportSnappingModule::GetSnapManager())
-		{
-			return SnapManager->IsRotationSnappingEnabled();
-		}
-
-		return false;
-	}
-
-	bool IsScaleSnappingEnabled(const FToolContextSnappingConfiguration& InSnappingConfiguration)
-	{
-		// We're effectively checking these twice - first in the ITF config, then in Legacy, but it acts as a reminder to phase out the legacy check
-		if (InSnappingConfiguration.bEnableScaleGridSnapping)
-		{
-			return true;
-		}
-
-		if (const TSharedPtr<ISnappingPolicy> SnapManager = IViewportSnappingModule::GetSnapManager())
-		{
-			return SnapManager->IsScaleSnappingEnabled();
-		}
-
-		return false;
 	}
 }

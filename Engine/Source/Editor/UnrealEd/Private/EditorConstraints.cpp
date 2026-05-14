@@ -46,7 +46,7 @@ void UEditorEngine::SetGridSize( int32 InIndex )
 
 	ViewportSettings->PostEditChange();
 
-	FEditorDelegates::OnGridSnappingChanged.Broadcast(GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled(), GetGridSize());
+	FEditorDelegates::OnGridSnappingChanged.Broadcast(GetDefault<ULevelEditorViewportSettings>()->GridEnabled, GetGridSize());
 	
 	RedrawLevelEditingViewports();
 	FEditorSupportDelegates::UpdateUI.Broadcast();
@@ -210,7 +210,7 @@ float UEditorEngine::GetGridInterval()
 
 FVector UEditorEngine::GetGridLocationOffset(bool bUniformOffset) const
 {
-	const float Offset = GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled() ? GetGridSize() : 0.0f;
+	const float Offset = GetDefault<ULevelEditorViewportSettings>()->GridEnabled ? GetGridSize() : 0.0f;
 
 	FVector LocationOffset(Offset, Offset, Offset);
 	if (!bUniformOffset && GCurrentLevelEditingViewportClient)

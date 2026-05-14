@@ -1779,7 +1779,7 @@ void UGeomModifier_Pen::Tick(FEditorViewportClient* ViewportClient,float DeltaTi
 	{
 		FVector NewMouseWorldSpacePos = ComputeWorldSpaceMousePos(ViewportClient);
 		// If the grid is enabled, figure out where the nearest grid location is to the mouse cursor
-		if( GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled() )
+		if( GetDefault<ULevelEditorViewportSettings>()->GridEnabled )
 		{
 			NewMouseWorldSpacePos = NewMouseWorldSpacePos.GridSnap( GEditor->GetGridSize() );
 		}

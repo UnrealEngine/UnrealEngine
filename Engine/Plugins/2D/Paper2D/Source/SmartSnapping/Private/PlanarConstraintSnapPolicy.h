@@ -33,9 +33,5 @@ public:
 	virtual bool IsTranslationSnappingEnabled() const override;
 	virtual bool IsRotationSnappingEnabled() const override;
 	virtual bool IsScaleSnappingEnabled() const override;
-	virtual TArray<FName> GetSnapTypeNames() const override;
-	virtual bool IsSnapTypeEnabled(FName InSnapTypeName) const override;
-	virtual void SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled) override;
-	virtual bool IsAnySnapTypeEnabled() const override;
 	// End of ISnappingPolicy interface
 };

@@ -477,8 +477,6 @@ void UUnrealEdEngine::PreExit()
 		SettingsModule->UnregisterSettings("Editor", "General", "Appearance");
 	}
 
-	// Symmetric with FSnappingUtils::InitEditorSnappingTools in UUnrealEdEngine::Init.
-	FSnappingUtils::ShutdownEditorSnappingTools();
 
 	Super::PreExit();
 }

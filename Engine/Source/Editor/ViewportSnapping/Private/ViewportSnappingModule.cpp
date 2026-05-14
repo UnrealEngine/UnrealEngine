@@ -94,48 +94,6 @@ public:
 		}
 		return false;
 	}
-
-	virtual TArray<FName> GetSnapTypeNames() const override
-	{
-		TArray<FName> AllNames;
-		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
-		{
-			AllNames.Append((*PolicyIt)->GetSnapTypeNames());
-		}
-		return AllNames;
-	}
-
-	virtual bool IsSnapTypeEnabled(FName InSnapTypeName) const override
-	{
-		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
-		{
-			if ((*PolicyIt)->IsSnapTypeEnabled(InSnapTypeName))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	virtual void SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled) override
-	{
-		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
-		{
-			(*PolicyIt)->SetSnapTypeEnabled(InSnapTypeName, bEnabled);
-		}
-	}
-
-	virtual bool IsAnySnapTypeEnabled() const override
-	{
-		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
-		{
-			if ((*PolicyIt)->IsAnySnapTypeEnabled())
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 };
 
 //////////////////////////////////////////////////////////////////////////

@@ -10,11 +10,6 @@ class FLevelEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FSceneView;
 
-/**
- * Broadcast when a snap type's enabled state changes.
- */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSnapTypeToggled, FName /*SnapTypeName*/, bool /*bEnabled*/);
-
 class FSnappingUtils
 {
 public:
@@ -22,15 +17,6 @@ public:
 	 * @return true if any snapping is active and should be applied
 	 */
 	static UNREALED_API bool IsSnappingActive();
-
-	/**
-	 * Disables all registered snap types except InSnappingTypeName, then sets the global
-	 * ULevelEditorViewportSettings::bSnappingActive flag to true.
-	 */
-	static UNREALED_API void DisableOtherSnapTypesAndActivateGlobal(const FName InSnappingTypeName);
-
-	/** System-wide delegate fired when a given SnapType changes enabled state. */
-	static UNREALED_API FOnSnapTypeToggled& OnSnapTypeToggled();
 
 	/**
 	 * @return true if snapping (translation) to the grid is enabled
@@ -178,19 +164,8 @@ public:
 	 */
 	static UNREALED_API void InitEditorSnappingTools();
 
-	/**
-	 * Shut down the snapping system. Symmetric with InitEditorSnappingTools — removes the
-	 * mutual-exclusion policy listener installed there. Must be called once during editor
-	 * teardown (UUnrealEdEngine::PreExit) so the listener does not double-register on
-	 * module reload.
-	 */
-	static UNREALED_API void ShutdownEditorSnappingTools();
-
 private:
 	/** Built-in editor snap implementation */
 	static TSharedPtr<class FEditorViewportSnapping> EditorViewportSnapper;
-
-	/** Handle for the mutual-exclusion policy listener added in InitEditorSnappingTools. */
-	static FDelegateHandle OnSnapTypeToggledHandle;
 
 };
