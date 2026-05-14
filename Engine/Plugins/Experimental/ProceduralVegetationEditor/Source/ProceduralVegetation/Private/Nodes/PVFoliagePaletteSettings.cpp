@@ -198,10 +198,10 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
  
 	for (const FPVFoliageInfo& FoliageInfo : Settings->FoliageInfos)
 	{
-		if (!FoliageInfo.bUseAsMask && !FoliageInfo.Mesh.IsValid())
+		if (!FoliageInfo.bUseAsMask && !PV::Utilities::DoesAssetExist(FoliageInfo.Mesh.ToSoftObjectPath()))
 		{
-			PCGLog::LogWarningOnGraph(LOCTEXT("NullFoliageMesh", "A foliage mesh is None. It will be used as a mask"), InContext);
-			break;
+			PCGLog::LogErrorOnGraph(LOCTEXT("NullFoliageMesh", "A foliage mesh is [None] or doesn't exist"), InContext);
+			return true;
 		}
 	}
 	

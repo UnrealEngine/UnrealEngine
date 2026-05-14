@@ -14,6 +14,7 @@
 #include "Facades/PVPointFacade.h"
 #include "Helpers/PVDistributionHelper.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
+#include "Helpers/PVUtilities.h"
 
 using namespace PV::DistributionConditionUtils;
 using PV::DistributionConditionUtils::FConditionAttributes;
@@ -144,7 +145,7 @@ namespace PVFoliage
 				continue;
 			}
 
-			if (!FoliageInfos[PickedFoliageIndex].bUseAsMask && FoliageInfos[PickedFoliageIndex].Mesh.IsValid())
+			if (!FoliageInfos[PickedFoliageIndex].bUseAsMask && PV::Utilities::DoesAssetExist(FoliageInfos[PickedFoliageIndex].Mesh.ToSoftObjectPath()))
 			{
 				const int32 NewIndex = PivotPointsAttribute.AddElements(1);
 				FoliageFacadeOutput.SetFoliageEntry(NewIndex, {

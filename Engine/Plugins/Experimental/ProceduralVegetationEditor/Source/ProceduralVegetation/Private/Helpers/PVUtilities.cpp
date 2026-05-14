@@ -382,4 +382,15 @@ namespace PV::Utilities
 
 		return NewIndex;
 	}
+
+	bool DoesAssetExist(const FSoftObjectPath& InPath)
+	{
+		if (InPath.IsNull())
+		{
+			return false;
+		}
+		
+		const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(InPath);
+		return AssetData.IsValid();
+	}
 }
