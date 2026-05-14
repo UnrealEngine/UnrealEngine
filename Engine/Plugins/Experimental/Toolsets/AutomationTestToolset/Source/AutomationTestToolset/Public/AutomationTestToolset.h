@@ -54,6 +54,24 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "AutomationTestToolset")
 	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultString* RunTests(const TArray<FString>& TestNames);
 
+	/** Run automation tests selected by a filter expression. Requires DiscoverTests()
+	 * to have completed. Much faster than RunTests when targeting a large batch
+	 * because the engine narrows the report tree in a single pass instead of
+	 * running a per-leaf membership check against the requested name list.
+	 *
+	 * Filter syntax (multiple expressions joined by '+'):
+	 *   "StartsWith:System.Engine"  prefix match against the full test path
+	 *   "^Foo"                       prefix anchor (equivalent to StartsWith:)
+	 *   "Bar$"                       suffix anchor
+	 *   "Substring"                  bare token matches anywhere in the path
+	 *   "Group:Smoke"                expand a named group from
+	 *                                AutomationControllerSettings ini Groups
+	 *
+	 * Returns an async result that completes with the same JSON summary as RunTests.
+	 * @param FilterExpression  Filter expression as described above. */
+	UFUNCTION(meta = (AICallable), Category = "AutomationTestToolset")
+	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultString* RunTestsByFilter(const FString& FilterExpression);
+
 	/** Get detailed results for the current or most recent test run.
 	 * Requires DiscoverTests() to have completed.
 	 * Returns a JSON object with per-test state, duration, errors, and warnings. */

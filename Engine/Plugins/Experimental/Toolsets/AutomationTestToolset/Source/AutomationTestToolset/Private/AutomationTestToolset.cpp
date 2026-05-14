@@ -2,6 +2,8 @@
 
 #include "AutomationTestToolset.h"
 
+#include "AutomationGroupFilter.h"
+#include "AutomationControllerSettings.h"
 #include "AutomationState.h"
 #include "AutomationTestToolsetSubsystem.h"
 #include "Dom/JsonObject.h"
@@ -9,6 +11,7 @@
 #include "Editor.h"
 #include "IAutomationControllerManager.h"
 #include "IAutomationReport.h"
+#include "Misc/FilterCollection.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
@@ -157,6 +160,145 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTests(const TArray<FStrin
 	Controller->RunTests(true);
 
 	// Enable completion polling only after RunTests has set the controller to Running.
+	Subsystem->EnableRunResultPolling();
+
+	return Result;
+}
+
+UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
+{
+	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
+	if (Subsystem == nullptr)
+	{
+		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
+		return ErrorResult;
+	}
+
+	if (FilterExpression.IsEmpty())
+	{
+		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		ErrorResult->SetError(TEXT("Filter expression is empty"));
+		return ErrorResult;
+	}
+
+	// Parse the filter expression. Syntax mirrors AutomationCommandline.cpp's
+	// GenerateTestNamesFromCommandLine so the LLM and the -ExecCmds=Automation
+	// RunTests path accept the same input.
+	TArray<FString> ArgumentNames;
+	FilterExpression.ParseIntoArray(ArgumentNames, TEXT("+"), true);
+
+	UAutomationControllerSettings* Settings =
+		UAutomationControllerSettings::StaticClass()->GetDefaultObject<UAutomationControllerSettings>();
+
+	TArray<FAutomatedTestFilter> FiltersList;
+	for (FString ArgumentName : ArgumentNames)
+	{
+		ArgumentName.TrimStartAndEndInline();
+		if (ArgumentName.IsEmpty())
+		{
+			continue;
+		}
+
+		const FString FilterPrefix = TEXT("StartsWith:");
+		const FString GroupPrefix = TEXT("Group:");
+
+		if (ArgumentName.StartsWith(FilterPrefix))
+		{
+			FString FilterName = ArgumentName.RightChop(FilterPrefix.Len()).TrimStart();
+			if (!FilterName.EndsWith(TEXT(".")))
+			{
+				FilterName += TEXT(".");
+			}
+			FiltersList.Add(FAutomatedTestFilter(FilterName, true, false));
+		}
+		else if (ArgumentName.StartsWith(GroupPrefix))
+		{
+			FString GroupName = ArgumentName.RightChop(GroupPrefix.Len()).TrimStart();
+			bool bFoundGroup = false;
+			for (const FAutomatedTestGroup& GroupEntry : Settings->Groups)
+			{
+				if (GroupEntry.Name == GroupName)
+				{
+					bFoundGroup = true;
+					FiltersList.Append(GroupEntry.Filters);
+					break;
+				}
+			}
+			if (!bFoundGroup)
+			{
+				UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+				ErrorResult->SetError(FString::Printf(TEXT("No matching automation test group named '%s'"), *GroupName));
+				return ErrorResult;
+			}
+		}
+		else
+		{
+			bool bMatchFromStart = false;
+			bool bMatchFromEnd = false;
+			if (ArgumentName.StartsWith(TEXT("^")))
+			{
+				bMatchFromStart = true;
+				ArgumentName.RightChopInline(1);
+			}
+			if (ArgumentName.EndsWith(TEXT("$")))
+			{
+				bMatchFromEnd = true;
+				ArgumentName.LeftChopInline(1);
+			}
+			FiltersList.Add(FAutomatedTestFilter(ArgumentName, bMatchFromStart, bMatchFromEnd));
+		}
+	}
+
+	if (FiltersList.IsEmpty())
+	{
+		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		ErrorResult->SetError(TEXT("Filter expression yielded no filters"));
+		return ErrorResult;
+	}
+
+	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
+	Controller->StopTests();
+
+	// Two-pass filter so the runner actually picks the right set:
+	//   1. Widen the filter to the full tree and disable everything. The
+	//      post-discovery state has bEnabled=true on every leaf, and the
+	//      runner's selector (FAutomationReport::GetEnabledTestReports) walks
+	//      the full ChildReports tree -- not FilteredChildReports -- collecting
+	//      any leaf with bEnabled=true. If we skip this step, every test runs.
+	//   2. Narrow to the filter expression and enable only the matching subset
+	//      in a single recursion via SetVisibleTestsEnabled. This avoids the
+	//      O(LeafReports * RequestedNames) per-leaf membership check that
+	//      FAutomationReport::SetEnabledTests does in the explicit-names path.
+	TSharedPtr<AutomationFilterCollection> EmptyFilters = MakeShared<AutomationFilterCollection>();
+	Controller->SetFilter(EmptyFilters);
+	Controller->SetVisibleTestsEnabled(false);
+
+	TSharedPtr<AutomationFilterCollection> FilterCollection = MakeShared<AutomationFilterCollection>();
+	TSharedPtr<FAutomationGroupFilter> GroupFilter = MakeShared<FAutomationGroupFilter>(FiltersList);
+	FilterCollection->Add(GroupFilter);
+	Controller->SetFilter(FilterCollection);
+	Controller->SetVisibleTestsEnabled(true);
+
+	TArray<FString> EnabledNames;
+	Controller->GetEnabledTestNames(EnabledNames);
+
+	if (EnabledNames.IsEmpty())
+	{
+		// Widen the tree back before returning; SetFilter above narrowed it.
+		Controller->SetFilter(EmptyFilters);
+		Controller->SetVisibleTestsEnabled(true);
+
+		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		ErrorResult->SetError(FString::Printf(TEXT("No automation tests matched filter '%s'"), *FilterExpression));
+		return ErrorResult;
+	}
+
+	UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
+	Subsystem->SetPendingRunResult(Result, EnabledNames);
+	Subsystem->SetRestoreFilterOnComplete(true);
+
+	Controller->RunTests(true);
 	Subsystem->EnableRunResultPolling();
 
 	return Result;

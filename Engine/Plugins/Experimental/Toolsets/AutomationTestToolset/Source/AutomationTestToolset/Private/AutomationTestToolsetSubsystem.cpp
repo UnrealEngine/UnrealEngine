@@ -240,6 +240,17 @@ void UAutomationTestToolsetSubsystem::CompleteTestRun()
 		PendingRunResult->SetValue(FormatResultsJson(AutomationController, RunningTestNames));
 	}
 	PendingRunResult.Reset();
+
+	// RunTestsByFilter narrows GetFilteredReports() via SetFilter. Widen it back
+	// to the post-discovery state (empty filter + all visible) so subsequent
+	// ListTests / DiscoverTests calls see the full test set again.
+	if (bRestoreFilterOnComplete && AutomationController.IsValid())
+	{
+		TSharedPtr<AutomationFilterCollection> EmptyFilters = MakeShared<AutomationFilterCollection>();
+		AutomationController->SetFilter(EmptyFilters);
+		AutomationController->SetVisibleTestsEnabled(true);
+	}
+	bRestoreFilterOnComplete = false;
 }
 
 void UAutomationTestToolsetSubsystem::CollectLeafReports(const TArray<TSharedPtr<IAutomationReport>>& Reports, TArray<TSharedPtr<IAutomationReport>>& OutLeaves)
