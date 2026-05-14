@@ -630,7 +630,11 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	// is zero.  Operating on positions (rather than displacements) means the pass
 	// succeeds even when the entire noise amplitude is 0.
 	// The attachment point and tip are pinned so branches remain geometrically connected.
-	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	PV::Facades::FBranchFacade BranchFacade(OutCollection);
+
+	TArray<int32> BranchIndices;
+	BranchFacade.GetSortedBranchIndicesByHierarchy(BranchIndices);
+	for (int32 BranchIndex : BranchIndices)
 	{
 		const int32 BranchGen = BranchHierarchyNumbersAttr[BranchIndex];
 		const FPVSkeletonShapingEntry* Entry = FindEntryForGeneration(BranchGen);
@@ -642,11 +646,8 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 		const TArray<int32>& BranchPoints = BranchPointsAttr[BranchIndex];
 		const int32 NumPoints = BranchPoints.Num();
 
-		const bool bHasParentBranch = (PV::PlantTraversalHelper::GetBranchParentIndex(BranchParentNumberAttr, BranchNumbersAttr, BranchIndex) != INDEX_NONE);
-		const int32 SmoothStartIndex = bHasParentBranch ? 1 : 0;
-
 		// Need at least one interior point between the two pinned endpoints.
-		if (NumPoints - SmoothStartIndex < 3)
+		if (NumPoints < 3)
 		{
 			continue;
 		}
@@ -665,10 +666,10 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 
 		for (int32 Iter = 0; Iter < SmoothIterations; ++Iter)
 		{
-			// Smooth interior points only; the attachment (SmoothStartIndex) and
+			// Smooth interior points only; the attachment (1) and
 			// tip (NumPoints-1) are never written so their values carry forward
 			// unchanged through every Swap, keeping the branch connected.
-			for (int32 i = SmoothStartIndex + 1; i < NumPoints - 1; ++i)
+			for (int32 i = 1; i < NumPoints - 1; ++i)
 			{
 				TempPositions[i] = (BranchPositions[i - 1] + BranchPositions[i] + BranchPositions[i + 1]) / 3.0f;
 			}
@@ -676,7 +677,7 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 		}
 
 		// Write smoothed positions back.
-		for (int32 i = SmoothStartIndex + 1; i < NumPoints - 1; ++i)
+		for (int32 i = 1; i < NumPoints - 1; ++i)
 		{
 			PointPositionsAttr[BranchPoints[i]] = BranchPositions[i];
 		}
