@@ -5,7 +5,9 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -14,6 +16,7 @@
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetLibraryImpl.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
@@ -75,22 +78,25 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 	return UE::ToolsetRegistry::Internal::JsonToString(PropertyData.ToSharedRef());
 }
 
-bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson)
+bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
+	EBypassContainerCheck BypassContainerCheck)
 {
 	TArray<FName> Ignored;
-	return SetObjectProperties(Object, PropertiesJson, Ignored);
+	return SetObjectProperties(Object, PropertiesJson, Ignored, BypassContainerCheck);
 }
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-	TArray<FName>& OutSetPropertyNames)
+	TArray<FName>& OutSetPropertyNames, EBypassContainerCheck BypassContainerCheck)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	if (!Object)
 	{
 		return false;
 	}
 
 	TSharedPtr<FJsonObject> PropertyData =
-		UE::ToolsetRegistry::Internal::JsonStringToJsonObject(PropertiesJson);
+		JsonStringToJsonObject(PropertiesJson);
 	if (!PropertyData.IsValid())
 	{
 		return false;
@@ -98,33 +104,37 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 
 	const UClass* ObjectClass = Object->GetClass();
 	const bool bObjectIsTemplate = PropertyAccessUtil::IsObjectTemplate(Object);
-	TArray<FString> InaccessibleProperties;
-	for (const auto& Pair : PropertyData->Values)
+	TArray<UE::FSharedString> InaccessibleProperties;
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
 	{
-		const auto& Key = Pair.Key;
+		const UE::FSharedString& Key = Pair.Key;
 		FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Key), ObjectClass);
 		if (!Property)
 		{
-			InaccessibleProperties.Add(*Key);
+			InaccessibleProperties.Add(Key);
 			continue;
 		}
 		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(
 			Property, PropertyAccessUtil::EditorReadOnlyFlags, bObjectIsTemplate);
 		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
 		{
-			InaccessibleProperties.Add(*Key);
+			InaccessibleProperties.Add(Key);
 			continue;
 		}
-		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(
-			Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
-		PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
+
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
-		const bool bWriteSucceeded = UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
-			PropertyData->TryGetField(Key), Property, SettingsPropPtr, Object);
-		PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
+
+		FPropertyImportContext Ctx;
+		Ctx.Object = Object;
+		Ctx.Chain.Add(Property);
+		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
+
+		const bool bWriteSucceeded =
+			ImportPropertyWithNotify(PropertyData->TryGetField(Key), Property, SettingsPropPtr, Ctx);
+
 		if (!bWriteSucceeded)
 		{
-			InaccessibleProperties.Add(*Key);
+			InaccessibleProperties.Add(Key);
 		}
 		else
 		{
@@ -178,7 +188,7 @@ TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStr
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base struct provided"));
 		return DerivedStructs;
 	}
-	
+
 	for (TObjectIterator<UScriptStruct> It; It; ++It)
 	{
 		UScriptStruct* Struct = *It;
