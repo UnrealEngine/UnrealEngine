@@ -99,10 +99,7 @@ public:
 
 		ViewportClient = MakeShareable(new FTextureMaskThumbnailViewportClient(SharedThis(this)));
 
-		Viewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
-
-		// The viewport widget needs an interface so it knows what should render
-		ViewportWidget->SetViewportInterface( Viewport.ToSharedRef() );
+		Viewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
 
 		UTexture2D* Texture2D = Texture.Get();
 		bCanRender = (Texture2D && !Texture2D->IsCompiling() && Texture2D->GetResource());

@@ -19,7 +19,7 @@ public:
 	virtual void Init(struct FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice = true) override;
 	virtual void Draw(FViewport* Viewport, FCanvas* SceneCanvas) override;
 
-	virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget) override;
+	virtual TSharedRef<FSceneViewport> CreateViewport(TSharedPtr<SViewport> InViewportWidget) override;
 
 	/** Always use non-scaled viewports with nDisplay */
 	virtual float GetDPIScale() const override

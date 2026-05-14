@@ -103,14 +103,6 @@ void SNiagaraSimCacheViewport::Construct(FArguments InArgs)
 	Client->EngineShowFlags.SetGrid(false);
 }
 
-SNiagaraSimCacheViewport::~SNiagaraSimCacheViewport()
-{
-	if(SimCacheViewportClient.IsValid())
-	{
-		SimCacheViewportClient->Viewport = nullptr;
-	}
-}
-
 void SNiagaraSimCacheViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (PreviewComponent)

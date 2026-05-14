@@ -33,7 +33,6 @@ class ILevelEditor;
 class SActionableMessageViewportWidget;
 class SActorPreview;
 class SCaptureRegionWidget;
-class SGameLayerManager;
 class UFoliageType;
 enum class EMapChangeType : uint8;
 enum ELabelAnchorMode : int;
@@ -909,11 +908,6 @@ private:
 
 	/** Pointer to the parent level editor for this viewport */
 	TWeakPtr<ILevelEditor> ParentLevelEditor;
-
-	/** Viewport overlay widget exposed to game systems when running play-in-editor */
-	TSharedPtr<SOverlay> PIEViewportOverlayWidget;
-
-	TSharedPtr<SGameLayerManager> GameLayerManager;
 
 	/** Viewport horizontal box used internally for drawing actor previews on top of the level viewport */
 	TSharedPtr<SHorizontalBox> ActorPreviewHorizontalBox;

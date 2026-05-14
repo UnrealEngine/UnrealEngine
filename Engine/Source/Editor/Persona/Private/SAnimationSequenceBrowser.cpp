@@ -779,11 +779,6 @@ SAnimationSequenceBrowser::~SAnimationSequenceBrowser()
 		}
 		check(PreviewComponent->GetAttachChildren().Num() == 0);
 	}
-
-	if(ViewportClient.IsValid())
-	{
-		ViewportClient->Viewport = nullptr;
-	}
 }
 
 void SAnimationSequenceBrowser::OnRequestOpenAssets(const TArray<FAssetData>& SelectedAssets, bool bFromHistory)
@@ -1726,7 +1721,7 @@ void SAnimationSequenceBrowser::CreateAssetTooltipResources()
 		.ViewportSize(FVector2D(128, 128));
 
 	ViewportClient = MakeShareable(new FAnimationAssetViewportClient(PreviewScene));
-	SceneViewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
+	SceneViewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
 	PreviewComponent = NewObject<UDebugSkelMeshComponent>();
 
 	// Client options
@@ -1736,14 +1731,10 @@ void SAnimationSequenceBrowser::CreateAssetTooltipResources()
 	ViewportClient->SetViewLocation(EditorViewportDefs::DefaultPerspectiveViewLocation);
 	ViewportClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
 
-	ViewportClient->Viewport = SceneViewport.Get();
 	ViewportClient->SetRealtime(true);
 	ViewportClient->SetViewMode(VMI_Lit);
 	ViewportClient->ToggleOrbitCamera(true);
 	ViewportClient->VisibilityDelegate.BindSP(this, &SAnimationSequenceBrowser::IsToolTipPreviewVisible);
-
-	// Add the scene viewport
-	ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
 
 	// Setup the preview component to ensure an animation will update when requested
 	PreviewComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

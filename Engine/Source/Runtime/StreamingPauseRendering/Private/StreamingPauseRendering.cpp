@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
 #include "CanvasTypes.h"
+#include "DummyViewport.h"
 #include "Rendering/RenderingCommon.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"
@@ -128,7 +129,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 			const TStrongPtrVariant<FViewportClient>& ViewportClientVariant = GameViewport->GetClientPtr();
 			FViewportClient* const ViewportClient = ViewportClientVariant.Get();
 
-			SceneViewport = MakeShared<FSceneViewport>(ViewportClientVariant, ViewportWidget);
+			SceneViewport = MakeShared<FSceneViewport>(ViewportWidget);
 
 			SceneViewport->UpdateViewportRHI(false, SizeXY.X, SizeXY.Y, EWindowMode::Fullscreen, PF_Unknown);
 

@@ -7,6 +7,7 @@
 #include "Camera/CameraViewportClient.h"
 #include "GameFramework/PlayerViewportClient.h"
 #include "ViewportFunctions.h"
+#include "Slate/SceneViewport.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SViewport.h"
 #include "Slate/SGameLayerManager.h"
@@ -26,7 +27,6 @@ USceneViewport::USceneViewport(const FObjectInitializer& ObjectInitializer)
 	, bIgnoreTextureAlpha(true)
 {
 	bIsVariable = true;
-	bCanHaveMultipleChildren = false;
 }
 
 UGameInstance* USceneViewport::GetInnerGameInstance() const
@@ -95,47 +95,6 @@ TSharedRef<SWidget> USceneViewport::RebuildWidget()
 	return ViewportWidget.ToSharedRef();
 }
 
-void USceneViewport::OnSlotAdded(UPanelSlot* InSlot)
-{
-	TSharedPtr<SOverlay> Overlay = GameInstanceAssembly.IsValid() ? GameInstanceAssembly->GetOverlayWidget() : nullptr;
-	if (Overlay.IsValid())
-	{
-		const int32 ZOrder = TNumericLimits<int32>::Max();
-		if (Overlay->HasSlotWithZOrder(ZOrder))
-		{
-			Overlay->RemoveSlot(ZOrder);
-		}
-		if (InSlot->Content)
-		{
-			Overlay->AddSlot(ZOrder)
-				[
-					InSlot->Content->TakeWidget()
-				];
-		}
-	}
-	else if (ViewportWidget.IsValid())
-	{
-		ViewportWidget->SetContent(InSlot->Content ? InSlot->Content->TakeWidget() : SNullWidget::NullWidget);
-	}
-}
-
-void USceneViewport::OnSlotRemoved(UPanelSlot* InSlot)
-{
-	TSharedPtr<SOverlay> Overlay = GameInstanceAssembly.IsValid() ? GameInstanceAssembly->GetOverlayWidget() : nullptr;
-	if (Overlay.IsValid())
-	{
-		const int32 ZOrder = TNumericLimits<int32>::Max();
-		if (Overlay->HasSlotWithZOrder(ZOrder))
-		{
-			Overlay->RemoveSlot(ZOrder);
-		}
-	}
-	else if (ViewportWidget.IsValid())
-	{
-		ViewportWidget->SetContent(SNullWidget::NullWidget);
-	}
-}
-
 #if WITH_EDITOR
 
 const FText USceneViewport::GetPaletteCategory()
@@ -179,11 +138,6 @@ void USceneViewport::Unbind()
 	{
 		GEngine->UnregisterViewport(SceneViewport.ToSharedRef());
 	}
-	if (Client.IsUObject())
-	{
-		// By the BindGame contract, a UObject-backed client is always a UGameViewportClient.
-		static_cast<UGameViewportClient*>(Client.Get())->Viewport = nullptr;
-	}
 	SceneViewport.Reset();
 }
 
@@ -196,26 +150,10 @@ void USceneViewport::Bind()
 		return;
 	}
 
-	if (GetChildrenCount() > 0)
+	SceneViewport = FSceneViewport::Create(Client, ViewportWidget);
+	if (LIKELY(GEngine))
 	{
-		OnSlotRemoved(GetContentSlot());
-	}
-
-	SceneViewport = UE::Engine::Bind(Client, ViewportWidget.ToSharedRef());
-
-	if (Client.IsUObject())
-	{
-		// By the BindGame contract, a UObject-backed client is always a UGameViewportClient.
-		GameInstanceAssembly->Bind(*SceneViewport);
-	}
-	else
-	{
-		ViewportWidget->SetContent(SNullWidget::NullWidget);
-	}
-
-	if (GetChildrenCount() > 0)
-	{
-		OnSlotAdded(GetContentSlot());
+		GEngine->RegisterViewport(SceneViewport.ToSharedRef());
 	}
 }
 

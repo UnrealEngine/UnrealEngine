@@ -161,7 +161,7 @@ bool UAvaGameInstance::BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPla
 #endif
 
 	TSharedPtr<SViewport> ViewportWidget;
-	Viewport = MakeShareable(ViewportClient->CreateGameViewport(ViewportWidget));
+	Viewport = ViewportClient->CreateViewport(ViewportWidget);
 	Viewport->SetInitialSize(InWorldPlaySettings.ViewportSize);
 	ViewportClient->Viewport = Viewport.Get();
 

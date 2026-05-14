@@ -28,6 +28,7 @@ class FCanvas;
 class FSceneView;
 class FSceneViewport;
 class IGameLayerManager;
+class SGameLayerManager;
 class SOverlay;
 class SViewport;
 class SWidget;
@@ -149,7 +150,9 @@ public:
 	ENGINE_API virtual UWorld* GetWorld() const override;
 
 	/* Create the game viewport */
-	ENGINE_API virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget);
+	ENGINE_API virtual TSharedRef<FSceneViewport> CreateViewport(TSharedPtr<SViewport> InViewportWidget);
+	UE_DEPRECATED(5.8, "Use CreateViewport instead")
+	ENGINE_API virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget) final;
 
 	/* Returns the game viewport */
 	ENGINE_API FSceneViewport* GetGameViewport();
@@ -329,34 +332,34 @@ public:
 	UE_DEPRECATED(5.8, "UGameViewportClient::SetViewportFrame and FViewportFrame are deprecated. Use FSceneViewport/SetViewport.")
 	inline void SetViewportFrame(FSceneViewport* InViewportFrame)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SetViewport(InViewportFrame);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
 	 * Set this GameViewportClient's viewport to the viewport specified
 	 * @param	InViewportFrame	The viewport to set
 	 */
-	ENGINE_API virtual void SetViewport( FSceneViewport* InViewportFrame );
+	UE_DEPRECATED(5.8, "If you must perform actions in response to the creation + assignment of this client's ISlateViewport, do so by overriding CreateGameViewport or AddAssociation")
+	ENGINE_API virtual void SetViewport(FSceneViewport* InViewportFrame) final;
 
-	/** Assigns the viewport overlay widget to use for this viewport client.  Should only be called when first created */
-	ENGINE_API void SetViewportOverlayWidget(TSharedPtr< SWindow > InWindow, TSharedRef<SOverlay> InViewportOverlayWidget);
+	UE_DEPRECATED(5.8, "Call Bind and use overlay created by UGameViewportClient, instead of creating one externally.")
+	ENGINE_API void SetViewportOverlayWidget(TSharedPtr<SWindow> InWindow, TSharedRef<SOverlay> InViewportOverlayWidget);
 
-	/** Assigns the viewport game layer manager for this viewport client.  Should only be called when first created. */
-	ENGINE_API void SetGameLayerManager(TSharedPtr< IGameLayerManager > LayerManager);
+	UE_DEPRECATED(5.8, "Call Bind and use layer manager created by UGameViewportClient, instead of creating one externally.")
+	ENGINE_API void SetGameLayerManager(TSharedPtr<IGameLayerManager> LayerManager);
 
 	/**
 	 * Gets the layer manager for the UI.
 	 */
-	TSharedPtr< IGameLayerManager > GetGameLayerManager() const
+	TSharedPtr<IGameLayerManager> GetGameLayerManager() const
 	{
-		return GameLayerManagerPtr.Pin();
+		return GameLayerManager;
 	}
 
 	/** Returns access to this viewport's Slate window */
-	TSharedPtr< SWindow > GetWindow()
-	{
-		 return Window.Pin();
-	}
+	ENGINE_API TSharedPtr<SWindow> GetWindow() const;
 
 	/**
 	 * Process Console Command
@@ -668,6 +671,10 @@ public:
 
 	void SetCurrentVirtualShadowMapVisualizationMode(FName NewVirtualShadowMapVisualizationMode) { CurrentVirtualShadowMapVisualizationMode = NewVirtualShadowMapVisualizationMode; }
 	FName GetCurrentVirtualShadowMapVisualizationMode() const { return CurrentVirtualShadowMapVisualizationMode; }
+
+	ENGINE_API virtual void AddAssociation(FViewport& InViewport) override;
+
+	ENGINE_API virtual void RemoveAssociation(FViewport& InViewport) override;
 
 protected:
 	bool HasAudioFocus() const { return bHasAudioFocus; }
@@ -995,14 +1002,14 @@ protected:
 	bool bHasAudioFocus = false;
 
 private:
-	/** Slate window associated with this viewport client.  The same window may host more than one viewport client. */
-	TWeakPtr<SWindow> Window;
+	/** Cached Slate window that contains this viewport's SViewport widget. */
+	mutable TWeakPtr<SWindow> Window;
 
 	/** Overlay widget that contains widgets to draw on top of the game viewport */
-	TWeakPtr<SOverlay> ViewportOverlayWidget;
+	TSharedPtr<SOverlay> ViewportOverlayWidget;
 
 	/** The game layer manager allows management of widgets for different player areas of the screen. */
-	TWeakPtr<IGameLayerManager> GameLayerManagerPtr;
+	TSharedPtr<IGameLayerManager> GameLayerManager;
 
 	/** Current buffer visualization mode for this game viewport */
 	FName CurrentBufferVisualizationMode;

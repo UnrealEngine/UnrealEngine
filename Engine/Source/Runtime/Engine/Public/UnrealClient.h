@@ -443,18 +443,11 @@ public:
 	ENGINE_API static FOnViewportResized ViewportResizedEvent;
 
 	// Constructor.
-	ENGINE_API FViewport(const TStrongPtrVariant<FViewportClient>& Client);
+	ENGINE_API FViewport();
 
-	UE_DEPRECATED(5.8, "Use FViewport(TStrongPtrVariant<FViewportClient>) instead")
-	ENGINE_API FViewport(FViewportClient* const Client);
+	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FViewport(FViewportClient* const InClient);
 
-	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient 
-	ENGINE_API FViewport(UScriptViewportClient* const Client);
-
-protected:
-	ENGINE_API FViewport(const TStrongPtrVariant<FViewportClient>& Client, FViewportClient* RawClient);
-
-public:
 	// Destructor
 	ENGINE_API virtual ~FViewport();
 
@@ -677,9 +670,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ENGINE_API static FIntRect CalculateViewExtents(float AspectRatio, float DesiredAspectRatio, const FIntRect& ViewRect, const FIntPoint& DestSize);
 
 	/**
-	 *	Sets a viewport client if one wasn't provided at construction time.
-	 *	@param InViewportClient	- The viewport client to set.
-	 **/
+	 *	Sets the client this viewport is associated with.  AddAssociation/RemoveAssociation will be called on the new/old clients.  nullptr to clear.
+	 */
 	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient);
 
 	UE_REWRITE void SetViewportClient(TYPE_OF_NULLPTR InViewportClient)
@@ -800,6 +792,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Casts this instance to an FSceneViewport, or returns nullptr if this is not a scene viewport. */
 	virtual class FSceneViewport* AsSceneViewport() { return nullptr; }
+
+	TUniquePtr<FViewport> Snapshot();
 
 protected:
 

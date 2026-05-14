@@ -10,6 +10,7 @@
 #include "ShowFlags.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
+#include "ViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
@@ -70,14 +71,11 @@ namespace UE::Engine
 			.HasCloseButton(false);
 	}
 
-	TSharedRef<FSceneViewport> Bind(const TStrongPtrVariant<FViewportClient>& Client, const TSharedRef<SViewport>& ViewportWidget)
+	TSharedRef<FSceneViewport> SetupRendering(const TStrongPtrVariant<FViewportClient>& Client, const TSharedRef<SViewport>& ViewportWidget)
 	{
 		check(IsInGameThread());
 
-		TSharedRef<FSceneViewport> SceneViewport = MakeShared<FSceneViewport>(Client, ViewportWidget);
-		const FVector2D DesiredSize = ViewportWidget->GetDesiredSize();
-		SceneViewport->SetInitialSize(FIntPoint(FMath::Max(0, FMath::TruncToInt(DesiredSize.X)), FMath::Max(0, FMath::TruncToInt(DesiredSize.Y))));
-		ViewportWidget->SetViewportInterface(SceneViewport);
+		TSharedRef SceneViewport = FSceneViewport::Create(Client, ViewportWidget);
 
 		if (FSlateApplication::IsInitialized())
 		{

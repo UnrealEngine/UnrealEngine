@@ -400,20 +400,6 @@ SAnimationEditorViewportTabBody::SAnimationEditorViewportTabBody()
 	CreatePinnedCommands();
 }
 
-SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
-{
-	// Close viewport
-	if (LevelViewportClient.IsValid())
-	{
-		LevelViewportClient->Viewport = nullptr;
-	}
-
-	// Release our reference to the viewport client
-	LevelViewportClient.Reset();
-
-	PendingTransaction.Reset();
-}
-
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
 {
 	if (bAlwaysShowTransformToolbar)

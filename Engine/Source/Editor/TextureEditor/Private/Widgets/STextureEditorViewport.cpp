@@ -65,10 +65,7 @@ void STextureEditorViewport::Construct( const FArguments& InArgs, const TSharedR
 	
 	ViewportClient = MakeShareable(new FTextureEditorViewportClient(ToolkitPtr, SharedThis(this)));
 
-	Viewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
-
-	// The viewport widget needs an interface so it knows what should render
-	ViewportWidget->SetViewportInterface( Viewport.ToSharedRef() );
+	Viewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
 }
 
 void STextureEditorViewport::ModifyCheckerboardTextureColors( )
