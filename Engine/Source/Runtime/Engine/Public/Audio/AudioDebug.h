@@ -44,6 +44,7 @@ struct FWaveInstance;
 
 class FSoundSource;
 class FViewportClient;
+class USoundSubmix;
 class USoundWave;
 class UWorld;
 
@@ -148,19 +149,29 @@ namespace Audio
 		void ToggleSoloSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundClass, bExclusive); }
 		void ToggleSoloSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundWave, bExclusive); }
 		void ToggleSoloSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundCue, bExclusive); }
-		void ToggleSoloSubmix(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSubmix, bExclusive); }
 		void ToggleMuteSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundClass, bExclusive); }
 		void ToggleMuteSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundWave, bExclusive); }
 		void ToggleMuteSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundCue, bExclusive); }
-		void ToggleMuteSubmix(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSubmix, bExclusive); }
 
 		// Set Mute/Solo. (any thread).
 		void SetMuteSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundCue, bInOnOff); }
 		void SetMuteSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundWave, bInOnOff); }
-		void SetMuteSubmix(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSubmix, bInOnOff); }
 		void SetSoloSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundCue, bInOnOff); }
 		void SetSoloSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundWave, bInOnOff); }
-		void SetSoloSubmix(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSubmix, bInOnOff); }
+
+		// Submix chain solo/mute. (game thread)
+		// Recomputes the solo chain by walking the USoundSubmix hierarchy from explicitly soloed submixes.
+		// Submixes linked to explicitly soloed submixes in the USoundSubmix hierarchy are implicitly soloed.
+		// Explicitly-muted submixes are excluded from the implicit-solo chain.
+		ENGINE_API void ToggleSoloSubmixChain(const FName InSubmixName);
+		ENGINE_API void SetSoloSubmixChain(const FName InSubmixName, const bool bInSolo);
+
+		ENGINE_API void ToggleMuteSubmix(const FName InSubmixName);
+		ENGINE_API void SetMuteSubmix(const FName InSubmixName, const bool bInMute);
+
+		ENGINE_API void ClearSubmixMuteSoloState();
+		ENGINE_API bool IsSubmixExplicitlySoloed(const FName InSubmixName) const;
+		ENGINE_API bool IsSubmixExplicitlyMuted(const FName InSubmixName) const;
 
 		ENGINE_API void SetAudioMixerDebugSound(const TCHAR* SoundName);
 		ENGINE_API void SetAudioDebugSound(const TCHAR* SoundName);
@@ -185,10 +196,20 @@ namespace Audio
 		static ENGINE_API bool ToggleStats(UWorld* World, const TSet<FName>& StatToToggle);
 		ENGINE_API void ToggleStats(FDeviceId DeviceId, const TSet<FName>& StatsToToggle);
 
+		void RefreshComputedSubmixMuteSoloChain();
+		void ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
+		void ProcessExplicitlySoloedMasterSubmixChains(const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
+		void AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
+		void CollectSubmixHierarchyNames(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMasterSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutNames) const;
+
 		FDelegateHandle WorldRegisteredWithDeviceHandle;
 
 		/** Instance of the debug names struct. */
 		FDebugNames DebugNames;
+
+		/** Explicit = submixes directly soloed/muted by the user. Other submixes may be soloed implicitly. */
+		TSet<FName> ExplicitlySoloedSubmixes;
+		TSet<FName> ExplicitlyMutedSubmixes;
 
 		/** Whether or not 3d debug visualization is enabled. */
 		uint8 bVisualize3dDebug : 1;

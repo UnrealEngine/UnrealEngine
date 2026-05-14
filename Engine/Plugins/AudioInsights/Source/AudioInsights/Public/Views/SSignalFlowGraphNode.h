@@ -20,10 +20,6 @@ namespace UE::Audio::Insights
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
 
-#if MUTE_SOLO_ENABLED
-	DECLARE_DELEGATE_OneParam(FOnSubmixSoloToggled, const FSignalFlowEntryKey&);
-#endif // MUTE_SOLO_ENABLED
-
 #if WITH_EDITOR
 	DECLARE_DELEGATE_TwoParams(FOnSignalFlowNodeContextMenuOpened, const FPointerEvent&, const TSharedPtr<FSignalFlowDashboardEntry>);
 #endif // WITH_EDITOR
@@ -71,7 +67,6 @@ namespace UE::Audio::Insights
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
 #if MUTE_SOLO_ENABLED
-		SLATE_EVENT(FOnSubmixSoloToggled, OnSubmixSoloToggled)
 		SLATE_ATTRIBUTE(bool, IsDirectlySoloed)
 #endif // MUTE_SOLO_ENABLED
 
@@ -166,7 +161,6 @@ namespace UE::Audio::Insights
 #if MUTE_SOLO_ENABLED
 		FName AssetFName;
 		FString AssetString;
-		FOnSubmixSoloToggled OnSubmixSoloToggled;
 		TAttribute<bool> IsDirectlySoloed;
 #endif // MUTE_SOLO_ENABLED
 

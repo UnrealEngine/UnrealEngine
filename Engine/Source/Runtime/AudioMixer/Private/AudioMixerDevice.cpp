@@ -451,126 +451,49 @@ namespace Audio
 		}
 	}
 
-	// While solo is active, the soloed submix, all its ancestors and descendants must be audible.
-	// Everything else is silenced.
-	TSet<FString> CollectSubmixSoloChain(const FString& InSoloedSubmixName)
-	{
-		TSet<FString> AudibleSubmixes;
-		USoundSubmix* Soloed = nullptr;
-		
-		for (TObjectIterator<USoundSubmix> It; It; ++It)
-		{
-			if (It->GetName().Equals(InSoloedSubmixName, ESearchCase::IgnoreCase))
-			{
-				Soloed = *It;
-				break;
-			}
-		}
-		
-		if (!Soloed)
-		{
-			return AudibleSubmixes;
-		}
-		
-		// Walk up via ParentSubmix.
-		USoundSubmixBase* Ancestor = Soloed;
-		while (Ancestor)
-		{
-			AudibleSubmixes.Add(Ancestor->GetName());
-			USoundSubmixWithParentBase* Parented = Cast<USoundSubmixWithParentBase>(Ancestor);
-			Ancestor = Parented ? Parented->ParentSubmix.Get() : nullptr;
-		}
-		// Walk down via ChildSubmixes (DFS).
-		TArray<USoundSubmixBase*> Stack;
-		Stack.Add(Soloed);
-		while (Stack.Num() > 0)
-		{
-			USoundSubmixBase* Node = Stack.Pop();
-			for (const TObjectPtr<USoundSubmixBase>& Child : Node->ChildSubmixes)
-			{
-				if (Child)
-				{
-					bool bAlreadyAdded = false;
-					AudibleSubmixes.Add(Child->GetName(), &bAlreadyAdded);
-					if (!bAlreadyAdded)
-					{
-						Stack.Add(Child);
-					}
-				}
-			}
-		}
-		return AudibleSubmixes;
-	}
-	
-	void ApplySubmixSoloState(const FString& InSoloedSubmixName)
-	{
-		FAudioDeviceManager* Manager = FAudioDeviceManager::Get();
-		if (!Manager)
-		{
-			return;
-		}
-
-		FAudioDebugger& AudioDebugger = Manager->GetDebugger();
-
-		// get state of the target submix
-		bool bTargetIsSoloed = false;
-		bool bTargetIsMuted = false;
-		FString SoloMuteStateReason;
-		AudioDebugger.QuerySoloMuteSubmix(InSoloedSubmixName, bTargetIsSoloed, bTargetIsMuted, SoloMuteStateReason);
-
-		AudioDebugger.ClearMutesAndSolos();	
-		
-		const TSet<FString> SubmixesToSolo = CollectSubmixSoloChain(InSoloedSubmixName);
-		
-		for (const FString& SubmixName : SubmixesToSolo)
-		{			
-			AudioDebugger.SetSoloSubmix(FName(SubmixName), !bTargetIsSoloed);
-		}
-	}
-	
 	static FAutoConsoleCommand SubmixSoloCmd(
-    	TEXT("au.submix.solo"),
-    	TEXT("Toggle solo on a submix by name. Soloed submix is audible, all others are silenced. Usage: au.submix.solo <SubmixName>"),
-    	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
-    	{
-    		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
-    			
-			if (!AudioDeviceManager)
-			{
-				return;
-			}
-    			
-   			if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
-        	{
-   				AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
-        		return;
-        	}
-
-    		ApplySubmixSoloState(InArgs[0]);
-    	}));
-    	
-    	static FAutoConsoleCommand SubmixMuteCmd(
-        TEXT("au.submix.mute"),
-        TEXT("Toggle mute on a submix by name. Usage: au.submix.mute <SubmixName>"),
-        FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
+		TEXT("au.submix.solo"),
+		TEXT("Toggle solo on a submix by name. Soloed submix is audible, all others are silenced. Usage: au.submix.solo <SubmixName>"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
 		{
 			FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
-			
-			if (!AudioDeviceManager)
+			if (AudioDeviceManager == nullptr)
 			{
 				return;
 			}
 
-        	FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
-        		
-        	if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
-            {
-        		Debugger.ClearMutesAndSolos();
-        		return;
-            }                              				
-        		
-            Debugger.ToggleMuteSubmix(FName(InArgs[0]));
-        }));
+			Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+			if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
+			{
+				Debugger.ClearSubmixMuteSoloState();
+				return;
+			}
+
+			Debugger.ToggleSoloSubmixChain(FName(InArgs[0]));
+		}));
+
+	static FAutoConsoleCommand SubmixMuteCmd(
+		TEXT("au.submix.mute"),
+		TEXT("Toggle mute on a submix by name. Usage: au.submix.mute <SubmixName>"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
+		{
+			FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+			if (AudioDeviceManager == nullptr)
+			{
+				return;
+			}
+
+			Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+			if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
+			{
+				Debugger.ClearSubmixMuteSoloState();
+				return;
+			}
+
+			Debugger.ToggleMuteSubmix(FName(InArgs[0]));
+		}));
         
 #endif // ENABLE_AUDIO_DEBUG
 

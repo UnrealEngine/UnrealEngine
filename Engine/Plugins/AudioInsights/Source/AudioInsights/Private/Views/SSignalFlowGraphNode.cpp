@@ -55,7 +55,6 @@ namespace UE::Audio::Insights
 		NodeEntryKey = Entry->GetSignalFlowEntryKey();
 
 #if MUTE_SOLO_ENABLED
-		OnSubmixSoloToggled = InArgs._OnSubmixSoloToggled;
 		IsDirectlySoloed = InArgs._IsDirectlySoloed;
 
 		const FSoftObjectPath AssetPath(Entry->Name);
@@ -556,7 +555,24 @@ namespace UE::Audio::Insights
 					.ToolTipText(LOCTEXT("SignalFlowGraph_MuteNode", "Mute this node.\nMute will apply to all instances of an asset."))
 					.ColorAndOpacity_Lambda([this]()
 					{
-						return GetMuteSoloState().bIsMuted ? FStyleColors::AccentBlue : FStyleColors::White25;
+						if (GetMuteSoloState().bIsMuted)
+						{
+							return FStyleColors::AccentBlue;
+						}
+
+						// A submix can be explicitly soloed and muted at the same time
+						// It won't be muted in this scenario, but we still want to flag
+						// that the explicit mute state is stored
+						if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+						{
+							const ::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+							if (Debugger.IsSubmixExplicitlyMuted(AssetFName))
+							{
+								return FSlateColor(FStyleColors::AccentBlue.GetSpecifiedColor().CopyWithNewOpacity(MuteSoloLowerAlpha));
+							}
+						}
+
+						return FStyleColors::White25;
 					})
 				]
 			]
@@ -591,7 +607,7 @@ namespace UE::Audio::Insights
 
 						if (GetNodeEntryKey().EntryType == ESignalFlowEntryType::Submix)
 						{
-							return IsDirectlySoloed.Get(false) ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor(FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(0.6f));
+							return IsDirectlySoloed.Get(false) ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor(FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(MuteSoloLowerAlpha));
 						}
 						else
 						{
@@ -853,35 +869,41 @@ namespace UE::Audio::Insights
 #if MUTE_SOLO_ENABLED
 	void SSignalFlowGraphNode::ToggleMute()
 	{
-		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+		if (AudioDeviceManager == nullptr)
 		{
-			::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+			return;
+		}
 
-			if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
-			{
-				Debugger.ToggleMuteSoundWave(AssetFName);
-			}
-			else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
-			{
-				Debugger.ToggleMuteSubmix(AssetFName);
-			}
+		::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+		if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+		{
+			Debugger.ToggleMuteSoundWave(AssetFName);
+		}
+		else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+		{
+			Debugger.ToggleMuteSubmix(AssetFName);
 		}
 	}
 
 	void SSignalFlowGraphNode::ToggleSolo()
 	{
-		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+		if (AudioDeviceManager == nullptr)
 		{
-			::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+			return;
+		}
 
-			if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
-			{
-				Debugger.ToggleSoloSoundWave(AssetFName);
-			}
-			else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
-			{
-				OnSubmixSoloToggled.ExecuteIfBound(NodeEntryKey);
-			}
+		::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+		if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+		{
+			Debugger.ToggleSoloSoundWave(AssetFName);
+		}
+		else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+		{
+			Debugger.ToggleSoloSubmixChain(AssetFName);
 		}
 	}
 
