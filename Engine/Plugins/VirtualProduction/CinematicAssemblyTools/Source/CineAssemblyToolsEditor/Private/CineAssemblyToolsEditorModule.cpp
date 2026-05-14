@@ -25,7 +25,9 @@
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
+#include "Sequencer/CineAssemblySchemaSequencerCustomization.h"
 #include "Sequencer/SubAssemblyTrackEditor.h"
+#include "SequencerCustomizationManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "UI/CineAssembly/SCineAssemblyPropertyEditor.h"
@@ -107,6 +109,17 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 	// Register the SubAssembly Track Editor used by the Schema Sequencer tool
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	RegisterSubTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FSubAssemblyTrackEditor::CreateTrackEditor));
+
+	// Register a Sequencer customization for UCineAssembly assets being edited in a schema template
+	if (TSharedPtr<FSequencerCustomizationManager> CustomizationManager = SequencerModule.GetSequencerCustomizationManager())
+	{
+		CustomizationManager->RegisterInstancedSequencerCustomization(
+			UCineAssembly::StaticClass(),
+			FOnGetSequencerCustomizationInstance::CreateLambda([]() -> ISequencerCustomization*
+			{
+				return new FCineAssemblySchemaSequencerCustomization();
+			}));
+	}
 
 	// Listen for property changes on UCineAssemblySchema so that the Style brush cache stays in sync
 	SchemaPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FCineAssemblyToolsEditorModule::OnSchemaPropertyChanged);
@@ -233,6 +246,11 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
 	{
 		SequencerModule->UnRegisterTrackEditor(RegisterSubTrackEditorHandle);
+
+		if (TSharedPtr<FSequencerCustomizationManager> CustomizationManager = SequencerModule->GetSequencerCustomizationManager())
+		{
+			CustomizationManager->UnregisterInstancedSequencerCustomization(UCineAssembly::StaticClass());
+		}
 	}
 
 	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);
