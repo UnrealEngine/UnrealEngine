@@ -102,7 +102,7 @@ static TOptional<FResult> ReparentActorToFolder(RowHandle SourceRow, AActor* Sou
 }
 
 static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputRow, bool bApply)
-{	
+{
 	FText* OutDescription = Utilities::GetDescriptionPtr(Storage, InputRow);
 
 	RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
@@ -118,6 +118,18 @@ static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputR
 
 	const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, InputRow);
 
+	if (ULevel* TargetLevel = Utilities::GetTargetLevel(Storage, TargetRow))
+	{
+		if (TargetLevel != SourceActor->GetLevel())
+		{
+			if (OutDescription)
+			{
+				*OutDescription = LOCTEXT("SwitchingLevelsUnsupported", "Switching levels is unsupported.");
+			}
+			return {};
+		}
+	}
+
 	// Folder target takes precedence: if the drop target exposes a folder, treat as a folder reparent.
 	if (const FFolderCompatibilityColumn* FolderColumn = Storage.GetColumn<FFolderCompatibilityColumn>(TargetRow))
 	{
@@ -129,8 +141,7 @@ static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputR
 	{
 		const FTypedElementWorldColumn* WorldColumn = Storage.GetColumn<FTypedElementWorldColumn>(TargetRow);
 		UWorld* TargetWorld = WorldColumn ? WorldColumn->World.Get() : nullptr;
-		// Check if it's a cross world drag-and-drop (Not allowed)
-		if (!TargetWorld || TargetWorld != SourceActor->GetWorld())
+		if (!TargetWorld)
 		{
 			if (OutDescription)
 			{
@@ -144,15 +155,6 @@ static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputR
 	Utilities::FActorLevelPair Target;
 	if (!Utilities::GetTargetActorOrLevel(Target, Storage, InputRow, OutDescription))
 	{
-		return {};
-	}
-	
-	if (Target.Level != SourceActor->GetLevel())
-	{		
-		if (OutDescription)
-		{
-			*OutDescription = LOCTEXT("SwitchingLevelsUnsupported", "Switching levels is unsupported.");
-		}
 		return {};
 	}
 

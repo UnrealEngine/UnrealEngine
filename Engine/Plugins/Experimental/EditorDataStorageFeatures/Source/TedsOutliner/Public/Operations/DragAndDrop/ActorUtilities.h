@@ -25,9 +25,14 @@ struct FActorLevelPair
 	
 /** Returns the actor assigned to the given row. */
 UE_API AActor* GetActorFromRow(const ICoreProvider& Storage, RowHandle Row);
-	
+
+/**
+ * Resolves the owning ULevel of an arbitrary drop target row.
+ */
+UE_API ULevel* GetTargetLevel(const ICoreProvider& Storage, RowHandle TargetRow);
+
 /** Returns the actor and level assigned to the target column of the input row. */
-UE_API bool GetTargetActorOrLevel(FActorLevelPair& OutResult, const ICoreProvider& Storage, RowHandle InputRow, FText* OutError);	
+UE_API bool GetTargetActorOrLevel(FActorLevelPair& OutResult, const ICoreProvider& Storage, RowHandle InputRow, FText* OutError);
 	
 /** Returns the actor and level assigned to the target column of the input row. */
 UE_API bool GetTargetActorOrLevelWithAssetValidation(FActorLevelPair& OutResult, const ICoreProvider& Storage, RowHandle InputRow,
