@@ -34,6 +34,7 @@ namespace UE::Audio::Insights
 		Distance,
 		Attenuation,
 		RelativeRenderCost,
+		AudioComponentName,
 		SendOutputVolume,
 
 		///

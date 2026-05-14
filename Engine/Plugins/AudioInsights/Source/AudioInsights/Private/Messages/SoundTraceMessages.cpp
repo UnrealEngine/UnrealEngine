@@ -134,6 +134,7 @@ namespace UE::Audio::Insights
 		}
 
 		EventData.GetString("ActorLabel", ActorLabel);
+		EventData.GetString("AudioComponentName", AudioComponentName);
 	}
 
 	uint32 FSoundStartMessage::GetSizeOf() const
@@ -144,15 +145,17 @@ namespace UE::Audio::Insights
 		// Add any dynamically sized members
 		MemorySize += Name.GetAllocatedSize();
 		MemorySize += ActorLabel.GetAllocatedSize();
+		MemorySize += AudioComponentName.GetAllocatedSize();
 
 		return MemorySize;
 	}
 
 	uint32 FSoundWaveStartMessage::GetSizeOf() const
 	{
-		uint32 MemorySize = sizeof(FSoundWaveStartMessage);
-
+		uint32 MemorySize = FSoundStartMessage::GetSizeOf();
+		MemorySize += sizeof(FSoundWaveStartMessage) - sizeof(FSoundStartMessage);
 		MemorySize += ActorIconName.GetAllocatedSize();
+
 		return MemorySize;
 	}
 
@@ -172,14 +175,15 @@ namespace UE::Audio::Insights
 			[](UE::Trace::FTraceWriter& Writer) -> uint32
 			{
 				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SoundStart"))
-					.Field(ANSITEXTVIEW("DeviceId"),       UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("Timestamp"),      UE::Trace::ETraceWriterFieldType::Uint64)
-					.Field(ANSITEXTVIEW("PlayOrder"),      UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("AssetPath"),      UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("EventLogName"),   UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SoundClassName"), UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorLabel"),     UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorIconName"),  UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("DeviceId"),              UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),             UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("PlayOrder"),             UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("AssetPath"),             UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("EventLogName"),          UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SoundClassName"),        UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorLabel"),            UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorIconName"),         UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("AudioComponentName"),    UE::Trace::ETraceWriterFieldType::WideString)
 					.End();
 			},
 			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
@@ -187,14 +191,15 @@ namespace UE::Audio::Insights
 				const FSoundStartMessage& Msg = static_cast<const FSoundStartMessage&>(BaseMsg);
 
 				Writer.WriteEvent(EventId)
-					.Field("DeviceId",       Msg.DeviceId)
-					.Field("Timestamp",      TimestampCycles)
-					.Field("PlayOrder",      Msg.ActiveSoundPlayOrder)
-					.Field("AssetPath",      FStringView(Msg.Name))
-					.Field("EventLogName",   TEXTVIEW(""))
-					.Field("SoundClassName", FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
-					.Field("ActorLabel",     FStringView(Msg.ActorLabel))
-					.Field("ActorIconName",  TEXTVIEW(""))
+					.Field("DeviceId",              Msg.DeviceId)
+					.Field("Timestamp",             TimestampCycles)
+					.Field("PlayOrder",             Msg.ActiveSoundPlayOrder)
+					.Field("AssetPath",             FStringView(Msg.Name))
+					.Field("EventLogName",          TEXTVIEW(""))
+					.Field("SoundClassName",        FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
+					.Field("ActorLabel",            FStringView(Msg.ActorLabel))
+					.Field("ActorIconName",         TEXTVIEW(""))
+					.Field("AudioComponentName",    FStringView(Msg.AudioComponentName))
 					.End();
 			}
 		};
@@ -206,12 +211,13 @@ namespace UE::Audio::Insights
 			[](UE::Trace::FTraceWriter& Writer) -> uint32
 			{
 				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SoundIsAlivePing"))
-					.Field(ANSITEXTVIEW("DeviceId"),       UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("Timestamp"),      UE::Trace::ETraceWriterFieldType::Uint64)
-					.Field(ANSITEXTVIEW("PlayOrder"),      UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("AssetPath"),      UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SoundClassName"), UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorLabel"),     UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("DeviceId"),              UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),             UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("PlayOrder"),             UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("AssetPath"),             UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SoundClassName"),        UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorLabel"),            UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("AudioComponentName"),    UE::Trace::ETraceWriterFieldType::WideString)
 					.End();
 			},
 			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
@@ -219,12 +225,13 @@ namespace UE::Audio::Insights
 				const FSoundIsAlivePingMessage& Msg = static_cast<const FSoundIsAlivePingMessage&>(BaseMsg);
 
 				Writer.WriteEvent(EventId)
-					.Field("DeviceId",       Msg.DeviceId)
-					.Field("Timestamp",      TimestampCycles)
-					.Field("PlayOrder",      Msg.ActiveSoundPlayOrder)
-					.Field("AssetPath",      FStringView(Msg.Name))
-					.Field("SoundClassName", FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
-					.Field("ActorLabel",     FStringView(Msg.ActorLabel))
+					.Field("DeviceId",              Msg.DeviceId)
+					.Field("Timestamp",             TimestampCycles)
+					.Field("PlayOrder",             Msg.ActiveSoundPlayOrder)
+					.Field("AssetPath",             FStringView(Msg.Name))
+					.Field("SoundClassName",        FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
+					.Field("ActorLabel",            FStringView(Msg.ActorLabel))
+					.Field("AudioComponentName",    FStringView(Msg.AudioComponentName))
 					.End();
 			}
 		};
@@ -236,15 +243,16 @@ namespace UE::Audio::Insights
 			[](UE::Trace::FTraceWriter& Writer) -> uint32
 			{
 				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SoundWaveStart"))
-					.Field(ANSITEXTVIEW("DeviceId"),             UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("Timestamp"),            UE::Trace::ETraceWriterFieldType::Uint64)
-					.Field(ANSITEXTVIEW("PlayOrder"),            UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("ActiveSoundPlayOrder"), UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("AssetPath"),            UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SoundClassName"),       UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorLabel"),           UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorIconName"),        UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SourceBusID"),          UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("DeviceId"),              UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),             UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("PlayOrder"),             UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("ActiveSoundPlayOrder"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("AssetPath"),             UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SoundClassName"),        UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorLabel"),            UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorIconName"),         UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SourceBusID"),           UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("AudioComponentName"),    UE::Trace::ETraceWriterFieldType::WideString)
 					.End();
 			},
 			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
@@ -252,15 +260,16 @@ namespace UE::Audio::Insights
 				const FSoundWaveStartMessage& Msg = static_cast<const FSoundWaveStartMessage&>(BaseMsg);
 
 				Writer.WriteEvent(EventId)
-					.Field("DeviceId",             Msg.DeviceId)
-					.Field("Timestamp",            TimestampCycles)
-					.Field("PlayOrder",            Msg.WaveInstancePlayOrder)
-					.Field("ActiveSoundPlayOrder", Msg.ActiveSoundPlayOrder)
-					.Field("AssetPath",            FStringView(Msg.Name))
-					.Field("SoundClassName",       FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
-					.Field("ActorLabel",           FStringView(Msg.ActorLabel))
-					.Field("ActorIconName",        FStringView(Msg.ActorIconName))
-					.Field("SourceBusID",          Msg.SourceBusID)
+					.Field("DeviceId",              Msg.DeviceId)
+					.Field("Timestamp",             TimestampCycles)
+					.Field("PlayOrder",             Msg.WaveInstancePlayOrder)
+					.Field("ActiveSoundPlayOrder",  Msg.ActiveSoundPlayOrder)
+					.Field("AssetPath",             FStringView(Msg.Name))
+					.Field("SoundClassName",        FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
+					.Field("ActorLabel",            FStringView(Msg.ActorLabel))
+					.Field("ActorIconName",         FStringView(Msg.ActorIconName))
+					.Field("SourceBusID",           Msg.SourceBusID)
+					.Field("AudioComponentName",    FStringView(Msg.AudioComponentName))
 					.End();
 			}
 		};
@@ -272,15 +281,16 @@ namespace UE::Audio::Insights
 			[](UE::Trace::FTraceWriter& Writer) -> uint32
 			{
 				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SoundWaveIsAlivePing"))
-					.Field(ANSITEXTVIEW("DeviceId"),             UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("Timestamp"),            UE::Trace::ETraceWriterFieldType::Uint64)
-					.Field(ANSITEXTVIEW("PlayOrder"),            UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("ActiveSoundPlayOrder"), UE::Trace::ETraceWriterFieldType::Uint32)
-					.Field(ANSITEXTVIEW("AssetPath"),            UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SoundClassName"),       UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorLabel"),           UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("ActorIconName"),        UE::Trace::ETraceWriterFieldType::WideString)
-					.Field(ANSITEXTVIEW("SourceBusID"),          UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("DeviceId"),              UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),             UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("PlayOrder"),             UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("ActiveSoundPlayOrder"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("AssetPath"),             UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SoundClassName"),        UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorLabel"),            UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("ActorIconName"),         UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("SourceBusID"),           UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("AudioComponentName"),    UE::Trace::ETraceWriterFieldType::WideString)
 					.End();
 			},
 			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
@@ -288,15 +298,16 @@ namespace UE::Audio::Insights
 				const FSoundWaveIsAlivePingMessage& Msg = static_cast<const FSoundWaveIsAlivePingMessage&>(BaseMsg);
 
 				Writer.WriteEvent(EventId)
-					.Field("DeviceId",             Msg.DeviceId)
-					.Field("Timestamp",            TimestampCycles)
-					.Field("PlayOrder",            Msg.WaveInstancePlayOrder)
-					.Field("ActiveSoundPlayOrder", Msg.ActiveSoundPlayOrder)
-					.Field("AssetPath",            FStringView(Msg.Name))
-					.Field("SoundClassName",       FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
-					.Field("ActorLabel",           FStringView(Msg.ActorLabel))
-					.Field("ActorIconName",        FStringView(Msg.ActorIconName))
-					.Field("SourceBusID",          Msg.SourceBusID)
+					.Field("DeviceId",              Msg.DeviceId)
+					.Field("Timestamp",             TimestampCycles)
+					.Field("PlayOrder",             Msg.WaveInstancePlayOrder)
+					.Field("ActiveSoundPlayOrder",  Msg.ActiveSoundPlayOrder)
+					.Field("AssetPath",             FStringView(Msg.Name))
+					.Field("SoundClassName",        FSoundMessagePrivate::GetSoundClassNameFromEntryType(Msg.EntryType))
+					.Field("ActorLabel",            FStringView(Msg.ActorLabel))
+					.Field("ActorIconName",         FStringView(Msg.ActorIconName))
+					.Field("SourceBusID",           Msg.SourceBusID)
+					.Field("AudioComponentName",    FStringView(Msg.AudioComponentName))
 					.End();
 			}
 		};

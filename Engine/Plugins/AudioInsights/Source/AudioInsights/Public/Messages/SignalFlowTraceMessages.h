@@ -207,5 +207,7 @@ namespace UE::Audio::Insights
 		TOptional<float> Distance;
 		TOptional<float> Attenuation;
 		TOptional<float> RelativeRenderCost;
+
+		TOptional<FString> AudioComponentName;
 	};
 } // namespace UE::Audio::Insights

@@ -227,6 +227,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundIsAlivePing)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
@@ -5104,7 +5105,8 @@ void FAudioDevice::SendSoundIsAlivePingTraceMessage(const FActiveSound& InActive
 			<< SoundIsAlivePing.PlayOrder(InActiveSound.PlayOrder)
 			<< SoundIsAlivePing.AssetPath(*SoundObjectPtr->GetPathName())
 			<< SoundIsAlivePing.SoundClassName(*SoundBaseAssetName)
-			<< SoundIsAlivePing.ActorLabel(*OwnerActorLabel);
+			<< SoundIsAlivePing.ActorLabel(*OwnerActorLabel)
+			<< SoundIsAlivePing.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(InActiveSound));
 	}
 }
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED

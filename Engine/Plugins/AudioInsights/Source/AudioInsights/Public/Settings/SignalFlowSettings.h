@@ -74,6 +74,10 @@ struct FSignalFlowNodeDetailFilterSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bRelativeRenderCost = false;
 
+	/** Toggles visibility of audio component name on sound source nodes. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bAudioComponentName = false;
+
 	/** Toggles visibility of send output volume parameters on node output pins. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bSendOutputVolume = true;

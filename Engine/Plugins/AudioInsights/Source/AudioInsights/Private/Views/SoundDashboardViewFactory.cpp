@@ -487,6 +487,10 @@ namespace UE::Audio::Insights
 		const FText ActorLabelColumnDisplayName = LOCTEXT("SoundDashboard_ActorLabelColumnDisplayName", "Actor Label");
 		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The label or name of the Actor this sound is playing on (if applicable).");
 
+		const FName AudioComponentNameColumnName = "AudioComponentName";
+		const FText AudioComponentNameColumnDisplayName = LOCTEXT("SoundDashboard_AudioComponentNameColumnDisplayName", "Audio Component");
+		const FText AudioComponentNameColumnTooltip = LOCTEXT("SoundDashboard_AudioComponentNameColumnTooltip", "The name of the Audio Component playing this sound (if applicable).");
+
 		const FName CategoryColumnName = "Category";
 		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");
 		const FText CategoryColumnTooltip = LOCTEXT("SoundDashboard_CategoryColumnTooltip", "The type of sound asset this sound belongs to.");
@@ -1837,6 +1841,18 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				AudioComponentNameColumnName,
+				{
+					.DisplayName	  = AudioComponentNameColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = AudioComponentNameColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(AudioComponentNameColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
 				CategoryColumnName,
 				{
 					.DisplayName	  = CategoryColumnDisplayName,
@@ -2107,6 +2123,17 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				AudioComponentNameColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.AudioComponentName;
+					}
+				}
+			},
+			{
 				CategoryColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
@@ -2261,6 +2288,17 @@ namespace UE::Audio::Insights
 			return Comparison < 0;
 		};
 
+		auto SortByAudioComponentName = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.AudioComponentName.CompareToCaseIgnored(Second.AudioComponentName);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return Comparison < 0;
+		};
+
 		auto SortByCategory = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
 			const int32 Comparison = First.CategoryName.CompareToCaseIgnored(Second.CategoryName);
@@ -2319,6 +2357,10 @@ namespace UE::Audio::Insights
 		else if (SortByColumn == ActorLabelColumnName)
 		{
 			SortByPredicate(SortByActor);
+		}
+		else if (SortByColumn == AudioComponentNameColumnName)
+		{
+			SortByPredicate(SortByAudioComponentName);
 		}
 		else if (SortByColumn == CategoryColumnName)
 		{

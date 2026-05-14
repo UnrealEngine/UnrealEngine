@@ -86,7 +86,10 @@ namespace UE::Audio::Insights
 					return LOCTEXT("AudioDashboard_SignalFlow_Param_Attenuation", "Distance/Occlusion Attenuation");
 
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
-					return LOCTEXT("AudioDashboard_SignalFlow_Param_RelativeRanderCost", "Rel. Render Cost");
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_RelativeRenderCost", "Rel. Render Cost");
+
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_AudioComponentName", "Audio Component");
 
 				case ESignalFlowNodeDetailParam::SendOutputVolume:
 					return LOCTEXT("AudioDashboard_SignalFlow_Param_SendOutputVolume", "Send Output Vol.");
