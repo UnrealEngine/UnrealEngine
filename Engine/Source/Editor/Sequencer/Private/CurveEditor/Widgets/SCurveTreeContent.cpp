@@ -69,14 +69,23 @@ void SCurveTreeContent::SyncSelection() const
 	{
 		return;
 	}
-	
-	ApplySequencerToCurveEditorSelection(
-		Sequencer->GetViewModel()->GetSelection(), CurveEditor.ToSharedRef(), CurveEditorTreeView.ToSharedRef()
-		);
-	
-	if (Sequencer->GetSequencerSettings()->GetAutoExpandCurveEditorOnSelection())
+
+	const bool bAutoExpandCurveEditorOnSelection = Sequencer->GetSequencerSettings()->GetAutoExpandCurveEditorOnSelection();
+	const FCurveEditorTreeItemID SelectedCurveEditorItem = ApplySequencerToCurveEditorSelection(
+		Sequencer->GetViewModel()->GetSelection(),
+		CurveEditor.ToSharedRef(),
+		CurveEditorTreeView.ToSharedRef()
+	);
+
+	if (bAutoExpandCurveEditorOnSelection)
 	{
 		ExpandSelectedCurveEditorItems(*CurveEditor->GetTree(), *CurveEditorTreeView.ToSharedRef());
+	}
+
+	if (SelectedCurveEditorItem.IsValid()
+		&& (bAutoExpandCurveEditorOnSelection || CurveEditorTreeView->IsItemVisible(SelectedCurveEditorItem)))
+	{
+		CurveEditorTreeView->RequestScrollIntoView(SelectedCurveEditorItem);
 	}
 }
 

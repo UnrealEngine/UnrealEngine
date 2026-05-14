@@ -254,8 +254,15 @@ void SCurveEditorTree::RefreshTreeWidgetSelection()
 		{
 			if (CurveEditorTreeSelectionEntry.Value != ECurveEditorTreeSelectionState::None)
 			{
-				NewTreeWidgetSelection.Add(CurveEditorTreeSelectionEntry.Key);
-				CurrentTreeWidgetSelection.RemoveSwap(CurveEditorTreeSelectionEntry.Key);
+				const FCurveEditorTreeItemID VisibleSelectionItem = STreeView<FCurveEditorTreeItemID>::IsItemVisible(CurveEditorTreeSelectionEntry.Key)
+					? CurveEditorTreeSelectionEntry.Key
+					: FindVisibleSelectionProxy(CurveEditorTreeSelectionEntry.Key);
+
+				if (VisibleSelectionItem.IsValid())
+				{
+					NewTreeWidgetSelection.AddUnique(VisibleSelectionItem);
+					CurrentTreeWidgetSelection.RemoveSwap(VisibleSelectionItem);
+				}
 			}
 		}
 
@@ -379,4 +386,22 @@ void SCurveEditorTree::SetItemExpansionRecursive(FCurveEditorTreeItemID Model, b
 			}
 		}
 	}
+}
+
+FCurveEditorTreeItemID SCurveEditorTree::FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const
+{
+	const FCurveEditorTree& CurveEditorTree = *CurveEditor->GetTree();
+
+	const FCurveEditorTreeItem* TreeItem = CurveEditorTree.FindItem(InItemID);
+	while (TreeItem)
+	{
+		if (IsItemVisible(TreeItem->GetID()))
+		{
+			return TreeItem->GetID();
+		}
+
+		TreeItem = CurveEditorTree.FindItem(TreeItem->GetParentID());
+	}
+
+	return FCurveEditorTreeItemID::Invalid();
 }
