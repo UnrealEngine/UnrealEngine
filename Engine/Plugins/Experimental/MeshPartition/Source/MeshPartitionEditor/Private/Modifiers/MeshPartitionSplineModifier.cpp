@@ -1314,4 +1314,19 @@ void USplineModifier::SetExpandBoundsBySplineScale(bool bInExpandBoundsBySplineS
 	bExpandBoundsBySplineScale = bInExpandBoundsBySplineScale;
 }
 
+void USplineModifier::SetUseEdgeFalloffCurve(bool bInUseEdgeFalloffCurve)
+{
+	bUseEdgeFalloffCurve = bInUseEdgeFalloffCurve;
+}
+
+void USplineModifier::SetEdgeFalloffCurve(UCurveFloat* InEdgeFalloffCurve)
+{
+	EdgeFalloffCurve = InEdgeFalloffCurve;
+}
+
+void USplineModifier::SetSplineIsLeftOfFalloffCurve(bool bInSplineIsLeftOfFalloffCurve)
+{
+	bSplineIsLeftOfFalloffCurve = bInSplineIsLeftOfFalloffCurve;
+}
+
 } // namespace UE::MeshPartition

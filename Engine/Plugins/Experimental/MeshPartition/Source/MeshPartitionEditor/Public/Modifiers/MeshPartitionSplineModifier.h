@@ -215,6 +215,16 @@ public:
 	}
 	UE_API void SetExpandBoundsBySplineScale(bool bInExpandBoundsBySplineScale);
 
+	UE_API void SetUseEdgeFalloffCurve(bool bInUseEdgeFalloffCurve);
+
+	UE_API void SetEdgeFalloffCurve(UCurveFloat* InEdgeFalloffCurve);
+
+	bool GetSplineIsLeftOfFalloffCurve() const
+	{
+		return bSplineIsLeftOfFalloffCurve;
+	}
+	UE_API void SetSplineIsLeftOfFalloffCurve(bool bInSplineIsLeftOfFalloffCurve);
+
 private:
 
 	friend class FSplineSoftObjectPointerDetails;
