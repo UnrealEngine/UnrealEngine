@@ -15,6 +15,8 @@ enum class EFilterByAttributeOperation : uint8
 	GreaterOrEqual UMETA(DisplayName = ">="),
 	Smaller UMETA(DisplayName = "<"),
 	SmallerOrEqual UMETA(DisplayName = "<="),
+	InRangeInclusive UMETA(DisplayName = "<= X <="),
+	InRangeExclusive UMETA(DisplayName = "< X <")
 };
 
 namespace GeometryCollection::Facades
@@ -75,9 +77,11 @@ namespace GeometryCollection::Facades
 		*/
 		CHAOS_API void AddPoints(const TArray<FVector3f>& InPoints);
 		CHAOS_API void AddPoints(const TArray<FVector>& InPoints);
+		CHAOS_API void AddPoints(const FPointsFacade& InPointsFacade);
 
 		CHAOS_API void AppendPoints(const TArray<FVector3f>& InPoints);
 		CHAOS_API void AppendPoints(const TArray<FVector>& InPoints);
+		CHAOS_API void AppendPoints(const FPointsFacade& InPointsFacade);
 
 		/**
 		* Delete points from the collection
@@ -107,9 +111,9 @@ namespace GeometryCollection::Facades
 		/**
 		* Filter points by a float attribute value
 		*/
-		CHAOS_API void FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, FManagedArrayCollection& OutCollection) const;
-		CHAOS_API void FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<FVector>& OutPoints) const;
-		CHAOS_API void FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<int32>& OutPointSelection) const;
+		CHAOS_API void FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, FManagedArrayCollection& OutCollection) const;
+		CHAOS_API void FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<FVector>& OutPoints) const;
+		CHAOS_API void FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<int32>& OutPointSelection) const;
 
 		/**
 		* Get the points as a TArray<FVector> (it returns the point positions, all attributes will be lost)
@@ -125,6 +129,15 @@ namespace GeometryCollection::Facades
 		CHAOS_API const TArray<int32>& GetIntAttributeValues(const FName InAttribute) const;
 		CHAOS_API const TArray<FVector2f>& GetVector2AttributeValues(const FName InAttribute) const;
 		CHAOS_API const TArray<FVector3f>& GetVector3AttributeValues(const FName InAttribute) const;
+
+		/**
+		* Get the element of a specified attribute from the array
+		*/
+		CHAOS_API const float GetFloatAttributeValue(const FName InAttribute, const int32 ElementIndex) const;
+		CHAOS_API const bool GetBoolAttributeValue(const FName InAttribute, const int32 ElementIndex) const;
+		CHAOS_API const int32 GetIntAttributeValue(const FName InAttribute, const int32 ElementIndex) const;
+		CHAOS_API const FVector2f GetVector2AttributeValue(const FName InAttribute, const int32 ElementIndex) const;
+		CHAOS_API const FVector3f GetVector3AttributeValue(const FName InAttribute, const int32 ElementIndex) const;
 
 		/**
 		* Transform points

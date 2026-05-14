@@ -20,6 +20,7 @@ public:
 	DATAFLOWCORE_API const GeometryCollection::Facades::FPointsFacade GetPointsFacade() const;
 	DATAFLOWCORE_API GeometryCollection::Facades::FPointsFacade GetPointsFacade();
 
+	DATAFLOWCORE_API void Set(const FManagedArrayCollection& InCollection);
 	DATAFLOWCORE_API void Set(FManagedArrayCollection& InCollection);
 
 private:

@@ -31,13 +31,17 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	EFilterByAttributeOperation Operation = EFilterByAttributeOperation::Equal;
 
-	/** Attribute */
+	/** Attribute used for the filtering operation */
 	UPROPERTY(EditAnywhere, Category = "Filter", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute"))
 	FString Attribute = FString("Dummy");
 
 	/** Attribute value for the operation */
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	float Value = 0.f;
+
+	/** Attribute value for the operation */
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "Operation == EFilterByAttributeOperation::InRangeInclusive || Operation == EFilterByAttributeOperation::InRangeExclusive"))
+	float Value2 = 0.f;
 
 	/** Points after filtering with the operation */
 	UPROPERTY(meta = (DataflowOutput))
@@ -155,6 +159,85 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+ * Converts points (TArray<FVector>) to DataflowPoints
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FPointsToDataflowPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FPointsToDataflowPointsDataflowNode, "PointsToDataflowPoints", "Points|Utilities", "")
+
+private:
+	/** Points to convert */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TArray<FVector> Points;
+
+	/** DataflowPoints output */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints OutPoints;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FPointsToDataflowPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Converts DataflowPoints to points (TArray<FVector>)
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FDataflowPointsToPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowPointsToPointsDataflowNode, "DataflowPointsToPoints", "Points|Utilities", "")
+
+private:
+	/** DataflowPoints to convert */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowPoints Points;
+
+	/** Points output */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> OutPoints;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowPointsToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+* Get the bounds of the points
+*/
+USTRUCT()
+struct FDataflowGetPointsBoundsNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetPointsBoundsNode, "PointsBounds", "Points|Utilities", "BoundingBox Size Limits")
+
+public:
+	FDataflowGetPointsBoundsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to compute the bounds from */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Points))
+	FDataflowPoints Points;
+
+	/** Selection input. To set the selection type rt mouse click on the Selection output */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowVertexSelection Selection;
+
+	/** resulting bounding box of the collection */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DisplayName = "Box", DataflowOutput))
+	FBox Bounds;
+
+	/** resulting bounding sphere of the collection */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowOutput))
+	FSphere Sphere;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 namespace UE::Dataflow
 {
 	void DataflowPointsNodes();

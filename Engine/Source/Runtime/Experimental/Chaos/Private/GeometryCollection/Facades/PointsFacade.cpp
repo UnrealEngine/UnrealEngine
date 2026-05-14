@@ -165,14 +165,25 @@ namespace GeometryCollection::Facades
 
 	/* ------------------------------------------------------------------------------------------------------------- */
 
+	void FPointsFacade::AddPoints(const FPointsFacade& InPointsFacade)
+	{
+		if (ensure(MutableCollection))
+		{
+			DefineSchema();
+
+			InPointsFacade.ConstCollection.CopyTo(MutableCollection);
+		}
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
 	void FPointsFacade::AppendPoints(const TArray<FVector3f>& InPoints)
 	{
 		if (ensure(MutableCollection))
 		{
 			const int32 NumNewPoints = InPoints.Num();
 
-			if (ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
-				ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+			if (IsValid())
 			{
 				const int32 NumExistingPoints = ConstCollection.NumElements(FPointsFacade::PointsGroup);
 
@@ -196,8 +207,7 @@ namespace GeometryCollection::Facades
 		{
 			const int32 NumNewPoints = InPoints.Num();
 
-			if (ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
-				ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+			if (IsValid())
 			{
 				const int32 NumExistingPoints = ConstCollection.NumElements(FPointsFacade::PointsGroup);
 
@@ -208,6 +218,23 @@ namespace GeometryCollection::Facades
 				for (int32 Idx = 0; Idx < NumNewPoints; ++Idx)
 				{
 					Point[NumExistingPoints + Idx] = FVector3f(InPoints[Idx]);
+				}
+			}
+		}
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	void FPointsFacade::AppendPoints(const FPointsFacade& InPointsFacade)
+	{
+		if (ensure(MutableCollection))
+		{
+			if (IsValid())
+			{
+				if (InPointsFacade.ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
+					InPointsFacade.ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+				{
+					MutableCollection->Append(InPointsFacade.ConstCollection);
 				}
 			}
 		}
@@ -441,7 +468,7 @@ namespace GeometryCollection::Facades
 
 	/* ------------------------------------------------------------------------------------------------------------- */
 
-	void FPointsFacade::FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, FManagedArrayCollection& OutCollection) const
+	void FPointsFacade::FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, FManagedArrayCollection& OutCollection) const
 	{
 		if (IsValid())
 		{
@@ -461,7 +488,9 @@ namespace GeometryCollection::Facades
 						(InOperation == EFilterByAttributeOperation::Greater && (*AttrArr)[Idx] > InValue) ||
 						(InOperation == EFilterByAttributeOperation::GreaterOrEqual && (*AttrArr)[Idx] >= InValue) ||
 						(InOperation == EFilterByAttributeOperation::Smaller && (*AttrArr)[Idx] < InValue) ||
-						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue))
+						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue) ||
+						(InOperation == EFilterByAttributeOperation::InRangeInclusive && (*AttrArr)[Idx] >= InValue && (*AttrArr)[Idx] <= InValue2) ||
+						(InOperation == EFilterByAttributeOperation::InRangeExclusive && (*AttrArr)[Idx] > InValue && (*AttrArr)[Idx] < InValue2))
 					{
 						OutPoints.Add(FVector(Point[Idx]));
 						OrigIdx.Add(Idx);
@@ -566,7 +595,7 @@ namespace GeometryCollection::Facades
 
 	/* ------------------------------------------------------------------------------------------------------------- */
 
-	void FPointsFacade::FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<FVector>& OutPoints) const
+	void FPointsFacade::FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<FVector>& OutPoints) const
 	{
 		if (IsValid())
 		{
@@ -583,7 +612,9 @@ namespace GeometryCollection::Facades
 						(InOperation == EFilterByAttributeOperation::Greater && (*AttrArr)[Idx] > InValue) ||
 						(InOperation == EFilterByAttributeOperation::GreaterOrEqual && (*AttrArr)[Idx] >= InValue) ||
 						(InOperation == EFilterByAttributeOperation::Smaller && (*AttrArr)[Idx] < InValue) ||
-						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue))
+						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue) ||
+						(InOperation == EFilterByAttributeOperation::InRangeInclusive && (*AttrArr)[Idx] >= InValue && (*AttrArr)[Idx] <= InValue2) ||
+						(InOperation == EFilterByAttributeOperation::InRangeExclusive && (*AttrArr)[Idx] > InValue && (*AttrArr)[Idx] < InValue2))
 					{
 						OutPoints.Add(FVector(Point[Idx]));
 					}
@@ -594,7 +625,7 @@ namespace GeometryCollection::Facades
 
 	/* ------------------------------------------------------------------------------------------------------------- */
 
-	void FPointsFacade::FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<int32>& OutPointSelection) const
+	void FPointsFacade::FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<int32>& OutPointSelection) const
 	{
 		if (IsValid())
 		{
@@ -611,7 +642,9 @@ namespace GeometryCollection::Facades
 						(InOperation == EFilterByAttributeOperation::Greater && (*AttrArr)[Idx] > InValue) ||
 						(InOperation == EFilterByAttributeOperation::GreaterOrEqual && (*AttrArr)[Idx] >= InValue) ||
 						(InOperation == EFilterByAttributeOperation::Smaller && (*AttrArr)[Idx] < InValue) ||
-						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue))
+						(InOperation == EFilterByAttributeOperation::SmallerOrEqual && (*AttrArr)[Idx] <= InValue) ||
+						(InOperation == EFilterByAttributeOperation::InRangeInclusive && (*AttrArr)[Idx] >= InValue && (*AttrArr)[Idx] <= InValue2) ||
+						(InOperation == EFilterByAttributeOperation::InRangeExclusive && (*AttrArr)[Idx] > InValue && (*AttrArr)[Idx] < InValue2))
 					{
 						OutPointSelection.Add(Idx);
 					}
@@ -719,6 +752,91 @@ namespace GeometryCollection::Facades
 		return EmptyArray;
 	}
 
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	const float FPointsFacade::GetFloatAttributeValue(const FName InAttribute, const int32 ElementIndex) const
+	{
+		float Element = 0.0;
+
+		if (const TManagedArray<float>* Attr = ConstCollection.FindAttribute<float>(InAttribute, FPointsFacade::PointsGroup))
+		{
+			if (Attr->IsValidIndex(ElementIndex))
+			{
+				Element = Attr->GetConstArray()[ElementIndex];
+			}
+		}
+
+		return Element;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	const bool FPointsFacade::GetBoolAttributeValue(const FName InAttribute, const int32 ElementIndex) const
+	{
+		bool Element = false;
+
+		if (const TManagedArray<bool>* Attr = ConstCollection.FindAttribute<bool>(InAttribute, FPointsFacade::PointsGroup))
+		{
+			if (Attr->IsValidIndex(ElementIndex))
+			{
+				Element = Attr->GetConstArray()[ElementIndex];
+			}
+		}
+
+		return Element;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	const int32 FPointsFacade::GetIntAttributeValue(const FName InAttribute, const int32 ElementIndex) const
+	{
+		int32 Element = 0;
+
+		if (const TManagedArray<int32>* Attr = ConstCollection.FindAttribute<int32>(InAttribute, FPointsFacade::PointsGroup))
+		{
+			if (Attr->IsValidIndex(ElementIndex))
+			{
+				Element = Attr->GetConstArray()[ElementIndex];
+			}
+		}
+
+		return Element;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	const FVector2f FPointsFacade::GetVector2AttributeValue(const FName InAttribute, const int32 ElementIndex) const
+	{
+		FVector2f Element = FVector2f::ZeroVector;
+
+		if (const TManagedArray<FVector2f>* Attr = ConstCollection.FindAttribute<FVector2f>(InAttribute, FPointsFacade::PointsGroup))
+		{
+			if (Attr->IsValidIndex(ElementIndex))
+			{
+				Element = Attr->GetConstArray()[ElementIndex];
+			}
+		}
+
+		return Element;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	const FVector3f FPointsFacade::GetVector3AttributeValue(const FName InAttribute, const int32 ElementIndex) const
+	{
+		FVector3f Element = FVector3f::ZeroVector;
+
+		if (const TManagedArray<FVector3f>* Attr = ConstCollection.FindAttribute<FVector3f>(InAttribute, FPointsFacade::PointsGroup))
+		{
+			if (Attr->IsValidIndex(ElementIndex))
+			{
+				Element = Attr->GetConstArray()[ElementIndex];
+			}
+		}
+
+		return Element;
+	}
+	
 	/* ------------------------------------------------------------------------------------------------------------- */
 
 	void FPointsFacade::TransformPoints(const FTransform& InTransform)

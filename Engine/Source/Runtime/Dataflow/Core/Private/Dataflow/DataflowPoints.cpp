@@ -20,4 +20,8 @@ void FDataflowPoints::Set(FManagedArrayCollection& InCollection)
 	InCollection.CopyTo(&Collection); 
 }
 
+void FDataflowPoints::Set(const FManagedArrayCollection& InCollection)
+{
+	InCollection.CopyTo(&Collection);
+}
 

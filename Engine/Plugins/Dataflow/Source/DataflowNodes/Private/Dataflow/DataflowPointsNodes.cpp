@@ -9,6 +9,8 @@
 #include "GeometryCollection/Facades/PointsFacade.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "Containers/Array.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowPointsNodes)
 
@@ -22,8 +24,15 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetPointsCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSamplerToPointsNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionVerticesToPointsNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToDataflowPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPointsToPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetPointsBoundsNode);
 
 		// deprecated
+
+		// AutoConvert
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(TArray<FVector>, FDataflowPoints, FPointsToDataflowPointsDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowPoints, TArray<FVector>, FDataflowPointsToPointsDataflowNode);
 	}
 }
 
@@ -71,11 +80,11 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 			if (NumPoints)
 			{
 				FManagedArrayCollection OutCollection = FManagedArrayCollection();
-				PointFacadeInPoints.FilterByFloatAttributeToCollection(InAttributeName, Operation, Value, OutCollection);
+				PointFacadeInPoints.FilterByFloatAttributeToCollection(InAttributeName, Operation, Value, Value2, OutCollection);
 				OutPoints.Set(OutCollection);
 
 				TArray<int32> Indices;
-				PointFacadeInPoints.FilterByFloatAttributeToSelection(InAttributeName, Operation, Value, Indices);
+				PointFacadeInPoints.FilterByFloatAttributeToSelection(InAttributeName, Operation, Value,Value2,  Indices);
 
 				OutPointSelection.Initialize(NumPoints, false);
 				OutPointSelection.SetFromArray(Indices);
@@ -371,5 +380,124 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 		SetValue(Context, FDataflowPoints(), &Points);
 	}
 }
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
+
+FPointsToDataflowPointsDataflowNode::FPointsToDataflowPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Points);
+	RegisterOutputConnection(&OutPoints);
+}
+
+void FPointsToDataflowPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&OutPoints))
+	{
+		const TArray<FVector>& InPoints = GetValue(Context, &Points);
+
+		FDataflowPoints DataflowPoints;
+		GeometryCollection::Facades::FPointsFacade PointFacade = DataflowPoints.GetPointsFacade();
+		PointFacade.AddPoints(InPoints);
+
+		FDataflowPoints OutDataflowPoints;
+		OutDataflowPoints.Set(PointFacade.GetConstCollection());
+
+		SetValue(Context, MoveTemp(OutDataflowPoints), &OutPoints);
+	}
+}
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
+
+FDataflowPointsToPointsDataflowNode::FDataflowPointsToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Points);
+	RegisterOutputConnection(&OutPoints);
+}
+
+void FDataflowPointsToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&OutPoints))
+	{
+		const FDataflowPoints& InPoints = GetValue(Context, &Points);
+		GeometryCollection::Facades::FPointsFacade PointFacade = InPoints.GetPointsFacade();
+
+		TArray<FVector> PointsArr = PointFacade.GetPointsAsArray();
+
+		SetValue(Context, MoveTemp(PointsArr), &OutPoints);
+	}
+}
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
+
+FDataflowGetPointsBoundsNode::FDataflowGetPointsBoundsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Points);
+	RegisterInputConnection(&Selection);
+
+	RegisterOutputConnection(&Points, &Points);
+	RegisterOutputConnection(&Bounds);
+	RegisterOutputConnection(&Sphere);
+}
+
+void FDataflowGetPointsBoundsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Points))
+	{
+		SafeForwardInput(Context, &Points, &Points);
+		return;
+	}
+	else if (Out->IsA(&Bounds) || Out->IsA(&Sphere))
+	{
+		FDataflowPoints InPoints = GetValue(Context, &Points, Points);
+
+		GeometryCollection::Facades::FPointsFacade PointsFacade = InPoints.GetPointsFacade();
+		TArray<FVector> InPointsArr = PointsFacade.GetPointsAsArray();
+
+		FDataflowVertexSelection InSelection;
+		if (IsConnected(&Selection))
+		{
+			InSelection = GetValue(Context, &Selection);
+		}
+		else
+		{
+			InSelection.Initialize(InPointsArr.Num(), true);
+		}
+
+		TArray<int32> SelectionArray = InSelection.AsArray();
+
+		TArray<FVector> SelectedVertices;
+		SelectedVertices.Reserve(SelectionArray.Num());
+		
+		// Output bounding box
+		FBox OutBox;
+		for (int32 Index = 0; Index < SelectionArray.Num(); ++Index)
+		{
+			if (InPointsArr.IsValidIndex(SelectionArray[Index]))
+			{
+				OutBox += FVector(InPointsArr[SelectionArray[Index]]);
+				SelectedVertices.Add(FVector(InPointsArr[SelectionArray[Index]]));
+			}
+		}
+
+		SetValue(Context, OutBox, &Bounds);
+
+		// Output bounding sphere
+		if (SelectedVertices.Num() > 0)
+		{
+			FSphere OutSphere(&SelectedVertices[0], SelectedVertices.Num());
+				
+			SetValue(Context, OutSphere, &Sphere);
+		}
+		else
+		{
+			SetValue(Context, FSphere(), &Sphere);
+		}
+	}
+}
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
 
 #undef LOCTEXT_NAMESPACE
