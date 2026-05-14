@@ -8,19 +8,23 @@
 void UPoseSearchMeshComponent::Initialize(const FTransform& InComponentToWorld)
 {
 	SetComponentToWorld(InComponentToWorld);
-	const FReferenceSkeleton& SkeletalMeshRefSkeleton = GetSkinnedAsset()->GetRefSkeleton();
-
-	// set up bone visibility states as this gets skipped since we allocate the component array before registration
-	for (int32 BaseIndex = 0; BaseIndex < 2; ++BaseIndex)
+	
+	if (USkinnedAsset* CurrSkinnedAsset = GetSkinnedAsset())
 	{
-		BoneVisibilityStates[BaseIndex].SetNum(SkeletalMeshRefSkeleton.GetNum());
-		for (int32 BoneIndex = 0; BoneIndex < SkeletalMeshRefSkeleton.GetNum(); BoneIndex++)
-		{
-			BoneVisibilityStates[BaseIndex][BoneIndex] = BVS_ExplicitlyHidden;
-		}
-	}
+		const FReferenceSkeleton& SkeletalMeshRefSkeleton = CurrSkinnedAsset->GetRefSkeleton();
 
-	Refresh();
+		// set up bone visibility states as this gets skipped since we allocate the component array before registration
+		for (int32 BaseIndex = 0; BaseIndex < 2; ++BaseIndex)
+		{
+			BoneVisibilityStates[BaseIndex].SetNum(SkeletalMeshRefSkeleton.GetNum());
+			for (int32 BoneIndex = 0; BoneIndex < SkeletalMeshRefSkeleton.GetNum(); BoneIndex++)
+			{
+				BoneVisibilityStates[BaseIndex][BoneIndex] = BVS_ExplicitlyHidden;
+			}
+		}
+
+		Refresh();
+	}
 }
 
 void UPoseSearchMeshComponent::Refresh()
