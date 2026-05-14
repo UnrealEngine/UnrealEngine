@@ -129,34 +129,34 @@ public:
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	bool bUseCapture = true;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	bool bRecursivelyAddAttachedActors = false;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourLandscapeActors;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourActors;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<FName> BottomContourTags;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	float BottomContourCaptureOffset = 15000.f;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions", meta = (DisplayName = "Scene Capture LOD Distance Factor"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (DisplayName = "Scene Capture LOD Distance Factor"))
 	float SceneCaptureLODDistanceFactor = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> DilatedBottomContourActors;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<FName> DilatedBottomContourTags;
 
-	UPROPERTY(EditAnywhere, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	float BottomContourCollisionDilation = 0.f;
 #endif // WITH_EDITORONLY_DATA
 
