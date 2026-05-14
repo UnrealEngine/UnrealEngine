@@ -11,6 +11,7 @@
 #include "PVBoneComponent.h"
 #include "SPVEditorViewport.h"
 
+#include "Algo/Count.h"
 #include "Algo/Unique.h"
 
 #include "Components/DynamicMeshComponent.h"
@@ -618,7 +619,7 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 
 		// Attributes at bottom: text top sits TextGap below the mesh zone bottom (MaxFoliageBounds.Min.Z from CellCenter).
 		const auto [Tris, Verts] = GetMeshTrisAndVerts(FoliageObject);
-		const FPVFoliageAttributes& Attrs = Info.Attributes;
+		const FPVDistributionConditions& Attrs = Info.Attributes;
 		const FString BottomText = FString::Printf(
 			TEXT("Tris: %d\nVerts: %d\nLight: %.2f\nScale: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s\nHeight: %.2f\nGeneration: %.2f"),
 			Tris, Verts,
@@ -648,6 +649,11 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const UPVData* Data, 
 	const TArray<FString> FoliageNames = FoliageFacade.GetFoliageNames();
 	for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); FoliageIndex++)
 	{
+		if (FoliageNames[FoliageIndex].IsEmpty())
+		{
+			continue;
+		}
+		
 		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageIndex) / static_cast<float>(FoliageNames.Num()));
 		LegendItems.Add({Color.ToFColorSRGB(), FText::FromString(FSoftObjectPath(FoliageNames[FoliageIndex]).GetAssetName())});
 	}

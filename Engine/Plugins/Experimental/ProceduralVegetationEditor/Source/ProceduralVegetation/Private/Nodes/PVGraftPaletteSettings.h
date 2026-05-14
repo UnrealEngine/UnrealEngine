@@ -2,9 +2,12 @@
 #pragma once
  
 #include "CoreMinimal.h"
-#include "Nodes/PVBaseSettings.h"
+
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVFoliageInfo.h"
+#include "DataTypes/PVGraftInfo.h"
+
+#include "Nodes/PVBaseSettings.h"
+
 #include "PVGraftPaletteSettings.generated.h"
 
 
@@ -34,8 +37,14 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
  
 public:
+	virtual void PostLoad() override;
+	
+	UE_DEPRECATED(5.8, "Use GraftInfos instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use GraftInfos instead"))
+	TArray<FPVDistributionConditions> GrafterInfos;
+	
 	UPROPERTY(EditAnywhere, Category = "Graft Skeletons", Meta = (ShowOnlyInnerProperties, FullyExpand="true"))
-	TArray<FPVFoliageAttributes> GrafterInfos;
+	TArray<FPVGraftInfo> GraftInfos;
 };
  
 class FPVGraftPaletteElement : public FPVBaseElement

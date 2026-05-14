@@ -113,7 +113,7 @@ namespace PVFoliage
 		const int32 FoliageInfosIndexOffset = FoliageFacadeOutput.AppendFoliageInfos(FoliageInfos);
 		auto IsValidCandidate = [&](int32 CandidateIndex)
 			{
-				return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
+				return FoliageInfos.IsValidIndex(CandidateIndex);
 			};
 
 		auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
@@ -144,23 +144,26 @@ namespace PVFoliage
 				continue;
 			}
 
-			const int32 NewIndex = PivotPointsAttribute.AddElements(1);
-			FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
-				.NameId = PickedFoliageIndex + FoliageInfosIndexOffset,
-				.BranchId = AttachmentPoint.BranchIndex,
-				.PivotPoint = AttachmentPoint.Position,
-				.UpVector = AttachmentPoint.UpDirection,
-				.NormalVector = AttachmentPoint.NormalDirection,
-				.Scale = AttachmentPoint.Scale,
-				.LengthFromRoot = AttachmentPoint.LengthFromRoot,
-				.ConditionUpAlignment = AttachmentPoint.ConditionSample.UpAlignment,
-				.ConditionTip = AttachmentPoint.ConditionSample.Tip,
-				.ConditionLight = AttachmentPoint.ConditionSample.Light,
-				.ConditionScale = AttachmentPoint.ConditionSample.Scale,
-				.ConditionHealth = AttachmentPoint.ConditionSample.Health,
-				.ConditionHeight = AttachmentPoint.ConditionSample.Height,
-				.ConditionGeneration = AttachmentPoint.ConditionSample.Generation
-			});
+			if (!FoliageInfos[PickedFoliageIndex].bUseAsMask && FoliageInfos[PickedFoliageIndex].Mesh.IsValid())
+			{
+				const int32 NewIndex = PivotPointsAttribute.AddElements(1);
+				FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
+					.NameId = PickedFoliageIndex + FoliageInfosIndexOffset,
+					.BranchId = AttachmentPoint.BranchIndex,
+					.PivotPoint = AttachmentPoint.Position,
+					.UpVector = AttachmentPoint.UpDirection,
+					.NormalVector = AttachmentPoint.NormalDirection,
+					.Scale = AttachmentPoint.Scale,
+					.LengthFromRoot = AttachmentPoint.LengthFromRoot,
+					.ConditionUpAlignment = AttachmentPoint.ConditionSample.UpAlignment,
+					.ConditionTip = AttachmentPoint.ConditionSample.Tip,
+					.ConditionLight = AttachmentPoint.ConditionSample.Light,
+					.ConditionScale = AttachmentPoint.ConditionSample.Scale,
+					.ConditionHealth = AttachmentPoint.ConditionSample.Health,
+					.ConditionHeight = AttachmentPoint.ConditionSample.Height,
+					.ConditionGeneration = AttachmentPoint.ConditionSample.Generation
+				});
+			}
 		}
 
 		RecomputeBranchFoliageIds(FoliageFacadeOutput);

@@ -3,8 +3,10 @@
 #include "PVGrafter.h"
 
 #include "ProceduralVegetationModule.h"
-#include "Utils/PVFloatRamp.h"
+
 #include "Algo/RandomShuffle.h"
+
+#include "DataTypes/PVGraftInfo.h"
 
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
@@ -13,10 +15,12 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
-#include "Helpers/PVPlantTraversalHelper.h"
+
+#include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVUtilities.h"
-#include "Helpers/PVAttributesHelper.h"
+
+#include "Utils/PVFloatRamp.h"
 
 using namespace PV::DistributionConditionUtils;
 using namespace PV::ParametricDistributionHelper;
@@ -123,50 +127,39 @@ namespace PVGrafter
 		}
 
 		// We extract all individual plants from the graft source as separate collections for simplicity
+		TArray<FPVGraftInfo> CandidateGraftData;
 		TArray<FManagedArrayCollection> GraftSourcesExtracted;
-		for (auto& Source : SourceGraftCollections)
+		for (FManagedArrayCollection& Source : SourceGraftCollections)
 		{
-			GraftSourcesExtracted.Append(FPVGrafter::ExtractIndividualPlants(Source));
+			const PV::Facades::FMetaInfoFacade MetaInfoFacade(Source);
+			const FPVGraftInfo GraftAttributes = MetaInfoFacade.GetGraftAttributes();
+			if (!MetaInfoFacade.GraftEntryUseAsMask())
+			{
+				TArray<FManagedArrayCollection> IndividualPlants = FPVGrafter::ExtractIndividualPlants(Source);
+				for (FManagedArrayCollection& IndividualPlant : IndividualPlants)
+				{
+					GraftSourcesExtracted.Add(MoveTemp(IndividualPlant));
+					CandidateGraftData.Add(GraftAttributes);
+				}
+			}
+			else
+			{
+				GraftSourcesExtracted.AddDefaulted();
+				CandidateGraftData.Add(GraftAttributes);
+			}
 		}
 
 		check(GraftSourcesExtracted.Num() > 0);
-
-		TArray<PV::Facades::FGraftData> CandidateGraftData;
-		CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
-		for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
-		{
-			const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
-			CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
-		}
 
 		const auto IsValidCandidate = [&CandidateGraftData](int32 CandidateIndex) -> bool
 		{
 			return CandidateGraftData.IsValidIndex(CandidateIndex);
 		};
 
-		const auto GetCandidateValue = [&CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
-		{
-			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
-
-			switch (Condition)
+		auto GetCandidateValue = [&](const int32 CandidateIndex, const EPVDistributionCondition Condition) -> float
 			{
-			case EPVDistributionCondition::Light:
-				return Light;
-			case EPVDistributionCondition::UpAlignment:
-				return UpAlignment;
-			case EPVDistributionCondition::Health:
-				return Health;
-			case EPVDistributionCondition::Tip:
-				return bTip
-					? 1.0f
-					: 0.0f;
-			case EPVDistributionCondition::Scale:
-				return 0.0f;
-
-			default:
-				return 0.0f;
-			}
-		};
+				return ConditionPicker::GetAttributeValue(CandidateGraftData[CandidateIndex].Attributes, Condition);
+			};
 
 		using FBranchSegmentKey = TPair<int32, int32>;
 		const auto MakeBranchSegmentKey = [](int32 A, int32 B) ->FBranchSegmentKey { return FBranchSegmentKey(FMath::Min(A, B), FMath::Max(A, B)); };
@@ -180,10 +173,8 @@ namespace PVGrafter
 		TMap<FBranchSegmentKey, TArray<FInterpolatedPointValue>> InterpolatedPoints;
 		InterpolatedPoints.Reserve(AttachmentPoints.Num());
 
-		for (const auto& AttachmentPoint : AttachmentPoints)
+		for (const PV::DistributionHelper::FAttachmentPoint& AttachmentPoint : AttachmentPoints)
 		{
-			const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
-			int32 CurrentBudNumber = MaxBudNumber + 1;
 			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
 				GraftSourcesExtracted.Num(),
 				DistributionConditions,
@@ -197,9 +188,17 @@ namespace PVGrafter
 			{
 				continue;
 			}
+			
+			if (CandidateGraftData[PickedCandidateIndex].bUseAsMask)
+			{
+				continue;
+			}
 
 			int32 AttachmentPointIndex = INDEX_NONE;
 
+			const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
+			int32 CurrentBudNumber = MaxBudNumber + 1;
+			
 			if (AttachmentPoint.bIsTipInstance)
 			{
 				AttachmentPointIndex = AttachmentPoint.TipPointIndex;

@@ -374,7 +374,7 @@ namespace PV::DistributionConditionUtils
 					});
 		}
 
-		float GetAttributeValue(const FPVFoliageAttributes& FoliageAttributes, const EPVDistributionCondition InCondition)
+		float GetAttributeValue(const FPVDistributionConditions& FoliageAttributes, const EPVDistributionCondition InCondition)
 		{
 			switch (InCondition)
 			{
