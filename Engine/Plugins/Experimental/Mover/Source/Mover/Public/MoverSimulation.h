@@ -62,7 +62,6 @@ protected:
 
 // TODO: These friend clases are temporary until the control flow changes to include a Simulation object consistently
 friend class UMoverComponent;
-friend class UMoverNetworkPhysicsLiaisonComponentBase;
 };
 
 #undef UE_API
