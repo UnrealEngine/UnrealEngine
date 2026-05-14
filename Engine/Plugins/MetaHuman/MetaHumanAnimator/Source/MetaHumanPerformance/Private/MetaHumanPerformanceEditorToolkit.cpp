@@ -967,6 +967,11 @@ void FMetaHumanPerformanceEditorToolkit::HandleDataInputTypeChanged(EDataInputTy
 	// Refresh the customization
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 	PropertyEditorModule.NotifyCustomizationModuleChanged();
+
+	EMetaHumanBodyTrackerMode BodyTrackerMode = Performance->bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+	HandleBodyTrackerModeChanged(BodyTrackerMode);
+
+	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 }
 
 void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCaptureData* InFootageCaptureData, USoundWave* InAudio, bool bInResetRanges)
@@ -1443,7 +1448,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 
 					if (PerformerBindingId == PerformerFaceBindingId)
 					{
-						UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
+						UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, !Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
 					}
 
 					TimelineSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
@@ -1524,7 +1529,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 			MovieScene->RemoveTrack(*TransformTrack);
 		}
 
-		if (InHeadMovementMode == EPerformanceHeadMovementMode::TransformTrack)
+		if (!Performance->bBodyTracking && InHeadMovementMode == EPerformanceHeadMovementMode::TransformTrack)
 		{
 			if (UMovieScene3DTransformTrack* TransformTrack = MovieScene->AddTrack<UMovieScene3DTransformTrack>(TransformBindingId))
 			{
@@ -1573,7 +1578,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 		// Enable or disable the Control Rig track Head Control Switch based on the head movement mode
 		if (UMovieSceneControlRigParameterTrack* ControlRigTrack = MovieScene->FindTrack<UMovieSceneControlRigParameterTrack>(PerformerFaceBindingId))
 		{
-			UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
+			UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, !Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
 		}
 	}
 }
@@ -1662,7 +1667,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleStageProcessingFinished(int32 InS
 	if (InStageCompleted == 1)
 	{
 		// rebake to controlrig if needed as we can now calculate the best frame needed to define the head transform
-		if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+		if (!Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
 		{
 			UpdateControlRigHeadPose();
 		}
@@ -1712,7 +1717,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 	Performance->CalculateReferenceFramePose();
 
 	// rebake to controlrig if needed as we can now calculate the best frame needed to define the head transform
-	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+	if (!Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
 	{
 		UpdateControlRigHeadPose();
 	}
@@ -1770,7 +1775,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 
 void FMetaHumanPerformanceEditorToolkit::UpdatePostProcessAnimBP()
 {
-	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+	if (!Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
 	{
 		// The head movement IK global switch is disable by default, enable it here
 		// in case the user selects ControlRig as the active head movement
@@ -2077,7 +2082,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFr
 		}
 	}
 
-	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::TransformTrack)
+	if (!Performance->bBodyTracking && Performance->HeadMovementMode == EPerformanceHeadMovementMode::TransformTrack)
 	{
 		if (PerformerFaceBindingId.IsValid())
 		{
@@ -2709,7 +2714,7 @@ ERichCurveInterpMode FMetaHumanPerformanceEditorToolkit::GetInterpolationMode(in
 
 void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode)
 {
-	if (InBodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+	if (Performance->InputType != EDataInputType::MonoFootage || InBodyTrackerMode == EMetaHumanBodyTrackerMode::None)
 	{
 		if (BodyDriverActorComponent)
 		{
