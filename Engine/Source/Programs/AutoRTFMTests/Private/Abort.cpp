@@ -10,6 +10,7 @@
 #include "Catch2Includes.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/SpscQueue.h"
+#include "HAL/PlatformAtomics.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -1405,7 +1406,7 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 			Counter.fetch_add(1, std::memory_order_seq_cst);
 		});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
 		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
 	}
 
@@ -1417,7 +1418,7 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 			Counter.compare_exchange_strong(Expected, 1, std::memory_order_seq_cst);
 		});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
 		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
 	}
 
@@ -1432,7 +1433,76 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 			});
 		});
 
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+}
+
+TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	int32 Counter = 0;
+
+	SECTION("InterlockedIncrement")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::InterlockedIncrement(&Counter);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("InterlockedCompareExchange")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::InterlockedCompareExchange(&Counter, 1, 0);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("AtomicStore")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			FPlatformAtomics::AtomicStore(&Counter, 42);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
+		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("AtomicRead")
+	{
+		// Atomic reads are not flagged as hazards. Verify they commit cleanly.
+		Counter = 7;
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			REQUIRE(FPlatformAtomics::AtomicRead(&Counter) == 7);
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("InterlockedIncrementInOpen")
+	{
+		// Atomics are allowed from the open, so this should commit cleanly with no hazard report.
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				FPlatformAtomics::InterlockedIncrement(&Counter);
+			});
+		});
+
+		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
 	}
 }
