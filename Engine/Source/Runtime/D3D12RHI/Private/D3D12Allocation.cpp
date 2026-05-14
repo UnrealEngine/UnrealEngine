@@ -296,12 +296,11 @@ void FD3D12BuddyAllocator::Initialize()
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
 
-		CA_SUPPRESS(6235);
-		const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
-		const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
+		CA_SUPPRESS(6286);
+		const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-		if (!GD3D12StartResourceResident && (!bMultiGPUEnabled || bIsGPUOnlyHeap))
+		if (!GD3D12StartResourceResident && bShouldTrackResource)
 		{
 			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 		}
@@ -325,7 +324,7 @@ void FD3D12BuddyAllocator::Initialize()
 		BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 		BackingHeap->SetHeap(Heap, TEXT("BuddyAllocator Heap"));
 
-		if (!bMultiGPUEnabled || bIsGPUOnlyHeap)
+		if (bShouldTrackResource)
 		{
 			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
 		}

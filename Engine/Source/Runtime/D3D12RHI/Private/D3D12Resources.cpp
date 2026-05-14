@@ -144,8 +144,8 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	// Back buffers may be referenced outside of command lists (during presents), however D3DX12Residency.h library
 	// uses fences tied to command lists to detect when it's safe to evict a resource, which is wrong for back buffers.
 	// External/shared resources may be referenced by command buffers in third-party code.
-	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
-	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && (!bMultiGPUEnabled || IsGPUOnly(InHeapType, HeapProps));
+	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(InHeapType, HeapProps);
+	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && bShouldTrackResource;
 #endif
 
 	// On Windows it's sadly enough not possible to get the GPU virtual address from the resource directly
@@ -806,12 +806,11 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	const bool bRequiresInitialization = (InDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
 	D3D12_HEAP_FLAGS HeapFlags = (bHeapNotZeroedSupported && !bRequiresInitialization) ? FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED : D3D12_HEAP_FLAG_NONE;
 
-	CA_SUPPRESS(6235);
-	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
-	const bool bIsGPUOnlyHeap = IsGPUOnly(HeapProps.Type);
+	CA_SUPPRESS(6286);
+	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (!GD3D12StartResourceResident && (!bMultiGPUEnabled || bIsGPUOnlyHeap))
+	if (!GD3D12StartResourceResident && bShouldTrackResource)
 	{
 		HeapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 	}
@@ -863,7 +862,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 		// Set a default name (can override later).
 		SetD3D12ResourceName(*ppOutResource, Name);
 
-		if (!bMultiGPUEnabled || bIsGPUOnlyHeap)
+		if (bShouldTrackResource)
 		{
 			(*ppOutResource)->StartTrackingForResidency();
 		}
