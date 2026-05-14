@@ -235,7 +235,16 @@ namespace uba::ParkingLot
 		// Null until UnlockSlow() has traversed from the tail to fill in next pointers.
 		WordMutexQueueNode* next = nullptr;
 
+		#if PLATFORM_MAC
+		// Reference a thread-local event to avoid creating and destroying an event on every contended lock.
+		Private::PlatformManualResetEvent& event = []() -> Private::PlatformManualResetEvent&
+		{
+			thread_local Private::PlatformManualResetEvent tlsEvent;
+			return tlsEvent;
+		}();
+		#else
 		Private::PlatformManualResetEvent event;
+		#endif
 	};
 
 	bool WordMutex::TryEnter()
