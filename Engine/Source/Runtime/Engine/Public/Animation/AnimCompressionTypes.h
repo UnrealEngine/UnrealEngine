@@ -814,6 +814,11 @@ public:
 	FName OwnerName;
 #endif
 
+#if WITH_EDITOR
+	// Whether compressed data has been populated via DDC fetch or local compression.
+	bool bHasValidCompressedData = false;
+#endif
+
 	FCompressedAnimSequence()
 		: BoneCompressionCodec(nullptr)
 		, CurveCompressionCodec(nullptr)
@@ -838,7 +843,9 @@ public:
 	ENGINE_API SIZE_T GetMemorySize() const;
 
 	ENGINE_API void Reset();
+	UE_DEPRECATED(5.8, "ClearCompressedBoneData is not intended for external use and will become private. Use Reset() to clear all compressed data.")
 	ENGINE_API void ClearCompressedBoneData();
+	UE_DEPRECATED(5.8, "ClearCompressedCurveData is not intended for external use and will become private. Use Reset() to clear all compressed data.")
 	ENGINE_API void ClearCompressedCurveData();
 
 	ENGINE_API bool IsValid(const UAnimSequence* AnimSequence, bool bLogInformation=false) const;

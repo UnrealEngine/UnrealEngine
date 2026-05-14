@@ -273,12 +273,15 @@ void FAnimationSequenceAsyncCacheTask::LaunchCompressionTask(const UE::FSharedSt
 
 		if (const UAnimSequence* AnimSequence = WeakAnimSequence.Get())
 		{
-			if (!CompressedData->IsValid(AnimSequence, true))
+			if (!CompressedData->IsBoneDataValid(AnimSequence, true) || !CompressedData->IsCurveDataValid(AnimSequence, true))
 			{
+				CompressedData->Reset();
 				UE_LOGF(LogAnimationCompression, Warning, "Generated invalid compressed animation data for %ls", *CompressibleAnimPtr->FullName);
 			}
 			else
 			{
+				CompressedData->bHasValidCompressedData = true;
+
 				UE_COMPRESSED_DATA_READ_SCOPE(AnimSequence);
 				TArray64<uint8> RecordData;
 				FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
