@@ -49,6 +49,12 @@ void FMovieSceneAnimMixerModule::StartupModule()
 
 	CVarDefaultAnimNextInjectionSite->Set(*GetMutableDefault<UMovieSceneAnimMixerSettings>()->DefaultInjectionSite.ToString(), ECVF_SetByProjectSetting);
 
+	// Anim Mixer requires the non-legacy Control Rig template path; .ini, command line, and console still take precedence.
+	if (IConsoleVariable* CVarUseLegacyControlRigTemplate = IConsoleManager::Get().FindConsoleVariable(TEXT("ControlRig.UseLegacySequencerTemplate")))
+	{
+		CVarUseLegacyControlRigTemplate->Set(false, ECVF_SetByGameSetting);
+	}
+
 	// Register Root Motion Target decoration as compatible with the Animation Mixer Track
 	IMovieSceneModule::Get().RegisterCompatibleDecoration(UMovieSceneAnimationMixerTrack::StaticClass(), UMovieSceneRootMotionTargetDecoration::StaticClass());
 
