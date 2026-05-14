@@ -415,6 +415,10 @@ void FAnimNode_LinkedAnimGraph::DynamicLink(UAnimInstance* InOwningAnimInstance)
 					else
 					{
 						UE_LOGF(LogAnimation, Warning, "Unable to dynamically link root %ls.", *FunctionToLink.ToString());
+
+						// Clear our linked root so that future InitializeSubGraph_AnyThread / etc calls will no-op, clear index as well
+						LinkedRoot = nullptr;
+						CachedLinkedNodeIndex = INDEX_NONE;
 					}
 
 					break;
