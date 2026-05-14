@@ -48,20 +48,17 @@ struct FDynamicWindSkeletonData
 
 struct FDynamicWindBoneData
 {
-	uint2  PackedBindPoseRotation;     // 8B: half4 quat (x,y,z,w)
 	float3 BindPosePosition;           // 12B: cm, full precision (large skeletons need it)
 	uint   PackedParentAndFlags;       // 4B: ParentIdx(16) | IsTrunk(1) | SimGroup(7) | MaxSheddingHzQ(8)
-
+	uint2  PackedBindPoseRotation;     // 8B: half4 quat (x,y,z,w)
+	uint2  PackedCenterOfPressureOffset; // 8B: half3 + 16-bit pad
+	uint   PackedAuthored1;            // 4B: half2 (Influence, DragCoeff)
+	uint   PackedAuthored2;            // 4B: half2 (MaxBendAngle, SheddingCoefficient)
+	uint   PackedAuthored3;            // 4B: half2 (BoneChainLength, SheddingFrequencyScale)
 	float  Stiffness;                  // 4B: N·m/rad, wide dynamic range
 	float  Damping;                    // 4B: N·m·s/rad
 	float  InvInertia;                 // 4B: 1/(kg·m²)
 	float  DragArea;                   // 4B: m², wide dynamic range across bone classes
-
-	uint   PackedAuthored1;            // 4B: half2 (Influence, DragCoeff)
-	uint   PackedAuthored2;            // 4B: half2 (MaxBendAngle, SheddingCoefficient)
-	uint   PackedAuthored3;            // 4B: half2 (BoneChainLength, SheddingFrequencyScale)
-
-	uint2  PackedCenterOfPressureOffset; // 8B: half3 + 16-bit pad
 	uint   _Pad;                         // 4B: align struct to 64B
 };
 

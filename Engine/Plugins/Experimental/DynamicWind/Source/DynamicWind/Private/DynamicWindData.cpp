@@ -199,10 +199,8 @@ void UDynamicWindDataInstance::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-
 int32 UDynamicWindDataInstance::AllocateTrack(const FTransform3f& InstanceToWorld)
 {
-
 	FDynamicWindTrackPackedData Data;
 	Data.InstanceToWorld = InstanceToWorld;
 
@@ -212,7 +210,6 @@ int32 UDynamicWindDataInstance::AllocateTrack(const FTransform3f& InstanceToWorl
 
 void UDynamicWindDataInstance::UpdateTrack(int32 PublicTrackIndex, const FTransform3f& NewInstanceToWorld)
 {
-
 	const int32 PoolIndex = PublicTrackIndex - static_cast<int32>(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
 	if (PoolIndex < 0 || !TrackPool.IsActiveIndex(PoolIndex))
 	{
@@ -226,7 +223,6 @@ void UDynamicWindDataInstance::UpdateTrack(int32 PublicTrackIndex, const FTransf
 
 bool UDynamicWindDataInstance::DeallocateTrack(int32 PublicTrackIndex)
 {
-
 	const int32 PoolIndex = PublicTrackIndex - static_cast<int32>(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
 	if (PoolIndex < 0)
 	{
@@ -239,7 +235,7 @@ bool UDynamicWindDataInstance::DeallocateTrack(int32 PublicTrackIndex)
 uint32 UDynamicWindDataInstance::GetSkinningDataOffset(int32 InstanceIndex,
 	const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
 {
-	if (InstanceData.AnimationIndex >= int32(DYNAMIC_WIND_DIRECTIONALITY_SLICES))
+	if ((int32)InstanceData.AnimationIndex >= (int32)DYNAMIC_WIND_DIRECTIONALITY_SLICES)
 	{
 		// Tracked instance: read from its dedicated slot.
 		return uint32(InstanceData.AnimationIndex) * 2u;
