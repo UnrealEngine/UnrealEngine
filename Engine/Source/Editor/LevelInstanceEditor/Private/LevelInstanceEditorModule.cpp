@@ -1209,7 +1209,12 @@ void FLevelInstanceEditorModule::ExtendContextMenu()
 	{
 		ToolMenu->AddDynamicSection("LevelInstanceEditorModuleDynamicSection", FNewToolMenuDelegate::CreateLambda(AddDynamicSection));
 	}
-		
+
+	if (UToolMenu* ToolMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.TedsOutliner.ContextMenu.LevelSubMenu"))
+	{
+		ToolMenu->AddDynamicSection("LevelInstanceEditorModuleDynamicSection", FNewToolMenuDelegate::CreateLambda(AddDynamicSection));
+	}
+
 	if (UToolMenu* WorldAssetMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.World"))
 	{
 		FToolMenuSection& Section = WorldAssetMenu->AddDynamicSection("ActorLevelInstance", FNewToolMenuDelegate::CreateLambda([this](UToolMenu* ToolMenu)
