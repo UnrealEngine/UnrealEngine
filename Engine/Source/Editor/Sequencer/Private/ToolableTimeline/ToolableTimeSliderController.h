@@ -9,9 +9,9 @@
 #include "MVVM/ViewModelPtr.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerTimeSliderController.h"
+#include "Templates/UniquePtr.h"
 #include "TimeSliderArgs.h"
 #include "ToolableTimeline/Caches/ToolableTimelineKeyViewCacheState.h"
-#include "ToolableTimeline/DragOperations/ToolableTimelineMarkDragOperation.h"
 #include "ToolableTimeline/DragOperations/ToolableTimelineScrubDragOperation.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/Tools/Factories/IToolableTimelineToolFactory.h"
@@ -31,7 +31,9 @@ namespace UE::Sequencer::ToolableTimeline
 {
 
 class FToolableTimelineBaseTool;
+struct FChannelKeyCache;
 struct FMouseInputData;
+template <typename TKeyCacheType> class FToolableTimelineKeyAndMarkDragOperation;
 
 /**
  * A time slider controller for Sequencer that supports multiple tools and a single active tools.
@@ -261,7 +263,7 @@ private:
 	TOptional<FFrameTime> LastCommittedScrubTime;
 
 	TOptional<FToolableTimelineScrubDragOperation> ScrubDragOperation;
-	TOptional<FToolableTimelineMarkDragOperation> MarkDragOperation;
+	TUniquePtr<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>> KeyAndMarkDragOperation;
 
 	bool bHideScrubHandle = false;
 

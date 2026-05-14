@@ -30,6 +30,7 @@
 #include "SequencerCommands.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerSettings.h"
+#include "Misc/KeyHelperUtils.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieSceneTimeHelpers.h"
 #include "CommonFrameRates.h"
@@ -42,6 +43,7 @@
 #include "MovieScene.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
+#include "SequencerSelectedKey.h"
 
 #include "Misc/NotifyHook.h"
 #include "IDetailsView.h"
@@ -2861,10 +2863,10 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
 
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-	const bool bToggleSelection = ModifierKeys.AreModifersDown(EModifierKey::Control);
-	const bool bAddToSelection = ModifierKeys.AreModifersDown(EModifierKey::Shift);
+	const bool bToggleSelection = ModifierKeys.AreModifersDown(EModifierKey::Control)
+		|| ModifierKeys.AreModifersDown(EModifierKey::Shift);
 
-	if (!bToggleSelection && !bAddToSelection)
+	if (!bToggleSelection)
 	{
 		if (!SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
 		{
@@ -2872,7 +2874,7 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 			SequencerSelection.MarkedFrames.Select(InMarkIndex);
 		}
 	}
-	else if (bAddToSelection || !SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
+	else if (!SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
 	{
 		SequencerSelection.MarkedFrames.Select(InMarkIndex);
 	}
@@ -2906,6 +2908,13 @@ void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDi
 		{
 			SetMarkAtFrame(MarkIndex, MarkedFrames[MarkIndex].FrameNumber + InLastDiffFrame);
 		}
+	}
+
+	TSet<FSequencerSelectedKey> SelectedKeys;
+	FSequencerSelectedKey::AppendKeySelection(SelectedKeys, SequencerSelection.KeySelection);
+	if (!SelectedKeys.IsEmpty())
+	{
+		KeyHelperUtils::TransformKeySelection(*Sequencer, SelectedKeys, InLastDiffFrame, 1.f, false);
 	}
 }
 

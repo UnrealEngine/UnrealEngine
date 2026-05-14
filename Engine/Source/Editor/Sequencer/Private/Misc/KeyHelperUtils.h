@@ -8,6 +8,7 @@
 
 class FSequencer;
 class ISequencer;
+class UMovieSceneSection;
 enum class EMovieSceneTransformChannel : uint32;
 struct FFrameNumber;
 struct FFrameTime;
@@ -67,11 +68,15 @@ void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InW
  * @param InKeys The set of selected keys to transform.
  * @param InDeltaTime The time delta used for translating the keys.
  * @param InScale The scaling factor applied to the keys.
+ * @param bInTransact Whether to create a transaction for the transform.
+ *
+ * @return True if any keys were changed, false otherwise.
  */
-void TransformKeySelection(ISequencer& InSequencer
+bool TransformKeySelection(ISequencer& InSequencer
 	, const TSet<FSequencerSelectedKey>& InKeys
 	, const FFrameTime& InDeltaTime
-	, const float InScale);
+	, const float InScale
+	, const bool bInTransact = true);
 
 /**
  * Transforms either the selected keys or a relative set of keys based on a time delta and scaling factor.
@@ -82,13 +87,47 @@ void TransformKeySelection(ISequencer& InSequencer
  * @param InSelectedKeys A set of keys explicitly selected for transformation.
  * @param InDeltaTime The time delta used for translating the keys.
  * @param InScale The scaling factor applied to the keys.
+ * @param bInTransact Whether to create a transaction for the transform.
  *
- * @return True if keys were successfully transformed, false otherwise.
+ * @return True if any keys were changed, false otherwise.
  */
 bool TransformSelectedOrRelativeKeys(ISequencer& InSequencer
 	, const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakChannels
 	, const TSet<FSequencerSelectedKey>& InSelectedKeys
 	, const FFrameTime InDeltaTime
+	, const float InScale
+	, const bool bInTransact = true);
+
+/**
+ * Transforms the selected marked frames by applying a time delta and an optional scaling factor.
+ *
+ * @param InSequencer The sequencer instance used to transform the marked frames.
+ * @param InMarkedFrames The selected marked frame indices to transform.
+ * @param InDeltaTime The time delta used for translating the marked frames.
+ * @param InScale The scaling factor applied to the marked frames.
+ *
+ * @return True if any marked frames were changed, false otherwise.
+ */
+bool TransformMarkedFrameSelection(FSequencer& InSequencer
+	, const TSet<int32>& InMarkedFrames
+	, const FFrameTime InDeltaTime
 	, const float InScale);
+
+/**
+ * Transforms the selected sections by applying a time delta and an optional scaling factor.
+ *
+ * @param InSequencer The sequencer instance used to transform the sections.
+ * @param InSections The selected sections to transform.
+ * @param InDeltaTime The time delta used for translating the sections.
+ * @param InScale The scaling factor applied to the sections.
+ * @param bInTransact Whether to create a transaction for the transform.
+ *
+ * @return True if any sections were changed, false otherwise.
+ */
+bool TransformSectionSelection(ISequencer& InSequencer
+	, const TSet<UMovieSceneSection*>& InSections
+	, const FFrameTime InDeltaTime
+	, const float InScale
+	, const bool bInTransact = true);
 
 } // namespace UE::Sequencer::KeyHelperUtils

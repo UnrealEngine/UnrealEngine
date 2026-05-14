@@ -2496,7 +2496,32 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 		}
 	}
 
-	KeyHelperUtils::TransformSelectedOrRelativeKeys(*this, WeakChannels, SelectedKeys, InDeltaTime, InScale);
+	const TSet<int32> SelectedMarkedFrames = GetSelection().MarkedFrames.GetSelected();
+	const TSet<UMovieSceneSection*> SelectedSections = GetSelection().GetSelectedSections();
+	if (SelectedMarkedFrames.IsEmpty() && SelectedSections.IsEmpty())
+	{
+		KeyHelperUtils::TransformSelectedOrRelativeKeys(*this, WeakChannels, SelectedKeys, InDeltaTime, InScale);
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("TransformSelection_Transaction", "Transform Selection"));
+
+	for (TSet<FSequencerSelectedKey>::TIterator It = SelectedKeys.CreateIterator(); It; ++It)
+	{
+		if (SelectedSections.Contains(It->Section))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	const bool bSectionsChanged = KeyHelperUtils::TransformSectionSelection(*this, SelectedSections, InDeltaTime, InScale, false);
+	const bool bKeysChanged = KeyHelperUtils::TransformKeySelection(*this, SelectedKeys, InDeltaTime, InScale, false);
+	const bool bMarksChanged = KeyHelperUtils::TransformMarkedFrameSelection(*this, SelectedMarkedFrames, InDeltaTime, InScale);
+
+	if (bMarksChanged && !bKeysChanged && !bSectionsChanged)
+	{
+		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
 }
 
 void FSequencer::TranslateSelection(bool bTranslateLeft)
