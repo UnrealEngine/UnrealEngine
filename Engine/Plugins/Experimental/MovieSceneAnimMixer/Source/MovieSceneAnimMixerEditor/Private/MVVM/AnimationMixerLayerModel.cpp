@@ -146,6 +146,11 @@ FAnimationMixerLayerModel::~FAnimationMixerLayerModel()
 	{
 		WeakChildTrack.Get()->OnSignatureChanged().Remove(ChildTrackChangedHandle);
 	}
+
+	if (LayerChangedHandle.IsValid() && WeakLayer.IsValid())
+	{
+		WeakLayer.Get()->OnSignatureChanged().Remove(LayerChangedHandle);
+	}
 }
 
 void FAnimationMixerLayerModel::OnChildTrackChanged()
@@ -178,6 +183,14 @@ void FAnimationMixerLayerModel::OnChildTrackChanged()
 	RefreshLayout(false);
 }
 
+void FAnimationMixerLayerModel::OnLayerChanged()
+{
+	// The layer's signature changes when decorations are added/removed/edited on the
+	// layer itself (e.g. LayerWeight).Re-run the layout so SyncDecorationModels(Layer)
+	// picks up the new state.
+	RefreshLayout(false);
+}
+
 void FAnimationMixerLayerModel::OnConstruct()
 {
 	// Get track editor from sequencer
@@ -200,6 +213,14 @@ void FAnimationMixerLayerModel::OnConstruct()
 			else if (WeakParentTrack.IsValid())
 			{
 				TrackEditor = Sequencer->GetTrackEditor(WeakParentTrack.Get());
+			}
+
+			// Listen for layer-level changes (decoration adds/removes on the layer itself,
+			// e.g. LayerWeight).
+			if (UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get())
+			{
+				LayerChangedHandle = Layer->OnSignatureChanged().AddSP(
+					this, &FAnimationMixerLayerModel::OnLayerChanged);
 			}
 		}
 	}
@@ -342,7 +363,9 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 			}
 		}
 
-		// Sync child track decorations (e.g., root motion settings) to show in the outliner
+		// Sync child track decorations (e.g., root motion settings) AND the layer's own
+		// decorations (e.g. LayerWeight) so both show in the outliner. The else branch
+		// below covers the no-child-track case; this branch must do both.
 		if (FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>())
 		{
 			UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
@@ -350,6 +373,7 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 			{
 				TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
 				DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren, SequencerPtr.Get());
+				DecorationModelStorage->SyncDecorationModels(Layer, ParentTrack, OutlinerChildren, SequencerPtr.Get());
 			}
 		}
 	}
