@@ -1178,6 +1178,12 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		EmitterData->GetScripts(Scripts, false, true);
 		bool bUsesInterpolatedSpawning = EmitterData->UsesInterpolatedSpawning();
 		
+		// Warn against drift between script and emitter interpolation mode
+		if (bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript)
+		{
+			UE_LOGF(LogNiagara, Warning, "Emitter InterpolatedSpawnMode is on but spawn script Usage is ParticleSpawnScript (expected ParticleSpawnScriptInterpolated). Compile/runtime constant-buffer drift may occur. Script: %ls", *GetFullName());
+		}
+
 		if ((bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleGPUComputeScript) ||
 			(bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript) ||
 			Usage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated)
