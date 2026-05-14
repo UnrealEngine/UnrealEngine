@@ -243,7 +243,7 @@ public:
 	FColor SkeletonColor = FColor::Purple;
 
 	/** Head movement type */
-	UPROPERTY(EditAnywhere, Category = "Visualization")
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "!bBodyTracking", EditConditionHides))
 	EPerformanceHeadMovementMode HeadMovementMode = EPerformanceHeadMovementMode::TransformTrack;
 
 	/** Which frame to use as reference frame for head pose (if Auto Choose Head Movement Reference Frame is not selected), default to first processed frame. Changing this will cause a re-bake of Control Rig data */
