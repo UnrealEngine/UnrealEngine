@@ -1246,13 +1246,25 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 					Label = NSLOCTEXT("PropertyView", "CopyProperty", "Copy");
 					ToolTip = NSLOCTEXT("PropertyView", "CopyProperty_ToolTip", "Copy this property value");
 				}
+				
+				// Used to trigger animation after a copy
+				FUIAction WrappedCopyAction(CopyAction);
+				WrappedCopyAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, 
+					[this]()
+					{
+						if (CopyAction.Execute())
+						{
+							PulseAnimation.Play(SharedThis(this));
+						}
+					}
+				);
 
 				FToolMenuEntry& CopyMenuEntry = EditSection.AddMenuEntry(
 					TEXT("Copy"),
 					Label,
 					ToolTip,
 					FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
-					CopyAction);
+					WrappedCopyAction);
 
 				CopyMenuEntry.InputBindingLabel = FInputChord(EModifierKey::Shift, EKeys::RightMouseButton).GetInputText(bLongDisplayName);
 			}
@@ -1281,13 +1293,25 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 						Label = NSLOCTEXT("PropertyView", "PasteProperty", "Paste");
 						ToolTip = NSLOCTEXT("PropertyView", "PasteProperty_ToolTip", "Paste the copied value here");	
 					}
+					
+					// Used to trigger animation after a paste
+					FUIAction WrappedPasteAction(PasteAction);
+					WrappedPasteAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, 
+						[this]()
+						{
+							if (PasteAction.Execute())
+							{
+								PulseAnimation.Play(SharedThis(this));
+							}
+						}
+					);
 																
 					FToolMenuEntry& PasteMenuEntry = EditSection.AddMenuEntry(
 						TEXT("Paste"),
 						Label,
 						ToolTip,
 						FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Paste"),
-						PasteAction);
+						WrappedPasteAction);
 
 					PasteMenuEntry.InputBindingLabel = FInputChord(EModifierKey::Shift, EKeys::LeftMouseButton).GetInputText(bLongDisplayName);	
 				}

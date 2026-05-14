@@ -1898,9 +1898,14 @@ void SPropertyEditorAsset::OnCopy()
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*Value.AssetData.GetExportTextName());
 	}
-	else
+	else if (Value.ObjectPath.IsValid())
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*Value.ObjectPath.ToString());
+	}
+	else
+	{
+		// Copy "None" instead of ""
+		FPlatformApplicationMisc::ClipboardCopy(*FName().ToString());
 	}
 }
 
