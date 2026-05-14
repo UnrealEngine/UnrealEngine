@@ -20,14 +20,27 @@
 #include "MeshSimplification.h"
 #include "MeshSimplificationQuadrics.h"
 #include "MeshConstraintsUtil.h"
+#include "MeshQueries.h"
 #include "ProjectionTargets.h"
 #include "DynamicMeshToMeshDescription.h"
+#include "SceneManagement.h"
 
 namespace UE::MeshPartition
 {
 
 namespace MeshPartitionStaticMeshTransformerLocals
 {
+
+namespace Constants
+{
+	// Reference parameters for converting a world-space geometric deviation into a ScreenSize threshold.
+	// Mirrors UStaticMesh::CalculateViewDistance + the FStaticMeshRenderData::ResolveSectionInfo auto-
+	// compute path in Source/Runtime/Engine/Private/StaticMesh.cpp so the values we author are
+	// comparable to manually-set ScreenSize values from the static mesh editor.
+	constexpr float AutoScreenSizeReferenceWidth    = 1920.0f;
+	constexpr float AutoScreenSizeReferenceHeight   = 1080.0f;
+	constexpr float AutoScreenSizeReferenceHalfFOV  = UE_PI * 0.25f;
+}
 
 using FAttributeAwareSimplification = Geometry::TMeshSimplification<Geometry::FAttrBasedQuadricErrorV2d>;
 
@@ -43,15 +56,23 @@ struct FQEMSimplifyMeshOptions
 	const bool bUseTriangleQuadric = false;
 };
 
-void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShouldRecomputeNormals, const bool bShouldRecomputeTangents, const FMeshPartitionTransformerSimplificationSettings& SimplifySettings)
+// Returns {SymmetricMaxDeviation, OneSidedMaxDeviation}:
+//   - Get<0>(): symmetric Hausdorff distance (max of the two one-sided vertex-to-surface maxima).
+//   - Get<1>(): simplified->original direction only. 
+//
+TPair<double, double> SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShouldRecomputeNormals, const bool bShouldRecomputeTangents, const FMeshPartitionTransformerSimplificationSettings& SimplifySettings)
 {
 	using namespace UE::Geometry;
 
-	if (SimplifySettings.EdgeLength <= 0.f && SimplifySettings.ErrorTolerance <= 0.f)
+	const bool bUsingGeometricTolerance = SimplifySettings.ErrorTolerance > 0.f;
+	const bool bUsingEdgeLength = SimplifySettings.EdgeLength > 0.f;
+	const bool bUsingMaxTrianglesCap = SimplifySettings.MaxTrianglesFraction < 1.f;
+
+	if (!bUsingEdgeLength && !bUsingGeometricTolerance && !bUsingMaxTrianglesCap)
 	{
 		// no simplification requested
-		UE_LOGF(LogMegaMeshEditor, Warning, "Static mesh transformer: not applying mesh reduction. Either edge-length or error-tolerance must be positive." );
-		return;
+		UE_LOGF(LogMegaMeshEditor, Warning, "Static mesh transformer: not applying mesh reduction. EdgeLength, ErrorTolerance, or MaxTrianglesFraction<1 must be set." );
+		return { 0.0, 0.0 };
 	}
 
 	FQEMSimplifyMeshOptions QEMOptions;
@@ -79,13 +100,16 @@ void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShou
 	FAttributeAwareSimplification Simplifier(&EditMesh);
 
 	// PlaneQuadric corresponds to what classic QEM does
-	Simplifier.QuadricOptions.QuadricVariant = 
-		QEMOptions.bUseTriangleQuadric ? 
+	Simplifier.QuadricOptions.QuadricVariant =
+		QEMOptions.bUseTriangleQuadric ?
 		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::TriangleQuadric :
 		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::PlaneQuadric;
-	
-	// this defaults to 0, this enables weight layers
-	Simplifier.QuadricOptions.WeightLayerWeight = 0.2;
+
+	Simplifier.QuadricOptions.NormalAttributeWeight   = SimplifySettings.NormalAttributeWeight;
+	Simplifier.QuadricOptions.TangentAttributeWeight  = SimplifySettings.TangentAttributeWeight;
+	Simplifier.QuadricOptions.ColorAttributeWeight    = SimplifySettings.ColorAttributeWeight;
+	Simplifier.QuadricOptions.TexCoordAttributeWeight = SimplifySettings.TexCoordAttributeWeight;
+	Simplifier.QuadricOptions.WeightLayerWeight       = SimplifySettings.WeightLayerWeight;
 
 	// setting this to X will make the simplifier aware that the scale of the object is X times larger
 	// than that for which the attribute weights were chosen.
@@ -102,18 +126,17 @@ void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShou
 		Simplifier.QuadricOptions.SigmaN = SimplifySettings.MeshRegularization;
 	}
 
-	// projection mesh only used to calculate distances for termination 
+	// projection mesh only used to calculate distances for termination
 	Simplifier.ProjectionMode = FAttributeAwareSimplification::ETargetProjectionMode::NoProjection;
 
-	const bool bUsingGeometricTolerance = SimplifySettings.ErrorTolerance > 0.f;
-
-	TUniquePtr<FDynamicMesh3> ProjectionMesh;
-	TUniquePtr<FDynamicMeshAABBTree3> Spatial;
+	// Always retain a copy of the pre-simplification surface so the caller can measure the
+	// achieved deviation regardless of which criterion drives termination. Only feed it back
+	// into the simplifier as a projection target when ErrorTolerance is the active criterion.
+	TUniquePtr<FDynamicMesh3> ProjectionMesh = MakeUnique<FDynamicMesh3>(EditMesh);
+	TUniquePtr<FDynamicMeshAABBTree3> Spatial = MakeUnique<FDynamicMeshAABBTree3>(ProjectionMesh.Get(), true);
 	FMeshProjectionTarget ProjectionTarget;
 	if (bUsingGeometricTolerance)
 	{
-		ProjectionMesh = MakeUnique<FDynamicMesh3>(EditMesh);
-		Spatial = MakeUnique<FDynamicMeshAABBTree3>(ProjectionMesh.Get(), true);
 		ProjectionTarget.Mesh = ProjectionMesh.Get();
 		ProjectionTarget.Spatial = Spatial.Get();
 		Simplifier.SetProjectionTarget(&ProjectionTarget);
@@ -172,15 +195,148 @@ void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShou
 		}
 	}
 
-	if (SimplifySettings.EdgeLength > 0)
+	if (bUsingEdgeLength)
 	{
 		Simplifier.SimplifyToEdgeLength(SimplifySettings.EdgeLength);
 	}
+	else if (bUsingGeometricTolerance)
+	{
+		// MinTrianglesFraction is the floor when ErrorTolerance drives termination; the geometric
+		// constraint stops collapses earlier when the tolerance is reached.
+		const int TargetTri = EditMesh.TriangleCount() * MinTrianglesFraction;
+		Simplifier.SimplifyToTriangleCount(FMath::Max(TargetTri, 1));
+	}
 	else
 	{
-		const int TargetTri = EditMesh.TriangleCount() * MinTrianglesFraction;
+		// Pure triangle-count target driven by MaxTrianglesFraction (ErrorTolerance == 0).
+		const int TargetTri = FMath::Max(1, FMath::FloorToInt(EditMesh.TriangleCount() * MaxTrianglesFraction));
 		Simplifier.SimplifyToTriangleCount(TargetTri);
 	}
+
+	// Measure the actual deviation against the retained original surface as a symmetric
+	// Hausdorff distance (max of the two one-sided maxima). With ErrorTolerance the achieved
+	// value can exceed the authored tolerance (MaxTrianglesFraction may force extra collapses
+	// past it), so this is the value callers should use to drive auto ScreenSize, not the
+	// authored ErrorTolerance.
+	double OneSidedMaxDeviation = 0.0;
+	double SymmetricMaxDeviation = 0.0;
+	if (ProjectionMesh.IsValid() && Spatial.IsValid())
+	{
+		double MinDistance = 0.0;
+		double AvgDistance = 0.0;
+		double RMSDeviation = 0.0;
+
+		// Forward pass: simplified vertices -> original surface.
+		TMeshQueries<FDynamicMesh3>::MeshDistanceStatistics(
+			EditMesh, *Spatial,
+			(const FDynamicMesh3*)nullptr,
+			(const FDynamicMeshAABBTree3*)nullptr,
+			/*bSymmetric*/ false,
+			OneSidedMaxDeviation, MinDistance, AvgDistance, RMSDeviation);
+
+		// Reverse pass: original vertices -> simplified surface. Needs a fresh AABB tree
+		// on the post-simplification mesh.
+		FDynamicMeshAABBTree3 EditMeshSpatial(&EditMesh, true);
+		double ReverseMaxDistance = 0.0;
+		TMeshQueries<FDynamicMesh3>::MeshDistanceStatistics(
+			*ProjectionMesh, EditMeshSpatial,
+			(const FDynamicMesh3*)nullptr,
+			(const FDynamicMeshAABBTree3*)nullptr,
+			/*bSymmetric*/ false,
+			ReverseMaxDistance, MinDistance, AvgDistance, RMSDeviation);
+
+		SymmetricMaxDeviation = FMath::Max(OneSidedMaxDeviation, ReverseMaxDistance);
+	}
+
+	return { SymmetricMaxDeviation, OneSidedMaxDeviation };
+}
+
+float ComputeAutoScreenSize(double InMaxDeviation, double InBoundsSphereRadius, float InPixelError)
+{
+	if (InMaxDeviation <= 0.0 || InBoundsSphereRadius <= 0.0)
+	{
+		return 0.0f;
+	}
+
+	// Solve for the view distance at which InMaxDeviation projects to InPixelError pixels under
+	// the reference projection. The 960 factor is ScreenWidth/2 * cot(HFOV/2) with HFOV=90 and
+	// Width=1920, matching CalculateViewDistance in StaticMesh.cpp.
+	const double ViewDistance = (InMaxDeviation * 960.0) / FMath::Max((double)InPixelError, (double)UE_SMALL_NUMBER);
+
+	const FPerspectiveMatrix ProjMatrix(Constants::AutoScreenSizeReferenceHalfFOV, Constants::AutoScreenSizeReferenceWidth, Constants::AutoScreenSizeReferenceHeight, 1.0f);
+
+	// Offset the view distance by SphereRadius so the distance is to the bounds, not the centre -
+	// matches the offset applied in FStaticMeshRenderData::ResolveSectionInfo (StaticMesh.cpp:3134).
+	return ComputeBoundsScreenSize(
+		FVector::ZeroVector,
+		static_cast<float>(InBoundsSphereRadius),
+		FVector(0.0, 0.0, ViewDistance + InBoundsSphereRadius),
+		ProjMatrix);
+}
+
+// Inverse of ComputeAutoScreenSize: returns the world-space MaxDeviation that would project to
+// InPixelError pixels at the same reference projection when the bounds occupy InScreenSize of
+// the screen. Returns 0 when the requested ScreenSize is at/above the FOV-bounded ceiling
+// (~2*ScreenMultiple, ~1.78 for 16:9 HFOV=90) since no positive view distance exists outside
+// the bounds for those screen sizes.
+double ComputeMaxDeviationForScreenSize(double InScreenSize, double InBoundsSphereRadius, float InPixelError)
+{
+	if (InScreenSize <= 0.0 || InBoundsSphereRadius <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const FPerspectiveMatrix ProjMatrix(Constants::AutoScreenSizeReferenceHalfFOV, Constants::AutoScreenSizeReferenceWidth, Constants::AutoScreenSizeReferenceHeight, 1.0f);
+	const double TwoScreenMultiple = 2.0 * FMath::Max(0.5 * (double)ProjMatrix.M[0][0], 0.5 * (double)ProjMatrix.M[1][1]);
+
+	if (InScreenSize >= TwoScreenMultiple)
+	{
+		return 0.0;
+	}
+
+	// Invert ComputeBoundsScreenSize: Dist = 2*ScreenMultiple * R / SS, then subtract R to get
+	// ViewDistance (camera offset from bounds, mirroring the +R offset in ComputeAutoScreenSize).
+	const double Dist = TwoScreenMultiple * InBoundsSphereRadius / InScreenSize;
+	const double ViewDistance = Dist - InBoundsSphereRadius;
+	return ViewDistance * (double)InPixelError / 960.0;
+}
+
+// Resolve mode-driven derived fields. The user-facing settings declare *intent*; the simplifier
+// consumes raw numbers (ErrorTolerance, MaxTrianglesFraction). For modes that derive one of those
+// from ScreenSize, compute the derived value here so the downstream simplifier path stays
+// mode-agnostic.
+FMeshPartitionTransformerSimplificationSettings ResolveSimplifierSettings(
+	const FMeshPartitionTransformerSimplificationSettings& InSettings,
+	double InBoundsSphereRadius)
+{
+	FMeshPartitionTransformerSimplificationSettings Resolved = InSettings;
+
+	switch (InSettings.Mode)
+	{
+	case EMeshPartitionSimplificationMode::AutoErrorToleranceFromScreenSize:
+		if (InSettings.ScreenSize > 0.0f && InBoundsSphereRadius > 0.0)
+		{
+			const double DerivedTolerance = ComputeMaxDeviationForScreenSize(
+				InSettings.ScreenSize, InBoundsSphereRadius, InSettings.PixelError);
+			Resolved.ErrorTolerance = static_cast<float>(DerivedTolerance);
+		}
+		break;
+
+	case EMeshPartitionSimplificationMode::TriangleCountFromScreenSize:
+		Resolved.ErrorTolerance = 0.f;
+		if (InSettings.ScreenSize > 0.0f)
+		{
+			Resolved.MaxTrianglesFraction = FMath::Clamp(InSettings.ScreenSize, 0.f, 1.f);
+		}
+		break;
+
+	case EMeshPartitionSimplificationMode::AutoScreenSizeFromError:
+	case EMeshPartitionSimplificationMode::Custom:
+	default:
+		break;
+	}
+
+	return Resolved;
 }
 
 } // namespace MeshPartitionStaticMeshTransformerLocals
@@ -301,7 +457,7 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 	{
 		return;
 	}
-			
+
 	UStaticMesh* StaticMesh = nullptr;
 	const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[InTransformerUnitIndex];
 	
@@ -372,6 +528,17 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 
 	StaticMesh->SetNumSourceModels(LODCount);
 
+	// We always author per-LOD ScreenSizes below (manual, deviation-derived, or geometric fallback),
+	// so disable the engine's auto-compute path. FStaticMeshRenderData::ResolveSectionInfo otherwise
+	// falls back to Pow(0.75, LODIndex) because we never populate FStaticMeshLODResources::MaxDeviation,
+	// which would just race our own wire-up.
+	StaticMesh->SetAutoComputeLODScreenSize(false);
+
+	// Reference radius used to convert achieved geometric deviation into a ScreenSize threshold.
+	// Computed once - bounds don't change per-LOD. Diagonal length / 2 = encompassing sphere radius.
+	const UE::Geometry::FAxisAlignedBox3d MeshBounds = MeshDataToConvert->GetBounds();
+	const double BoundsSphereRadius = MeshBounds.DiagonalLength() * 0.5;
+
 	// Fill out all of the LOD source models with mesh descriptions and disable engine-side reduction
 	// (each LOD already has a fully-baked MeshDescription, either copied from MeshData or simplified).
 	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
@@ -379,6 +546,35 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		const MeshPartition::FLODSettings& LODSettings = LODs[LODIndex];
 		FStaticMeshSourceModel& LODSourceModel = StaticMesh->GetSourceModel(LODIndex);
 		LODSourceModel.ReductionSettings = {};
+
+		// Geometric ScreenSize fallback for LODs where neither the user nor the simplifier supplies a
+		// value. Mirrors the engine's auto-compute path (StaticMesh.cpp:3115) - we disable the engine
+		// fallback by calling SetAutoComputeLODScreenSize(false), so we must reproduce its progression.
+		constexpr float AutoComputeLODPowerBase = 0.75f; // Mirrors UE::StaticMesh::Private::Constants::AutoComputeLODPowerBase.
+		const float GeometricFallbackScreenSize = (LODIndex == 0) ? 1.0f : FMath::Pow(AutoComputeLODPowerBase, LODIndex);
+
+		// In modes that derive simplification *from* ScreenSize, an unauthored ScreenSize (== 0) would
+		// otherwise leave the resolver with nothing to feed the simplifier - it would bail with
+		// "no simplification requested" despite bReduceMesh being set. Substitute the geometric
+		// fallback so the resolver has a sensible target, and the final wire-up below echoes the
+		// same value back into LODSourceModel.ScreenSize.Default.
+		FMeshPartitionTransformerSimplificationSettings ResolverInput = LODSettings.SimplifierSettings;
+		const bool bScreenSizeIsDriver =
+			ResolverInput.Mode == EMeshPartitionSimplificationMode::AutoErrorToleranceFromScreenSize ||
+			ResolverInput.Mode == EMeshPartitionSimplificationMode::TriangleCountFromScreenSize;
+		if (bScreenSizeIsDriver && ResolverInput.ScreenSize <= 0.0f)
+		{
+			ResolverInput.ScreenSize = GeometricFallbackScreenSize;
+			UE_LOGF(LogMegaMeshEditor, Display,
+				"Static mesh transformer: LOD%d ScreenSize unauthored in ScreenSize-driver mode, using geometric fallback %.6f for simplifier input",
+				LODIndex,
+				GeometricFallbackScreenSize);
+		}
+
+		// Resolve mode-derived fields (e.g. ErrorTolerance from ScreenSize in mode 2,
+		// MaxTrianglesFraction from ScreenSize in mode 3) before any consumer reads them.
+		const FMeshPartitionTransformerSimplificationSettings ResolvedSettings =
+			MeshPartitionStaticMeshTransformerLocals::ResolveSimplifierSettings(ResolverInput, BoundsSphereRadius);
 
 		// bReduceMesh requested + non-empty input is the condition that actually drives the simplifier.
 		// Tie BuildSettings to the same predicate so an empty-input reduce request doesn't desync
@@ -404,14 +600,37 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 			continue;
 		}
 
+		double AchievedMaxDeviation = 0.0;
 		if (bWillSimplify)
 		{
 			FDynamicMesh3 DynamicMesh;
 			MeshDataToConvert->ConvertToDynamicMesh(DynamicMesh);
 
+			const int32 BeforeTriangleCount = DynamicMesh.TriangleCount();
+
 			// Normals were already recomputed before the skirt was added (see ModifiedMeshData above),
 			// so don't let the simplifier overwrite them post-weld.
-			MeshPartitionStaticMeshTransformerLocals::SimplifyDynamicMesh(DynamicMesh, /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents, LODSettings.SimplifierSettings);
+			const TPair<double, double> Deviations = MeshPartitionStaticMeshTransformerLocals::SimplifyDynamicMesh(DynamicMesh, /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents, ResolvedSettings);
+			AchievedMaxDeviation = Deviations.Get<0>();
+			const double OneSidedDeviation = Deviations.Get<1>();
+
+			const int32 AfterTriangleCount = DynamicMesh.TriangleCount();
+			const float RetainedFraction = BeforeTriangleCount > 0 ? (float)AfterTriangleCount / (float)BeforeTriangleCount : 0.f;
+
+			// Report achieved deviation alongside the user-authored ErrorTolerance so tuning the
+			// tolerance against the actual outcome is straightforward. Achieved can exceed the
+			// authored value when MaxTrianglesFraction forced extra collapses past the tolerance;
+			// the retained fraction shows whether the triangle-fraction caps were the binding limit.
+			// Symmetric vs one-sided diverging signals features dropped entirely by the simplifier.
+			UE_LOGF(LogMegaMeshEditor, Display,
+				"Static mesh transformer LOD%d simplified: %d -> %d tris (%.1f%% retained), ErrorTolerance=%.6f, achieved MaxDeviation symmetric=%.6f one-sided=%.6f",
+				LODIndex,
+				BeforeTriangleCount,
+				AfterTriangleCount,
+				RetainedFraction * 100.f,
+				ResolvedSettings.ErrorTolerance,
+				AchievedMaxDeviation,
+				OneSidedDeviation);
 
 			FDynamicMeshToMeshDescription Converter;
 			Converter.Convert(&DynamicMesh, *LODMeshDescription, true);
@@ -424,6 +643,61 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		// Force the mesh description to precalculate indexing data structures in this async task
 		// so that when this function is eventually called on the GT it will not require any significant computation.
 		LODMeshDescription->BuildIndexers();
+
+		// Always compute the auto value when we have a deviation measurement, so the log can
+		// report it alongside any manually-authored ScreenSize for tuning comparisons - even
+		// when this mesh isn't opting in to author ScreenSize at all.
+		const float AutoScreenSize = (bWillSimplify && AchievedMaxDeviation > 0.0)
+			? MeshPartitionStaticMeshTransformerLocals::ComputeAutoScreenSize(AchievedMaxDeviation, BoundsSphereRadius, ResolvedSettings.PixelError)
+			: 0.0f;
+
+		// ScreenSize wire-up. Engine auto-compute is disabled above, so every LOD gets a value from
+		// here. In AutoScreenSizeFromError mode the authored ScreenSize is greyed out in the UI -
+		// prefer the auto value so any stale manual entry doesn't quietly override the derived one.
+		// For ScreenSize-driver modes (2/3) where the user left ScreenSize at 0, the wire-up echoes
+		// back the same geometric fallback the resolver used so the LOD activates at the ScreenSize
+		// it was simplified for.
+		const bool bPreferAutoScreenSize = LODSettings.SimplifierSettings.Mode == EMeshPartitionSimplificationMode::AutoScreenSizeFromError;
+		const TCHAR* ScreenSizeSource = TEXT("unset");
+		if (LODIndex == 0)
+		{
+			LODSourceModel.ScreenSize.Default = 1.0f;
+			ScreenSizeSource = TEXT("LOD0 anchor");
+		}
+		else if (bPreferAutoScreenSize && AutoScreenSize > 0.0f)
+		{
+			LODSourceModel.ScreenSize.Default = AutoScreenSize;
+			ScreenSizeSource = TEXT("auto");
+		}
+		else if (LODSettings.SimplifierSettings.ScreenSize > 0.0f)
+		{
+			LODSourceModel.ScreenSize.Default = LODSettings.SimplifierSettings.ScreenSize;
+			ScreenSizeSource = TEXT("manual");
+		}
+		else if (bScreenSizeIsDriver)
+		{
+			// Modes 2/3 with unauthored ScreenSize: keep the LOD activation in sync with what the
+			// simplifier was actually told to target (ResolverInput.ScreenSize == fallback above).
+			LODSourceModel.ScreenSize.Default = GeometricFallbackScreenSize;
+			ScreenSizeSource = TEXT("fallback");
+		}
+		else if (AutoScreenSize > 0.0f)
+		{
+			LODSourceModel.ScreenSize.Default = AutoScreenSize;
+			ScreenSizeSource = TEXT("auto");
+		}
+		else
+		{
+			LODSourceModel.ScreenSize.Default = GeometricFallbackScreenSize;
+			ScreenSizeSource = TEXT("fallback");
+		}
+
+		UE_LOGF(LogMegaMeshEditor, Display,
+			"Static mesh transformer: LOD%d ScreenSize=%.6f (source: %ls, calculated (from actual geometric deviation and PixelError): %.6f)",
+			LODIndex,
+			LODSourceModel.ScreenSize.Default,
+			ScreenSizeSource,
+			AutoScreenSize);
 
 		// Use the hash as the guid to ensure that given the same input mesh data, we always hit the cache for the static mesh/nanite build.
 		LODSourceModel.CommitMeshDescription(/* bUseHashAsGuid */ true);
