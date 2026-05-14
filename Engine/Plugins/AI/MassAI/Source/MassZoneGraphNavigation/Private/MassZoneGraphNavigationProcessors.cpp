@@ -17,6 +17,7 @@
 #include "Engine/World.h"
 #include "MassDebugger.h"
 #include "MassNavigationDebug.h"
+#include <limits>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphNavigationProcessors)
 
@@ -300,7 +301,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 								{
 									FZoneGraphLaneLocation NewLocation;
 									float DistanceSqr;
-									if (UE::ZoneGraph::Query::FindNearestLocationOnLane(*ZoneGraphStorage, ShortPath.NextLaneHandle,  MoveTarget.Center, INFINITY, NewLocation, DistanceSqr))
+									if (UE::ZoneGraph::Query::FindNearestLocationOnLane(*ZoneGraphStorage, ShortPath.NextLaneHandle,  MoveTarget.Center, std::numeric_limits<float>::infinity(), NewLocation, DistanceSqr))
 									{
 										float NewLaneLength = 0.f;
 										UE::ZoneGraph::Query::GetLaneLength(*ZoneGraphStorage, ShortPath.NextLaneHandle, NewLaneLength);
