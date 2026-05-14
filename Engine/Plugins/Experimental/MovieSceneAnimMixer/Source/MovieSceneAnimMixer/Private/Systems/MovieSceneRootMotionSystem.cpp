@@ -781,6 +781,13 @@ void FAnimNextExtractRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	{
 		FTransform RefTransform = RefPose.ReferenceLocalTransforms[SourceLODIndex];
 		RootMotionTransform = RefTransform.Inverse() * SourceBoneTransform;
+
+		// Keep only yaw. The child bone's pitch and roll belong to the rendered
+		// pose, not the actor's transform.
+		FQuat Swing, Twist;
+		RootMotionTransform.GetRotation().ToSwingTwist(FVector::UpVector, Swing, Twist);
+		RootMotionTransform.SetRotation(Twist);
+
 		(*Keyframe)->Pose.LocalTransformsView[SourceLODIndex] = RefTransform;
 	}
 	else
