@@ -28,6 +28,16 @@ enum class EPerformanceExportSkeleton
 	Raw					   UMETA(Hidden, DisplayName = "Raw")
 };
 
+/** How to handle frames without solved body data during Animation Sequence export. */
+UENUM()
+enum class EBodyUnsolvedFrameBehavior : uint8
+{
+	/** Repeat the most recent successfully solved frame's bone transforms. */
+	LastValidFrame    UMETA(DisplayName = "Last Valid Frame"),
+	/** Use the skeleton's reference pose. */
+	NeutralPose       UMETA(DisplayName = "Neutral Pose")
+};
+
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportAnimationSettings
 
@@ -102,7 +112,7 @@ public:
 	// Leading unsolved frames (before the first solved frame) always use Reference Pose.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
 			  meta = (DisplayName = "Unsolved Frame Behavior", EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
-	EUnsolvedFrameBehavior BodyUnsolvedBehavior = EUnsolvedFrameBehavior::LastValidFrame;
+	EBodyUnsolvedFrameBehavior BodyUnsolvedBehavior = EBodyUnsolvedFrameBehavior::LastValidFrame;
 
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");

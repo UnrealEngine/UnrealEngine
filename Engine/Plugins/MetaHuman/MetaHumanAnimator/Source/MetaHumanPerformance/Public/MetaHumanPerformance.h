@@ -332,6 +332,20 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Body Height", Category = "Processing Parameters", meta = (Units = "Centimeters", ClampMin=1, ClampMax=1000, NoSpinbox=true))
 	float BodyHeight = 180.0f;
 
+	/* Threshold for acquiring (or re-acquiring) the subject.
+	 * Higher values demand a clearly visible subject before tracking begins; lower values allow tracking to start on difficult footage but risk locking onto the wrong subject. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+			  meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0",
+					  EditCondition = "InputType == EDataInputType::MonoFootage && bBodyTracking", EditConditionHides))
+	float BodyDetectionConfidence = 0.7f;
+
+	/* Threshold for maintaining the subject lock across frames.
+	 * Higher values drop the subject during occlusion or fast motion, producing gaps; lower values follow through difficult moments but may drift onto the background or another subject. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+			  meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0",
+					  EditCondition = "InputType == EDataInputType::MonoFootage && bBodyTracking", EditConditionHides))
+	float BodyTrackingConfidence = 0.5f;
+
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
 	UPROPERTY(EditAnywhere, DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters", 
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -369,30 +383,29 @@ public:
 	float FocalLength = -1;
 
 	/* Reduces noise in head position and orientation. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage && bFaceTracking", EditConditionHides))
 	bool bHeadStabilization = true;
 
 	/* Allowed yaw (left/right) head rotation in degrees.
 	 * Frames where the head turns past this angle are treated as unsolved.
 	 * Changing this requires reprocessing to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
-			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage && bFaceTracking", EditConditionHides))
 	float HeadAllowedRotationLeftRight = 45.0;
 
 	/* Allowed pitch (up/down) head rotation in degrees.
 	 * Frames where the head tilts past this angle are treated as unsolved.
 	 * Changing this requires reprocessing to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", 
-			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage && bFaceTracking", EditConditionHides))
 	float HeadAllowedRotationUpDown = 30;
 
 	/* How to handle frames where head rotation exceeds the allowed yaw or pitch.
-	 *  - Last Valid Frame: repeat the most recent successfully solved face animation.
+	 *  - None: leave the frame empty; the exported curves will interpolate across the gap based on the curve interpolation setting.
 	 *  - Neutral Pose: fall back to a neutral face pose.
-	 * Leading unsolved frames (before any face has been solved) always use Neutral Pose.
 	 * Changing this requires reprocessing to take effect. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
-	EUnsolvedFrameBehavior HeadRotationHandler = EUnsolvedFrameBehavior::LastValidFrame;
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage && bFaceTracking", EditConditionHides))
+	EFaceUnsolvedFrameBehavior HeadRotationHandler = EFaceUnsolvedFrameBehavior::None;
 
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
