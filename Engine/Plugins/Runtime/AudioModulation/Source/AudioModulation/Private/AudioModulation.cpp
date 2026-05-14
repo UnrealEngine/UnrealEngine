@@ -88,9 +88,9 @@ namespace AudioModulation
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	USoundControlBusMix* FAudioModulationManager::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime)
+	USoundControlBusMix* FAudioModulationManager::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime, UObject* InOuter)
 	{
-		return ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime);
+		return ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime, InOuter);
 	}
 
 	void FAudioModulationManager::DeactivateBus(const USoundControlBus& InBus)

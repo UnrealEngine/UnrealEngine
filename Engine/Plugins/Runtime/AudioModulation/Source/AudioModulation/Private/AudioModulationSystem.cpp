@@ -394,9 +394,14 @@ namespace AudioModulation
 		return ActiveGlobalBusValueMixes.Contains(InBusMixId);
 	}
 
-	USoundControlBusMix* FAudioModulationSystem::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime)
+	USoundControlBusMix* FAudioModulationSystem::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime, UObject* InOuter)
 	{
-		if (TObjectPtr<USoundControlBusMix> NewGlobalMix = NewObject<USoundControlBusMix>(GetTransientPackage(), Name))
+		// Outer to the caller's scope when supplied (typically the resolved UWorld) so the bus mix's
+		// lifetime tracks that scope and BeginDestroy fires when the world tears down. The transient
+		// package fallback preserves prior behavior for internal callers that GC-root the mix
+		// elsewhere (e.g. SetGlobalBusMixValue keeps it alive via ActiveGlobalBusValueMixes).
+		UObject* Outer = InOuter ? InOuter : static_cast<UObject*>(GetTransientPackage());
+		if (TObjectPtr<USoundControlBusMix> NewGlobalMix = NewObject<USoundControlBusMix>(Outer, Name))
 		{
 			for (USoundControlBus* Bus : Buses)
 			{
