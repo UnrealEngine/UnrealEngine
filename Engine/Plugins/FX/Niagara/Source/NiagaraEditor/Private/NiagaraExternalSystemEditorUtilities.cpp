@@ -192,7 +192,13 @@ namespace
 		return PathBuilder.Len() > 0 ? PathBuilder.ToString() : TEXT("<empty reference>");
 	}
 
-	/// Sets properties on a UObject from JSON string, adding errors to OutErrors if failed
+	/// Sets properties on a UObject from JSON string, adding errors to OutErrors if failed.
+	/// On rejection, points the caller at the object's property schema for self-discovery.
+	///
+	/// UE-379338 will replace this JSON-blob entry point (and the SetSystemData / SetRendererData
+	/// / DI property paths that wrap it) with typed toolset input driven by per-class schemas.
+	/// Once that lands, the schema-pointer hint emitted below becomes unreachable and should be
+	/// removed along with the FString PropertyValues plumbing.
 	static bool SetAllObjectProperties(UObject* Object, const FString& PropertiesJson, TArray<FText>& OutErrors)
 	{
 		if (!Object || PropertiesJson.IsEmpty())
@@ -204,7 +210,7 @@ namespace
 		if (!bSuccess)
 		{
 			OutErrors.Add(FText::Format(
-				NSLOCTEXT("NiagaraExternalEdit", "Property_Set_Failed", "Failed to set properties on {0} '{1}'. Check that property names and types are correct."),
+				NSLOCTEXT("NiagaraExternalEdit", "Property_Set_Failed", "Failed to set properties on {0} '{1}'. Check that property names and types are correct. Inspect the property schema for this class to discover valid property names."),
 				FText::FromString(Object->GetClass()->GetName()),
 				FText::FromString(Object->GetName())));
 		}

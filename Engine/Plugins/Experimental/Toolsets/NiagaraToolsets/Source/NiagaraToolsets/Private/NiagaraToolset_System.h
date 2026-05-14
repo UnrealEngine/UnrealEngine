@@ -420,6 +420,8 @@ public:
 	/**
 	 * Sets property values on a Niagara Renderer.
 	 * Applies new values to renderer properties based on the provided data structure.
+	 * Payload shape varies with the concrete renderer class; call GetRendererSchema for the
+	 * renderer's class to inspect valid properties before writing.
 	 *
 	 * @param Renderer Reference to the renderer to modify
 	 * @param RendererData Data structure containing the property values to set
