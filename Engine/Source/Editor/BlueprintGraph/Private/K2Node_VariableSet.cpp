@@ -412,7 +412,9 @@ void UK2Node_VariableSet::CreateOutputPinTooltip()
 FText UK2Node_VariableSet::GetPinNameOverride(const UEdGraphPin& Pin) const
 {
 	// Stop the output pin for the variable, effectively the "get" pin, from displaying a name.
-	if(Pin.ParentPin == nullptr && (Pin.Direction == EGPD_Output || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Exec))
+	if( !Pin.bOrphanedPin && 
+		Pin.ParentPin == nullptr && 
+		(Pin.Direction == EGPD_Output || Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Exec))
 	{
 		return FText::GetEmpty();
 	}
