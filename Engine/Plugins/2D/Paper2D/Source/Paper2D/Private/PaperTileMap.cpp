@@ -202,6 +202,11 @@ void UPaperTileMap::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		// Make sure that the layers are all of the right size
 		for (UPaperTileLayer* TileLayer : TileLayers)
 		{
+			if (TileLayer == nullptr)
+			{
+				continue;
+			}
+
 			if ((TileLayer->GetLayerWidth() != MapWidth) || (TileLayer->GetLayerHeight() != MapHeight))
 			{
 				TileLayer->Modify();
@@ -242,7 +247,7 @@ void UPaperTileMap::ValidateSelectedLayerIndex()
 		SelectedLayerIndex = INDEX_NONE;
 		for (int32 LayerIndex = 0; (LayerIndex < TileLayers.Num()) && (SelectedLayerIndex == INDEX_NONE); ++LayerIndex)
 		{
-			if (TileLayers[LayerIndex]->ShouldRenderInEditor())
+			if (TileLayers[LayerIndex] && TileLayers[LayerIndex]->ShouldRenderInEditor())
 			{
 				SelectedLayerIndex = LayerIndex;
 			}
