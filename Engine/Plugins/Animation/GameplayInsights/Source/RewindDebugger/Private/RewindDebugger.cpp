@@ -2,9 +2,11 @@
 
 #include "RewindDebugger.h"
 
+#include "ActorPickerMode.h"
 #include "Common/ProviderLock.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformFileManager.h"
@@ -96,6 +98,7 @@ FRewindDebugger::FRewindDebugger()
 	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddRaw(this, &FRewindDebugger::OnPIESingleStepped);
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
 	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddRaw(this, &FRewindDebugger::OnPIEStopped);
+	SIESwitchHandle = FEditorDelegates::OnSwitchBeginPIEAndSIE.AddRaw(this, &FRewindDebugger::OnSIESwitch);
 
 	RootObjectName.OnPropertyChanged = RootObjectName.OnPropertyChanged.CreateLambda([this](FString Target)
 		{
@@ -157,6 +160,7 @@ FRewindDebugger::~FRewindDebugger()
 	FEditorDelegates::ResumePIE.Remove(ResumePIEHandle);
 	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
 	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+	FEditorDelegates::OnSwitchBeginPIEAndSIE.Remove(SIESwitchHandle);
 
 	FTSTicker::RemoveTicker(TickerHandle);
 
@@ -284,6 +288,18 @@ void FRewindDebugger::OnPIESingleStepped(bool bSimulating)
 	{
 		// Reactivate auto-scroll assuming user wants to visualize data for the next frame
 		bAutoScrollToLastItem = true;
+	}
+}
+
+void FRewindDebugger::OnSIESwitch(bool bSimulating)
+{
+	if (!bSimulating)
+	{
+		const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+		if (ActorPickerMode.IsInActorPickingMode())
+		{
+			ActorPickerMode.EndActorPickingMode();
+		}
 	}
 }
 

@@ -348,6 +348,7 @@ private:
 	void OnPIEResumed(bool bSimulating);
 	void OnPIEStopped(bool bSimulating);
 	void OnPIESingleStepped(bool bSimulating);
+	void OnSIESwitch(bool bSimulating);
 
 	bool CanUsePlaybackControls() const;
 
@@ -356,6 +357,7 @@ private:
 	FDelegateHandle ResumePIEHandle;
 	FDelegateHandle SingleStepPIEHandle;
 	FDelegateHandle ShutdownPIEHandle;
+	FDelegateHandle SIESwitchHandle;
 
 	FDelegateHandle ClearRecordingHandle;
 
