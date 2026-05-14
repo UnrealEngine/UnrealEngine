@@ -7,6 +7,7 @@
 
 #include "ChaosPathedMovementPatternBase.generated.h"
 
+struct FPhysicsMoverAsyncInput;
 class UCurveFloat;
 enum class EAlphaBlendOption : uint8;
 class UChaosPathedMovementMode;
@@ -34,6 +35,7 @@ class UChaosPathedMovementPatternBase : public UObject
 
 public:
 	virtual void InitializePattern(UChaosMoverSimulation* InSimulation);
+	virtual void ProduceInputs_External(OUT FPhysicsMoverAsyncInput& Input);
 
 	const UChaosMoverSimulation* GetSimulation() const
 	{
