@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Async.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -25,8 +26,11 @@ public:
 
 	virtual ~FTmvMediaTranscodeNotification() override
 	{
-		// Make sure the notification is closed.
-		CloseImpl(/*bInSuccess*/ false);
+		// Skip if slate is already torn down.
+		if (FSlateApplication::IsInitialized())
+		{
+			CloseImpl(/*bInSuccess*/ false);
+		}
 	}
 
 	//~ Begin ITmvMediaTranscodeNotification

@@ -2,36 +2,48 @@
 
 #include "STmvMediaTranscoderJobControls.h"
 
-#include "Editor.h"
-#include "Encoder/TmvMediaEncoderOptions.h"
-#include "IStructureDetailsView.h"
-#include "Modules/ModuleManager.h"
-#include "PropertyEditorModule.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
 #include "TmvMediaTranscodeListHandle.h"
 #include "TmvMediaTranscodeNotification.h"
 #include "TmvMediaTranscodeTaskMakeMediaSource.h"
+#include "Transcoder/ITmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
-#include "UObject/UObjectIterator.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/STextComboBox.h"
-#include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "STmvMediaTranscoderJobControls"
 
+namespace UE::TmvMediaEditor::Transcode
+{
+	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem)
+	{
+		// Editor-only extension tasks get attached via the post-build hook.
+		return FTmvMediaTranscodeJobBuilder(*InJobItem)
+			.OnPostBuild(FOnTranscodeJobBuilt::CreateStatic(&UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask))
+			.Build();
+	}
+}
+
 STmvMediaTranscoderJobControls::~STmvMediaTranscoderJobControls()
 {
-	CleanUp();
+	if (ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get())
+	{
+		Runner->GetOnJobFinished().RemoveAll(this);
+	}
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void STmvMediaTranscoderJobControls::Construct(const FArguments& InArgs, const TSharedPtr<FTmvMediaTranscodeListHandle>& InListHandle)
 {
 	ListHandle = InListHandle;
-	
+
+	if (ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get())
+	{
+		Runner->GetOnJobFinished().AddSP(this, &STmvMediaTranscoderJobControls::OnRunnerJobFinished);
+	}
+
 	ChildSlot
 	[
 		// Add process images button.
@@ -61,76 +73,32 @@ void STmvMediaTranscoderJobControls::Construct(const FArguments& InArgs, const T
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-namespace UE::TmvMediaEditor::Transcode
-{
-	void CleanupJob(UTmvMediaTranscodeJob* InJob, const double InCurrentTime)
-	{
-		InJob->RequestStop(InCurrentTime, ETmvMediaTranscodeJobStopReason::None);
-		InJob->Discard(InCurrentTime);
-	}
-	
-	void CleanupJob(UTmvMediaTranscodeJob* InJob)
-	{
-		CleanupJob(InJob, FApp::GetCurrentTime());
-	}
-
-	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem)
-	{
-		// Editor-only extension tasks get attached via the post-build hook.
-		return FTmvMediaTranscodeJobBuilder(*InJobItem)
-			.OnPostBuild(FOnTranscodeJobBuilt::CreateStatic(&UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask))
-			.Build();
-	}
-}
-
-void STmvMediaTranscoderJobControls::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-
-	if (CurrentTranscodeJob)
-	{
-		CurrentTranscodeJob->Tick({InCurrentTime, InDeltaTime});
-		
-		if (CurrentTranscodeJob->IsCompleted())
-		{
-			UE::TmvMediaEditor::Transcode::CleanupJob(CurrentTranscodeJob.Get(), InCurrentTime);
-			CurrentTranscodeJob.Reset();
-			
-			// Start next pending job.
-			if (!PendingTranscodeJobs.IsEmpty())
-			{
-				CurrentTranscodeJob = PendingTranscodeJobs.Pop();
-				if (CurrentTranscodeJob)
-				{
-					CurrentTranscodeJob->SetNotificationHandler(MakeShared<FTmvMediaTranscodeNotificationSafe>());
-					CurrentTranscodeJob->Start(InCurrentTime);
-				}
-			}
-		}
-	}
-}
-
 bool STmvMediaTranscoderJobControls::IsProcessing() const
 {
-	return CurrentTranscodeJob.IsValid() && CurrentTranscodeJob->IsRunning();
-}
-
-bool STmvMediaTranscoderJobControls::IsJobProcessingOrPending(const FGuid& InJobId) const
-{
-	if (CurrentTranscodeJob && CurrentTranscodeJob->GetId() == InJobId)
+	const ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+	if (!Runner)
 	{
-		return true;
+		return false;
 	}
 
-	for (const TStrongObjectPtr<UTmvMediaTranscodeJob>& PendingJob : PendingTranscodeJobs)
+	for (const FGuid& JobId : SubmittedJobIds)
 	{
-		if (PendingJob && PendingJob->GetId() == InJobId)
+		if (Runner->IsJobActiveOrPending(JobId))
 		{
 			return true;
 		}
 	}
-
 	return false;
+}
+
+bool STmvMediaTranscoderJobControls::IsJobProcessingOrPending(const FGuid& InJobId) const
+{
+	if (!SubmittedJobIds.Contains(InJobId))
+	{
+		return false;
+	}
+	const ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+	return Runner && Runner->IsJobActiveOrPending(InJobId);
 }
 
 FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
@@ -139,7 +107,7 @@ FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
 	{
 		return LOCTEXT("StartJobButtonToolTip", "Start transcoding selected jobs.");
 	}
-	
+
 	// If the jobs can't be started, find why and drop a hint to the user in the tool tip.
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
 	if (!List)
@@ -151,13 +119,13 @@ FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
 	Reasons.Indent();	// Indent our list of reasons.
 
 	const TArray<int32> CurrentSelection = ListHandle->GetCurrentSelection();
-	
+
 	// Check that we don't have any items already started or that is not configured to run.
 	for (const int32 SelectedItem : CurrentSelection)
 	{
 		if (List->IsValidItemIndex(SelectedItem))
 		{
-			const FTmvMediaTranscodeListItem& JobItem = List->GetItem(SelectedItem); 
+			const FTmvMediaTranscodeListItem& JobItem = List->GetItem(SelectedItem);
 			if (!CanStartJobItem(JobItem))
 			{
 				if (IsJobProcessingOrPending(JobItem.Id))
@@ -179,7 +147,7 @@ FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
 						Reasons.AppendLineFormat(LOCTEXT("JobFailReason_NoOutputAssetDirectory", "-Item \"{0}\": Output Asset Directory Not Set."), FText::FromString(JobItem.Name));
 					}
 				}
-				
+
 				// Protection for too many items.
 				if (Reasons.GetNumLines() > 20)
 				{
@@ -189,7 +157,7 @@ FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
 			}
 		}
 	}
-	
+
 	if (CurrentSelection.IsEmpty() || Reasons.GetNumLines() == 0)
 	{
 		Reasons.AppendLine(LOCTEXT("StartJobButtonToolTip_NoSelectedJobs", "-Job selection is empty."));
@@ -233,37 +201,46 @@ bool STmvMediaTranscoderJobControls::CanStartJobs() const
 
 FReply STmvMediaTranscoderJobControls::OnStartJobs()
 {
+	ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
-	if (!List)
+	if (!Runner || !List)
 	{
 		return FReply::Handled();
 	}
 
-	TArray<int32> SelectedItems = ListHandle->GetCurrentSelection();
+	// Attach a fresh notification handler only at the moment each job is about to start, so
+	// queued jobs don't show an empty toast until they actually run.
+	FTmvMediaTranscodeJobRunOptions Options;
+	Options.OnPreStart = FOnTranscodeJobStarting::CreateLambda([](UTmvMediaTranscodeJob* InJob)
+	{
+		if (InJob)
+		{
+			InJob->SetNotificationHandler(MakeShared<FTmvMediaTranscodeNotificationSafe>());
+		}
+	});
+
+	const TArray<int32> SelectedItems = ListHandle->GetCurrentSelection();
 	for (int32 SelectedItem : SelectedItems)
 	{
-		if (List->IsValidItemIndex(SelectedItem))
+		if (!List->IsValidItemIndex(SelectedItem))
 		{
-			const FTmvMediaTranscodeListItem& JobItem = List->GetItem(SelectedItem);
-		
-			if (!CanStartJobItem(JobItem))
-			{
-				continue;
-			}
-			
-			UTmvMediaTranscodeJob* NewJob = UE::TmvMediaEditor::Transcode::MakeJob(&JobItem);
-			if (!CurrentTranscodeJob)
-			{
-				CurrentTranscodeJob.Reset(NewJob);
-				CurrentTranscodeJob->SetNotificationHandler(MakeShared<FTmvMediaTranscodeNotificationSafe>());
-				CurrentTranscodeJob->Start(FApp::GetCurrentTime());
-			}
-			else
-			{
-				// Since we only run one job at a time, the other jobs will go to the pending list.
-				PendingTranscodeJobs.Add(TStrongObjectPtr<UTmvMediaTranscodeJob>(NewJob));
-			}
+			continue;
 		}
+
+		const FTmvMediaTranscodeListItem& JobItem = List->GetItem(SelectedItem);
+		if (!CanStartJobItem(JobItem))
+		{
+			continue;
+		}
+
+		UTmvMediaTranscodeJob* NewJob = UE::TmvMediaEditor::Transcode::MakeJob(&JobItem);
+		if (!NewJob)
+		{
+			continue;
+		}
+
+		SubmittedJobIds.Add(NewJob->GetId());
+		Runner->EnqueueJob(NewJob, Options);
 	}
 
 	return FReply::Handled();
@@ -276,40 +253,24 @@ bool STmvMediaTranscoderJobControls::CanCancelJobs() const
 
 FReply STmvMediaTranscoderJobControls::OnCancelJobs()
 {
-	const double CurrentTime = FApp::GetCurrentTime();
-	
-	if (CurrentTranscodeJob.IsValid())
+	if (ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get())
 	{
-		// Stop will return immediately, but the task is still stopping. 
-		CurrentTranscodeJob->RequestStop(CurrentTime, ETmvMediaTranscodeJobStopReason::Cancelled);
+		// Snapshot since OnJobFinished prunes SubmittedJobIds during the cancel loop.
+		TArray<FGuid> ToCancel = SubmittedJobIds.Array();
+		for (const FGuid& JobId : ToCancel)
+		{
+			Runner->CancelJob(JobId);
+		}
 	}
-
-	// Forget all pending jobs too.
-	for (const TStrongObjectPtr<UTmvMediaTranscodeJob>& PendingJob : PendingTranscodeJobs )
-	{
-		PendingJob->Discard(CurrentTime);
-	}
-	PendingTranscodeJobs.Reset();
-
 	return FReply::Handled();
 }
 
-void STmvMediaTranscoderJobControls::CleanUp()
+void STmvMediaTranscoderJobControls::OnRunnerJobFinished(UTmvMediaTranscodeJob* InJob)
 {
-	const double CurrentTime = FApp::GetCurrentTime();
-
-	if (CurrentTranscodeJob.IsValid())
+	if (InJob)
 	{
-		UE::TmvMediaEditor::Transcode::CleanupJob(CurrentTranscodeJob.Get(), CurrentTime);
-		CurrentTranscodeJob.Reset();
+		SubmittedJobIds.Remove(InJob->GetId());
 	}
-	
-	// Also discard all pending jobs.
-	for (const TStrongObjectPtr<UTmvMediaTranscodeJob>& PendingJob : PendingTranscodeJobs )
-	{
-		PendingJob->Discard(CurrentTime);
-	}
-	PendingTranscodeJobs.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

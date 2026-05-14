@@ -14,6 +14,7 @@ class ITmvMediaDemuxerFactory;
 class ITmvMediaEncoderFactory;
 class ITmvMediaMuxerFactory;
 class ITmvMediaTranscodeJobManager;
+class ITmvMediaTranscodeJobRunner;
 
 /**
  * Interface for the Tiled-Mipmap Video (TMV) module.
@@ -118,6 +119,12 @@ public:
 	 * Access the global transcode job manager.
 	 */
 	virtual ITmvMediaTranscodeJobManager* GetTranscodeJobManager() const = 0;
+
+	/**
+	 * Access the global transcode job runner, which owns the active and pending jobs and
+	 * ticks them from an engine system independent of Slate.
+	 */
+	virtual ITmvMediaTranscodeJobRunner* GetTranscodeJobRunner() const = 0;
 };
 
 #undef UE_API

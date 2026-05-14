@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaTranscodeJobManager.h"
+#include "Transcoder/TmvMediaTranscodeJobRunner.h"
 
 DEFINE_LOG_CATEGORY(LogTmvMedia);
 
@@ -18,10 +19,12 @@ public:
 	virtual void StartupModule() override
 	{
 		TranscodeJobManager = MakeShared<FTmvMediaTranscodeJobManager>();
+		TranscodeJobRunner = MakeShared<FTmvMediaTranscodeJobRunner>();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		TranscodeJobRunner.Reset();
 		TranscodeJobManager.Reset();
 	}
 	//~ End IModuleInterface
@@ -209,6 +212,11 @@ public:
 	{
 		return TranscodeJobManager.Get();
 	}
+
+	virtual ITmvMediaTranscodeJobRunner* GetTranscodeJobRunner() const override
+	{
+		return TranscodeJobRunner.Get();
+	}
 	//~ End ITmvMediaModule
 
 private:
@@ -223,6 +231,7 @@ private:
 	TSet<FName> DemuxerFactoryNames;
 
 	TSharedPtr<FTmvMediaTranscodeJobManager> TranscodeJobManager;
+	TSharedPtr<FTmvMediaTranscodeJobRunner> TranscodeJobRunner;
 };
 
 ITmvMediaModule* ITmvMediaModule::Get()

@@ -16,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TmvMediaLog.h"
+#include "Transcoder/ITmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
@@ -166,360 +167,246 @@ namespace UE::TmvMedia
 		}
 		return Stats;
 	}
-	
+
 	struct FCommandLineArguments
 	{
 		TArray<FString> Tokens;
 		TArray<FString> Switches;
 		TMap<FString, FString> Params;
-		
+
 		explicit FCommandLineArguments(const FString& InParameters)
 		{
 			UCommandlet::ParseCommandLine(*InParameters, Tokens, Switches, Params);
 		}
 	};
 
-	class FTranscodeJobListRunner : public TSharedFromThis<FTranscodeJobListRunner>
+	/** Look up an encoder factory by exact name (case-insensitive), then by unique case-insensitive substring. */
+	TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactoryByNameOrSubstring(ITmvMediaModule& InModule, const FString& InNameOrSubstring)
 	{
-	public:
-		bool Start(const FCommandLineArguments& InArgs)
+		// Exact match (FName comparison is case-insensitive).
+		if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Exact = InModule.FindEncoderFactory(FName(*InNameOrSubstring)))
 		{
-			TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None));
-
-			if (!BuildTranscodeList(InArgs))
-			{
-				return false;
-			}
-
-			if (TranscodeList->GetNumItems() == 0)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Transcode Job Runner: No job items to execute.");
-				return false;
-			}
-
-			// Optional per-job wall-clock timeout (off unless the caller specifies -JobTimeoutSeconds).
-			if (const FString* TimeoutValue = InArgs.Params.Find(TEXT("JobTimeoutSeconds")))
-			{
-				JobTimeoutSeconds = FCString::Atod(**TimeoutValue);
-				if (JobTimeoutSeconds > 0.0)
-				{
-					UE_LOGF(LogTmvMedia, Display, "Transcode Job Runner: per-job timeout set to %.1fs.", JobTimeoutSeconds);
-				}
-			}
-
-			UE_LOGF(LogTmvMedia, Log, "Transcode Job Runner: %d job item(s) queued.", TranscodeList->GetNumItems());
-
-			NextItemIndex = 0;
-			return StartNextJob();
+			return Exact;
 		}
 
-		void Tick(double InDeltaTime)
+		// Substring (case-insensitive) match over all registered factories.
+		TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> Factories;
+		InModule.GetEncoderFactories(Factories);
+
+		TArray<TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> Matches;
+		for (const TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>& FactoryWeak : Factories)
 		{
-			if (CurrentJob.IsValid())
+			if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Factory = FactoryWeak.Pin())
 			{
-				const double Now = FPlatformTime::Seconds();
-				FTmvMediaTranscodeJobTime JobTime;
-				JobTime.CurrentTime = Now;
-				JobTime.DeltaTime = InDeltaTime;
-				CurrentJob->Tick(JobTime);
-
-				// Enforce the optional per-job timeout. RequestStop is idempotent in spirit (the job
-				// keeps ticking until all stages acknowledge the cancel), so only fire it once per job.
-				if (!bCurrentJobTimedOut && JobTimeoutSeconds > 0.0 && (Now - CurrentJobStartTime) > JobTimeoutSeconds)
+				if (Factory->GetName().ToString().Contains(InNameOrSubstring, ESearchCase::IgnoreCase))
 				{
-					UE_LOGF(LogTmvMedia, Error, "Transcode Job \"%ls\" exceeded timeout of %.1fs - requesting cancel.",
-						*CurrentJob->JobName, JobTimeoutSeconds);
-					CurrentJob->RequestStop(Now, ETmvMediaTranscodeJobStopReason::Cancelled);
-					bCurrentJobTimedOut = true;
+					Matches.Add(Factory);
 				}
-
-				if (CurrentJob->IsCompleted())
-				{
-					if (bCurrentJobTimedOut)
-					{
-						UE_LOGF(LogTmvMedia, Error, "Transcode Job \"%ls\" aborted after timeout.", *CurrentJob->JobName);
-					}
-					else
-					{
-						UE_LOGF(LogTmvMedia, Display, "Transcode Job \"%ls\" completed.", *CurrentJob->JobName);
-					}
-					CurrentJob->Discard(FPlatformTime::Seconds());
-					CurrentJob.Reset();
-
-					if (!StartNextJob())
-					{
-						UE_LOGF(LogTmvMedia, Display, "Transcode Job Runner: All jobs done - exiting.");
-						RequestEngineExit(TEXT("TmvMediaTranscodeJob Runner: All jobs done."));
-					}
-				}
-			}
-			else
-			{
-				UE_LOGF(LogTmvMedia, Display, "Transcode Job Runner: No current job - exiting.");
-				RequestEngineExit(TEXT("TmvMediaTranscodeJob Runner: No current job."));
 			}
 		}
 
-	private:
-		/** Attempt to start the next queued job. Returns false when there are no more jobs to start. */
-		bool StartNextJob()
+		if (Matches.Num() == 1)
 		{
-			while (TranscodeList.IsValid() && TranscodeList->IsValidItemIndex(NextItemIndex))
-			{
-				const FTmvMediaTranscodeListItem& Item = TranscodeList->GetItem(NextItemIndex++);
-				CurrentJob.Reset(FTmvMediaTranscodeJobBuilder(Item).Build());
-				const double Now = FPlatformTime::Seconds();
-				if (CurrentJob.IsValid() && CurrentJob->Start(Now))
-				{
-					UE_LOGF(LogTmvMedia, Display, "Transcode Job \"%ls\" started.", *CurrentJob->JobName);
-					CurrentJobStartTime = Now;
-					bCurrentJobTimedOut = false;
-					return true;
-				}
+			// Surface fuzzy resolution so the user can confirm it picked what they meant.
+			UE_LOGF(LogTmvMedia, Display, "Encoder \"%ls\" resolved to \"%ls\" via substring match.",
+				*InNameOrSubstring, *Matches[0]->GetName().ToString());
+			return Matches[0];
+		}
 
-				UE_LOGF(LogTmvMedia, Error, "Transcode Job \"%ls\" failed to start. Skipping.", *Item.Name);
-				CurrentJob.Reset();
+		if (Matches.IsEmpty())
+		{
+			UE_LOGF(LogTmvMedia, Error, "Couldn't find an encoder factory matching \"%ls\".", *InNameOrSubstring);
+		}
+		else
+		{
+			TArray<FString> MatchNames;
+			MatchNames.Reserve(Matches.Num());
+			for (const TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>& Factory : Matches)
+			{
+				MatchNames.Add(Factory->GetName().ToString());
 			}
+			UE_LOGF(LogTmvMedia, Error, "Ambiguous encoder name \"%ls\": matches [%ls]. Please disambiguate.", *InNameOrSubstring, *FString::Join(MatchNames, TEXT(", ")));
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Resolve default encoder options via the encoder factory for the given encoder name.
+	 * Tries an exact (case-insensitive) match first, then falls back to a single substring match
+	 * across registered factories (so "apv" or "exr" resolves even when the registered name has
+	 * a version suffix or different casing).
+	 */
+	bool GetDefaultEncoderOptions(const FString& InEncoderName, TInstancedStruct<FTmvMediaEncoderOptions>& OutEncoderOptions)
+	{
+		ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
+		if (!TmvMediaModule)
+		{
+			UE_LOGF(LogTmvMedia, Error, "TmvMediaModule Pointer is null.");
 			return false;
 		}
 
-		/** Populate the transcode list based on command line parameters. */
-		bool BuildTranscodeList(const FCommandLineArguments& InArgs)
+		TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactory = FindEncoderFactoryByNameOrSubstring(*TmvMediaModule, InEncoderName);
+		if (!EncoderFactory)
 		{
-			static const FString JobListParam = TEXT("JobList");
-			static const FString JobItemParam = TEXT("JobItem");
-
-			if (const FString* JobListPath = InArgs.Params.Find(JobListParam))
-			{
-				return LoadJobListFromJson(*JobListPath);
-			}
-
-			if (const FString* JobItemPath = InArgs.Params.Find(JobItemParam))
-			{
-				return LoadJobItemFromJson(*JobItemPath);
-			}
-
-			return BuildJobItemFromCommandLine(InArgs.Params);
+			return false;
 		}
 
-		/** Mode 1: deserialize a full transcode list from a json file. */
-		bool LoadJobListFromJson(const FString& InPath)
+		EncoderFactory->GetEncoderOptions(OutEncoderOptions);
+		if (!OutEncoderOptions.IsValid())
 		{
-			const TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*InPath));
-			if (!FileReader)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Failed to open job list file \"%ls\".", *InPath);
-				return false;
-			}
+			UE_LOGF(LogTmvMedia, Error, "Couldn't get encoder options from factory \"%ls\".", *EncoderFactory->GetName().ToString());
+			return false;
+		}
+		UE_LOGF(LogTmvMedia, Log, "Transcode Job Default Encoder Options \"%ls\" selected.", *EncoderFactory->GetName().ToString());
+		return true;
+	}
 
-			using namespace UE::TmvMedia::TranscodeSerialization;
-			if (!DeserializeTranscodeListFromJson(*FileReader, *TranscodeList))
-			{
-				UE_LOGF(LogTmvMedia, Error, "Failed to deserialize job list from \"%ls\".", *InPath);
-				return false;
-			}
-
-			UE_LOGF(LogTmvMedia, Log, "Transcode Job List loaded from \"%ls\".", *InPath);
-			return true;
+	/** Mode 1: deserialize a full transcode list from a json file. */
+	bool LoadJobListFromJson(const FString& InPath, UTmvMediaTranscodeList& OutList)
+	{
+		const TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*InPath));
+		if (!FileReader)
+		{
+			UE_LOGF(LogTmvMedia, Error, "Failed to open job list file \"%ls\".", *InPath);
+			return false;
 		}
 
-		/** Mode 2: deserialize a single item from a json file and add it to the (empty) list. */
-		bool LoadJobItemFromJson(const FString& InPath)
+		using namespace UE::TmvMedia::TranscodeSerialization;
+		if (!DeserializeTranscodeListFromJson(*FileReader, OutList))
 		{
-			const TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*InPath));
-			if (!FileReader)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Failed to open job item file \"%ls\".", *InPath);
-				return false;
-			}
-
-			using namespace UE::TmvMedia::TranscodeSerialization;
-			FTmvMediaTranscodeJobSettings JobSettings;
-			TInstancedStruct<FTmvMediaEncoderOptions> EncoderOptions;	// Deserializer initializes.
-
-			if (!DeserializeTranscodeJobSettingsFromJson(*FileReader, &JobSettings, EncoderOptions))
-			{
-				UE_LOGF(LogTmvMedia, Error, "Failed to deserialize job item from \"%ls\".", *InPath);
-				return false;
-			}
-
-			TranscodeList->InsertItemAt(0);
-			if (FTmvMediaTranscodeListItem* Item = TranscodeList->GetItemMutable(0))
-			{
-				Item->Name = FPaths::GetBaseFilename(InPath);
-				Item->Settings = MoveTemp(JobSettings);
-				Item->EncoderOptions = MoveTemp(EncoderOptions);
-			}
-
-			UE_LOGF(LogTmvMedia, Log, "Transcode Job Item loaded from \"%ls\".", *InPath);
-			return true;
+			UE_LOGF(LogTmvMedia, Error, "Failed to deserialize job list from \"%ls\".", *InPath);
+			return false;
 		}
 
-		/** Mode 3: create a single item from command line parameters using property reflection. */
-		bool BuildJobItemFromCommandLine(const TMap<FString, FString>& InParams)
+		UE_LOGF(LogTmvMedia, Log, "Transcode Job List loaded from \"%ls\".", *InPath);
+		return true;
+	}
+
+	/** Mode 2: deserialize a single item from a json file and add it to the (empty) list. */
+	bool LoadJobItemFromJson(const FString& InPath, UTmvMediaTranscodeList& OutList)
+	{
+		const TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*InPath));
+		if (!FileReader)
 		{
-			static const FString EncoderParam = TEXT("Encoder");
-			static const FString JobNameParam = TEXT("JobName");
+			UE_LOGF(LogTmvMedia, Error, "Failed to open job item file \"%ls\".", *InPath);
+			return false;
+		}
 
-			const FString* EncoderValue = InParams.Find(EncoderParam);
-			if (!EncoderValue)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Required parameter: \"%ls\" not specified.", *EncoderParam);
-				return false;
-			}
+		using namespace UE::TmvMedia::TranscodeSerialization;
+		FTmvMediaTranscodeJobSettings JobSettings;
+		TInstancedStruct<FTmvMediaEncoderOptions> EncoderOptions;	// Deserializer initializes.
 
-			// Resolve the encoder options via the factory (without any explicit dependency on derived types).
-			TInstancedStruct<FTmvMediaEncoderOptions> EncoderOptions;
-			if (!GetDefaultEncoderOptions(*EncoderValue, EncoderOptions))
-			{
-				UE_LOGF(LogTmvMedia, Error, "Specified Encoder: \"%ls\" not found.", *(*EncoderValue));
-				return false;
-			}
+		if (!DeserializeTranscodeJobSettingsFromJson(*FileReader, &JobSettings, EncoderOptions))
+		{
+			UE_LOGF(LogTmvMedia, Error, "Failed to deserialize job item from \"%ls\".", *InPath);
+			return false;
+		}
 
-			// Apply reflection-based overrides to the job settings (e.g. -InputPath=..., -OutputPath=..., -bUseMediaPlayer=...).
-			FTmvMediaTranscodeJobSettings JobSettings;
-			const FApplyParamsStats SettingsStats = ApplyParamsToStructProperties(InParams, FTmvMediaTranscodeJobSettings::StaticStruct(), &JobSettings);
-
-			// Default the muxer to the Tmv container muxer unless the user provided an explicit override.
-			if (JobSettings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container && JobSettings.Muxer.Name.IsNone())
-			{
-				static const FName DefaultContainerMuxerName(TEXT("Tmv"));
-				JobSettings.Muxer.Name = DefaultContainerMuxerName;
-			}
-
-			// Apply reflection-based overrides to the encoder options (derived type accessed only by reflection).
-			FApplyParamsStats EncoderStats;
-			if (const UScriptStruct* EncoderStruct = EncoderOptions.GetScriptStruct())
-			{
-				EncoderStats = ApplyParamsToStructProperties(InParams, EncoderStruct, EncoderOptions.GetMutableMemory());
-			}
-
-			// Refuse to run with user typos: an unparseable -<Key>=<Value> would otherwise silently
-			// fall back to the default, which is surprising for a batch tool driven by scripts.
-			if (const int32 NumImportFailed = SettingsStats.NumImportFailed + EncoderStats.NumImportFailed; NumImportFailed > 0)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Refusing to build job from command line: %d parameter value(s) failed to import.", NumImportFailed);
-				return false;
-			}
-
-			TranscodeList->InsertItemAt(0);
-			FTmvMediaTranscodeListItem* Item = TranscodeList->GetItemMutable(0);
-			if (!Item)
-			{
-				UE_LOGF(LogTmvMedia, Error, "Failed to insert new job item in the transcode list.");
-				return false;
-			}
-
-			if (const FString* JobNameValue = InParams.Find(JobNameParam))
-			{
-				Item->Name = *JobNameValue;
-			}
-			else
-			{
-				Item->Name = TEXT("CommandLineJob");
-			}
+		OutList.InsertItemAt(0);
+		if (FTmvMediaTranscodeListItem* Item = OutList.GetItemMutable(0))
+		{
+			Item->Name = FPaths::GetBaseFilename(InPath);
 			Item->Settings = MoveTemp(JobSettings);
 			Item->EncoderOptions = MoveTemp(EncoderOptions);
-
-			FString ValidationError;
-			if (!UTmvMediaTranscodeList::ValidateJobItem(*Item, &ValidationError))
-			{
-				UE_LOGF(LogTmvMedia, Error, "Job item \"%ls\" is not configured to run:\n%ls", *Item->Name, *ValidationError);
-				return false;
-			}
-			return true;
 		}
 
-		/**
-		 * Resolve default encoder options via the encoder factory for the given encoder name.
-		 * Tries an exact (case-insensitive) match first, then falls back to a single substring match
-		 * across registered factories (so "apv" or "exr" resolves even when the registered name has
-		 * a version suffix or different casing).
-		 */
-		static bool GetDefaultEncoderOptions(const FString& InEncoderName, TInstancedStruct<FTmvMediaEncoderOptions>& OutEncoderOptions)
+		UE_LOGF(LogTmvMedia, Log, "Transcode Job Item loaded from \"%ls\".", *InPath);
+		return true;
+	}
+
+	/** Mode 3: create a single item from command line parameters using property reflection. */
+	bool BuildJobItemFromCommandLine(const TMap<FString, FString>& InParams, UTmvMediaTranscodeList& OutList)
+	{
+		static const FString EncoderParam = TEXT("Encoder");
+		static const FString JobNameParam = TEXT("JobName");
+
+		const FString* EncoderValue = InParams.Find(EncoderParam);
+		if (!EncoderValue)
 		{
-			ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
-			if (!TmvMediaModule)
-			{
-				UE_LOGF(LogTmvMedia, Error, "TmvMediaModule Pointer is null.");
-				return false;
-			}
-
-			TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactory = FindEncoderFactoryByNameOrSubstring(*TmvMediaModule, InEncoderName);
-			if (!EncoderFactory)
-			{
-				return false;
-			}
-
-			EncoderFactory->GetEncoderOptions(OutEncoderOptions);
-			if (!OutEncoderOptions.IsValid())
-			{
-				UE_LOGF(LogTmvMedia, Error, "Couldn't get encoder options from factory \"%ls\".", *EncoderFactory->GetName().ToString());
-				return false;
-			}
-			UE_LOGF(LogTmvMedia, Log, "Transcode Job Default Encoder Options \"%ls\" selected.", *EncoderFactory->GetName().ToString());
-			return true;
+			UE_LOGF(LogTmvMedia, Error, "Required parameter: \"%ls\" not specified.", *EncoderParam);
+			return false;
 		}
 
-		/** Look up an encoder factory by exact name (case-insensitive), then by unique case-insensitive substring. */
-		static TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactoryByNameOrSubstring(ITmvMediaModule& InModule, const FString& InNameOrSubstring)
+		// Resolve the encoder options via the factory (without any explicit dependency on derived types).
+		TInstancedStruct<FTmvMediaEncoderOptions> EncoderOptions;
+		if (!GetDefaultEncoderOptions(*EncoderValue, EncoderOptions))
 		{
-			// Exact match (FName comparison is case-insensitive).
-			if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Exact = InModule.FindEncoderFactory(FName(*InNameOrSubstring)))
-			{
-				return Exact;
-			}
-
-			// Substring (case-insensitive) match over all registered factories.
-			TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> Factories;
-			InModule.GetEncoderFactories(Factories);
-
-			TArray<TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> Matches;
-			for (const TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>& FactoryWeak : Factories)
-			{
-				if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Factory = FactoryWeak.Pin())
-				{
-					if (Factory->GetName().ToString().Contains(InNameOrSubstring, ESearchCase::IgnoreCase))
-					{
-						Matches.Add(Factory);
-					}
-				}
-			}
-
-			if (Matches.Num() == 1)
-			{
-				// Surface fuzzy resolution so the user can confirm it picked what they meant.
-				UE_LOGF(LogTmvMedia, Display, "Encoder \"%ls\" resolved to \"%ls\" via substring match.",
-					*InNameOrSubstring, *Matches[0]->GetName().ToString());
-				return Matches[0];
-			}
-
-			if (Matches.IsEmpty())
-			{
-				UE_LOGF(LogTmvMedia, Error, "Couldn't find an encoder factory matching \"%ls\".", *InNameOrSubstring);
-			}
-			else
-			{
-				TArray<FString> MatchNames;
-				MatchNames.Reserve(Matches.Num());
-				for (const TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>& Factory : Matches)
-				{
-					MatchNames.Add(Factory->GetName().ToString());
-				}
-				UE_LOGF(LogTmvMedia, Error, "Ambiguous encoder name \"%ls\": matches [%ls]. Please disambiguate.", *InNameOrSubstring, *FString::Join(MatchNames, TEXT(", ")));
-			}
-			return nullptr;
+			UE_LOGF(LogTmvMedia, Error, "Specified Encoder: \"%ls\" not found.", *(*EncoderValue));
+			return false;
 		}
 
-		TStrongObjectPtr<UTmvMediaTranscodeList> TranscodeList;
-		TStrongObjectPtr<UTmvMediaTranscodeJob> CurrentJob;
-		int32 NextItemIndex = 0;
+		// Apply reflection-based overrides to the job settings (e.g. -InputPath=..., -OutputPath=..., -bUseMediaPlayer=...).
+		FTmvMediaTranscodeJobSettings JobSettings;
+		const FApplyParamsStats SettingsStats = ApplyParamsToStructProperties(InParams, FTmvMediaTranscodeJobSettings::StaticStruct(), &JobSettings);
 
-		/** Optional per-job wall-clock timeout. 0 disables the watchdog (default). */
-		double JobTimeoutSeconds = 0.0;
-		double CurrentJobStartTime = 0.0;
-		bool bCurrentJobTimedOut = false;
-	};
+		// Default the muxer to the Tmv container muxer unless the user provided an explicit override.
+		if (JobSettings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container && JobSettings.Muxer.Name.IsNone())
+		{
+			static const FName DefaultContainerMuxerName(TEXT("Tmv"));
+			JobSettings.Muxer.Name = DefaultContainerMuxerName;
+		}
+
+		// Apply reflection-based overrides to the encoder options (derived type accessed only by reflection).
+		FApplyParamsStats EncoderStats;
+		if (const UScriptStruct* EncoderStruct = EncoderOptions.GetScriptStruct())
+		{
+			EncoderStats = ApplyParamsToStructProperties(InParams, EncoderStruct, EncoderOptions.GetMutableMemory());
+		}
+
+		// Refuse to run with user typos: an unparseable -<Key>=<Value> would otherwise silently
+		// fall back to the default, which is surprising for a batch tool driven by scripts.
+		if (const int32 NumImportFailed = SettingsStats.NumImportFailed + EncoderStats.NumImportFailed; NumImportFailed > 0)
+		{
+			UE_LOGF(LogTmvMedia, Error, "Refusing to build job from command line: %d parameter value(s) failed to import.", NumImportFailed);
+			return false;
+		}
+
+		OutList.InsertItemAt(0);
+		FTmvMediaTranscodeListItem* Item = OutList.GetItemMutable(0);
+		if (!Item)
+		{
+			UE_LOGF(LogTmvMedia, Error, "Failed to insert new job item in the transcode list.");
+			return false;
+		}
+
+		if (const FString* JobNameValue = InParams.Find(JobNameParam))
+		{
+			Item->Name = *JobNameValue;
+		}
+		else
+		{
+			Item->Name = TEXT("CommandLineJob");
+		}
+		Item->Settings = MoveTemp(JobSettings);
+		Item->EncoderOptions = MoveTemp(EncoderOptions);
+
+		FString ValidationError;
+		if (!UTmvMediaTranscodeList::ValidateJobItem(*Item, &ValidationError))
+		{
+			UE_LOGF(LogTmvMedia, Error, "Job item \"%ls\" is not configured to run:\n%ls", *Item->Name, *ValidationError);
+			return false;
+		}
+		return true;
+	}
+
+	/** Populate the transcode list based on command line parameters. */
+	bool BuildTranscodeList(const FCommandLineArguments& InArgs, UTmvMediaTranscodeList& OutList)
+	{
+		static const FString JobListParam = TEXT("JobList");
+		static const FString JobItemParam = TEXT("JobItem");
+
+		if (const FString* JobListPath = InArgs.Params.Find(JobListParam))
+		{
+			return LoadJobListFromJson(*JobListPath, OutList);
+		}
+
+		if (const FString* JobItemPath = InArgs.Params.Find(JobItemParam))
+		{
+			return LoadJobItemFromJson(*JobItemPath, OutList);
+		}
+
+		return BuildJobItemFromCommandLine(InArgs.Params, OutList);
+	}
 }
 
 UTmvMediaTranscodeCommandlet::UTmvMediaTranscodeCommandlet()
@@ -573,7 +460,7 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 	}
 
 	const UE::TmvMedia::FCommandLineArguments Arguments(InParams);
-	
+
 	if (Arguments.Switches.Contains(TEXT("help")) || Arguments.Switches.Contains(TEXT("?")))
 	{
 		PrintUsage();
@@ -678,15 +565,69 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 #endif
 
 	using namespace UE::TmvMedia;
-	const TSharedPtr<FTranscodeJobListRunner> JobRunner = MakeShared<FTranscodeJobListRunner>();
 
-	if (!JobRunner->Start(Arguments))
+	// Build the transcode list from the command line (file, item, or inline parameters).
+	TStrongObjectPtr<UTmvMediaTranscodeList> TranscodeList(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None));
+	if (!BuildTranscodeList(Arguments, *TranscodeList))
 	{
-		UE_LOGF(LogTmvMedia, Error, "Transcode Job Runner Failed to start.");
+		UE_LOGF(LogTmvMedia, Error, "Transcode Commandlet: Failed to build job list.");
 		return 1;
 	}
 
-	UE_LOGF(LogTmvMedia, Log, "Transcode Job Runner Started.");
+	if (TranscodeList->GetNumItems() == 0)
+	{
+		UE_LOGF(LogTmvMedia, Error, "Transcode Commandlet: No job items to execute.");
+		return 1;
+	}
+
+	ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+	if (!Runner)
+	{
+		UE_LOGF(LogTmvMedia, Error, "Transcode Commandlet: Job runner is unavailable.");
+		return 1;
+	}
+
+	// Optional per-job wall-clock timeout (off unless the caller specifies -JobTimeoutSeconds).
+	FTmvMediaTranscodeJobRunOptions RunOptions;
+	if (const FString* TimeoutValue = Arguments.Params.Find(TEXT("JobTimeoutSeconds")))
+	{
+		RunOptions.TimeoutSeconds = FCString::Atod(**TimeoutValue);
+		if (RunOptions.TimeoutSeconds > 0.0)
+		{
+			UE_LOGF(LogTmvMedia, Display, "Transcode Commandlet: per-job timeout set to %.1fs.", RunOptions.TimeoutSeconds);
+		}
+	}
+
+	for (int32 Index = 0; Index < TranscodeList->GetNumItems(); ++Index)
+	{
+		const FTmvMediaTranscodeListItem& Item = TranscodeList->GetItem(Index);
+		UTmvMediaTranscodeJob* NewJob = FTmvMediaTranscodeJobBuilder(Item).Build();
+		if (!NewJob)
+		{
+			UE_LOGF(LogTmvMedia, Error, "Transcode Commandlet: Failed to build job from item \"%ls\".", *Item.Name);
+			continue;
+		}
+		Runner->EnqueueJob(NewJob, RunOptions);
+	}
+
+	// If every Start() failed synchronously (or no items were built), bail out before entering the loop.
+	if (!Runner->HasActiveOrPendingJobs())
+	{
+		UE_LOGF(LogTmvMedia, Error, "Transcode Commandlet: No jobs successfully started - exiting.");
+		return 1;
+	}
+
+	UE_LOGF(LogTmvMedia, Log, "Transcode Commandlet: %d job(s) enqueued.", TranscodeList->GetNumItems());
+
+	// Subscribed after the enqueue loop so a future change that broadcasts OnAllJobsFinished from
+	// a synchronous EnqueueJob path can't cause RequestEngineExit to fire mid-submission. The
+	// queue can only drain via Tick from this point onwards, which only runs after we enter the
+	// main loop below.
+	const FDelegateHandle OnAllDoneHandle = Runner->GetOnAllJobsFinished().AddLambda([]()
+	{
+		UE_LOGF(LogTmvMedia, Display, "Transcode Job Runner: All jobs done - exiting.");
+		RequestEngineExit(TEXT("TmvMediaTranscodeCommandlet: All jobs done."));
+	});
 
 	GIsRunning = true;
 
@@ -719,8 +660,6 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 
 		CommandletHelpers::TickEngine(nullptr, DeltaTime);
 
-		JobRunner->Tick(DeltaTime);
-
 		// Run garbage collection for the UObjects for the rest of the frame or at least to 2 ms
 		IncrementalPurgeGarbage(true, FMath::Max<float>(0.002f, IdealFrameTime - (FPlatformTime::Seconds() - LastTime)));
 
@@ -740,6 +679,8 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 
 	GIsRunning = false;
 	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	Runner->GetOnAllJobsFinished().Remove(OnAllDoneHandle);
 
 	return GWarn->GetNumErrors() == 0 ? 0 : 1;
 }

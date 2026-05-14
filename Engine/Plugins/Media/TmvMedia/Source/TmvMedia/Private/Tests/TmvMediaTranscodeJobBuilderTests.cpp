@@ -5,6 +5,7 @@
 #include "CQTest.h"
 
 #include "TmvMediaTestTranscodeMuxer.h"
+#include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
 #include "Transcoder/TmvMediaFileSequenceTranscodeMuxer.h"
@@ -35,6 +36,20 @@ namespace UE::TmvMedia::Tests
 		// bUseMediaPlayer defaults to true, OutputFormat defaults to FileSequence.
 		return Item;
 	}
+
+	/**
+	 * UTmvMediaTranscodeJob's constructor registers with the global manager, so anything the
+	 * builder produces would show up in the editor's Transcoder Job Monitor until GC. Drop test
+	 * jobs from the registry on construction so they stay invisible to production UI.
+	 */
+	static UTmvMediaTranscodeJob* DetachJob(UTmvMediaTranscodeJob* InJob)
+	{
+		if (InJob)
+		{
+			ITmvMediaTranscodeJobManager::SafeUnregisterTranscodeJob(InJob);
+		}
+		return InJob;
+	}
 } // namespace UE::TmvMedia::Tests
 
 // ---------------------------------------------------------------------------
@@ -53,7 +68,7 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.bUseMediaPlayer = true;
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item).Build();
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 		ASSERT_THAT(IsNotNull(Job->GetStage<UTmvMediaPlayerFrameProducer>()));
@@ -67,7 +82,7 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.bUseMediaPlayer = false;
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item).Build();
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 		ASSERT_THAT(IsNotNull(Job->GetStage<UTmvMediaFileSequenceFrameProducer>()));
@@ -84,7 +99,7 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::Container;
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item).Build();
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 		ASSERT_THAT(IsNotNull(Job->GetStage<UTmvMediaContainerTranscodeMuxer>()));
@@ -97,7 +112,7 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item).Build();
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 		ASSERT_THAT(IsNotNull(Job->GetStage<UTmvMediaFileSequenceTranscodeMuxer>()));
@@ -114,7 +129,7 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		using namespace UE::TmvMedia::Tests;
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item).Build();
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 		ASSERT_THAT(AreEqual(4, Job->Stages.Num()));
@@ -138,9 +153,9 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.bUseMediaPlayer = true;  // would normally produce UTmvMediaPlayerFrameProducer
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item)
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item)
 			.WithFrameProducerClass(UTmvMediaFrameProducer::StaticClass())
-			.Build();
+			.Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 
@@ -162,9 +177,9 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
 		Item.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
 
-		UTmvMediaTranscodeJob* Job = FTmvMediaTranscodeJobBuilder(Item)
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item)
 			.WithMuxerClass(UTmvMediaTestTranscodeMuxer::StaticClass())
-			.Build();
+			.Build());
 
 		ASSERT_THAT(IsNotNull(Job));
 
@@ -197,9 +212,9 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 				StageCountAtCallTime = IsValid(InJob) ? InJob->Stages.Num() : 0;
 			});
 
-		UTmvMediaTranscodeJob* ReturnedJob = FTmvMediaTranscodeJobBuilder(Item)
+		UTmvMediaTranscodeJob* ReturnedJob = DetachJob(FTmvMediaTranscodeJobBuilder(Item)
 			.OnPostBuild(MoveTemp(PostBuildDelegate))
-			.Build();
+			.Build());
 
 		// Delegate must have fired exactly once.
 		ASSERT_THAT(IsTrue(bDelegateWasCalled));
