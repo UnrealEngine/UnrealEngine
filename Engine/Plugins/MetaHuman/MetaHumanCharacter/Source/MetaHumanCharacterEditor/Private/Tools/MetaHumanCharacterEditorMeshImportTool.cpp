@@ -13,7 +13,6 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
-#include "MetaHumanCharacterViewport.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -82,30 +81,6 @@ public:
 				{
 					Tool->KeyPointsMechanic3D->DeleteSelectedKeyPoint();
 					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
-	{
-		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MouseEvent.IsAltDown() && !MouseEvent.IsControlDown())
-		{
-		
-			if (UMetaHumanCharacterEditorMeshImportTool* Tool = WeakTool.Get())
-			{
-				if (Tool->KeyPointsMechanic3D && Tool->KeyPointsMechanic3D->GetSelectedManipulator() != INDEX_NONE)
-				{
-					FVector SelectedPos;
-					if (Tool->KeyPointsMechanic3D->GetSelectedManipulatorWorldPosition(SelectedPos))
-					{
-						if (TSharedPtr<FMetaHumanCharacterViewportClient> Client = Tool->ViewportClient.Pin())
-						{
-							Client->SetSelectedPoint(SelectedPos);
-							Client->GetViewTransform().SetLookAt(SelectedPos);
-						}
-					}
 				}
 			}
 		}
