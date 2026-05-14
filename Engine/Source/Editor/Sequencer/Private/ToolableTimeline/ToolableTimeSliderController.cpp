@@ -29,10 +29,10 @@
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "ToolableTimeline/Caches/ToolableTimelineKeyViewCacheState.h"
+#include "ToolableTimeline/DragOperations/ToolableTimelineKeyAndMarkDragOperation.h"
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
 #include "ToolableTimeline/Menus/ToolableTimelineKeyContextMenu.h"
-#include "ToolableTimeline/Menus/ToolableTimeSliderControllerMenuContext.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimelineSettings.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
@@ -544,16 +544,33 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (bAnyMouseButtonUp
+		&& PendingTool.IsValid()
+		&& ActiveDragTarget.IsSet()
+		&& ActiveDragTarget->IsMark())
+	{
+		FSequencerTimeSliderController::HandleDragMark_NoDragType(ActiveDragTarget->MarkIndex);
+
+		if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
+		{
+			const bool bEvaluate = EffectingButton != EKeys::MiddleMouseButton;
+			CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
+		}
+
+		ResetInput();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
 	// 4) Base class fall through for state management and event broadcasting
 	const bool bHasControllerDrag = MouseDragType != DRAG_NONE
 		|| ScrubDragOperation.IsSet()
-		|| MarkDragOperation.IsSet();
+		|| KeyAndMarkDragOperation.IsValid();
 
 	if (bAnyMouseButtonUp && bHasControllerDrag)
 	{
-		if (MarkDragOperation.IsSet() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+		if (KeyAndMarkDragOperation.IsValid() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
 		{
-			const FVector2D AccumulatedDelta = MarkDragOperation->GetAccumulatedLocalDelta();
+			const FVector2D AccumulatedDelta = KeyAndMarkDragOperation->GetAccumulatedLocalDelta();
 			const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
 			if (!bDidActuallyDrag)
 			{
@@ -637,9 +654,9 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	{
 		OutReply = OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, *SequencerSettings);
 	}
-	else if ((bLeftMouseDown || bMiddleMouseDown) && MarkDragOperation.IsSet())
+	else if ((bLeftMouseDown || bMiddleMouseDown) && KeyAndMarkDragOperation.IsValid())
 	{
-		MarkDragOperation->UpdateDrag(MouseInput);
+		KeyAndMarkDragOperation->UpdateMarkDragAndKeys(MouseInput);
 
 		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
 
@@ -700,7 +717,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 	// 3) Only do hover/hit test when not actively dragging
 	const bool bIsDragging = MouseDragType != DRAG_NONE
-		|| MarkDragOperation.IsSet()
+		|| KeyAndMarkDragOperation.IsValid()
 		|| ScrubDragOperation.IsSet();
 
 	if (!bIsDragging)
@@ -832,7 +849,7 @@ FCursorReply FToolableTimeSliderController::OnCursorQuery(const SWidget& OwnerWi
 		}
 	}
 
-	if (MarkDragOperation.IsSet())
+	if (KeyAndMarkDragOperation.IsValid())
 	{
 		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	}
@@ -1010,7 +1027,7 @@ double FToolableTimeSliderController::GetMajorTickDrawSize() const
 
 bool FToolableTimeSliderController::IsDragging() const
 {
-	return MarkDragOperation.IsSet()
+	return KeyAndMarkDragOperation.IsValid()
 		|| ScrubDragOperation.IsSet()
 		|| MouseDragType != DRAG_NONE;
 }
@@ -1169,8 +1186,10 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 	FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
 
+	const bool bToggleSelection = InMouseInput.PointerEvent.IsControlDown()
+		|| InMouseInput.PointerEvent.IsShiftDown();
 	const bool bMarkAlreadySelected = MarkedFrameSelection.IsSelected(ActiveDragTarget->MarkIndex);
-	if (!bMarkAlreadySelected)
+	if (!bToggleSelection && !bMarkAlreadySelected)
 	{
 		MarkedFrameSelection.Empty();
 		MarkedFrameSelection.Select(ActiveDragTarget->MarkIndex);
@@ -1185,7 +1204,8 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
 	MouseDragType = DRAG_MARK;
-	MarkDragOperation.Emplace(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
+	TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
 
 	return FReply::Handled()
 		.CaptureMouse(InMouseInput.OwnerWidget)
@@ -1245,7 +1265,7 @@ void FToolableTimeSliderController::ResetInput()
 	DistanceDragged = 0.f;
 
 	ScrubDragOperation.Reset();
-	MarkDragOperation.Reset();
+	KeyAndMarkDragOperation.Reset();
 
 	bHideScrubHandle = false;
 

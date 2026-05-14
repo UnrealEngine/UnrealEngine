@@ -4,6 +4,7 @@
 #include "Channels/MovieSceneChannel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
+#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
@@ -42,6 +43,26 @@ FText FSimpleViewMoveFrameKeysTool::GetDescription() const
 	return LOCTEXT("MoveKeysDescription", "Move all keys being hovered");
 }
 
+bool FSimpleViewMoveFrameKeysTool::CanMoveSelectedKeysAndMarks(const FMouseInputData& InMouseInput)
+{
+	bool bCanMoveSelectedKeys = !ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys()
+		|| InMouseInput.PointerEvent.IsControlDown();
+
+	if (!bCanMoveSelectedKeys)
+	{
+		if (const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer())
+		{
+			TSet<FSequencerSelectedKey> SelectedKeys = InMouseInput.Timeline->GetKeySelection().GetSelectedKeys();
+			FSequencerSelectedKey::AppendKeySelection(SelectedKeys, Sequencer->GetSelection().KeySelection);
+
+			bCanMoveSelectedKeys = !SelectedKeys.IsEmpty()
+				&& !Sequencer->GetSelection().MarkedFrames.GetSelected().IsEmpty();
+		}
+	}
+
+	return bCanMoveSelectedKeys;
+}
+
 void FSimpleViewMoveFrameKeysTool::BindCommands(const TSharedRef<FUICommandList>& InCommandBindings)
 {
 }
@@ -61,7 +82,7 @@ void FSimpleViewMoveFrameKeysTool::NotifyToolDeactivated()
 
 bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMouseInput) const
 {
-	return (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown())
+	return CanMoveSelectedKeysAndMarks(InMouseInput)
 		&& !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport)
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
 		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
@@ -192,12 +213,21 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	}
 
 	FToolableTimelineKeySelection& KeySelection = MouseInput.Timeline->GetKeySelection();
-	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+	TSet<int32> SelectedMarkedFrames;
+	TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+	if (const TSharedPtr<FSequencer> Sequencer = MouseInput.Timeline->GetSequencer())
+	{
+		SelectedMarkedFrames = Sequencer->GetSelection().MarkedFrames.GetSelected();
+		FSequencerSelectedKey::AppendKeySelection(SelectedKeys, Sequencer->GetSelection().KeySelection);
+	}
 
 	const bool bClickedAlreadySelectedKey = !SelectedKeys.IsEmpty()
 		&& HoveredKeysAtMouse.Intersect(SelectedKeys).Num() > 0;
+	const bool bHasSelectedKeysAndMarks = !SelectedKeys.IsEmpty() && !SelectedMarkedFrames.IsEmpty();
 	const bool bShouldDragCurrentSelection = bClickedAlreadySelectedKey
-		&& (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InPointerEvent.IsControlDown());
+		&& (bHasSelectedKeysAndMarks
+			|| !ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys()
+			|| InPointerEvent.IsControlDown());
 
 	TSet<FSequencerSelectedKey> KeysToDrag = HoveredKeysAtMouse;
 
@@ -211,9 +241,10 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	{
 		// Preserve the normal selection behavior when clicking an unselected key
 		KeySelection.SelectKeys(HoveredKeysAtMouse, InPointerEvent.IsShiftDown());
+		SelectedMarkedFrames.Reset();
 	}
 
-	MouseDownOp.Emplace(MouseInput, KeysToDrag, TimeSliderController->GetViewRange());
+	MouseDownOp.Emplace(MouseInput, KeysToDrag, SelectedMarkedFrames, TimeSliderController->GetViewRange());
 
 	return FReply::Handled()
 		.CaptureMouse(OwnerWidget.AsShared())
@@ -300,8 +331,9 @@ void FSimpleViewMoveFrameKeysTool::OnDrag(const FMouseInputData& InMouseInput)
 	const FFrameTime DeltaTickTime = MouseDownOp->DragPixelsToTickFrameTime(InMouseInput);
 
 	MouseDownOp->GetChannelCache().RecomputeForDrag(Timeline, DeltaTickTime);
+	MouseDownOp->UpdateMarkedFramesFromKeyDrag(Timeline, DeltaTickTime);
 
-	ApplyDragResultsIfThrottleOpen(Timeline);
+	ApplyDragResultsIfThrottleOpen(Timeline, /*bInForceApply=*/false);
 }
 
 void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
@@ -314,10 +346,11 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 		if (bInCommit)
 		{
 			ApplyDragResultsIfThrottleOpen(Timeline, /*bInForceApply=*/true);
+			MouseDownOp->SortMarkedFrames(Timeline);
 		}
 		else
 		{
-			MouseDownOp->RestoreInitialKeyTimes();
+			MouseDownOp->RestoreInitialKeyAndMarkTimes(Timeline);
 		}
 	}
 

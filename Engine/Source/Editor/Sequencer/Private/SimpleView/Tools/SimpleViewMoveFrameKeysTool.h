@@ -4,7 +4,7 @@
 
 #include "SimpleView/PollGateThrottle.h"
 #include "ToolableTimeline/Caches/ChannelKeyRangeCache.h"
-#include "ToolableTimeline/DragOperations/KeyDragOperation.h"
+#include "ToolableTimeline/DragOperations/ToolableTimelineKeyAndMarkDragOperation.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 
 namespace UE::Sequencer::ToolableTimeline
@@ -24,6 +24,8 @@ class FSimpleViewMoveFrameKeysTool : public FToolableTimelineBaseTool
 {
 public:
 	FSimpleViewMoveFrameKeysTool(const TSharedRef<FToolableTimeline>& InTimeline);
+
+	static bool CanMoveSelectedKeysAndMarks(const FMouseInputData& InMouseInput);
 
 	//~ Begin IToolableTimelineEditTool
 
@@ -91,7 +93,7 @@ protected:
 	bool CalculateKeyBoundsTickSpan(FFrameTime& OutStartTick, FFrameTime& OutEndExclusiveTick) const;
 
 	/** Set when attempting to move a drag handle. */
-	mutable TOptional<FKeyDragOperation<FChannelKeyCache>> MouseDownOp;
+	mutable TOptional<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>> MouseDownOp;
 
 	FPollGateThrottle UpdateKeyTimeThrottle;
 };
