@@ -45,9 +45,9 @@ const FSlateBrush* UAssetDefinition_CineAssemblySchema::GetThumbnailBrush(const 
 	}
 
 	const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(SchemaID);
-	const FSlateBrush* ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+	const FSlateBrush* ThumbnailBrush = Style.GetOptionalBrush(ThumbnailBrushName, nullptr, nullptr);
 
-	if (!ThumbnailBrush || ThumbnailBrush == Style.GetDefaultBrush())
+	if (!ThumbnailBrush)
 	{
 		const FSoftObjectPath ThumbnailPath = GetSchemaThumbnailPath(InAssetData);
 		if (ThumbnailPath.IsNull())
