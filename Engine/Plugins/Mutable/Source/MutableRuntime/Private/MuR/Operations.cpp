@@ -710,15 +710,6 @@ namespace UE::Mutable::Private
             break;
         }
        
-		case EOpType::ME_MORPHRESHAPE:
-		{
-			FOperation::MeshMorphReshapeArgs Args = program.GetOpArgs<FOperation::MeshMorphReshapeArgs>(at);
-			f(Args.Morph);
-			f(Args.Reshape);
-
-			break;
-		}
-
         case EOpType::ME_PROJECT :
         {
 			FOperation::MeshProjectArgs Args = program.GetOpArgs<FOperation::MeshProjectArgs>(at);

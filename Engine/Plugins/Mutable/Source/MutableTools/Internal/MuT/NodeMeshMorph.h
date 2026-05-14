@@ -7,7 +7,6 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeScalar.h"
-#include "MuR/Skeleton.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -22,14 +21,6 @@ namespace UE::Mutable::Private
 		FName Name;
 		Ptr<NodeScalar> Factor;
 		Ptr<NodeMesh> Base;
-
-		bool bReshapeSkeleton = false;
-		bool bReshapePhysicsVolumes = false;
-		bool bReshapeSkeletonInvertSelection = false;
-		bool bReshapePhysicsVolumesInvertSelection = false;
-
-		TArray<FName> BonesToDeform;
-		TArray<FName> PhysicsToDeform;
 
 	public:
 

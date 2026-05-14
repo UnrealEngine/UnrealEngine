@@ -13,6 +13,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMeshMorph)
 
@@ -141,8 +142,8 @@ void UCustomizableObjectNodeMeshMorph::Serialize(FArchive& Ar)
 	{
 		if (bDeformAllBones_DEPRECATED)
 		{
-			SelectionMethod = EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
-			BonesToDeform.Empty();
+			SelectionMethod_DEPRECATED = EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
+			BonesToDeform_DEPRECATED.Empty();
 		}
 	}
 }
@@ -210,6 +211,75 @@ void UCustomizableObjectNodeMeshMorph::BackwardsCompatibleFixup(int32 Customizab
 		if (!MorphTargetNamePinRef.Get())
 		{
 			MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
+		}
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphReshapeMigratedToReshapeNode)
+	{
+		if (!bReshapeSkeleton_DEPRECATED && !bReshapePhysicsVolumes_DEPRECATED)
+		{
+			return;
+		}
+
+		UEdGraph* OwningGraph = GetGraph();
+		UEdGraphPin* InputMeshPin = MeshPin();
+		UEdGraphPin* OutputMeshPin = FindPin(TEXT("Mesh"), EGPD_Output);
+		if (!OwningGraph || !InputMeshPin || !OutputMeshPin || InputMeshPin->LinkedTo.Num() == 0)
+		{
+			return;
+		}
+
+		UEdGraphPin* BaseSourcePin = InputMeshPin->LinkedTo[0];
+
+		// Snapshot downstream consumers of the morph output before mutating any link state.
+		TArray<UEdGraphPin*> DownstreamPins = OutputMeshPin->LinkedTo;
+
+		UCustomizableObjectNodeMeshReshape* NewReshape = NewObject<UCustomizableObjectNodeMeshReshape>(OwningGraph);
+		NewReshape->SetFlags(RF_Transactional);
+		OwningGraph->AddNode(NewReshape, /*bUserAction=*/false, /*bSelectNewNode=*/false);
+		NewReshape->CreateNewGuid();
+		NewReshape->PostPlacedNewNode();
+		NewReshape->BeginConstruct();
+		NewReshape->PostBackwardsCompatibleFixup();
+		NewReshape->ReconstructNode();
+
+		// bReshapeVertices=false is what makes this equivalent to the old ASTOpMeshMorphReshape:
+		// the morphed vertices flow through the Reshape node untouched while the skeleton/physics
+		// get re-bound (Base Shape = original) and re-applied (Target Shape = morphed).
+		NewReshape->bReshapeVertices = false;
+		NewReshape->bRecomputeNormals = false;
+		NewReshape->bApplyLaplacianSmoothing = false;
+		NewReshape->bReshapeSkeleton = bReshapeSkeleton_DEPRECATED;
+		NewReshape->bReshapePhysicsVolumes = bReshapePhysicsVolumes_DEPRECATED;
+		NewReshape->SelectionMethod = SelectionMethod_DEPRECATED;
+		NewReshape->PhysicsSelectionMethod = PhysicsSelectionMethod_DEPRECATED;
+		NewReshape->BonesToDeform = BonesToDeform_DEPRECATED;
+		NewReshape->PhysicsBodiesToDeform = PhysicsBodiesToDeform_DEPRECATED;
+
+		NewReshape->NodePosX = NodePosX + 320;
+		NewReshape->NodePosY = NodePosY;
+
+		UEdGraphPin* ReshapeBaseMesh = NewReshape->BaseMeshPin();
+		UEdGraphPin* ReshapeBaseShape = NewReshape->BaseShapePin();
+		UEdGraphPin* ReshapeTargetShape = NewReshape->TargetShapePin();
+		UEdGraphPin* ReshapeOutput = NewReshape->FindPin(TEXT("Mesh"), EGPD_Output);
+		if (!ReshapeBaseMesh || !ReshapeBaseShape || !ReshapeTargetShape || !ReshapeOutput)
+		{
+			return;
+		}
+
+		for (UEdGraphPin* Consumer : DownstreamPins)
+		{
+			OutputMeshPin->BreakLinkTo(Consumer);
+		}
+
+		OutputMeshPin->MakeLinkTo(ReshapeBaseMesh);
+		OutputMeshPin->MakeLinkTo(ReshapeTargetShape);
+		BaseSourcePin->MakeLinkTo(ReshapeBaseShape);
+
+		for (UEdGraphPin* Consumer : DownstreamPins)
+		{
+			ReshapeOutput->MakeLinkTo(Consumer);
 		}
 	}
 }

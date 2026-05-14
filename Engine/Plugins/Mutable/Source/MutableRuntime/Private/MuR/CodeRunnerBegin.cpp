@@ -1564,18 +1564,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 	
-			case EOpType::ME_MORPHRESHAPE:
-				{
-					check(!Item.bEvaluate);
-
-					FOperation::MeshMorphReshapeArgs Args = Program.GetOpArgs<FOperation::MeshMorphReshapeArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.Morph, Item));
-					PushOp(FScheduledOpInline(Args.Reshape, Item));
-
-					StoreNone(Item);
-					break;
-				}
-	
 			case EOpType::ME_REMOVEMASK:
 				{
 					check(!Item.bEvaluate);

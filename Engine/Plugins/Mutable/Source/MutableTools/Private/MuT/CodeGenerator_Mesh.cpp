@@ -31,7 +31,6 @@
 #include "MuT/ASTOpMeshClipWithMesh.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
-#include "MuT/ASTOpMeshMorphReshape.h"
 #include "MuT/ASTOpMeshTransform.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
@@ -167,53 +166,8 @@ namespace UE::Mutable::Private
 				OpMorph->Factor = FactorOp;
 				OpMorph->Base = BaseTask.GetResult().MeshOp;
 
-				const bool bReshapeEnabled = Node->bReshapeSkeleton || Node->bReshapePhysicsVolumes;
-
-				Ptr<ASTOpMeshMorphReshape> OpMorphReshape;
-				if (bReshapeEnabled)
-				{
-					Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
-					Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
-
-					// Setting bReshapeVertices to false the bind op will remove all mesh members except 
-					// PhysicsBodies and the Skeleton.
-					OpBind->bReshapeVertices = false;
-					OpBind->bApplyLaplacian = false;
-					OpBind->bRecomputeNormals = false;
-					OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
-					OpBind->bReshapeSkeletonInvertSelection = Node->bReshapeSkeletonInvertSelection;
-					OpBind->BonesToDeform = Node->BonesToDeform;
-					OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
-					OpBind->bReshapePhysicsVolumesInvertSelection = Node->bReshapePhysicsVolumesInvertSelection;
-					OpBind->PhysicsToDeform = Node->PhysicsToDeform;
-					OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
-
-					OpBind->Mesh = BaseResult.MeshOp;
-					OpBind->Shape = BaseResult.MeshOp;
-
-					OpApply->bReshapeVertices = OpBind->bReshapeVertices;
-					OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
-					OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
-					OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
-
-					OpApply->Mesh = OpBind;
-					OpApply->Shape = OpMorph;
-
-					OpMorphReshape = new ASTOpMeshMorphReshape();
-					OpMorphReshape->Morph = OpMorph;
-					OpMorphReshape->Reshape = OpApply;
-				}
-
 				FMeshGenerationResult Result;
-				if (OpMorphReshape)
-				{
-					Result.MeshOp = OpMorphReshape;
-				}
-				else
-				{
-					Result.MeshOp = OpMorph;
-				}
-
+				Result.MeshOp = OpMorph;
 				Result.BaseMeshOp = BaseResult.BaseMeshOp;
 				Result.GeneratedLayouts = BaseResult.GeneratedLayouts;
 

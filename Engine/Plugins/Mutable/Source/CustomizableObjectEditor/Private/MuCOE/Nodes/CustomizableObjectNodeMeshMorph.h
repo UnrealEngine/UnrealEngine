@@ -65,28 +65,24 @@ private:
 	FString MorphTargetName;
 
 public:
-	/** Experimental - Enable the deformation of the skeleton of the base mesh. */
-	UPROPERTY(EditAnywhere, Category = ReshapeSkeleton)
-	bool bReshapeSkeleton = false;
 
-	/** Experimental - Enable the deformation of physics volumes of the base mesh */
-    UPROPERTY(EditAnywhere, Category = ReshapePhysics)
-    bool bReshapePhysicsVolumes = false;
+	UPROPERTY()
+	bool bReshapeSkeleton_DEPRECATED = false;
 
-	/** Bone Reshape Selection Method */
-	UPROPERTY(EditAnywhere, Category = ReshapeSkeleton, meta = (EditCondition = "bReshapeSkeleton"))
-	EBoneDeformSelectionMethod SelectionMethod;
-	
-	/** Array with selected bones that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapeSkeleton, meta = (EditCondition = "bReshapeSkeleton && (SelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> BonesToDeform;
+	UPROPERTY()
+	bool bReshapePhysicsVolumes_DEPRECATED = false;
 
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysicsVolumes"))
-	EBoneDeformSelectionMethod PhysicsSelectionMethod;
+	UPROPERTY()
+	EBoneDeformSelectionMethod SelectionMethod_DEPRECATED = EBoneDeformSelectionMethod::ONLY_SELECTED;
 
-	/** Array with bones with physics bodies that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (EditCondition = "bReshapePhysicsVolumes && (PhysicsSelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform;
+	UPROPERTY()
+	EBoneDeformSelectionMethod PhysicsSelectionMethod_DEPRECATED = EBoneDeformSelectionMethod::ONLY_SELECTED;
+
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> BonesToDeform_DEPRECATED;
+
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform_DEPRECATED;
 
 	UPROPERTY()
 	bool bDeformAllBones_DEPRECATED = false;

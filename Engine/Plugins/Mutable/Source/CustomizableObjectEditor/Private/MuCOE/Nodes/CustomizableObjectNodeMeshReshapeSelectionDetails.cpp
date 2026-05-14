@@ -6,7 +6,6 @@
 #include "DetailWidgetRow.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
@@ -69,11 +68,7 @@ USkeletalMesh* FMeshReshapeBonesReferenceCustomization::GetSkeletalMesh(TSharedP
 	{
 		UEdGraphPin* MeshPin = nullptr;
 
-		if (const UCustomizableObjectNodeMeshMorph* NodeMorph = Cast<UCustomizableObjectNodeMeshMorph>(Object))
-		{
-			MeshPin = NodeMorph->MeshPin();
-		}
-		else if (const UCustomizableObjectNodeMeshReshape* NodeReshape = Cast<UCustomizableObjectNodeMeshReshape>(Object))
+		if (const UCustomizableObjectNodeMeshReshape* NodeReshape = Cast<UCustomizableObjectNodeMeshReshape>(Object))
 		{
 			MeshPin = NodeReshape->BaseMeshPin();
 		}

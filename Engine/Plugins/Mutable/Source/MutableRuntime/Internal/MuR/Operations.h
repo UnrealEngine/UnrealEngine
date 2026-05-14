@@ -364,9 +364,6 @@ namespace UE::Mutable::Private
 
 		/** Clip Deform using bind data. */
 		ME_CLIPDEFORM,
-	
-        /** Mesh morph with Skeleton Reshape based on the morphed mesh. */
-        ME_MORPHRESHAPE,
 
 		/** Add a metadata to a mesh */
 		ME_ADDMETADATA,
@@ -1353,13 +1350,6 @@ namespace UE::Mutable::Private
 			ADDRESS shape;
 			uint32 flags;
 		};
-
-		struct MeshMorphReshapeArgs
-		{
-			ADDRESS Morph;
-			ADDRESS Reshape;
-		};
-
 
 		struct MeshClipDeformArgs
 		{
