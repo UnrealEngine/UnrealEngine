@@ -1261,7 +1261,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		(void)RealtimeMonoSolver->LoadModels();
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 		RealtimeMonoSolver->SetFocalLength(FocalLength);
-		RealtimeMonoSolver->SetHeadAllowedRotation(HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
+		RealtimeMonoSolver->SetHeadAllowedRotation(true, HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
 		RealtimeMonoSolver->SetHeadRotationErrorHandler(HeadRotationHandler);
 	}
 

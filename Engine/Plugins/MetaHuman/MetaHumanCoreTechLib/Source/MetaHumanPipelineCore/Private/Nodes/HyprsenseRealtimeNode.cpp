@@ -967,8 +967,9 @@ bool FHyprsenseRealtimeNode::GetHeadStabilization() const
 	return bHeadStabilization;
 }
 
-void FHyprsenseRealtimeNode::SetHeadAllowedRotation(float InLeftRight, float InUpDown)
+void FHyprsenseRealtimeNode::SetHeadAllowedRotation(bool bInEnabled, float InLeftRight, float InUpDown)
 {
+	bApplyAngleLimits = bInEnabled;
 	LeftRightHeadRotationThreshold = InLeftRight;
 	UpDownHeadRotationThreshold = InUpDown;
 }
@@ -1470,8 +1471,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		const float PitchAngle = FMath::Abs(FMath::RadiansToDegrees(PitchRad));
 		const float YawAngle = FMath::Abs(FMath::RadiansToDegrees(YawRad));
 
-		if (YawAngle > LeftRightHeadRotationThreshold ||
-			PitchAngle > UpDownHeadRotationThreshold)
+		if (bApplyAngleLimits && (YawAngle > LeftRightHeadRotationThreshold || PitchAngle > UpDownHeadRotationThreshold))
 		{
 			bFaceNotDetectedDueRotation = true;
 		}
