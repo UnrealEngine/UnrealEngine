@@ -596,6 +596,112 @@ namespace PCGComputeHelpers
 		return SanitizePinLabelForHLSL(InLabel) == InLabel.ToString();
 	}
 
+	namespace SRVUAVTemplate
+	{
+		// Suffixes used for {NameSuffix} template arg in ExpandShaderTemplateForSRVUAV.
+		static const TCHAR* SRVNameSuffix = TEXT("PCG_SRV");
+		static const TCHAR* UAVNameSuffix = TEXT("PCG_UAV");
+
+		// Suffixes used for {BufferSuffix} template arg in ExpandShaderTemplateForSRVUAV.
+		static const TCHAR* SRVBufferSuffix = TEXT("SRV");
+		static const TCHAR* UAVBufferSuffix = TEXT("UAV");
+
+		struct FVariant
+		{
+			const TCHAR* NameSuffix = nullptr;
+			const TCHAR* BufferSuffix = nullptr;
+		};
+
+		// Walks the template, processing each <Begin>...<End> region in turn. Each region is emitted once per entry in InVariants, with {NameSuffix} / {BufferSuffix}
+		// substituted accordingly. Content outside regions is appended unchanged. Multiple regions per template are supported.
+		static FString ExpandDirective(const FString& InTemplate, const FString& InBeginMarker, const FString& InEndMarker, TArrayView<const FVariant> InVariants)
+		{
+			auto FormatVariant = [](const FString& InRegion, const TCHAR* InNameSuffix, const TCHAR* InBufferSuffix) -> FString
+			{
+				TMap<FString, FStringFormatArg> Args;
+				Args.Add(TEXT("NameSuffix"),   FStringFormatArg(FString(InNameSuffix)));
+				Args.Add(TEXT("BufferSuffix"), FStringFormatArg(FString(InBufferSuffix)));
+				return FString::Format(*InRegion, Args);
+			};
+
+			FString Result;
+			int32 SearchStart = 0;
+
+			while (true)
+			{
+				const int32 BeginIdx = InTemplate.Find(InBeginMarker, ESearchCase::CaseSensitive, ESearchDir::FromStart, SearchStart);
+				if (BeginIdx == INDEX_NONE)
+				{
+					// No more regions. Append the rest of the template and exit.
+					Result += InTemplate.Mid(SearchStart);
+					break;
+				}
+
+				const int32 EndIdx = InTemplate.Find(InEndMarker, ESearchCase::CaseSensitive, ESearchDir::FromStart, BeginIdx + InBeginMarker.Len());
+				if (!ensureMsgf(EndIdx != INDEX_NONE,
+					TEXT("Shader template has %s without matching %s; emitting remainder unchanged."), *InBeginMarker, *InEndMarker))
+				{
+					Result += InTemplate.Mid(SearchStart);
+					break;
+				}
+
+				// Append text before the Begin marker (single-emission).
+				Result += InTemplate.Mid(SearchStart, BeginIdx - SearchStart);
+
+				// Extract and emit the region between markers once per variant.
+				const int32 RegionStart = BeginIdx + InBeginMarker.Len();
+				const FString Region = InTemplate.Mid(RegionStart, EndIdx - RegionStart);
+				for (const FVariant& Variant : InVariants)
+				{
+					Result += FormatVariant(Region, Variant.NameSuffix, Variant.BufferSuffix);
+				}
+
+				// Advance past the End marker and look for more regions.
+				SearchStart = EndIdx + InEndMarker.Len();
+			}
+
+			return Result;
+		}
+	}
+
+	FString ExpandShaderTemplateForSRVUAV(const FString& InTemplate)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGComputeHelpers::ExpandShaderTemplateForSRVUAV);
+
+		using namespace SRVUAVTemplate;
+
+		// Pass 1: {{BeginDuplicateForSRVUAV}}...{{EndDuplicateForSRVUAV}} -> emit each region twice (SRV then UAV).
+		const FVariant DuplicateVariants[] =
+		{
+			{ SRVNameSuffix, SRVBufferSuffix },
+			{ UAVNameSuffix, UAVBufferSuffix },
+		};
+		const FString AfterDuplicate = ExpandDirective(InTemplate, TEXT("{{BeginDuplicateForSRVUAV}}"), TEXT("{{EndDuplicateForSRVUAV}}"), DuplicateVariants);
+
+		// Pass 2: {{BeginUAVOnly}}...{{EndUAVOnly}} -> emit each region once with UAV suffixes substituted. Lets UAV-only function bodies (setters, atomics)
+		// reference duplicated readers via {NameSuffix} and the buffer via {BufferSuffix}, so the literal "PCG_UAV" / "UAV" tokens stay out of .ush sources.
+		const FVariant UAVOnlyVariants[] =
+		{
+			{ UAVNameSuffix, UAVBufferSuffix },
+		};
+		return ExpandDirective(AfterDuplicate, TEXT("{{BeginUAVOnly}}"), TEXT("{{EndUAVOnly}}"), UAVOnlyVariants);
+	}
+
+	FString GetSRVFunction(const TCHAR* InBaseName)
+	{
+		return FString::Printf(TEXT("%s_%s"), InBaseName, SRVUAVTemplate::SRVNameSuffix);
+	}
+
+	FString GetUAVFunction(const TCHAR* InBaseName)
+	{
+		return FString::Printf(TEXT("%s_%s"), InBaseName, SRVUAVTemplate::UAVNameSuffix);
+	}
+
+	void StripSRVUAVSuffix(FString& InOutName)
+	{
+		InOutName.RemoveFromEnd(FString::Printf(TEXT("_%s"), SRVUAVTemplate::SRVNameSuffix));
+		InOutName.RemoveFromEnd(FString::Printf(TEXT("_%s"), SRVUAVTemplate::UAVNameSuffix));
+	}
 #endif
 }
 

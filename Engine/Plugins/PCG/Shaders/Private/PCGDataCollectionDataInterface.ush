@@ -19,8 +19,8 @@
 //   For each present attribute:
 //     <Packed element data> (element count * stride bytes) - Note: element count may be 1 if the attribute is not 'Allocated' (that is, uses a single value for the entire range).
 
-// @todo_pcg: Support having a non-RW byte address buffer for input data.
-RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
+ByteAddressBuffer {DataInterfaceName}_DataCollectionBufferSRV;
+RWByteAddressBuffer {DataInterfaceName}_DataCollectionBufferUAV;
 
 // Multiplier that can be configured on output pins.
 uint {DataInterfaceName}_ElementCountMultiplier;
@@ -70,29 +70,32 @@ uint GetAllocatedNativePropertiesMask_{DataInterfaceName}()
 
 // #################### HEADER READERS ##########################
 
-uint GetNumData_{DataInterfaceName}()
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+
+uint GetNumData_{NameSuffix}_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_DataCollectionBuffer.Load(0);
+	return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(0);
 }
 
-uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
+uint GetNumElements_{NameSuffix}_{DataInterfaceName}(uint InDataIndex)
 {
 	const uint ReadAddress =
 		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4;
 
-	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
+	return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(ReadAddress);
 }
 
-bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)
+bool GetThreadData_{NameSuffix}_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)
 {
 	int ElementIndex = (int)InThreadIndex;
 
-	const uint NumData = GetNumData_{DataInterfaceName}();
+	const uint NumData = GetNumData_{NameSuffix}_{DataInterfaceName}();
 	for (uint DataIndex = 0; DataIndex < NumData; ++DataIndex)
 	{
-		const int ElemCount = (int)GetNumElements_{DataInterfaceName}(DataIndex);
+		const int ElemCount = (int)GetNumElements_{NameSuffix}_{DataInterfaceName}(DataIndex);
 
 		if (ElementIndex < ElemCount)
 		{
@@ -109,30 +112,42 @@ bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex
 	return false;
 }
 
-uint GetNumElements_{DataInterfaceName}()
+uint GetNumElements_{NameSuffix}_{DataInterfaceName}()
 {
 	uint NumElements = 0;
 
-	const uint NumData = GetNumData_{DataInterfaceName}();
+	const uint NumData = GetNumData_{NameSuffix}_{DataInterfaceName}();
 	for (uint DataIndex = 0; DataIndex < NumData; ++DataIndex)
 	{
-		NumElements += GetNumElements_{DataInterfaceName}(DataIndex);
+		NumElements += GetNumElements_{NameSuffix}_{DataInterfaceName}(DataIndex);
 	}
 
 	return NumElements;
 }
 
+{{EndDuplicateForSRVUAV}}
+
 // #################### INTERNAL HELPERS ##########################
 
-uint LoadBufferInternal_{DataInterfaceName}(uint InAddress)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+
+uint LoadBufferInternal_{NameSuffix}_{DataInterfaceName}(uint InAddress)
 {
-	return {DataInterfaceName}_DataCollectionBuffer.Load(InAddress);
+	return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(InAddress);
 }
 
-void StoreBufferInternal_{DataInterfaceName}(uint InAddress, uint InValue)
+{{EndDuplicateForSRVUAV}}
+
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
+void StoreBufferInternal_{NameSuffix}_{DataInterfaceName}(uint InAddress, uint InValue)
 {
-	{DataInterfaceName}_DataCollectionBuffer.Store(InAddress, InValue);
+	{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store(InAddress, InValue);
 }
+
+{{EndUAVOnly}}
 
 int GetRemappedAttributeIdInternal_{DataInterfaceName}(int InGraphAttributeId)
 {
@@ -148,7 +163,9 @@ int GetRemappedAttributeIdInternal_{DataInterfaceName}(int InGraphAttributeId)
 	}
 }
 
-FPCGAttributeHeader_{DataInterfaceName} GetAttributeHeaderInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+FPCGAttributeHeader_{DataInterfaceName} GetAttributeHeaderInternal_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
 {
 	const int AttributeId = GetRemappedAttributeIdInternal_{DataInterfaceName}(InAttributeId);
 
@@ -158,7 +175,7 @@ FPCGAttributeHeader_{DataInterfaceName} GetAttributeHeaderInternal_{DataInterfac
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
 		AttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
 
-	const uint2 PackedAttributeHeader = {DataInterfaceName}_DataCollectionBuffer.Load2(ReadAddress);
+	const uint2 PackedAttributeHeader = {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load2(ReadAddress);
 
 	FPCGAttributeHeader_{DataInterfaceName} AttributeHeader;
 	AttributeHeader.FirstElementAddress = PackedAttributeHeader.y;
@@ -168,24 +185,24 @@ FPCGAttributeHeader_{DataInterfaceName} GetAttributeHeaderInternal_{DataInterfac
 	return AttributeHeader;
 }
 
-uint2 GetElementAddressAndStrideInternal_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+uint2 GetElementAddressAndStrideInternal_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const FPCGAttributeHeader_{DataInterfaceName} AttributeHeader = GetAttributeHeaderInternal_{DataInterfaceName}(InDataIndex, InAttributeId);
+	const FPCGAttributeHeader_{DataInterfaceName} AttributeHeader = GetAttributeHeaderInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InAttributeId);
 	const uint ElementIndex = AttributeHeader.bAllocated ? InElementIndex : 0u;
 
 	return uint2(ElementIndex * AttributeHeader.Stride + AttributeHeader.FirstElementAddress, AttributeHeader.Stride);
 }
 
-uint GetElementAddressInternal_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+uint GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return GetElementAddressAndStrideInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId).x;
+	return GetElementAddressAndStrideInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId).x;
 }
 
-uint GetFirstValidAttributeElementInternal_{DataInterfaceName}()
+uint GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}()
 {
 	for (int AttributeId = 0; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
 	{
-		const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(/*DataIndex=*/0, /*ElementIndex=*/0, AttributeId);
+		const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(/*DataIndex=*/0, /*ElementIndex=*/0, AttributeId);
 
 		if (ElementAddress > 0)
 		{
@@ -196,30 +213,39 @@ uint GetFirstValidAttributeElementInternal_{DataInterfaceName}()
 	return 0;
 }
 
-uint GetDataNumAttributesInternal_{DataInterfaceName}(uint InDataIndex)
+uint GetDataNumAttributesInternal_{NameSuffix}_{DataInterfaceName}(uint InDataIndex)
 {
 	const uint ReadAddress =
 		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4;
 
-	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
+	return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(ReadAddress);
 }
+{{EndDuplicateForSRVUAV}}
+
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
 
 // Deprecated (5.8)
-void SetAsExecutedInternal_{DataInterfaceName}()
+void SetAsExecutedInternal_{NameSuffix}_{DataInterfaceName}()
 {
 }
+
+{{EndUAVOnly}}
 
 // #################### ATTRIBUTE GETTERS ##########################
 
-uint GetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+
+uint GetUint_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		return {DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress);
+		return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(ElementAddress);
 	}
 	else
 	{
@@ -227,28 +253,28 @@ uint GetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 	}
 }
 
-bool GetBool_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+bool GetBool_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId) != 0;
+	return GetUint_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId) != 0;
 }
 
-int GetInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+int GetInt_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return asint(GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
+	return asint(GetUint_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
 }
 
-float GetFloat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float GetFloat_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return asfloat(GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
+	return asfloat(GetUint_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
 }
 
-float2 GetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float2 GetFloat2_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(ElementAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load2(ElementAddress));
 	}
 	else
 	{
@@ -256,13 +282,13 @@ float2 GetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
-float3 GetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float3 GetFloat3_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(ElementAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load3(ElementAddress));
 	}
 	else
 	{
@@ -270,13 +296,13 @@ float3 GetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
-float4 GetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float4 GetFloat4_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(ElementAddress));
 	}
 	else
 	{
@@ -284,27 +310,27 @@ float4 GetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
-float3 GetRotator_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float3 GetRotator_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return GetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	return GetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 }
 
-float4 GetQuat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float4 GetQuat_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	return GetFloat4_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	return GetFloat4_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 }
 
-float4x4 GetTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+float4x4 GetTransform_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
 		return float4x4(
-			asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress)),
-			asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress + 4 * 4)),
-			asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress + 8 * 4)),
-			asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress + 12 * 4)));
+			asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(ElementAddress)),
+			asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(ElementAddress + 4 * 4)),
+			asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(ElementAddress + 8 * 4)),
+			asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(ElementAddress + 12 * 4)));
 	}
 	else
 	{
@@ -312,10 +338,10 @@ float4x4 GetTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex,
 	}
 }
 
-int GetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+int GetStringKey_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	// String keys are represented as ints.
-	const int StringKey = GetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const int StringKey = GetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 	if (StringKey < {DataInterfaceName}_NumRemappedStringKeys)
 	{
 		return {DataInterfaceName}_BufferToGraphStringKey[StringKey];
@@ -326,138 +352,147 @@ int GetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
-int GetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+int GetName_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	// Names are currently put in the string table.
-	return GetStringKey_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	return GetStringKey_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 }
+
+{{EndDuplicateForSRVUAV}}
 
 // #################### ATTRIBUTE SETTERS ##########################
 
-void SetBool_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, bool InValue)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
+void SetBool_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, bool InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, InValue ? 1u : 0u);
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store(ElementAddress, InValue ? 1u : 0u);
 	}
 }
 
-void SetInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
+void SetInt_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint InValue)
+void SetUint_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, InValue);
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store(ElementAddress, InValue);
 	}
 }
 
-void SetFloat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float InValue)
+void SetFloat_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float2 InValue)
+void SetFloat2_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float2 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store2(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store2(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float3 InValue)
+void SetFloat3_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float3 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store3(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store3(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4 InValue)
+void SetFloat4_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetRotator_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float3 InValue)
+void SetRotator_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float3 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store3(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store3(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetQuat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4 InValue)
+void SetQuat_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress, asuint(InValue));
 	}
 }
 
-void SetTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4x4 InValue)
+void SetTransform_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, float4x4 InValue)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue[0]));
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress + 4 * 4, asuint(InValue[1]));
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress + 8 * 4, asuint(InValue[2]));
-		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress + 12 * 4, asuint(InValue[3]));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress, asuint(InValue[0]));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress + 4 * 4, asuint(InValue[1]));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress + 8 * 4, asuint(InValue[2]));
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Store4(ElementAddress + 12 * 4, asuint(InValue[3]));
 	}
 }
 
-void SetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
+void SetStringKey_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
 {
 	// String keys are represented as ints.
-	SetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
+	SetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
 }
 
-void SetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
+void SetName_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
 {
 	// Names are represented as ints.
-	SetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
+	SetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
 }
+
+{{EndUAVOnly}}
 
 // #################### FIRST ATTRIBUTE GETTERS ##########################
 
-uint GetFirstAttributeAsUint_{DataInterfaceName}()
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+uint GetFirstAttributeAsUint_{NameSuffix}_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
+	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}();
 
 	if (AttributeAddress > 0)
 	{
-		return {DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress);
+		return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(AttributeAddress);
 	}
 	else
 	{
@@ -465,28 +500,28 @@ uint GetFirstAttributeAsUint_{DataInterfaceName}()
 	}
 }
 
-bool GetFirstAttributeAsBool_{DataInterfaceName}()
+bool GetFirstAttributeAsBool_{NameSuffix}_{DataInterfaceName}()
 {
-	return GetFirstAttributeAsUint_{DataInterfaceName}() != 0;
+	return GetFirstAttributeAsUint_{NameSuffix}_{DataInterfaceName}() != 0;
 }
 
-int GetFirstAttributeAsInt_{DataInterfaceName}()
+int GetFirstAttributeAsInt_{NameSuffix}_{DataInterfaceName}()
 {
-	return asint(GetFirstAttributeAsUint_{DataInterfaceName}());
+	return asint(GetFirstAttributeAsUint_{NameSuffix}_{DataInterfaceName}());
 }
 
-float GetFirstAttributeAsFloat_{DataInterfaceName}()
+float GetFirstAttributeAsFloat_{NameSuffix}_{DataInterfaceName}()
 {
-	return asfloat(GetFirstAttributeAsUint_{DataInterfaceName}());
+	return asfloat(GetFirstAttributeAsUint_{NameSuffix}_{DataInterfaceName}());
 }
 
-float2 GetFirstAttributeAsFloat2_{DataInterfaceName}()
+float2 GetFirstAttributeAsFloat2_{NameSuffix}_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
+	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}();
 
 	if (AttributeAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(AttributeAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load2(AttributeAddress));
 	}
 	else
 	{
@@ -494,13 +529,13 @@ float2 GetFirstAttributeAsFloat2_{DataInterfaceName}()
 	}
 }
 
-float3 GetFirstAttributeAsFloat3_{DataInterfaceName}()
+float3 GetFirstAttributeAsFloat3_{NameSuffix}_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
+	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}();
 
 	if (AttributeAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(AttributeAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load3(AttributeAddress));
 	}
 	else
 	{
@@ -508,13 +543,13 @@ float3 GetFirstAttributeAsFloat3_{DataInterfaceName}()
 	}
 }
 
-float4 GetFirstAttributeAsFloat4_{DataInterfaceName}()
+float4 GetFirstAttributeAsFloat4_{NameSuffix}_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
+	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}();
 
 	if (AttributeAddress > 0)
 	{
-		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress));
+		return asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(AttributeAddress));
 	}
 	else
 	{
@@ -522,55 +557,59 @@ float4 GetFirstAttributeAsFloat4_{DataInterfaceName}()
 	}
 }
 
-float3 GetFirstAttributeAsRotator_{DataInterfaceName}()
+float3 GetFirstAttributeAsRotator_{NameSuffix}_{DataInterfaceName}()
 {
-	return GetFirstAttributeAsFloat3_{DataInterfaceName}();
+	return GetFirstAttributeAsFloat3_{NameSuffix}_{DataInterfaceName}();
 }
 
-float4 GetFirstAttributeAsQuat_{DataInterfaceName}()
+float4 GetFirstAttributeAsQuat_{NameSuffix}_{DataInterfaceName}()
 {
-	return GetFirstAttributeAsFloat4_{DataInterfaceName}();
+	return GetFirstAttributeAsFloat4_{NameSuffix}_{DataInterfaceName}();
 }
 
-float4x4 GetFirstAttributeAsTransform_{DataInterfaceName}()
+float4x4 GetFirstAttributeAsTransform_{NameSuffix}_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
+	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{NameSuffix}_{DataInterfaceName}();
 	if (AttributeAddress == 0)
 	{
 		return (float4x4)0;
 	}
 
 	return float4x4(
-		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress)),
-		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 4 * 4)),
-		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 8 * 4)),
-		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 12 * 4))
+		asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(AttributeAddress)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(AttributeAddress + 4 * 4)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(AttributeAddress + 8 * 4)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load4(AttributeAddress + 12 * 4))
 	);
 }
 
-int GetFirstAttributeAsStringKey_{DataInterfaceName}()
+int GetFirstAttributeAsStringKey_{NameSuffix}_{DataInterfaceName}()
 {
 	// String keys are represented as ints.
-	return GetFirstAttributeAsInt_{DataInterfaceName}();
+	return GetFirstAttributeAsInt_{NameSuffix}_{DataInterfaceName}();
 }
 
-int GetFirstAttributeAsName_{DataInterfaceName}()
+int GetFirstAttributeAsName_{NameSuffix}_{DataInterfaceName}()
 {
 	// Names are represented as ints.
-	return GetFirstAttributeAsInt_{DataInterfaceName}();
+	return GetFirstAttributeAsInt_{NameSuffix}_{DataInterfaceName}();
 }
+{{EndDuplicateForSRVUAV}}
 
 // #################### ATOMICS ##########################
 
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
 // Returns value of attribute before incrementing.
-int AtomicAddInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValueToAdd)
+int AtomicAddInt_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValueToAdd)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
 		uint OriginalValue;
-		{DataInterfaceName}_DataCollectionBuffer.InterlockedAdd(ElementAddress, (uint)InValueToAdd, OriginalValue);
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.InterlockedAdd(ElementAddress, (uint)InValueToAdd, OriginalValue);
 
 		return (int)OriginalValue;
 	}
@@ -581,14 +620,14 @@ int AtomicAddInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 }
 
 // Returns value of attribute before max operation.
-uint AtomicMaxUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint InValueToMax)
+uint AtomicMaxUint_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint InValueToMax)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+	const uint ElementAddress = GetElementAddressInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
 	if (ElementAddress > 0)
 	{
 		uint OriginalValue;
-		{DataInterfaceName}_DataCollectionBuffer.InterlockedMax(ElementAddress, InValueToMax, OriginalValue);
+		{DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.InterlockedMax(ElementAddress, InValueToMax, OriginalValue);
 
 		return OriginalValue;
 	}
@@ -598,60 +637,64 @@ uint AtomicMaxUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, in
 	}
 }
 
+{{EndUAVOnly}}
+
 // #################### POINT ATTRIBUTE GETTERS ##########################
 
-float3 GetPosition_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+float3 GetPosition_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_POSITION_ID);
+	return GetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_POSITION_ID);
 }
 
-float4 GetRotation_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float4 GetRotation_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat4_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_ROTATION_ID);
+	return GetFloat4_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_ROTATION_ID);
 }
 
-float3 GetScale_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float3 GetScale_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SCALE_ID);
+	return GetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SCALE_ID);
 }
 
-float3 GetBoundsMin_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float3 GetBoundsMin_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MIN_ID);
+	return GetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MIN_ID);
 }
 
-float3 GetBoundsMax_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float3 GetBoundsMax_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MAX_ID);
+	return GetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MAX_ID);
 }
 
-float4 GetColor_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float4 GetColor_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat4_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_COLOR_ID);
+	return GetFloat4_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_COLOR_ID);
 }
 
-float GetDensity_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float GetDensity_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_DENSITY_ID);
+	return GetFloat_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_DENSITY_ID);
 }
 
-float GetSteepness_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float GetSteepness_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetFloat_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_STEEPNESS_ID);
+	return GetFloat_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_STEEPNESS_ID);
 }
 
-uint GetSeed_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+uint GetSeed_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SEED_ID);
+	return GetUint_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SEED_ID);
 }
 
-float4x4 GetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+float4x4 GetPointTransform_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	const FQuat Rotation = GetRotation_{DataInterfaceName}(InDataIndex, InElementIndex);
+	const FQuat Rotation = GetRotation_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex);
 	const half3x3 RotationMatrix = QuatToMatrix(Rotation);
-	const float3 Position = GetPosition_{DataInterfaceName}(InDataIndex, InElementIndex);
-	const float3 Scale = GetScale_{DataInterfaceName}(InDataIndex, InElementIndex);
-	
+	const float3 Position = GetPosition_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex);
+	const float3 Scale = GetScale_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex);
+
 	const float3 Axis0 = Scale.x * RotationMatrix[0];
 	const float3 Axis1 = Scale.y * RotationMatrix[1];
 	const float3 Axis2 = Scale.z * RotationMatrix[2];
@@ -663,62 +706,66 @@ float4x4 GetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementI
 		(float3)0.0, 1.0);
 }
 
-bool IsPointRemoved_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+bool IsPointRemoved_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetDensity_{DataInterfaceName}(InDataIndex, InElementIndex) == PCG_INVALID_DENSITY;
+	return GetDensity_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex) == PCG_INVALID_DENSITY;
 }
+{{EndDuplicateForSRVUAV}}
 
 // #################### POINT ATTRIBUTE SETTERS ##########################
 
-void SetPosition_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 Position)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
+void SetPosition_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 Position)
 {
-	SetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_POSITION_ID, Position);
+	SetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_POSITION_ID, Position);
 }
 
-void SetRotation_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4 Rotation)
+void SetRotation_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4 Rotation)
 {
-	SetFloat4_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_ROTATION_ID, Rotation);
+	SetFloat4_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_ROTATION_ID, Rotation);
 }
 
-void SetScale_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 Scale)
+void SetScale_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 Scale)
 {
-	SetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SCALE_ID, Scale);
+	SetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SCALE_ID, Scale);
 }
 
-void SetBoundsMin_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 BoundsMin)
+void SetBoundsMin_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 BoundsMin)
 {
-	SetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MIN_ID, BoundsMin);
+	SetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MIN_ID, BoundsMin);
 }
 
-void SetBoundsMax_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 BoundsMax)
+void SetBoundsMax_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float3 BoundsMax)
 {
-	SetFloat3_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MAX_ID, BoundsMax);
+	SetFloat3_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_BOUNDS_MAX_ID, BoundsMax);
 }
 
-void SetColor_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4 Color)
+void SetColor_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4 Color)
 {
-	SetFloat4_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_COLOR_ID, Color);
+	SetFloat4_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_COLOR_ID, Color);
 }
 
-void SetDensity_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float Density)
+void SetDensity_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float Density)
 {
-	SetFloat_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_DENSITY_ID, Density);
+	SetFloat_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_DENSITY_ID, Density);
 }
 
-void SetSteepness_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float Steepness)
+void SetSteepness_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float Steepness)
 {
-	SetFloat_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_STEEPNESS_ID, Steepness);
+	SetFloat_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_STEEPNESS_ID, Steepness);
 }
 
-void SetSeed_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, uint Seed)
+void SetSeed_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, uint Seed)
 {
-	SetUint_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SEED_ID, Seed);
+	SetUint_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_POINT_SEED_ID, Seed);
 }
 
-void SetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4x4 Transform)
+void SetPointTransform_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4x4 Transform)
 {
 	const float3 Scale = float3(length(Transform._m00_m10_m20), length(Transform._m01_m11_m21), length(Transform._m02_m12_m22));
-	SetScale_{DataInterfaceName}(InDataIndex, InElementIndex, Scale);
+	SetScale_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, Scale);
 
 	// Assumes Transform axes have the correct handedness. We could do more work to fix this up too if required.
 	float3x3 RotationMatix = (float3x3)transpose(Transform);
@@ -727,25 +774,25 @@ void SetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex
 	RotationMatix[1] /= Scale.y;
 	RotationMatix[2] /= Scale.z;
 	const FQuat Rotation = QuatFromMatrix(RotationMatix);
-	SetRotation_{DataInterfaceName}(InDataIndex, InElementIndex, Rotation);
+	SetRotation_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, Rotation);
 
 	const float3 Position = Transform._m03_m13_m23;
-	SetPosition_{DataInterfaceName}(InDataIndex, InElementIndex, Position);
+	SetPosition_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, Position);
 }
 
-void RemovePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+void RemovePoint_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_INVALID_DENSITY);
+	SetDensity_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_INVALID_DENSITY);
 }
 
 // Zero-initialize all metadata (user-defined) attributes for a single element.
-void InitializeMetadata_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+void InitializeMetadata_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	int NumAttributesRemaining = (int)GetDataNumAttributesInternal_{DataInterfaceName}(InDataIndex);
+	int NumAttributesRemaining = (int)GetDataNumAttributesInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex);
 
 	for (int AttributeId = PCG_NUM_RESERVED_ATTRS; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
 	{
-		const uint2 ElementAddressAndStride = GetElementAddressAndStrideInternal_{DataInterfaceName}(InDataIndex, InElementIndex, AttributeId);
+		const uint2 ElementAddressAndStride = GetElementAddressAndStrideInternal_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, AttributeId);
 		const uint ElementAddress = ElementAddressAndStride.x;
 		const uint Stride = ElementAddressAndStride.y;
 
@@ -759,7 +806,7 @@ void InitializeMetadata_{DataInterfaceName}(uint InDataIndex, uint InElementInde
 		for (uint Offset = 0; Offset < Stride; Offset += 4)
 		{
 			// TODO: In future could upload actual default values for attributes rather than 0-initializing.
-			StoreBufferInternal_{DataInterfaceName}(ElementAddress + Offset, 0u);
+			StoreBufferInternal_{NameSuffix}_{DataInterfaceName}(ElementAddress + Offset, 0u);
 		}
 
 		if (--NumAttributesRemaining <= 0)
@@ -771,16 +818,18 @@ void InitializeMetadata_{DataInterfaceName}(uint InDataIndex, uint InElementInde
 }
 
 // Initialize a single point with default values (native properties + metadata attributes).
-void InitializePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+void InitializePoint_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	SetPosition_{DataInterfaceName}(InDataIndex, InElementIndex, 0.0f);
-	SetRotation_{DataInterfaceName}(InDataIndex, InElementIndex, float4(0.0f, 0.0f, 0.0f, 1.0f));
-	SetScale_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetBoundsMin_{DataInterfaceName}(InDataIndex, InElementIndex, -50.0f);
-	SetBoundsMax_{DataInterfaceName}(InDataIndex, InElementIndex, 50.0f);
-	SetColor_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetSeed_{DataInterfaceName}(InDataIndex, InElementIndex, 42);
-	SetSteepness_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	InitializeMetadata_{DataInterfaceName}(InDataIndex, InElementIndex);
+	SetPosition_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 0.0f);
+	SetRotation_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, float4(0.0f, 0.0f, 0.0f, 1.0f));
+	SetScale_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetBoundsMin_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, -50.0f);
+	SetBoundsMax_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 50.0f);
+	SetColor_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetDensity_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetSeed_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 42);
+	SetSteepness_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	InitializeMetadata_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex);
 }
+
+{{EndUAVOnly}}

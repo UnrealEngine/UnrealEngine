@@ -158,6 +158,28 @@ namespace PCGComputeHelpers
 	PCG_API EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
 
 #if WITH_EDITOR
+	/**
+	 * Processes a .ush template by expanding two directive forms:
+	 *  - {{BeginDuplicateForSRVUAV}} / {{EndDuplicateForSRVUAV}}: emit each region twice, {NameSuffix}=PCG_SRV {BufferSuffix}=SRV and {NameSuffix}=PCG_UAV {BufferSuffix}=UAV. Use for readers that work against either view.
+	 *  - {{BeginUAVOnly}} / {{EndUAVOnly}}: emit region with {NameSuffix}=PCG_UAV / {BufferSuffix}=UAV. Use for setters, atomics, and any UAV-only helper whose body calls into a duplicated reader or references the UAV buffer.
+	 *
+	 * Names produced for the duplicated form should be registered C++-side via GetSRVFunction / GetUAVFunction so the suffixes stay in sync.
+	 *
+	 * If the markers are missing or malformed, ensures and returns the template text unchanged.
+	 */
+	PCG_API FString ExpandShaderTemplateForSRVUAV(const FString& InTemplate);
+
+	/**
+	 * Builds the SRV/UAV-side function name produced by ExpandShaderTemplateForSRVUAV. Use these when populating FShaderFunctionDefinition entries that target a duplicated template region so the C++ and shader-side names stay in sync.
+	 *   GetSRVFunction(TEXT("Load")) -> "Load_PCG_SRV"
+	 *   GetUAVFunction(TEXT("Load")) -> "Load_PCG_UAV"
+	 */
+	PCG_API FString GetSRVFunction(const TCHAR* InBaseName);
+	PCG_API FString GetUAVFunction(const TCHAR* InBaseName);
+
+	/** Inverse of GetSRVFunction / GetUAVFunction: strips a trailing _PCG_SRV or _PCG_UAV suffix in place. */
+	PCG_API void StripSRVUAVSuffix(FString& InOutName);
+
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath);
 
 	struct FCreateDataInterfaceParams

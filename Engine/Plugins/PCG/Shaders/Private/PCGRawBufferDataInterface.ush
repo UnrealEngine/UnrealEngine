@@ -6,8 +6,8 @@
  * No multi-data support currently. Would need software-bindless, in order to keep each buffer pure rather than adding headers.
  */
 
-// @todo_pcg: Support having a non-RW byte address buffer for input data.
-RWByteAddressBuffer {DataInterfaceName}_Data;
+ByteAddressBuffer {DataInterfaceName}_DataSRV;
+RWByteAddressBuffer {DataInterfaceName}_DataUAV;
 
 // Number of bytes in buffer.
 uint {DataInterfaceName}_SizeBytes;
@@ -19,44 +19,54 @@ uint GetNumElements_{DataInterfaceName}()
 	return {DataInterfaceName}_SizeBytes >> 2;
 }
 
-// #################### ACCESSORS ##########################
+// #################### READ ACCESSORS ##########################
 
-uint Load_{DataInterfaceName}(uint InElementIndex)
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+uint Load_{NameSuffix}_{DataInterfaceName}(uint InElementIndex)
 {
-	return {DataInterfaceName}_Data.Load(InElementIndex << 2);
+	return {DataInterfaceName}_Data{BufferSuffix}.Load(InElementIndex << 2);
 }
 
-uint4 Load4_{DataInterfaceName}(uint InFirstElementIndex)
+uint4 Load4_{NameSuffix}_{DataInterfaceName}(uint InFirstElementIndex)
 {
-	return {DataInterfaceName}_Data.Load4(InFirstElementIndex << 2);
+	return {DataInterfaceName}_Data{BufferSuffix}.Load4(InFirstElementIndex << 2);
+}
+{{EndDuplicateForSRVUAV}}
+
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
+// #################### WRITE ACCESSORS #########################
+
+void Store_{NameSuffix}_{DataInterfaceName}(uint InElementIndex, uint InValue)
+{
+	{DataInterfaceName}_Data{BufferSuffix}.Store(InElementIndex << 2, InValue);
 }
 
-void Store_{DataInterfaceName}(uint InElementIndex, uint InValue)
+void Store4_{NameSuffix}_{DataInterfaceName}(uint InFirstElementIndex, uint4 InValue)
 {
-	{DataInterfaceName}_Data.Store(InElementIndex << 2, InValue);
+	{DataInterfaceName}_Data{BufferSuffix}.Store4(InFirstElementIndex << 2, InValue);
 }
 
-void Store4_{DataInterfaceName}(uint InFirstElementIndex, uint4 InValue)
-{
-	{DataInterfaceName}_Data.Store4(InFirstElementIndex << 2, InValue);
-}
-
-// #################### ATOMICS ##########################
+// #################### ATOMICS #################################
 
 // Returns value before incrementing.
-uint AtomicAdd_{DataInterfaceName}(uint InElementIndex, uint InValueToAdd)
+uint AtomicAdd_{NameSuffix}_{DataInterfaceName}(uint InElementIndex, uint InValueToAdd)
 {
 	uint OriginalValue;
-	{DataInterfaceName}_Data.InterlockedAdd(InElementIndex << 2, (uint)InValueToAdd, OriginalValue);
+	{DataInterfaceName}_Data{BufferSuffix}.InterlockedAdd(InElementIndex << 2, (uint)InValueToAdd, OriginalValue);
 
 	return OriginalValue;
 }
 
 // Returns value of attribute before max operation.
-uint AtomicMax_{DataInterfaceName}(uint InElementIndex, uint InValueToMax)
+uint AtomicMax_{NameSuffix}_{DataInterfaceName}(uint InElementIndex, uint InValueToMax)
 {
 	uint OriginalValue;
-	{DataInterfaceName}_Data.InterlockedMax(InElementIndex << 2, (uint)InValueToMax, OriginalValue);
+	{DataInterfaceName}_Data{BufferSuffix}.InterlockedMax(InElementIndex << 2, (uint)InValueToMax, OriginalValue);
 
 	return OriginalValue;
 }
+
+{{EndUAVOnly}}

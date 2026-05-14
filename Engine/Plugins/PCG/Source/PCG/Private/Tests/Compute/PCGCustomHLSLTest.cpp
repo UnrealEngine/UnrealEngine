@@ -830,4 +830,157 @@ bool FPCGCustomHLSLAttributeSetProcessorEmptyOutputTest::RunTest(const FString& 
     return TestEqual(TEXT("Gather produced zero data items"), OutNodeData[0].TaggedData.Num(), 0);
 }
 
+/**
+ * Test helper that flips the protected bUseLegacyDataCollectionAPI flag on UPCGCustomHLSLSettings.
+ * Friend'd in PCGCustomHLSL.h so tests can force the kernel into legacy mode without exposing a
+ * production setter on the settings class.
+ */
+struct FPCGCustomHLSLSettingsTestHelper
+{
+    static void SetUseLegacyDataCollectionAPI(UPCGCustomHLSLSettings* Settings, bool bValue)
+    {
+        if (Settings)
+        {
+            Settings->bUseLegacyDataCollectionAPI = bValue;
+            // Refresh declarations so any cached editor-side state derived from the flag is in sync. Not
+            // strictly required for kernel compilation - the OR-rule pass in the graph compiler reads the
+            // flag at compile time - but keeps the settings object consistent if anything inspects it.
+            Settings->UpdateDeclarations();
+        }
+    }
+};
+
+/**
+ * GPU test: data collection input pins are read-only - a setter call on an input pin must fail to compile.
+ *
+ * The kernel calls In_SetPosition (a writer) on the input pin. With non-legacy mode (the default for new
+ * kernels), the data interface's GetSupportedInputs returns only readers, so the binding system never emits
+ * an In_SetPosition wrapper and the kernel HLSL fails to compile.
+ *
+ * AddExpectedError swallows the resulting compile error log; if the read-only-input behavior ever regressed
+ * and the call compiled, the expected error would be missing and the test would fail.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLInputDataCollectionIsReadOnlyTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.InputDataCollectionIsReadOnly",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLInputDataCollectionIsReadOnlyTest::RunTest(const FString& Parameters)
+{
+    // Occurrences=0 means "at least one" - survives platforms whose shader compiler logs the error message text differently (DXC says "use of undeclared identifier", FXC says
+    // "X3004: undeclared identifier"), and multi-permutation builds that may log the same error more than once.
+    AddExpectedError(TEXT("use of undeclared identifier 'In_SetPosition'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+
+    FPCGGPUGraphTestRunner Runner;
+
+    UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
+    UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
+    CreatePointsSettings->PointsToCreate.AddDefaulted();
+
+    UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+    UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+    HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+
+    // Sanity: PostInitProperties + IsNewObjectAndNotDefault should have flipped a freshly-created kernel to non-legacy.
+    if (!TestFalse(TEXT("Newly created kernel defaults to non-legacy"), HLSLSettings->GetUseLegacyDataCollectionAPI()))
+    {
+        return false;
+    }
+
+    HLSLSettings->SetSourceText(
+        TEXT("// Drive the output normally so the rest of the kernel is well-formed.\n")
+        TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, In_GetPosition(In_DataIndex, ElementIndex));\n")
+        TEXT("// Input pins are read-only - In_SetPosition is not advertised on input pins, so this fails to bind.\n")
+        TEXT("In_SetPosition(In_DataIndex, ElementIndex, float3(0.0f, 0.0f, 0.0f));\n")
+    );
+
+    UPCGGatherSettings* GatherSettings = nullptr;
+    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+    Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+    // Run the graph. The runner reports completion regardless of shader compile success - the actual
+    // assertion lives in AddExpectedError above, which validates that the read-only compile error was logged.
+    TArray<FPCGDataCollection> OutNodeData;
+    Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
+
+    return true;
+}
+
+/**
+ * GPU test: a kernel forced into legacy mode treats every data collection pin as read-write -
+ * getters work on output pins and setters work on input pins.
+ *
+ * Forces bUseLegacyDataCollectionAPI=true via the test helper, then runs a kernel that calls
+ * Out_GetPosition (reader on an output pin) and In_SetPosition (writer on an input pin). Both are
+ * resolved because the OR-rule pass in the graph compiler propagates the kernel's legacy flag to
+ * the touching UPCGDataCollectionDataInterface, which then exposes the union of read + write
+ * functions on input pins (matching pre-split behavior).
+ *
+ * Test passes iff the kernel compiles and executes successfully.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLLegacyDataCollectionAlwaysReadWriteTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.LegacyDataCollectionAlwaysReadWrite",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLLegacyDataCollectionAlwaysReadWriteTest::RunTest(const FString& Parameters)
+{
+    FPCGGPUGraphTestRunner Runner;
+
+    UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
+    UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
+    // PointsToCreate ships with one default entry; clear it so AddDefaulted produces exactly one point.
+    CreatePointsSettings->PointsToCreate.Empty();
+    CreatePointsSettings->PointsToCreate.AddDefaulted();
+
+    UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+    UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+    HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+
+    // Force legacy mode. The OR-rule pass in the graph compiler reads this flag, marks the touching DIs
+    // as legacy (bLegacyAllowSettersOnInputs), and the union of read + write functions becomes available on input pins.
+    FPCGCustomHLSLSettingsTestHelper::SetUseLegacyDataCollectionAPI(HLSLSettings, true);
+    if (!TestTrue(TEXT("Legacy flag is set on the kernel settings"), HLSLSettings->GetUseLegacyDataCollectionAPI()))
+    {
+        return false;
+    }
+
+    HLSLSettings->SetSourceText(
+        TEXT("// Legacy mode treats every data collection pin as read-write: getters work on output pins,\n")
+        TEXT("// setters work on input pins.\n")
+        TEXT("float3 OutPos = Out_GetPosition(Out_DataIndex, ElementIndex);\n")
+        TEXT("In_SetPosition(In_DataIndex, ElementIndex, OutPos);\n")
+        TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, In_GetPosition(In_DataIndex, ElementIndex));\n")
+    );
+
+    UPCGGatherSettings* GatherSettings = nullptr;
+    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+    Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+    TArray<FPCGDataCollection> OutNodeData;
+    if (!TestTrue(
+        TEXT("Legacy kernel reads from output pin and writes to input pin"),
+        Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData)))
+    {
+        return false;
+    }
+
+    // Validate that the kernel actually produced output - guards against a silent regression where the
+    // kernel compiles+executes successfully but the legacy-only binding path no-ops (e.g. In_SetPosition
+    // resolves to a wrapper but the underlying body is dropped). CreatePoints emitted one default point,
+    // so the legacy kernel should pass it through unchanged.
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [this](const FPCGTaggedData& TaggedData)
+    {
+        const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+        return TestNotNull(TEXT("Readback data is point data"), OutPoints)
+            && TestEqual(TEXT("Legacy kernel produced one output point"), OutPoints->GetNumPoints(), 1);
+    });
+}
+
 #endif // WITH_EDITOR

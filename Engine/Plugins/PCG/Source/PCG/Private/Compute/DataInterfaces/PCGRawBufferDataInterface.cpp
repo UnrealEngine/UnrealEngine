@@ -42,49 +42,75 @@ namespace PCGRawBufferDataInterface
 	
 		return TotalDataSizeBytes;
 	}
+
+	/** Adds function definitions common to both SRV (input) and UAV (output) views. */
+	static void AddCommonFunctions(TArray<FShaderFunctionDefinition>& OutFunctions)
+	{
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetNumElements"))
+			.AddReturnType(EShaderFundamentalType::Uint);
+	}
+}
+
+void UPCGRawBufferDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+{
+#if WITH_EDITOR
+	PCGRawBufferDataInterface::AddCommonFunctions(OutFunctions);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(PCGComputeHelpers::GetSRVFunction(TEXT("Load")))
+		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+		.AddReturnType(EShaderFundamentalType::Uint);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(PCGComputeHelpers::GetSRVFunction(TEXT("Load4")))
+		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
+		.AddReturnType(EShaderFundamentalType::Uint, 4);
+#endif // WITH_EDITOR
 }
 
 void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetNumElements"))
-		.AddReturnType(EShaderFundamentalType::Uint);
+#if WITH_EDITOR
+	PCGRawBufferDataInterface::AddCommonFunctions(OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Load"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Load")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Load4"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Load4")))
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint, 4);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Store"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Store")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("Store4"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("Store4")))
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddParam(EShaderFundamentalType::Uint, 4); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("AtomicAdd"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("AtomicAdd")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint) // InValueToAdd
 		.AddReturnType(EShaderFundamentalType::Uint); // Value before add
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("AtomicMax"))
+		.SetName(PCGComputeHelpers::GetUAVFunction(TEXT("AtomicMax")))
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint) // InValueToMax
 		.AddReturnType(EShaderFundamentalType::Uint); // Value before max
+#endif // WITH_EDITOR
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGRawBufferDataInterfaceParameters,)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Data)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DataSRV)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataUAV)
 	SHADER_PARAMETER(uint32, SizeBytes)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -105,16 +131,22 @@ void UPCGRawBufferDataInterface::GetShaderHash(FString& InOutKey) const
 
 void UPCGRawBufferDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+#if WITH_EDITOR
+	FString TemplateFile;
+	if (!ensure(LoadShaderSourceFile(PCGRawBufferDataInterface::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
+	{
+		return;
+	}
+
+	// Expand the {{BeginDuplicateForSRVUAV}} / {{EndDuplicateForSRVUAV}} region into parallel SRV and UAV variants.
+	const FString ExpandedTemplate = PCGComputeHelpers::ExpandShaderTemplateForSRVUAV(TemplateFile);
+
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
 	};
-
-	FString TemplateFile;
-	if (ensure(LoadShaderSourceFile(PCGRawBufferDataInterface::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
-	{
-		OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
-	}
+	OutHLSL += FString::Format(*ExpandedTemplate, TemplateArgs);
+#endif // WITH_EDITOR
 }
 
 UComputeDataProvider* UPCGRawBufferDataInterface::CreateDataProvider() const
@@ -283,6 +315,7 @@ void FPCGRawBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 	}
 
 	Data = GraphBuilder.CreateBuffer(Desc, TEXT("PCGRawBuffer"));
+	DataSRV = GraphBuilder.CreateSRV(Data);
 	DataUAV = GraphBuilder.CreateUAV(Data);
 
 	if (!DataToUpload.IsEmpty())
@@ -318,7 +351,10 @@ void FPCGRawBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.Data = DataUAV;
+		// Both views target the same physical buffer. ValidateShaderParameters requires every slot filled; shader
+		// DCE drops whichever view the shader doesn't reference, so the unused side consumes no GPU register.
+		Parameters.DataSRV = DataSRV;
+		Parameters.DataUAV = DataUAV;
 		Parameters.SizeBytes = SizeBytes;
 	}
 }

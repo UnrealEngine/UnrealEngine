@@ -20,7 +20,7 @@ class UPCGRawBufferDataInterface : public UPCGExportableDataInterface
 public:
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGRawBuffer"); }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override { return GetSupportedOutputs(OutFunctions); }
+	PCG_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	PCG_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	PCG_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	PCG_API TCHAR const* GetShaderVirtualPath() const override;
@@ -104,6 +104,7 @@ protected:
 	FName OutputPinLabelAlias;
 
 	FRDGBufferRef Data = nullptr;
+	FRDGBufferSRVRef DataSRV = nullptr;
 	FRDGBufferUAVRef DataUAV = nullptr;
 
 	TArray<uint32> DataToUpload;
