@@ -1562,6 +1562,11 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		}
 
 		RebuildCurveIndexTable();
+
+#if WITH_EDITOR
+		// Mark as containing valid compressed data. Covers all deserialization paths (cooked load, DDC fetch, duplication).
+		bHasValidCompressedData = true;
+#endif
 	}
 	else if (Ar.IsSaving() || Ar.IsCountingMemory())
 	{
@@ -1727,9 +1732,14 @@ void FCompressedAnimSequence::Reset()
 {
 	CompressedTrackToSkeletonMapTable.Empty();
 	IndexedCurveNames.Empty();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClearCompressedBoneData();
 	ClearCompressedCurveData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CompressedRawDataSize = 0;
+#if WITH_EDITOR
+	bHasValidCompressedData = false;
+#endif
 }
 
 void FCompressedAnimSequence::ClearCompressedBoneData()
@@ -1748,7 +1758,8 @@ void FCompressedAnimSequence::ClearCompressedCurveData()
 bool FCompressedAnimSequence::IsValid(const UAnimSequence* AnimSequence, bool bLogInformation/*=false*/) const
 {
 #if WITH_EDITOR
-	return IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
+	// Flag ensures data was fetched or locally compressed, catches default constructed FCompressedAnimSequence false-positive
+	return (bHasValidCompressedData || AnimSequence->GetOutermost()->HasAnyPackageFlags(PKG_Cooked)) && IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
 #else
 	return true;
 #endif
