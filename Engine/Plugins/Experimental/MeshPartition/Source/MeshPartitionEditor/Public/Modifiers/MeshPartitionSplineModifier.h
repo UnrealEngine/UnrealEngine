@@ -207,6 +207,7 @@ public:
 	UE_API void SetMeshClosedInterior(bool InbMeshClosedInterior);
 
 	UE_API void SetUseSplineScaleForFalloff(bool bInUseSplineScaleForFalloff);
+	bool GetUseSplineScaleForFalloff() const { return bUseSplineScaleForFalloff; }
 
 	bool GetExpandBoundsBySplineScale() const
 	{
