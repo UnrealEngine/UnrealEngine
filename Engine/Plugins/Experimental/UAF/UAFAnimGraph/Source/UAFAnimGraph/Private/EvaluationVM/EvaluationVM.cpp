@@ -242,14 +242,12 @@ namespace UE::UAF
 			Count++;
 		}
 
-		if (Count != Offset)
+		if (EntryPtr == nullptr)
 		{
 			// Offset is too far, not enough entries
-			check(EntryPtr == nullptr);
 			return nullptr;
 		}
 
-		check(EntryPtr != nullptr);
 		return EntryPtr->GetValuePtr();
 	}
 }

@@ -86,27 +86,29 @@ struct FAnimNextInertialDeadBlendTransitionTask : public FAnimNextTransitionEval
 			return;
 		}
 
-		// Phase 1: First frame - capture from-pose, output from-pose (avoid pop)
-		if (!bHasCurrPose)
+		// Phase 1: output the from-pose and, on the first evaluation, snapshot it as
+		// the velocity baseline for Phase 2. Phase 2 only fires once PoseDeltaTime
+		// exceeds UE_SMALL_NUMBER, so Phase 1 re-outputs the from-pose every eval
+		// until then to keep the stack contract satisfied.
+		if (!bHasPrevPose && (!bHasCurrPose || PoseDeltaTime <= UE_SMALL_NUMBER))
 		{
-			// Execute from-task to get from-pose
 			FromTask->Execute(VM);
 
-			// Copy from stack to our storage (don't pop - leave it as output)
-			if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
+			if (!bHasCurrPose)
 			{
-				if (*Keyframe)
+				if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 				{
-					CurrFromPose.SetNumUninitialized((*Keyframe)->Pose.LocalTransforms.Num());
-					CopyTransforms(CurrFromPose.GetView(), (*Keyframe)->Pose.LocalTransforms.GetConstView());
-					bHasCurrPose = true;
+					if (*Keyframe)
+					{
+						CurrFromPose.SetNumUninitialized((*Keyframe)->Pose.LocalTransforms.Num());
+						CopyTransforms(CurrFromPose.GetView(), (*Keyframe)->Pose.LocalTransforms.GetConstView());
+						bHasCurrPose = true;
+					}
 				}
+
+				PoseDeltaTime = 0.0f;
 			}
 
-			// Reset delta time for next capture
-			PoseDeltaTime = 0.0f;
-
-			// Leave from-pose on stack as output (no pop)
 			return;
 		}
 
