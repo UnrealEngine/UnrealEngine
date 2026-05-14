@@ -144,6 +144,41 @@ namespace UE::Mutable::Private
 	};
 
 
+	struct FSkinWeightProfile
+	{
+		FName Name;
+		
+		bool bDefaultProfile = false;
+		int8 DefaultProfileFromLODIndex = 0;
+
+		uint8 NumBoneInfluences   = 0;
+		bool bUse16BitBoneIndex  = false;
+		bool bUse16BitBoneWeight = false;
+
+		TArray<uint8> BoneIDs;
+		TArray<uint8> BoneWeights;
+
+		struct FVertexInfo
+		{
+			uint32 VertexIndex;
+			uint32 InfluenceOffset;
+
+			bool operator==(const FVertexInfo&) const = default;
+		};
+		TArray<FVertexInfo> VertexIndexToInfluenceOffset;
+
+		void CopyMetadata(const FSkinWeightProfile& From);
+
+		bool operator==(const FSkinWeightProfile&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
+	};
+	static_assert(std::has_unique_object_representations_v<FSkinWeightProfile::FVertexInfo>);
+
+	MUTABLE_DEFINE_POD_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+
 	struct FMeshSocket
 	{
 		FName SocketName;
@@ -259,6 +294,8 @@ namespace UE::Mutable::Private
 		WithMorphMetaData = 1 << 18,
 		WithClothData = 1 << 19,
 		WithAnimSlots = 1 << 20,
+		WithSkinWeightProfileData = 1 << 21,
+		WithSkinWeightProfileMetaData = 1 << 22,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -500,6 +537,9 @@ namespace UE::Mutable::Private
     	/** Only valid if the mesh is a LOD (has multiple sections). */
     	TArray<FCloth> ClothSections;
     	
+		/** SkinWeight Profiles */
+		TArray<FSkinWeightProfile> SkinWeightProfiles;
+
 		/** Externally provided skeletons required by this mesh. */
 		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
 
@@ -641,6 +681,7 @@ namespace UE::Mutable::Private
 			bEqual = bEqual && ClothSections == Other.ClothSections;
 			bEqual = bEqual && Morph == Other.Morph;
 			bEqual = bEqual && MorphDataBuffer == Other.MorphDataBuffer;
+			bEqual = bEqual && SkinWeightProfiles == Other.SkinWeightProfiles;
 
 			return bEqual;
 		}

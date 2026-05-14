@@ -39,7 +39,6 @@ struct FMutableMeshContext
 
 	/** IDs per LOD */
 	TArray<TArray<uint32>> SurfaceIDs;
-	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
 };
 
 

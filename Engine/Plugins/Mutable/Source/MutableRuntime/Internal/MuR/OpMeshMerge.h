@@ -12,7 +12,7 @@ namespace UE::Mutable::Private
 	class FSkeleton;
 
 	/** Merge two meshes into one new mesh */
-	void MeshMerge(FMesh* Result, const FMesh* pFirst, const FMesh* pSecond, bool bMergeSurfaces);
+	void MeshMerge(FMesh* Result, const TManagedPtr<const FMesh>& First, const TManagedPtr<const FMesh>& Second, bool bMergeSurfaces);
 
 
 	/** Merge two skeletons, OutRemappedOtherBoneIndices containts the map from bone in Other to bone in Base */

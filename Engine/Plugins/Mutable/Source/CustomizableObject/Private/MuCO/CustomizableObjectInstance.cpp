@@ -3762,48 +3762,19 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// Set SkinWeightProfiles
 		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
 		
-		// Active SkinWeightProfiles ID and Name
-		TArray<TPair<uint32, FName>> ActiveSkinWeightProfiles;
-		
-		const UE::Mutable::Private::FMeshBufferSet& MutableMeshVertexBuffers = LOD->Mesh->GetVertexBuffers();
-		const int32 NumBuffers = MutableMeshVertexBuffers.GetBufferCount();
-
-		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
+		for (const UE::Mutable::Private::FSkinWeightProfile& SkinWeightProfile : LOD->Mesh->SkinWeightProfiles)
 		{
-			if (MutableMeshVertexBuffers.Buffers[BufferIndex].Channels.IsEmpty())
+			const FName ProfileName = SkinWeightProfile.Name;
+
+			const FSkinWeightProfileInfo* ExistingProfile = SkeletalMesh->GetSkinWeightProfiles().FindByPredicate(
+				[ProfileName](const FSkinWeightProfileInfo& P) { return P.Name == ProfileName; });
+
+			if (!ExistingProfile)
 			{
-				continue;
-			}
-
-			UE::Mutable::Private::EMeshBufferSemantic Semantic;
-			int32 SemanticIndex;
-			MutableMeshVertexBuffers.GetChannel(BufferIndex, 0, &Semantic, &SemanticIndex, nullptr, nullptr, nullptr);
-
-			if (Semantic != UE::Mutable::Private::EMeshBufferSemantic::AltSkinWeight)
-			{
-				continue;
-			}
-
-			const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
-				[&SemanticIndex](const FMutableSkinWeightProfileInfo& P) { return P.NameId == SemanticIndex; });
-
-			if (ensure(ProfileInfo))
-			{
-				const FSkinWeightProfileInfo* ExistingProfile = SkeletalMesh->GetSkinWeightProfiles().FindByPredicate(
-					[&ProfileInfo](const FSkinWeightProfileInfo& P) { return P.Name == ProfileInfo->Name; });
-
-				if (!ExistingProfile)
-				{
-					SkeletalMesh->AddSkinWeightProfile({ ProfileInfo->Name, ProfileInfo->DefaultProfile, ProfileInfo->DefaultProfileFromLODIndex });
-				}
-
-				ActiveSkinWeightProfiles.Add({ ProfileInfo->NameId, ProfileInfo->Name });
-
-				LODResource.SkinWeightProfilesData.AddOverrideData(ProfileInfo->Name);
-
+				SkeletalMesh->AddSkinWeightProfile({ ProfileName, SkinWeightProfile.bDefaultProfile, SkinWeightProfile.DefaultProfileFromLODIndex });
 			}
 		}
-
+		
 		if (LODResource.bStreamedDataInlined) // Non-streamable LOD
 		{
 			// Copy Vertices
@@ -3834,10 +3805,9 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 				LODResource,
 				*SkeletalMesh,
 				LODIndex,
-				LOD->Mesh.Get(),
-				ActiveSkinWeightProfiles);
+				LOD->Mesh.Get());
 		}
-		else // Streamable LOD-> 
+		else // Streamable LOD 
 		{
 			// Init VertexBuffers for streaming
 			UnrealConversionUtils::InitVertexBuffersWithDummyData(
@@ -5281,6 +5251,83 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 				LODInfo->BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings);
 
 				LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();
+			}
+
+			// Skin weight profiles: inverse of FMeshUtilities::GenerateRuntimeSkinWeightData.
+			// Rebuild FImportedSkinWeightProfileData (one FRawSkinWeight per LOD vertex) from the
+			// runtime override data, falling back to the base skin weight buffer for vertices
+			// that have no override.
+			{
+				LODModel.SkinWeightProfiles.Empty();
+
+				const TArray<FSkinWeightProfileInfo>& MeshSkinWeightProfiles = SkeletalMesh->GetSkinWeightProfiles();
+				if (MeshSkinWeightProfiles.Num() > 0)
+				{
+					const FSkinWeightVertexBuffer& BaseSkinWeightBuffer = LODRenderData.SkinWeightVertexBuffer;
+					const int32 NumLODVertices = LODRenderData.GetNumVertices();
+					const int32 MaxBoneInfluences = BaseSkinWeightBuffer.GetMaxBoneInfluences();
+					const bool bUseHighPrecisionWeights = BaseSkinWeightBuffer.Use16BitBoneWeight();
+
+					for (const FSkinWeightProfileInfo& ProfileInfo : MeshSkinWeightProfiles)
+					{
+						const FRuntimeSkinWeightProfileData* RuntimeProfileData = LODRenderData.SkinWeightProfilesData.GetOverrideData(ProfileInfo.Name);
+						if (!RuntimeProfileData)
+						{
+							continue;
+						}
+
+						FImportedSkinWeightProfileData& ImportedProfileData = LODModel.SkinWeightProfiles.Add(ProfileInfo.Name);
+						ImportedProfileData.SkinWeights.SetNumZeroed(NumLODVertices);
+
+						const uint32 NumWeightsPerVertex = RuntimeProfileData->NumWeightsPerVertex;
+						const bool b16BitBoneIndices = RuntimeProfileData->b16BitBoneIndices;
+						const uint32 BoneIndexByteSize = b16BitBoneIndices ? sizeof(FBoneIndex16) : sizeof(FBoneIndex8);
+						const uint32 BoneWeightByteSize = bUseHighPrecisionWeights ? sizeof(uint16) : sizeof(uint8);
+
+						for (int32 VertexIndex = 0; VertexIndex < NumLODVertices; ++VertexIndex)
+						{
+							FRawSkinWeight& RawSkinWeight = ImportedProfileData.SkinWeights[VertexIndex];
+
+							if (const uint32* InfluenceOffsetPtr = RuntimeProfileData->VertexIndexToInfluenceOffset.Find(VertexIndex))
+							{
+								const uint32 BoneIDsByteOffset = (*InfluenceOffsetPtr) * NumWeightsPerVertex * BoneIndexByteSize;
+								const uint32 BoneWeightsByteOffset = (*InfluenceOffsetPtr) * NumWeightsPerVertex * BoneWeightByteSize;
+
+								if (b16BitBoneIndices)
+								{
+									FMemory::Memcpy(&RawSkinWeight.InfluenceBones[0], &RuntimeProfileData->BoneIDs[BoneIDsByteOffset], NumWeightsPerVertex* BoneIndexByteSize);
+								}
+								else
+								{
+									for (uint32 InfluenceIndex = 0; InfluenceIndex < NumWeightsPerVertex; ++InfluenceIndex)
+									{
+										RawSkinWeight.InfluenceBones[InfluenceIndex] = RuntimeProfileData->BoneIDs[BoneIDsByteOffset + InfluenceIndex];
+									}
+								}
+
+								if (bUseHighPrecisionWeights)
+								{
+									FMemory::Memcpy(&RawSkinWeight.InfluenceWeights[0], &RuntimeProfileData->BoneWeights[BoneWeightsByteOffset], NumWeightsPerVertex* BoneWeightByteSize);
+								}
+								else
+								{
+									for (uint32 InfluenceIndex = 0; InfluenceIndex < NumWeightsPerVertex; ++InfluenceIndex)
+									{
+										RawSkinWeight.InfluenceWeights[InfluenceIndex] = RuntimeProfileData->BoneWeights[BoneWeightsByteOffset + InfluenceIndex];
+									}
+								}
+							}
+							else
+							{
+								for (int32 InfluenceIndex = 0; InfluenceIndex < MaxBoneInfluences; ++InfluenceIndex)
+								{
+									RawSkinWeight.InfluenceBones[InfluenceIndex] = BaseSkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
+									RawSkinWeight.InfluenceWeights[InfluenceIndex] = BaseSkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 

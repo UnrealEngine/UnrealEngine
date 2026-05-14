@@ -1193,7 +1193,7 @@ namespace UE::Mutable::Private
 
 					TManagedPtr<FMesh> Result = CreateMesh(pA->GetDataSize() + pB->GetDataSize());
 
-					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.NewSurfaceID);
+					MeshMerge(Result.Get(), pA, pB, !Args.NewSurfaceID);
 
                     if (Args.NewSurfaceID)
                     {
@@ -7401,7 +7401,7 @@ namespace UE::Mutable::Private
 										{
 											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
 
-											MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
+											MeshMerge(Result.Get(), LastMesh, Mesh, false);
 
 											LastMesh = Result;
 										}

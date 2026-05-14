@@ -301,6 +301,82 @@ namespace UE::Mutable::Private
 		}
 	}
 
+	void MeshRemoveSkinWeightProfiles(FMesh* Result, const TBitArray<>& UsedVertices, TConstArrayView<int32> VertexIndexRemap)
+	{
+		const int32 NumProfiles = Result->SkinWeightProfiles.Num();
+		if (NumProfiles == 0)
+		{
+			return;
+		}
+
+		MUTABLE_CPUPROFILER_SCOPE(MeshRemove_SkinWeightProfiles);
+
+		ParallelExecutionUtils::InvokeBatchParallelForUnbalanced(NumProfiles, [Result,
+			&UsedVertices,
+			VertexIndexRemap](int32 ProfileIndex)
+			{
+				FSkinWeightProfile& Profile = Result->SkinWeightProfiles[ProfileIndex];
+				
+				if (Profile.VertexIndexToInfluenceOffset.IsEmpty())
+				{
+					return;
+				}
+
+				if (Profile.NumBoneInfluences == 0)
+				{
+					check(false);
+					return;
+				}
+
+				FSkinWeightProfile::FVertexInfo* Source = Profile.VertexIndexToInfluenceOffset.GetData();
+				FSkinWeightProfile::FVertexInfo* Dest = Profile.VertexIndexToInfluenceOffset.GetData();
+
+				int32 RemainingVertices = 0;
+
+				// Iterate and remove unused vertices. VertexIndexToInfluenceOffset is not 1 : 1 with the number of vertices in the mesh.
+				const int32 NumProfileVertices = Profile.VertexIndexToInfluenceOffset.Num();
+				for (int32 VertexIndex = 0; VertexIndex < NumProfileVertices; )
+				{
+					int32 LastVertexIndex = VertexIndex;
+
+					while (LastVertexIndex < NumProfileVertices &&
+						UsedVertices[(Source + LastVertexIndex)->VertexIndex])
+					{
+						(Source + LastVertexIndex)->VertexIndex = VertexIndexRemap[(Source + LastVertexIndex)->VertexIndex];
+						check((Source + LastVertexIndex)->VertexIndex >= 0);
+
+						++LastVertexIndex;
+					}
+
+					if (LastVertexIndex != VertexIndex)
+					{
+						int32 SpanToCopy = (LastVertexIndex - VertexIndex);
+
+						FMemory::Memmove(Dest + RemainingVertices, Source + VertexIndex, SpanToCopy * sizeof(FSkinWeightProfile::FVertexInfo));
+
+						RemainingVertices += SpanToCopy;
+						VertexIndex += SpanToCopy;
+					}
+					else
+					{
+						++VertexIndex;
+					}
+				}
+
+				if (RemainingVertices > 0)
+				{
+					Profile.VertexIndexToInfluenceOffset.SetNum(RemainingVertices, EAllowShrinking::No);
+				}
+				else
+				{
+					Profile.BoneIDs.Empty();
+					Profile.BoneWeights.Empty();
+					Profile.VertexIndexToInfluenceOffset.Empty();
+				}
+			});
+		
+	}
+
     void MeshRemoveRecreateSurface(FMesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveRecreateSurface);
@@ -748,6 +824,8 @@ namespace UE::Mutable::Private
 		MeshRemoveRecreateSurface(Result, UsedVertices, UsedFaces);
 
 		MeshRemoveMeshMorphs(*Result, UsedVertices, UsedVerticesMap);
+
+		MeshRemoveSkinWeightProfiles(Result, UsedVertices, UsedVerticesMap);
 
     }
 

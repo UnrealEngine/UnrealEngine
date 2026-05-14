@@ -199,6 +199,21 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	{
 		ClothSections = From.ClothSections;
 	}
+
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkinWeightProfileData))
+	{
+		SkinWeightProfiles = From.SkinWeightProfiles;
+	}
+	else if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkinWeightProfileMetaData))
+	{
+		const int32 NumSkinWeightProfiles = From.SkinWeightProfiles.Num();
+		SkinWeightProfiles.SetNum(NumSkinWeightProfiles);
+
+		for (int32 Index = 0; Index < NumSkinWeightProfiles; ++Index)
+		{
+			SkinWeightProfiles[Index].CopyMetadata(From.SkinWeightProfiles[Index]);
+		}
+	}
 }
 
 
@@ -926,6 +941,51 @@ void FMeshMorph::Unserialise(FInputArchive& Arch)
 }
 
 
+void FSkinWeightProfile::CopyMetadata(const FSkinWeightProfile& From)
+{
+	Name = From.Name;
+	bDefaultProfile = From.bDefaultProfile;
+	DefaultProfileFromLODIndex = From.DefaultProfileFromLODIndex;
+	NumBoneInfluences = From.NumBoneInfluences;
+	bUse16BitBoneIndex = From.bUse16BitBoneIndex;
+	bUse16BitBoneWeight = From.bUse16BitBoneWeight;
+}
+
+
+void FSkinWeightProfile::Serialise(FOutputArchive& Arch) const
+{
+	Arch << Name;
+	Arch << bDefaultProfile;
+	Arch << DefaultProfileFromLODIndex;
+
+	Arch << NumBoneInfluences;
+	Arch << bUse16BitBoneIndex;
+	Arch << bUse16BitBoneWeight;
+
+	Arch << BoneIDs;
+	Arch << BoneWeights;
+	Arch << VertexIndexToInfluenceOffset;
+}
+
+
+void FSkinWeightProfile::Unserialise(FInputArchive& Arch)
+{
+	Arch >> Name;
+	Arch >> bDefaultProfile;
+	Arch >> DefaultProfileFromLODIndex;
+
+	Arch >> NumBoneInfluences;
+	Arch >> bUse16BitBoneIndex;
+	Arch >> bUse16BitBoneWeight;
+
+	Arch >> BoneIDs;
+	Arch >> BoneWeights;
+	Arch >> VertexIndexToInfluenceOffset;
+}
+
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+
 void FMeshSocket::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SocketName;
@@ -990,6 +1050,8 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 
 	Arch << Morph;
 	Arch << MorphDataBuffer;
+
+	Arch << SkinWeightProfiles;
 }
 
 
@@ -1019,6 +1081,8 @@ void FMesh::Unserialise(FInputArchive& Arch)
 
 	Arch >> Morph;
 	Arch >> MorphDataBuffer;
+	
+	Arch >> SkinWeightProfiles;
 }
 
 
@@ -1072,6 +1136,8 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 	
 	bEqual = bEqual && (ClothSections == Other.ClothSections);
+
+	bEqual = bEqual && (SkinWeightProfiles == Other.SkinWeightProfiles);
 
 	return bEqual;
 }

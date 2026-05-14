@@ -88,6 +88,9 @@ struct FMutableConvertSkeletalMeshContext
 	// Skinning
 	int32 SourceNumBoneInfluences = 0;
 	UE::Mutable::Private::EMeshBufferFormat SourceSkinWeightFormat;
+
+	UE::Mutable::Private::EMeshBufferFormat TargetBoneIndexFormat;
+	UE::Mutable::Private::EMeshBufferFormat TargetBoneWeightFormat;
 	int32 NumBoneInfluences = 0;
 
 };
@@ -116,35 +119,37 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	const FSkelMeshSection& MeshSection = LODModel.Sections[SectionIndex];
 
 	check(bIgnoreSkinning || MutableMesh.Skeleton);
+
+	MeshContext.TargetBoneIndexFormat = MeshSection.BoneMap.Num() > 256 ? UE::Mutable::Private::EMeshBufferFormat::UInt16 : UE::Mutable::Private::EMeshBufferFormat::UInt8;
+	MeshContext.TargetBoneWeightFormat = Context.Options.b16BitBoneWeightsEnabled ? UE::Mutable::Private::EMeshBufferFormat::NUInt16 : UE::Mutable::Private::EMeshBufferFormat::NUInt8;
 	const int32 MaxBoneWeightTypeSizeBytes = Context.Options.b16BitBoneWeightsEnabled ? 2 : 1;
 	const int32 MaxBoneIndexTypeSizeBytes = MeshSection.BoneMap.Num() > 256 ? 2 : 1;
+
 	const int32 MaxNumBonesPerVertex = MeshSection.GetMaxBoneInfluences();
 	MeshContext.SourceNumBoneInfluences = MaxNumBonesPerVertex;
-
 	// Limit skinning weights if necessary
 	// \todo: make it more flexible to support 3 or 5 or 1 weight, since there is support for this in 4.25
-	int32 MutableBonesPerVertex = 0;
+	MeshContext.NumBoneInfluences = 0;
 	if (!FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(Context.Options.TargetPlatform))
 	{
-		MutableBonesPerVertex = FMath::Min(MaxNumBonesPerVertex, (int32)Context.Options.CustomizableObjectNumBoneInfluences, EXTRA_BONE_INFLUENCES);
+		MeshContext.NumBoneInfluences = FMath::Min(MaxNumBonesPerVertex, (int32)Context.Options.CustomizableObjectNumBoneInfluences, EXTRA_BONE_INFLUENCES);
 	}
 	else
 	{
-		MutableBonesPerVertex = FMath::Min(MaxNumBonesPerVertex, (int32)Context.Options.CustomizableObjectNumBoneInfluences);
+		MeshContext.NumBoneInfluences = FMath::Min(MaxNumBonesPerVertex, (int32)Context.Options.CustomizableObjectNumBoneInfluences);
 	}
 
-	ensure(MutableBonesPerVertex <= MAX_TOTAL_INFLUENCES);
+	ensure(MeshContext.NumBoneInfluences <= MAX_TOTAL_INFLUENCES);
 
-	if (MutableBonesPerVertex != MaxNumBonesPerVertex)
+	if (MeshContext.NumBoneInfluences != MaxNumBonesPerVertex)
 	{
-		UE_LOGF(LogMutable, Verbose, "In object [%ls] Mesh bone number adjusted from %d to %d.", *Context.Object->GetFullName(), MaxNumBonesPerVertex, MutableBonesPerVertex);
+		UE_LOGF(LogMutable, Verbose, "In object [%ls] Mesh bone number adjusted from %d to %d.", *Context.Object->GetFullName(), MaxNumBonesPerVertex, MeshContext.NumBoneInfluences);
 	}
 	
 	const bool bHasTexCoords = !bIgnoreTexCoords;
-	const bool bHasSkinWeights = !bIgnoreSkinning && MutableBonesPerVertex > 0;
+	const bool bHasSkinWeights = !bIgnoreSkinning && MeshContext.NumBoneInfluences > 0;
 	const bool bHasVertexColors = SourceMesh.GetHasVertexColors();
 	const bool bHasClothing = !bIgnoreSkinning && SourceMesh.HasActiveClothingAssetsForLOD(LODIndex);
-	const bool bHasSkinWeightProfiles = !bIgnoreSkinning && Context.Options.bSkinWeightProfilesEnabled && LODModel.SkinWeightProfiles.Num();
 
 	int32 MutableBufferCount = 2; // Position & Tangents
 
@@ -164,11 +169,6 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	}
 
 	MeshContext.NumBaseBuffers = MutableBufferCount;
-
-	if (bHasSkinWeightProfiles)
-	{
-		MutableBufferCount += LODModel.SkinWeightProfiles.Num();
-	}
 
 	UE::Mutable::Private::FMeshBufferSet& VertexBuffers = MutableMesh.GetVertexBuffers();
 	VertexBuffers.SetBufferCount(MutableBufferCount);
@@ -199,7 +199,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	// Skin buffer
 	if (bHasSkinWeights)
 	{
-		MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, VertexBuffers);
+		MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MeshContext.NumBoneInfluences, VertexBuffers);
 		check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 		++CurrentVertexBuffer;
 	}
@@ -211,20 +211,6 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 		MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, VertexBuffers);
 		check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 		++CurrentVertexBuffer;
-	}
-
-	// Optional buffers that might be removed when converting the mesh
-
-
-
-	if (bHasSkinWeightProfiles)
-	{
-		for (const TPair<FName, FImportedSkinWeightProfileData>& Profile : LODModel.SkinWeightProfiles)
-		{
-			const uint32 ProfileId = static_cast<int32>(Context.GetSkinWeightProfileIdUnique(Profile.Key));
-			MeshBufferUtils::SetupSkinWeightProfileBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, ProfileId, VertexBuffers);
-			++CurrentVertexBuffer;
-		}
 	}
 
 	// Index buffer
@@ -1212,6 +1198,8 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		static_assert(sizeof(FBoneIndexType) == sizeof(uint16));
 
 		const TArray<FSkinWeightProfileInfo>& SkinWeightProfilesInfo = SkeletalMesh->GetSkinWeightProfiles();
+		MutableMesh->SkinWeightProfiles.Reserve(SkinWeightProfilesInfo.Num());
+
 		for (const FSkinWeightProfileInfo& Profile : SkinWeightProfilesInfo)
 		{
 			const FImportedSkinWeightProfileData* ImportedProfileData = LODModel.SkinWeightProfiles.Find(Profile.Name);
@@ -1220,90 +1208,109 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 				continue;
 			}
 
-			const uint32 ProfileId = static_cast<int32>(Context.GetSkinWeightProfileIdUnique(Profile.Name));
-
-			const int32 ProfileIndex = Context.SkinWeightProfilesInfo.AddUnique({ Profile.Name, ProfileId, false, 0 });
-			FMutableSkinWeightProfileInfo& MutSkinWeightProfileInfo = Context.SkinWeightProfilesInfo[ProfileIndex];
-
-			const FName PlatformName = *Context.Options.TargetPlatform->PlatformName();
-			MutSkinWeightProfileInfo.DefaultProfile = MutSkinWeightProfileInfo.DefaultProfile || Profile.DefaultProfile.GetValueForPlatform(PlatformName);
-			MutSkinWeightProfileInfo.DefaultProfileFromLODIndex = FMath::Min(MutSkinWeightProfileInfo.DefaultProfileFromLODIndex, Profile.DefaultProfileFromLODIndex.GetValueForPlatform(PlatformName));
-
-			int32 BufferIndex = INDEX_NONE;
-			int32 ChannelIndex = INDEX_NONE;
-			MutableMesh->GetVertexBuffers().FindChannel(UE::Mutable::Private::EMeshBufferSemantic::AltSkinWeight, ProfileId, &BufferIndex, &ChannelIndex);
-
-			if (BufferIndex == INDEX_NONE)
-			{
-				check(false);
-				continue;
-			}
-
-			UE::Mutable::Private::FMeshBuffer& VertexBuffer = MutableMesh->GetVertexBuffers().Buffers[BufferIndex];
-			uint8* DestData = VertexBuffer.Data.GetData();
-			const int32 DestDataSize = VertexBuffer.ElementSize;
-
 			if (ImportedProfileData->SkinWeights.Num() != LODModel.NumVertices)
 			{
 				UE_LOGF(LogMutable, Display, "Invalid data found in SkeletalMesh [%ls] when converting SkinWeightProfiles. Regenerate and save the SkeletalMesh.", *SkeletalMesh->GetName());
-				
-				FMemory::Memset(DestData, 0, DestDataSize * VertexCount);
 				continue;
 			}
 
-			const int32 NumChannels = VertexBuffer.Channels.Num();
-			check(NumChannels == 3);
+			TBitArray<> DifferentWeights;
+			DifferentWeights.Init(false, VertexCount);
 
-			const int32 MaxSectionBoneInfluences = MeshContextRef.SourceNumBoneInfluences;
-			const int32 NumBoneInfluences = VertexBuffer.Channels[1].ComponentCount;
-
-			const UE::Mutable::Private::EMeshBufferFormat BoneIndicesFormat = VertexBuffer.Channels[1].Format;
-			const UE::Mutable::Private::EMeshBufferFormat BoneWeightFormat = VertexBuffer.Channels[2].Format;
-
-			const int32 BoneIndicesSizeBytes = UE::Mutable::Private::GetMeshFormatData(BoneIndicesFormat).SizeInBytes * NumBoneInfluences;
-			const int32 BoneWeightsSizeBytes = UE::Mutable::Private::GetMeshFormatData(BoneWeightFormat).SizeInBytes * NumBoneInfluences;
-
-			const uint16 MaxBoneWeightValue = BoneWeightFormat == UE::Mutable::Private::EMeshBufferFormat::NUInt16 ? MAX_uint16 : MAX_uint8;
-
-			uint16 InfluenceBones[MAX_TOTAL_INFLUENCES];
-			uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES];
-
+			int32 NumDifferentWeights = 0;
 			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 			{
 				const FRawSkinWeight& SkinWeight = ImportedProfileData->SkinWeights[VertexIndex + MeshSection.BaseVertexIndex];
 
-				if (FMemory::Memcmp(&Vertices[VertexIndex].InfluenceBones[0], &SkinWeight.InfluenceBones[0], SourceDataSizeBytes) == 0
-					&&
-					FMemory::Memcmp(&Vertices[VertexIndex].InfluenceWeights[0], &SkinWeight.InfluenceWeights[0], SourceDataSizeBytes) == 0)
+				if (FMemory::Memcmp(&Vertices[VertexIndex].InfluenceBones[0], &SkinWeight.InfluenceBones[0], SourceDataSizeBytes) != 0
+					||
+					FMemory::Memcmp(&Vertices[VertexIndex].InfluenceWeights[0], &SkinWeight.InfluenceWeights[0], SourceDataSizeBytes) != 0)
 				{
-					FMemory::Memset(DestData, 0, DestDataSize);
-					DestData += DestDataSize;
+					DifferentWeights[VertexIndex] = true;
+					++NumDifferentWeights;
+				}
+			}
+
+			if (NumDifferentWeights == 0)
+			{
+				continue;
+			}
+
+			UE::Mutable::Private::FSkinWeightProfile& SkinWeightProfile = MutableMesh->SkinWeightProfiles.AddDefaulted_GetRef();
+			SkinWeightProfile.Name = Profile.Name;
+
+			const FName PlatformName = *Context.Options.TargetPlatform->PlatformName();
+			SkinWeightProfile.bDefaultProfile = Profile.DefaultProfile.GetValueForPlatform(PlatformName);
+			SkinWeightProfile.DefaultProfileFromLODIndex = Profile.DefaultProfileFromLODIndex.GetValueForPlatform(PlatformName);
+
+			SkinWeightProfile.NumBoneInfluences = MeshContextRef.NumBoneInfluences;
+
+			const UE::Mutable::Private::EMeshBufferFormat BoneIndexFormat = MeshContext->TargetBoneIndexFormat;
+			const UE::Mutable::Private::EMeshBufferFormat BoneWeightFormat = MeshContext->TargetBoneWeightFormat;
+			SkinWeightProfile.bUse16BitBoneIndex = BoneIndexFormat == UE::Mutable::Private::EMeshBufferFormat::UInt16;
+			SkinWeightProfile.bUse16BitBoneWeight = BoneWeightFormat == UE::Mutable::Private::EMeshBufferFormat::NUInt16;
+
+			const uint16 MaxBoneWeightValue = SkinWeightProfile.bUse16BitBoneWeight ? MAX_uint16 : MAX_uint8;
+			const int32 MaxSectionBoneInfluences = MeshContextRef.SourceNumBoneInfluences;
+
+			const int32 NumBoneInfluences = MeshContext->NumBoneInfluences;
+			const int32 BoneIndicesStride = SkinWeightProfile.bUse16BitBoneIndex ? sizeof(uint16) * NumBoneInfluences : NumBoneInfluences;
+			const int32 BoneWeightsStride = SkinWeightProfile.bUse16BitBoneWeight ? sizeof(uint16) * NumBoneInfluences : NumBoneInfluences;
+
+
+			TMap<uint32, int32> SkinWeightHashToWeightIndex;
+			SkinWeightHashToWeightIndex.Reserve(NumDifferentWeights);
+
+			SkinWeightProfile.VertexIndexToInfluenceOffset.Reserve(NumDifferentWeights);
+
+			SkinWeightProfile.BoneIDs.Reserve(NumDifferentWeights * BoneIndicesStride);
+			SkinWeightProfile.BoneWeights.Reserve(NumDifferentWeights * BoneWeightsStride);
+
+			uint16 InfluenceBones[MAX_TOTAL_INFLUENCES];
+			uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES];
+
+			int32 SkinWeightIndex = 0;
+			for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+			{
+				if (!DifferentWeights[VertexIndex])
+				{
 					continue;
 				}
+
+				const FRawSkinWeight& SkinWeight = ImportedProfileData->SkinWeights[VertexIndex + MeshSection.BaseVertexIndex];
 
 				FMemory::Memcpy(&InfluenceBones[0], &SkinWeight.InfluenceBones[0], SourceDataSizeBytes);
 				FMemory::Memcpy(&InfluenceWeights[0], &SkinWeight.InfluenceWeights[0], SourceDataSizeBytes);
 
-				ConvertVertexSkinningData(&InfluenceBones[0], BoneIndicesFormat,
+				ConvertVertexSkinningData(&InfluenceBones[0], BoneIndexFormat,
 					&InfluenceWeights[0], BoneWeightFormat, NumBoneInfluences, MaxBoneWeightValue, MeshContextRef);
 
-				int32 SkinWeightVertexHash = 0;
+				// TODO: Add proper hashing to avoid collisions
+				uint32 SkinWeightVertexHash = 0;
 				for (int32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluences; ++InfluenceIndex)
 				{
 					SkinWeightVertexHash = HashCombine(SkinWeightVertexHash, InfluenceBones[InfluenceIndex]);
 					SkinWeightVertexHash = HashCombine(SkinWeightVertexHash, InfluenceWeights[InfluenceIndex]);
 				}
 
-				FMemory::Memcpy(DestData, &SkinWeightVertexHash, sizeof(int32));
-				DestData += sizeof(int32);
-				FMemory::Memcpy(DestData, &InfluenceBones[0], BoneIndicesSizeBytes);
-				DestData += BoneIndicesSizeBytes;
-				FMemory::Memcpy(DestData, &InfluenceWeights[0], BoneWeightsSizeBytes);
-				DestData += BoneWeightsSizeBytes;
+				if (int32* WeightIndex = SkinWeightHashToWeightIndex.Find(SkinWeightVertexHash))
+				{
+					SkinWeightProfile.VertexIndexToInfluenceOffset.Emplace(VertexIndex, *WeightIndex);
+					continue;
+				}
+
+				SkinWeightProfile.BoneIDs.SetNumUninitialized((SkinWeightIndex + 1) * BoneIndicesStride);
+				SkinWeightProfile.BoneWeights.SetNumUninitialized((SkinWeightIndex + 1) * BoneWeightsStride);
+
+				FMemory::Memcpy(SkinWeightProfile.BoneIDs.GetData() + SkinWeightIndex * BoneIndicesStride, &InfluenceBones[0], BoneIndicesStride);
+				FMemory::Memcpy(SkinWeightProfile.BoneWeights.GetData() + SkinWeightIndex * BoneWeightsStride, &InfluenceWeights[0], BoneWeightsStride);
+
+				SkinWeightProfile.VertexIndexToInfluenceOffset.Emplace(VertexIndex, SkinWeightIndex);
+				SkinWeightHashToWeightIndex.Add(SkinWeightVertexHash, SkinWeightIndex);
+
+				++SkinWeightIndex;
 			}
 		}
-
-		NextBufferIndex += LODModel.SkinWeightProfiles.Num();
 	}
 
 

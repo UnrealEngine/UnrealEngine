@@ -49,18 +49,6 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 			MeshContext->SurfaceIDs[LODIndex][SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
 		}
 	}
-
-	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
-	{
-		const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
-			[&SkinWeightProfile](const FMutableSkinWeightProfileInfo& P) { return P.Name == SkinWeightProfile.Name; });
-
-		if (ensure(ProfileInfo))
-		{
-			MeshContext->SkinWeightProfileIDs.Add({ ProfileInfo->NameId, ProfileInfo->Name });
-		}
-	}
 }
 
 

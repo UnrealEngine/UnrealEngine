@@ -405,36 +405,6 @@ struct FAnimBpOverridePhysicsAssetsInfo
 };
 
 
-USTRUCT()
-struct FMutableSkinWeightProfileInfo
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableSkinWeightProfileInfo() {};
-
-	FMutableSkinWeightProfileInfo(FName InName, uint32 InNameId, bool InDefaultProfile, int8 InDefaultProfileFromLODIndex) : Name(InName),
-		NameId(InNameId), DefaultProfile(InDefaultProfile), DefaultProfileFromLODIndex(InDefaultProfileFromLODIndex) {};
-
-	UPROPERTY()
-	FName Name;
-
-	UPROPERTY()
-	uint32 NameId = 0;
-
-	UPROPERTY()
-	bool DefaultProfile = false;
-
-	UPROPERTY(meta = (ClampMin = 0))
-	int8 DefaultProfileFromLODIndex = 0;
-
-	CUSTOMIZABLEOBJECT_API bool operator==(const FMutableSkinWeightProfileInfo& Other) const;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info);
-#endif
-};
-
-
 // TODO: Optimize this struct
 USTRUCT()
 struct FMutableStreamableBlock
@@ -912,9 +882,6 @@ public:
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysiscAssetsInfo;
 
 	UPROPERTY()
-	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
-
-	UPROPERTY()
 	TArray<FMutableModelImageProperties> ImageProperties;
 	
 	/** Parameter UI metadata information for all the dependencies of this Customizable Object. */
@@ -1370,6 +1337,8 @@ enum class ECustomizableObjectVersions : int32
 
 	RemoveSurfaceMetadata,
 	
+	SkinWeightProfilesCore,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
