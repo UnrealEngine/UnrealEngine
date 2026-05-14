@@ -152,7 +152,8 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditorContextObject::GetBa
 
 const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const
 {
-	return EditorMode->GetCurrentEditingCache()->GetSavedIsolationTriangles();
+	static const TArray<int32> Empty;
+	return (EditorMode.IsValid() && EditorMode->GetCurrentEditingCache()) ? EditorMode->GetCurrentEditingCache()->GetSavedIsolationTriangles() : Empty;
 }
 
 void USkeletalMeshEditorContextObject::BindTo(ISkeletalMeshEditingInterface* InEditingInterface)
