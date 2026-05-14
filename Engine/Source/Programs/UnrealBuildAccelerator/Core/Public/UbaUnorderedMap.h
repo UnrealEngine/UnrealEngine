@@ -8,12 +8,7 @@
 
 namespace uba
 {
-	// Minimal std::unordered_map/set replacement.
-	//
-	// Design: separate chaining with heap-allocated nodes. *Values never move*
-	// across insert/erase. Only the bucket pointer array is reallocated on
-	// rehash; node addresses (and therefore iterators/pointers/refs to
-	// elements) remain valid.
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	namespace detail
 	{
@@ -27,13 +22,9 @@ namespace uba
 		}
 	}
 
-	// Extra `Alloc` template param is accepted but *ignored* for compatibility
-	// with legacy `UnorderedMap<K, V, Hash, Eq, GrowingAllocator>` sites.
-	// The node-stable impl always uses std::allocator (or mimalloc) internally.
-	template<typename Key, typename Value,
-	         typename Hash = std::hash<Key>,
-	         typename KeyEqual = std::equal_to<>,
-	         typename Alloc = Allocator<std::pair<const Key, Value>>>
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<>, typename NodeAlloc = Allocator, typename BucketAlloc = Allocator>
 	class UnorderedMap
 	{
 	public:
@@ -60,9 +51,6 @@ namespace uba
 				: kv(std::forward<P>(p))
 				, next(n) {}
 		};
-
-		using NodeAlloc   = Allocator<Node>;
-		using BucketAlloc = Allocator<Node*>;
 
 	public:
 		class const_iterator;
@@ -139,7 +127,7 @@ namespace uba
 		// Compatibility ctor: old GrowingUnorderedMap took a MemoryBlock& to
 		// feed its arena allocator. The new node-stable map allocates directly
 		// via the std allocator, so we just ignore the block.
-		explicit UnorderedMap(MemoryBlock&) {}
+		explicit UnorderedMap(const NodeAlloc& na, const BucketAlloc& ba = {}) : m_nodeAlloc(na), m_bucketAlloc(ba) {}
 
 		// Compatibility ctor: allow `UnorderedMap(reserveCount)` style.
 		explicit UnorderedMap(size_type reserveCount) { if (reserveCount) reserve(reserveCount); }
@@ -154,7 +142,7 @@ namespace uba
 		~UnorderedMap()
 		{
 			clear();
-			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 		}
 
 		UnorderedMap& operator=(const UnorderedMap& o)
@@ -391,7 +379,7 @@ namespace uba
 
 		Node* create_node_piecewise(Node* next, const Key& k)
 		{
-			Node* n = m_nodeAlloc.allocate(1);
+			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple());
 			return n;
 		}
@@ -399,7 +387,7 @@ namespace uba
 		template<typename... Args>
 		Node* create_node_piecewise_args(Node* next, const Key& k, Args&&... args)
 		{
-			Node* n = m_nodeAlloc.allocate(1);
+			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::piecewise_construct,
 			             std::forward_as_tuple(k),
 			             std::forward_as_tuple(std::forward<Args>(args)...));
@@ -409,7 +397,7 @@ namespace uba
 		template<typename P>
 		Node* create_node_from_pair(Node* next, P&& p)
 		{
-			Node* n = m_nodeAlloc.allocate(1);
+			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::forward<P>(p));
 			return n;
 		}
@@ -417,7 +405,7 @@ namespace uba
 		void destroy_node(Node* n)
 		{
 			n->~Node();
-			m_nodeAlloc.deallocate(n, 1);
+			m_nodeAlloc.deallocate(n, sizeof(Node), alignof(Node));
 		}
 
 		void ensure_capacity()
@@ -429,7 +417,7 @@ namespace uba
 
 		void rehash(size_type newCount)
 		{
-			Node** newBuckets = m_bucketAlloc.allocate(newCount);
+			Node** newBuckets = (Node**)m_bucketAlloc.allocate(sizeof(Node*)*newCount, alignof(Node*));
 			for (size_type i = 0; i < newCount; ++i) newBuckets[i] = nullptr;
 			if (m_buckets)
 			{
@@ -445,7 +433,7 @@ namespace uba
 						n = nx;
 					}
 				}
-				m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+				m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 			}
 			m_buckets = newBuckets;
 			m_bucketCount = newCount;
@@ -458,14 +446,9 @@ namespace uba
 		BucketAlloc m_bucketAlloc;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// ---- UnorderedSet ----
-	// Same chain design, Key-only node. Extra `Alloc` template param accepted
-	// but ignored — see UnorderedMap comment above.
-	template<typename Key,
-	         typename Hash = std::hash<Key>,
-	         typename KeyEqual = std::equal_to<>,
-	         typename Alloc = Allocator<Key>>
+	template<typename Key, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<>, typename NodeAlloc = Allocator, typename BucketAlloc = Allocator>
 	class UnorderedSet
 	{
 	public:
@@ -481,9 +464,6 @@ namespace uba
 			template<typename K_>
 			Node(Node* n, K_&& k) : key(std::forward<K_>(k)), next(n) {}
 		};
-
-		using NodeAlloc   = Allocator<Node>;
-		using BucketAlloc = Allocator<Node*>;
 
 	public:
 		class const_iterator
@@ -518,7 +498,7 @@ namespace uba
 
 		UnorderedSet() = default;
 
-		explicit UnorderedSet(MemoryBlock&) {}
+		explicit UnorderedSet(const NodeAlloc& na, const BucketAlloc& ba = {}) : m_nodeAlloc(na), m_bucketAlloc(ba) {}
 
 		explicit UnorderedSet(size_type reserveCount)
 		{
@@ -535,7 +515,7 @@ namespace uba
 		~UnorderedSet()
 		{
 			clear();
-			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 		}
 
 		UnorderedSet& operator=(const UnorderedSet& o)
@@ -549,7 +529,7 @@ namespace uba
 			if (this != &o)
 			{
 				clear();
-				if (m_buckets) m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+				if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 				m_buckets = nullptr; m_bucketCount = 0; m_size = 0;
 				swap(o);
 			}
@@ -703,7 +683,7 @@ namespace uba
 		template<typename K_>
 		Node* create_node(Node* next, K_&& k)
 		{
-			Node* n = m_nodeAlloc.allocate(1);
+			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::forward<K_>(k));
 			return n;
 		}
@@ -711,7 +691,7 @@ namespace uba
 		void destroy_node(Node* n)
 		{
 			n->~Node();
-			m_nodeAlloc.deallocate(n, 1);
+			m_nodeAlloc.deallocate(n, sizeof(Node), alignof(Node));
 		}
 
 		void ensure_capacity()
@@ -722,7 +702,7 @@ namespace uba
 
 		void rehash(size_type newCount)
 		{
-			Node** newBuckets = m_bucketAlloc.allocate(newCount);
+			Node** newBuckets = (Node**)m_bucketAlloc.allocate(sizeof(Node*)*newCount, alignof(Node*));
 			for (size_type i = 0; i < newCount; ++i) newBuckets[i] = nullptr;
 			if (m_buckets)
 			{
@@ -738,7 +718,7 @@ namespace uba
 						n = nx;
 					}
 				}
-				m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+				m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 			}
 			m_buckets = newBuckets;
 			m_bucketCount = newCount;
@@ -751,13 +731,10 @@ namespace uba
 		BucketAlloc m_bucketAlloc;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// GrowingUnorderedMap used to mean "std::unordered_map with a
-	// MemoryBlock-backed allocator". With the new node-stable UnorderedMap,
-	// we no longer need a separate container — treat it as an alias.
-	template<typename Key, typename Value,
-	         typename Hash = std::hash<Key>,
-	         typename KeyEqual = std::equal_to<Key>,
-	         typename Alloc = GrowingAllocator<std::pair<const Key, Value>>>
-	using GrowingUnorderedMap = UnorderedMap<Key, Value, Hash, KeyEqual, Alloc>;
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<Key>, typename NodeAlloc = GrowingAllocator>
+	using GrowingUnorderedMap = UnorderedMap<Key, Value, Hash, KeyEqual, NodeAlloc>;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

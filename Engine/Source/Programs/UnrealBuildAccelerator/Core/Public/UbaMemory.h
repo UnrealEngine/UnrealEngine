@@ -26,40 +26,16 @@ namespace uba
 
 
 	#if UBA_USE_MIMALLOC
-	template<typename Type>
-	class Allocator {
-
-	public:
-		using value_type = Type;
-
+	struct Allocator
+	{
 		Allocator() {}
 		Allocator(const Allocator& o) {}
 		Allocator(Allocator&& o) noexcept {}
 		constexpr bool operator==(const Allocator&) const noexcept { return true; }
-		template <class _Other>
-		constexpr Allocator(const Allocator<_Other>&) noexcept {}
-
-		value_type* allocate(u64 n) { return (value_type*)mi_malloc_aligned(sizeof(value_type)*n, alignof(value_type)); }
-		void deallocate(value_type* p, u64 n) { mi_free_size_aligned(p, sizeof(value_type)*n, alignof(value_type)); }
-		bool try_grow_in_place(value_type* p, u64 /*oldCount*/, u64 newCount) { return mi_expand(p, sizeof(value_type) * newCount) != nullptr; }
-		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
-	};
-	#elif 0
-	template<typename Type>
-	class Allocator {
-	public:
-		using value_type = Type;
-
-		Allocator() {}
-		Allocator(const Allocator& o) {}
-		Allocator(Allocator&& o) noexcept {}
-		constexpr bool operator==(const Allocator&) const noexcept { return true; }
-		template <class _Other>
-		constexpr Allocator(const Allocator<_Other>&) noexcept {}
-
-		value_type* allocate(u64 n) { return (value_type*)aligned_alloc(16, AlignUp(sizeof(value_type)*n, 16)); }
-		void deallocate(value_type* p, u64 n) { free(p); }
-		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
+		template <class _Other> constexpr Allocator(const Allocator&) noexcept {}
+		void* allocate(u64 size, u64 align) { return mi_malloc_aligned(size, align); }
+		void deallocate(void* p, u64 size, u64 align) { mi_free_size_aligned(p, size, align); }
+		bool try_grow_in_place(void* p, u64 /*oldSize*/, u64 newSize) { return mi_expand(p, newSize) != nullptr; }
 	};
 	#elif UBA_STUB_BUILD
 	// Freestanding stub Allocator: chained mmap arena + per-size-class freelists.
@@ -73,12 +49,21 @@ namespace uba
 		Allocator() = default;
 		template <class _Other> constexpr Allocator(const Allocator<_Other>&) noexcept {}
 		constexpr bool operator==(const Allocator&) const noexcept { return true; }
-		Type* allocate(u64 n) { return (Type*)StubAllocatorAllocate(sizeof(Type) * n, alignof(Type)); }
-		void deallocate(Type* p, u64 n) { StubAllocatorFree(p, sizeof(Type) * n, alignof(Type)); }
+		void* allocate(u64 size, u64 align) { return (Type*)StubAllocatorAllocate(size, align); }
+		void deallocate(void* p, u64 size, u64 align) { StubAllocatorFree(p, size, align); }
 	};
 	#else
-	template<typename Type>
-	using Allocator = std::allocator<Type>;
+	struct Allocator
+	{
+		Allocator() {}
+		Allocator(const Allocator& o) {}
+		Allocator(Allocator&& o) noexcept {}
+		constexpr bool operator==(const Allocator&) const noexcept { return true; }
+		template <class _Other> constexpr Allocator(const Allocator&) noexcept {}
+		void* allocate(u64 size, u64 align) { return aligned_alloc(align, size); }
+		void deallocate(void* p, u64 size, u64 align) { free(p); }
+		bool try_grow_in_place(void* p, u64 /*oldSize*/, u64 newSize) { return false; }
+	};
 	#endif
 
 	struct MemoryBlock
@@ -110,39 +95,34 @@ namespace uba
 	};
 
 
-	template<typename Type>
 	class GrowingAllocator
 	{
 	public:
-		using value_type = Type;
-
 		GrowingAllocator(MemoryBlock& block) : m_block(&block) {}
 		GrowingAllocator(const GrowingAllocator& o) : m_block(o.m_block) {}
 		GrowingAllocator(GrowingAllocator&& o) noexcept : m_block(o.m_block) {}
-		template <class _Other>
-		constexpr GrowingAllocator(const GrowingAllocator<_Other>& o) noexcept : m_block(o.m_block) {}
 
-		value_type* allocate(u64 n)
+		void* allocate(u64 size, u64 align)
 		{
-			return (value_type*)m_block->Allocate(sizeof(value_type)*n, alignof(value_type), TC("GrowingAllocator"));
+			return m_block->Allocate(size, align, TC("GrowingAllocator"));
 		}
 
 		/// @warning Naive implementation, assumes `p` is valid.
-		void deallocate(value_type* p, u64 n)
+		void deallocate(void* p, u64 size, u64 align)
 		{
-			(void)n;
+			(void)size;(void)align;
 			m_block->Free(p);
 		}
 
 		// Extend in place if `p` is still at the bump tail. Lets Vector grow without copy+leak.
-		bool try_grow_in_place(value_type* p, u64 oldCount, u64 newCount)
+		bool try_grow_in_place(void* p, u64 oldSize, u64 newSize)
 		{
-			return m_block->TryGrowTail(p, oldCount * sizeof(value_type), newCount * sizeof(value_type));
+			return m_block->TryGrowTail(p, oldSize, newSize);
 		}
 
 		u64 max_size() const
 		{
-			return static_cast<size_t>(-1) / sizeof(value_type);
+			return static_cast<size_t>(-1);
 		}
 
 		bool operator==(const GrowingAllocator& o) const { return m_block == o.m_block; }
