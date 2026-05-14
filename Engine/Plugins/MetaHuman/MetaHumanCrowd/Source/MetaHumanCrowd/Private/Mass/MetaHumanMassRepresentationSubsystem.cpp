@@ -61,23 +61,13 @@ namespace UE::MetaHuman::Private
 	// Flattens an InstancedMaterialData TMap (keyed by material slot name) into the positional
 	// MaterialOverrides array consumed by the MassRepresentation visualization pipeline.
 	//
-	// If InBaselineOverrides is non-empty it is used as the starting layer (positional, indexed
-	// by slot). The TMap entries are then written on top, so per-instance overrides take
-	// precedence on the slots they cover while the baseline survives on slots the instance map
-	// doesn't touch.
 	void BuildMaterialOverridesArray(
 		TNotNull<const USkinnedAsset*> Asset,
 		const TMap<FName, TObjectPtr<UMaterialInterface>>& InInstancedMaterialData,
-		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides,
-		TConstArrayView<TObjectPtr<UMaterialInterface>> InBaselineOverrides = {})
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides)
 	{
 		const TArray<FSkeletalMaterial>& AssetMaterials = Asset->GetMaterials();
 		OutMaterialOverrides.Reset();
-		OutMaterialOverrides.Reserve(AssetMaterials.Num());
-		for (const TObjectPtr<UMaterialInterface>& Baseline : InBaselineOverrides)
-		{
-			OutMaterialOverrides.Emplace(Baseline);
-		}
 		OutMaterialOverrides.SetNum(AssetMaterials.Num());
 
 		for (const TPair<FName, TObjectPtr<UMaterialInterface>>& MatDataPair : InInstancedMaterialData)
@@ -181,7 +171,7 @@ int32 UMetaHumanMassRepresentationSubsystem::FindRegistryIndexForInstance(const 
 	return INDEX_NONE;
 }
 
-int32 UMetaHumanMassRepresentationSubsystem::BuildAndAddInstanceRepresentation(UMetaHumanInstance* Instance, TConstArrayView<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
+int32 UMetaHumanMassRepresentationSubsystem::BuildAndAddInstanceRepresentation(UMetaHumanInstance* Instance)
 {
 	if (!Instance)
 	{
@@ -224,8 +214,7 @@ int32 UMetaHumanMassRepresentationSubsystem::BuildAndAddInstanceRepresentation(U
 		UE::MetaHuman::Private::BuildMaterialOverridesArray(
 			AssemblyOutput->InstancedFaceMesh,
 			AssemblyOutput->InstancedFaceMaterialOverrides,
-			FaceMeshDescription.MaterialOverrides,
-			HeadMaterialOverrides);
+			FaceMeshDescription.MaterialOverrides);
 
 		MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
 		CustomData.Add(FaceMeshDescription, AssemblyOutput->InstancedFaceMeshCustomDataFloats);
@@ -360,7 +349,7 @@ void UMetaHumanMassRepresentationSubsystem::ReleaseRegistryEntry(int32 RegistryI
 	FreeRegistrySlots.Add(RegistryIndex);
 }
 
-TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
+TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData)
 {
 	TArray<uint32> UsedIds;
 	for (UMetaHumanInstance* Instance : InstanceData)
@@ -384,7 +373,7 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 			continue;
 		}
 
-		const int32 NewIndex = BuildAndAddInstanceRepresentation(Instance, HeadMaterialOverrides);
+		const int32 NewIndex = BuildAndAddInstanceRepresentation(Instance);
 		if (NewIndex != INDEX_NONE)
 		{
 			UsedIds.Add(static_cast<uint32>(NewIndex));
@@ -416,7 +405,7 @@ FMetaHumanCrowdAppearanceHandle UMetaHumanMassRepresentationSubsystem::RegisterI
 		return FMetaHumanCrowdAppearanceHandle(static_cast<uint32>(ExistingIndex));
 	}
 
-	const int32 NewIndex = BuildAndAddInstanceRepresentation(Instance, /*HeadMaterialOverrides*/ {});
+	const int32 NewIndex = BuildAndAddInstanceRepresentation(Instance);
 	if (NewIndex == INDEX_NONE)
 	{
 		UE_LOGFMT(LogMetaHumanMassRepresentation, Error,
