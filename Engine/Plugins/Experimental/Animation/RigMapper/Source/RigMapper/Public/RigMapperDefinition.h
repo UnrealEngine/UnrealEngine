@@ -220,6 +220,31 @@ public:
 		}
 	}
 
+	static int32 GetMaxInputCount(ERigMapperMathOperation Op)
+	{
+		switch (Op)
+		{
+		case ERigMapperMathOperation::Abs:
+		case ERigMapperMathOperation::Negate:
+		case ERigMapperMathOperation::Floor:
+		case ERigMapperMathOperation::Ceil:
+		case ERigMapperMathOperation::Round:
+			return 1;
+		case ERigMapperMathOperation::Clamp:
+		case ERigMapperMathOperation::Lerp:
+			return 3;
+		case ERigMapperMathOperation::Min:
+		case ERigMapperMathOperation::Max:
+		case ERigMapperMathOperation::Average:
+		case ERigMapperMathOperation::Divide:
+		case ERigMapperMathOperation::Multiply:
+		case ERigMapperMathOperation::Sum:
+			return INT32_MAX;
+		default:
+			return INT32_MAX;
+		}
+	}
+
 	bool operator==(const FRigMapperMathFeature& InOther) const
 	{
 		if (Operation != InOther.Operation)
