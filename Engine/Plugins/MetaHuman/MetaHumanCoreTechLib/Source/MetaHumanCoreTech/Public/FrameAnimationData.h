@@ -40,15 +40,6 @@ enum class EFrameAnimationDataType : uint8
 
 ENUM_CLASS_FLAGS(EFrameAnimationDataType)
 
-/** How to handle frames without valid solve data (face or body). */
-UENUM()
-enum class EUnsolvedFrameBehavior : uint8
-{
-	LastValidFrame    UMETA(DisplayName = "Last Valid Frame"),
-	NeutralPose       UMETA(DisplayName = "Neutral Pose")
-};
-
-
 USTRUCT(BlueprintType)
 struct FFrameAnimationData
 {

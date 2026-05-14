@@ -15,8 +15,6 @@ namespace UE::MetaHuman::Pipeline
 	class FHyprsenseRealtimeNode;
 }
 
-class FAnimationPassthroughWithCache;
-
 class METAHUMANLOCALLIVELINKSOURCE_API FMetaHumanVideoBaseLiveLinkSubject : public FMetaHumanMediaSamplerLiveLinkSubject
 {
 public:
@@ -29,8 +27,6 @@ public:
 	void SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage);
 	void SetRotation(EMetaHumanVideoRotation InRotation);
 	void SetFocalLength(float bInFocalLength);
-	void SetAllowedHeadRotation(float InLeftRight, float InUpDown);
-	void SetHeadRotationHandler(EUnsolvedFrameBehavior InHandler);
 
 	void MarkNeutralFrame();
 
@@ -68,5 +64,4 @@ private:
 	TSharedPtr<UE::MetaHuman::Pipeline::FVideoSourceNode> VideoSource;
 	TSharedPtr<UE::MetaHuman::Pipeline::FUEImageRotateNode> Rotation;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;
-	TSharedPtr<FAnimationPassthroughWithCache> AnimationPassthroughWithCache;
 };

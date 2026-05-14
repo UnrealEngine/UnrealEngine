@@ -9,59 +9,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Log, All);
 
-class FAnimationPassthroughWithCache : public UE::MetaHuman::Pipeline::FNode
-{
-public:
-
-	FAnimationPassthroughWithCache(const FString& InName)
-		: FNode("AnimationPassthroughWithCache", InName)
-	{
-		using namespace UE::MetaHuman::Pipeline;
-
-		Pins.Add(FPin("Animation In", EPinDirection::Input, EPinType::Animation));
-		Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
-	}
-
-	virtual bool Process(const TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData>& InPipelineData) override
-	{
-		FFrameAnimationData Animation = InPipelineData->GetData<FFrameAnimationData>(Pins[0]);
-
-		if (Animation.AnimationQuality == EFrameAnimationQuality::Undefined || Animation.AnimationData.IsEmpty())
-		{
-			if (!PreviousAnimationData.IsEmpty())
-			{
-				Animation.AnimationData = PreviousAnimationData;
-
-				Animation.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
-				Animation.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
-
-				Animation.AnimationQuality = EFrameAnimationQuality::PostFiltered;
-				check(Animation.AnimationData.Num() == 251);
-			}
-		}
-		else
-		{
-			PreviousAnimationData = Animation.AnimationData;
-		}
-
-		InPipelineData->SetData<FFrameAnimationData>(Pins[1], MoveTemp(Animation));
-
-		return true;
-	}
-
-	FString AnimationName = "animation"; // User friendly name of animation inputs used for logging
-
-	enum ErrorCode
-	{
-		UnknownControlValue = 0
-	};
-
-private:
-
-	TMap<FString, float> PreviousAnimationData;
-};
-
-
 
 FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings) : FMetaHumanMediaSamplerLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
 {
@@ -85,18 +32,14 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 		UE_LOGF(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, "Failed to load realtime model");
 	}
 
-	AnimationPassthroughWithCache = MakeShared<FAnimationPassthroughWithCache>("AnimationPassthroughWithCache");
-
 	Pipeline.AddNode(VideoSource);
 	Pipeline.AddNode(Rotation);
 	Pipeline.AddNode(NeutralFrame);
 	Pipeline.AddNode(RealtimeMonoSolver);
-	Pipeline.AddNode(AnimationPassthroughWithCache);
 
 	Pipeline.MakeConnection(VideoSource, Rotation);
 	Pipeline.MakeConnection(Rotation, NeutralFrame);
 	Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
-	Pipeline.MakeConnection(RealtimeMonoSolver, AnimationPassthroughWithCache);
 
 	SetHeadOrientation(InSettings->bHeadOrientation);
 	SetHeadTranslation(InSettings->bHeadTranslation);
@@ -104,8 +47,6 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 	SetMonitorImage(InSettings->MonitorImage);
 	SetRotation(InSettings->Rotation);
 	SetFocalLength(InSettings->FocalLength);
-	SetAllowedHeadRotation(InSettings->HeadAllowedRotationLeftRight, InSettings->HeadAllowedRotationUpDown);
-	SetHeadRotationHandler(InSettings->HeadRotationHandler);
 
 	SolverStates.SetNumZeroed(StaticEnum<EHyprsenseRealtimeNodeState>()->NumEnums() - 1);
 }
@@ -181,16 +122,6 @@ void FMetaHumanVideoBaseLiveLinkSubject::SetFocalLength(float InFocalLength)
 	RealtimeMonoSolver->SetFocalLength(InFocalLength);
 }
 
-void FMetaHumanVideoBaseLiveLinkSubject::SetAllowedHeadRotation(float InLeftRight, float InUpDown)
-{
-	RealtimeMonoSolver->SetHeadAllowedRotation(InLeftRight, InUpDown);
-}
-
-void FMetaHumanVideoBaseLiveLinkSubject::SetHeadRotationHandler(EUnsolvedFrameBehavior InHandler)
-{
-	RealtimeMonoSolver->SetHeadRotationErrorHandler(InHandler);
-}
-
 void FMetaHumanVideoBaseLiveLinkSubject::MarkNeutralFrame()
 {
 	NeutralFrame->bIsNeutralFrame = true;
@@ -201,7 +132,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	int32 SolverState = InPipelineData->GetData<int32>(RealtimeMonoSolver->Name + TEXT(".State Out"));
 	SolverStates[SolverState]++;
 
-	Animation = InPipelineData->MoveData<FFrameAnimationData>(AnimationPassthroughWithCache->Name + TEXT(".Animation Out")); // Getting last good animation
+	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeMonoSolver->Name + TEXT(".Animation Out"));
 
 	bIsNeutralFrame = InPipelineData->GetData<bool>(NeutralFrame->Name + TEXT(".Neutral Frame Out"));
 	if (bIsNeutralFrame)

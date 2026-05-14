@@ -2747,7 +2747,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				return false;
 			}
 
-			const bool bUseRefPoseForUnsolved = (InExportSettings->BodyUnsolvedBehavior == EUnsolvedFrameBehavior::NeutralPose);
+			const bool bUseRefPoseForUnsolved = (InExportSettings->BodyUnsolvedBehavior == EBodyUnsolvedFrameBehavior::NeutralPose);
 
 			TMap<FString, TArray<FTransform>> BoneTransform;
 			TArray<bool> SolvedFlags;

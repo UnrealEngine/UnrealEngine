@@ -8,7 +8,6 @@
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 #include "HAL/ThreadSafeBool.h"
-#include "FrameAnimationData.h"
 #include "HyprsenseRealtimeNode.generated.h"
 
 #define UE_API METAHUMANPIPELINECORE_API
@@ -36,6 +35,16 @@ enum class EHyprsenseRealtimeNodeState : uint8
 	OK,
 	NoFace,
 	SubjectTooFar,
+};
+
+/** How to handle face frames where head rotation exceeds the allowed yaw or pitch. */
+UENUM()
+enum class EFaceUnsolvedFrameBehavior : uint8
+{
+	/** Leave the frame empty. Exported curves interpolate across the gap based on the curve interpolation setting. */
+	None         UMETA(DisplayName = "None"),
+	/** Fill the frame with a neutral face pose. */
+	NeutralPose  UMETA(DisplayName = "Neutral Pose")
 };
 
 UENUM()
@@ -135,7 +144,7 @@ public:
 	UE_API bool GetHeadStabilization() const;
 
 	UE_API void SetHeadAllowedRotation(float InLeftRight, float InUpDown);
-	UE_API void SetHeadRotationErrorHandler(EUnsolvedFrameBehavior InHandler);
+	UE_API void SetHeadRotationErrorHandler(EFaceUnsolvedFrameBehavior InHandler);
 
 	UE_API void SetNNEBackend(const FString& InNNEBackend);
 
@@ -197,7 +206,7 @@ private:
 	const float FaceScoreThreshold = 0.5;
 	float LeftRightHeadRotationThreshold = 45;
 	float UpDownHeadRotationThreshold = 30;
-	EUnsolvedFrameBehavior HeadRotationErrorHandler = EUnsolvedFrameBehavior::LastValidFrame;
+	EFaceUnsolvedFrameBehavior HeadRotationErrorHandler = EFaceUnsolvedFrameBehavior::None;
 
 	const float LandmarkAwareSmoothingThresholdInCm = 1.5f;
 	TArray<FVector2D> PreviousTrackingPoints;

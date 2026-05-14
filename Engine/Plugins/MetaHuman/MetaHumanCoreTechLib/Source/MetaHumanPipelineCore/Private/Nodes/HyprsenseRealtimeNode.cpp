@@ -972,7 +972,7 @@ void FHyprsenseRealtimeNode::SetHeadAllowedRotation(float InLeftRight, float InU
 	UpDownHeadRotationThreshold = InUpDown;
 }
 
-void FHyprsenseRealtimeNode::SetHeadRotationErrorHandler(EUnsolvedFrameBehavior InHandler)
+void FHyprsenseRealtimeNode::SetHeadRotationErrorHandler(EFaceUnsolvedFrameBehavior InHandler)
 {
 	HeadRotationErrorHandler = InHandler;
 }
@@ -1653,7 +1653,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 			else
 			{
-				if (HeadRotationErrorHandler == EUnsolvedFrameBehavior::NeutralPose)
+				if (HeadRotationErrorHandler == EFaceUnsolvedFrameBehavior::NeutralPose)
 				{
 					for (const FString& ControlName : SolverControlNames)
 					{
@@ -1705,7 +1705,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
 			if (!bFaceNotDetectedDueRotation || 
-				(bFaceNotDetectedDueRotation && HeadRotationErrorHandler == EUnsolvedFrameBehavior::NeutralPose))
+				(bFaceNotDetectedDueRotation && HeadRotationErrorHandler == EFaceUnsolvedFrameBehavior::NeutralPose))
 			{
 				AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
 
