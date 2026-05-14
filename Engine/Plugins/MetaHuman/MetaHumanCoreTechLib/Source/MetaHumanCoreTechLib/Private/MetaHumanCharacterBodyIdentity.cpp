@@ -1621,6 +1621,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::SetMesh(const TArray<FVector3f>& I
 			return translations;
 	};		
 	Eigen::Matrix<float, 3, -1> bindPose = extractTranslations(NewBodyState->GetBindPose());
+	NewBodyState->SetApplyFloorOffset(false);
 	Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
 	if (bRepositionHelperJoint)
 	{
