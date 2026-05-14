@@ -35,8 +35,11 @@ namespace SortCommonTestData
 		PCGTestsCommon::FTestData TestData;
 		UPCGSortAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGSortAttributesSettings>(TestData);
 		check(Settings);
-		Settings->InputSource = InputSource;
-		Settings->SortMethod = Method;
+		// Default is one attribute entry.
+		check(Settings->SortAttributes.Num() == 1);
+		FPCGSortAttributeEntry& Entry = Settings->SortAttributes[0];
+		Entry.InputSource = InputSource;
+		Entry.SortMethod = Method;
 		FPCGElementPtr TestElement = TestData.Settings->GetElement();
 
 		FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
@@ -214,6 +217,38 @@ bool FPCGSortPointsTest_SameValues::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSortAttributesTest_EmptyAttributes, FPCGTestBaseClass, "Plugins.PCG.SortAttributes.EmptyAttributes", PCGTestsCommon::TestFlags)
+
+bool FPCGSortAttributesTest_EmptyAttributes::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGSortAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGSortAttributesSettings>(TestData);
+	check(Settings);
+	Settings->SortAttributes.Empty();
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	const UPCGBasePointData* InputPointData = PCGTestsCommon::CreateRandomPointData(100, 42, /*bRandomDensity=*/true);
+
+	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
+	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
+	SourcePin.Data = InputPointData;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+
+	while (!TestElement->Execute(Context.Get())) {}
+
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	const FPCGTaggedData* SourceEntry = Outputs.FindByPredicate([InputPointData](const FPCGTaggedData& Output)
+	{
+		return Output.Data == static_cast<const UPCGData*>(InputPointData);
+	});
+
+	UTEST_NOT_NULL("Empty attributes forwards the input data pointer unchanged", SourceEntry);
+
+	return true;
+}
+
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSortAttributesTest_SameValues, FPCGTestBaseClass, "Plugins.PCG.SortAttributes.AttributeSet.SameValues", PCGTestsCommon::TestFlags)
 
 bool FPCGSortAttributesTest_SameValues::RunTest(const FString& Parameters)
@@ -247,6 +282,148 @@ bool FPCGSortAttributesTest_SameValues::RunTest(const FString& Parameters)
 		const PCGMetadataValueKey InValueKey = InAttribute->GetValueKey(i);
 		const PCGMetadataValueKey OutValueKey = OutAttribute->GetValueKey(i);
 		UTEST_TRUE(FString::Format(TEXT("InAttribute and OutAttribute have the same value key for the same entry key ({0} vs {1})"), { InValueKey, OutValueKey }), InValueKey == OutValueKey);
+	}
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSortAttributesTest_MultiAttribute, FPCGTestBaseClass, "Plugins.PCG.SortAttributes.AttributeSet.MultiAttribute", PCGTestsCommon::TestFlags)
+
+bool FPCGSortAttributesTest_MultiAttribute::RunTest(const FString& Parameters)
+{
+	static const FName GroupName = TEXT("Group");
+	static const FName ValueName = TEXT("Value");
+
+	UPCGParamData* InputData = NewObject<UPCGParamData>();
+	check(InputData && InputData->Metadata);
+
+	FPCGMetadataAttribute<int32>* GroupAttr = InputData->Metadata->CreateAttribute<int32>(GroupName, 0, false, false);
+	FPCGMetadataAttribute<int32>* ValueAttr = InputData->Metadata->CreateAttribute<int32>(ValueName, 0, false, false);
+	check(GroupAttr && ValueAttr);
+
+	// Unordered (Group, Value) pairs; only lex sort with Group asc + Value desc produces the expected order.
+	const TArray<TPair<int32, int32>> InputPairs = {
+		{2, 20}, {1, 10}, {3, 5}, {1, 30}, {2, 50}, {3, 40}
+	};
+
+	for (const TPair<int32, int32>& Pair : InputPairs)
+	{
+		const PCGMetadataEntryKey Entry = InputData->Metadata->AddEntry();
+		GroupAttr->SetValue(Entry, Pair.Key);
+		ValueAttr->SetValue(Entry, Pair.Value);
+	}
+
+	PCGTestsCommon::FTestData TestData;
+	UPCGSortAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGSortAttributesSettings>(TestData);
+	check(Settings);
+	Settings->SortAttributes.Empty();
+
+	FPCGSortAttributeEntry& GroupEntry = Settings->SortAttributes.AddDefaulted_GetRef();
+	GroupEntry.InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(GroupName);
+	GroupEntry.SortMethod = EPCGSortMethod::Ascending;
+
+	FPCGSortAttributeEntry& ValueEntry = Settings->SortAttributes.AddDefaulted_GetRef();
+	ValueEntry.InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(ValueName);
+	ValueEntry.SortMethod = EPCGSortMethod::Descending;
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
+	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
+	SourcePin.Data = InputData;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+	UTEST_EQUAL("Output count", Outputs.Num(), 1);
+
+	const UPCGParamData* OutParamData = Cast<UPCGParamData>(Outputs[0].Data);
+	UTEST_NOT_NULL("Output is an attribute set data", OutParamData);
+	check(OutParamData && OutParamData->Metadata);
+
+	const FPCGMetadataAttribute<int32>* OutGroup = OutParamData->Metadata->GetConstTypedAttribute<int32>(GroupName);
+	const FPCGMetadataAttribute<int32>* OutValue = OutParamData->Metadata->GetConstTypedAttribute<int32>(ValueName);
+	UTEST_NOT_NULL("Output has Group attribute", OutGroup);
+	UTEST_NOT_NULL("Output has Value attribute", OutValue);
+	check(OutGroup && OutValue);
+
+	const int64 Count = OutParamData->Metadata->GetLocalItemCount();
+	UTEST_EQUAL("Output entry count matches input", static_cast<int32>(Count), InputPairs.Num());
+
+	for (PCGMetadataEntryKey EntryIndex = 0; EntryIndex + 1 < Count; ++EntryIndex)
+	{
+		const int32 GroupA = OutGroup->GetValueFromItemKey(EntryIndex);
+		const int32 GroupB = OutGroup->GetValueFromItemKey(EntryIndex + 1);
+		UTEST_TRUE(FString::Format(TEXT("Group[{0}]={1} is less-than-or-equal to Group[{2}]={3}"), { EntryIndex, GroupA, EntryIndex + 1, GroupB }), GroupA <= GroupB);
+
+		if (GroupA == GroupB)
+		{
+			const int32 ValueA = OutValue->GetValueFromItemKey(EntryIndex);
+			const int32 ValueB = OutValue->GetValueFromItemKey(EntryIndex + 1);
+			UTEST_TRUE(FString::Format(TEXT("Within Group {0}, Value[{1}]={2} is greater-than-or-equal to Value[{3}]={4}"), { GroupA, EntryIndex, ValueA, EntryIndex + 1, ValueB }), ValueA >= ValueB);
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSortAttributesTest_StableSort, FPCGTestBaseClass, "Plugins.PCG.SortAttributes.AttributeSet.StableSort", PCGTestsCommon::TestFlags)
+
+bool FPCGSortAttributesTest_StableSort::RunTest(const FString& Parameters)
+{
+	static const FName SortKeyName = TEXT("SortKey");
+	static const FName OrderName = TEXT("Order");
+
+	UPCGParamData* InputData = NewObject<UPCGParamData>();
+	check(InputData && InputData->Metadata);
+
+	FPCGMetadataAttribute<int32>* SortKeyAttr = InputData->Metadata->CreateAttribute<int32>(SortKeyName, 0, false, false);
+	FPCGMetadataAttribute<int32>* OrderAttr = InputData->Metadata->CreateAttribute<int32>(OrderName, 0, false, false);
+	check(SortKeyAttr && OrderAttr);
+
+	// All rows share the same SortKey value so the comparator returns 0 for every pair; a stable sort must preserve the original Order sequence.
+	constexpr int32 EntryCount = 16;
+	for (int32 i = 0; i < EntryCount; ++i)
+	{
+		const PCGMetadataEntryKey Entry = InputData->Metadata->AddEntry();
+		SortKeyAttr->SetValue(Entry, 1);
+		OrderAttr->SetValue(Entry, i);
+	}
+
+	PCGTestsCommon::FTestData TestData;
+	UPCGSortAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGSortAttributesSettings>(TestData);
+	check(Settings);
+	Settings->SortAttributes.Empty();
+	Settings->bUseStableSort = true;
+
+	FPCGSortAttributeEntry& Entry = Settings->SortAttributes.AddDefaulted_GetRef();
+	Entry.InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(SortKeyName);
+	Entry.SortMethod = EPCGSortMethod::Ascending;
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
+	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
+	SourcePin.Data = InputData;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+	UTEST_EQUAL("Output count", Outputs.Num(), 1);
+
+	const UPCGParamData* OutParamData = Cast<UPCGParamData>(Outputs[0].Data);
+	UTEST_NOT_NULL("Output is an attribute set data", OutParamData);
+	check(OutParamData && OutParamData->Metadata);
+
+	const FPCGMetadataAttribute<int32>* OutOrder = OutParamData->Metadata->GetConstTypedAttribute<int32>(OrderName);
+	UTEST_NOT_NULL("Output has Order attribute", OutOrder);
+	check(OutOrder);
+
+	for (int32 i = 0; i < EntryCount; ++i)
+	{
+		UTEST_EQUAL(FString::Format(TEXT("Stable sort preserves Order[{0}]"), { i }), OutOrder->GetValueFromItemKey(i), i);
 	}
 
 	return true;
