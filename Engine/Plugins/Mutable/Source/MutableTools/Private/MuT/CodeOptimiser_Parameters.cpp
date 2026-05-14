@@ -34,6 +34,7 @@
 
 #include <array>
 
+#include "ASTOpSkeletalMeshMaterialModify.h"
 #include "ASTOpSkeletalMeshObjectConvert.h"
 
 
@@ -1620,6 +1621,15 @@ namespace UE::Mutable::Private
     			{
     				RecurseWithCurrentState(LOD.child());
     			}
+
+    			return false;
+    		}
+    		
+    	case EOpType::SK_MATERIALMODIFY:
+    		{
+    			const ASTOpSkeletalMeshMaterialModify* TypedOp = static_cast<const ASTOpSkeletalMeshMaterialModify*>(Op.get());
+    		
+    			RecurseWithCurrentState(TypedOp->SkeletalMesh.child());
 
     			return false;
     		}
