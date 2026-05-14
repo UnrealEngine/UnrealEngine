@@ -35,6 +35,8 @@ namespace PV::Utilities
 
 	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, int32 BranchIndex, const int32 CurrentPointIndex, const int32 NextPointIndex,
 	                                  const float Alpha, const int32 BudNumber, bool CalculatePixelIndex = false);
+	
+	bool DoesAssetExist(const FSoftObjectPath& InPath);
 }
 
 USTRUCT()
