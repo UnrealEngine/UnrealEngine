@@ -372,7 +372,7 @@ struct FPVHormoneAngleSettings
 	bool OverrideAxilAngle = true;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin = -90.0f, ClampMax=90.0f, UIMin=-90.0f, UIMax=90.0f, Tooltip="Base tilt from the parent axis\n\nSets the base axil angle in degrees—the tilt of the instance relative to the parent branch's direction. Acts as the lower bound when used with a ramp; higher values tilt foliage further away from the branch axis."))
-	float AxilAngle = 45.0f;
+	float AxilAngle = 35.0f;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(EditCondition="OverrideAxilAngle", XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=-1.0f, YAxisMax=1.0f, Tooltip="Ramp that varies the axil angle across the height of the plant\n\nIts output is remapped to an angle range defined by AxilAngle and AxilAngleRampUpperValue, modulated by AxilAngleRampEffect."))
 	FPVFloatRamp AxilAngleRamp;
@@ -396,7 +396,7 @@ struct FPVHormonePhyllotaxySettings
 	EPhyllotaxyType PhyllotaxyType = EPhyllotaxyType::Alternate;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides))
-	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Distichous;
+	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Octastichous;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Whorled", EditConditionHides, ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip="Minimum buds/leaves per node.\n\nSets the lower bound on the number of buds/leaves generated at each node. Guarantees at least this many instances (subject to spacing and other constraints). Should be ≤ MaximumNodeBuds. Applied when Whorled phyllotaxy is selected."))
 	int32 MinimumNodeBuds = 2;
@@ -450,7 +450,7 @@ struct FPVParametricSpacingSettings
 		SpacingRamp.InitializeLinearCurve();
 	}
 
-	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0, ClampMax=100))
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, UIMin=0, UIMax=100, ClampMin=0, ClampMax=10000))
 	int32 BranchDensity = 45;
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
@@ -496,11 +496,11 @@ struct FPVParametricPhyllotaxySettings
 		meta=(PCG_Overridable, Tooltip=
 			"Pattern for arranging buds/leaves around the stem.\n\nSelects the phyllotactic pattern used for placement (e.g., Alternate, Opposite, Whorled, Spiral). This defines the sequence and angular spacing of buds/leaves around the stem and along its length."
 		))
-	EPhyllotaxyType PhyllotaxyType = EPhyllotaxyType::Alternate;
+	EPhyllotaxyType PhyllotaxyType = EPhyllotaxyType::Spiral;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
 		meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides))
-	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Distichous;
+	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Octastichous;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
 		meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Whorled", EditConditionHides, ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip=
@@ -541,8 +541,8 @@ struct FPVParametricAngleSettings
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=360.0f))
 	float Rotation = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=-90.0f, ClampMax=90.0f, UIMin = 0.0f, UIMax = 90.0f))
-	float AxilAngle = 0.0f;
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=-90.0f, ClampMax=90.0f, UIMin = -90.0f, UIMax = 90.0f))
+	float AxilAngle = 35.0f;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=-45.0f, ClampMax=0.0f))
 	float RandomizeAxilAngleMinimum = 0.0f;
