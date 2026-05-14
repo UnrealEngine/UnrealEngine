@@ -2499,7 +2499,14 @@ void UMaterialExpressionTextureBase::PostEditChangeProperty(FPropertyChangedEven
 
 	if (IsDefaultMeshpaintTexture && PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, IsDefaultMeshpaintTexture))
 	{
-		// Check for other defaulted textures in THIS material (does not search sub levels ie functions etc, as these are ignored in the texture painter). 
+		// Material is null when this expression lives inside a UMaterialFunction; the mesh paint default
+		// only applies within a concrete UMaterial, so skip the duplicate-default check in that case.
+		if (!Material)
+		{
+			return;
+		}
+
+		// Check for other defaulted textures in THIS material (does not search sub levels ie functions etc, as these are ignored in the texture painter).
 		for (UMaterialExpression* Expression : this->Material->GetMaterial()->GetExpressions())
 		{
 			UMaterialExpressionTextureBase* TextureSample = Cast<UMaterialExpressionTextureBase>(Expression);
