@@ -7,7 +7,6 @@
 #include "UObject/Stack.h"
 
 #include "ToolsetRegistry/DelegateHandle.h"
-#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolCallExceptionHandlerInternal.h"
 
 namespace UE::ToolsetRegistry
@@ -27,10 +26,6 @@ namespace UE::ToolsetRegistry
 		if (ErrorMessage.IsSet())
 		{
 			AddToExceptionMessage(ErrorMessage.GetValue());
-
-			// Surface tool errors in the editor log so tool developers can see them
-			// even when no Python caller is around to receive the propagated exception.
-			UE_LOGF(LogToolsetRegistry, Warning, "Error running tool:\n%ls", *ErrorMessage.GetValue());
 		}
 	}
 
