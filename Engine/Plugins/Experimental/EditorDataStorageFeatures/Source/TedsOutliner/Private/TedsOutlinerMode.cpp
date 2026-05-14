@@ -141,6 +141,11 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	{
 		return Item.IsA<FTedsOutlinerTreeItem>();
 	});
+
+	if (SceneOutliner && InParams.OnRegisterInteractiveFilters.IsBound())
+	{
+		InParams.OnRegisterInteractiveFilters.Execute(*SceneOutliner);
+	}
 }
 
 FTedsOutlinerMode::~FTedsOutlinerMode()

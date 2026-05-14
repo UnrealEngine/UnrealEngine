@@ -19,6 +19,7 @@ public:
 	virtual ~UTedsLevelInstanceFactory() override = default;
 	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& InDataStorage) override;
 	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	void LevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstanceInterface, ILevelInstanceEditorModule::ELevelInstanceEditMode LevelInstanceEditMode) const;

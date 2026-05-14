@@ -6,15 +6,21 @@
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
+#include "SceneOutlinerStandaloneTypes.h"
 #include "TedsOutlinerImpl.h"
 #include "TedsOutlinerItem.h"
 #include "Filters/CustomClassFilterData.h"
 #include "TedsTableViewerUtils.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsLevelInstanceColumns.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
@@ -371,6 +377,24 @@ namespace UE::Editor::Outliner::Helpers
     				}
     			}
 
+    			if (DataStorage->HasColumns<FInLevelInstanceTag>(DataRow))
+    			{
+					if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(DataRow))
+					{
+						if (const AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+						{
+							if (!Actor->SupportsSubRootSelection())
+							{
+								const RowHandle ParentLevelInstanceRow = LevelInstance::FindContainingLevelInstanceRow(DataStorage, DataRow);
+								if (ParentLevelInstanceRow != InvalidRowHandle && !DataStorage->HasColumns<FLevelInstanceEditingColumn>(ParentLevelInstanceRow))
+								{
+									return FSlateColor(FSceneOutlinerCommonLabelData::DarkColor);
+								}
+							}
+						}
+					}
+    			}
+
     			if (const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
     			{
     				if (const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
@@ -434,5 +458,58 @@ namespace UE::Editor::Outliner::Helpers
 
 		return InvalidRowHandle;
 	}
-			
+
+	namespace LevelInstance
+	{
+		RowHandle FindContainingLevelInstanceRow(const ICoreProvider * DataStorage, RowHandle InRow)
+		{
+			if (!DataStorage || InRow == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+			if (!DataStorage->HasColumns<FInLevelInstanceTag>(InRow))
+			{
+				return InvalidRowHandle;
+			}
+			const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+			if (!DataStorage->IsValidHierarchyHandle(Hierarchy))
+			{
+				return InvalidRowHandle;
+			}
+			RowHandle Current = DataStorage->GetParentRow(Hierarchy, InRow);
+			while (Current != InvalidRowHandle)
+			{
+				if (DataStorage->HasColumns<FLevelInstanceTag>(Current))
+				{
+					return Current;
+				}
+				Current = DataStorage->GetParentRow(Hierarchy, Current);
+			}
+			return InvalidRowHandle;
+		}
+
+		bool IsInEditingLevelInstanceHierarchy(const ICoreProvider * DataStorage, RowHandle InRow)
+		{
+			if (!DataStorage || InRow == InvalidRowHandle)
+			{
+				return false;
+			}
+			const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+			if (!DataStorage->IsValidHierarchyHandle(Hierarchy))
+			{
+				return false;
+			}
+			RowHandle Current = DataStorage->GetParentRow(Hierarchy, InRow);
+			while (Current != InvalidRowHandle)
+			{
+				if (DataStorage->HasColumns<FLevelInstanceEditingColumn>(Current))
+				{
+					return true;
+				}
+				Current = DataStorage->GetParentRow(Hierarchy, Current);
+			}
+			return false;
+		}
+	}
+
 }

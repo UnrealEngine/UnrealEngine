@@ -72,4 +72,18 @@ namespace UE::Editor::Outliner::Helpers
 	// Helper function to resolve the row handle from a SceneOutlinerTreeItem
 	DataStorage::RowHandle GetRowHandleFromOutlinerItem(DataStorage::ICoreProvider& DataStorage, const DataStorage::ICompatibilityProvider& Compatibility, const DataStorage::RowHandle OutlinerRow, const ISceneOutlinerTreeItem& Item);
 
+
+	namespace LevelInstance
+	{
+		/**
+		 * Walk the EditorObjectHierarchy ancestors of InRow until a row carrying FLevelInstanceTag is found
+		 */
+		TEDSOUTLINER_API DataStorage::RowHandle FindContainingLevelInstanceRow(const DataStorage::ICoreProvider* DataStorage, DataStorage::RowHandle InRow);
+
+		/**
+		 * Returns true if any EditorObjectHierarchy ancestor of InRow carries FLevelInstanceEditingColumn
+		 */
+		TEDSOUTLINER_API bool IsInEditingLevelInstanceHierarchy(const DataStorage::ICoreProvider* DataStorage, DataStorage::RowHandle InRow);
+	}
 }
+

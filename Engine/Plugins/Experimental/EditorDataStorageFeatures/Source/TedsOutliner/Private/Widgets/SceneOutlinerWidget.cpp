@@ -6,7 +6,10 @@
 #include "ActorDesc/TedsActorDescColumns.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
+#include "Columns/TedsLevelInstanceColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "ILevelEditor.h"
@@ -14,6 +17,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
+#include "SceneOutlinerFilters.h"
 #include "SSceneOutliner.h"
 #include "TedsOutlinerContextMenuHelpers.h"
 #include "Modules/ModuleManager.h"
@@ -40,6 +44,7 @@
 #include "TedsActorTableNames.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
+#include "LevelInstance/ILevelInstanceEditorModule.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "WorldTreeItem.h"
@@ -50,6 +55,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -197,6 +203,8 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetAdditionalObserverQueries(Params);
 	GetOnCustomAddToToolbar(Params, DataStorage);
 
+	GetOnRegisterInteractiveFilters(Params, DataStorage);
+
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
 	DataStorage->AddColumn(WidgetRow, FSceneOutlinerColumn { .Outliner = Outliner });
@@ -232,6 +240,26 @@ void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataSt
 		InitSettingsColumn.CachedSettings.Add(UpdateInPIEOption, true);
 	}
 	DataStorage->AddColumn(OutlinerRow, MoveTemp(InitSettingsColumn));
+
+	// Refresh the Outliner when there is an update on the level instance edit mode so the interactivity of items is refreshed
+	if (ILevelInstanceEditorModule* LevelInstanceEditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
+	{
+		if (FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(OutlinerRow))
+		{
+			if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+			{
+				LevelInstanceEditorModule->OnLevelInstanceEditModeChanged().AddSPLambda(Outliner.Get(),
+					[WeakOutliner = OutlinerColumn->Outliner](ILevelInstanceInterface*, ILevelInstanceEditorModule::ELevelInstanceEditMode)
+					{
+						if (TSharedPtr<ISceneOutliner> PinnedOutliner = WeakOutliner.Pin())
+						{
+							PinnedOutliner->FullRefresh();
+						}
+					});
+			}
+		}
+		
+	}
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions)
@@ -1336,6 +1364,96 @@ FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilt
 			return false;
 		}))
 {}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+
+	OutlinerParams.OnRegisterInteractiveFilters = FOnRegisterInteractiveFilters::CreateLambda(
+		[DataStorage](SSceneOutliner& Outliner)
+		{
+			using namespace UE::Editor::DataStorage::Queries;
+
+			// Inside-LI rule: a row contained in a non-editing LI is non-interactive. Rows outside any LI defer to the next filter.
+			Outliner.AddInteractiveFilter(MakeShared<TSceneOutlinerPredicateFilter<FTedsOutlinerTreeItem>>(
+				FTedsOutlinerTreeItem::FFilterPredicate::CreateLambda([](const RowHandle)
+					{
+						return true;
+					}),
+				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
+				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
+				{
+					if (!DataStorage)
+					{
+						return true;
+					}
+
+					const RowHandle ContainingLevelInstanceRow = Helpers::LevelInstance::FindContainingLevelInstanceRow(DataStorage, InRow);
+					if (ContainingLevelInstanceRow != InvalidRowHandle
+						&& !DataStorage->HasColumns<FLevelInstanceEditingColumn>(ContainingLevelInstanceRow))
+					{
+						return false;
+					}
+					return true;
+				})
+			));
+
+		
+			static QueryHandle LevelInstanceEditingCountQuery = DataStorage->RegisterQuery(
+				Count()
+				.Where()
+					.All<FLevelInstanceEditingColumn>()
+				.Compile());
+
+			// Outside-LI rule: while a LI is being edited, a row that is not inside any LI is non-interactive unless it belongs to the edit hierarchy.
+			Outliner.AddInteractiveFilter(MakeShared<TSceneOutlinerPredicateFilter<FTedsOutlinerTreeItem>>(
+				FTedsOutlinerTreeItem::FFilterPredicate::CreateLambda([](const RowHandle)
+					{
+						return true;
+					}),
+				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
+				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
+				{
+					if (!DataStorage)
+					{
+						return true;
+					}
+
+					const FQueryResult EditingCountResult = DataStorage->RunQuery(LevelInstanceEditingCountQuery);
+					if (EditingCountResult.Count == 0)
+					{
+						return true;
+					}
+
+					if (Helpers::LevelInstance::FindContainingLevelInstanceRow(DataStorage, InRow) != InvalidRowHandle)
+					{
+						return true;
+					}
+
+					if (DataStorage->GetColumn<FFolderCompatibilityColumn>(InRow))
+					{
+						return false;
+					}
+					if (DataStorage->HasColumns<FTypedElementActorTag>(InRow))
+					{
+						// The LI Actor should remain editable
+						if (DataStorage->HasColumns<FLevelInstanceTag>(InRow)
+							&& DataStorage->HasColumns<FLevelInstanceEditingColumn>(InRow))
+						{
+							return true;
+						}
+						return Helpers::LevelInstance::IsInEditingLevelInstanceHierarchy(DataStorage, InRow);
+					}
+					if (DataStorage->HasColumns<FActorDescTag>(InRow))
+					{
+						return false;
+					}
+					return true;
+				})
+			));
+		});
+}
 
 FTedsSceneOutlinerCurrentContentBundleFilter::FTedsSceneOutlinerCurrentContentBundleFilter(const FName& InFilterName)
 	: FTedsSceneOutlinerActorEditorContextSubsystemFilter(
