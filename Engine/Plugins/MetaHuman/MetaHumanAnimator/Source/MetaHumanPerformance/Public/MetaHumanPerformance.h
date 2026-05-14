@@ -372,21 +372,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bHeadStabilization = true;
 
-	/* Allowed yaw (left-right) head rotation in degrees. */
+	/* Allowed yaw (left/right) head rotation in degrees.
+	 * Frames where the head turns past this angle are treated as unsolved.
+	 * Changing this requires reprocessing to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
 			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float HeadAllowedRotationLeftRight = 45.0;
 
-	/* Allowed pitch (up-down) head rotation in degrees. */
+	/* Allowed pitch (up/down) head rotation in degrees.
+	 * Frames where the head tilts past this angle are treated as unsolved.
+	 * Changing this requires reprocessing to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", 
 			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float HeadAllowedRotationUpDown = 30;
 
-	/* Value controls how solver handles when the head rotation exceeds the allowed pitch and yaw rotation */
+	/* How to handle frames where head rotation exceeds the allowed yaw or pitch.
+	 *  - Last Valid Frame: repeat the most recent successfully solved face animation.
+	 *  - Neutral Pose: fall back to a neutral face pose.
+	 * Leading unsolved frames (before any face has been solved) always use Neutral Pose.
+	 * Changing this requires reprocessing to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	EUnsolvedFrameBehavior HeadRotationHandler = EUnsolvedFrameBehavior::LastValidFrame;
-
-
 
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
