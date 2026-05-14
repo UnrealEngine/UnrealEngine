@@ -3915,8 +3915,9 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 
 							const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.SyncToBrowser")); // Declared in InterchangeEditorModule.cpp
 
-							// If the CVar is found, it overrides the passed value.
-							const bool bResolvedSyncToBrowser = Var ? Var->GetBool() : bSyncToBrowser;
+							// Content Browser sync is editor-only behavior and must stay disabled in commandlets.
+                            // In non-commandlet contexts, the CVar overrides the passed value when available.
+                            const bool bResolvedSyncToBrowser = IsRunningCommandlet() ? false : (Var ? Var->GetBool() : bSyncToBrowser);
 							
 							if (bResolvedSyncToBrowser)
 							{
