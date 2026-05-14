@@ -11,12 +11,12 @@ FRigVMFunction_MakeNullDebugDrawer_Execute()
 
 FRigVMFunction_MakeDebugDrawer_Execute()
 {
-	Drawer = UDrawDebugLibrary::MakeRigVMDebugDrawer(ExecuteContext.GetDrawInterface());
+	Drawer = UDrawDebugLibrary::MakeRigVMDebugDrawer(ExecuteContext.GetDrawInterface(), ExecuteContext.GetOwningComponent());
 }
 
 FRigVMFunction_MakeVisualLoggerDebugDrawer_Execute()
 {
-	Drawer = UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(ExecuteContext.GetOwningObject(), Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
+	Drawer = UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(ExecuteContext.GetOwningObject(), Category, Verbosity, false, false);
 }
 
 FRigVMFunction_MakeMergedDebugDrawer_Execute()
