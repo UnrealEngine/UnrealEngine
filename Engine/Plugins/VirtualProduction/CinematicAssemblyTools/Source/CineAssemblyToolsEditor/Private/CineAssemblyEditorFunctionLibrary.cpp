@@ -555,23 +555,23 @@ void UCineAssemblyEditorFunctionLibrary::RemoveAssociatedAsset(UCineAssemblySche
 	}
 }
 
-FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID)
+FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAssetDesc(UCineAssemblySchema* Schema, FGuid AssetID)
 {
-	return GetAssemblyAssociatedAsset(Schema ? Schema->TemplateSequence : nullptr, AssetID);
+	return GetAssemblyAssociatedAssetDesc(Schema ? Schema->TemplateSequence : nullptr, AssetID);
 }
 
-FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAsset(UCineAssembly* Assembly, FGuid AssetID)
+FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAssetDesc(UCineAssembly* Assembly, FGuid AssetID)
 {
 	const FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
 	return AssetDesc ? *AssetDesc : FAssemblyAssociatedAssetDesc{};
 }
 
-TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAssets(UCineAssemblySchema* Schema)
+TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAssetDescs(UCineAssemblySchema* Schema)
 {
-	return GetAssemblyAssociatedAssets(Schema ? Schema->TemplateSequence : nullptr);
+	return GetAssemblyAssociatedAssetDescs(Schema ? Schema->TemplateSequence : nullptr);
 }
 
-TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAssets(UCineAssembly* Assembly)
+TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAssetDescs(UCineAssembly* Assembly)
 {
 	return Assembly ? Assembly->AssociatedAssets : TArray<FAssemblyAssociatedAssetDesc>{};
 }
@@ -735,13 +735,17 @@ FNamingTokenResultData UCineAssemblyEditorFunctionLibrary::EvaluateTokenString(c
 		return FNamingTokenResultData();
 	}
 
-	UCineAssemblyNamingTokensContext* Context = NewObject<UCineAssemblyNamingTokensContext>();
-	Context->Assembly = Assembly;
-
 	FNamingTokenFilterArgs FilterArgs;
 	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
-	return NamingTokensSubsystem->EvaluateTokenString(TokenString, FilterArgs, { Context });
+	return NamingTokensSubsystem->EvaluateTokenString(TokenString, FilterArgs, { BuildTokenContext(Assembly) });
+}
+
+UObject* UCineAssemblyEditorFunctionLibrary::BuildTokenContext(UCineAssembly* Assembly)
+{
+	UCineAssemblyNamingTokensContext* Context = NewObject<UCineAssemblyNamingTokensContext>();
+	Context->Assembly = Assembly;
+	return Context;
 }
 
 TArray<FAssetData> UCineAssemblyEditorFunctionLibrary::FindAssembliesBySchema(const UCineAssemblySchema* Schema)

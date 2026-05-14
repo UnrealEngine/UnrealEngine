@@ -882,6 +882,48 @@ TArray<UCineAssembly*> UCineAssembly::GetSubAssemblies() const
 	return Result;
 }
 
+TArray<TSoftObjectPtr<UObject>> UCineAssembly::GetAssociatedAssets() const
+{
+	TArray<TSoftObjectPtr<UObject>> Result;
+	Result.Reserve(AssociatedAssets.Num());
+
+	for (const FAssemblyAssociatedAssetDesc& Desc : AssociatedAssets)
+	{
+		if (!Desc.CreatedAsset.IsNull())
+		{
+			Result.Add(Desc.CreatedAsset);
+		}
+	}
+
+	return Result;
+}
+
+TArray<UCineAssembly*> UCineAssembly::FindSubAssembliesByLabel(FName InLabel) const
+{
+	TArray<UCineAssembly*> Result;
+	for (UCineAssembly* SubAssembly : GetSubAssemblies())
+	{
+		if (SubAssembly && SubAssembly->GetLabel() == InLabel)
+		{
+			Result.Add(SubAssembly);
+		}
+	}
+	return Result;
+}
+
+TArray<TSoftObjectPtr<UObject>> UCineAssembly::FindAssociatedAssetsByLabel(FName InLabel) const
+{
+	TArray<TSoftObjectPtr<UObject>> Result;
+	for (const FAssemblyAssociatedAssetDesc& Desc : AssociatedAssets)
+	{
+		if (Desc.Label == InLabel && !Desc.CreatedAsset.IsNull())
+		{
+			Result.Add(Desc.CreatedAsset);
+		}
+	}
+	return Result;
+}
+
 #if WITH_EDITOR
 
 FString UCineAssembly::GetAuthor() const
