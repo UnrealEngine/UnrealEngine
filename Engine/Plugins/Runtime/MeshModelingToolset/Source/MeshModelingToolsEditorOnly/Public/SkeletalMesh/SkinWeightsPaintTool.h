@@ -488,6 +488,14 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay, Meta = (EditCondition="ColorMode==EWeightColorMode::Ramp", EditConditionHides))
 	FLinearColorRamp LinearColorRamp;
 
+	/** Show polygroup boundary edges in the viewport. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	bool bShowGroupBoundaries = true;
+
+	/** Color of polygroup boundary edges. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
 	// weight editing arguments
 	UPROPERTY(Config)
 	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
@@ -1115,6 +1123,10 @@ protected:
 	// manages isolating a selection of the mesh
 	UPROPERTY()
 	TObjectPtr<UWeightToolSelectionIsolator> SelectionIsolator = nullptr;
+
+	// fast retained-mode wireframe for polygroup boundary edges and other mesh elements
+	UPROPERTY()
+	TObjectPtr<class UMeshElementsVisualizer> MeshElementsDisplay = nullptr;
 
 	/** True while the config changed but wasn't saved yet */
 	bool bConfigDirty = false;

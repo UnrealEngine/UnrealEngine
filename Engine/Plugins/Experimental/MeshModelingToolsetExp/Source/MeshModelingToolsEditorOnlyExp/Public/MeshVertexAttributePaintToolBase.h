@@ -285,6 +285,14 @@ struct FMeshVertexAttributePaintToolDisplayProperties
 	UPROPERTY()
 	FColor ColorSeamColor = FColor(46, 204, 113);
 
+	/** Show polygroup boundary edges */
+	UPROPERTY()
+	bool bShowGroupBoundaries = true;
+
+	/** Color of polygroup boundary edges */
+	UPROPERTY()
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
 	/** Depth bias used to slightly shift depth of lines */
 	UPROPERTY()
 	float DepthBias = 0.2f;

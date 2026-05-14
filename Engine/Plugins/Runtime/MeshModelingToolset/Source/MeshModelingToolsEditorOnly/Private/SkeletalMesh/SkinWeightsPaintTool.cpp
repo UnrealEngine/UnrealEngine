@@ -34,6 +34,7 @@
 #include "ModelingToolTargetUtil.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ContextObjectStore.h"
+#include "Drawing/MeshElementsVisualizer.h"
 
 #include "MeshDescription.h"
 #include "MeshModelingToolsEditorOnly.h"
@@ -2400,6 +2401,22 @@ void USkinWeightsPaintTool::Setup()
 	SkeletonReader = NewObject<USkeletonModifier>();
 	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
 	SkeletonReader->SetReadOnly(true);
+
+	// fast retained-mode visualization for polygroup boundary edges (and other element types).
+	// Created before the isolation init below so UpdateCurrentlyEditedMesh's NotifyMeshChanged
+	// hook has a valid visualizer to talk to from the first call.
+	MeshElementsDisplay = NewObject<UMeshElementsVisualizer>(this);
+	MeshElementsDisplay->CreateInWorld(TargetWorld.Get(), PreviewMesh->GetTransform());
+	if (ensure(MeshElementsDisplay->Settings))
+	{
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = WeightToolProperties->bShowGroupBoundaries;
+		MeshElementsDisplay->Settings->GroupBoundaryColor   = WeightToolProperties->GroupBoundaryColor;
+		AddToolPropertySource(MeshElementsDisplay->Settings);
+	}
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc)
+	{
+		if (PreviewMesh) { PreviewMesh->ProcessMesh(ProcessFunc); }
+	});
 	
 	// run all initialization for mesh/weights.
 	
@@ -2696,6 +2713,11 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 	{
 		SelectionIsolator->UpdateIsolatedSelection();
 	}
+
+	if (MeshElementsDisplay)
+	{
+		MeshElementsDisplay->OnTick(DeltaTime);
+	}
 	
 	if (bStampPending)
 	{
@@ -2747,6 +2769,12 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 	
 	// update the preview mesh in the viewport
 	PreviewMesh->ReplaceMesh(InDynamicMesh);
+
+	// Rebuild the element-visualizer wireframe against the new mesh topology.
+	if (MeshElementsDisplay)
+	{
+		MeshElementsDisplay->NotifyMeshChanged();
+	}
 	PreviewMesh->EditMesh([](FDynamicMesh3& Mesh)
 	{
 		Mesh.EnableAttributes();
@@ -3706,6 +3734,12 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	if (MeshSelector)
 	{
 		MeshSelector->Shutdown();
+	}
+
+	if (MeshElementsDisplay)
+	{
+		MeshElementsDisplay->Disconnect();
+		MeshElementsDisplay = nullptr;
 	}
 	
 	// restore viewport show flags and preview settings
