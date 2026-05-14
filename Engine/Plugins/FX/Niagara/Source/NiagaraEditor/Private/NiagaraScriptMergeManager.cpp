@@ -1737,6 +1737,24 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 
 		CopyPropertiesToBase(VersionedMergedInstance.GetEmitterData(), Instance.GetEmitterData(), DiffResults.DifferentEmitterProperties);
 
+		// Make sure we resync to interpolated spawning usage as it could have been adjusted previously and it needs to reflect the emitter not the parent
+		if (FVersionedNiagaraEmitterData* MergedDataForUsageSync = VersionedMergedInstance.GetEmitterData())
+		{
+			if (UNiagaraScript* MergedSpawnScript = MergedDataForUsageSync->SpawnScriptProps.Script)
+			{
+				const ENiagaraScriptUsage RequiredUsage = MergedDataForUsageSync->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript;
+				if (MergedSpawnScript->GetUsage() != RequiredUsage)
+				{
+					MergedSpawnScript->Modify();
+					MergedSpawnScript->SetUsage(RequiredUsage);
+					if (MergedDataForUsageSync->GraphSource)
+					{
+						MergedDataForUsageSync->GraphSource->MarkNotSynchronized(TEXT("Resync SpawnScript Usage with InterpolatedSpawnMode after merge"));
+					}
+				}
+			}
+		}
+
 		FApplyDiffResults StackEntryDisplayNameDiffs = ApplyStackEntryDisplayNameDiffs(VersionedMergedInstance, DiffResults);
 		if (StackEntryDisplayNameDiffs.bSucceeded == false)
 		{
