@@ -723,6 +723,12 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 			// Update requested process root motion mode, the new asset might support requested processing mode.
 			// Note: This might further reset the transform.
 			SetProcessRootMotionModeInternal(CanUseProcessRootMotionMode(RequestedProcessRootMotionMode) ? RequestedProcessRootMotionMode : EProcessRootMotionMode::Ignore);
+
+			// clear trajectory visualization when the new asset has no root motion
+			if (!DoesCurrentAssetHaveRootMotion())
+			{
+				VisualizeRootMotionMode = EVisualizeRootMotionMode::None;
+			}
 		}
 		else if (IsPreviewOn())
 		{
