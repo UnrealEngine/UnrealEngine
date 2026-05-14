@@ -48,7 +48,7 @@ namespace UE::UsdPregen
 	public:
 		UE_API FDefaultStoragePluginBase();
 
-		UE_API explicit FDefaultStoragePluginBase(const FString& ManifestDir);
+		UE_API explicit FDefaultStoragePluginBase(const FPregenStoragePluginOptions& Options);
 
 		UE_API FDefaultStoragePluginBase(const FDefaultStoragePlugin& Other);
 		UE_API FDefaultStoragePluginBase(FDefaultStoragePlugin&& Other);

@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/Function.h"
+#include "USDPregenWrapper.h"
 
 #include "USDPregenInterchangeModule.generated.h"
 
@@ -27,10 +28,6 @@ struct FPregenImportTask
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
 	FString TargetUid;
 
-	// Optional limit discovery to this prim subtree.
-	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
-	FString InitialPrimPath;
-
 	// Optional USD layer to sublayer onto the entry stage to apply
 	// permutation operations. Empty means no permutation layer.
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
@@ -40,19 +37,15 @@ struct FPregenImportTask
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
 	FString Title;
 
-	// Optional discovery plugin name override.
-	// Leave empty to use the default from the CVar USD.Pregen.DiscoveryPluginName
+	// Options for the discovery plugin, including the name of the
+	// plugin to use. Empty values fall back to defaults
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
-	FString DiscoveryPluginName;
-	
-	// Optional storage plugin name override
-	// Leave empty to use the default from the CVar USD.Pregen.StoragePluginName
-	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
-	FString StoragePluginName;
+	FPregenDiscoveryOptions DiscoveryOptions;
 
-	// Optional prefix prepended to every discovered asset definition's unique ID
+	// Options for the storage plugin, including the name of the
+	// plugin to use. Empty values fall back to defaults
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
-	FString DefinitionPrefix;
+	FPregenStoragePluginOptions StorageOptions;
 
 	// When true, ImportFile runs the underlying Interchange import in
 	// automated mode (FImportAssetParameters::bIsAutomated = true), which

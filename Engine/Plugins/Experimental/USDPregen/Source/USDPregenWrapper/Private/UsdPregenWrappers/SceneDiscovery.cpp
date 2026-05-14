@@ -61,7 +61,7 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 	}
 
-	FSceneDiscovery::FSceneDiscovery(const UE::FUsdStage& Stage, const FDiscoveryOptions& Options)
+	FSceneDiscovery::FSceneDiscovery(const UE::FUsdStage& Stage, const FPregenDiscoveryOptions& Options)
 	{
 #if USE_USD_SDK
 		PREGEN_NS::SceneDiscovery NativeSceneDiscovery = [&]() -> PREGEN_NS::SceneDiscovery
@@ -86,7 +86,7 @@ namespace UE::UsdPregen
 				static_cast<PREGEN_NS::DiscoveryMode>(Options.DiscoveryMode),
 				TCHAR_TO_UTF8(*Options.DiscoveryPluginName),
 				TCHAR_TO_UTF8(*Options.DefinitionPrefix),
-				Options.InitialPath,
+				UE::FSdfPath{ *Options.InitialPath },
 				Purposes,
 				ExcludeVariantSets,
 				static_cast<PREGEN_NS::IdentifierFallbackMode>(Options.AssetIdentifierFallback),

@@ -6,6 +6,7 @@
 
 #include "UsdPregen/defaultStoragePlugin.h"
 #include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePluginOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/base/arch/defines.h"
@@ -31,7 +32,6 @@ TF_DEFINE_PRIVATE_TOKENS(
 	_tokens,
 	(builtin)
 	((builtinJson, "builtin_json"))
-	((manifestDirName, "UE_UsdPregen_Manifests"))
 );
 // clang-format on
 
@@ -47,41 +47,14 @@ namespace
 	{
 		return pxr::TfStringStartsWith(inName, _tokens->builtin);
 	}
-
-	std::string _GetHomeDirectory()
-	{
-#if defined(ARCH_OS_WINDOWS)
-		return pxr::ArchGetEnv("USERPROFILE");
-#else
-		return pxr::ArchGetEnv("HOME");
-#endif
-	}
 }
 
 StoragePluginRegistry::StoragePluginRegistry()
 {
-	// TODO: this is temporary, for convenience, so that the built-in json plugin is easily
-	// available. Eventually we'll need a way to configure the manifest directory, most
-	// likely from a plugInfo file.
-
-	const std::string homeDir = _GetHomeDirectory();
-
-	if (homeDir.empty())
-	{
-		TF_WARN(
-			"Failed to register reserved built-in storage plugin '%s' - "
-			"user home directory could not be determined."
-			, _tokens->builtinJson.GetText()
-		);
-		return;
-	}
-
-	const std::string manifestDir
-		= pxr::TfNormPath(pxr::TfStringCatPaths(homeDir, _tokens->manifestDirName));
-
-	const bool inserted = _registry.emplace(_tokens->builtinJson, [manifestDir]() -> StorageInterface*
+	const bool inserted = _registry.emplace(_tokens->builtinJson,
+		[](const StoragePluginOptions& options) -> StorageInterface*
 		{
-			return new DefaultStoragePlugin(manifestDir);
+			return new DefaultStoragePlugin(options);
 		}
 	).second;
 
@@ -121,17 +94,21 @@ StoragePluginRegistry::RegisterFactory(const std::string& pluginName, FactoryFn 
 }
 
 StorageInterfaceRefPtr
-StoragePluginRegistry::Create(const std::string& pluginName) const
+StoragePluginRegistry::Create(const StoragePluginOptions& options) const
 {
 	pxr::TfRegistryManager::GetInstance().SubscribeTo<StoragePluginRegistry>();
 
-	auto itr = _registry.find(pluginName);
+	const std::string& effectivePluginName = options.pluginName.empty()
+		? _tokens->builtinJson.GetString()
+		: options.pluginName;
+
+	auto itr = _registry.find(effectivePluginName);
 	if (itr == _registry.end() || itr->second == nullptr)
 	{
 		TF_WARN(
 			"Failed to find a valid factory function for requested "
 			"pregen storage plugin (%s)\n"
-			, pluginName.c_str()
+			, effectivePluginName.c_str()
 		);
 
 		return nullptr;
@@ -139,10 +116,10 @@ StoragePluginRegistry::Create(const std::string& pluginName) const
 
 	DEBUG_REGISTRY(
 		"Creating storage plugin instance (%s)\n"
-		, pluginName.c_str()
+		, effectivePluginName.c_str()
 	);
 
-	return StorageInterfaceRefPtr(itr->second());
+	return StorageInterfaceRefPtr(itr->second(options));
 }
 
 // static

@@ -5,6 +5,7 @@
 #include "USDLog.h"
 #include "USDMemory.h"
 
+#include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdStage.h"
 
 #include "UsdPregenWrappers/SceneTracker.h"
@@ -33,7 +34,7 @@ PREGEN_NAMESPACE_USING_DIRECTIVE
 
 namespace UE::USDPregenWrapper::Private
 {
-	UE::UsdPregen::FSceneTracker CreateSceneTrackerImpl(const UE::FUsdStage& Stage, const UE::UsdPregen::FDiscoveryOptions& Options)
+	UE::UsdPregen::FSceneTracker CreateSceneTrackerImpl(const UE::FUsdStage& Stage, const FPregenDiscoveryOptions& Options)
 	{
 #if USE_USD_SDK
 		SceneTrackerRefPtr NativeSceneTracker = [&]() -> SceneTrackerRefPtr
@@ -58,7 +59,7 @@ namespace UE::USDPregenWrapper::Private
 				static_cast<DiscoveryMode>(Options.DiscoveryMode),
 				TCHAR_TO_UTF8(*Options.DiscoveryPluginName),
 				TCHAR_TO_UTF8(*Options.DefinitionPrefix),
-				Options.InitialPath,
+				UE::FSdfPath{ *Options.InitialPath },
 				Purposes,
 				ExcludeVariantSets,
 				static_cast<IdentifierFallbackMode>(Options.AssetIdentifierFallback),
@@ -76,28 +77,16 @@ namespace UE::USDPregenWrapper::Private
 	}
 } // namespace UE::UsdPregenWrapper::Private
 
-namespace UE
-{
-	namespace UsdPregen
-	{
-		FDiscoveryOptions::FDiscoveryOptions(const EDiscoveryMode& InMode, const FString& InDiscoveryPluginName)
-			: DiscoveryMode(InMode)
-			, DiscoveryPluginName(InDiscoveryPluginName)
-		{
-		}
-	}
-}
-
 UE::UsdPregen::FSceneTracker USDPregenWrapper::CreateSceneTracker(
 	const UE::FUsdStage& Stage)
 {
-	const UE::UsdPregen::FDiscoveryOptions Options;
+	const FPregenDiscoveryOptions Options;
 	return UE::USDPregenWrapper::Private::CreateSceneTrackerImpl(Stage, Options);
 }
 
 UE::UsdPregen::FSceneTracker USDPregenWrapper::CreateSceneTracker(
 	const UE::FUsdStage& Stage,
-	const UE::UsdPregen::FDiscoveryOptions& Options)
+	const FPregenDiscoveryOptions& Options)
 {
 	return UE::USDPregenWrapper::Private::CreateSceneTrackerImpl(Stage, Options);
 }

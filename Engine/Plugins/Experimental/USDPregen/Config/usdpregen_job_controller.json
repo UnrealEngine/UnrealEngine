@@ -35,5 +35,20 @@
       ],
       "timeout": 60
     }
+  },
+  "discovery": {
+    "discovery_plugin_name": "",
+    "definition_prefix": "",
+    "initial_path": "",
+    "purposes": [],
+    "exclude_variant_sets": [],
+    "discovery_mode": "",
+    "asset_identifier_fallback": "",
+    "asset_version_fallback": ""
+  },
+  "storage": {
+    "plugin_name": "",
+    "manifest_dir": "",
+    "package_sub_path_template": ""
   }
 }

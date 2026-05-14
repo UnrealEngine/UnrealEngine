@@ -7,6 +7,7 @@
 #include "UsdPregen/pregen.h"
 
 #include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePluginOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/pxr.h"
@@ -48,9 +49,7 @@ public:
 
 	/// Construct a filesystem-backed storage plugin.
 	///
-	/// `manifestDir` specifies the directory where manifest files will be
-	/// stored. The directory will be validated and created if necessary.
-	PREGEN_API DefaultStoragePlugin(const std::string& manifestDir);
+	PREGEN_API explicit DefaultStoragePlugin(const StoragePluginOptions& options = {});
 
 	/// Load a manifest payload from the filesystem.
 	///
@@ -131,6 +130,10 @@ private:
 
 	/// True if the manifest directory is valid and usable.
 	bool _manifestDirReady = false;
+
+	/// ${PLACEHOLDER} template used by GetPackageSubPathForUAsset. Falls
+	/// back to StorageInterface::DefaultPackageSubPathTemplate() if empty.
+	std::string _packageSubPathTemplate;
 };
 
 PREGEN_NAMESPACE_CLOSE_SCOPE

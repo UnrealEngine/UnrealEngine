@@ -24,6 +24,120 @@ DEFINE_LOG_CATEGORY_STATIC(LogUSDPregen, Log, All);
 
 IMPLEMENT_MODULE(FUSDPregenHttpWorkerModule, USDPregenHttpWorker)
 
+namespace UE::USDPregenHttpWorker::Private
+{
+	// Parse snake_case string enum values that the controller emits into
+	// the corresponding UENUM. Unknown values silently keep the existing
+	// default on the option struct.
+
+	void ParseDiscoveryMode(const FString& InValue, EPregenDiscoveryMode& OutValue)
+	{
+		if (InValue == TEXT("all_permutations"))
+		{
+			OutValue = EPregenDiscoveryMode::AllPermutations;
+		}
+		else if (InValue == TEXT("composed_permutation_only"))
+		{
+			OutValue = EPregenDiscoveryMode::ComposedPermutationOnly;
+		}
+	}
+
+	void ParseIdentifierFallbackMode(const FString& InValue, EPregenIdentifierFallbackMode& OutValue)
+	{
+		if (InValue == TEXT("none"))
+		{
+			OutValue = EPregenIdentifierFallbackMode::None;
+		}
+		else if (InValue == TEXT("first_direct_reference_or_payload"))
+		{
+			OutValue = EPregenIdentifierFallbackMode::FirstDirectReferenceOrPayload;
+		}
+	}
+
+	void ParseVersionFallbackMode(const FString& InValue, EPregenVersionFallbackMode& OutValue)
+	{
+		if (InValue == TEXT("none"))
+		{
+			OutValue = EPregenVersionFallbackMode::None;
+		}
+		else if (InValue == TEXT("layer_stack_files_and_timestamps"))
+		{
+			OutValue = EPregenVersionFallbackMode::LayerStackFilesAndTimestamps;
+		}
+		else if (InValue == TEXT("resolved_layer_stack_files_and_timestamps"))
+		{
+			OutValue = EPregenVersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
+		}
+	}
+
+	void ParseStringArray(const TArray<TSharedPtr<FJsonValue>>* InValues, TArray<FString>& OutValues)
+	{
+		if (!InValues)
+		{
+			return;
+		}
+		OutValues.Reset(InValues->Num());
+		for (const TSharedPtr<FJsonValue>& Entry : *InValues)
+		{
+			FString EntryStr;
+			if (Entry.IsValid() && Entry->TryGetString(EntryStr))
+			{
+				OutValues.Add(MoveTemp(EntryStr));
+			}
+		}
+	}
+
+	void ParseDiscoveryOptions(const TSharedPtr<FJsonObject>& InObj, FPregenDiscoveryOptions& OutOptions)
+	{
+		if (!InObj.IsValid())
+		{
+			return;
+		}
+
+		InObj->TryGetStringField(TEXT("discovery_plugin_name"), OutOptions.DiscoveryPluginName);
+		InObj->TryGetStringField(TEXT("definition_prefix"), OutOptions.DefinitionPrefix);
+		InObj->TryGetStringField(TEXT("initial_path"), OutOptions.InitialPath);
+
+		const TArray<TSharedPtr<FJsonValue>>* Purposes = nullptr;
+		if (InObj->TryGetArrayField(TEXT("purposes"), Purposes))
+		{
+			ParseStringArray(Purposes, OutOptions.Purposes);
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* ExcludeVariantSets = nullptr;
+		if (InObj->TryGetArrayField(TEXT("exclude_variant_sets"), ExcludeVariantSets))
+		{
+			ParseStringArray(ExcludeVariantSets, OutOptions.ExcludeVariantSets);
+		}
+
+		FString EnumStr;
+		if (InObj->TryGetStringField(TEXT("discovery_mode"), EnumStr))
+		{
+			ParseDiscoveryMode(EnumStr, OutOptions.DiscoveryMode);
+		}
+		if (InObj->TryGetStringField(TEXT("asset_identifier_fallback"), EnumStr))
+		{
+			ParseIdentifierFallbackMode(EnumStr, OutOptions.AssetIdentifierFallback);
+		}
+		if (InObj->TryGetStringField(TEXT("asset_version_fallback"), EnumStr))
+		{
+			ParseVersionFallbackMode(EnumStr, OutOptions.AssetVersionFallback);
+		}
+	}
+
+	void ParseStorageOptions(const TSharedPtr<FJsonObject>& InObj, FPregenStoragePluginOptions& OutOptions)
+	{
+		if (!InObj.IsValid())
+		{
+			return;
+		}
+
+		InObj->TryGetStringField(TEXT("plugin_name"), OutOptions.PluginName);
+		InObj->TryGetStringField(TEXT("manifest_dir"), OutOptions.ManifestDir);
+		InObj->TryGetStringField(TEXT("package_sub_path_template"), OutOptions.PackageSubPathTemplate);
+	}
+}	 // namespace UE::USDPregenHttpWorker::Private
+
 class FUSDPregenWorkerLog : public FOutputDevice
 {
 public:
@@ -89,11 +203,9 @@ struct FUSDPregenWorkerState final
 	bool bEnabled = false;
 
 	// Optional pregen task fields surfaced by the controller
-	FString CurrentInitialPrimPath;
 	FString CurrentPermutationLayerPath;
-	FString CurrentDefinitionPrefix;
-	FString CurrentDiscoveryPluginName;
-	FString CurrentStoragePluginName;
+	FPregenDiscoveryOptions CurrentDiscoveryOptions;
+	FPregenStoragePluginOptions CurrentStorageOptions;
 
 	// Heartbeat
 	FTSTicker::FDelegateHandle HeartbeatHandle;
@@ -437,11 +549,19 @@ namespace UE::USDPregenHttpWorker::Private
 		State->CurrentFile1 = TaskObj->GetStringField(TEXT("file_1"));
 		State->bEnabled = TaskObj->GetBoolField(TEXT("enabled"));
 
-		TaskObj->TryGetStringField(TEXT("initial_prim_path"), State->CurrentInitialPrimPath);
 		TaskObj->TryGetStringField(TEXT("permutation_layer_path"), State->CurrentPermutationLayerPath);
-		TaskObj->TryGetStringField(TEXT("definition_prefix"), State->CurrentDefinitionPrefix);
-		TaskObj->TryGetStringField(TEXT("discovery_plugin_name"), State->CurrentDiscoveryPluginName);
-		TaskObj->TryGetStringField(TEXT("storage_plugin_name"), State->CurrentStoragePluginName);
+
+		const TSharedPtr<FJsonObject>* DiscoveryOptionsObj = nullptr;
+		if (TaskObj->TryGetObjectField(TEXT("discovery_options"), DiscoveryOptionsObj))
+		{
+			ParseDiscoveryOptions(*DiscoveryOptionsObj, State->CurrentDiscoveryOptions);
+		}
+
+		const TSharedPtr<FJsonObject>* StorageOptionsObj = nullptr;
+		if (TaskObj->TryGetObjectField(TEXT("storage_options"), StorageOptionsObj))
+		{
+			ParseStorageOptions(*StorageOptionsObj, State->CurrentStorageOptions);
+		}
 
 		UE_LOGF(
 			LogUSDPregen, 
@@ -479,11 +599,10 @@ namespace UE::USDPregenHttpWorker::Private
 		Task.SourceFilePath = Filename;
 		Task.TargetUid = State->CurrentNodeId;
 		Task.Title = State->CurrentTitle;
-		Task.InitialPrimPath = State->CurrentInitialPrimPath;
 		Task.PermutationLayerPath = State->CurrentPermutationLayerPath;
-		Task.DefinitionPrefix = State->CurrentDefinitionPrefix;
-		Task.DiscoveryPluginName = State->CurrentDiscoveryPluginName;
-		Task.StoragePluginName = State->CurrentStoragePluginName;
+		Task.DiscoveryOptions = State->CurrentDiscoveryOptions;
+		Task.StorageOptions = State->CurrentStorageOptions;
+		Task.bAutomated = true;
 		Task.bAutoSavePackages = true;
 
 		FWeakStatePtr WeakState = State;
@@ -714,11 +833,9 @@ namespace UE::USDPregenHttpWorker::Private
 		State->CurrentNodeId.Reset();
 		State->CurrentTitle.Reset();
 		State->CurrentFile1.Reset();
-		State->CurrentInitialPrimPath.Reset();
 		State->CurrentPermutationLayerPath.Reset();
-		State->CurrentDefinitionPrefix.Reset();
-		State->CurrentDiscoveryPluginName.Reset();
-		State->CurrentStoragePluginName.Reset();
+		State->CurrentDiscoveryOptions = FPregenDiscoveryOptions{};
+		State->CurrentStorageOptions = FPregenStoragePluginOptions{};
 	}
 }
 

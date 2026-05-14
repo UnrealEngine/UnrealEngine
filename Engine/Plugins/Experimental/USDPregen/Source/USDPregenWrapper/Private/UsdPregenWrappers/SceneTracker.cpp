@@ -316,20 +316,20 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 
 	template<typename PtrType>
-	FDiscoveryOptions FSceneTrackerBase<PtrType>::GetOptions() const
+	FPregenDiscoveryOptions FSceneTrackerBase<PtrType>::GetOptions() const
 	{
 #if USE_USD_SDK
 		if (PREGEN_NS::SceneTrackerRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			const PREGEN_NS::DiscoveryOptions& Options = Ptr->GetOptions();
-			return FDiscoveryOptions{
-				static_cast<EDiscoveryMode>(Options.discoveryMode),
+			return FPregenDiscoveryOptions{
+				static_cast<EPregenDiscoveryMode>(Options.discoveryMode),
 				UTF8_TO_TCHAR(Options.discoveryPluginName.c_str())
 			};
 		}
 #endif	  // #if USE_USD_SDK
 
-		return FDiscoveryOptions{};
+		return FPregenDiscoveryOptions{};
 	}
 
 	template<typename PtrType>
