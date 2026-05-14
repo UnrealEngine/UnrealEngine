@@ -43,8 +43,6 @@ void FPCGEditorInspectionDataManager::Cleanup()
 		LastValidPCGSourceBeingInspected.Reset();
 	}
 
-	OnInspectedStackChangedDelegate.Clear();
-
 	for (FPCGEditorInspectionDataEntry& Entry : InspectionEntries)
 	{
 		Entry.Clear();
