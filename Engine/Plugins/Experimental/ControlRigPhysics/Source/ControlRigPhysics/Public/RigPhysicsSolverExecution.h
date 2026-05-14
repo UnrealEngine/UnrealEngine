@@ -227,8 +227,14 @@ struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
 	float SimulationSpaceDeltaTimeOverride = 0.0f;
 
 	// How much of the simulation is combined with the input bone. This currently happens in
-	// component space. When Alpha is zero the simulation is bypassed entirely (pass-through) -
-	// see bTrackVelocitiesDuringPassThrough for the resume behaviour.
+	// component space. Each body additionally has its own PhysicsBlendWeight, and the effective
+	// blend per body is Alpha * PhysicsBlendWeight.
+	//
+	// When Alpha is zero the simulation is bypassed entirely (pass-through) - see
+	// bTrackVelocitiesDuringPassThrough for the resume behaviour. Note that only Alpha triggers
+	// the fast pass-through: setting every body's PhysicsBlendWeight to zero leaves the bones at
+	// the input animation pose (no hierarchy writeback), but the simulation still runs. Set
+	// Alpha to zero if you want to skip the simulation cost entirely.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float Alpha = 1.0f;
 

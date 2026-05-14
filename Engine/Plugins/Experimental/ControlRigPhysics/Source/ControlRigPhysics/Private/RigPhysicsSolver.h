@@ -195,7 +195,7 @@ public:
 	// If it is negative, then the simulation isn't stepped.
 	// When Alpha is <= 0 the simulation is bypassed entirely (pass-through). If
 	// bTrackVelocitiesDuringPassThrough is true the solver still updates source bone transforms
-	// and sim-space state each frame so velocities are valid on resume; otherwise the resume
+	// and sim-space state each frame so velocities are valid on resume. Otherwise the resume
 	// schedules a brief kinematic warm-up via TrackInputCounter.
 	void StepSimulation(
 		const UWorld*                World,
@@ -345,8 +345,8 @@ private:
 	// converting into simulation space). Used by the Alpha=0 pass-through path so that during
 	// (and on resume from) pass-through, the simulation is at the input animation pose rather
 	// than the last simulated pose. When bUseSourceVelocity is true, the actor velocities are
-	// set from Record.SourceComponent[Angular]Velocity (tracking mode - smooth resume);
-	// otherwise they are zeroed (reset mode).
+	// set from Record.SourceComponent[Angular]Velocity (tracking mode - smooth resume).
+	// Otherwise they are zeroed (reset mode).
 	void ResetPoseFromAnimation(
 		const FRigPhysicsSolverComponent& SolverComponent,
 		const bool                        bUseSourceVelocity);

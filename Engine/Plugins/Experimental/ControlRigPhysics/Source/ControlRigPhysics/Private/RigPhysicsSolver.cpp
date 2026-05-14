@@ -1088,8 +1088,8 @@ void FRigPhysicsSolver::ResetPoseFromAnimation(
 		FRigBodyRecord& Record = BodyRecordPair.Value;
 		if (!Record.ActorHandle || Record.ActorHandle->GetIsKinematic())
 		{
-			// Kinematic bodies are driven by their kinematic targets each step; teleporting here
-			// would fight that. The simulation step handles them.
+			// Kinematic bodies are driven by their kinematic targets each step, so teleporting
+			// here would fight that. The simulation step handles them.
 			continue;
 		}
 
@@ -1824,7 +1824,7 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 
 			// Calculate the target TM even if we're going to reset - it's likely useful for
 			// debugging (and this should be rare!) The component stores the raw physics
-			// transform; the Alpha * PhysicsBlendWeight blend happens at hierarchy writeback.
+			// transform. The Alpha * PhysicsBlendWeight blend happens at hierarchy writeback.
 			Record.FinalComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(SolverSettings, SimSpaceTM);
 
 			if (FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
