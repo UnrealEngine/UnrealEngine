@@ -386,6 +386,11 @@
 	<Property Name="CopyEditorExceptionsWin64" Value="$(CopyEditorExceptions)">
 		<!-- Exclude Mac binaries on windows here, because previous wildcard for plugin resources matches OSX dsym resources on Windows -->
 		Engine/Plugins/.../Binaries/Mac/...
+
+		<!-- Oodle -->
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Linux/....so
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/LinuxArm64/....so
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Mac/....dylib
 	</Property>
 
 	<!-- Mac editor specific dependencies -->
@@ -468,6 +473,12 @@
 		Engine/.../WinArm64/...
 		Engine/.../Win64/arm64/...
 		Engine/.../overlay-arm64-uwp/...
+
+		<!-- Oodle -->
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Win64/....dll
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/WinArm64/....dll
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Linux/....so
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/LinuxArm64/....so
 	</Property>
 
 	<!-- Linux editor specific dependencies -->
@@ -552,6 +563,11 @@
 		<!-- Don't want The Windows/Mac Python packages -->
 		Engine/Plugins/Experimental/PythonFoundationPackages/Content/Python/Lib/Win64/...
 		Engine/Plugins/Experimental/PythonFoundationPackages/Content/Python/Lib/Mac/...
+
+		<!-- Oodle -->
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Win64/....dll
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/WinArm64/....dll
+		Engine/Source/Developer/TextureFormatOodle/Sdks/.../redist/Mac/....dylib
 	</Property>
 
 	<!-- Target Platform Filters/Exceptions -->
