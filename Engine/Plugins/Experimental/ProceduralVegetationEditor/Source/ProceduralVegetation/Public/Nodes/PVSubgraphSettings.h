@@ -84,5 +84,6 @@ private:
 class FPVSubgraphElement : public FPCGSubgraphElement
 {
 protected:
+	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual void PostExecuteInternal(FPCGContext* InContext) const override;
 };

@@ -14,6 +14,34 @@ UPCGGraphInterface* UPVSubgraphSettings::GetSubgraphInterface() const
 	return SubgraphInstance ? SubgraphInstance->GetGraph() : nullptr;
 }
 
+bool FPVSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
+{
+	if (const UPVSubgraphSettings* Settings = InContext->GetInputSettings<UPVSubgraphSettings>())
+	{
+		if (const UPCGGraph* Subgraph = Settings->GetSubgraph())
+		{
+			const UPCGGraph* CurrentGraph = nullptr;
+			if (const FPCGStack* Stack = InContext->GetStack())
+			{
+				CurrentGraph = Stack->GetGraphForCurrentFrame();
+			}
+			else if (InContext->ExecutionSource.Get())
+			{
+				CurrentGraph = InContext->ExecutionSource->GetExecutionState().GetGraph();
+			}
+
+			if (CurrentGraph && (Subgraph == CurrentGraph || Subgraph->Contains(CurrentGraph)))
+			{
+				PCGE_LOG_C(Warning, GraphAndLog, InContext,
+					FText::Format(LOCTEXT("PVSubgraphCyclic", "Subgraph '{0}' forms a cyclic reference back to the current graph."),
+						FText::FromString(Subgraph->GetName())));
+			}
+		}
+	}
+
+	return FPCGSubgraphElement::ExecuteInternal(InContext);
+}
+
 void FPVSubgraphElement::PostExecuteInternal(FPCGContext* InContext) const
 {
 	FPCGSubgraphElement::PostExecuteInternal(InContext);
@@ -71,7 +99,13 @@ EPCGChangeType UPVSubgraphSettings::GetChangeTypeForProperty(const FName& InProp
 
 UObject* UPVSubgraphSettings::GetJumpTargetForDoubleClick() const
 {
-	return SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr;
+	if (SubgraphInstance && SubgraphInstance->GetProceduralVegetationAsset() &&
+		SubgraphInstance->GetProceduralVegetationAsset()->GetGraph())
+	{
+		return SubgraphInstance->GetProceduralVegetationAsset()->GetGraph();
+	}
+	
+	return nullptr;
 }
 
 #endif
@@ -99,15 +133,27 @@ UPCGNode* UPVSubgraphSettings::CreateNode() const
 
 FString UPVSubgraphSettings::GetAdditionalTitleInformation() const
 {
-	if (auto TargetSubgraph = SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr)
+	if (auto PVSubgraph = SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr)
 	{
+		FString GraphName; 
+		
+		if (PVSubgraph->GetGraph() && 
+			PVSubgraph->GetGraph()->GetGraph() && 
+			PVSubgraph->GetGraph()->GetGraph()->IsEmbeddedSubgraph())
+		{
+			UPCGGraph* SourceGraph = PVSubgraph->GetGraph()->GetGraph();
+			GraphName =  SourceGraph->GetDisplayName().ToString();
+		}
+		else
+		{
+			GraphName = PVSubgraph->GetName();
+		}
+		
 		// Use the same transformation than in the palette view to add spaces between uppercase characters
-		return FName::NameToDisplayString(TargetSubgraph->GetName(), /*bIsBool=*/false);
+		return FName::NameToDisplayString(GraphName, /*bIsBool=*/false);
 	}
-	else
-	{
-		return LOCTEXT("NodeTitleExtendedInvalidSubgraph", "Missing Subgraph").ToString();
-	}
+	
+	return LOCTEXT("NodeTitleExtendedInvalidSubgraph", "Missing Subgraph").ToString();
 }
 
 FPCGElementPtr UPVSubgraphSettings::CreateElement() const
@@ -121,10 +167,27 @@ void UPVSubgraphSettings::SetSubgraphInternal(UPCGGraphInterface* InGraph)
 	{
 		if (UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InGraph))
 		{
-			UProceduralVegetation* ProceduralVegetation = NewObject<UProceduralVegetation>(InGraph);
-			ProceduralVegetation->SetGraph(ProceduralVegetationGraph);
-		
-			SubgraphInstance->SetProceduralVegetationAsset(ProceduralVegetation);
+			if (ProceduralVegetationGraph->IsEmbeddedSubgraph())
+			{
+				UProceduralVegetation* ProceduralVegetation = NewObject<UProceduralVegetation>(this,
+					NAME_None,
+					RF_Transactional | RF_Public);
+
+				if (ensure(ProceduralVegetation))
+				{
+					ProceduralVegetation->SetGraph(ProceduralVegetationGraph);
+					SubgraphInstance->SetProceduralVegetationAsset(ProceduralVegetation);
+				}
+			}
+			else
+			{
+				// Standalone PV graph: reuse the wrapping asset; don't create a per-node wrapper.
+				if (UProceduralVegetation* OuterAsset = ProceduralVegetationGraph->GetTypedOuter<UProceduralVegetation>())
+				{
+					SubgraphInstance->SetProceduralVegetationAsset(OuterAsset);
+				}
+			}
+
 			SubgraphInstance->GraphInstance->SetGraph(InGraph);
 		}
 		else
