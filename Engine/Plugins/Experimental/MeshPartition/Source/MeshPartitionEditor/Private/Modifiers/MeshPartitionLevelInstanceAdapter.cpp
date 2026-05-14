@@ -187,6 +187,25 @@ void ULevelInstanceAdapter::OnComponentDestroyed(bool bDestroyingHierarchy)
 		}
 	}
 
+	// Clear AffectedMeshPartition on every modifier we hooked into the parent MeshPartition,
+	// then force a synchronous UpdateModifierList so those modifiers are removed from
+	// the editor component's CurrentModifiers list before they (and the LI temp world that contains them)
+	// become unreachable.
+	for (MeshPartition::UModifierComponent* Modifier : OwnedModifiers)
+	{
+		if (IsValid(Modifier))
+		{
+			Modifier->SetAffectedMeshPartition(nullptr);
+		}
+	}
+	OwnedModifiers.Reset();
+
+	if (UMeshPartitionEditorComponent* EditorComponent = GetMeshPartitionEditorComponent())
+	{
+		EditorComponent->OnModifierAssigned();
+		EditorComponent->UpdateModifierList();
+	}
+
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
 
