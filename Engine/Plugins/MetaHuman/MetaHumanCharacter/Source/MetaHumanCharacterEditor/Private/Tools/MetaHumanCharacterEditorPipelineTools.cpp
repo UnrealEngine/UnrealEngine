@@ -35,6 +35,10 @@ namespace UE::MetaHuman::Private
 	 * Returns the names of override materials whose parent (walking the parent chain) is not one of
 	 * the default MetaHuman base materials returned by FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance
 	 * or GetBodyPreviewMaterialInstance.
+	 *
+	 * Only the override materials that participate in baking are checked: face skin (all LOD slots),
+	 * body skin, teeth and the left/right eyes. Non-baked slots (eye shell, lacrimal fluid and
+	 * eyelashes) are ignored — those can use arbitrary parents without affecting the bake.
 	 */
 	static TArray<FString> GetNonMetaHumanOverrideMaterialNames(const UMetaHumanCharacter& InCharacter)
 	{
@@ -110,7 +114,7 @@ namespace UE::MetaHuman::Private
 			return false;
 		};
 
-		auto CheckOverride = [&IsParentedToMHMaterial, &NonMHMaterialNames](const TSoftObjectPtr<UMaterialInstanceConstant>& InSoftRef)
+		auto CheckOverride = [&IsParentedToMHMaterial, &NonMHMaterialNames](const FString& InSlotLabel, const TSoftObjectPtr<UMaterialInstanceConstant>& InSoftRef)
 		{
 			if (InSoftRef.IsNull())
 			{
@@ -123,19 +127,38 @@ namespace UE::MetaHuman::Private
 			}
 			if (!IsParentedToMHMaterial(MIC))
 			{
-				NonMHMaterialNames.Add(MIC->GetName());
+				NonMHMaterialNames.Add(FString::Printf(TEXT("%s: %s"), *InSlotLabel, *MIC->GetName()));
 			}
 		};
 
+		const UEnum* SkinSlotEnum = StaticEnum<EMetaHumanCharacterSkinMaterialSlot>();
 		for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& Pair : Overrides.MaterialOverrides.Skin)
 		{
-			CheckOverride(Pair.Value);
+			const FString SlotLabel = FString::Printf(TEXT("Face Skin %s"), *SkinSlotEnum->GetNameStringByValue(static_cast<int64>(Pair.Key)));
+			CheckOverride(SlotLabel, Pair.Value);
 		}
+
+		const UEnum* TeethAndEyesSlotEnum = StaticEnum<EMetaHumanCharacterTeethAndEyesSlot>();
 		for (const TPair<EMetaHumanCharacterTeethAndEyesSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& Pair : Overrides.MaterialOverrides.TeethAndEyes)
 		{
-			CheckOverride(Pair.Value);
+			// Only teeth and the left/right eyes get baked. Eye shell, lacrimal fluid and
+			// eyelashes are not, so their overrides are free to use any parent material.
+			const EMetaHumanCharacterTeethAndEyesSlot Slot = Pair.Key;
+			const bool bIsBakedSlot =
+				Slot == EMetaHumanCharacterTeethAndEyesSlot::Teeth ||
+				Slot == EMetaHumanCharacterTeethAndEyesSlot::EyeLeft ||
+				Slot == EMetaHumanCharacterTeethAndEyesSlot::EyeRight;
+
+			if (!bIsBakedSlot)
+			{
+				continue;
+			}
+
+			const FString SlotLabel = TeethAndEyesSlotEnum->GetNameStringByValue(static_cast<int64>(Slot));
+			CheckOverride(SlotLabel, Pair.Value);
 		}
-		CheckOverride(Overrides.MaterialOverrides.Body);
+
+		CheckOverride(TEXT("Body"), Overrides.MaterialOverrides.Body);
 
 		return NonMHMaterialNames;
 	}
@@ -448,7 +471,7 @@ void UMetaHumanCharacterEditorPipelineTool::UpdateToolMessage()
 	{
 		if (UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline())
 		{
-			const FBoolProperty* BakeMaterialsProp = CastField<FBoolProperty>(SelectedPipeline->GetClass()->FindPropertyByName(TEXT("bBakeMaterials")));
+			const FBoolProperty* BakeMaterialsProp = FindFProperty<FBoolProperty>(SelectedPipeline->GetClass(), TEXT("bBakeMaterials"));
 			const bool bBakeMaterials = BakeMaterialsProp ? BakeMaterialsProp->GetPropertyValue_InContainer(SelectedPipeline) : false;
 
 			if (bBakeMaterials)
@@ -468,9 +491,9 @@ void UMetaHumanCharacterEditorPipelineTool::UpdateToolMessage()
 					{
 						const FText OverrideWarning = FText::Format(
 							LOCTEXT("PipelineToolNonMetaHumanOverrideMaterials",
-									"The following override materials are not based on the default MetaHuman materials: {0}.\n"
+									"The following override materials are not based on the default MetaHuman materials:\n{0}\n"
 									"Baking will still happen, but it may incur in unexpected results."),
-							FText::FromString(FString::Join(NonMHMaterialNames, TEXT(", "))));
+							FText::FromString(FString::Join(NonMHMaterialNames, LINE_TERMINATOR)));
 
 						Message = Message.IsEmpty()
 							? OverrideWarning
