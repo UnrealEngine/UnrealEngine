@@ -30,6 +30,12 @@ class FRtpH264Depacketizer;
 
 struct FSdpSession;
 
+struct FQueuedRtpPacket
+{
+	FRtpPacket Packet;
+	double EnqueueTimeSeconds = 0.0;
+};
+
 // Provides Width and Height, executed on the decoder thread.
 DECLARE_DELEGATE_TwoParams(FOnVideoDimensions, int32, int32);
 
@@ -78,12 +84,26 @@ private:
 
 	bool CreateElectraDecoder(const TArray<uint8>& InSequenceParameterSet, const TArray<uint8>& InPictureParameterSet);
 	void HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit);
+	void HandleOnNalUnitSequenceGap();
 	void PollDecodedOutput();
+
+	// Clears the partial access unit, pending bitstream info, and frame-timing
+	// state, and sets bWaitForIDRFrame. Does not touch the ElectraDecoder.
+	void ResetIDRRecoveryState();
+
+	// Resets recovery state and flushes the ElectraDecoder so the next IDR is
+	// decoded cleanly. Recreates the decoder if the flush itself fails.
+	void BeginIDRRecovery();
+
+	// Tears down the existing ElectraDecoder and recreates it from the cached
+	// SPS/PPS. On failure, signals OnDecoderError and sets bStopping. Returns
+	// true on success.
+	bool TryRecreateDecoder();
 
 	void ResetFrameBuffer();
 	void ResetPlatformVideoResource();
 
-	TQueue<FRtpPacket, EQueueMode::Spsc> Queue;
+	TQueue<FQueuedRtpPacket, EQueueMode::Spsc> Queue;
 
 	// Thread Management
 	std::atomic<bool> bStopping;

@@ -63,6 +63,7 @@ FRtpDecoder::~FRtpDecoder()
 	if (H264Depacketizer.IsValid())
 	{
 		H264Depacketizer->OnH264NalUnit.Unbind();
+		H264Depacketizer->OnNalUnitSequenceGap.Unbind();
 		H264Depacketizer.Reset();
 	}
 
@@ -160,7 +161,7 @@ void FRtpDecoder::Shutdown()
 
 void FRtpDecoder::EnqueuePacket(FRtpPacket InPacket)
 {
-	Queue.Enqueue(MoveTemp(InPacket));
+	Queue.Enqueue(FQueuedRtpPacket{MoveTemp(InPacket), FPlatformTime::Seconds()});
 	if (WaitEvent)
 	{
 		WaitEvent->Trigger();
@@ -187,17 +188,52 @@ uint32 FRtpDecoder::Run()
 		// Delay until a packet arrives or the decoder poll interval expires
 		if (WaitEvent && WaitEvent->Wait(DecoderPollIntervalMs))
 		{
-			FRtpPacket Packet;
-			while (!bStopping.load() && Queue.Dequeue(Packet))
+			FQueuedRtpPacket QueuedPacket;
+			while (!bStopping.load() && Queue.Dequeue(QueuedPacket))
 			{
+				// If the decoder thread has fallen too far behind its input, drop frames
+				// until the next IDR. P-frame reference dependencies rule out per-frame
+				// dropping, so the next IDR is the earliest point we can resume cleanly.
+				// The queue and depacketizer are reset so the recovery baseline comes from
+				// the producer's next packet without stale-stamp re-triggers or sequence
+				// gap warnings.
+				if (!bWaitForIDRFrame)
+				{
+					const double LagSeconds = FPlatformTime::Seconds() - QueuedPacket.EnqueueTimeSeconds;
+					const int32 LagMs = static_cast<int32>(LagSeconds * 1000.0);
+					if (LagMs > RtspMedia::Default::DecoderLagThresholdMs)
+					{
+						UE_LOGF(LogRtspMedia, Warning, "RtpDecoder fell %dms behind input. Dropping frames until next IDR.", LagMs);
+
+						Queue.Empty();
+
+						// Tear down the depacketizer so the next packet seeds a fresh sequence
+						// number baseline. Without this we would immediately re-enter recovery
+						// via OnNalUnitSequenceGap against the packets we just dropped.
+						if (H264Depacketizer.IsValid())
+						{
+							H264Depacketizer->OnH264NalUnit.Unbind();
+							H264Depacketizer->OnNalUnitSequenceGap.Unbind();
+							H264Depacketizer.Reset();
+						}
+
+						BeginIDRRecovery();
+
+						// Skip the trigger packet so the new depacketizer's sequence baseline
+						// comes from the producer's next packet, not from one with a known gap.
+						continue;
+					}
+				}
+
 				if (!H264Depacketizer.IsValid())
 				{
 					H264Depacketizer = MakeUnique<FRtpH264Depacketizer>();
 					H264Depacketizer->SetMaxFragmentBufferSize(MaxFragmentBufferSize);
 					H264Depacketizer->OnH264NalUnit.BindRaw(this, &FRtpDecoder::HandleOnH264NalUnit);
+					H264Depacketizer->OnNalUnitSequenceGap.BindRaw(this, &FRtpDecoder::HandleOnNalUnitSequenceGap);
 				}
-				const FRtpHeader Header = Packet.Header;
-				H264Depacketizer->ProcessRtpPayload(MoveTemp(Packet.Payload), Header.SequenceNumber, Header.Timestamp, Header.bMarker);
+				const FRtpHeader Header = QueuedPacket.Packet.Header;
+				H264Depacketizer->ProcessRtpPayload(MoveTemp(QueuedPacket.Packet.Payload), Header.SequenceNumber, Header.Timestamp, Header.bMarker);
 			}
 		}
 	}
@@ -344,6 +380,58 @@ void FRtpDecoder::Stop()
 	return true;
  }
 
+void FRtpDecoder::HandleOnNalUnitSequenceGap()
+{
+	// A sequence gap means the access unit currently being assembled can never
+	// complete correctly. Recover by dropping partial state and waiting for the
+	// next IDR. The depacketizer has already reset its FU-A reassembly.
+	BeginIDRRecovery();
+}
+
+void FRtpDecoder::ResetIDRRecoveryState()
+{
+	bWaitForIDRFrame = true;
+
+	FrameBuffer.Empty();
+	BitstreamInfoQueue.Empty();
+
+	LastPresentationTimestamp = FTimespan::Zero();
+	NumFramesSinceLastUpdate = 0;
+	LastFrameRateUpdate = 0.0;
+}
+
+void FRtpDecoder::BeginIDRRecovery()
+{
+	ResetIDRRecoveryState();
+
+	// Drop the decoder's internal reference state so the next IDR is decoded
+	// cleanly. Without this the MFT can emit corrupted or extra concealed
+	// frames against stale references, which then desync the bitstream-info
+	// pairing and produce repeated "no pending decoder input" errors.
+	//
+	// A failed flush leaves the decoder in an unusable error state per the
+	// IElectraDecoder contract, so recreate it instead of limping on.
+	if (ElectraDecoder.IsValid() && ElectraDecoder->Flush() == IElectraDecoder::EDecoderError::Error)
+	{
+		const IElectraDecoder::FError FlushError = ElectraDecoder->GetError();
+		UE_LOGF(LogRtspMedia, Warning, "ElectraDecoder flush failed during IDR recovery: \"%ls\" Code: %d SDK Error: %d. Recreating.", *FlushError.GetMessage(), FlushError.GetCode(), FlushError.GetSdkCode());
+		TryRecreateDecoder();
+	}
+}
+
+bool FRtpDecoder::TryRecreateDecoder()
+{
+	if (CreateElectraDecoder(SequenceParameterSet, PictureParameterSet))
+	{
+		return true;
+	}
+
+	UE_LOGF(LogRtspMedia, Error, "Failed to recreate ElectraDecoder.");
+	OnDecoderError.ExecuteIfBound();
+	bStopping.store(true);
+	return false;
+}
+
 void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 {
 	// Track in-band SPS/PPS for mid-stream resolution changes (e.g. iPad orientation change).
@@ -477,13 +565,9 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 			UE_LOGF(LogRtspMedia, Verbose, "ElectraDecoder reports no buffer available, dropping unit");
 			return;
 		case IElectraDecoder::EDecoderError::LostDecoder:
-			UE_LOGF(LogRtspMedia, Warning, "Lost decoder reported, recreating");
-			if (!CreateElectraDecoder(SequenceParameterSet, PictureParameterSet))
-			{
-				UE_LOGF(LogRtspMedia, Error, "Failed to re-create ElectraDecoder after receiving a LostDecoder error");
-				OnDecoderError.ExecuteIfBound();
-				bStopping.store(true);
-			}
+			UE_LOGF(LogRtspMedia, Warning, "Lost decoder reported. Recreating.");
+			ResetIDRRecoveryState();
+			TryRecreateDecoder();
 			return;
 		default:
 			IElectraDecoder::FError DecodeError = ElectraDecoder->GetError();

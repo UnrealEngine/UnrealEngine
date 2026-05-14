@@ -21,6 +21,9 @@ void FRtpH264Depacketizer::ProcessRtpPayload(TArray<uint8> InRtpPayload, uint16 
 			UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer expected sequence number %d but got %d", ExpectedSequenceNumber, InSequenceNumber);
 			// Drop any partial fragments we might have at this point.
 			ResetFragmentBuffer();
+			// Notify downstream so it can drop any partially-assembled access unit and
+			// flush decoder state before resuming on the next IDR.
+			OnNalUnitSequenceGap.ExecuteIfBound();
 		}
 	}
 	else 
