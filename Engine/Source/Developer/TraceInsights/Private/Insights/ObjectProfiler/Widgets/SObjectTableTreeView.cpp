@@ -83,6 +83,7 @@ SObjectTableTreeView::SObjectTableTreeView()
 		bIsViewPresetsDropDownVisible = false;
 		bIsAdvancedFilterConfiguratorVisible = false;
 		bIsHierarchyBreadcrumbTrailVisible = false;
+		bHideObjectsExternalToProject = true;
 	}
 }
 
@@ -590,7 +591,7 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 	if (bIsSimplifiedMode)
 	{
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("HideObjectsExternalToProject", "Hide Objects External to the Project"),
+			LOCTEXT("HideObjectsExternalToProject", "Hide objects External to the Project"),
 			LOCTEXT("HideObjectsExternalToProject_TT", "Hides objects that are not part of the current project."),
 			FSlateIcon(),
 			FUIAction(
@@ -1624,6 +1625,19 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 	}
 
 	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::UpdateBannerText()
+{
+	if (bHideObjectsExternalToProject && FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
+	{
+		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide objects External to the Project' from the filter configurator.");
+		return;
+	}
+
+	STableTreeView::UpdateBannerText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

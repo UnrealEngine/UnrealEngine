@@ -135,6 +135,8 @@ protected:
 	virtual void TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr NodePtr) override;
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
+	virtual void UpdateBannerText() override;
+
 private:
 	void UpdateAvailableSnapshots();
 	void ConstructSnapshotSelector(TSharedPtr<SHorizontalBox> Box);
