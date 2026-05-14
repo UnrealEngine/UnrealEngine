@@ -108,6 +108,17 @@ TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumPositionIterations, TEXT("Chaos/S
 TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumVelocityIterations, TEXT("Chaos/Solver/Iterations/NumVelocity"));
 TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumProjectionIterations, TEXT("Chaos/Solver/Iterations/NumProjection"));
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("NumCollisionColors"), STAT_ChaosCounter_NumCollisionColors, STATGROUP_ChaosCounters);
+DECLARE_DWORD_COUNTER_STAT(TEXT("NumLinearJointColors"), STAT_ChaosCounter_NumLinearJointColors, STATGROUP_ChaosCounters);
+DECLARE_DWORD_COUNTER_STAT(TEXT("NumNonLinearJointColors"), STAT_ChaosCounter_NumNonLinearJointColors, STATGROUP_ChaosCounters);
+DECLARE_DWORD_COUNTER_STAT(TEXT("NumSuspensionConstraintColors"), STAT_ChaosCounter_NumSuspensionConstraintColors, STATGROUP_ChaosCounters);
+DECLARE_DWORD_COUNTER_STAT(TEXT("NumCharacterGroundConstraintColors"), STAT_ChaosCounter_NumCharacterGroundConstraintColors, STATGROUP_ChaosCounters);
+
+TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumCollisionColors, TEXT("Chaos/Solver/Colors/NumCollisionColors"));
+TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumLinearJointColors, TEXT("Chaos/Solver/Colors/NumLinearJointColors"));
+TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumNonLinearJointColors, TEXT("Chaos/Solver/Colors/NumNonLinearJointColors"));
+TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumSuspensionConstraintColors, TEXT("Chaos/Solver/Colors/NumSuspensionConstraintColors"));
+TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumCharacterGroundConstraintColors, TEXT("Chaos/Solver/Colors/NumCharacterGroundConstraintColors"));
 
 // DebugDraw CVars
 #if CHAOS_DEBUG_DRAW
@@ -3203,6 +3214,31 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		CHAOS_COUNTER_STAT(NumPositionIterations, GetEvolution()->GetNumPositionIterations());
 		CHAOS_COUNTER_STAT(NumVelocityIterations, GetEvolution()->GetNumVelocityIterations());
 		CHAOS_COUNTER_STAT(NumProjectionIterations, GetEvolution()->GetNumProjectionIterations());
+
+		// Solver parallelization
+		if (CVars::Chaos_SolverPartitionManager_Partitioning == 1) // only update if graph coloring solver enabled
+		{
+			const int32 CollisionContainerId = GetEvolution()->GetCollisionConstraints().GetContainerId();
+			const int32 LinearJointContainerId = GetEvolution()->GetJointCombinedConstraints().LinearConstraints.GetContainerId();
+			const int32 NonLinearJointContainerId = GetEvolution()->GetJointCombinedConstraints().NonLinearConstraints.GetContainerId();
+			const int32 SuspensionContainerId = GetEvolution()->GetSuspensionConstraints().GetContainerId();
+			const int32 CharacterGroundContainerId = GetEvolution()->GetCharacterGroundConstraints().GetContainerId();
+
+			const Private::FPBDIslandGroupManager& IslandGroupManager = GetEvolution()->GetIslandGroupManager();
+			CHAOS_COUNTER_STAT(NumCollisionColors, IslandGroupManager.GetMaxSerialConstraintBatches(CollisionContainerId));
+			CHAOS_COUNTER_STAT(NumLinearJointColors, IslandGroupManager.GetMaxSerialConstraintBatches(LinearJointContainerId));
+			CHAOS_COUNTER_STAT(NumNonLinearJointColors, IslandGroupManager.GetMaxSerialConstraintBatches(NonLinearJointContainerId));
+			CHAOS_COUNTER_STAT(NumSuspensionConstraintColors, IslandGroupManager.GetMaxSerialConstraintBatches(SuspensionContainerId));
+			CHAOS_COUNTER_STAT(NumCharacterGroundConstraintColors, IslandGroupManager.GetMaxSerialConstraintBatches(CharacterGroundContainerId));
+		}
+		else
+		{
+			CHAOS_COUNTER_STAT(NumCollisionColors, 0);
+			CHAOS_COUNTER_STAT(NumLinearJointColors, 0);
+			CHAOS_COUNTER_STAT(NumNonLinearJointColors, 0);
+			CHAOS_COUNTER_STAT(NumSuspensionConstraintColors, 0);
+			CHAOS_COUNTER_STAT(NumCharacterGroundConstraintColors, 0);
+		}
 	}
 
 	void FPBDRigidsSolver::UpdateExpensiveStatCounters() const
