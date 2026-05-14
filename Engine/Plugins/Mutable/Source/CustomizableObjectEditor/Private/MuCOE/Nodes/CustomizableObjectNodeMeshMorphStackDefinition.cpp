@@ -93,7 +93,12 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::AllocateDefaultPins(UCusto
 	TArray<UEdGraphPin*> NonOrphanPins = GetAllNonOrphanPins();
 	for (const UEdGraphPin* NonOrphanPin : NonOrphanPins)
 	{
-		if (NonOrphanPin && !IsMorphTargetPin(*NonOrphanPin))
+		if (!NonOrphanPin)
+		{
+			continue;
+		}
+		
+		if (!IsMorphTargetPin(*NonOrphanPin))
 		{
 			continue;
 		}
