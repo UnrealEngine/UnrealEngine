@@ -78,6 +78,9 @@ public:
 
 	void AddMissingEditableSubmixes();
 
+	/** Forces the details panel to re-evaluate property metadata (e.g. EditConditions) after a graph topology change */
+	void RefreshDetails();
+
 	/** Select node associated with the provided submix */
 	void SelectSubmixes(TSet<USoundSubmixBase*>& InSubmixes);
 
