@@ -276,6 +276,10 @@ struct FBakedStateExitTransition
 	UPROPERTY()
 	bool bAutomaticRemainingTimeRule;
 
+	// If true, this transition rule is skipped when the state machine's update context is inactive (i.e. when blending out).
+	UPROPERTY()
+	bool bOnlyEvaluateWhenActive;
+
 	// Automatic Transition Rule triggering time:
 	//  < 0 means trigger the transition 'Crossfade Duration' seconds before the end of the asset player, so a standard blend would finish just as the asset player ends
 	// >= 0 means trigger the transition 'Automatic Rule Trigger Time' seconds before the end of the asset player
@@ -295,6 +299,7 @@ struct FBakedStateExitTransition
 		, TransitionIndex(INDEX_NONE)
 		, bDesiredTransitionReturnValue(true)
 		, bAutomaticRemainingTimeRule(false)
+		, bOnlyEvaluateWhenActive(false)
 		, AutomaticRuleTriggerTime(-1.f)
 		, SyncGroupNameToRequireValidMarkersRule(NAME_None)
 	{

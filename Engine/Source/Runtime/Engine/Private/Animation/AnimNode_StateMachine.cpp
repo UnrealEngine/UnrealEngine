@@ -784,6 +784,12 @@ bool FAnimNode_StateMachine::FindValidTransition(const FAnimationUpdateContext& 
 			continue;
 		}
 
+		// Per-transition opt-in: skip rule evaluation entirely when the state machine's update context is inactive.
+		if (TransitionRule.bOnlyEvaluateWhenActive && !Context.IsActive())
+		{
+			continue;
+		}
+
 		const FAnimationTransitionBetweenStates& TransitionInfo = GetTransitionInfo(TransitionRule.TransitionIndex);
 		const int32 NextState = TransitionInfo.NextState;
 		const FBakedAnimationState& NextStateInfo = GetStateInfo(NextState);
