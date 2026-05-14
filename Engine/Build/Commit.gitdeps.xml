@@ -92719,7 +92719,7 @@
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Content/Python/conversation_toolset/toolsets/conversation.py" Hash="e5b8cce620bd4a4d77ce9d4a2128673af70ac7b3" />
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Content/Python/init_unreal.py" Hash="442235df238b9131dfdf149cdde2b1b5e20e59b0" />
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/__init__rename.py" Hash="175c18dfc478b7a7ac0f2095f3fe4fff3a6484d8" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/__init__.py" Hash="175c18dfc478b7a7ac0f2095f3fe4fff3a6484d8" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/skills/__init__.py" Hash="d22546d79433d7153ba29240095c0c283541d53e" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/skills/blueprint_basics.py" Hash="ea831510b1ab0b9f0a440e8eacca9348a7175570" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/skills/default_outdoor_lighting.py" Hash="ac1921a38ba01a5850cae7ad240c50933157e179" />
@@ -92764,7 +92764,7 @@
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/static_mesh.py" Hash="7c76640cfdecafc4c965d19da6e1016b03a4bca6" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/string_table.py" Hash="6726c2756abe39e7b755b88ce1acf530c7c711ad" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/texture.py" Hash="9b9fb2aa8d123a0b8e89670b88c873bb47aeb230" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/init_unreal_rename.py" Hash="6d8116de94337236fe76cf8cd21a2ba72857f842" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/init_unreal.py" Hash="6d8116de94337236fe76cf8cd21a2ba72857f842" />
     <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Python/init_unreal.py" Hash="298e17870edd298dc31499060f9738f03b2d9d5c" />
     <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Python/skills/__init__.py" Hash="ea5b3fbe3b910350514fa9f68f3343826c738810" />
     <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Python/skills/blueprint_interop.py" Hash="b0032c6873354916dcfc76d995171dd0f0dfdd3b" />
