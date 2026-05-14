@@ -42,6 +42,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Viewport)
 	bool bUseMeshSkeletonPreview = false;
 	
+	UPROPERTY(EditAnywhere, config, Category = Viewport, meta = (UIMin=0.0f, ClampMin=0.0f))
+	float PointScaleBias = 1.2f;
+	
 	UPROPERTY(EditAnywhere, config, Category = Viewport)
 	FLinearColor SkeletonDefaultColor = FLinearColor::White;
 };

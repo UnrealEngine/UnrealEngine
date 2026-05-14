@@ -923,6 +923,7 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 	);
 	FSinglePropertyParams Params;
 	Params.NamePlacement = EPropertyNamePlacement::Hidden;
+	
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	const TSharedPtr<ISinglePropertyView> ColorView = PropertyEditorModule.CreateSingleProperty(
 		GetMutableDefault<UPVEditorSettings>(),
@@ -947,6 +948,32 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 			"SkeletonDefaultColor",
 			ColorView.IsValid() ? ColorView.ToSharedRef() : SNullWidget::NullWidget,
 			LOCTEXT("SkeletonDefaultColorLabel", "Skeleton Default Color")
+		));
+	}
+
+	const TSharedPtr<ISinglePropertyView> PointScaleView = PropertyEditorModule.CreateSingleProperty(
+		GetMutableDefault<UPVEditorSettings>(),
+		GET_MEMBER_NAME_CHECKED(UPVEditorSettings, PointScaleBias),
+		Params
+	);
+	if (PointScaleView.IsValid())
+	{
+		PointScaleView->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(
+			this,
+			[this]()
+				{
+					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
+					Settings->SaveConfig();
+					if (SkeletonVisualizerComponent)
+					{
+						SkeletonVisualizerComponent->RebuildSkeleton();
+					}
+				}
+		));
+		PointDataSettingsSection.AddEntry(FToolMenuEntry::InitWidget(
+			"PointScale",
+			PointScaleView.IsValid() ? PointScaleView.ToSharedRef() : SNullWidget::NullWidget,
+			LOCTEXT("PointScaleLabel", "Point Scale")
 		));
 	}
 }

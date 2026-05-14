@@ -103,6 +103,8 @@ void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 		return;
 	}
 
+	const float PointScaleBias = GetDefault<UPVEditorSettings>()->PointScaleBias;
+
 	TArray<FLinearColor> PointColors = GetVisualizationColors();
 	const FLinearColor DefaultColor = GetDefault<UPVEditorSettings>()->SkeletonDefaultColor;
 
@@ -162,7 +164,7 @@ void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 				if (bIsTrunk || BranchPointIndex != 0)
 				[[likely]]
 				{
-					const int32 InstanceIndex = PointMeshInstancer->AddInstance(TransformA.GetScaled(PV::EditorCommon::PointScaleBias / 50.0f));
+					const int32 InstanceIndex = PointMeshInstancer->AddInstance(TransformA.GetScaled(PointScaleBias / 50.0f));
 					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 0, ColorA.R, false);
 					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 1, ColorA.G, false);
 					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 2, ColorA.B, false);
@@ -172,12 +174,16 @@ void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 				if (BranchPointIndex - 1 >= 0)
 				[[likely]]
 				{
-					const FVector Dir = PositionA - PreviousTransform.GetLocation();
+					const FVector Dir = (PositionA - PreviousTransform.GetLocation()).GetSafeNormal();
 					FQuat Rotation = FRotationMatrix::MakeFromZ(Dir).ToQuat();
-					TransformA.SetRotation(Rotation);
+
+					FTransform TopTransform = TransformA;
+					TopTransform.SetLocation(TopTransform.GetLocation() - Dir * (PointScaleBias / 2.0f) * TopTransform.GetScale3D().X);
+					TopTransform.SetRotation(Rotation);
+					PreviousTransform.SetLocation(PreviousTransform.GetLocation() + Dir * (PointScaleBias / 2.0f) * PreviousTransform.GetScale3D().X);
 					PreviousTransform.SetRotation(Rotation);
 
-					AppendMeshResult = EdgeMeshGenerator->AddToMesh(PreviousTransform, TransformA, PreviousColor, ColorA);
+					AppendMeshResult = EdgeMeshGenerator->AddToMesh(PreviousTransform, TopTransform, PreviousColor, ColorA);
 					for (const int32 VertexID : AppendMeshResult.VertexIDs)
 					{
 						BranchIndexAttribute.SetValue(VertexID, BranchIndex);
