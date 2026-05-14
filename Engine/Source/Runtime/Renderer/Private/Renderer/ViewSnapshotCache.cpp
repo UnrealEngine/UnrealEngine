@@ -80,6 +80,8 @@ public:
 			new (&Result->DynamicPrimitiveCollector) FGPUScenePrimitiveCollector();
 		}
 
+		FMemory::Memzero(&Result->StereoCullingFrustum, sizeof(Result->StereoCullingFrustum));
+
 		// we want these to start null without a reference count, since we clear a ref later
 		TUniformBufferRef<FViewUniformShaderParameters> NullViewUniformBuffer;
 		FMemory::Memcpy(Result->ViewUniformBuffer, NullViewUniformBuffer);
