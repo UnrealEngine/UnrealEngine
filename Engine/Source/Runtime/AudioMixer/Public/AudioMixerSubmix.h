@@ -85,7 +85,7 @@ namespace Audio
 
 	class FMixerSubmix;
 
-	struct FChildSubmixInfo : FNoncopyable
+	struct FChildSubmixInfo
 	{
 		TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> SubmixPtr;
 
@@ -105,6 +105,8 @@ namespace Audio
 			: SubmixPtr(SubmixWeakPtr)
 		{
 		}
+
+		UE_NONCOPYABLE(FChildSubmixInfo);
 	};
 
 	class FMixerSubmix
