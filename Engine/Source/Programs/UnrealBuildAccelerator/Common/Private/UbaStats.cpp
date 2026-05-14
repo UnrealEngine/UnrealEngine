@@ -99,7 +99,7 @@ namespace uba
 		else
 		{
 			u64 bits = reader.Read7BitEncoded();
-			#define UBA_PROCESS_STAT(var, ver) if (bits & (1 << Bit_##var)) uba::Read(reader, var, version);
+			#define UBA_PROCESS_STAT(var, ver) if (bits & (1ull << Bit_##var)) uba::Read(reader, var, version);
 			UBA_PROCESS_STATS
 			#undef UBA_PROCESS_STAT
 		}
