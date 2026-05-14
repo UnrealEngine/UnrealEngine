@@ -7,6 +7,7 @@
 #include "RigPhysicsJointComponent.h"
 #include "RigPhysicsControlComponent.h"
 #include "RigPhysicsSolverComponent.h"
+#include "RigPhysicsHelpers.h"
 
 #include "AnimNode_RigidBodyWithControl.h"
 #include "PhysicsControlPoseData.h"
@@ -216,10 +217,13 @@ void FRigPhysicsSolver::InitialiseControlRecords(
 
 			if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, ControlRecord.ChildBodyComponentKey))
 			{
-				// Here, an invalid parent component key indicates a sim-space control. 
+				// Here, an invalid parent component key indicates a sim-space control.
 				if (!ControlRecord.ParentBodyComponentKey.IsValid() ||
 					ShouldComponentBeInSimulation(Hierarchy, SolverComponent, ControlRecord.ParentBodyComponentKey))
 				{
+					// Seed the cached lookup with the control's own key so the per-tick fast path
+					// can resolve the component pointer without going through the hierarchy TMap.
+					ControlRecord.CachedPhysicsControlComponent = FCachedRigComponent(ComponentKey, &Hierarchy);
 					// Just make the record for now - it will be instantiated later
 					ControlRecords.Add(ComponentKey, ControlRecord);
 				}
@@ -274,6 +278,8 @@ void FRigPhysicsSolver::InitialiseJointRecords(
 			{
 				if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, JointRecord.ParentBodyComponentKey))
 				{
+					// Seed the cached lookup (see InitialiseControlRecords for rationale).
+					JointRecord.CachedPhysicsJointComponent = FCachedRigComponent(ComponentKey, &Hierarchy);
 					// Just make the record for now - it will be instantiated later
 					JointRecords.Add(ComponentKey, JointRecord);
 				}
@@ -301,7 +307,9 @@ void FRigPhysicsSolver::InitialiseBodyRecords(
 		if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, ComponentKey))
 		{
 			// Just make the record for now - it will be instantiated later
-			BodyRecords.Add(ComponentKey);
+			FRigBodyRecord& Record = BodyRecords.Add(ComponentKey);
+			// Seed the cached lookup (see InitialiseControlRecords for rationale).
+			Record.CachedPhysicsBodyComponent = FCachedRigComponent(ComponentKey, &Hierarchy);
 			UnsortedBodyComponentKeys.Add(ComponentKey);
 		}
 	}
@@ -1578,10 +1586,9 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateBodiesPrePhysics);
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
-			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			FRigBodyRecord& Record = BodyRecordPair.Value;
-			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent =
+				GetPhysicsBody(Hierarchy, Record.CachedPhysicsBodyComponent))
 			{
 				UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, *PhysicsBodyComponent);
 			}
@@ -1593,11 +1600,10 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateJointsPrePhysics);
 		for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 		{
-			const FRigComponentKey& ComponentKey = JointRecordPair.Key;
 			FRigJointRecord& JointRecord = JointRecordPair.Value;
 
-			if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (const FRigPhysicsJointComponent* JointComponent =
+				GetPhysicsJoint(Hierarchy, JointRecord.CachedPhysicsJointComponent))
 			{
 				UpdateJointPrePhysics(Hierarchy, JointRecord, *JointComponent, DeltaTime);
 			}
@@ -1609,11 +1615,10 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateControlsPrePhysics);
 		for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
 		{
-			const FRigComponentKey& ComponentKey = ControlRecordPair.Key;
 			FRigControlRecord& ControlRecord = ControlRecordPair.Value;
 
-			if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (const FRigPhysicsControlComponent* ControlComponent =
+				GetPhysicsControl(Hierarchy, ControlRecord.CachedPhysicsControlComponent))
 			{
 				UpdateControlPrePhysics(ControlRecord, *ControlComponent, SolverComponent, Hierarchy, DeltaTime);
 			}
@@ -1625,11 +1630,10 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_ApplyForcesPrePhysics);
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
-			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			FRigBodyRecord& Record = BodyRecordPair.Value;
 
-			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent =
+				GetPhysicsBody(Hierarchy, Record.CachedPhysicsBodyComponent))
 			{
 				ApplyForcesPrePhysics(ExecuteContext, SolverComponent, Record, *PhysicsBodyComponent);
 			}
@@ -1827,8 +1831,8 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 			// transform. The Alpha * PhysicsBlendWeight blend happens at hierarchy writeback.
 			Record.FinalComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(SolverSettings, SimSpaceTM);
 
-			if (FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (FRigPhysicsBodyComponent* PhysicsBodyComponent =
+				GetPhysicsBody(Hierarchy, Record.CachedPhysicsBodyComponent))
 			{
 				PhysicsBodyComponent->ForceAndTorques.Empty();
 				Record.PhysicsBlendWeight = PhysicsBodyComponent->BodyData.PhysicsBlendWeight;
@@ -1856,10 +1860,10 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
-			const FRigBodyRecord& Record = BodyRecordPair.Value;
+			FRigBodyRecord& Record = BodyRecordPair.Value;
 
-			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
+			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent =
+				GetPhysicsBody(Hierarchy, Record.CachedPhysicsBodyComponent))
 			{
 				if (Record.ActorHandle && !Record.ActorHandle->GetIsKinematic())
 				{

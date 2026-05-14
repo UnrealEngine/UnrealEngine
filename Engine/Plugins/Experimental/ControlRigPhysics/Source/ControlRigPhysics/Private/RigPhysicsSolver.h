@@ -7,6 +7,7 @@
 #include "PhysicsControlPoseData.h"
 
 #include "Rigs/RigHierarchyComponents.h"
+#include "Rigs/RigHierarchyCache.h"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
@@ -80,13 +81,15 @@ FORCEINLINE uint32 GetTypeHash(const FWorldObjectKey& Key)
 //======================================================================================================================
 // For internal use only, to keep track of objects we have created
 //======================================================================================================================
-USTRUCT()
 struct FRigBodyRecord
 {
-	GENERATED_BODY()
-
 	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
+
+	// Cached component pointer so the per-tick solver loops can skip the hierarchy TMap lookup
+	// that Hierarchy.FindComponent(Key) performs. Auto-invalidated by the topology hash check
+	// inside FCachedRigComponent::UpdateCache.
+	FCachedRigComponent CachedPhysicsBodyComponent;
 
 	// Cache the element key for where we will write the simulation result
 	FRigElementKey TargetElementKey;
@@ -115,13 +118,13 @@ struct FRigBodyRecord
 //======================================================================================================================
 // For internal use only, to keep track of joints we have created
 //======================================================================================================================
-USTRUCT()
 struct FRigJointRecord
 {
-	GENERATED_BODY()
-
 	// Things that are set during instantiation
 	ImmediatePhysics::FJointHandle* JointHandle = nullptr;
+
+	// Cached joint component pointer (see FRigBodyRecord for rationale).
+	FCachedRigComponent             CachedPhysicsJointComponent;
 
 	// These keys are filled in when the record is created, even if the original key is set to pick
 	// up the components automatically.
@@ -139,13 +142,13 @@ struct FRigJointRecord
 //======================================================================================================================
 // For internal use only, to keep track of controls we have created
 //======================================================================================================================
-USTRUCT()
 struct FRigControlRecord
 {
-	GENERATED_BODY()
-
 	// Things that are set during instantiation
 	ImmediatePhysics::FJointHandle* JointHandle = nullptr;
+
+	// Cached control component pointer (see FRigBodyRecord for rationale).
+	FCachedRigComponent             CachedPhysicsControlComponent;
 
 	// These keys are filled in when the record is created, even if the original key is set to pick
 	// up the components automatically.
