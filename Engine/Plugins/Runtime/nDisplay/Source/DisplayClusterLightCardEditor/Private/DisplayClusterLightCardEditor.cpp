@@ -1346,7 +1346,7 @@ TSharedRef<SWidget> FDisplayClusterLightCardEditor::GeneratePlaceActorsMenu()
 					}
 				}
 			});
-			EntryParams.DirectActions.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FDisplayClusterLightCardEditor::CanAddNewActor);
+			EntryParams.DirectActions.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FDisplayClusterLightCardEditor::CanAddNewActor, Cast<UClass>(ObjectWeakPtr.Get()));
 			
 			MenuBuilder.AddMenuEntry(EntryParams);
 		}
