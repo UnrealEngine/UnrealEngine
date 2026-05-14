@@ -132,6 +132,14 @@ public:
 	// is borrowed; the caller (UToolMeshSelector) owns the lifetime. Pass nullptr to disable.
 	UE_API void SetPolygroupTopology(const UE::Geometry::FGroupTopology* InPolygroupTopology);
 
+	// Drop the tracked seed used by the shift+double-click edge-loop gesture. Must be called
+	// when the underlying mesh/topology changes so a stale vertex ID cannot be used as a seed.
+	UE_API void ClearLastSingleClickedVertex();
+
+	// Overridden to track recently single-click-selected corners, which seed the
+	// shift+double-click edge-loop gesture deterministically.
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+
 private:
 	FInputRayHit OnEdgeLoopDoubleClickHit(const FInputDeviceRay& ClickPos);
 	void OnEdgeLoopDoubleClicked(const FInputDeviceRay& ClickPos);
@@ -140,6 +148,15 @@ private:
 	TObjectPtr<ULocalDoubleClickInputBehavior> EdgeLoopDoubleClickBehavior;
 
 	const UE::Geometry::FGroupTopology* LoopWalkTopology = nullptr;
+
+	// Two-deep history of single-click-selected corners. The double-click gesture uses
+	// PreviousSingleClickedVertexID because the first half of a shift+double-click is
+	// dispatched as a single click (see UDoubleClickInputBehavior state machine) and so
+	// overwrites LastSingleClickedVertexID with the double-clicked vertex itself.
+	// PreviousSingleClickedVertexID retains the click before that, which is the user's
+	// actual seed.
+	int32 LastSingleClickedVertexID = INDEX_NONE;
+	int32 PreviousSingleClickedVertexID = INDEX_NONE;
 };
 
 #undef UE_API
