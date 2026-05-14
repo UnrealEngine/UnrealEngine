@@ -11,6 +11,7 @@
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Stack.h"
 #include "UObject/OverridableManager.h"
+#include "VerseVM/VVMVerseHangDetection.h"
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/InstanceDataObjectUtils.h"
@@ -40,6 +41,13 @@ public:
 		FFrame::KismetExecutionMessage(*Message.ToString(), Verbosity);
 	}
 
+#if UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+	static void HandleEnsureFailed(const ANSICHAR* /*Expr*/, const ANSICHAR* /*File*/, int32 /*Line*/, const TCHAR* /*Msg*/, const TCHAR* /*CombinedErrorMsg*/)
+	{
+		VerseHangDetection::EndOverheadScope();
+	}
+#endif // UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+
 	virtual void StartupModule() override
 	{
 		// Register all classes that have been loaded so far. This is required for CVars to work.		
@@ -60,6 +68,11 @@ public:
 #if WITH_EDITORONLY_DATA
 		FCoreDelegates::GetOnPostEngineInit().AddStatic(&RegisterCustomLocalizationDataGathering);
 #endif
+
+#if UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+		// Register ensure handler for time tracking during script execution.
+		FCoreDelegates::OnEnsureFailed.AddStatic(&FCoreUObjectModule::HandleEnsureFailed);
+#endif // UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
 
 		// Register the script callstack callback to the runtime error logging
 #if UE_RAISE_RUNTIME_ERRORS

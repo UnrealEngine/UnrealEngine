@@ -869,10 +869,16 @@ void FContextImpl::StartComputationWatchdog()
 					return;
 				}
 
-				if (bVerseIsRunning && !HasDebugger() && VerseHangDetection::IsComputationLimitExceeded(StartTime))
+				if (bVerseIsRunning && !HasDebugger())
 				{
-					RequestRuntimeError();
-					UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
+					// Account for overhead time by adjusting the time limit accordingly.
+					const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? TotalOverheadTime.load() : 0.0;
+
+					if (VerseHangDetection::IsComputationLimitExceeded(StartTime, VerseHangDetection::VerseHangThreshold() + OverheadTime))
+					{
+						RequestRuntimeError();
+						UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
+					}
 				}
 			}
 		};
@@ -885,16 +891,41 @@ void FContextImpl::StartComputationWatchdog()
 			EThreadPriority::TPri_Normal,
 			FThreadAffinity(),
 			FThread::Forkable);
+
+		VerseHangDetection::InstallOverheadTracking(
+			/* OnOverheadBegin */ [this]() {
+				// Prevent the watchdog from firing during expensive overhead scopes (e.g. stack walks).
+				PauseComputationWatchdog(); },
+			/* OnOverheadEnd   */ [this](double Duration) {
+				// Adjust overhead time based on time spent in this overhead scope.
+				AddOverheadTime(Duration);
+				ResumeComputationWatchdog(); });
 	}
 
-	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
+	TotalOverheadTime.store(0.0, std::memory_order_seq_cst);
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
+	WaitForVerseEvent.Notify();
+}
+
+void FContextImpl::AddOverheadTime(double Duration)
+{
+	const double OldOverheadTime = TotalOverheadTime.load(std::memory_order_relaxed);
+	TotalOverheadTime.store(OldOverheadTime + Duration, std::memory_order_seq_cst);
+}
+
+void FContextImpl::ResumeComputationWatchdog()
+{
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseEvent.Notify();
 }
 
 void FContextImpl::StopComputationWatchdog()
 {
+	VerseHangDetection::UninstallOverheadTracking();
+
 	StartTime.store(0.0, std::memory_order_seq_cst);
+	TotalOverheadTime.store(0.0, std::memory_order_seq_cst);
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseEvent.Notify();
