@@ -814,8 +814,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 					if (ImageData.LayoutIndex != INDEX_NONE && GenerationContext.CompilationContext->Options.bUseLegacyLayouts == false)
 					{
-						int32 NumBlocksX = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeX);
-						int32 NumBlocksY = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeY);
+						int32 NumBlocksX = static_cast<int32>(TypedNodeMaterialModify->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeX);
+						int32 NumBlocksY = static_cast<int32>(TypedNodeMaterialModify->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeY);
 						GetLayoutBlockSizeInPixels(GenerationContext, ReferenceTexture, NumBlocksX, NumBlocksY, ImageData.BlockSizeX, ImageData.BlockSizeY);
 					}
 				}
