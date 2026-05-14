@@ -43,9 +43,9 @@ public:
 	/** If true, the subframe frame portion of timecode will be ignored when comparing the current and previous timecode sample
 	 * Set to true if you wish to sample an overriden timecode rate rather than the rate data is received at eg. Live Link Timecode
 	 * from a 120fps system but with timecode of 24.
-	 * Defaults to = false */
+	 * Defaults to = true */
 	UPROPERTY(EditAnywhere, Category = "CustomTimeStep")
-	bool bIgnoreSubframes = false;
+	bool bIgnoreSubframes = true;
 
 private:
 	bool InitializeFirstStep(UEngine* InEngine);
