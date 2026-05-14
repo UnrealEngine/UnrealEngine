@@ -9,9 +9,17 @@
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectGlobals.h"
 
+#if CSV_PROFILER_STATS
+#include "ProfilingDebugging/CsvProfiler.h"
+#endif
+
 #include <random>
 
 DEFINE_LOG_CATEGORY(LogDownlinkBandwidthManager);
+
+#if CSV_PROFILER_STATS
+CSV_DEFINE_CATEGORY_MODULE(DOWNLINKBANDWIDTHMANAGER_API, BandwidthAllocator, true);
+#endif
 
 namespace DLBW
 {
@@ -387,8 +395,52 @@ void FDownlinkBandwidthManager::Tick()
 	// Called as a background poll to see if redistribution is needed
 	DistributeBandwidth();
 
+#if CSV_PROFILER_STATS
+	UpdateCsvStats();
+#endif
+
 	Log(DLBW::GEnableLogPrinting);
 }
+
+#if CSV_PROFILER_STATS
+void FDownlinkBandwidthManager::UpdateCsvStats()
+{
+	if (!FCsvProfiler::Get()->IsCapturing())
+	{
+		return;
+	}
+
+	const FBandwidthAllocatorTelemetry Snapshot = GetTelemetrySnapshot();
+
+	const int32 DeltaDecisions = Snapshot.DecisionCount - CsvPreviousDecisionCount;
+	const int32 DeltaReallocations = Snapshot.ReallocationCount - CsvPreviousReallocationCount;
+	const int32 DeltaErrors = Snapshot.AllocatorErrors - CsvPreviousAllocatorErrors;
+	CsvPreviousDecisionCount = Snapshot.DecisionCount;
+	CsvPreviousReallocationCount = Snapshot.ReallocationCount;
+	CsvPreviousAllocatorErrors = Snapshot.AllocatorErrors;
+
+	// Allocator state
+	CSV_CUSTOM_STAT(BandwidthAllocator, EffectiveBandwidthKbps, Snapshot.EffectiveBandwidthKbps, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, NumRegisteredSystems, Snapshot.NumRegisteredSystems, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, Enabled, Snapshot.bEnabled ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, Enforcing, Snapshot.bEnforcing ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, InGameplay, Snapshot.bInGameplay ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, BandwidthPercentage, Snapshot.BandwidthPercentage, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, MinGameplayReserveKbps, Snapshot.MinGameplayReserveKbps, ECsvCustomStatOp::Set);
+
+	// Per-tick deltas
+	CSV_CUSTOM_STAT(BandwidthAllocator, DecisionsPerTick, DeltaDecisions, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, ReallocationsPerTick, DeltaReallocations, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, ErrorsPerTick, DeltaErrors, ECsvCustomStatOp::Set);
+
+	// Measurement data
+	CSV_CUSTOM_STAT(BandwidthAllocator, MeasuredBandwidthKbps, Snapshot.MeasuredBandwidthKbps, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementAverageKbps, Snapshot.MeasurementAverageKbps, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementMinKbps, Snapshot.MeasurementMinKbps, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementMaxKbps, Snapshot.MeasurementMaxKbps, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementVariancePct, Snapshot.MeasurementVariancePercent, ECsvCustomStatOp::Set);
+}
+#endif
 
 void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 {
@@ -685,6 +737,7 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.ReallocationCount = TelemetryReallocationCount;
 		Telemetry.AllocatorErrors = TelemetryAllocatorErrors;
 		Telemetry.bMeasurementSuccess = bTelemetryMeasurementSuccess;
+		Telemetry.bInGameplay = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay);
 		bMeasurementCompleted = bTelemetryMeasurementCompleted;
 	}
 	// Release DLBW mutex before accessing BWTool to prevent lock ordering inversion
