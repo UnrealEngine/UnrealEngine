@@ -1062,12 +1062,17 @@ namespace OpMeshMergeClothInternal
 				{
 					NewSurface.SubMeshes.Append(Surf.SubMeshes);
 					NumFirstSubMeshes += Surf.SubMeshes.Num();
+					NewSurface.bCastShadow |= Surf.bCastShadow;
+					NewSurface.bRecomputeTangent |= Surf.bRecomputeTangent;
 				}
 
 				for (const FMeshSurface& Surf : pSecond->Surfaces)
 				{
 					NewSurface.SubMeshes.Append(Surf.SubMeshes);
+					NewSurface.bCastShadow |= Surf.bCastShadow;
+					NewSurface.bRecomputeTangent |= Surf.bRecomputeTangent;
 				}
+
 
 				// Fix surface Submesh ranges.
 				if (NumFirstSubMeshes > 0)

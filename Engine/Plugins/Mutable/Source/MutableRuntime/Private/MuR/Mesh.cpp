@@ -875,6 +875,8 @@ void FMeshSurface::Serialise(FOutputArchive& Arch) const
 	Arch << BoneMapIndex;
 	Arch << BoneMapCount;
 	Arch << Id;
+	Arch << bCastShadow;
+	Arch << bRecomputeTangent;
 }
 
 
@@ -885,6 +887,8 @@ void FMeshSurface::Unserialise(FInputArchive& Arch)
 	Arch >> BoneMapIndex;
 	Arch >> BoneMapCount;
 	Arch >> Id;
+	Arch >> bCastShadow;
+	Arch >> bRecomputeTangent;
 }
 
 

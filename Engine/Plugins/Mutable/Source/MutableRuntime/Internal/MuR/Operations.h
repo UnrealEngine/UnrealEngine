@@ -1461,7 +1461,6 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_ADDRESS MaterialSlotMaterials;
     		CONSTANT_LIST_UINT32 MaterialSlotNames;
     		CONSTANT_LIST_UINT32 MaterialSlotIds;
-    		CONSTANT_LIST_UINT32 MaterialSlotExternalIds;
     		CONSTANT_LIST_ADDRESS LODs;
     	};
 

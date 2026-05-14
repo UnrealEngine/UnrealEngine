@@ -30,7 +30,6 @@ namespace UE::Mutable::Private
 	class FPhysicsBody;
 }
 struct FReferenceSkeleton;
-struct FMutableSurfaceMetadata;
 struct FSkelMeshRenderSection;
 class UModelResources;
 class FSkeletalMeshLODRenderData;
@@ -73,8 +72,7 @@ namespace UnrealConversionUtils
 		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const FReferenceSkeleton& InRefSkeleton,
 		const TArray<FName>& InBoneMap,
-		const int32 InFirstBoneMapIndex,
-		const TArray<const FMutableSurfaceMetadata*>& SectionMetadata);
+		const int32 InFirstBoneMapIndex);
 
 
 	/** Initializes the LODResource's VertexBuffers with dummy data to prepare it for streaming.

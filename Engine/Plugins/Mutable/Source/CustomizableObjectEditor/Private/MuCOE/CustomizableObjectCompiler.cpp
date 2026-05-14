@@ -1647,9 +1647,6 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
 
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
-		
-		ModelResources->SurfaceMetadata = MoveTemp(CompilationContext->SurfaceMetadata);
-		ModelResources->MeshMetadata = MoveTemp(CompilationContext->MeshMetadata);
 	}
 
 	// Order matters

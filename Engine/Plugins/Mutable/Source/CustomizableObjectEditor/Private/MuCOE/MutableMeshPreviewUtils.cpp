@@ -388,10 +388,7 @@ namespace MutableMeshPreviewUtils
 			BoneMap.Init(FName("Root"), FMath::Max(NumBonesInBoneMap, 1));
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-
-			TArray<const FMutableSurfaceMetadata*> MeshSurfacesMetadata;
-			MeshSurfacesMetadata.Init(nullptr, InMutableMesh->Surfaces.Num());
-
+			
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
 			const bool bWasSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
@@ -399,8 +396,7 @@ namespace MutableMeshPreviewUtils
 				InMutableMesh,
 				OutSkeletalMesh->GetRefSkeleton(),
 				BoneMap,
-				0,
-				MeshSurfacesMetadata);
+				0);
 
 			if (!bWasSetupSuccessful)
 			{

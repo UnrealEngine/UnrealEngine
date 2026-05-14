@@ -34,7 +34,6 @@ namespace UE::Mutable::Private
 			return MaterialSlotMaterials == Other->MaterialSlotMaterials &&
 				MaterialSlotNames == Other->MaterialSlotNames &&
 				MaterialSlotIds == Other->MaterialSlotIds &&
-				MaterialSlotExternalIds == Other->MaterialSlotExternalIds &&
 				LODs == Other->LODs;
 		}
 		return false;
@@ -48,7 +47,6 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotMaterials));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotNames));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIds));
-		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotExternalIds));
 		Result = HashCombineFast(Result, GetTypeHash(LODs));
 		
 		return Result;
@@ -66,7 +64,6 @@ namespace UE::Mutable::Private
 		
 		New->MaterialSlotNames = MaterialSlotNames;
 		New->MaterialSlotIds = MaterialSlotIds;
-		New->MaterialSlotExternalIds = MaterialSlotExternalIds;
 		
 		for (const ASTChild& LOD : LODs)
 		{
@@ -151,7 +148,6 @@ namespace UE::Mutable::Private
 		Args.MaterialSlotMaterials = Program.AddConstant(MaterialAddresses);
 		Args.MaterialSlotNames = Program.AddConstant(MaterialSlotNames);
 		Args.MaterialSlotIds = Program.AddConstant(MaterialSlotIds);
-		Args.MaterialSlotExternalIds = Program.AddConstant(MaterialSlotExternalIds);
 			
 		TArray<FOperation::ADDRESS> LODAddresses;
 		LODAddresses.SetNum(LODs.Num());

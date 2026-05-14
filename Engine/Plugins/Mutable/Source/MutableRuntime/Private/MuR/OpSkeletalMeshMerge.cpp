@@ -61,7 +61,6 @@ namespace UE::Mutable::Private
 			}
 			
 			Result.MaterialSlotIds.Add(NewId);
-			Result.MaterialSlotExternalIds.Add(AddedMesh.MaterialSlotExternalIds[Index]);
 			Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
 			Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
 		}

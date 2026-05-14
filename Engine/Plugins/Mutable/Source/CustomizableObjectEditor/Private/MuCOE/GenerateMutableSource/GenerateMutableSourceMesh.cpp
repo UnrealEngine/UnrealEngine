@@ -974,8 +974,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	const bool bIgnorePhysics = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnorePhysics);
 	const bool bIgnoreMorphs = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreMorphs);
 	const bool bIgnoreAUD = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreAUD);
-	const bool bIgnoreTexCoords = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::IgnoreTexCoords);
-	const bool bDoNotCreateMeshMetadata = EnumHasAnyFlags(CurrentFlags, EMutableMeshConversionFlags::DoNotCreateMeshMetadata);
 
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 	TSharedPtr<FMutableConvertSkeletalMeshContext> MeshContext = MakeShared<FMutableConvertSkeletalMeshContext>();
@@ -1368,47 +1366,15 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	UE::Mutable::Private::FMeshSurface& MeshSurface = MutableMesh->Surfaces.Emplace_GetRef();
 	MutableMesh->ClothSections.AddDefaulted();
 	MeshSurface.BoneMapCount = MutableMesh->BoneMap.Num();
+	MeshSurface.bCastShadow = MeshSection.bCastShadow;
+	MeshSurface.bRecomputeTangent = MeshSection.bRecomputeTangent;
 
 	MeshSurface.SubMeshes.Emplace(
 		UE::Mutable::Private::FSurfaceSubMesh
 		{
 			0, MeshSection.NumVertices,
-			0, (int32)MeshSection.NumTriangles * 3,
-			0
+			0, (int32)MeshSection.NumTriangles * 3
 		});
-
-	if (!bDoNotCreateMeshMetadata)
-	{
-		FMutableMeshMetadata MeshMetadata;
-		FMemory::Memzero(MeshMetadata);
-
-		MeshMetadata.SurfaceMetadataId = AddUniqueSurfaceMetadata(Source.Metadata, Context);
-
-		auto HashMeshMetadataFunc = [](const FMutableMeshMetadata& Data) -> uint32
-			{
-				return CityHash32(reinterpret_cast<const char*>(&Data), sizeof(FMutableMeshMetadata));
-			};
-
-		auto CompareMeshMetadataFunc = [](const FMutableMeshMetadata& A, const FMutableMeshMetadata& B) -> bool
-			{
-				return FMemory::Memcmp(&A, &B, sizeof(FMutableMeshMetadata)) == 0;
-			};
-
-		const uint32 MeshMetadataUniqueHash = GenerateMutableSourcePrivate::GenerateUniquePersistentHash(
-			MeshMetadata, Context.MeshMetadata, HashMeshMetadataFunc, CompareMeshMetadataFunc);
-
-		if (MeshMetadataUniqueHash != 0)
-		{
-			Context.MeshMetadata.FindOrAdd(MeshMetadataUniqueHash, MeshMetadata);
-		}
-		else
-		{
-			UE_LOGF(LogMutable, Error, "Maximum number of meshes reached.");
-		}
-
-
-		MeshSurface.SubMeshes.Last().ExternalId = MeshMetadataUniqueHash;
-	}
 	
 	// Clothing
 	if (!bIgnoreSkinning)
@@ -2447,8 +2413,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
 
 		GenerationContext.MeshGenerationFlags.Push( ShapeFlags );
 			
@@ -2512,8 +2477,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+			
 			GenerationContext.MeshGenerationFlags.Push(ClipMeshFlags);
 			
 			UE::Mutable::Private::NodeMeshPtr ClipMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
@@ -2569,8 +2534,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+			
 			GenerationContext.MeshGenerationFlags.Push(RemoveMeshFlags);
 			
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> RemoveMeshCoreNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
@@ -2657,8 +2622,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
 				
 			GenerationContext.MeshGenerationFlags.Push(BoundingMeshFlags);
 			{
@@ -2979,8 +2943,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					EMutableMeshConversionFlags::IgnoreSkinning |
 					EMutableMeshConversionFlags::IgnorePhysics |
 					EMutableMeshConversionFlags::IgnoreMorphs |
-					EMutableMeshConversionFlags::IgnoreAUD |
-					EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+					EMutableMeshConversionFlags::IgnoreAUD;
+				
 				GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 				// Get the base mesh

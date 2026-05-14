@@ -7225,7 +7225,6 @@ namespace UE::Mutable::Private
 				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
-				const TArray<uint32>& MaterialSlotExternalIds = Program.ConstantUInt32Lists[Args.MaterialSlotExternalIds];
 				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
 				
 				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
@@ -7301,9 +7300,6 @@ namespace UE::Mutable::Private
 							
 								const uint32 Id = MaterialSlotIds[MaterialIndex];
 								Result->MaterialSlotIds.Add(Id);
-
-								const uint32 ExternalId = MaterialSlotExternalIds[MaterialIndex];
-								Result->MaterialSlotExternalIds.Add(ExternalId);
 							}
 							
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)

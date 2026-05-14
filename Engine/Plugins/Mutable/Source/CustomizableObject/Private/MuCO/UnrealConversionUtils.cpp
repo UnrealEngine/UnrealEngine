@@ -233,8 +233,7 @@ namespace UnrealConversionUtils
 		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const FReferenceSkeleton& InRefSkeleton,
 		const TArray<FName>& InBoneMap,
-		const int32 InFirstBoneMapIndex,
-		const TArray<const FMutableSurfaceMetadata*>& SurfacesMetadata)
+		const int32 InFirstBoneMapIndex)
 	{
 		check(InMutableMesh);
 
@@ -274,7 +273,7 @@ namespace UnrealConversionUtils
 
 			Section.DuplicatedVerticesBuffer.Init(1, TMap<int, TArray<int32>>());
 
-			if (VertexCount == 0 || IndexCount == 0)
+			if (!InMutableMesh->Surfaces.IsValidIndex(SurfaceIndex) || VertexCount == 0 || IndexCount == 0)
 			{
 				Section.bDisabled = true;
 				continue; // Unreal doesn't like empty meshes
@@ -285,13 +284,9 @@ namespace UnrealConversionUtils
 			Section.BaseVertexIndex = FirstVertex;
 			Section.MaxBoneInfluences = NumBoneInfluences;
 			Section.NumVertices = VertexCount;
-
-			check(SurfacesMetadata.Num() == InMutableMesh->Surfaces.Num());
-			if (SurfacesMetadata[SurfaceIndex])
-			{
-				Section.bCastShadow = SurfacesMetadata[SurfaceIndex]->bCastShadow;
-			}
-
+			Section.bCastShadow = InMutableMesh->Surfaces[SurfaceIndex].bCastShadow;
+			Section.bRecomputeTangent = InMutableMesh->Surfaces[SurfaceIndex].bRecomputeTangent;
+			
 			// InBoneMaps may contain BoneMaps from other sections. Copy the bones belonging to this mesh.
 			FirstBone += InFirstBoneMapIndex;
 			
@@ -823,6 +818,7 @@ namespace UnrealConversionUtils
 					 DestSection->NumVertices = SrcSection.NumVertices;
 					 DestSection->BoneMap = SrcSection.BoneMap;
 					 DestSection->bCastShadow = SrcSection.bCastShadow;
+					 DestSection->bRecomputeTangent = SrcSection.bRecomputeTangent;
 				 }
 			 }
 		 }
@@ -1914,6 +1910,8 @@ namespace UnrealConversionUtils
 			{
 				check(OutResult->Surfaces.Num() == 1);
 				OutResult->Surfaces[0].Id = Section.MaterialIndex;
+				OutResult->Surfaces[0].bCastShadow = Section.bCastShadow;
+				OutResult->Surfaces[0].bRecomputeTangent = Section.bRecomputeTangent;
 			}
 
 			// Cloth
@@ -2239,7 +2237,6 @@ namespace UnrealConversionUtils
 			Result->MaterialSlotMaterials.Emplace(TInPlaceType<TManagedPtr<const UE::Mutable::Private::FMaterial>>{}, PassthroughMaterial);
 			Result->MaterialSlotNames.Add(Material.MaterialSlotName);
 			Result->MaterialSlotIds.Add(MaterialIndex);
-			Result->MaterialSlotExternalIds.Add(0);
 		}
 
 		return SkeletalMeshConvertTask;

@@ -29,12 +29,9 @@ enum class EMutableMeshConversionFlags : uint8
 
 	// Ignore AssetUserData
 	IgnoreAUD = 1 << 4,
-
-	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 5,
-
+	
 	// Add morphs as realtime morphs.
-	AddMorphsAsRealTime =  1 << 6,
+	AddMorphsAsRealTime =  1 << 5,
 };
 
 
@@ -79,16 +76,6 @@ private:
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
-struct FMutableSourceSurfaceMetadata
-{
-	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
-	uint8 LODIndex = 0;
-	uint8 SectionIndex = 0;
-
-	bool operator==(const FMutableSourceSurfaceMetadata&) const = default;
-};
-
-uint32 CUSTOMIZABLEOBJECT_API GetTypeHash(const FMutableSourceSurfaceMetadata& Key);
 
 struct FMutableSourceMeshData
 {
@@ -99,10 +86,6 @@ struct FMutableSourceMeshData
 
 	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
 	
-	/** Required for SurfaceMetadataID */
-
-	FMutableSourceSurfaceMetadata Metadata;
-
 	/** Selection of the mesh section*/
 	int8 BaseLODIndex = INDEX_NONE;
 	int8 BaseSectionIndex = INDEX_NONE;
