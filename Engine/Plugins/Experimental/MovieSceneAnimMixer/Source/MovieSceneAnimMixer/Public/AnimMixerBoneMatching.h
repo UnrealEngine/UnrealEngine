@@ -39,9 +39,20 @@ MOVIESCENEANIMMIXER_API FMovieSceneBoneMatchData ComputeBoneMatch(
 	const FMovieSceneBoneMatchData& Settings,
 	const FBoneMatchingContext& Context);
 
-// After a section's bone match is updated, propagate rematches to any
-// sections whose ReferenceSection points to it. Recurses through the
-// dependency chain using a visited set to prevent infinite loops.
+// Returns true when an edit to UpdatedSection could affect Other's bone match
+// transform. Considers UpdatedSection's row index (must sit at or below Other's,
+// to fall within ComputeBoneMatch's underlying-pose filter) and its start frame
+// relative to MatchKeyTime. Always returns true when UpdatedSection is Other's
+// explicit ReferenceSection.
+MOVIESCENEANIMMIXER_API bool DoesSectionAffectBoneMatch(
+	UMovieSceneSection* UpdatedSection,
+	UMovieSceneSection* Other,
+	FFrameNumber MatchKeyTime,
+	UMovieSceneSection* OtherReferenceSection);
+
+// Propagate bone match rebakes from UpdatedSection to every bone-matched section
+// on the mixer track whose underlying pose depends on it. Recurses through the
+// dependency chain using Visited to prevent cycles.
 MOVIESCENEANIMMIXER_API void PropagateRematch(
 	UMovieSceneSection* UpdatedSection,
 	const FBoneMatchingContext& Context,

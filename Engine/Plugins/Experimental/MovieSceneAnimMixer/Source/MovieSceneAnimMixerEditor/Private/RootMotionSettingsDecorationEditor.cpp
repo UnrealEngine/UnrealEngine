@@ -357,7 +357,7 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 				continue;
 			}
 
-			bool bHasReferencingSection = false;
+			bool bHasDependentSection = false;
 			for (UMovieSceneSection* Other : MixerTrack->GetAllSections())
 			{
 				if (!Other || Other == Section || Other->IsA<UMovieSceneAnimTransitionSectionBase>())
@@ -365,15 +365,28 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 					continue;
 				}
 				UMovieSceneRootMotionSettingsDecoration* OtherDecoration = Other->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
-				if (OtherDecoration && OtherDecoration->HasBoneMatch()
-					&& OtherDecoration->GetBoneMatchData().ReferenceSection.Get() == Section)
+				if (!OtherDecoration || !OtherDecoration->HasBoneMatch())
 				{
-					bHasReferencingSection = true;
+					continue;
+				}
+
+				TMovieSceneChannelData<FMovieSceneBoneMatchData> OtherData = OtherDecoration->BoneMatchChannel.GetData();
+				TArrayView<const FFrameNumber> OtherTimes = OtherData.GetTimes();
+				if (OtherTimes.IsEmpty())
+				{
+					continue;
+				}
+				const FFrameNumber OtherKeyTime = OtherTimes[0];
+				UMovieSceneSection* OtherRef = OtherDecoration->GetBoneMatchData().ReferenceSection.Get();
+
+				if (AnimMixerBoneMatching::DoesSectionAffectBoneMatch(Section, Other, OtherKeyTime, OtherRef))
+				{
+					bHasDependentSection = true;
 					break;
 				}
 			}
 
-			if (bHasReferencingSection)
+			if (bHasDependentSection)
 			{
 				Work.Add({ Section, MixerTrack });
 			}

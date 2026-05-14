@@ -265,6 +265,38 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 	return Result;
 }
 
+bool DoesSectionAffectBoneMatch(
+	UMovieSceneSection* UpdatedSection,
+	UMovieSceneSection* Other,
+	FFrameNumber MatchKeyTime,
+	UMovieSceneSection* OtherReferenceSection)
+{
+	if (!UpdatedSection || !Other)
+	{
+		return false;
+	}
+
+	if (OtherReferenceSection == UpdatedSection)
+	{
+		return true;
+	}
+
+	// Above Other's row: outside ComputeBoneMatch's underlying-pose filter.
+	if (UpdatedSection->GetRowIndex() > Other->GetRowIndex())
+	{
+		return false;
+	}
+
+	// Chain entries from UpdatedSection anchor at or after its start frame,
+	// so a later start can't reach back to the match key.
+	if (UpdatedSection->HasStartFrame() && UpdatedSection->GetInclusiveStartFrame() > MatchKeyTime)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void PropagateRematch(
 	UMovieSceneSection* UpdatedSection,
 	const FBoneMatchingContext& Context,
@@ -302,23 +334,27 @@ void PropagateRematch(
 		}
 
 		FMovieSceneBoneMatchData& KeyValue = Values[0];
-		if (KeyValue.ReferenceSection.Get() != UpdatedSection)
+		const FFrameNumber KeyTime = Times[0];
+		UMovieSceneSection* RefSection = KeyValue.ReferenceSection.Get();
+
+		if (!DoesSectionAffectBoneMatch(UpdatedSection, Other, KeyTime, RefSection))
 		{
 			continue;
 		}
 
 		Visited.Add(Other);
 
-		const FFrameNumber KeyTime = Times[0];
-
-		// Key must be within the overlap of the target and reference sections
-		TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(Other->GetRange(), UpdatedSection->GetRange());
-		if (Overlap.IsEmpty() || !Overlap.Contains(KeyTime))
+		// Key must remain inside the (target, reference) overlap to be valid.
+		if (RefSection)
 		{
-			Decoration->Modify();
-			KeyValue.bIsValid = false;
-			KeyValue.bIsDirty = true;
-			continue;
+			TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(Other->GetRange(), RefSection->GetRange());
+			if (Overlap.IsEmpty() || !Overlap.Contains(KeyTime))
+			{
+				Decoration->Modify();
+				KeyValue.bIsValid = false;
+				KeyValue.bIsDirty = true;
+				continue;
+			}
 		}
 
 		FBoneMatchingContext ChainContext = Context;
