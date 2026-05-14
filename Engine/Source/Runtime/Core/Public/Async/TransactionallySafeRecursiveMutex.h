@@ -81,8 +81,16 @@ concept CAllowsIsLockShared = requires(MutexType& M)
 template <typename LockType>
 struct TTransactionallySafeMutex
 {
-	TTransactionallySafeMutex() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
+	TTransactionallySafeMutex()
 	{
+		if constexpr (sizeof(FState) <= UE::Private::TransactionallySafeMutexPool::PooledObjectSize)
+		{
+			State = UE::Private::TransactionallySafeMutexPool::New<FState>();
+		}
+		else
+		{
+			State = new FState();
+		}
 	}
 
 	~TTransactionallySafeMutex()
@@ -305,11 +313,14 @@ private:
 		uint32 RefCount = 1;
 
 		FState() = default;
-		~FState()
+
+		AUTORTFM_DISABLE ~FState()
 		{
 			checkSlow(RefCount == 0);
 			ensure(0 == TransactionalLockCount);
 		}
+
+		UE_NONCOPYABLE(FState)
 
 		AUTORTFM_DISABLE void LockTransactionalLock()
 		{
@@ -356,7 +367,14 @@ private:
 			RefCount -= 1;
 			if (RefCount == 0)
 			{
-				UE::Private::TransactionallySafeMutexPool::Delete(this);
+				if constexpr (sizeof(FState) <= UE::Private::TransactionallySafeMutexPool::PooledObjectSize)
+				{
+					UE::Private::TransactionallySafeMutexPool::Delete(this);
+				}
+				else
+				{
+					delete this;
+				}
 			}
 		}
 	};
