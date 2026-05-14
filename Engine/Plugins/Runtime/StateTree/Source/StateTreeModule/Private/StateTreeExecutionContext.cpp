@@ -3856,6 +3856,15 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 
 			checkf(CurrentState.bEnabled, TEXT("Only enabled states are in SelectedStates."));
 
+			FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
+
+			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentStateHandle, EStateTreeTraceEventType::OnEntering);
+			STATETREE_LOG(Log, TEXT("%*sState '%s' (%s)"),
+				(FrameIndex + ActiveStateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""),
+				*GetSafeStateName(CurrentStateTree, CurrentStateHandle),
+				*UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString()
+			);
+
 			// New state. Add it
 			if (!bSustainedState)
 			{
@@ -3873,8 +3882,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 				ActiveStateIndex = CurrentFrame.ActiveStates.Num() - 1;
 			}
 
-			FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
-
 			if (CurrentState.Type == EStateTreeStateType::Linked
 				|| CurrentState.Type == EStateTreeStateType::LinkedAsset)
 			{
@@ -3889,13 +3896,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 			const EStateTreeStateChangeType ChangeType = bSustainedState ? EStateTreeStateChangeType::Sustained : EStateTreeStateChangeType::Changed;
 			CurrentTransition.CurrentState = CurrentStateHandle;
 			CurrentTransition.ChangeType = ChangeType;
-
-			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentStateHandle, EStateTreeTraceEventType::OnEntering);
-			STATETREE_LOG(Log, TEXT("%*sState '%s' (%s)"),
-				(FrameIndex + ActiveStateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""),
-				*GetSafeStateName(CurrentStateTree, CurrentStateHandle),
-				*UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString()
-			);
 
 			// Call state change events on conditions if needed.
 			constexpr bool bOnActiveInstances = true;
