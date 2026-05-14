@@ -2016,7 +2016,7 @@ void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, 
 			FRenderTargetBindingSlots MotionVectorRenderTargets;
 			const ERenderTargetLoadAction LoadAction = bClearedRTs ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
 			MotionVectorRenderTargets[0] = FRenderTargetBinding(SceneTextures.StereoMotionVectors, LoadAction);
-			MotionVectorRenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.StereoMotionVectorDepth, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			MotionVectorRenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.StereoMotionVectorDepth, LoadAction, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
 			// If the main view isn't multiview but the app is, need to render as a single-view multiview due to shaders
 			MotionVectorRenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
