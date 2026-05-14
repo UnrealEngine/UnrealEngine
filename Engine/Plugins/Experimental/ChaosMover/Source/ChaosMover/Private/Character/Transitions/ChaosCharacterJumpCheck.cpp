@@ -88,7 +88,7 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		JumpMove->VelocityOrImpulseToApply = JumpVelocity;
 		JumpMove->Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
-		Simulation->QueueInstantMovementEffect(JumpMove);
+		Simulation->QueueInstantMovementEffect_Internal(JumpMove);
 
 		float StartingHeight = 0.0f;
 		if (StartingSyncState)

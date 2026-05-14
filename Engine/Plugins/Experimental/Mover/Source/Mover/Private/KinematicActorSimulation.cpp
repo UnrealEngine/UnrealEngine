@@ -163,12 +163,6 @@ void UKinematicActorSimulation::QueueNextMode(FModeChangeParams ModeChangeParams
 	ModeFSM->QueueNextMode(ModeChangeParams.DesiredModeName, ModeChangeParams.bShouldReenter);
 }
 
-void UKinematicActorSimulation::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
-{
-	ModeFSM->QueueLayeredMove_Internal(ScheduledLayeredMove);
-}
-
-
 FName UKinematicActorSimulation::GetNextModeName() const
 {
 	const FName QueuedModeName = ModeFSM->GetQueuedModeName();
@@ -226,16 +220,6 @@ FMovementModifierHandle UKinematicActorSimulation::QueueMovementModifier(TShared
 void UKinematicActorSimulation::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
 {
 	return ModeFSM->CancelModifierFromHandle(ModifierHandle);
-}
-
-void UKinematicActorSimulation::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
-{
-	ModeFSM->QueueInstantMovementEffect_Internal(ScheduledInstantMovementEffect);
-}
-
-void UKinematicActorSimulation::QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove)
-{
-	ModeFSM->QueueActiveLayeredMove(LayeredMove);
 }
 
 void UKinematicActorSimulation::RegisterMovementModes(const TMap<FName, TWeakObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName)

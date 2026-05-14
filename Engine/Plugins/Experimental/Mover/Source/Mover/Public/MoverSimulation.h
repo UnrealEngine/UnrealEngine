@@ -3,13 +3,16 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
+#include "MovementModifier.h"
 #include "MoverSimulationTypes.h"
 #include "MoverSimulation.generated.h"
 
 #define UE_API MOVER_API
 
 class UMoverBlackboard;
+struct FLayeredMoveInstance;
 struct FMoverSyncState;
 
 /**
@@ -44,10 +47,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover, meta=(BlueprintThreadSafe))
 	virtual void QueueNextMode(FModeChangeParams ModeChangeParams) {}
 
-	// Queue a layered move to start at the next opportunity, given its scheduling parameters. This function is intended to be threadsafe and can be called from inside or outside of the simulation.
-	virtual void QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove) {}
-
-	// Gets the anticipated next mode, either the next queued one or the current mode. 
+	// Gets the anticipated next mode, either the next queued one or the current mode.
 	UFUNCTION(BlueprintPure, Category = Mover, meta = (BlueprintThreadSafe))
 	virtual FName GetNextModeName() const { return NAME_None; }
 
@@ -68,11 +68,28 @@ public:
 	virtual FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier) { return FMovementModifierHandle(MODIFIER_INVALID_HANDLE); }
 	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) {}
 
-	// Instant effect management functions
-	virtual void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect) {} 
+	// -------------------------------------------------------------------------
+	// Thread-safe simulation-level staging queues.
+	// GT queues here; backends/FSM consume with ConsumeQueuedXxx on the simulation thread.
+	// -------------------------------------------------------------------------
 
-	// Instanced layered move management functions
-	virtual void QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove) {}
+	/** Queue a struct-based layered move (GT staging, write-locked). */
+	UE_API void QueueLayeredMove(const FScheduledLayeredMove& Move);
+
+	/** Queue a scheduled instant movement effect (GT staging, write-locked). */
+	UE_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& Effect);
+
+	/** Queue an instanced layered move (GT staging, write-locked). */
+	UE_API void QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> MoveInstance);
+
+	/** Consume all queued struct-based layered moves. Empties the queue under a write lock. */
+	UE_API TArray<FScheduledLayeredMove> ConsumeQueuedLayeredMoves();
+
+	/** Consume all queued instant movement effects. Empties the queue under a write lock. */
+	UE_API TArray<FScheduledInstantMovementEffect> ConsumeQueuedInstantMovementEffects();
+
+	/** Consume all queued instanced layered moves. Empties the queue under a write lock. */
+	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> ConsumeQueuedLayeredMoveInstances();
 
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
@@ -97,6 +114,19 @@ protected:
 
 // TODO: These friend clases are temporary until the control flow changes to include a Simulation object consistently
 friend class UMoverComponent;
+
+private:
+	/** Protects the three simulation-level staging queues below. */
+	mutable FTransactionallySafeRWLock SimQueueLock;
+
+	/** Struct-based layered moves staged by the GT, consumed by the FSM or ChaosMover backend each tick. */
+	TArray<FScheduledLayeredMove> QueuedLayeredMoves;
+
+	/** Instant movement effects staged by the GT, consumed by the FSM or ChaosMover backend each tick. */
+	TArray<FScheduledInstantMovementEffect> QueuedInstantMovementEffects;
+
+	/** Instanced layered moves staged by the GT (via MakeAndQueueLayeredMove), consumed each tick. */
+	TArray<TSharedPtr<FLayeredMoveInstance>> QueuedLayeredMoveInstances;
 };
 
 #undef UE_API

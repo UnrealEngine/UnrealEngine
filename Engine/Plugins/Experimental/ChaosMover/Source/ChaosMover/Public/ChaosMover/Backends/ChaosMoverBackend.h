@@ -115,66 +115,62 @@ protected:
 	bool bWantsDestroySim = false;
 	bool bWantsCreateSim = true;
 
-	// Transfers queued instant movement effects from the mover component to the simulation (via networked input or local sim input).
+	// Transfers queued instant movement effects from the simulation to the simulation input (via networked input or local sim input).
 	void InjectInstantMovementEffectsIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
 
-	// Transfers queued instant movement effects from the mover component to the (networked) simulation input.
+	// Transfers the given instant movement effects to the (networked) simulation input.
 	// This is used in the input producing case.
-	void InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
-	
-	// Transfers queued instant movement effects from the mover component to the simulation directly, bypassing the networked input.
-	// This is used in the non input producing case.
-	void InjectInstantMovementEffectsIntoLocalSimInput();
+	void InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledInstantMovementEffect>& Effects);
 
-	// Routes queued instant movement effects through the UNetworkPhysicsComponent sim action system using
+	// Transfers the given instant movement effects to the simulation directly, bypassing the networked input.
+	// This is used in the non input producing case.
+	void InjectInstantMovementEffectsIntoLocalSimInput(const TArray<FScheduledInstantMovementEffect>& Effects);
+
+	// Routes the given instant movement effects through the UNetworkPhysicsComponent sim action system using
 	// Proposed auth style. Called by InjectInstantMovementEffectsIntoSim when
 	// ChaosMover.Networking.NetworkInstantMovementEffectsWithSimActions is true.
 	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
-	void InjectInstantMovementEffectsAsActions();
+	void InjectInstantMovementEffectsAsActions(const TArray<FScheduledInstantMovementEffect>& Effects);
 
-	// Transfers queued layered moves from the mover component to the simulation (via networked input or local sim input).
+	// Transfers queued layered moves from the simulation to the simulation input (via networked input or local sim input).
 	void InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
 
-	// Transfers queued layered moves from the mover component to the (networked) simulation input.
+	// Transfers the given layered moves to the (networked) simulation input.
 	// This is used in the input producing case.
-	void InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
+	void InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledLayeredMove>& Moves);
 
-	// Transfers queued layered moves from the mover component to the simulation directly, bypassing the networked input.
+	// Transfers the given layered moves to the simulation directly, bypassing the networked input.
 	// This is used in the non input producing case.
-	void InjectLayeredMovesIntoLocalSimInput();
+	void InjectLayeredMovesIntoLocalSimInput(const TArray<FScheduledLayeredMove>& Moves);
 
-	// Routes queued layered moves through the UNetworkPhysicsComponent sim action system using Proposed auth style.
+	// Routes the given layered moves through the UNetworkPhysicsComponent sim action system using Proposed auth style.
 	// Called by InjectLayeredMovesIntoSim when ChaosMover.Networking.NetworkMovesWithSimActions is true.
 	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
-	void InjectLayeredMovesAsActions();
+	void InjectLayeredMovesAsActions(const TArray<FScheduledLayeredMove>& Moves);
 
-	// GT-callable: schedule a FLayeredMoveInstance move for injection into the worker thread simulation.
-	// bShouldRollBack should be false for GT-issued moves (GT is not resimulated and cannot reissue them).
-	CHAOSMOVER_API void QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move, bool bShouldRollBack = false);
+	// GT-callable: enqueue a FLayeredMoveInstance into the simulation-level queue for injection on the next tick.
+	CHAOSMOVER_API void QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move);
 
-	// Transfers queued FLayeredMoveInstance moves to the simulation (via networked input or local sim input).
+	// Transfers queued FLayeredMoveInstance moves from the simulation to the simulation input (via networked input or local sim input).
 	void InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
 
-	// Transfers queued FLayeredMoveInstance moves to the (networked) simulation input.
-	void InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
+	// Transfers the given scheduled FLayeredMoveInstance moves to the (networked) simulation input.
+	void InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances);
 
-	// Transfers queued FLayeredMoveInstance moves to the simulation directly, bypassing networked input.
-	void InjectLayeredMoveInstancesIntoLocalSimInput();
+	// Transfers the given scheduled FLayeredMoveInstance moves to the simulation directly, bypassing networked input.
+	void InjectLayeredMoveInstancesIntoLocalSimInput(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances);
 
-	// Routes queued FLayeredMoveInstance activations through the UNetworkPhysicsComponent sim action system using
+	// Routes the given scheduled FLayeredMoveInstance activations through the UNetworkPhysicsComponent sim action system using
 	// Proposed auth style. Called by InjectLayeredMoveInstancesIntoSim when
 	// ChaosMover.Networking.NetworkMovesWithSimActions is true.
 	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
-	void InjectLayeredMoveInstancesAsActions();
+	void InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances);
 
 private:
 
 	void ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue);
 	void ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue);
 	void ConvertToSerializable(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoveInstances, FChaosNetLayeredMoveInstancesQueue& OutNetQueue);
-
-	// GT-side queue of FLayeredMoveInstance moves waiting to be injected into the simulation.
-	TArray<FChaosScheduledLayeredMoveInstance> LayeredMoveInstancesToInject;
 
 	// Removes past-due layered move entries from LocalSimInput so they are not re-marshalled to the
 	// PT on every tick. Called once per ProduceInputData before the inject calls.
