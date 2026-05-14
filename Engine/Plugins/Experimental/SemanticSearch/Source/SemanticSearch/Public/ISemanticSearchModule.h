@@ -23,9 +23,29 @@ namespace UE::SemanticSearch
 		}
 
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) = 0;
-		
+
 		/** Returns the active embedding provider, or nullptr if none has been registered. */
 		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;
+
+		/**
+		 * Load the saved index, start the consumer queue, and subscribe to asset-registry events
+		 * using the currently registered embedding provider. Idempotent — repeat calls are no-ops.
+		 *
+		 * StartupModule() invokes this automatically unless the console variable
+		 * `SemanticSearch.DelayInitialization=true` is set. Modules that want to install a custom
+		 * embedding provider before the index is built must set this CVar via a config file —
+		 * for example, add to a project's DefaultEngine.ini:
+		 *
+		 *     [ConsoleVariables]
+		 *     SemanticSearch.DelayInitialization=1
+		 *
+		 * Then register the provider via RegisterEmbeddingProvider() and call Initialize() to
+		 * finalize startup. Must be invoked on the game thread.
+		 */
+		virtual void Initialize() = 0;
+
+		/** True once Initialize() has run successfully. */
+		virtual bool IsInitialized() const = 0;
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
 

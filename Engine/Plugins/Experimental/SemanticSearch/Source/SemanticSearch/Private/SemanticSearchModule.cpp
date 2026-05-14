@@ -144,24 +144,72 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 	return FModuleManager::Get().GetModuleChecked<FSemanticSearchModule>(ModuleName);
 }
 
+/**
+ * When true, FSemanticSearchModule::StartupModule() skips loading the index, starting the
+ * consumer queue, and binding asset-registry delegates. The owning module (or a plugin that
+ * installs a custom embedding provider) must then call ISemanticSearchModule::Initialize()
+ * explicitly to finalize startup. Set via DefaultEngine.ini [ConsoleVariables].
+ */
+static bool GSemanticSearchDelayInitialization = false;
+static FAutoConsoleVariableRef CVarSemanticSearchDelayInitialization(
+	TEXT("SemanticSearch.DelayInitialization"),
+	GSemanticSearchDelayInitialization,
+	TEXT("If true, defers loading the saved index, starting the consumer queue, and binding asset-registry delegates until ISemanticSearchModule::Initialize() is called explicitly."),
+	ECVF_ReadOnly);
+
 void FSemanticSearchModule::StartupModule()
 {
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module starting up");
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
+	if (!GSemanticSearchDelayInitialization)
+	{
+		Initialize();
+	}
+	else
+	{
+		UE_LOGF(LogSemanticSearch, Log, "SemanticSearch.DelayInitialization=1; waiting for explicit Initialize() call");
+	}
+}
+
+void FSemanticSearchModule::Initialize()
+{
+	check(IsInGameThread());
+
+	if (bIsInitialized)
+	{
+		UE_LOGF(LogSemanticSearch, Verbose, "Initialize: already initialized; ignoring");
+		return;
+	}
+
 	// Load saved index before starting the command queue (LoadFromFile is not thread-safe with consumer)
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	const FString IndexPath = GetSavedIndexPath();
+	const int32 ProviderDimension = RegisteredEmbeddingProvider->GetEmbeddingDimension();
 	if (Index.LoadFromFile(IndexPath, LoadedPackageHashes))
 	{
 		FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
 		UE_LOGF(LogSemanticSearch, Log, "Loaded saved index from %ls (vector: %d, BM25: %d, hashes: %d)",
 			*IndexPath, Stats.VectorCount, Stats.BM25Count, LoadedPackageHashes.Num());
+
+		// A custom provider may have been registered before Initialize() in delayed-init mode. The
+		// saved index on disk was sized for the previous provider's dimension; if the dimensions
+		// disagree the loaded vectors are unusable. Rebuild as Flat with the new dimension before
+		// the command queue starts so no incompatible embeddings can be added.
+		if (ProviderDimension > 0 && Stats.Dimension > 0 && Stats.Dimension != ProviderDimension)
+		{
+			UE_LOGF(LogSemanticSearch, Log,
+				"Saved index dimension %d differs from registered provider dimension %d; rebuilding as Flat",
+				Stats.Dimension, ProviderDimension);
+			RebuildVectorIndexAsFlat(ProviderDimension);
+			// Hashes pair with IDs in the discarded index; reusing them would mark stale assets fresh.
+			LoadedPackageHashes.Empty();
+		}
 	}
 	else
 	{
-		Index.EnsureInitialized(RegisteredEmbeddingProvider->GetEmbeddingDimension());
+		Index.EnsureInitialized(ProviderDimension);
 	}
 
 	// Sidecar: load permanent pre-processor failures. Missing file is normal on first run.
@@ -170,20 +218,29 @@ void FSemanticSearchModule::StartupModule()
 	Index.StartCommandQueue();
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	
+
 	// Todo Speed UP
 	//AssetAddedDelegateHandle = AssetRegistry.OnAssetAdded().AddRaw(this, &FSemanticSearchModule::OnAssetAdded);
 	PackageSavedDelegateHandle = UPackage::PackageSavedWithContextEvent.AddRaw(this, &FSemanticSearchModule::OnPackageSaved);
 	AssetRenamedDelegateHandle = AssetRegistry.OnAssetRenamed().AddRaw(this, &FSemanticSearchModule::OnAssetRenamed);
 	AssetRemovedDelegateHandle = AssetRegistry.OnAssetRemoved().AddRaw(this, &FSemanticSearchModule::OnAssetRemoved);
 	FilesLoadedDelegateHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FSemanticSearchModule::OnFilesLoaded);
-		
+
 	PreExitDelegateHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FSemanticSearchModule::SaveIndex);
+
+	bIsInitialized = true;
 }
 
 void FSemanticSearchModule::ShutdownModule()
 {
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module shutting down");
+
+	if (!bIsInitialized)
+	{
+		// Initialize() was never called (delayed-init mode with no explicit Initialize), so there
+		// is nothing to tear down: no consumer queue running, no delegates bound, no timers set.
+		return;
+	}
 
 	CancelIndexing();
 
@@ -214,6 +271,8 @@ void FSemanticSearchModule::ShutdownModule()
 		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
 		AssetRegistry.OnFilesLoaded().Remove(FilesLoadedDelegateHandle);
 	}
+
+	bIsInitialized = false;
 }
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
@@ -472,7 +531,66 @@ TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetEmbeddingProvider() con
 
 void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider)
 {
-	RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
+	check(IsInGameThread());
+
+	if (!EmbeddingProvider)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "RegisterEmbeddingProvider: ignoring null provider");
+		return;
+	}
+
+	// Cancel all in-flight indexing/HTTP work driven by the current provider and let the FRequestOwner cancellations propagate before swapping. 
+	CancelIndexing();
+
+	const int32 NewDimension = EmbeddingProvider->GetEmbeddingDimension();
+
+	if (NewDimension > 0)
+	{
+		const int32 OldDimension = FHybridSearchIndex::Get().GetCachedIndexStats().Dimension;
+		RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
+
+		if (bIsInitialized)
+		{
+			RebuildVectorIndexAsFlat(NewDimension);
+			UE_LOGF(LogSemanticSearch, Log,
+				"Embedding provider replaced (NewDim=%d, OldDim=%d): rebuilt vector index as Flat",
+				NewDimension, OldDimension);
+		}
+		// If !bIsInitialized, Initialize() will compare the loaded index's dimension to the
+		// registered provider and rebuild there if they disagree.
+	}
+	else
+	{
+		UE_LOGF(LogSemanticSearch, Warning,
+			"RegisterEmbeddingProvider: new provider reports dimension %d; leaving hybrid index untouched and keep the previous provider",
+			NewDimension);
+	}
+}
+
+void FSemanticSearchModule::RebuildVectorIndexAsFlat(int32 NewDimension)
+{
+	check(IsInGameThread());
+	check(NewDimension > 0);
+
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	TSharedPtr<IVectorIndex> NewIndex = CreateVectorIndex(
+		ESemanticSearchIndexType::Flat, NewDimension, Settings);
+
+	// InvalidateIndexId mirrors CancelIndexing/SwitchToFlatIndex: any TriggerIndexing
+	// callbacks still resolving against the old IndexId will be discarded by the
+	// consumer thread before they touch the rebuilt index.
+	Index.InvalidateIndexId();
+	Index.SetVectorIndex(NewIndex);
+	Index.ClearBM25();
+	Index.ResetBM25AndFailedState();
+
+	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
+	if (MutableSettings && MutableSettings->IndexType != ESemanticSearchIndexType::Flat)
+	{
+		MutableSettings->IndexType = ESemanticSearchIndexType::Flat;
+		MutableSettings->SaveConfig();
+	}
 }
 
 void FSemanticSearchModule::IndexAsset(const FAssetData& AssetData)

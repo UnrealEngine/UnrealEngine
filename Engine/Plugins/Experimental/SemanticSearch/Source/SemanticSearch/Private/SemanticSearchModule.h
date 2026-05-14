@@ -33,6 +33,8 @@ public:
 	virtual void ShutdownModule() override;
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
+	virtual void Initialize() override;
+	virtual bool IsInitialized() const override { return bIsInitialized; }
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 	virtual void IndexAssets(TConstArrayView<FAssetData> Assets) override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;
@@ -50,6 +52,11 @@ private:
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
+
+	/** Discard the current vector index and BM25 state and create a fresh Flat index sized to
+	 *  NewDimension. Pins USemanticSearchSettings::IndexType to Flat so the choice survives a
+	 *  restart. Caller is responsible for clearing LoadedPackageHashes when those no longer apply. */
+	void RebuildVectorIndexAsFlat(int32 NewDimension);
 
 	/** Dispatch a filtered batch to the processor manager (flat or quantized). Extracted from IndexAllAssets
 	 *  so the async failed-set filter can call it after the IsFailedAsync callback fires. */
@@ -77,6 +84,10 @@ private:
 	static FString GetPreProcessorFailedPath();
 
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
+
+	/** True after Initialize() has loaded the index, started the consumer queue, and bound delegates. */
+	bool bIsInitialized = false;
+
 	FDelegateHandle AssetAddedDelegateHandle;
 	FDelegateHandle PackageSavedDelegateHandle;
 	FDelegateHandle AssetRenamedDelegateHandle;
