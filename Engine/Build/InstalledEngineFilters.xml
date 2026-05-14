@@ -359,9 +359,7 @@
 		Engine/Source/ThirdParty/nanosvg/...
 		
 		<!-- Catch2 -->
-		Engine/Source/ThirdParty/Catch2/v3.4.0/...
 		Engine/Source/ThirdParty/Catch2/v3.11.0/...
-		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
@@ -441,9 +439,7 @@
 		Engine/Binaries/Mac/UnrealBuildAccelerator/...
 			
 		<!-- Catch2 -->
-		Engine/Source/ThirdParty/Catch2/v3.4.0/...
 		Engine/Source/ThirdParty/Catch2/v3.11.0/...
-		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
@@ -532,9 +528,7 @@
 		Engine/Binaries/Linux/zen
 			
 		<!-- Catch2 -->
-		Engine/Source/ThirdParty/Catch2/v3.4.0/...
 		Engine/Source/ThirdParty/Catch2/v3.11.0/...
-		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
