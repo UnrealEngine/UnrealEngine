@@ -30,8 +30,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HyprsenseRealtimeNode)
 
-
-
 TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
 {
 	TEXT("mh.RealtimeVideo.Backend"),
@@ -968,6 +966,17 @@ bool FHyprsenseRealtimeNode::GetHeadStabilization() const
 	return bHeadStabilization;
 }
 
+void FHyprsenseRealtimeNode::SetHeadAllowedRotation(float InLeftRight, float InUpDown)
+{
+	LeftRightHeadRotationThreshold = InLeftRight;
+	UpDownHeadRotationThreshold = InUpDown;
+}
+
+void FHyprsenseRealtimeNode::SetHeadRotationErrorHandler(EUnsolvedFrameBehavior InHandler)
+{
+	HeadRotationErrorHandler = InHandler;
+}
+
 void FHyprsenseRealtimeNode::SetNNEBackend(const FString& InNNEBackend)
 {
 	MonocularAnimationPipelineModels.NNEBackend = InNNEBackend;
@@ -1449,6 +1458,23 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			HeadTranslation.Z = NewTranslation(2);
 		}
 
+		const Eigen::Vector3f HeadDown = HeadPose.row(1);
+		const Eigen::Vector3f HeadForward = HeadPose.row(2);
+		
+		const float PitchRad = FMath::Atan2(HeadDown.z(), -HeadDown.y());
+		const float YawRad = FMath::Atan2(HeadForward.x(), -HeadForward.z());
+
+		bool bFaceNotDetectedDueRotation = false;
+
+		const float PitchAngle = FMath::Abs(FMath::RadiansToDegrees(PitchRad));
+		const float YawAngle = FMath::Abs(FMath::RadiansToDegrees(YawRad));
+
+		if (YawAngle > LeftRightHeadRotationThreshold ||
+			PitchAngle > UpDownHeadRotationThreshold)
+		{
+			bFaceNotDetectedDueRotation = true;
+		}
+
 		if (FaceScore <= FaceScoreThreshold)
 		{
 			bFaceDetected = false;
@@ -1551,78 +1577,90 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				}
 			}
 
-			// Prepare image for solver
-			Matrix23f SolverTransformInv;
-			const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
+			TMap<FString, float> SolverControlMap;
+			if (!bFaceNotDetectedDueRotation)
+			{
+				// Prepare image for solver
+				Matrix23f SolverTransformInv;
+				const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
 
-			TArray<float, TAlignedHeapAllocator<64>> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
+				TArray<float, TAlignedHeapAllocator<64>> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
 
 #ifdef USE_OPENCV
-			cv::Mat SolverInputCV;
-			const cv::Mat SolverTransformInvCV = EigenToCV(SolverTransformInv);
+				cv::Mat SolverInputCV;
+				const cv::Mat SolverTransformInvCV = EigenToCV(SolverTransformInv);
 
-			cv::warpAffine(InputCV, SolverInputCV, SolverTransformInvCV, cv::Size(SolverInputSizeX, SolverInputSizeY), cv::INTER_LANCZOS4);
+				cv::warpAffine(InputCV, SolverInputCV, SolverTransformInvCV, cv::Size(SolverInputSizeX, SolverInputSizeY), cv::INTER_LANCZOS4);
 
-			SolverInputArray = UEImageToHSImage(SolverInputSizeX, SolverInputSizeY, SolverInputCV.data, true);
+				SolverInputArray = UEImageToHSImage(SolverInputSizeX, SolverInputSizeY, SolverInputCV.data, true);
 #endif
 
-			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Solver)
-			{
-				DebugImageOut.Width = SolverInputSizeX;
-				DebugImageOut.Height = SolverInputSizeY;
-				DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, SolverInputArray, true);
-			}
-
-			// Prepare output of solver — buffer size comes from the resolved variant shape
-			TArray<float, TAlignedHeapAllocator<64>> Controls;
-			Controls.SetNumUninitialized(SolverModelVariant.FindChecked(OutputRole::Controls).Shape.Volume());
-
-			Inputs = { {(void*)SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };
-			Outputs.SetNum(SolverOutputIndices.Num());
-			Outputs[SolverOutputIndices[SolverModelVariant.FindChecked(OutputRole::Controls).Name]] = {(void*)Controls.GetData(), Controls.Num() * sizeof(float)};
-
-			// Run solver
-			if (Solver->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
-			{
-				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToSolve);
-				InPipelineData->SetErrorNodeMessage(TEXT("Failed to solve"));
-				return false;
-			}
-
-			// If the solver variant carries active-control flags (CoreML compact outputs),
-			// expand back to the full 174-slot array.
-			const TConstArrayView<const bool> ActiveControlFlags = SolverModelVariant.FindChecked(OutputRole::Controls).ActiveControlFlags;
-			if (!ActiveControlFlags.IsEmpty())
-			{
-				check(ActiveControlFlags.Num() == SolverControlNames.Num());
-
-				TArray<float, TAlignedHeapAllocator<64>> ExpandedControls;
-				ExpandedControls.SetNumZeroed(SolverControlNames.Num());
-				int32 ActiveIndex = 0;
-				for (int32 i = 0; i < SolverControlNames.Num(); ++i)
+				if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Solver)
 				{
-					if (ActiveControlFlags[i])
-					{
-						ExpandedControls[i] = Controls[ActiveIndex++];
-					}
+					DebugImageOut.Width = SolverInputSizeX;
+					DebugImageOut.Height = SolverInputSizeY;
+					DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, SolverInputArray, true);
 				}
-				check(ActiveIndex == Controls.Num());
-				Controls = MoveTemp(ExpandedControls);
-			}
+
+				// Prepare output of solver — buffer size comes from the resolved variant shape
+				TArray<float, TAlignedHeapAllocator<64>> Controls;
+				Controls.SetNumUninitialized(SolverModelVariant.FindChecked(OutputRole::Controls).Shape.Volume());
+
+				Inputs = { {(void*) SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };
+				Outputs.SetNum(SolverOutputIndices.Num());
+				Outputs[SolverOutputIndices[SolverModelVariant.FindChecked(OutputRole::Controls).Name]] = { (void*) Controls.GetData(), Controls.Num() * sizeof(float) };
+
+				// Run solver
+				if (Solver->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
+				{
+					InPipelineData->SetErrorNodeCode(ErrorCode::FailedToSolve);
+					InPipelineData->SetErrorNodeMessage(TEXT("Failed to solve"));
+					return false;
+				}
+
+				// If the solver variant carries active-control flags (CoreML compact outputs),
+				// expand back to the full 174-slot array.
+				const TConstArrayView<const bool> ActiveControlFlags = SolverModelVariant.FindChecked(OutputRole::Controls).ActiveControlFlags;
+				if (!ActiveControlFlags.IsEmpty())
+				{
+					check(ActiveControlFlags.Num() == SolverControlNames.Num());
+
+					TArray<float, TAlignedHeapAllocator<64>> ExpandedControls;
+					ExpandedControls.SetNumZeroed(SolverControlNames.Num());
+					int32 ActiveIndex = 0;
+					for (int32 i = 0; i < SolverControlNames.Num(); ++i)
+					{
+						if (ActiveControlFlags[i])
+						{
+							ExpandedControls[i] = Controls[ActiveIndex++];
+						}
+					}
+					check(ActiveIndex == Controls.Num());
+					Controls = MoveTemp(ExpandedControls);
+				}
 
 #ifdef PRINT_RESULTS
-			UE_LOGF(LogTemp, Warning, "JGC CONTROL1 %f", Controls[0]);
-			UE_LOGF(LogTemp, Warning, "JGC CONTROL2 %f", Controls[10]);
-			UE_LOGF(LogTemp, Warning, "JGC CONTROL3 %f", Controls[30]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL1 %f", Controls[0]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL2 %f", Controls[10]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL3 %f", Controls[30]);
 #endif
 
-			// Convert solver controls to raw controls
-			TMap<FString, float> SolverControlMap;
-			for (int32 Index = 0; Index < SolverControlNames.Num(); ++Index)
-			{
-				SolverControlMap.Add(SolverControlNames[Index], Controls[Index]);
+				// Convert solver controls to raw controls
+				for (int32 Index = 0; Index < SolverControlNames.Num(); ++Index)
+				{
+					SolverControlMap.Add(SolverControlNames[Index], Controls[Index]);
+				}
 			}
-
+			else
+			{
+				if (HeadRotationErrorHandler == EUnsolvedFrameBehavior::NeutralPose)
+				{
+					for (const FString& ControlName : SolverControlNames)
+					{
+						SolverControlMap.Add(ControlName, 0.0f);
+					}
+				}
+			}
 			// Fill in pipeline animation structure
 
 			// The code below is largely a copy of that in FMetaHumanFaceTracker::GetTrackingState
@@ -1666,14 +1704,18 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
-			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
+			if (!bFaceNotDetectedDueRotation || 
+				(bFaceNotDetectedDueRotation && HeadRotationErrorHandler == EUnsolvedFrameBehavior::NeutralPose))
+			{
+				AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
 
-			// noseWrinkle is not output by the model, but it should be one.
-			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
-			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
+				// noseWrinkle is not output by the model, but it should be one.
+				AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
+				AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
 
-			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
-			check(AnimOut.AnimationData.Num() == 251);
+				AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
+				check(AnimOut.AnimationData.Num() == 251);
+			}
 
 			// An arbitrary indicator of subject being too far away is if head occupies <10% of image
 			const FVector2d AnchorPt1 = TrackingPoints[838 + 56];

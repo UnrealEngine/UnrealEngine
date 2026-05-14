@@ -112,6 +112,18 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	double FocalLength = -1;
 
+	/* Allowed yaw (left-right) head rotation in degrees */
+	UPROPERTY(EditAnywhere, Category = "Controls", meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0"))
+	float HeadAllowedRotationLeftRight = 45.0;
+
+	/* Allowed pitch (up-down) head rotation in degrees */
+	UPROPERTY(EditAnywhere, Category = "Controls", meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0"))
+	float HeadAllowedRotationUpDown = 30.0;
+
+	/* Value controls how solver handles when the head rotation exceeds the allowed pitch and yaw rotation */
+	UPROPERTY(EditAnywhere, Category = "Controls")
+	EUnsolvedFrameBehavior HeadRotationHandler = EUnsolvedFrameBehavior::LastValidFrame;
+
 	virtual void CaptureNeutralHeadPose() override;
 
 	/* A confidence value produced by the processing between 0 (poor) and 1 (good). */

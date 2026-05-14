@@ -371,7 +371,23 @@ public:
 	/* Reduces noise in head position and orientation. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bHeadStabilization = true;
-	
+
+	/* Allowed yaw (left-right) head rotation in degrees. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	float HeadAllowedRotationLeftRight = 45.0;
+
+	/* Allowed pitch (up-down) head rotation in degrees. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", 
+			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	float HeadAllowedRotationUpDown = 30;
+
+	/* Value controls how solver handles when the head rotation exceeds the allowed pitch and yaw rotation */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	EUnsolvedFrameBehavior HeadRotationHandler = EUnsolvedFrameBehavior::LastValidFrame;
+
+
+
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> MonoSmoothingParams;
