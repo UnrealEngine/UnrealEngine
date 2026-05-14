@@ -29,6 +29,8 @@ class UMovementModeStateMachine : public UObject
 	 GENERATED_UCLASS_BODY()
 
 public:
+	UE_API virtual void BeginDestroy() override;
+
 	UE_API void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode);
 	UE_API void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode);
 
@@ -153,7 +155,6 @@ private:
 	UE_API bool HasAnyInstantEffectsQueued() const;
  	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
  	UE_API bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
-	UE_API AActor* GetOwnerActor() const;
 	UE_API FMoverSimContext GetSimContext() const;
 };
 
