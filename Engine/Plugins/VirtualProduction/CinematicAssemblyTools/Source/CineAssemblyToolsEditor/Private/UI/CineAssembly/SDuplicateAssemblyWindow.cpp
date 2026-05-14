@@ -4,10 +4,12 @@
 
 #include "Algo/Find.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyEditorSubsystem.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
 #include "IContentBrowserSingleton.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MovieScene.h"
@@ -49,6 +51,12 @@ void SDuplicateAssemblyWindow::Construct(const FArguments& InArgs, UCineAssembly
 	// Note: all of the subsequence tracks/sections will be duplicated, but will reference the sequences in the original assembly
 	// So if the user chooses MaintainReference as the duplication mode for any subsequence, no further work is needed for that subsequence
 	DuplicateAssembly.Reset(Cast<UCineAssembly>(StaticDuplicateObject(OriginalAssembly, GetTransientPackage(), NAME_None, RF_Transient)));
+
+	// Record the source as persistent lineage metadata on the duplicate
+	if (DuplicateAssembly.IsValid())
+	{
+		DuplicateAssembly->SourceAssembly = OriginalAssembly;
+	}
 
 	// Get the path and root folder of the original assembly and initialize the duplication path to be the same root folder as the original
 	OriginalAssembly->GetAssetPathAndRootFolder(OriginalAssemblyPath, OriginalAssemblyRootFolder);
@@ -312,6 +320,12 @@ FReply SDuplicateAssemblyWindow::OnDuplicateClicked()
 
 	// Remove any subsequences that are set to Remove
 	RemoveSubsequencesRecursive(DuplicateAssembly.Get());
+
+	// Broadcast the duplication event with the source assembly
+	if (UCineAssemblyEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UCineAssemblyEditorSubsystem>() : nullptr)
+	{
+		EditorSubsystem->OnAssemblyDuplicated.Broadcast(DuplicateAssembly.Get(), OriginalAssembly);
+	}
 
 	RequestDestroyWindow();
 	return FReply::Handled();
