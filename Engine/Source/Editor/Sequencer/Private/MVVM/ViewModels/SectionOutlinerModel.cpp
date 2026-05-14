@@ -19,6 +19,7 @@
 #include "ISequencerTrackEditor.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
+#include "SequencerUtilities.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
 #include "Modules/ModuleManager.h"
@@ -299,22 +300,33 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 		}
 	}
 
-	// Add column - show '+' button for adding decorations/modifiers to the section
+	// Add column - shows '+' button for decorations and, for sections that expose a time warp
+	// variant via GetTimeWarp(), a Time Warp entry alongside.
 	if (InColumnName == FCommonOutlinerNames::Add)
 	{
 		UMovieSceneSection* Section = GetSection();
-		if (Section && SequencerHelpers::HasCompatibleDecorations(Section))
+		const bool bHasDecorations  = Section && SequencerHelpers::HasCompatibleDecorations(Section);
+		const bool bSupportsTimeWarp = Section && Section->GetTimeWarp() != nullptr;
+		if (bHasDecorations || bSupportsTimeWarp)
 		{
 			TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>();
 			FGuid ObjectBindingID = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
 
 			TWeakObjectPtr<UMovieSceneSection> WeakSectionForMenu = Section;
-			auto GetMenuContent = [WeakSectionForMenu, Editor, ObjectBindingID]() -> TSharedRef<SWidget>
+			TWeakViewModelPtr<FViewModel>      WeakSelfForMenu    = SharedThis(this);
+			auto GetMenuContent = [WeakSectionForMenu, Editor, ObjectBindingID, WeakSelfForMenu]() -> TSharedRef<SWidget>
 			{
 				FMenuBuilder MenuBuilder(true, nullptr);
 				if (UMovieSceneSection* PinnedSection = WeakSectionForMenu.Get())
 				{
 					SequencerHelpers::BuildDecorationMenu(MenuBuilder, PinnedSection, ObjectBindingID, Editor->GetSequencer());
+
+					if (PinnedSection->GetTimeWarp())
+					{
+						MenuBuilder.BeginSection(NAME_None, NSLOCTEXT("SectionOutlinerModel", "TimeWarp_Label", "Time Warp"));
+						FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakSelfForMenu);
+						MenuBuilder.EndSection();
+					}
 				}
 				return MenuBuilder.MakeWidget();
 			};

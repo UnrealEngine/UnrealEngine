@@ -307,11 +307,19 @@ void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuild
 			return;
 		}
 
-		FScopedTransaction Transaction(LOCTEXT("ChangeTimeWarpType", "Changed Time Warp type"));
-
+		// Snapshot the section list: the mutation loop below may re-enter the section owner's
+		// layout and re-parent these models, which must not happen while iterating them.
+		TArray<TSharedPtr<FSectionModel>> SectionsToModify;
 		for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
 		{
-			UMovieSceneSection*         Section = SectionModel->GetSection();
+			SectionsToModify.Add(SectionModel);
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("ChangeTimeWarpType", "Changed Time Warp type"));
+
+		for (const TSharedPtr<FSectionModel>& SectionModel : SectionsToModify)
+		{
+			UMovieSceneSection*         Section = SectionModel ? SectionModel->GetSection() : nullptr;
 			FMovieSceneTimeWarpVariant* Variant = Section ? Section->GetTimeWarp() : nullptr;
 
 			if (Variant)
