@@ -68,6 +68,7 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 		// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
 		// when it changes, in addition to invalidating all cooked packages.
 		CookSettingStrings.Add(FName(TEXT("CookIncrementalVersion")), CookIncrementalVersion.ToString());
+		CookSettingStrings.Add(FName(TEXT("ProjectCookIncrementalVersion")), ProjectCookIncrementalVersion.ToString());
 	}
 	else
 	{

@@ -516,6 +516,7 @@ namespace UE::Cook
 	TConstArrayView<TCHAR> GetCommandLineDelimiterChars();
 
 	extern FGuid CookIncrementalVersion;
+	extern FGuid ProjectCookIncrementalVersion;
 
 	constexpr FStringView MPCookTransferRootRelPath(TEXTVIEW("MPCookTransfer"));
 } // namespace UE::Cook

@@ -2,6 +2,7 @@
 
 #include "Cooker/CookGlobalDependencies.h"
 
+#include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
@@ -14,8 +15,6 @@
 
 namespace UE::Cook
 {
-	extern FGuid CookIncrementalVersion;
-	
 	// This hash is calculated per platform from different settings and guids
 	static TMap<const ITargetPlatform*, FBlake3Hash> GlobalHash;
 
@@ -25,9 +24,18 @@ namespace UE::Cook
 
 		FBlake3 Hasher;
 
-		Hasher.Update(&CookIncrementalVersion, sizeof(CookIncrementalVersion));
-
 		UE_LOGF(LogCook, Display, "CalculateGlobalDependenciesHash(%ls):", *Platform->PlatformName());
+
+		{
+			Hasher.Update(&CookIncrementalVersion, sizeof(CookIncrementalVersion));
+			UE_LOGF(LogCook, Display, "\tFGuid CookIncrementalVersion = %ls", *WriteToString<64>(CookIncrementalVersion));
+		}
+
+		{
+			Hasher.Update(&ProjectCookIncrementalVersion, sizeof(ProjectCookIncrementalVersion));
+			UE_LOGF(LogCook, Display, "\t[Editor]:CookSettings.ProjectCookIncrementalVersion = %ls", *WriteToString<64>(ProjectCookIncrementalVersion));
+		}
+
 		{
 			bool bValue = false;
 			GConfig->GetBool(TEXT("Core.System"), TEXT("CanStripEditorOnlyExportsAndImports"), bValue, GEngineIni);
