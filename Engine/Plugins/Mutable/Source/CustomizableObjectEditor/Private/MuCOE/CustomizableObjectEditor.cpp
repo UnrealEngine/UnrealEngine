@@ -159,11 +159,6 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 {
 	if (PreviewInstance)
 	{
-		if (PreviewInstance->GetPrivate()->bSelectedProfileDirty && PreviewInstance->GetPrivate()->SelectedProfileIndex != INDEX_NONE)
-		{
-			PreviewInstance->GetPrivate()->SaveParametersToProfile(PreviewInstance->GetPrivate()->SelectedProfileIndex);
-		}
-
 		// Remove the message log list when closing the editor
 		if (PreviewInstance->GetPrivate()->UpdateLogger)
 		{
@@ -1583,14 +1578,6 @@ void FCustomizableObjectEditor::OnChangeCompileTextureCompressionType(TSharedPtr
 
 void FCustomizableObjectEditor::SaveAsset_Execute()
 {
-	if (PreviewInstance)
-	{
-		if (PreviewInstance->GetPrivate()->IsSelectedParameterProfileDirty())
-		{
-			PreviewInstance->GetPrivate()->SaveParametersToProfile(PreviewInstance->GetPrivate()->SelectedProfileIndex);
-		}
-	}
-
 	UPackage* Package = CustomizableObject->GetOutermost();
 
 	if (Package)

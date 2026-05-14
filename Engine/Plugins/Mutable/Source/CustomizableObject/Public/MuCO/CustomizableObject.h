@@ -64,47 +64,6 @@ struct FParameterTags
 
 
 USTRUCT()
-struct FProfileParameterDat
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	FString ProfileName;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectBoolParameterValue> BoolParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectIntParameterValue> IntParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectFloatParameterValue> FloatParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectVectorParameterValue> VectorParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectProjectorParameterValue> ProjectorParameters;
-	
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectTransformParameterValue> TransformParameters;
-};
-
-
-USTRUCT()
 struct FMutableLODSettings
 {
 	GENERATED_BODY()
@@ -306,9 +265,6 @@ private:
 	// Used to verify the derived data matches this version of the Customizable Object.
 	UPROPERTY()
 	FGuid VersionId;
-
-	UPROPERTY()
-	TArray<FProfileParameterDat> InstancePropertiesProfiles;
 #endif // WITH_EDITORONLY_DATA
 
 public:

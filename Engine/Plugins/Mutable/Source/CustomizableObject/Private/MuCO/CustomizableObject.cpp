@@ -662,41 +662,6 @@ bool UCustomizableObject::ConditionalAutoCompile()
 }
 
 
-FReply UCustomizableObjectPrivate::AddNewParameterProfile(FString Name, UCustomizableObjectInstance& CustomInstance)
-{
-	if (Name.IsEmpty())
-	{
-		Name = "Unnamed_Profile";
-	}
-
-	FString ProfileName = Name;
-	int32 Suffix = 0;
-
-	bool bUniqueNameFound = false;
-	while (!bUniqueNameFound)
-	{
-		FProfileParameterDat* Found = GetPublic()->InstancePropertiesProfiles.FindByPredicate(
-			[&ProfileName](const FProfileParameterDat& Profile) { return Profile.ProfileName == ProfileName; });
-
-		bUniqueNameFound = static_cast<bool>(!Found);
-		if (Found)
-		{
-			ProfileName = Name + FString::FromInt(Suffix);
-			++Suffix;
-		}
-	}
-
-	int32 ProfileIndex = GetPublic()->InstancePropertiesProfiles.Emplace();
-
-	GetPublic()->InstancePropertiesProfiles[ProfileIndex].ProfileName = ProfileName;
-	CustomInstance.GetPrivate()->SaveParametersToProfile(ProfileIndex);
-
-	Modify();
-
-	return FReply::Handled();
-}
-
-
 uint32 GetECustomizableObjectVersionEnumHash()
 {
 	static const uint32 VersionsHash = []() -> uint32
@@ -2254,14 +2219,6 @@ TMap<FString, FParameterTags>& UCustomizableObjectPrivate::GetCustomizableObject
 {
 	return GetPublic()->CustomizableObjectParametersTags;
 }
-
-
-#if WITH_EDITORONLY_DATA
-TArray<FProfileParameterDat>& UCustomizableObjectPrivate::GetInstancePropertiesProfiles()
-{
-	return GetPublic()->InstancePropertiesProfiles;
-}
-#endif
 
 
 #if WITH_EDITORONLY_DATA

@@ -1450,11 +1450,6 @@ public:
 
 	// Regenerate the DataDistributionId. Used to keep the same cooked data distribution between builds.
 	CUSTOMIZABLEOBJECT_API void UpdateDataDistributionId();
-	
-	// Add a profile that stores the values of the parameters used by the CustomInstance.
-	CUSTOMIZABLEOBJECT_API FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
-
-
 
 	/** Generic Load methods to read compiled data */
 	CUSTOMIZABLEOBJECT_API bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
@@ -1488,10 +1483,6 @@ public:
 	CUSTOMIZABLEOBJECT_API TArray<FString>& GetPopulationClassTags();
 
     CUSTOMIZABLEOBJECT_API TMap<FString, FParameterTags>& GetCustomizableObjectParametersTags();
-
-#if WITH_EDITORONLY_DATA
-	CUSTOMIZABLEOBJECT_API TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
-#endif
 
 #if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API TObjectPtr<UEdGraph>& GetSource() const;

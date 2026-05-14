@@ -63,12 +63,6 @@ private:
 	TSharedRef<SWidget> GenerateStateSelector();
 	void OnStateComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
 
-	// Instance Profiles Functions
-	TSharedRef<SWidget> GenerateInstanceProfileSelector();
-	FReply CreateParameterProfileWindow();
-	FReply RemoveParameterProfile();
-	void OnProfileSelectedChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
-
 	// Function to change the parameters view
 	void OnShowOnlyRuntimeSelectionChanged(ECheckBoxState InCheckboxState);
 	void OnShowOnlyRelevantSelectionChanged(ECheckBoxState InCheckboxState);
@@ -185,9 +179,6 @@ private:
 
 	/** Used to insert child params to a parent's expandable area */
 	TMap<FString, IDetailGroup*> ParentsGroups;
-
-	/*Stores all the possible profiles for the current COI*/
-	TArray<TSharedPtr<FString>> ParameterProfileNames;
 
 	/** Array with all the possible states for the states combo box */
 	TArray< TSharedPtr<FString> > StateNames;
