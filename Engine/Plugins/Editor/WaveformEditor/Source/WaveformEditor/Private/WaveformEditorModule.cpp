@@ -15,6 +15,8 @@
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorInstantiator.h"
 #include "WaveformEditorLog.h"
+#include "WaveformEditorTransformationsSettings.h"
+#include "WaveformEditorTransformationsSettingsCustomization.h"
 
 #include "UObject/PackageReload.h"
 
@@ -61,7 +63,7 @@ namespace WaveformAnalysis
 				SoundWave->MarkPackageDirty();
 			}
 		}
-		else 
+		else
 		{
 			return false;
 		}
@@ -78,6 +80,15 @@ void FWaveformEditorModule::StartupModule()
 	WaveformEditorInstantiator = MakeShared<FWaveformEditorInstantiator>();
 	RegisterContentBrowserExtensions(WaveformEditorInstantiator.Get());
 	WaveformEditorInstantiator->RegisterAsSoundwaveEditor();
+
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::LoadModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->RegisterCustomClassLayout(
+			UWaveformEditorTransformationsSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FWaveformEditorTransformationsSettingsCustomization::MakeInstance));
+
+		PropertyEditorModule->NotifyCustomizationModuleChanged();
+	}
 
 	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 		{
@@ -134,6 +145,13 @@ void FWaveformEditorModule::StartupModule()
 void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
+
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.UnregisterCustomClassLayout(UWaveformEditorTransformationsSettings::StaticClass()->GetFName());
+		PropertyEditorModule.NotifyCustomizationModuleChanged();
+	}
 
 	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
 
