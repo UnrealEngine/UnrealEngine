@@ -249,11 +249,13 @@ private:
 	{
 		const FRHIRayTracingGeometry* Geometry;
 		FRayTracingCachedMeshCommandFlags Flags;
+		uint32 SegmentCount = 0;
 
 		bool operator==(const FAllocationKey& Other) const
 		{
-			return Geometry == Other.Geometry &&
-				Flags == Other.Flags;
+			return Geometry == Other.Geometry
+				&& Flags == Other.Flags
+				&& SegmentCount == Other.SegmentCount;
 		}
 
 		bool operator!=(const FAllocationKey& Other) const
@@ -263,7 +265,7 @@ private:
 
 		friend uint32 GetTypeHash(const FAllocationKey& Key)
 		{
-			return HashCombine(GetTypeHash(Key.Geometry), GetTypeHash(Key.Flags));
+			return HashCombine(HashCombine(GetTypeHash(Key.Geometry), GetTypeHash(Key.Flags)), GetTypeHash(Key.SegmentCount));
 		}
 	};
 	
@@ -287,7 +289,7 @@ private:
 		TRefCountPtr<FRDGPooledBuffer> InlineBindingDataPooledBuffer;	//< Optional inline binding data buffer - size is retrieved from the RHI SBT after creation
 	};
 
-	uint32 NumShaderSlotsPerGeometrySegment = 0;						 //< Number of slots per geometry segment (engine wide fixed)
+	const uint32 NumShaderSlotsPerGeometrySegment = 0;					//< Number of slots per geometry segment (engine wide fixed)
 
 	FRayTracingShaderBindingTableInitializer PersistentSBTInitializer;	 //< Shared initializer used for all persistent SBTs - so they can all be versioned together
 	TArray<FPersistentSBTData> PersistentSBTs;							 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)

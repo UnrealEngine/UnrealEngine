@@ -477,6 +477,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 	FAllocationKey Key;
 	Key.Geometry = Geometry;
 	Key.Flags = Flags;
+	Key.SegmentCount = SegmentCount;
 
 	// Already allocated for given hash
 	FRefCountedAllocation& Allocation = TrackedAllocationMap.FindOrAdd(Key);
@@ -512,6 +513,7 @@ void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Al
 		FAllocationKey Key;
 		Key.Geometry = Allocation->Geometry;
 		Key.Flags = Allocation->Flags;
+		Key.SegmentCount = Allocation->RecordsPerLayer / NumShaderSlotsPerGeometrySegment;
 
 		FRefCountedAllocation* RefAllocation = TrackedAllocationMap.Find(Key);
 		check(RefAllocation);
