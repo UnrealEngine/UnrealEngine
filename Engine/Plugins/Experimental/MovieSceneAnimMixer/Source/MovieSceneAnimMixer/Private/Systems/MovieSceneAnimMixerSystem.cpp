@@ -497,6 +497,13 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 		{
 			continue;
 		}
+		if (UMovieSceneAnimationMixerTrack* MixerTrack = Mixer.OwnerTrack.Get())
+		{
+			if (MixerTrack->IsRowEvalDisabled(Entry->Priority))
+			{
+				continue;
+			}
+		}
 		// Skip non-transition entries that are handled by a valid transition
 		if (!Entry->bIsTransition && SectionsInTransition.Contains(Entry->EntityOwner))
 		{
