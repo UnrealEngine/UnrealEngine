@@ -55,7 +55,6 @@ public:
 
 	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
-	void RemoveNotSafe(ILegacyCacheStore* CacheStore) final;
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
@@ -311,9 +310,6 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 		if (Node.AsyncCache != Node.Cache)
 		{
 			delete Node.AsyncCache;
-			// Deleting Node.Cache below can access Node.AsyncCache if it calls RemoveNotSafe.
-			// Assign it here as if this was a native-async node.
-			Node.AsyncCache = Node.Cache;
 		}
 		delete Node.Cache;
 
@@ -354,27 +350,6 @@ void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFl
 	FCacheStoreNode* Node = Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache);
 	checkf(!!Node, TEXT("Attempting to set flags on a cache store that is not registered to the hierarchy."));
 	Node->SetCacheFlags(Flags);
-	UpdateNodeFlags();
-}
-
-void FCacheStoreHierarchy::RemoveNotSafe(ILegacyCacheStore* CacheStore)
-{
-	TUniqueLock Lock(NodesMutex);
-	FCacheStoreNode* Node = Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache);
-	checkf(!!Node, TEXT("Attempting to remove a cache store that is not registered to the hierarchy."));
-	const int32 NodeIndex = UE_PTRDIFF_TO_INT32(Node - Nodes.GetData());
-	if (UNLIKELY(!Nodes[NodeIndex].CacheStats.IsEmpty()))
-	{
-		FCacheStoreStats* Stats = Nodes[NodeIndex].CacheStats[0];
-		UE_LOGFMT(LogDerivedDataCache, Fatal,
-			"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
-			Stats->Type, Stats->Name, Stats->Path);
-	}
-	if (Node->AsyncCache != Node->Cache)
-	{
-		delete Node->AsyncCache;
-	}
-	Nodes.RemoveAt(NodeIndex);
 	UpdateNodeFlags();
 }
 

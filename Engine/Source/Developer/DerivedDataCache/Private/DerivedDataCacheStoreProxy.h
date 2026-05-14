@@ -37,14 +37,6 @@ public:
 		OuterOwner.SetFlags(this, Flags);
 	}
 
-	void RemoveNotSafe(ILegacyCacheStore* CacheStore) override
-	{
-		check(CacheStore == InnerStore.Get());
-		OuterOwner.RemoveNotSafe(this);
-		InnerStore.Reset();
-		InnerStoreName.Reset();
-	}
-
 	bool HasAllFlags(ECacheStoreFlags Flags) const override
 	{
 		return OuterOwner.HasAllFlags(Flags);

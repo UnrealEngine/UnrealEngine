@@ -202,7 +202,6 @@ public:
 
 	virtual void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 	virtual void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
-	virtual void RemoveNotSafe(ILegacyCacheStore* CacheStore) = 0;
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
