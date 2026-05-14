@@ -1098,7 +1098,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             std::vector<int> poseIndices;
             for (int i = 0; i < static_cast<int>(controlNames.size()); ++i)
             {
-                if (controlNames[i].find("pose_") == 0)
+                if (controlNames[i].find("pose_driver") == 0)
                     poseIndices.push_back(i);
             }
             newState->SetLockedControlIndices(poseIndices);
@@ -1211,7 +1211,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_") == 0) pi.push_back(i);
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.
@@ -1311,7 +1311,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_") == 0) pi.push_back(i);
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.
@@ -1437,7 +1437,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_") == 0) pi.push_back(i);
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.

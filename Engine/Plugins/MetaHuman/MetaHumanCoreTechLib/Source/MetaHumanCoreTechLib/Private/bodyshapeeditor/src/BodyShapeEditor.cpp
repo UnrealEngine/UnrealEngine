@@ -1824,11 +1824,12 @@ void BodyShapeEditor::EvaluateState(State& State) const
     const bool isEvaluatingPose = State.m->EvaluatePose;
     if (!isEvaluatingPose)
     {
-        for (int poseIndex : m->poseIndices)
+        const auto& names = m->poseLogic->GuiControlNames();
+        for (int i = 0; i < (int)names.size(); ++i)
         {
-            if (poseIndex < GuiControls.size())
+            if (names[i].starts_with("pose_driver"))
             {
-                GuiControls[poseIndex] = 0.0;
+                GuiControls[i] = 0.0f;
             }
         }
     }
@@ -1930,6 +1931,20 @@ void BodyShapeEditor::EvaluateState(State& State) const
         {
             vertices += (State.m->faceBlend * State.m->seamBlend) * State.m->BodySeamDelta;
         }
+
+        // Apply the root joint pose delta (rotation + translation) to all
+        // vertices. The linear-eval branch above produces verts in the
+        // bind-pose frame; without this step a rigged root rotation/translation
+        // pose wouldn't carry over to the displayed mesh. dof layout per joint
+        // is [tx ty tz | rx ry rz | sx sy sz] (dofPerJoint = 9 in BodyGeometry).
+        // Translation is additive in world space; rotation is rotation-only
+        // (no scale) because the linear-eval path doesn't carry the scale
+        // delta machinery.
+        const DiffData<float> jointsForRoot = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+        const auto& jv = jointsForRoot.Value();
+        const Eigen::Matrix3f rootRotation = EulerXYZ(jv[3], jv[4], jv[5]);
+        const Eigen::Vector3f rootTranslation = jv.segment<3>(0);
+        vertices = (rootRotation * vertices).colwise() + rootTranslation;
     }
     // Derive the root joint offset from evaluating joints
     const DiffData<float> joints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
@@ -6478,3 +6493,4 @@ int BodyShapeEditor::GetJointIndex(const std::string& JointName) const
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
+
