@@ -85,6 +85,8 @@ namespace UE::Audio::Insights
 		void BuildJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
 		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& OutMenuBuilder);
 		void CreateAmpDisplayModeToggle(FMenuBuilder& OutMenuBuilder);
+		void CreateNodePaddingControls(FMenuBuilder& OutMenuBuilder);
+		void CreateNodePaddingSpinBox(FMenuBuilder& OutMenuBuilder, const FText& Label, const FText& Tooltip, float& OutValue);
 
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
 		void ToggleGraphOrientation();
@@ -227,6 +229,8 @@ namespace UE::Audio::Insights
 		static constexpr int32 MainSplitterSelectionPanelSlotIndex = 0;
 		static constexpr int32 MainSplitterGraphSectionSlotIndex = 1;
 		float GraphWidthRatio = 0.8f;
+		float LargeNodePadding = 128.0f;
+		float SmallNodePadding = 8.0f;
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;

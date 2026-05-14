@@ -51,6 +51,8 @@ namespace UE::Audio::Insights
 			, _DisplayAmpPeakInDb(true)
 			, _AnimateWires(true)
 			, _HighlightPathActive(false)
+			, _LargeNodePadding(128.0f)
+			, _SmallNodePadding(8.0f)
 		{
 		}
 
@@ -68,6 +70,8 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 		SLATE_ATTRIBUTE(bool, AnimateWires)
 		SLATE_ATTRIBUTE(bool, HighlightPathActive)
+		SLATE_ATTRIBUTE(float, LargeNodePadding)
+		SLATE_ATTRIBUTE(float, SmallNodePadding)
 
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 		SLATE_EVENT(FIsEntryFilteredOutByText, IsEntryFilteredOutByText)
@@ -236,6 +240,9 @@ namespace UE::Audio::Insights
 		FGraphLimits CachedGraphWidthLimits;
 		TArray<struct TreeDepthPair> CachedTreeDepthPairs;
 		int32 MaxNumNodeOutputsInGraph = 0;
+
+		TAttribute<float> LargeNodePadding;
+		TAttribute<float> SmallNodePadding;
 
 		float ZoomScaleFactor = 0.5f;
 		float WireSplineAmplitudePowerFactor = 0.4f;

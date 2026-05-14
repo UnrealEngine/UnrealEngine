@@ -38,6 +38,8 @@ namespace UE::Audio::Insights
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		AnimateWires = InArgs._AnimateWires;
 		HighlightPathActive = InArgs._HighlightPathActive;
+		LargeNodePadding = InArgs._LargeNodePadding;
+		SmallNodePadding = InArgs._SmallNodePadding;
 		OnNodeSelected = InArgs._OnNodeSelected;
 		IsEntryFilteredOutByText = InArgs._IsEntryFilteredOutByText;
 		IsInHighlightedPath = InArgs._IsInHighlightedPath;
@@ -728,7 +730,10 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		const float XPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal ? LargeBetweenNodesPadding : SmallBetweenNodePadding;
+		const float XPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal
+										 ? LargeNodePadding.Get(LargeBetweenNodesDefaultPadding)
+										 : SmallNodePadding.Get(SmallBetweenNodesDefaultPadding);
+
 		return NodeMaxWidth + XPaddingBetweenNodes;
 	}
 
@@ -745,7 +750,10 @@ namespace UE::Audio::Insights
 
 		const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
 
-		const float YPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal ? SmallBetweenNodePadding : LargeBetweenNodesPadding;
+		const float YPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal
+										 ? SmallNodePadding.Get(SmallBetweenNodesDefaultPadding)
+										 : LargeNodePadding.Get(LargeBetweenNodesDefaultPadding);
+
 		return GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get(), ZoomScaleFactor) + YPaddingBetweenNodes;
 	}
 
