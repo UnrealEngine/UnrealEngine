@@ -253,8 +253,11 @@ bool FDisplayClusterViewport::ShouldDisableViewportResources() const
 	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile
 		&& !RenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::AllowUnboundRender))
 	{
-		// Skip unbound tile viewports.
-		return true;
+		// Skip unbound tile viewports if not in preview.
+		if (!Configuration->IsPreviewRendering())
+		{
+			return true;
+		}
 	}
 
 	return false;
