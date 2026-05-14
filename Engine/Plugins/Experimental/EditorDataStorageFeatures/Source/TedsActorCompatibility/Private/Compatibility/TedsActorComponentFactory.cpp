@@ -122,7 +122,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 		DataStorage.RegisterQuery(
 			Select(
 				TEXT("Set ActorComponent Hierarchy"),
-				FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.SetExecutionMode(EExecutionMode::GameThread),
 				[](IQueryContext& Context, RowHandle ComponentRow, const FTypedElementUObjectColumn& ObjectColumn)
 				{
