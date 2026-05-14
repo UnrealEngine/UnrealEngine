@@ -143,12 +143,12 @@ void FPVConvertToSeedPointImplementation::FillCollection(FManagedArrayCollection
 		MaxScale = FMath::Max(Point.GetScale3D().X, MaxScale);
 	}
 
-	int BudNumber = 0;
+	int BudNumber = 1;
 	int PlantNumber = 0;
-	int BranchNumber = 0;
+	int BranchNumber = 1;
 	for (const FTransform& Point : PointTransforms)
 	{ 
-		Points.Add(FVector3f(Point.GetLocation()));//FVector3f(-Point->Position.X , Point->Position.Z, Point->Position.Y));
+		Points.Add(FVector3f(Point.GetLocation()));
 		LengthFromRoots.Add(0);
 		PointScales.Add(Point.GetScale3D().X);
 		SeedPScales.Add(Point.GetScale3D().X);
@@ -176,7 +176,7 @@ void FPVConvertToSeedPointImplementation::FillCollection(FManagedArrayCollection
 		BudLateralMeristem.Add(LateralMeristem.GetDataArray());
 		
 		AllParents.Add({0});
-		AllPoints.Add({BudNumber});
+		AllPoints.Add({ Points.Num() - 1 });
 		BranchNumbers.Add(BudNumber);
 		PlantNumbers.Add(PlantNumber);
 		BranchSourceBudNumbers.Add(BudNumber);
