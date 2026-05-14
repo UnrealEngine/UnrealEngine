@@ -74,6 +74,24 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 	}
 }
 
+
+FSlateColor SCustomizableObjectNode::GetNodeTitleColor() const
+{
+	FLinearColor ReturnTitleColor = GetNodeObj()->GetNodeTitleColor();
+
+	if (!GraphNode->IsNodeEnabled() || GraphNode->IsDisplayAsDisabledForced() || GraphNode->IsNodeUnrelated())
+	{
+		ReturnTitleColor *= FLinearColor(0.5f, 0.5f, 0.5f, 0.4f);
+	}
+	else
+	{
+		ReturnTitleColor.A = FadeCurve.GetLerp();
+	}
+	
+	return ReturnTitleColor;
+}
+
+
 void SCustomizableObjectNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> OutputBox)
 {
 	SGraphNode::CreateInputSideAddButton(OutputBox);

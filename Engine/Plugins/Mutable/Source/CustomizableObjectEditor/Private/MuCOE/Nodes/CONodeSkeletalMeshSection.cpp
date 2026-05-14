@@ -906,6 +906,12 @@ FText UCONodeSkeletalMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) c
 }
 
 
+FLinearColor UCONodeSkeletalMeshSection::GetNodeTitleColor() const
+{
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_MeshSection);
+}
+
+
 UEdGraphPin* UCONodeSkeletalMeshSection::OutputPin() const
 {
 	FString PinFriendlyName = TEXT("Mesh Section");

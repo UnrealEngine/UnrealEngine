@@ -545,6 +545,12 @@ bool UCustomizableObjectNode::IsExperimental() const
 }
 
 
+bool UCustomizableObjectNode::IsDeprecated() const
+{
+	return false;
+}
+
+
 bool UCustomizableObjectNode::IsLoaded() const
 {
 	return true;

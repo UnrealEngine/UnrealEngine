@@ -32,7 +32,7 @@ public:
 
 	// UCustomizableObjectNodeModifierBase interface
 	virtual UEdGraphPin* GetOutputPin() const override;
-	virtual bool IsExperimental() const override { return true; }
+	virtual bool IsDeprecated() const override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	/** Transform to apply to the bounding mesh before selecting for vertices to transform. */
