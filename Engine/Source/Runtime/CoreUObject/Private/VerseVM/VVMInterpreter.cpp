@@ -4965,7 +4965,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 #define BEGIN_OP_CASE(Name)                                                                     \
 	template <bool bPrintTrace>                                                                 \
-	V_PRESERVE_NONE FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
+	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
 	{                                                                                           \
 		if constexpr (bPrintTrace)                                                              \
 		{                                                                                       \
@@ -5906,7 +5906,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
 	{
 		check(!!UnblockedSuspensionQueue);
 

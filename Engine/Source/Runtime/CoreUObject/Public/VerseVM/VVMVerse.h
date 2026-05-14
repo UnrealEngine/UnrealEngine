@@ -50,6 +50,14 @@ public:
 #define V_PRESERVE_NONE __attribute__((preserve_none))
 #endif
 
+#if defined(__INTELLISENSE__)
+#define V_NOSTACKPROT
+#elif PLATFORM_COMPILER_CLANG
+#define V_NOSTACKPROT __attribute__((no_stack_protector))
+#else
+#define V_NOSTACKPROT __declspec(safebuffers)
+#endif
+
 const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
 
 } // namespace Verse
