@@ -13,6 +13,10 @@ FSoundSubmixSendInfoBase::FSoundSubmixSendInfoBase()
 	, MaxSendLevel(1.0f)
 	, MinSendDistance(100.0f)
 	, MaxSendDistance(1000.0f)
+	, bEnableLPFCutoff(0)
+	, LPFCutoffFrequency(20000.0f)
+	, bEnableHPFCutoff(0)
+	, HPFCutoffFrequency(20.0f)
 {
 }
 
