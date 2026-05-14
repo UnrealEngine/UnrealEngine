@@ -4,6 +4,7 @@
 
 #include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "ProjectUtilities/MetaHumanDependencyWalker.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
 #include "Algo/AllOf.h"
@@ -144,9 +145,6 @@ void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVe
 		return;
 	}
 
-	const UPackage* RootPackage = ToVerify->GetPackage();
-	FString RootPath = FPaths::GetPath(RootPackage->GetName());
-
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
 	const USkeletalMesh* SkeletalMeshAsset = Cast<USkeletalMesh>(ToVerify);
@@ -163,8 +161,8 @@ void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVe
 		// Verify that all clothing assets in the package are compatible
 		VerifyClothingCompatibleAssets(ToVerify, Report);
 	}
-	
-	UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkeletalMeshAsset, Report);
+
+	VerifySkeletalMeshClothing(SkeletalMeshAsset, Report);
 }
 
 void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report)
@@ -173,61 +171,76 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
 
 	const UPackage* RootPackage = ToVerify->GetPackage();
-	FString RootPath = FPaths::GetPath(RootPackage->GetName());
+	const FName RootPackageName(RootPackage->GetFName());
+
+	TArray<FName> Seeds;
+	Seeds.Add(RootPackageName);
+	const FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(RootPackageName);
+	if (!WardrobeItemPackage.IsNone())
+	{
+		Seeds.Add(WardrobeItemPackage);
+	}
 
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	FARFilter AssetFilter;
-	TArray<FAssetData> Assets;
-	AssetFilter.PackagePaths.Add(FName(RootPath));
-	AssetFilter.bRecursivePaths = true;
-	AssetFilter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-	AssetFilter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
-	AssetFilter.bRecursiveClasses = true;
-	AssetRegistry.GetAssets(AssetFilter, Assets);
 
-	for (const FAssetData& AssetData : Assets)
+	// Texture2Ds are collected and processed in a second pass so FinishCompilation can
+	// batch them — async texture compilation makes GetSizeX/Y return placeholder dims.
+	TArray<UTexture2D*> CandidateTextures;
+
+	UE::MetaHuman::DependencyWalker::WalkDependencies(Seeds,
+		[&AssetRegistry, Report, &CandidateTextures]
+		(const FName& /*SourcePackage*/, const FName& Dependency) -> UE::MetaHuman::DependencyWalker::EVisitResult
 	{
-		UObject* Asset = AssetData.GetSoftObjectPath().TryLoad();
-		FString AssetName = AssetData.AssetName.ToString();
-		if (AssetName.EndsWith(TEXT("CombinedSkelMesh")) || AssetName.Contains(TEXT("bodyShape")))
+		using EVisitResult = UE::MetaHuman::DependencyWalker::EVisitResult;
+
+		// Project content only. Engine/plugin packages are not the clothing author's
+		// responsibility (VerifyMetaHumanPackageSource handles those) and descending
+		// would walk the whole engine dep graph.
+		if (!FPaths::IsUnderDirectory(Dependency.ToString(), TEXT("/Game")))
 		{
-			// This is a mesh used by outfit assets for resizing etc. Skip it.
-			continue;
+			return EVisitResult::Skip;
 		}
-		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
+
+		TArray<FAssetData> PackagedAssets;
+		AssetRegistry.GetAssetsByPackageName(Dependency, PackagedAssets);
+		for (const FAssetData& AssetData : PackagedAssets)
 		{
-			UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkelMesh, Report);
-		}
-		else
-		{
-			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))
+			const FString AssetName = AssetData.AssetName.ToString();
+			if (AssetName.EndsWith(TEXT("CombinedSkelMesh")) || AssetName.Contains(TEXT("bodyShape")))
+			{
+				// Body-resize meshes used by outfit assets, not the clothing itself.
+				continue;
+			}
+
+			UObject* Asset = AssetData.GetSoftObjectPath().TryLoad();
+			if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
+			{
+				UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkelMesh, Report);
+			}
+			else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))
 			{
 				UE::MetaHuman::Private::VerifyStaticMeshClothing(StaticMesh, Report);
 			}
+			else if (UTexture2D* Texture = Cast<UTexture2D>(Asset))
+			{
+				CandidateTextures.Add(Texture);
+			}
 		}
-	}
 
-	// 2004 Texture map resolution too high
-	AssetFilter.ClassPaths = {UTexture2D::StaticClass()->GetClassPathName()};
-	Assets.Reset();
-	AssetRegistry.GetAssets(AssetFilter, Assets);
+		return EVisitResult::Follow;
+	});
 
+	// 2004 Texture map resolution too high.
 	// UTexture2D::GetSizeX/Y returns placeholder dimensions while async texture compilation
 	// is in flight; finish the batch before reading sizes.
-	TArray<UTexture2D*> CandidateTextures;
-	TArray<UTexture*> TexturesAwaitingCompile;
-	CandidateTextures.Reserve(Assets.Num());
-	TexturesAwaitingCompile.Reserve(Assets.Num());
-	for (const FAssetData& AssetData : Assets)
+	if (!CandidateTextures.IsEmpty())
 	{
-		if (UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
+		TArray<UTexture*> TexturesAwaitingCompile;
+		TexturesAwaitingCompile.Reserve(CandidateTextures.Num());
+		for (UTexture2D* Texture : CandidateTextures)
 		{
-			CandidateTextures.Add(Texture);
 			TexturesAwaitingCompile.Add(Texture);
 		}
-	}
-	if (!TexturesAwaitingCompile.IsEmpty())
-	{
 		FTextureCompilingManager::Get().FinishCompilation(TexturesAwaitingCompile);
 	}
 

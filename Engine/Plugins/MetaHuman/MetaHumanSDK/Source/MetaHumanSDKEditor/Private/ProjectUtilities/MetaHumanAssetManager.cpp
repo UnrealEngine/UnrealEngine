@@ -6,6 +6,7 @@
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
+#include "ProjectUtilities/MetaHumanDependencyWalker.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
 #include "Verification/MetaHumanCharacterVerification.h"
@@ -504,26 +505,26 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 
 FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
 {
+	using namespace UE::MetaHuman::DependencyWalker;
+
 	// Find all dependent packages
 	Asset.DependentPackages.Reset();
 
+	// Build the seed list separately from DependentPackages so the visitor can grow
+	// DependentPackages freely without aliasing the walker's seed view.
+	TArray<FName> Seeds;
+	Seeds.Add(Asset.AssetData.PackageName);
 	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
 
 	// Add in optional WardrobeItem files as dependency roots
 	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
 	{
-		FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
+		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
 		if (!WardrobeItem.IsNone())
 		{
+			Seeds.Add(WardrobeItem);
 			Asset.DependentPackages.Add(WardrobeItem);
 		}
-	}
-
-	TSet<FName> Seen(Asset.DependentPackages);
-	TQueue<FName> ToProcess;
-	for (const FName& Package : Asset.DependentPackages)
-	{
-		ToProcess.Enqueue(Package);
 	}
 
 	FString RootPath = Asset.AssetData.PackagePath.ToString();
@@ -538,32 +539,22 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		RootPath = TEXT("/Game");
 	}
 
-	FName ThisPackage;
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	while (ToProcess.Dequeue(ThisPackage))
+	WalkDependencies(Seeds, [&Asset, &RootPath](const FName& /*Source*/, const FName& Dependency) -> EVisitResult
 	{
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
+		// Skip excluded sub-asset roots and their entire dependency subtrees.
+		if (Asset.ExcludedSubAssetRoots.Contains(Dependency))
 		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Exclude dependencies outside the allowed root. For CharacterAssembly this is
-				// the parent folder (to include Common/); for other types it is /Game/.
-				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
-				{
-					// Skip excluded sub-asset roots and their entire dependency subtrees.
-					if (Asset.ExcludedSubAssetRoots.Contains(Dependency))
-					{
-						continue;
-					}
-					Asset.DependentPackages.Add(Dependency);
-					ToProcess.Enqueue(Dependency);
-				}
-			}
+			return EVisitResult::Skip;
 		}
-	}
+		// Exclude dependencies outside the allowed root. For CharacterAssembly this is
+		// the parent folder (to include Common/); for other types it is /Game/.
+		if (!FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+		{
+			return EVisitResult::Skip;
+		}
+		Asset.DependentPackages.Add(Dependency);
+		return EVisitResult::Follow;
+	});
 
 	return Asset;
 }
