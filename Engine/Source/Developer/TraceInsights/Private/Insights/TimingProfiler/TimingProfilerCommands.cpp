@@ -200,6 +200,42 @@ void FTimingViewCommands::RegisterCommands()
 		"Add an annotation on the hovered event.\nRequires the Annotations track to be visible (toggle via Other menu).",
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::B));
+
+	UI_COMMAND(FindPreviousInstance,
+		"Previous Instance",
+		"Navigates to and selects the previous timing event instance for the selected event's timer.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Shift, EKeys::Comma));
+
+	UI_COMMAND(FindNextInstance,
+		"Next Instance",
+		"Navigates to and selects the next timing event instance for the selected event's timer.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Shift, EKeys::Period));
+
+	UI_COMMAND(FindMaxInstance,
+		"Maximum Duration Instance",
+		"Navigates to and selects the timing event instance with the maximum duration, for the selected event's timer.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Shift, EKeys::Slash));
+
+	UI_COMMAND(FindPreviousInstanceInSelection,
+		"Previous Instance in Selection",
+		"Navigates to and selects the previous timing event instance for the selected event's timer, in the selected time range.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::Comma));
+
+	UI_COMMAND(FindNextInstanceInSelection,
+		"Next Instance in Selection",
+		"Navigates to and selects the next timing event instance for the selected event's timer, in the selected time range.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::Period));
+
+	UI_COMMAND(FindMaxInstanceInSelection,
+		"Maximum Duration Instance in Selection",
+		"Navigates to and selects the timing event instance with the maximum duration, for the selected event's timer, in the selected time range.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::Slash));
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 

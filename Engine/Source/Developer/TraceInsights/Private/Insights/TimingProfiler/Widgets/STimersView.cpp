@@ -162,13 +162,13 @@ public:
 			"Previous Instance",
 			"Navigates to and selects the previous timing event instance for the selected timer.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EModifierKey::Shift, EKeys::Comma));
 
 		UI_COMMAND(Command_FindNextInstance,
 			"Next Instance",
 			"Navigates to and selects the next timing event instance for the selected timer.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EModifierKey::Shift, EKeys::Period));
 
 		UI_COMMAND(Command_FindLastInstance,
 			"Last Instance",
@@ -180,7 +180,7 @@ public:
 			"Maximum Duration Instance",
 			"Navigates to and selects the timing event instance with the maximum duration, for the selected timer.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EModifierKey::Shift, EKeys::Slash));
 
 		UI_COMMAND(Command_FindMinInstance,
 			"Minimum Duration Instance",
@@ -198,13 +198,13 @@ public:
 			"Previous Instance in Selection",
 			"Navigates to and selects the previous timing event instance for the selected timer, in the selected time range.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EKeys::Comma));
 
 		UI_COMMAND(Command_FindNextInstanceInSelection,
 			"Next Instance in Selection",
 			"Navigates to and selects the next timing event instance for the selected timer, in the selected time range.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EKeys::Period));
 
 		UI_COMMAND(Command_FindLastInstanceInSelection,
 			"Last Instance in Selection",
@@ -216,7 +216,7 @@ public:
 			"Maximum Duration Instance in Selection",
 			"Navigates to and selects the timing event instance with the maximum duration, for the selected timer, in the selected time range.",
 			EUserInterfaceActionType::Button,
-			FInputChord());
+			FInputChord(EKeys::Slash));
 
 		UI_COMMAND(Command_FindMinInstanceInSelection,
 			"Minimum Duration Instance in Selection",

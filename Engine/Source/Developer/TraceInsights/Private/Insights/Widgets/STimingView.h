@@ -495,6 +495,11 @@ public:
 
 	void SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection);
 
+	bool FindEventInstance_CanExecute() const;
+	void FindEventInstance_Execute(ESelectEventType EventType);
+	bool FindEventInstanceInSelection_CanExecute() const;
+	void FindEventInstanceInSelection_Execute(ESelectEventType EventType);
+
 protected:
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{

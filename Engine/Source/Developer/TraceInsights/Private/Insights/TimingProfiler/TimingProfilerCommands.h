@@ -107,6 +107,24 @@ public:
 
 	/** Add an event annotation on the hovered event. */
 	TSharedPtr<FUICommandInfo> AddEventAnnotation;
+
+	/** Navigates to the previous timing event instance for the selected event's timer. */
+	TSharedPtr<FUICommandInfo> FindPreviousInstance;
+
+	/** Navigates to the next timing event instance for the selected event's timer. */
+	TSharedPtr<FUICommandInfo> FindNextInstance;
+
+	/** Navigates to the maximum duration timing event instance for the selected event's timer. */
+	TSharedPtr<FUICommandInfo> FindMaxInstance;
+
+	/** Navigates to the previous timing event instance for the selected event's timer, within the selected time range. */
+	TSharedPtr<FUICommandInfo> FindPreviousInstanceInSelection;
+
+	/** Navigates to the next timing event instance for the selected event's timer, within the selected time range. */
+	TSharedPtr<FUICommandInfo> FindNextInstanceInSelection;
+
+	/** Navigates to the maximum duration timing event instance for the selected event's timer, within the selected time range. */
+	TSharedPtr<FUICommandInfo> FindMaxInstanceInSelection;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
