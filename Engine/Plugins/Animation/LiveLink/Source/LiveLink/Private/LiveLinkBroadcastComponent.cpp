@@ -58,8 +58,10 @@ void ULiveLinkBroadcastComponent::PostEditChangeProperty(struct FPropertyChanged
 	{
 		if (!bEnable && bRemoveSubjectWhenDisabled)
 		{
-			ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>();
-			BroadcastSubsystem->RemoveSubject(SubjectKey);
+			if (ULiveLinkBroadcastSubsystem* BroadcastSubsystem = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>())
+			{
+				BroadcastSubsystem->RemoveSubject(SubjectKey);
+			}
 		}
 		else
 		{
