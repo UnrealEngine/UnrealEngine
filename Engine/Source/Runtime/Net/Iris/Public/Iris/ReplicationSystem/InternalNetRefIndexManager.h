@@ -44,13 +44,22 @@ public:
 	FInternalNetRefIndexManager(const UE::Net::Private::FNetRefHandleManager& InNetRefHandleManager);
 
 	/**
-	 * Returns the creation-dependency parents of the replicate object.
+	 * Returns the creation-dependency parents of the replicated object.
 	 * Empty view if the object has none.
 	 */
 	IRISCORE_API TConstArrayView<FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ObjectIndex) const;
 
+	/**
+	 * Returns the creation-dependent children of the replicated object.
+	 * Empty view if the object has none.
+	 */
+	IRISCORE_API TConstArrayView<FInternalNetRefIndex> GetCreationDependents(FInternalNetRefIndex ParentIndex) const;
+
 	/** Returns the list of replicated objects that have creation dependencies. */
 	IRISCORE_API const FNetBitArrayView GetObjectsWithCreationDependencies() const;
+
+	/** Returns the list of replicated objects whose creation dependencies were mutated this frame. Cleared at end of PreSendUpdate. */
+	IRISCORE_API const FNetBitArrayView GetObjectsWithDirtyCreationDependencies() const;
 
 	/** Returns the readable debug info identifying the replicated object. Useful for log, ensure, etc. */
 	IRISCORE_API FString PrintObjectFromIndex(FInternalNetRefIndex ObjectIndex) const;

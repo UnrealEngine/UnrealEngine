@@ -549,4 +549,117 @@ UE_NET_TEST_FIXTURE(FTestParentRelevancyGridFilterFixture, LeafWithDiamondChainE
 	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Grandparent->NetRefHandle));
 }
 
+UE_NET_TEST_FIXTURE(FTestParentRelevancyGridFilterFixture, CreationDependencyAddedAfterReplicationStartRebuildsChain)
+{
+	// Validates objects running autonomously, then later add a dependency between them.
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	UReplicatedTestObject* Parent = CreateFilteredObject({ .Loc = FVector(50000.f, 0.f, 0.f), .CullDistance = 1500.f });
+	UReplicatedTestObject* Leaf   = CreateFilteredObject({ .Loc = FVector::ZeroVector,        .CullDistance = 1500.f });
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	SetClientViewAt(Client, FVector::ZeroVector);
+
+	// Phase 1: no creation dependencies
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+
+	// Phase 2: add a dependency between them
+	Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Leaf->NetRefHandle);
+
+	Server->UpdateAndSend({ Client });
+
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+
+	// Phase 3: remove the dependency
+
+	Bridge->RemoveCreationDependencyLink(Parent->NetRefHandle, Leaf->NetRefHandle);
+
+	for (uint32 FrameIt = 0; FrameIt < 60; ++FrameIt)
+	{
+		Server->UpdateAndSend({ Client });
+		if (!Client->IsResolvableNetRefHandle(Parent->NetRefHandle))
+		{
+			break;
+		}
+	}
+
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestParentRelevancyGridFilterFixture, CreationDependencyRemovedAfterReplicationStart)
+{
+	// Validates that removing a creation dependency post start replication works
+
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	UReplicatedTestObject* Parent = CreateFilteredObject({ .Loc = FVector(50000.f, 0.f, 0.f), .CullDistance = 1500.f });
+	UReplicatedTestObject* Leaf   = CreateFilteredObject({ .Loc = FVector::ZeroVector,        .CullDistance = 1500.f });
+
+	Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Leaf->NetRefHandle);
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	SetClientViewAt(Client, FVector::ZeroVector);
+
+	// Phase 1: Objects start with a dependency
+	
+	Server->UpdateAndSend({ Client });
+
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+
+	// Phase 2: Remove the dependency
+	Bridge->RemoveCreationDependencyLink(Parent->NetRefHandle, Leaf->NetRefHandle);
+
+	for (uint32 FrameIt = 0; FrameIt < 60; ++FrameIt)
+	{
+		Server->UpdateAndSend({ Client });
+		
+		if (!Client->IsResolvableNetRefHandle(Parent->NetRefHandle))
+		{
+			break;
+		}
+	}
+
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestParentRelevancyGridFilterFixture, CreationDependencyChangeOnParentAffectsChildren)
+{
+	// Validates that changing the dependency of a parent forces the children of that parent to rebuild their cached parent list.
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	UReplicatedTestObject* Root = CreateFilteredObject({ .Loc = FVector(80000.f, 0.f, 0.f), .CullDistance = 1500.f });
+	UReplicatedTestObject* Mid  = CreateFilteredObject({ .Loc = FVector(40000.f, 0.f, 0.f), .CullDistance = 1500.f });
+	UReplicatedTestObject* Leaf = CreateFilteredObject({ .Loc = FVector::ZeroVector,        .CullDistance = 1500.f });
+
+	Bridge->AddCreationDependencyLink(Root->NetRefHandle, Mid->NetRefHandle);
+	Bridge->AddCreationDependencyLink(Mid->NetRefHandle, Leaf->NetRefHandle);
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	SetClientViewAt(Client, FVector::ZeroVector);
+
+	// Phase 1: baseline - the whole chain replicates.
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Mid->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Root->NetRefHandle));
+
+	// Phase 2: introduce a new parent and make Mid depend on it too.
+	UReplicatedTestObject* NewParent = CreateFilteredObject({ .Loc = FVector(0.f, 80000.f, 0.f), .CullDistance = 1500.f });
+	Bridge->AddCreationDependencyLink(NewParent->NetRefHandle, Mid->NetRefHandle);
+
+	Server->UpdateAndSend({ Client });
+
+	// The new parent should be forced relevant by the Leaf
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(NewParent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Root->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Mid->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Leaf->NetRefHandle));
+}
+
 } // end namespace UE::Net::Private
