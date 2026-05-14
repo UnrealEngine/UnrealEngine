@@ -712,6 +712,19 @@ private:
 		return Distance;
 	}
 
+	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const override
+	{
+		const float CSMMax = GetCSMMaxDistance(bPrecomputedLightingIsValid, View.MaxShadowCascades);
+		const uint32 ClampedFarCount = FMath::Min((uint32)CVarMaxNumFarShadowCascades.GetValueOnAnyThread(), FarShadowCascadeCount);
+		if (ClampedFarCount > 0)
+		{
+			const float FarOverride = CVarFarShadowDistanceOverride.GetValueOnAnyThread();
+			const float FarEnd = FarOverride > 0.0f ? FarOverride : FarShadowDistance;
+			return FMath::Max(CSMMax, FarEnd);
+		}
+		return CSMMax;
+	}
+
 	float GetDistanceFieldShadowDistance() const
 	{
 		if (!DoesProjectSupportDistanceFields())
