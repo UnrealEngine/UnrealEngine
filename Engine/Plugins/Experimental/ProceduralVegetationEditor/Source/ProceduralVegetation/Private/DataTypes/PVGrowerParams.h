@@ -13,16 +13,16 @@ struct FPVAuxinParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float AuxinFalloff = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float ApicalDominance = 0.0f;
-	
-	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
+
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float RadicalAuxin = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use FPVGrowerGravityParams::MinGravitationalDot instead."))
 	float MinGravitationalDot = 0.0f;
 };
 
@@ -42,23 +42,26 @@ struct FPVGrowerGravityParams
 	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=10.0f))
 	float GravitationalForce = 9.8f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=0.0f, UIMax=10.0f))
-	float CellWeight = 0.5f;
+	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=0.0f, UIMax=2.0f, ClampMin=0.0f))
+	float CellWeight = 0.05f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f))
-	float FoliageWeight = 0.1f;
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f))
+	float FoliageWeight = 0.05f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(DisplayName = "Branch Break Tension Threshold", UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float BranchWeightBreakThreshold = 0.33f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=10.0f))
+	UPROPERTY(EditAnywhere , Category = "Basic")
 	EPVHitGroundBehaviour HitGroundBehaviour = EPVHitGroundBehaviour::Kill;
 
-	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
-	float TrunkReinforcement = 0.33f;
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float MinGravitationalDot = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
-	float InputReinforcement = 0.33f;
+	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float TrunkReinforcement = 0.5f;
+
+	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float InputReinforcement = 0.5f;
 	
 	UPROPERTY()
 	bool bCustom =	true;
@@ -66,7 +69,7 @@ struct FPVGrowerGravityParams
 	UPROPERTY(EditAnywhere , Category = "Cell Density")
 	FFloatRange CellDensity = FFloatRange(7000, 10000);
 
-	UPROPERTY(EditAnywhere , Category = "Cell Density", meta=(UIMin=0.0f, UIMax=100.0f))
+	UPROPERTY(EditAnywhere , Category = "Cell Density", meta=(UIMin=1.0f, UIMax=100.0f, ClampMin=1.0f))
 	float CellDevelopmentTime = 5.0f;
 };
 
@@ -75,28 +78,28 @@ struct FPVFoliageParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.1f, UIMax=5.0f))
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.001f, UIMax=5.0f, ClampMin=0.001f))
 	float StartScale = 0.2f;
 
-	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.1f, UIMax=5.0f))
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.001f, UIMax=5.0f, ClampMin=0.001f))
 	float EndScale = 0.8f;
 
-	UPROPERTY(EditAnywhere, Category = "Basic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ToolTip="Fraction of growth cycles until the tree reaches full leaf scale. 0 = instant full scale, 1 = full scale after 100 cycles."))
+	UPROPERTY(EditAnywhere, Category = "Basic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, ToolTip="Fraction of growth cycles until the tree reaches full leaf scale. 0 = instant full scale, 1 = full scale after 100 cycles."))
 	float DevelopmentTime = 0.1f;
 
-	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0, UIMax=10))
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0, UIMax=5, ClampMin=0, ClampMax=10))
 	int Density = 3;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Hormone Control", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float EthyleneBuildup = 0.15f;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float EthyleneThreshold = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float AbscisicAcid = 0;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float AuxinRetention = 0.0;
 };
 
@@ -199,7 +202,7 @@ struct FPVGrowerPhyllotaxyParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Axial Angle")
+	UPROPERTY(EditAnywhere , Category = "Axial Angle", meta=(UIMin=0.0f, UIMax=90.0f, ClampMin=-90.0f, ClampMax=90.0f))
 	float AxilAngle = 35.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
@@ -214,10 +217,10 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (EditCondition = "Type == EPVGrowthPhyllotaxyType::Whorled", EditConditionHides))
 	uint32 Max = 6;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=360.0f))
 	float AdditionalAngle = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=360.0f))
 	float Offset = 0.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
@@ -226,7 +229,7 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY()
 	int32 ShowStagger = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(UIMin=0.0f, UIMax=1.0f, EditCondition="ShowStagger > 0", EditConditionHides))
+	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, EditCondition="ShowStagger > 0", EditConditionHides))
 	float Stagger = 0.0f;
 
 	UPROPERTY()
@@ -244,26 +247,26 @@ struct FPVGrowerBifurcationParams
 	UPROPERTY(EditAnywhere , Category = "Basic")
 	bool bEnableBifurcation = false;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true", UIMin=0.0f, UIMax=90.0f, ClampMin=-90.0f, ClampMax=90.0f))
 	float SplitAngle = 60.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true", UIMin=-0.5f, UIMax=0.5f, ClampMin=-0.5f, ClampMax=0.5f))
 	float SplitBias = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true", UIMin=2, UIMax=10, ClampMin=2))
 	uint32 SplitMin = 2;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true", UIMin=2, UIMax=10, ClampMin=2))
 	uint32 SplitMax = 2;
 
-	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
-	float SplitThreshold = 1.0f;
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true", UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float SplitThreshold = 0.33f;
 
-	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
-	float CytokininBuildup = 1.0f;
-	
-	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
-	float CytokininRandomness = 1.0f;
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true", UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float CytokininBuildup = 0.33f;
+
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true", UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
+	float CytokininRandomness = 0.33f;
 };
 
 USTRUCT()
@@ -271,19 +274,19 @@ struct FPVPhototropismParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float Apical = 0.25;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float ApicalBias = 0.1f;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float Axillary = 0.1f;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float AxillaryBias = 0.75f;
 
-	UPROPERTY(EditAnywhere , Category = "Photosynthetic Impact", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Photosynthetic Impact", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float LightRequirement = 0.0f;
 };
 
@@ -310,13 +313,13 @@ struct FPVTrunkGrowthParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Basic Global")
+	UPROPERTY(EditAnywhere , Category = "Basic Global", meta=(UIMin=1, ClampMin=1))
 	uint8 MaxGeneration = 25;
 
-	UPROPERTY(EditAnywhere , Category = "Basic Global", meta=(UIMin=0.0f, UIMax=0.01f))
+	UPROPERTY(EditAnywhere , Category = "Basic Global", meta=(UIMin=0.0005f, UIMax=0.01f, ClampMin=0.0001f))
 	float IncrementalRadius = 0.0033f;
 
-	UPROPERTY(EditAnywhere , Category = "Basic Global")
+	UPROPERTY(EditAnywhere , Category = "Basic Global", meta=(UIMin=0.2f, UIMax=15.0f, ClampMin=0.001f))
 	float PlantTargetLength = 5.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Basic Global")
@@ -325,13 +328,13 @@ struct FPVTrunkGrowthParams
 	UPROPERTY(EditAnywhere , Category = "Internode Length" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float SegmentLength = 0.25;
 	
-	UPROPERTY(EditAnywhere , Category = "Internode Length" , meta=(UIMin=0.1f, UIMax=2.0f))
+	UPROPERTY(EditAnywhere , Category = "Internode Length" , meta=(UIMin=0.1f, UIMax=2.0f, ClampMin=0.001f))
     float BranchScale = 1.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=-1.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=-1.0f, UIMax=1.0f, ClampMin=-1.0f, ClampMax=1.0f))
 	float LengthLightImpact = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float LightRandomness = 0.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=0.0f, UIMax=1.0f))
@@ -343,10 +346,10 @@ struct FPVTrunkGrowthParams
 	UPROPERTY()
 	float LengthSeedScaleImpact = 1.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources", meta=(UIMin=0.0f, UIMax=2.0f, ClampMin=0.0f))
 	float AxillaryParentGrowth = 1.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources", meta=(UIMin=0.0f, UIMax=2.0f, ClampMin=0.0f))
 	float AxillaryChildGrowth = 1.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
@@ -367,14 +370,14 @@ struct FPVTrunkGrowthParams
 	UPROPERTY(EditAnywhere, Category= "Axillary Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bAxillaryUseChildGradient == true", EditConditionHides))
 	FPVFloatRamp AxillaryPriorityChildGradient;
 
-	UPROPERTY(EditAnywhere , Category = "Apical Resources")
+	UPROPERTY(EditAnywhere , Category = "Apical Resources", meta=(UIMin=0.0f, UIMax=2.0f, ClampMin=0.0f))
 	float ApicalParentGrowth = 1.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Apical Resources")
+	UPROPERTY(EditAnywhere , Category = "Apical Resources", meta=(UIMin=0.0f, UIMax=2.0f, ClampMin=0.0f))
 	float ApicalChildGrowth = 1.0f;
 	
 	UPROPERTY(EditAnywhere , Category = "Apical Resources" , DisplayName = "Ramp Basis")
-	EPVRampBasis ApicalRampBasis = EPVRampBasis::BranchTargetLength;
+	EPVRampBasis ApicalRampBasis = EPVRampBasis::PlantTargetLength;
 
 	UPROPERTY(EditAnywhere, Category= "Apical Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp ApicalPriorityGradient;
@@ -383,18 +386,18 @@ struct FPVTrunkGrowthParams
 	bool bApicalUseChildGradient = false;
 
 	UPROPERTY(EditAnywhere , Category = "Apical Resources" , DisplayName = "Child Ramp Basis", meta=(EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
-	EPVRampBasis ApicalChildRampBasis = EPVRampBasis::BranchTargetLength;
+	EPVRampBasis ApicalChildRampBasis = EPVRampBasis::PlantTargetLength;
 
 	UPROPERTY(EditAnywhere, Category= "Apical Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
 	FPVFloatRamp ApicalPriorityChildGradient;
 
-	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float SeedScaleEffect = 1.0f;
-	
-	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f))
+
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float WhorledRadiusImpact = 0.5f;
-	
-	UPROPERTY(EditAnywhere , Category = "Advanced Globals")
+
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float Corymb = 0.0f;
 
 	FPVTrunkGrowthParams()
@@ -445,13 +448,13 @@ struct FPVAgeSenescenceParams
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50))
 	int SenescenceAge = 20;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
 	float DegradationAmount = 0;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int SenescenceMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int SenescenceMax = 5;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f))
@@ -463,13 +466,13 @@ struct FPVLightSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission")
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f))
 	float SenescenceThreshold = 0.33f;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=0))
 	int SenescenceMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=0))
 	int SenescenceMax = 5;
 	
 	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=0.0f, UIMax=1.0f))
@@ -582,7 +585,7 @@ public:
 	uint32 GrowthCycles = 1;
 
 	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
-	uint32 RandomSeed = 12345;
+	uint32 RandomSeed = 7023;
 	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Trunk", meta =(PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams Phyllotaxy;

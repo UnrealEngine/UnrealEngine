@@ -517,9 +517,8 @@ void FPVGrower::FillBranchesFromCollection(const FManagedArrayCollection& Collec
 
 float FPVGrower::RandomValue(uint32 Seed)
 {
-	std::default_random_engine RandomSeedEngine(Seed);
-	std::uniform_real_distribution<float> Distribution(0, 1);
-	return Distribution(RandomSeedEngine);
+	std::mt19937 RandomSeedEngine(Seed);
+	return (RandomSeedEngine() >> 8) * (1.0f / 16777216.0f);
 }
 
 void FPVGrower::InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton)
@@ -1317,7 +1316,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 				bIsSprout = false;
 			}
 
-			float MinGravityDot = AuxinLocal.MinGravitationalDot;
+			float MinGravityDot = InGrowerParams.GravityParams.MinGravitationalDot;
 			MinGravityDot -= 0.5;
 			MinGravityDot *= 2.0;
 			FVector Axillary = Point->Bud.Direction.Axillary;

@@ -46,6 +46,12 @@ void UPVGrowerSettings::PostLoad()
 {
 	Super::PostLoad();
 
+	if (GrowerParams.Auxin.MinGravitationalDot != 0.0f)
+	{
+		GrowerParams.GravityParams.MinGravitationalDot = GrowerParams.Auxin.MinGravitationalDot;
+		GrowerParams.Auxin.MinGravitationalDot = 0.0f;
+	}
+
 	if (GrowerParams.FoliageMesh)
 	{
 		FPVLightDetection::BuildLeafMeshGeometry(GrowerParams.FoliageMesh, GrowerParams.CachedLeafMeshGeometry);
