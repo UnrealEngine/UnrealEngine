@@ -82,7 +82,7 @@ public:
 	 * Source: bounds are measured along the source point's own local axes.
 	 * World:  bounds are measured along world-aligned axes (standard AABB).
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	EPCGAlignPointsSpatialReferential SpatialReferential = EPCGAlignPointsSpatialReferential::World;
 
 	/** Alignment settings along the X axis of the chosen spatial referential. */
