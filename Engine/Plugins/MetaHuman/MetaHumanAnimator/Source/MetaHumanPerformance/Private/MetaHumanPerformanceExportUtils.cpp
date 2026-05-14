@@ -330,6 +330,93 @@ static USkeleton* FindMetaHumanBaseSkeleton()
 	return Cast<USkeleton>(AssetData.GetAsset());
 }
 
+/**
+ * Collects bone transforms for every frame in the export range, filling unsolved frames.
+ * Discovers the tracked bone set from the first solved frame's data, then ensures every
+ * tracked bone gets exactly one key per frame. Reference pose is used for gap filling only.
+ */
+static TMap<FString, TArray<FTransform>> CollectBodyFrames(
+	const UMetaHumanPerformance* InPerformance,
+	const TRange<FFrameNumber>& InExportFrameRange,
+	const TMap<FString, FTransform>& InRefPoseMap,
+	bool bInUseRefPoseForGaps,
+	TFunctionRef<const TMap<FString, FTransform>*(const FFrameAnimationData&)> GetBoneTransforms,
+	TArray<bool>& OutSolvedFlags)
+{
+	const int32 NumExportFrames = InExportFrameRange.GetUpperBoundValue().Value - InExportFrameRange.GetLowerBoundValue().Value;
+	const int32 ProcessingLimitStart = InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
+
+	// First pass: find the bone set from solved data and collect per-frame solved/unsolved status.
+	// We only write tracks for bones that the body tracker actually produces — not every bone
+	// in the skeleton. Bones the tracker doesn't touch keep their ref pose implicitly (no track).
+	TSet<FString> TrackedBones;
+	OutSolvedFlags.Reserve(NumExportFrames);
+
+	for (int32 FrameIndex = InExportFrameRange.GetLowerBoundValue().Value; FrameIndex < InExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+	{
+		const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - ProcessingLimitStart];
+		const TMap<FString, FTransform>* FrameTransforms = GetBoneTransforms(FrameAnimData);
+		const bool bIsSolved = FrameTransforms && !FrameTransforms->IsEmpty();
+
+		OutSolvedFlags.Add(bIsSolved);
+
+		if (bIsSolved && TrackedBones.IsEmpty())
+		{
+			FrameTransforms->GetKeys(TrackedBones);
+		}
+	}
+
+	// If no solved frames exist in the export range, there are no bones to write.
+	if (TrackedBones.IsEmpty())
+	{
+		return {};
+	}
+
+	// Second pass: collect transforms for tracked bones only, filling unsolved frames.
+	TMap<FString, TArray<FTransform>> Result;
+	for (const FString& BoneName : TrackedBones)
+	{
+		Result.Add(BoneName).Reserve(NumExportFrames);
+	}
+
+	TMap<FString, FTransform> LastSolvedFrame;
+	bool bHasSolvedFrame = false;
+	int32 FrameIdx = 0;
+
+	for (int32 FrameIndex = InExportFrameRange.GetLowerBoundValue().Value; FrameIndex < InExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex, ++FrameIdx)
+	{
+		const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - ProcessingLimitStart];
+		const TMap<FString, FTransform>* FrameTransforms = GetBoneTransforms(FrameAnimData);
+		const bool bIsSolved = OutSolvedFlags[FrameIdx];
+
+		if (bIsSolved)
+		{
+			LastSolvedFrame = *FrameTransforms;
+			bHasSolvedFrame = true;
+		}
+
+		for (const FString& BoneName : TrackedBones)
+		{
+			const FTransform* Transform = nullptr;
+
+			if (bIsSolved)
+			{
+				Transform = FrameTransforms->Find(BoneName);
+			}
+			else if (bHasSolvedFrame && !bInUseRefPoseForGaps)
+			{
+				Transform = LastSolvedFrame.Find(BoneName);
+			}
+
+			// Fall back to ref pose for unsolved frames, or identity if bone not in ref pose
+			const FTransform* RefPose = InRefPoseMap.Find(BoneName);
+			Result[BoneName].Add(Transform ? *Transform : (RefPose ? *RefPose : FTransform::Identity));
+		}
+	}
+
+	return Result;
+}
+
 static TAutoConsoleVariable<bool> CVarEnableRawBodyExport(
 	TEXT("mh.BodyTracker.EnableRawExport"),
 	false,
@@ -482,6 +569,54 @@ public:
 			else
 			{
 				bExportClicked = true;
+			}
+
+			// Warn if the selected target skeleton is missing body bones that the body tracker produces
+			if (bExportClicked && ExportAnimationSettings->bExportBody &&
+				ExportAnimationSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				USkeleton* TargetSkeleton = ExportAnimationSettings->GetTargetSkeleton();
+				if (TargetSkeleton)
+				{
+					// Find the bone names from the first solved body frame
+					TArray<FString> BodyBoneNames;
+					for (const FFrameAnimationData& FrameData : Performance->AnimationData)
+					{
+						if (!FrameData.BodyAnimationData.IsEmpty())
+						{
+							FrameData.BodyAnimationData.GetKeys(BodyBoneNames);
+							break;
+						}
+					}
+
+					if (!BodyBoneNames.IsEmpty())
+					{
+						const FReferenceSkeleton& RefSkel = TargetSkeleton->GetReferenceSkeleton();
+						const bool bHasMissingBones = BodyBoneNames.ContainsByPredicate([&RefSkel](const FString& BoneName)
+						{
+							return RefSkel.FindBoneIndex(FName(*BoneName)) == INDEX_NONE;
+						});
+
+						if (bHasMissingBones)
+						{
+							FSuppressableWarningDialog::FSetupInfo Info(
+								LOCTEXT("IncompatibleBodySkeletonMessage",
+									"The selected target Skeleton is missing body bones expected by the body tracker.\n\n"
+									"The exported body animation may not play correctly on this skeleton.\n\n"
+									"Do you want to continue?"),
+								LOCTEXT("IncompatibleBodySkeletonTitle", "Target Skeleton may be incompatible with body animation"),
+								TEXT("SuppressIncompatibleBodySkeleton"));
+							Info.ConfirmText = LOCTEXT("BodyCompat_Yes", "Yes");
+							Info.CancelText = LOCTEXT("BodyCompat_No", "No");
+
+							FSuppressableWarningDialog Dialog { Info };
+							if (Dialog.ShowModal() == FSuppressableWarningDialog::Cancel)
+							{
+								bExportClicked = false;
+							}
+						}
+					}
+				}
 			}
 		}
 		else
@@ -670,21 +805,29 @@ UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::
 		ExportAnimationSettings->BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargeterAssetPath());
 	}
 
-	// Try to use a MetaHuman as sensible default target skeleton to use when exporting the animation sequence.
-	// If not present, force the user to manually select.
-
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	FString NewClassPath;
-	NewClassPath = ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(NewClassPath, EContentBrowserPathType::Internal)).GetInternalPathString();
-	const FString MetaHumanPath = NewClassPath + TEXT("/MetaHumans/Common/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton");
-
-	if (USkeleton* ArchetypeSkeleton = LoadObject<USkeleton>(ExportAnimationSettings, *MetaHumanPath, nullptr, LOAD_NoWarn))
+	// Try to use a sensible default target skeleton for the animation sequence.
+	// When body export is enabled, default to the body tracker's MetaHuman skeleton.
+	// Otherwise, default to the Face Archetype skeleton for face-only export.
+	if (ExportAnimationSettings->bExportBody && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
-		ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = ArchetypeSkeleton;
+		const FString BodyMeshPath = TEXT("/MetaHumanBodyTracker/SKM_Body.SKM_Body");
+
+		if (USkeletalMesh* BodyMesh = LoadObject<USkeletalMesh>(nullptr, *BodyMeshPath, nullptr, LOAD_NoWarn))
+		{
+			ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = BodyMesh;
+		}
 	}
 	else
 	{
-		ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = nullptr;
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		FString NewClassPath;
+		NewClassPath = ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(NewClassPath, EContentBrowserPathType::Internal)).GetInternalPathString();
+		const FString MetaHumanPath = NewClassPath + TEXT("/MetaHumans/Common/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton");
+
+		if (USkeleton* ArchetypeSkeleton = LoadObject<USkeleton>(nullptr, *MetaHumanPath, nullptr, LOAD_NoWarn))
+		{
+			ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = ArchetypeSkeleton;
+		}
 	}
 
 	return ExportAnimationSettings;
@@ -2562,11 +2705,56 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		// Body anim
 		if (InExportSettings->bExportBody)
 		{
+			// Determine which skeleton provides the reference pose for gap filling.
+			// The AnimSequence is bound to the target skeleton — we need the same skeleton's ref pose.
+			USkeleton* BodySkeleton = nullptr;
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh))
+				{
+					BodySkeleton = SkelMesh->GetSkeleton();
+				}
+				else if (USkeleton* Skeleton = Cast<USkeleton>(InExportSettings->TargetSkeletonOrSkeletalMesh))
+				{
+					BodySkeleton = Skeleton;
+				}
+			}
+			else if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
+			{
+				BodySkeleton = InExportSettings->SMPLSourceSkeletalMesh ? InExportSettings->SMPLSourceSkeletalMesh->GetSkeleton() : nullptr;
+			}
+			else
+			{
+				BodySkeleton = InExportSettings->SourceSkeletalMesh ? InExportSettings->SourceSkeletalMesh->GetSkeleton() : nullptr;
+			}
+
+			// Build reference pose map (bone name -> local transform) for gap filling
+			TMap<FString, FTransform> RefPoseMap;
+			if (BodySkeleton)
+			{
+				const FReferenceSkeleton& RefSkeleton = BodySkeleton->GetReferenceSkeleton();
+				const TArray<FTransform>& RefPoses = BodySkeleton->GetRefLocalPoses();
+				for (int32 BoneIdx = 0; BoneIdx < RefSkeleton.GetNum(); ++BoneIdx)
+				{
+					RefPoseMap.Add(RefSkeleton.GetBoneName(BoneIdx).ToString(), RefPoses[BoneIdx]);
+				}
+			}
+
+			if (RefPoseMap.IsEmpty())
+			{
+				UE_LOGF(LogMetaHumanPerformance, Error, "Cannot export body animation: failed to build reference pose (skeleton is null or has no bones).");
+				AnimationController.CloseBracket(bShouldTransact);
+				return false;
+			}
+
+			const bool bUseRefPoseForUnsolved = (InExportSettings->BodyUnsolvedBehavior == EUnsolvedFrameBehavior::NeutralPose);
+
 			TMap<FString, TArray<FTransform>> BoneTransform;
+			TArray<bool> SolvedFlags;
+
 			if (InExportSettings->SourceSkeletalMesh && 
 				InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
 			{
-				// Retarget body animation from source body proportions to target
 				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 
 				FMetaHumanBodyAnimRetargeter Retargeter;
@@ -2574,23 +2762,18 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				if (InExportSettings->BodyRetargeter && TargetBodyMesh &&
 					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, InExportSettings->BodyRetargeter))
 				{
-					for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
-					{
-						const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-
-						if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+					TMap<FString, FTransform> RetargetedFrame;
+					BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+						[&Retargeter, &RetargetedFrame](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
 						{
-							continue;
-						}
-
-						TMap<FString, FTransform> RetargetedFrame;
-						Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame);
-
-						for (const TPair<FString, FTransform>& BonePair : RetargetedFrame)
-						{
-							BoneTransform.FindOrAdd(BonePair.Key).Add(BonePair.Value);
-						}
-					}
+							if (FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty())
+							{
+								return nullptr;
+							}
+							RetargetedFrame.Reset();
+							Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame);
+							return &RetargetedFrame;
+						}, SolvedFlags);
 				}
 				else
 				{
@@ -2603,41 +2786,23 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			else if (InExportSettings->SourceSkeletalMesh && 
 					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
 			{
-				// Direct bone track write (no retargeting) - original path
-				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
-				{
-					const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-
-					if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+				BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+					[](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
 					{
-						continue;
-					}
-
-					for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.BodyAnimationData)
-					{
-						BoneTransform.FindOrAdd(BoneTransformPair.Key).Add(BoneTransformPair.Value);
-					}
-				}
+						return !FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty() ? &FrameAnimData.BodyAnimationData : nullptr;
+					}, SolvedFlags);
 			}
 			else if (InExportSettings->SMPLSourceSkeletalMesh &&
 					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
 			{
-				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
-				{
-					const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-
-					if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+				BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+					[](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
 					{
-						continue;
-					}
-
-					for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.RawBodyAnimationSMPLXData)
-					{
-						BoneTransform.FindOrAdd(BoneTransformPair.Key).Add(BoneTransformPair.Value);
-					}
-				}
+						return !FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty() ? &FrameAnimData.RawBodyAnimationSMPLXData : nullptr;
+					}, SolvedFlags);
 			}
 
+			// Write bone tracks (quaternion-safe, no gimbal lock)
 			for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
 			{
 				TArray<FVector3f> Position;
@@ -2647,12 +2812,28 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				for (const FTransform& Transform : BoneTransformPair.Value)
 				{
 					Position.Add(FVector3f(Transform.GetLocation()));
-					Rotation.Add(FQuat4f(Transform.Rotator().Quaternion()));
+					Rotation.Add(FQuat4f(Transform.GetRotation()));
 					Scale.Add(FVector3f::OneVector);
 				}
 
 				AnimationController.AddBoneCurve(FName(BoneTransformPair.Key), bShouldTransact);
 				AnimationController.SetBoneTrackKeys(FName(BoneTransformPair.Key), Position, Rotation, Scale, bShouldTransact);
+			}
+			// Write BodyFrameSolved metadata curve 1.0 for solved, 0.0 for filled
+			{
+				const FName SolvedCurveName(TEXT("BodyFrameSolved"));
+				const FAnimationCurveIdentifier SolvedCurveId(SolvedCurveName, ERawCurveTrackTypes::RCT_Float);
+				AnimationController.AddCurve(SolvedCurveId, AACF_Metadata, bShouldTransact);
+
+				TArray<FRichCurveKey> SolvedKeys;
+				SolvedKeys.Reserve(SolvedFlags.Num());
+				for (int32 Idx = 0; Idx < SolvedFlags.Num(); ++Idx)
+				{
+					const float Time = static_cast<float>(Idx) / FrameRate.AsDecimal();
+					SolvedKeys.Emplace(Time, SolvedFlags[Idx] ? 1.0f : 0.0f, 0.f, 0.f, ERichCurveInterpMode::RCIM_Constant);
+				}
+
+				AnimationController.SetCurveKeys(SolvedCurveId, SolvedKeys, bShouldTransact);
 			}
 		}
 

@@ -97,6 +97,13 @@ public:
 			  meta = (EditCondition = "bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton", EditConditionHides))
 	TObjectPtr<class UIKRetargeter> BodyRetargeter;
 
+	// How to handle frames without solved body data during export (excluded, unprocessed, dropped).
+	// Hold Last Frame repeats the most recent solved frame; Reference Pose uses the skeleton rest pose.
+	// Leading unsolved frames (before the first solved frame) always use Reference Pose.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (DisplayName = "Unsolved Frame Behavior", EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
+	EUnsolvedFrameBehavior BodyUnsolvedBehavior = EUnsolvedFrameBehavior::LastValidFrame;
+
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
