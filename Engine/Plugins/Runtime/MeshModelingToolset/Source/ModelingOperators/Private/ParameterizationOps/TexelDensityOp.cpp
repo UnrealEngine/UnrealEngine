@@ -190,11 +190,13 @@ void FUVEditorTexelDensityOp::CalculateResult(FProgressCancel* Progress)
 
 		for (UVTexelDensityOpLocals::TileConnectedComponents Tile : TileComponents)
 		{
-			FVector2i TileIndex = Tile.Tile;	
-			const int32 TileID = UE::TextureUtilitiesCommon::GetUDIMIndex(TileIndex.X, TileIndex.Y);
+			FVector2i TileIndex = Tile.Tile;
 			float TileResolution = TextureResolution;
-			if (TextureResolutionPerUDIM.IsSet())
+			if (TextureResolutionPerUDIM.IsSet()
+				&& TileIndex.X >= 0 && TileIndex.X <= UE::TextureUtilitiesCommon::UDIM_Max_X
+				&& TileIndex.Y >= 0 && TileIndex.Y <= UE::TextureUtilitiesCommon::UDIM_Max_Y)
 			{
+				const int32 TileID = UE::TextureUtilitiesCommon::GetUDIMIndex(TileIndex.X, TileIndex.Y);
 				TileResolution = TextureResolutionPerUDIM.GetValue().FindOrAdd(TileID, this->TextureResolution);
 			}
 
