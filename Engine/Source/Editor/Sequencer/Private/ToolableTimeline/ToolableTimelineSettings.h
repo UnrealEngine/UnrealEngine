@@ -56,6 +56,10 @@ struct FToolableTimelineInstanceSettings
 	UPROPERTY(Config, EditAnywhere, Category = "General", meta = (ClampMin = "0", UIMin = "0"))
 	double FrameKeysSecondsPadding = .25;
 
+	/** Show the drag range indicator on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "General")
+	bool bShowDragRangeIndicator = true;
+
 	/** Require holding Control to click and drag keys in the timeline. Disable to allow direct key dragging. */
 	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
 	bool bUseControlModifierToMoveKeys = true;
@@ -74,21 +78,17 @@ struct FToolableTimelineInstanceSettings
 	UPROPERTY(Config, EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.1", ClampMax = "1.5", UIMin = "0.1", UIMax = "1.5"))
 	float VirtualScrubSpeed = 0.5f;
 
-	/**  */
+	/** Select keys on the scrub frame when clicking a key to scrub to its time */
 	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
 	bool bSelectScrubFrameKeys = false;
 
-	/**  */
+	/** Clear the key selection when beginning a scrub from empty timeline space */
 	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
 	bool bClearSelectionOnScrub = true;
 
-	/**  */
+	/** Throttle expensive key time updates while dragging timeline tools */
 	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
 	bool bUseThrottledUpdates = true;
-
-	/** Show the drag range indicator on the timeline */
-	UPROPERTY(Config, EditAnywhere, Category = "Visibility", meta = (DisplayName = "Drag Range Indicator"))
-	bool bShowDragRangeIndicator = true;
 
 	/** If true, draw grid color blocks */
 	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
@@ -100,11 +100,11 @@ struct FToolableTimelineInstanceSettings
 
 	/** Color to use for grid blocks */
 	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
-	FLinearColor GridBlockColor = FLinearColor(.01f, .02f, .06f, .4f);
+	FLinearColor GridBlockColor = FColor(36, 36, 36);
 
 	/** Alternate color to use for grid blocks */
 	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
-	FLinearColor GridBlockAlternateColor = FLinearColor(.01f, .06f, .02f, .4f);
+	FLinearColor GridBlockAlternateColor = FColor(56, 56, 56);
 
 	/** Height of the timeline (not including the toolbar above and time range slider below) */
 	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "28", ClampMax = "48", UIMin = "28", UIMax = "48"))
@@ -192,11 +192,11 @@ struct FToolableTimelineInstanceSettings
 
 	/** Fill color to use to display keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor KeyColor = FLinearColor(.525f, .541f, .992f, 1.f);
+	FLinearColor KeyColor = FColor(134, 138, 253);
 
-	/** Fill color to use to display hovered keys on the timeline */
+	/** Fill color to use to blend with the KeyColor to display hovered keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor HoveredKeyColor = FLinearColor(.3f, .6f, 1.f, 1.f);
+	FLinearColor HoveredKeyColor = FLinearColor::White;
 
 	/** Fill color to use to display selected keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
@@ -204,7 +204,7 @@ struct FToolableTimelineInstanceSettings
 
 	/** Fill color to use to display partial keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor PartialKeyColor = FLinearColor(.247f, .251f, .463f, 1.f);
+	FLinearColor PartialKeyColor = FColor(63, 64, 118);
 
 	/** Fill color to use to display selected partial keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
