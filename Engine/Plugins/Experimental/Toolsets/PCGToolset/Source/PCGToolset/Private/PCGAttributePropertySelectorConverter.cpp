@@ -29,6 +29,7 @@ namespace
 				return true;
 			}
 		}
+
 		return false;
 	}
 }
@@ -47,11 +48,11 @@ namespace UE::PCGToolset
 		{
 			return IsSelectorStruct(StructProperty->Struct);
 		}
+
 		return false;
 	}
 
-	TSharedPtr<FJsonObject> FPCGAttributePropertySelectorConverter::PropertyToJsonSchema(
-		TNotNull<const FProperty*> Property)
+	TSharedPtr<FJsonObject> FPCGAttributePropertySelectorConverter::PropertyToJsonSchema(TNotNull<const FProperty*> Property)
 	{
 		TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 		Out->SetStringField(TEXT("type"), TEXT("string"));
@@ -63,8 +64,7 @@ namespace UE::PCGToolset
 		return Out;
 	}
 
-	TSharedPtr<FJsonValue> FPCGAttributePropertySelectorConverter::PropertyToDefault(
-		TNotNull<const FProperty*> Property, const FString& DefaultString)
+	TSharedPtr<FJsonValue> FPCGAttributePropertySelectorConverter::PropertyToDefault(TNotNull<const FProperty*> Property, const FString& DefaultString)
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
 		if (!StructProperty)
@@ -102,15 +102,13 @@ namespace UE::PCGToolset
 		return MakeShared<FJsonValueString>(MoveTemp(Canonical));
 	}
 
-	TSharedPtr<FJsonValue> FPCGAttributePropertySelectorConverter::PropertyToJsonData(
-		TNotNull<FProperty*> Property, const void* Value)
+	TSharedPtr<FJsonValue> FPCGAttributePropertySelectorConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 	{
 		const FPCGAttributePropertySelector* Selector = AsSelector(Value);
 		return MakeShared<FJsonValueString>(Selector->ToString());
 	}
 
-	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(
-		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
 	{
 		FString Str;
 		if (!JsonValue.IsValid() || !JsonValue->TryGetString(Str))

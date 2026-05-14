@@ -5,12 +5,14 @@
 #include "PCGToolsetModule.h"
 #include "PCGToolsetCustomTypes.h"
 #include "PCGToolsetSettings.h"
+
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGVolume.h"
 #include "PCGSettings.h"
-#include "EngineUtils.h"
 #include "PCGSubgraph.h"
+
+#include "EngineUtils.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Helpers/PCGPropertyHelpers.h"
@@ -31,8 +33,7 @@ TSharedPtr<FJsonObject> PCGToolsetLibrary::Json::ParseJson(const FString& JsonSt
 FString PCGToolsetLibrary::Json::ToJsonString(const TSharedPtr<FJsonObject>& JsonObject)
 {
 	FString Output;
-	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Output);
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Output);
 	FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
 	return Output;
 }
@@ -40,8 +41,7 @@ FString PCGToolsetLibrary::Json::ToJsonString(const TSharedPtr<FJsonObject>& Jso
 FString PCGToolsetLibrary::Json::ToJsonString(const TArray<TSharedPtr<FJsonValue>>& JsonArray)
 {
 	FString Output;
-	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Output);
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Output);
 	FJsonSerializer::Serialize(JsonArray, Writer);
 	return Output;
 }
@@ -51,10 +51,7 @@ namespace
 	// Builds a bag containing each Property whose value in OverrideContainer differs from DefaultContainer.
 	// Property offsets are used for both containers, which is safe when both point at memory of the same struct layout
 	// (UPropertyBag::GetOrCreateFromDescs caches by desc list, so matching descs yield matching offsets).
-	FInstancedPropertyBag BuildOverrideBag(
-		TArrayView<FProperty*> Properties,
-		const void* OverrideContainer,
-		const void* DefaultContainer)
+	FInstancedPropertyBag BuildOverrideBag(TArrayView<FProperty*> Properties, const void* OverrideContainer, const void* DefaultContainer)
 	{
 		TArray<FProperty*> Overridden;
 		TArray<FPropertyBagPropertyDesc> Descs;
@@ -66,6 +63,7 @@ namespace
 			{
 				continue;
 			}
+
 			Overridden.Add(Property);
 			Descs.Emplace(Property->GetFName(), Property);
 		}
@@ -75,6 +73,7 @@ namespace
 		{
 			return Result;
 		}
+
 		Result.AddProperties(Descs);
 		if (!Result.GetPropertyBagStruct())
 		{
@@ -89,10 +88,12 @@ namespace
 			{
 				continue;
 			}
+
 			const void* SourcePtr = SourceProperty->ContainerPtrToValuePtr<void>(OverrideContainer);
 			void* DestPtr = ResultDesc->CachedProperty->ContainerPtrToValuePtr<void>(ResultMemory);
 			SourceProperty->CopyCompleteValue(DestPtr, SourcePtr);
 		}
+
 		return Result;
 	}
 }
@@ -113,10 +114,12 @@ FInstancedPropertyBag PCGToolsetLibrary::Graph::BuildFilteredBag(const FInstance
 		{
 			continue;
 		}
+
 		if (IsPrimitiveInternalParam(Desc.CachedProperty))
 		{
 			continue;
 		}
+
 		FilteredDescs.Add(Desc);
 	}
 
@@ -188,9 +191,7 @@ FString PCGToolsetLibrary::Graph::VerbosityToString(ELogVerbosity::Type Verbosit
 // Graph Params
 FInstancedPropertyBag PCGToolsetLibrary::Graph::GetGraphParams(const UPCGGraph* Graph)
 {
-	const FInstancedPropertyBag* PropertyBag = Graph
-		? Graph->GetUserParametersStruct()
-		: nullptr;
+	const FInstancedPropertyBag* PropertyBag = Graph ? Graph->GetUserParametersStruct() : nullptr;
 
 	if (!PropertyBag || !PropertyBag->IsValid())
 	{
@@ -200,8 +201,7 @@ FInstancedPropertyBag PCGToolsetLibrary::Graph::GetGraphParams(const UPCGGraph* 
 	return BuildFilteredBag(*PropertyBag);
 }
 
-FInstancedPropertyBag PCGToolsetLibrary::Graph::GetSubgraphNodeParamOverrides(const UPCGSubgraphSettings* SubgraphSettings,
-                                                                              const UPCGGraph* Subgraph)
+FInstancedPropertyBag PCGToolsetLibrary::Graph::GetSubgraphNodeParamOverrides(const UPCGSubgraphSettings* SubgraphSettings, const UPCGGraph* Subgraph)
 {
 	if (!SubgraphSettings)
 	{
@@ -230,6 +230,7 @@ FInstancedPropertyBag PCGToolsetLibrary::Graph::GetSubgraphNodeParamOverrides(co
 	{
 		return {};
 	}
+
 	TArray<FProperty*> OverrideProperties;
 	for (int32 i = 0; i < OverrideDescs.Num(); ++i)
 	{
@@ -237,11 +238,13 @@ FInstancedPropertyBag PCGToolsetLibrary::Graph::GetSubgraphNodeParamOverrides(co
 		{
 			return {};
 		}
+
 		FProperty* Property = const_cast<FProperty*>(OverrideDescs[i].CachedProperty);
 		if (!Property || IsPrimitiveInternalParam(Property))
 		{
 			continue;
 		}
+
 		OverrideProperties.Add(Property);
 	}
 
@@ -283,7 +286,6 @@ FPCGNodeInfo PCGToolsetLibrary::Graph::GetNodeInfo(const UPCGNode* Node)
 	}
 
 	UPCGSettings* Settings = Node->GetSettings();
-
 	if (Settings->IsA<UPCGSubgraphSettings>())
 	{
 		UPCGSubgraphSettings* SubgraphSettings = Cast<UPCGSubgraphSettings>(Settings);
@@ -336,6 +338,7 @@ TArray<FPCGNodeInfo> PCGToolsetLibrary::Graph::GetGraphNodesInfo(const UPCGGraph
 			Nodes.Add(GetNodeInfo(GraphNode));
 		}
 	}
+
 	return Nodes;
 }
 
@@ -345,26 +348,28 @@ TArray<FProperty*> PCGToolsetLibrary::Graph::GetNodePropertiesFromSettings(TSubc
 	TArray<FProperty*> Properties;
 
 	const UStruct* StopClass = UPCGSettings::StaticClass();
-	for (const UStruct* CurClass = InSettingsClass; CurClass != nullptr && (StopClass == nullptr || CurClass != StopClass); CurClass = CurClass->
-	     GetSuperStruct())
+	for (const UStruct* CurClass = InSettingsClass; CurClass != nullptr && (StopClass == nullptr || CurClass != StopClass); CurClass = CurClass->GetSuperStruct())
 	{
-		for (TFieldIterator<FProperty> InputIt(CurClass, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++
-		     InputIt)
+		for (TFieldIterator<FProperty> InputIt(CurClass, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
 		{
 			FProperty* Property = *InputIt;
-			if (!Property) continue;
+			if (!Property)
+			{
+				continue;
+			}
+
 			if (IsPrimitiveInternalParam(Property))
 			{
 				UE_LOG(LogPCGToolset, Log, TEXT("Skipping internal primitive param %s"), *Property->GetFName().ToString());
 				continue;
 			}
-			if (!Property->HasAnyPropertyFlags(CPF_Edit) || Property->HasAnyPropertyFlags(CPF_AdvancedDisplay) || Property->GetFName() ==
-				GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed))
+
+			if (!Property->HasAnyPropertyFlags(CPF_Edit) || Property->HasAnyPropertyFlags(CPF_AdvancedDisplay) || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed))
 			{
-				UE_LOG(LogPCGToolset, Log, TEXT("Skipping property %s for node settings %s"), *Property->GetFName().ToString(),
-					*InSettingsClass->GetAuthoredName())
+				UE_LOG(LogPCGToolset, Log, TEXT("Skipping property %s for node settings %s"), *Property->GetFName().ToString(), *InSettingsClass->GetAuthoredName())
 				continue;
 			}
+
 			Properties.Add(Property);
 		}
 	}
@@ -386,15 +391,25 @@ const TMap<FName, UPCGSettings*>& PCGToolsetLibrary::Graph::GetNodeNameToSetting
 		for (UClass* PCGSettingClass : PCGSettingsClasses)
 		{
 			if (PCGSettingClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Hidden))
+			{
 				continue;
+			}
+
 			if (!PCGSettingClass->IsInPackage(PCGPackage))
+			{
 				continue;
+			}
+
 			UPCGSettings* PCGSettings = GetRealDefaultObject(PCGSettingClass);
-			if (!PCGSettings->bExposeToLibrary)
+			if (!PCGSettings || !PCGSettings->bExposeToLibrary)
+			{
 				continue;
+			}
+
 			NodeNameToSettingsMap.Add(FName(*PCGSettings->GetDefaultNodeTitle().ToString()), PCGSettings);
 		}
 	}
+
 	return NodeNameToSettingsMap;
 }
 
@@ -403,13 +418,14 @@ TArray<FPCGPinInfo> PCGToolsetLibrary::Graph::GetNodePinsSchema(const TArray<FPC
 {
 	TArray<FPCGPinInfo> PinInfos;
 	Algo::Transform(PinProperties, PinInfos, [](const FPCGPinProperties& Property)
-		{
-			FPCGPinInfo Info;
-			Info.Name = Property.Label.ToString();
-			Info.Type = Property.AllowedTypes.ToDisplayText().ToString();
-			Info.Description = Property.Tooltip.ToString();
-			return Info;
-		});
+	{
+		FPCGPinInfo Info;
+		Info.Name = Property.Label.ToString();
+		Info.Type = Property.AllowedTypes.ToDisplayText().ToString();
+		Info.Description = Property.Tooltip.ToString();
+		return Info;
+	});
+
 	return PinInfos;
 }
 
@@ -424,15 +440,16 @@ TArray<FPCGEdgeInfo> PCGToolsetLibrary::Graph::GetGraphEdges(const UPCGGraph* Gr
 	const TArray<UPCGEdge*> Edges = Graph->GetAllEdges();
 	TArray<FPCGEdgeInfo> EdgeInfos;
 	Algo::Transform(Edges, EdgeInfos, [](const UPCGEdge* Edge)
-		{
-			check(Edge)
-			FPCGEdgeInfo Info;
-			Info.SrcNode = Edge->GetInputNode()->GetFName().ToString();
-			Info.SrcPin = Edge->GetInputPinLabel().ToString();
-			Info.DestNode = Edge->GetOutputNode()->GetFName().ToString();
-			Info.DestPin = Edge->GetOutputPinLabel().ToString();
-			return Info;
-		});
+	{
+		check(Edge)
+		FPCGEdgeInfo Info;
+		Info.SrcNode = Edge->GetInputNode()->GetFName().ToString();
+		Info.SrcPin = Edge->GetInputPinLabel().ToString();
+		Info.DestNode = Edge->GetOutputNode()->GetFName().ToString();
+		Info.DestPin = Edge->GetOutputPinLabel().ToString();
+		return Info;
+	});
+
 	return EdgeInfos;
 }
 
@@ -451,6 +468,7 @@ UPCGSettings* PCGToolsetLibrary::Graph::GetRealDefaultObject(UClass* PCGSettingC
 	{
 		FoundDefaultObject.Reset(NewObject<UPCGSettings>(GetTransientPackage(), PCGSettingClass));
 	}
+
 	return FoundDefaultObject.Get();
 }
 
@@ -463,6 +481,7 @@ TSet<FName> PCGToolsetLibrary::Constants::GetSubgraphDirectories()
 	{
 		Directories.Add(FName(*DirPath.Path));
 	}
+
 	return Directories;
 }
 
@@ -474,6 +493,7 @@ TSet<FName> PCGToolsetLibrary::Constants::GetExamplesDirectories()
 	{
 		Directories.Add(FName(*DirPath.Path));
 	}
+
 	return Directories;
 }
 
@@ -485,12 +505,12 @@ TSet<FName> PCGToolsetLibrary::Constants::GetInstantGraphDirectories()
 	{
 		Directories.Add(FName(*DirPath.Path));
 	}
+
 	return Directories;
 }
 
 // Examples
-TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& PackagePaths,
-	TFunctionRef<bool(const FString& PathName)> PathPredicate)
+TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& PackagePaths, TFunctionRef<bool(const FString& /*PathName*/)> PathPredicate)
 {
 	FARFilter Filter;
 	Filter.bRecursiveClasses = true;
@@ -500,6 +520,7 @@ TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& Pack
 	{
 		Filter.PackagePaths.Add(Directory);
 	}
+
 	Filter.ClassPaths.Add(UPCGGraphInterface::StaticClass()->GetClassPathName());
 
 	const IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
@@ -513,6 +534,7 @@ TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& Pack
 		{
 			continue;
 		}
+
 		// bIsTemplate is AssetRegistrySearchable on UPCGGraph, so we can filter without loading.
 		bool bIsTemplate = false;
 		Data.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsTemplate), bIsTemplate);
@@ -520,11 +542,13 @@ TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& Pack
 		{
 			continue;
 		}
+
 		const FString PathName = Data.GetSoftObjectPath().ToString();
 		if (!PathPredicate(PathName))
 		{
 			continue;
 		}
+
 		Paths.Add(PathName);
 	}
 	return Paths;

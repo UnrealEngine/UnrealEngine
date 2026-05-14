@@ -37,6 +37,7 @@ void FPCGToolsetModule::ShutdownModule()
 		{
 			Subsystem.GetValue()->ToolsetRegistry.UnregisterConverter(SelectorConverter);
 		}
+
 		SelectorConverter.Reset();
 	}
 

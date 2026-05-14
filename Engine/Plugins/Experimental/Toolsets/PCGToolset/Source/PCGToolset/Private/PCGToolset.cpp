@@ -44,12 +44,15 @@ namespace PCGToolset
 			FIntPoint NodePos{Node->PositionX, Node->PositionY};
 			return FIntRect(NodePos, NodePos + NodeSafeSize);
 		});
+
 		FIntRect CommentBox = NodeBoxes[0];
 		for (const FIntRect& NodeBox : NodeBoxes)
 		{
 			CommentBox.Union(NodeBox);
 		}
+
 		CommentBox.InflateRect(50);
+
 		return CommentBox;
 	}
 
@@ -61,6 +64,7 @@ namespace PCGToolset
 
 	TOptional<TArray<UPCGNode*>> TryAddConversionNodes(UPCGGraph* Graph, UPCGPin* OutPin, UPCGPin* InPin)
 	{
+		check(Graph && OutPin && InPin);
 		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
 		const FPCGDataTypeIdentifier UpstreamTypes = OutPin->GetCurrentTypesID();
 		const FPCGDataTypeIdentifier DownstreamTypes = InPin->GetCurrentTypesID();
@@ -75,6 +79,7 @@ namespace PCGToolset
 				}
 			}
 		}
+
 		for (const FPCGDataTypeBaseId& Id : DownstreamTypes.GetIds())
 		{
 			if (const FPCGDataTypeInfo* Info = Registry.GetTypeInfo(Id))
@@ -85,6 +90,7 @@ namespace PCGToolset
 				}
 			}
 		}
+
 		return {};
 	}
 }
@@ -160,10 +166,12 @@ bool UPCGToolset::SetGraphParams(UPCGGraph* Graph, const TArray<FPCGParamDefinit
 		{
 			continue;
 		}
+
 		if (!DefaultValueFields.IsEmpty())
 		{
 			DefaultValueFields += TEXT(",");
 		}
+
 		DefaultValueFields += FString::Printf(TEXT("\"%s\":%s"), *Param.Name.ToString(), *Param.DefaultValueJson);
 	}
 
@@ -232,8 +240,7 @@ FPCGGraphSchema UPCGToolset::GetGraphSchema(const UPCGGraph* Graph)
 	FInstancedPropertyBag FilteredBag = Graph::GetGraphParams(Graph);
 	if (const UPropertyBag* BagStruct = FilteredBag.GetPropertyBagStruct())
 	{
-		Result.GraphParamsSchema = UToolsetLibrary::ListStructProperties(
-			const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
+		Result.GraphParamsSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
 	}
 
 	Result.InputPins = Graph::GetNodePinsSchema(Graph->GetInputNode()->OutputPinProperties());
@@ -255,8 +262,8 @@ bool UPCGToolset::SetGraphDescription(UPCGGraph* Graph, const FString& Descripti
 {
 	if (!Graph)
 	{
-			UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-			return false;
+		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
+		return false;
 	}
 
 	FScopedTransaction Transaction(INVTEXT("SetGraphDescriptionToolCall"));
@@ -283,6 +290,7 @@ TArray<FPCGGraphInstanceInfo> UPCGToolset::ListGraphInstances()
 		{
 			continue;
 		}
+
 		if (UPCGGraphInstance* GraphInstance = PCGVolume->PCGComponent->GetGraphInstance())
 		{
 			FPCGGraphInstanceInfo Info;
@@ -294,9 +302,7 @@ TArray<FPCGGraphInstanceInfo> UPCGToolset::ListGraphInstances()
 	return Result;
 }
 
-FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FString& Name,
-                                                        const FTransform& Transform,
-                                                        const FString& JsonParams)
+FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FString& Name, const FTransform& Transform, const FString& JsonParams)
 {
 	using namespace PCGToolsetLibrary;
 	if (!Graph)
@@ -311,10 +317,12 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 		UKismetSystemLibrary::RaiseScriptError("Error: EditorWorldContext not found");
 		return {};
 	}
+
 	FActorSpawnParameters ActorSpawnParams;
 	const FName ActorName(Name);
 	ActorSpawnParams.Name = MakeUniqueObjectName(World, APCGVolume::StaticClass(), ActorName, EUniqueObjectNameOptions::UniversallyUnique);
 	ActorSpawnParams.InitialActorLabel = Name;
+
 	APCGVolume* PCGVolume = World->SpawnActor<APCGVolume>(Transform.GetLocation(), Transform.Rotator(), ActorSpawnParams);
 	if (!PCGVolume)
 	{
@@ -341,6 +349,7 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 		BrushComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		BrushComp->SetCanEverAffectNavigation(false);
 	}
+
 	// Set the PCG Component on the graph
 	UPCGComponent* Component = PCGVolume->PCGComponent;
 	if (!Component)
@@ -437,9 +446,7 @@ bool UPCGToolset::ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TA
 
 	if (!NotFound.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("ResetGraphInstanceParams: the following parameters were not found: %s"),
-			*FString::Join(NotFound, TEXT(", "))));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ResetGraphInstanceParams: the following parameters were not found: %s"), *FString::Join(NotFound, TEXT(", "))));
 		return false;
 	}
 	return true;
@@ -455,10 +462,13 @@ TArray<FString> UPCGToolset::ListNativeNodes(const bool bCommonOnly)
 	for (const auto& [Name, Settings] : NodeNameToSettingsMap)
 	{
 		if (bCommonOnly && !Constants::CommonNativeNodes.Contains(Name.ToString()))
+		{
 			continue;
+		}
 
 		Nodes.Add(Name.ToString());
 	}
+
 	return Nodes;
 }
 
@@ -482,6 +492,7 @@ FPCGNativeNodeSchema UPCGToolset::GetNativeNodeSchema(const FString& NodeName)
 		UKismetSystemLibrary::RaiseScriptError("Error: NodeName is empty");
 		return {};
 	}
+
 	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
 
 	UPCGSettings* const* SettingsPtr = NodeNameToSettingsMap.Find(FName(NodeName));
@@ -502,12 +513,12 @@ FPCGNativeNodeSchema UPCGToolset::GetNativeNodeSchema(const FString& NodeName)
 	{
 		Descs.Emplace(Property->GetFName(), Property);
 	}
+
 	FInstancedPropertyBag SchemaBag;
 	SchemaBag.AddProperties(Descs);
 	if (const UPropertyBag* BagStruct = SchemaBag.GetPropertyBagStruct())
 	{
-		Result.PropertiesSchema = UToolsetLibrary::ListStructProperties(
-			const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
+		Result.PropertiesSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
 	}
 
 	Result.InputPins = Graph::GetNodePinsSchema(Settings->InputPinProperties());
@@ -573,8 +584,7 @@ UPCGNode* UPCGToolset::AddNode(
 	if (!PCGToolset::SafeRenameNode(CreatedNode, NodeName))
 	{
 		OnErrorCleanup();
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(
-			TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
+		UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
 		return nullptr;
 	}
 
@@ -651,8 +661,7 @@ UPCGNode* UPCGToolset::AddSubgraphNode(
 	if (!PCGToolset::SafeRenameNode(CreatedNode, NodeName))
 	{
 		OnErrorCleanup();
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(
-			TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
+		UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
 		return nullptr;
 	}
 
@@ -722,8 +731,7 @@ bool UPCGToolset::UpdateNode(UPCGNode* Node, const FString& JsonParams, const FS
 			{
 				Transaction.Cancel();
 				Graph::RaiseScopedErrors(ScopedCall);
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(
-					TEXT("Subgraph must be instantiated: {0}"), {Node->GetName()}));
+				UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Subgraph must be instantiated: {0}"), {Node->GetName()}));
 				return false;
 			}
 
@@ -735,8 +743,7 @@ bool UPCGToolset::UpdateNode(UPCGNode* Node, const FString& JsonParams, const FS
 			{
 				Graph::RaiseScopedErrors(ScopedCall);
 				Transaction.Cancel();
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(
-					TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
+				UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
 				return false;
 			}
 		}
@@ -744,8 +751,7 @@ bool UPCGToolset::UpdateNode(UPCGNode* Node, const FString& JsonParams, const FS
 		{
 			Graph::RaiseScopedErrors(ScopedCall);
 			Transaction.Cancel();
-			UKismetSystemLibrary::RaiseScriptError(FString::Format(
-				TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
+			UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
 			return false;
 		}
 	}
@@ -784,6 +790,7 @@ bool UPCGToolset::SetNodeComment(UPCGNode* Node, const FString& NodeComment)
 		[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
 		Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
 	}
+
 	return true;
 }
 
@@ -895,11 +902,11 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 		{
 			UPCGNode* ConversionPCGNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(Graph, OutPin, InPin, UPCGFilterByTypeSettings::StaticClass(),
 				[InPin](UPCGSettings* NodeSettings)
-					{
-						UPCGFilterByTypeSettings* Settings = CastChecked<UPCGFilterByTypeSettings>(NodeSettings);
-						Settings->TargetType = InPin->Properties.AllowedTypes;
-						return true;
-					});
+				{
+					UPCGFilterByTypeSettings* Settings = CastChecked<UPCGFilterByTypeSettings>(NodeSettings);
+					Settings->TargetType = InPin->Properties.AllowedTypes;
+					return true;
+				});
 
 			if (!ConversionPCGNode)
 			{
@@ -909,6 +916,7 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 					{FromPinLabel, FromNode->GetName(), ToPinLabel, ToNode->GetName(), Graph->GetName()}));
 				return {};
 			}
+
 			AddedNodes.Add(ConversionPCGNode);
 			break;
 		}
@@ -924,6 +932,7 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 					{FromPinLabel, FromNode->GetName(), ToPinLabel, ToNode->GetName(), Graph->GetName()}));
 				return {};
 			}
+
 			AddedNodes = MoveTemp(*Nodes);
 			break;
 		}
@@ -975,18 +984,18 @@ bool UPCGToolset::DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinL
 	UPCGPin* OutPin = FromNode->GetOutputPin(FName(FromPinLabel));
 	if (!OutPin)
 	{
-		FString ErrorMessage = FString::Format(TEXT("[Disconnect Node Pins] From node '{0}' does not have an output pin named '{1}' within graph '{2}'"),
-			{FromNode->GetName(), FromPinLabel, Graph->GetName()});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+		UKismetSystemLibrary::RaiseScriptError(FString::Format(
+			TEXT("[Disconnect Node Pins] From node '{0}' does not have an output pin named '{1}' within graph '{2}'"),
+			{ FromNode->GetName(), FromPinLabel, Graph->GetName() }));
 		return false;
 	}
 
 	UPCGPin* InPin = ToNode->GetInputPin(FName(ToPinLabel));
 	if (!InPin)
 	{
-		FString ErrorMessage = FString::Format(TEXT("[Disconnect Node Pins] To node '{0}' does not have an input pin named '{1}' within graph '{2}'"),
-			{ToNode->GetName(), ToPinLabel, Graph->GetName()});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+		UKismetSystemLibrary::RaiseScriptError(FString::Format(
+			TEXT("[Disconnect Node Pins] To node '{0}' does not have an input pin named '{1}' within graph '{2}'"),
+			{ ToNode->GetName(), ToPinLabel, Graph->GetName() }));
 		return false;
 	}
 
@@ -1000,6 +1009,7 @@ bool UPCGToolset::DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinL
 			{ *FromPinLabel, *FromNode->GetName(), *ToPinLabel, *ToNode->GetName(), *Graph->GetName() }));
 		return false;
 	}
+
 	return true;
 }
 
@@ -1097,8 +1107,9 @@ FString UPCGToolset::GetNodeDataView(
 
 	if (!NodeStacks || NodeStacks->IsEmpty())
 	{
-		FString ErrorMessage = FString::Printf(TEXT("No execution data for node '%s'. Inspection is now enabled - execute the graph instance via ExecuteGraphInstance and call this tool again."), *Node->GetFName().ToString());
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("No execution data for node '%s'. Inspection is now enabled - execute the graph instance via ExecuteGraphInstance and call this tool again."), 
+			*Node->GetFName().ToString()));
 		return {};
 	}
 
@@ -1258,10 +1269,7 @@ FString UPCGToolset::AddCommentBox(UPCGGraph* Graph, const TArray<UPCGNode*>& No
 		return {};
 	}
 
-	if (Algo::AnyOf(Nodes, [](const UPCGNode* Node)
-	{
-		return Node == nullptr;
-	}))
+	if (Algo::AnyOf(Nodes, [](const UPCGNode* Node){ return Node == nullptr; }))
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: Nodes cannot contain null object.");
 		return {};
@@ -1282,7 +1290,8 @@ FString UPCGToolset::AddCommentBox(UPCGGraph* Graph, const TArray<UPCGNode*>& No
 		CommentBox.Min.Y,
 		CommentBox.Width(),
 		CommentBox.Height(),
-		Comment, Color);
+		Comment, 
+		Color);
 	CommentAdded.GUID = FGuid::NewGuid();
 
 	FScopedTransaction Transaction(INVTEXT("AddCommentBoxToolCall"));
@@ -1309,6 +1318,7 @@ bool UPCGToolset::UpdateCommentBox(UPCGGraph* Graph, const FString& CommentId, c
 	{
 		return Comment.GUID.ToString() == CommentId;
 	});
+
 	if (!FoundComment)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: No Comment with the given id.");
@@ -1365,6 +1375,7 @@ bool UPCGToolset::RemoveCommentBox(UPCGGraph* Graph, const FString& CommentId)
 	{
 		return Comment.GUID.ToString() == CommentId;
 	});
+
 	if (NbRemoved == 0)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: No Comment with the given id.");
