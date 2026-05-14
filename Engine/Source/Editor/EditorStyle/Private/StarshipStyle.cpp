@@ -2712,6 +2712,16 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
 			.SetDownArrowPadding(FMargin(4.0f, 0.f, 0.f, 0.f));
 	}
+	
+	FComboButtonStyle SettingsComboButton = FComboButtonStyle(ComboButtonStyle)
+		.SetContentPadding(0)
+		.SetButtonStyle(
+			FButtonStyle(ButtonStyleEnd)
+			.SetNormalPadding(FMargin(2.f, 2.f))
+			.SetPressedPadding(FMargin(2.f, 2.f))
+		)
+		.SetDownArrowImage(SlimToolBarStyle.SettingsComboButton.DownArrowImage)
+		.SetDownArrowPadding(FMargin(1.f, 0.f));
 
 	FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
 	{
@@ -2742,6 +2752,9 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			.SetSeparatorThickness(1.0f)
 			.SetSeparatorPadding(FMargin(4.0f, 0.f))
 			.SetBackgroundPadding(FMargin(4.0f))
+			.SetSettingsButtonStyle(ButtonStyleStart)
+			.SetSettingsToggleButtonStyle(ToggleButtonStyleStart)
+			.SetSettingsComboButtonStyle(SettingsComboButton)
 			.SetWrapButtonStyle(
 				FWrapButtonStyle(SlimToolBarStyle.WrapButtonStyle)
 				.SetComboButtonStyle(WrapButtonComboStyle)
@@ -2829,9 +2842,11 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 		FComboButtonStyle SettingsComboStyleRaised = ViewportToolbarStyle.SettingsComboButton;
 		{
 			SettingsComboStyleRaised.ButtonStyle
+				.SetNormal(TransparentBrush)
+				.SetNormalForeground(FStyleColors::Foreground)
 				.SetNormalPadding(FMargin(2.f, 0.f))
 				.SetPressedPadding(FMargin(2.f, 0.f))
-				.SetHovered(HoveredButtonBrush)
+				.SetHovered(HoveredButtonBrushEnd)
 				.SetHoveredForeground(FStyleColors::ForegroundHover);
 		}
 
