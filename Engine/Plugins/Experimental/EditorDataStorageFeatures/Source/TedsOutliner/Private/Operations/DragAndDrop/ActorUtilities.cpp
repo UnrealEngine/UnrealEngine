@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "TedsActorTableNames.h"
 
@@ -53,6 +54,46 @@ AActor* GetActorFromRow(const ICoreProvider& Storage, RowHandle Row)
 	constexpr bool bEvenIfPendingKill = true;
 	UObject* Object = Column->Object.Get(bEvenIfPendingKill);
 	return CastChecked<AActor>(Object, ECastCheckedType::NullAllowed);
+}
+
+ULevel* GetTargetLevel(const ICoreProvider& Storage, RowHandle TargetRow)
+{
+	if (TargetRow == InvalidRowHandle)
+	{
+		return nullptr;
+	}
+
+	if (const FTypedElementLevelColumn* LevelColumn = Storage.GetColumn<FTypedElementLevelColumn>(TargetRow))
+	{
+		if (ULevel* Level = LevelColumn->Level.Get())
+		{
+			return Level;
+		}
+	}
+
+	if (Storage.HasColumns<FLevelTag>(TargetRow))
+	{
+		if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(TargetRow))
+		{
+			if (ULevel* Level = Cast<ULevel>(ObjectColumn->Object))
+			{
+				return Level;
+			}
+		}
+	}
+
+	if (Storage.HasColumns<FWorldTag>(TargetRow))
+	{
+		if (const FTypedElementWorldColumn* WorldColumn = Storage.GetColumn<FTypedElementWorldColumn>(TargetRow))
+		{
+			if (UWorld* World = WorldColumn->World.Get())
+			{
+				return World->PersistentLevel;
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 bool GetTargetActorOrLevel(FActorLevelPair& OutResult, const ICoreProvider& Storage, RowHandle InputRow, FText* OutError)

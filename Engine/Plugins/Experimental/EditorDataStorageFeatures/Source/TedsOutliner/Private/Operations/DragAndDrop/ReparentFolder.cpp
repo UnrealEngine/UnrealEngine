@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Operations/DragAndDrop/ActorUtilities.h"
 #include "TedsOperationInput.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 
@@ -83,6 +84,28 @@ static TOptional<FResult> ReparentFolder(ICoreProvider& Storage, RowHandle Input
 		return {};
 	}
 
+	ULevel* TargetLevel = Utilities::GetTargetLevel(Storage, TargetRow);
+	if (!TargetLevel)
+	{
+		TargetLevel = TargetFolder.GetRootObjectAssociatedLevel();
+	}
+	ULevel* ResolvedSourceLevel = nullptr;
+	if (const FTypedElementLevelColumn* SourceLevelColumn = Storage.GetColumn<FTypedElementLevelColumn>(SourceRow))
+	{
+		ResolvedSourceLevel = SourceLevelColumn->Level.Get();
+	}
+	if (!ResolvedSourceLevel)
+	{
+		ResolvedSourceLevel = SourceLevel;
+	}
+	if (ResolvedSourceLevel && TargetLevel && ResolvedSourceLevel != TargetLevel)
+	{
+		if (OutDescription)
+		{
+			*OutDescription = LOCTEXT("DifferentLevel", "Cannot move a folder to a different level.");
+		}
+		return {};
+	}
 
 	// Validate same root object (cannot move across levels or world partitions)
 	if (SourceFolder.GetRootObject() != TargetFolder.GetRootObject())
