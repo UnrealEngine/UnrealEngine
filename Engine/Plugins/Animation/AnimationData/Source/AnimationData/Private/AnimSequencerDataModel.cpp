@@ -46,6 +46,13 @@ static FAutoConsoleVariableRef CVarDirectControlRigMode(
 	UAnimationSequencerDataModel::UseDirectFKControlRigMode,
 	TEXT("1 = FKControl rig uses Direct method for setting Control transforms. 0 = FKControl rig uses Replace method (transform offsets) for setting Control transforms"));
 
+// Opt-in fast path for generating data model FGuid (uses UMovieScene::GetSignature() rather than per-channel iteration).
+static bool GAnimDataModelUseSignatureStateHash = false;
+static FAutoConsoleVariableRef CVarAnimDataModelUseSignatureStateHash(
+	TEXT("a.AnimDataModel.UseSignatureStateHash"),
+	GAnimDataModelUseSignatureStateHash,
+	TEXT("When true, AnimationSequencerDataModel uses UMovieScene::GetSignature() for state hash rather than channel iteration."));
+
 int32 UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode = 0;
 static FAutoConsoleVariableRef CVarLazyRigHierarchyInitializationMode(
 	TEXT("a.AnimSequencer.LazyRigHierarchyInitMode"),
@@ -663,40 +670,51 @@ void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher, const F
 	if (const UMovieSceneControlRigParameterSection* RigSection = GetFKControlRigSection())
 	{
 		Hasher.BeginObject(TEXT("RIG"));
-		UpdateWithChannel(RigSection->Weight, TEXT("W"));
 
-		if (InSettings.bIncludeBoneData)
+		if (!GAnimDataModelUseSignatureStateHash)
 		{
-			Hasher.BeginObject(TEXT("T"));
-			for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
+			// Legacy per-channel iteration.
+			UpdateWithChannel(RigSection->Weight, TEXT("W"));
+
+			if (InSettings.bIncludeBoneData)
 			{
-				Hasher.BeginObject();
-				Hasher.UpdateString(TransformParameter.ParameterName.ToString(), TEXT("N"));
-				for (int32 Index = 0; Index < 3; ++Index)
+				Hasher.BeginObject(TEXT("T"));
+				for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
 				{
-					Hasher.BeginObject(TEXT("C"));
-					UpdateWithChannel(TransformParameter.Translation[Index], TEXT("T"));
-					UpdateWithChannel(TransformParameter.Rotation[Index], TEXT("R"));
-					UpdateWithChannel(TransformParameter.Scale[Index], TEXT("S"));
+					Hasher.BeginObject();
+					Hasher.UpdateString(TransformParameter.ParameterName.ToString(), TEXT("N"));
+					for (int32 Index = 0; Index < 3; ++Index)
+					{
+						Hasher.BeginObject(TEXT("C"));
+						UpdateWithChannel(TransformParameter.Translation[Index], TEXT("T"));
+						UpdateWithChannel(TransformParameter.Rotation[Index], TEXT("R"));
+						UpdateWithChannel(TransformParameter.Scale[Index], TEXT("S"));
+						Hasher.EndObject();
+					}
 					Hasher.EndObject();
 				}
 				Hasher.EndObject();
 			}
-			Hasher.EndObject();
-		}
 
-		if (InSettings.bIncludeCurveData)
-		{
-			Hasher.BeginObject(TEXT("S"));
-			for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
+			if (InSettings.bIncludeCurveData)
 			{
-				Hasher.BeginObject();
-				Hasher.UpdateString(ScalarCurve.ParameterName.ToString(), TEXT("N"));
-				UpdateWithChannel(ScalarCurve.ParameterCurve, TEXT("C"));
+				Hasher.BeginObject(TEXT("S"));
+				for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
+				{
+					Hasher.BeginObject();
+					Hasher.UpdateString(ScalarCurve.ParameterName.ToString(), TEXT("N"));
+					UpdateWithChannel(ScalarCurve.ParameterCurve, TEXT("C"));
+					Hasher.EndObject();
+				}
 				Hasher.EndObject();
 			}
-			Hasher.EndObject();
 		}
+		else
+		{
+			checkf(MovieScene, TEXT("Missing MovieScene, indicating invalid model state"));
+			Hasher.UpdateData(MovieScene->GetSignature(), TEXT("SIG"));
+		}
+
 		Hasher.EndObject();
 	}
 
@@ -794,9 +812,19 @@ void UAnimationSequencerDataModel::OnNotify(const EAnimDataModelNotifyType& Noti
 		auto ResetCachedGUID = [this]()
 		{
 			// Prevent reset when being populated inside of upgrade path (always happens in UAnimSequenceBase::PostLoad)
-			if (CachedRawDataGUID.IsValid() && (!Collector.Contains(EAnimDataModelNotifyType::Populated) || !FUObjectThreadContext::Get().IsRoutingPostLoad))
+			if (!Collector.Contains(EAnimDataModelNotifyType::Populated) || !FUObjectThreadContext::Get().IsRoutingPostLoad)
 			{
-				CachedRawDataGUID.Invalidate();
+			    if (CachedRawDataGUID.IsValid())
+			    {
+				    CachedRawDataGUID.Invalidate();
+			    }
+
+			    // Mark MovieScene signature as changed to invalidate model FGuid (used for AnimSequence DDC key hash)
+			    if (GAnimDataModelUseSignatureStateHash)
+			    {
+					checkf(MovieScene, TEXT("Missing MovieScene, indicating invalid model state"));
+				    MovieScene->MarkAsChanged();
+			    }
 			}
 		};
 
