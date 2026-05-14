@@ -91,7 +91,12 @@ void UAnimationMixerTrackEditMode::Enter()
 	// is available. This is the same mode ControlRig activates — it registers the
 	// "SequencerMotionTrail" tool type with the interactive tools context and is
 	// compatible with all other modes.
-	GLevelEditorModeTools().ActivateMode(USequencerToolsEditMode::ModeName);
+	Owner->ActivateMode(USequencerToolsEditMode::ModeName);
+
+	// Subscribe after activating SequencerToolsEditMode so its broadcast doesn't
+	// re-enter our handler.
+	EditorModeIDChangedHandle = Owner->OnEditorModeIDChanged().AddUObject(
+		this, &UAnimationMixerTrackEditMode::OnEditorModeIDChanged);
 }
 
 void UAnimationMixerTrackEditMode::SetSequencer(const TSharedPtr<ISequencer>& InSequencer)
@@ -100,7 +105,9 @@ void UAnimationMixerTrackEditMode::SetSequencer(const TSharedPtr<ISequencer>& In
 	if (TSharedPtr<ISequencer> OldSequencer = WeakSequencer.Pin())
 	{
 		OldSequencer->GetSelectionChangedSections().Remove(SectionSelectionChangedHandle);
+		OldSequencer->OnMovieSceneDataChanged().Remove(MovieSceneDataChangedHandle);
 		SectionSelectionChangedHandle.Reset();
+		MovieSceneDataChangedHandle.Reset();
 	}
 
 	WeakSequencer = InSequencer;
@@ -109,6 +116,8 @@ void UAnimationMixerTrackEditMode::SetSequencer(const TSharedPtr<ISequencer>& In
 	{
 		SectionSelectionChangedHandle = InSequencer->GetSelectionChangedSections().AddUObject(
 			this, &UAnimationMixerTrackEditMode::OnSequencerSectionSelectionChanged);
+		MovieSceneDataChangedHandle = InSequencer->OnMovieSceneDataChanged().AddUObject(
+			this, &UAnimationMixerTrackEditMode::OnMovieSceneDataChanged);
 	}
 }
 
@@ -117,8 +126,13 @@ void UAnimationMixerTrackEditMode::Exit()
 	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->GetSelectionChangedSections().Remove(SectionSelectionChangedHandle);
+		Sequencer->OnMovieSceneDataChanged().Remove(MovieSceneDataChangedHandle);
 		SectionSelectionChangedHandle.Reset();
+		MovieSceneDataChangedHandle.Reset();
 	}
+
+	Owner->OnEditorModeIDChanged().Remove(EditorModeIDChangedHandle);
+	EditorModeIDChangedHandle.Reset();
 
 	if (bIsTransacting)
 	{
@@ -753,6 +767,11 @@ void UAnimationMixerTrackEditMode::OnSequencerSectionSelectionChanged(TArray<UMo
 	}
 
 	SelectedRootData = MoveTemp(NewSelection);
+
+	if (SelectedRootData.Num() > 0)
+	{
+		EnsureWidgetPriority();
+	}
 }
 
 void UAnimationMixerTrackEditMode::KeyOffsetChannels(
@@ -915,6 +934,31 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 void UAnimationMixerTrackEditMode::InvalidateAllCachedPoses()
 {
 	CachedSectionPoses.Reset();
+}
+
+void UAnimationMixerTrackEditMode::OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType)
+{
+	InvalidateAllCachedPoses();
+}
+
+void UAnimationMixerTrackEditMode::OnEditorModeIDChanged(const FEditorModeID& ModeID, bool bIsEnteringMode)
+{
+	if (bReorderingSelf || !bIsEnteringMode || ModeID == ModeName || SelectedRootData.Num() == 0)
+	{
+		return;
+	}
+
+	EnsureWidgetPriority();
+}
+
+void UAnimationMixerTrackEditMode::EnsureWidgetPriority()
+{
+	TGuardValue<bool> Guard(bReorderingSelf, true);
+
+	// Deactivate moves us to PendingDeactivateModes; the subsequent Activate finds us
+	// there and re-appends without calling Exit/Enter (those only fire from Tick).
+	Owner->DeactivateMode(ModeName);
+	Owner->ActivateMode(ModeName);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -17,6 +17,7 @@
 class UMovieSceneAnimationMixerTrack;
 class UMovieSceneRootMotionSettingsDecoration;
 class UMovieSceneSection;
+enum class EMovieSceneDataChangeType;
 
 
 // Hit proxy for clicking on root bone points rendered by the mixer edit mode
@@ -141,6 +142,13 @@ private:
 	// for sections that have a root motion settings decoration
 	void OnSequencerSectionSelectionChanged(TArray<UMovieSceneSection*> SelectedSections);
 
+	void OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType);
+	void OnEditorModeIDChanged(const FEditorModeID& ModeID, bool bIsEnteringMode);
+
+	// Moves this mode to the end of the active mode list so its widget-location
+	// query is selected first by FEditorModeTools::GetWidgetLocation.
+	void EnsureWidgetPriority();
+
 	// Find the skeletal mesh component bound to a section's track in the sequencer
 	USkeletalMeshComponent* FindSkelMeshForSection(UMovieSceneSection* Section) const;
 
@@ -177,6 +185,9 @@ private:
 
 	bool bIsTransacting = false;
 	bool bManipulatorMadeChange = false;
+	bool bReorderingSelf = false;
 
 	FDelegateHandle SectionSelectionChangedHandle;
+	FDelegateHandle MovieSceneDataChangedHandle;
+	FDelegateHandle EditorModeIDChangedHandle;
 };
