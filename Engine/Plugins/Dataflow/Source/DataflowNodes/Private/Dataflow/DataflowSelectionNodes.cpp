@@ -38,43 +38,6 @@ void FSelectionSetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 
 // --------------------------------------------------------------------------------------------------------------------------------------
 
-namespace UE::Dataflow::SelectionSet::Private
-{
-	FName GetSelectionTypeFromCollection(const FDataflowConnection& InConnection)
-	{
-		if (InConnection.IsType<FDataflowTransformSelection>())
-		{
-			return 	FDataflowTransformSelection::TransformGroupName;
-		}
-		else if (InConnection.IsType<FDataflowVertexSelection>())
-		{
-			return 	FDataflowVertexSelection::VerticesGroupName;
-		}
-		else if (InConnection.IsType<FDataflowFaceSelection>())
-		{
-			return 	FDataflowFaceSelection::FacesGroupName;
-		}
-		else if (InConnection.IsType<FDataflowGeometrySelection>())
-		{
-			return 	FDataflowGeometrySelection::GeometryGroupName;
-		}
-		else if (InConnection.IsType<FDataflowCurveSelection>())
-		{
-			return 	FDataflowCurveSelection::CurveGroupName;
-		}
-		else if (InConnection.IsType<FDataflowPointsSelection>())
-		{
-			return 	FDataflowPointsSelection::PointsGroupName;
-		}
-		else if (InConnection.IsType<FDataflowMaterialSelection>())
-		{
-			return 	FDataflowMaterialSelection::MaterialGroupName;
-		}
-
-		return NAME_None;
-	}
-}
-
 FMakeSelectionSetDataflowNode::FMakeSelectionSetDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -89,7 +52,7 @@ FDataflowNode::FAttributeKey FMakeSelectionSetDataflowNode::GetVertexAttributeTo
 	FName GroupName;
 	if (const FDataflowInput* SelectionInput = FindInput(&Selection))
 	{
-		GroupName = UE::Dataflow::SelectionSet::Private::GetSelectionTypeFromCollection(*SelectionInput);
+		GroupName = FDataflowSelection::GetSelectionTypeFromCollection(*SelectionInput);
 	}
 
 	return FAttributeKey
@@ -196,7 +159,7 @@ FDataflowNode::FAttributeKey FGetSelectionSetDataflowNode::GetVertexAttributeToV
 	FName GroupName;
 	if (const FDataflowOutput* SelectionOutput = FindOutput(&Selection))
 	{
-		GroupName = UE::Dataflow::SelectionSet::Private::GetSelectionTypeFromCollection(*SelectionOutput);
+		GroupName = FDataflowSelection::GetSelectionTypeFromCollection(*SelectionOutput);
 	}
 
 	return FAttributeKey
@@ -224,7 +187,7 @@ void FGetSelectionSetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 			{
 				using namespace GeometryCollection::Facades;
 
-				GroupName = UE::Dataflow::SelectionSet::Private::GetSelectionTypeFromCollection(*SelectionOutput);
+				GroupName = FDataflowSelection::GetSelectionTypeFromCollection(*SelectionOutput);
 
 				TBitArray<> SelectionArray;
 				FSelectionFacade::EErrorCode ErrorCode = SelectionFacade.GetSelectionFromCollection(GroupName, InAttribute, SelectionArray);
