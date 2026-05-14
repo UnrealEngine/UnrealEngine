@@ -8,6 +8,52 @@
 namespace UE::MediaViewer::Private
 {
 
+namespace
+{
+	/**
+	 * Compute the LOD-derived mip pair (floor / ceil) from the consumer-pushed inputs.
+	 * Returns true on success. Returns false when the inputs are degenerate (zero-sized
+	 * rect or display) - callers should treat that as "no displayed mip yet".
+	 *
+	 * Output mips are clamped to [0, INT32_MAX); the caller is responsible for clamping
+	 * against the actual NumMipLevels of the target sequence/texture.
+	 */
+	bool ComputeMipPair(const FViewerTileVisibilityProvider::FUpdateInputs& InInputs, int32& OutMipFloor, int32& OutMipCeil)
+	{
+		if (InInputs.MipOverride.IsSet())
+		{
+			const int32 Mip = FMath::Max(0, InInputs.MipOverride.GetValue());
+			OutMipFloor = OutMipCeil = Mip;
+			return true;
+		}
+
+		const FVector2D RectSize = InInputs.VisibleSourceRect.GetSize();
+		if (RectSize.X <= 0.0 || RectSize.Y <= 0.0
+			|| InInputs.DisplayedSizePx.X <= 0.0 || InInputs.DisplayedSizePx.Y <= 0.0)
+		{
+			return false;
+		}
+
+		const double RatioX = RectSize.X / InInputs.DisplayedSizePx.X;
+		const double RatioY = RectSize.Y / InInputs.DisplayedSizePx.Y;
+		const double Ratio = FMath::Min(RatioX, RatioY);
+
+		// Epsilon avoids issuing an extra mip-1 fetch at near-1:1 zoom when FP noise nudges
+		// Ratio just past 1.0 (Log2 ~ 1e-7 would still split Floor=0 / Ceil=1).
+		if (Ratio <= 1.0 + UE_DOUBLE_KINDA_SMALL_NUMBER)
+		{
+			OutMipFloor = OutMipCeil = 0;
+			return true;
+		}
+
+		// Stay in double through floor/ceil; a borderline log2 like 3.0 - epsilon would otherwise drop a mip.
+		const double LOD = FMath::Log2(Ratio);
+		OutMipFloor = FMath::Max(0, FMath::FloorToInt32(LOD));
+		OutMipCeil  = FMath::Max(0, FMath::CeilToInt32 (LOD));
+		return true;
+	}
+}
+
 void FViewerTileVisibilityProvider::Update(const FUpdateInputs& InInputs)
 {
 	bool bChanged = false;
@@ -28,6 +74,23 @@ void FViewerTileVisibilityProvider::Update(const FUpdateInputs& InInputs)
 	{
 		BroadcastOnInputsChanged();
 	}
+}
+
+int32 FViewerTileVisibilityProvider::GetDisplayedMipFloor() const
+{
+	FUpdateInputs Snapshot;
+	{
+		FScopeLock Lock(&Mutex);
+		Snapshot = Inputs;
+	}
+
+	int32 MipFloor = 0;
+	int32 MipCeil = 0;
+	if (!ComputeMipPair(Snapshot, MipFloor, MipCeil))
+	{
+		return INDEX_NONE;
+	}
+	return MipFloor;
 }
 
 void FViewerTileVisibilityProvider::GatherVisibleTiles(const FMediaSequenceInfo& InSequenceInfo,
@@ -64,28 +127,16 @@ void FViewerTileVisibilityProvider::GatherVisibleTiles(const FMediaSequenceInfo&
 
 	// Mip pair: load both floor(LOD) and ceil(LOD) so trilinear filtering has both samples
 	// resident. LOD is taken along the higher-density axis (Min ratio). MipOverride pins to
-	// a single mip when set.
+	// a single mip when set. Shared with GetDisplayedMipFloor so the picker matches what's
+	// actually loaded.
 	int32 MipFloor = 0;
 	int32 MipCeil = 0;
-	if (Snapshot.MipOverride.IsSet())
+	if (!ComputeMipPair(Snapshot, MipFloor, MipCeil))
 	{
-		MipFloor = MipCeil = FMath::Clamp(Snapshot.MipOverride.GetValue(), 0, MaxMip);
+		return;
 	}
-	else
-	{
-		const double RatioX = RectSize.X / Snapshot.DisplayedSizePx.X;
-		const double RatioY = RectSize.Y / Snapshot.DisplayedSizePx.Y;
-		const double Ratio = FMath::Min(RatioX, RatioY);
-		// Epsilon avoids issuing an extra mip-1 fetch at near-1:1 zoom when FP noise nudges Ratio
-		// just past 1.0 (Log2 ~ 1e-7 would still split Floor=0 / Ceil=1).
-		if (Ratio > 1.0 + UE_DOUBLE_KINDA_SMALL_NUMBER)
-		{
-			// Stay in double through floor/ceil; a borderline log2 like 3.0 - epsilon would otherwise drop a mip.
-			const double LOD = FMath::Log2(Ratio);
-			MipFloor = FMath::Clamp(FMath::FloorToInt32(LOD), 0, MaxMip);
-			MipCeil  = FMath::Clamp(FMath::CeilToInt32 (LOD), 0, MaxMip);
-		}
-	}
+	MipFloor = FMath::Clamp(MipFloor, 0, MaxMip);
+	MipCeil  = FMath::Clamp(MipCeil,  0, MaxMip);
 
 	// Source-pixel rect to UV. Clamp guards against the consumer pushing an out-of-range rect.
 	const FVector2D SourceDimD(InSequenceInfo.Dim);

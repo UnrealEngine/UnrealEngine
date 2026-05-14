@@ -521,7 +521,20 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor
 	{
 		const FTimespan PlayerTime = Player->GetTime();
 
-		if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(MirroredPixelCoords, PlayerTime))
+		// Sample from the mip the visibility provider is actually loading. InMipLevel
+		// reflects only the paint-settings override (0 by default) and ignores LOD-derived
+		// mips, so a provider-driven source would otherwise read stale mip 0 data.
+		uint8 SampleMipLevel = static_cast<uint8>(FMath::Max(0, InMipLevel));
+		if (TileVisibilityProvider.IsValid())
+		{
+			const int32 ProviderMip = TileVisibilityProvider->GetDisplayedMipFloor();
+			if (ProviderMip != INDEX_NONE)
+			{
+				SampleMipLevel = static_cast<uint8>(FMath::Clamp(ProviderMip, 0, MAX_uint8));
+			}
+		}
+
+		if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(MirroredPixelCoords, SampleMipLevel, PlayerTime))
 		{
 			TVariant<FColor, FLinearColor> PixelColorVariant;
 			PixelColorVariant.Set<FLinearColor>(*PixelColor);
