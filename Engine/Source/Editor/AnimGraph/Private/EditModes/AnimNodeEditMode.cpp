@@ -837,23 +837,26 @@ FVector FAnimNodeEditMode::ConvertWidgetLocation(const USkeletalMeshComponent* I
 
 	case BCS_ParentBoneSpace:
 	{
-		const FCompactPoseBoneIndex CompactBoneIndex = Target.GetCompactPoseBoneIndex();
-		
-		if (CompactBoneIndex != INDEX_NONE)
+		if (InMeshBases.GetPose().IsValid())
 		{
-			if (ensure(InMeshBases.GetPose().IsValidIndex(CompactBoneIndex)))
+			const FCompactPoseBoneIndex CompactBoneIndex = Target.GetCompactPoseBoneIndex();
+
+			if (CompactBoneIndex != INDEX_NONE)
 			{
-				const FCompactPoseBoneIndex CompactParentIndex = InMeshBases.GetPose().GetParentBoneIndex(CompactBoneIndex);
-				if (CompactParentIndex != INDEX_NONE)
+				if (ensure(InMeshBases.GetPose().IsValidIndex(CompactBoneIndex)))
 				{
-					const FTransform& ParentTM = InMeshBases.GetComponentSpaceTransform(CompactParentIndex);
-					WidgetLoc = ParentTM.TransformPosition(InLocation);
+					const FCompactPoseBoneIndex CompactParentIndex = InMeshBases.GetPose().GetParentBoneIndex(CompactBoneIndex);
+					if (CompactParentIndex != INDEX_NONE)
+					{
+						const FTransform& ParentTM = InMeshBases.GetComponentSpaceTransform(CompactParentIndex);
+						WidgetLoc = ParentTM.TransformPosition(InLocation);
+					}
 				}
-			}
-			else
-			{
-				UE_LOGF(LogAnimation, Warning, "Using socket(%d), Socket name(%ls), Bone name(%ls)", 
-					Target.bUseSocket, *Target.SocketReference.SocketName.ToString(), *Target.BoneReference.BoneName.ToString());
+				else
+				{
+					UE_LOGF(LogAnimation, Warning, "Using socket(%d), Socket name(%ls), Bone name(%ls)", 
+						Target.bUseSocket, *Target.SocketReference.SocketName.ToString(), *Target.BoneReference.BoneName.ToString());
+				}
 			}
 		}
 	}
@@ -861,12 +864,15 @@ FVector FAnimNodeEditMode::ConvertWidgetLocation(const USkeletalMeshComponent* I
 
 	case BCS_BoneSpace:
 	{
-		FTransform BoneTM = Target.GetTargetTransform(FVector::ZeroVector, InMeshBases, InSkelComp->GetComponentToWorld());
-		WidgetLoc = BoneTM.TransformPosition(InLocation);
+		if (InMeshBases.GetPose().IsValid())
+		{
+			FTransform BoneTM = Target.GetTargetTransform(FVector::ZeroVector, InMeshBases, InSkelComp->GetComponentToWorld());
+			WidgetLoc = BoneTM.TransformPosition(InLocation);
+		}
 	}
 	break;
 	}
-
+	
 	return WidgetLoc;
 }
 FVector FAnimNodeEditMode::ConvertWidgetLocation(const USkeletalMeshComponent* SkelComp, FCSPose<FCompactHeapPose>& MeshBases, const FName& BoneName, const FVector& Location, const EBoneControlSpace Space)
