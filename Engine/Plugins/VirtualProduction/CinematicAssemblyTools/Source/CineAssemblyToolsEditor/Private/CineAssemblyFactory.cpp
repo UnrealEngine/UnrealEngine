@@ -22,7 +22,7 @@
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
+#include "Sequencer/CineAssemblySequencerUtilities.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 #include "WorldPartition/WorldPartition.h"
@@ -210,7 +210,7 @@ namespace UE::CineAssemblyTools::Private
 						continue;
 					}
 
-					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
+					FCineAssemblySequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
 
 					// Record the original's path so the recursive call can place its children correctly
 					OriginalPaths.Add(DuplicateSubsequence, FPaths::GetPath(Subsequence->GetPathName()));

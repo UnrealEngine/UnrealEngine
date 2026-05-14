@@ -15,7 +15,7 @@
 #include "ObjectTools.h"
 #include "SCineAssemblyConfigPanel.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
+#include "Sequencer/CineAssemblySequencerUtilities.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "Styling/SlateIconFinder.h"
 #include "Tracks/MovieSceneSubTrack.h"
@@ -384,7 +384,7 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 						}
 					}
 
-					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubAssembly);
+					FCineAssemblySequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubAssembly);
 
 					NewItem->OwningAssembly = OwningAssembly;
 					NewItem->bIsManagedSubAssembly = true;
@@ -483,7 +483,7 @@ void SDuplicateAssemblyWindow::DuplicateSubsequencesRecursive(UMovieSceneSequenc
 
 						if (DuplicateSubsequence)
 						{
-							FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
+							FCineAssemblySequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
 
 							SubsequenceDuplicationData.Add(DuplicateSubsequence, *DuplicationData);
 							SubsequenceDuplicationData.Remove(Subsequence);
@@ -582,7 +582,7 @@ void SDuplicateAssemblyWindow::RestoreOriginalSubAssembliesRecursive(const TShar
 {
 	if (InItem->bIsManagedSubAssembly && InItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal && InItem->OriginalSequence.IsValid())
 	{
-		FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(InItem->SubSection, InItem->OriginalSequence.Get());
+		FCineAssemblySequencerUtilities::ReplaceSubSequence(InItem->SubSection, InItem->OriginalSequence.Get());
 	}
 
 	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
