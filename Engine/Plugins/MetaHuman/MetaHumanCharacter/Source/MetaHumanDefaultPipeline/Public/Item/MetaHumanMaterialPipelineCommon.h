@@ -57,13 +57,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FName InstanceParameterName;
 
-	/**
-	 * Un-suffixed source name used for asset-side lookups when InstanceParameterName has been
-	 * slot-scoped (e.g. "Melanin" vs "MelaninHair"). NAME_None when not slot-scoped.
-	 */
-	UPROPERTY()
-	FName SourceInstanceParameterName;
-
 	UPROPERTY(EditAnywhere, Category = "Material")
 	EMetaHumanRuntimeMaterialParameterSlotTarget SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames;
 

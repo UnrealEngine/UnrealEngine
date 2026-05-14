@@ -60,12 +60,7 @@ namespace UE::MetaHuman::MaterialUtils
 					continue;
 				}
 
-				// Prefer the un-suffixed source name; fall back to InstanceParameterName when not slot-scoped.
-				const FName FormatLookupKey = Parameter->SourceInstanceParameterName.IsNone()
-					? Parameter->InstanceParameterName
-					: Parameter->SourceInstanceParameterName;
-
-				const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat = InstancedMaterial->InstanceParameterNameToCustomDataFormat.Find(FormatLookupKey);
+				const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat = InstancedMaterial->InstanceParameterNameToCustomDataFormat.Find(Parameter->InstanceParameterName);
 				if (!CustomDataFormat)
 				{
 					// TODO: log error. This shouldn't happen
@@ -225,13 +220,8 @@ namespace UE::MetaHuman::MaterialUtils
 					continue;
 				}
 
-				// Prefer the un-suffixed source name; fall back to InstanceParameterName when not slot-scoped.
-				const FName FormatLookupKey = Parameter.SourceInstanceParameterName.IsNone()
-					? Parameter.InstanceParameterName
-					: Parameter.SourceInstanceParameterName;
-
 				const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat =
-					SlotPair.Value.InstanceParameterNameToCustomDataFormat.Find(FormatLookupKey);
+					SlotPair.Value.InstanceParameterNameToCustomDataFormat.Find(Parameter.InstanceParameterName);
 				if (!CustomDataFormat)
 				{
 					// Parameter has no custom-data binding on this slot -- nothing to seed.

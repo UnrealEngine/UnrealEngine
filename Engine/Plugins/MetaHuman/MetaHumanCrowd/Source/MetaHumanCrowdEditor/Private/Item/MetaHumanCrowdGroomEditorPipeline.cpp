@@ -1453,29 +1453,6 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * Builds a copy of InRuntimeMaterialParameters where each entry's InstanceParameterName is
-	 * scoped to the pipeline slot (e.g. "Melanin" -> "MelaninHair"). Lets the property bag
-	 * disambiguate identical names across slots. Material parameter names are left untouched
-	 * here; the collection pipeline rewrites those separately.
-	 */
-	TArray<FMetaHumanMaterialParameter> MakeSlotScopedParameters(
-		TConstArrayView<FMetaHumanMaterialParameter> InRuntimeMaterialParameters,
-		FName InPipelineSlotName)
-	{
-		TArray<FMetaHumanMaterialParameter> Result;
-		Result.Reserve(InRuntimeMaterialParameters.Num());
-		const FString PipelineSlotString = InPipelineSlotName.ToString();
-
-		for (const FMetaHumanMaterialParameter& SrcParam : InRuntimeMaterialParameters)
-		{
-			FMetaHumanMaterialParameter& DstParam = Result.Add_GetRef(SrcParam);
-			DstParam.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
-				{ SrcParam.InstanceParameterName.ToString(), PipelineSlotString }));
-		}
-		return Result;
-	}
-
-	/**
 	 * Populates OutEntry with a baked-groom texture binding for a (groom, head) pair when the
 	 * groom pipeline has BakedGroomTexture configured. The baked texture binds at every face LOD
 	 * >= InGroomTextureMinLOD that the build will consume.
@@ -1762,12 +1739,9 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 				const auto FetchSlotMaterial = UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate::CreateLambda(
 					[LoadedCardsMaterial](int32) -> const UMaterialInterface* { return LoadedCardsMaterial; });
 
-				const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
-					RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
-
 				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 					{},
-					SlotScopedParams,
+					RuntimePipeline->RuntimeMaterialParameters,
 					/*NumMaterialSlots=*/ 1,
 					FetchSlotName,
 					FetchSlotMaterial,
@@ -1848,12 +1822,9 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 					GroomBuildOutput.ItemToBakedGroomTexture.Add(FitPair.Key, MoveTemp(BakedEntry));
 				}
 
-				const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
-					RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
-
 				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 					{},
-					SlotScopedParams,
+					RuntimePipeline->RuntimeMaterialParameters,
 					BundleMaterials.Num(),
 					UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
 					UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),
@@ -2125,12 +2096,9 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			GroomBuildOutput.ItemToBakedGroomTexture.Add(Job.TargetItemKey, MoveTemp(BakedEntry));
 		}
 
-		const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
-			RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
-
 		UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 			{},
-			SlotScopedParams,
+			RuntimePipeline->RuntimeMaterialParameters,
 			BundleMaterials.Num(),
 			UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
 			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),
