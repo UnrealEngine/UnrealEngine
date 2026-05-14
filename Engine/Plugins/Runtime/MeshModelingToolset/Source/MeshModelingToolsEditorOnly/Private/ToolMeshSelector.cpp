@@ -85,6 +85,7 @@ void UToolMeshSelector::SetMesh(
 	if (UToolMeshSelectorSelectionMechanic* SelectorMechanic = Cast<UToolMeshSelectorSelectionMechanic>(PolygonSelectionMechanic))
 	{
 		SelectorMechanic->SetPolygroupTopology(PolygroupTopology.Get());
+		SelectorMechanic->ClearLastSingleClickedVertex();
 	}
 
 	// clear the selection (old selection is invalid on new topo)
@@ -426,10 +427,6 @@ FInputRayHit UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClickHit(const 
 	{
 		return FInputRayHit();
 	}
-	if (PersistentSelection.SelectedCornerIDs.IsEmpty())
-	{
-		return FInputRayHit();
-	}
 	FHitResult OutHit;
 	FGroupTopologySelection HitSelection;
 	if (!TopologyHitTest(ClickPos.WorldRay, OutHit, HitSelection) || HitSelection.SelectedCornerIDs.IsEmpty())
@@ -455,48 +452,49 @@ void UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClicked(const FInputDev
 	}
 	const int32 ClickedVid = *HitSelection.SelectedCornerIDs.CreateConstIterator();
 
-	// Seed = edge from clicked vertex to an already-selected neighbor.
+	// Seed direction is the edge from the previous single-click-selected vertex to the
+	// double-clicked vertex. PreviousSingleClickedVertexID rather than Last because the
+	// first half of this shift+double-click was already dispatched as a single click and
+	// overwrote LastSingleClickedVertexID with the double-clicked vertex itself. If the
+	// previous tracked vert is missing, stale, equal to the clicked vert, or not adjacent,
+	// no seed is produced and the gesture degenerates to simply adding the clicked vert.
 	int32 SeedMeshEdgeID = INDEX_NONE;
-	for (int32 NeighborEdgeID : Mesh->VtxEdgesItr(ClickedVid))
+	if (LoopWalkTopology
+		&& PreviousSingleClickedVertexID != INDEX_NONE
+		&& PreviousSingleClickedVertexID != ClickedVid
+		&& PersistentSelection.SelectedCornerIDs.Contains(PreviousSingleClickedVertexID))
 	{
-		const FIndex2i Verts = Mesh->GetEdgeV(NeighborEdgeID);
-		const int32 OtherVert = (Verts.A == ClickedVid) ? Verts.B : Verts.A;
-		if (PersistentSelection.SelectedCornerIDs.Contains(OtherVert))
+		const int32 EdgeID = Mesh->FindEdge(PreviousSingleClickedVertexID, ClickedVid);
+		if (EdgeID != IndexConstants::InvalidID)
 		{
-			SeedMeshEdgeID = NeighborEdgeID;
-			break;
+			SeedMeshEdgeID = EdgeID;
 		}
 	}
-	if (SeedMeshEdgeID == INDEX_NONE)
-	{
-		return;
-	}
-
-	if (!LoopWalkTopology)
-	{
-		return;
-	}
-	const int32 SeedGroupEdgeID = LoopWalkTopology->FindGroupEdgeID(SeedMeshEdgeID);
-	if (SeedGroupEdgeID == IndexConstants::InvalidID)
-	{
-		return;
-	}
-
-	FGroupTopologySelection ExpandedEdges;
-	ExpandedEdges.SelectedEdgeIDs.Add(SeedGroupEdgeID);
-	FGroupTopologySelector LoopSelector(Mesh, LoopWalkTopology);
-	LoopSelector.ExpandSelectionByEdgeLoops(ExpandedEdges);
-	LoopSelector.ExpandSelectionByBoundaryLoops(ExpandedEdges);
 
 	TSet<int32> NewVerts = PersistentSelection.SelectedCornerIDs;
 	NewVerts.Add(ClickedVid);
-	for (const int32 GroupEdgeID : ExpandedEdges.SelectedEdgeIDs)
+
+	if (SeedMeshEdgeID != INDEX_NONE)
 	{
-		for (int32 V : LoopWalkTopology->GetGroupEdgeVertices(GroupEdgeID))
+		const int32 SeedGroupEdgeID = LoopWalkTopology->FindGroupEdgeID(SeedMeshEdgeID);
+		if (SeedGroupEdgeID != IndexConstants::InvalidID)
 		{
-			NewVerts.Add(V);
+			FGroupTopologySelection ExpandedEdges;
+			ExpandedEdges.SelectedEdgeIDs.Add(SeedGroupEdgeID);
+			FGroupTopologySelector LoopSelector(Mesh, LoopWalkTopology);
+			LoopSelector.ExpandSelectionByEdgeLoops(ExpandedEdges);
+			LoopSelector.ExpandSelectionByBoundaryLoops(ExpandedEdges);
+
+			for (const int32 GroupEdgeID : ExpandedEdges.SelectedEdgeIDs)
+			{
+				for (int32 V : LoopWalkTopology->GetGroupEdgeVertices(GroupEdgeID))
+				{
+					NewVerts.Add(V);
+				}
+			}
 		}
 	}
+
 	if (NewVerts.Num() == PersistentSelection.SelectedCornerIDs.Num())
 	{
 		return;
@@ -516,7 +514,52 @@ void UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClicked(const FInputDev
 	EndChangeAndEmitIfModified();
 }
 
+void UToolMeshSelectorSelectionMechanic::OnClicked(const FInputDeviceRay& ClickPos)
+{
+	// Snapshot the corner under the cursor before Super mutates PersistentSelection. Only
+	// a single, unambiguous corner hit qualifies; edge/face hits and empty-space clicks
+	// push INDEX_NONE through the tracker.
+	int32 ClickedCornerID = INDEX_NONE;
+	if (Properties && Properties->bSelectVertices)
+	{
+		FHitResult OutHit;
+		FGroupTopologySelection HitSelection;
+		if (TopologyHitTest(ClickPos.WorldRay, OutHit, HitSelection, CameraState.bIsOrthographic)
+			&& HitSelection.SelectedCornerIDs.Num() == 1)
+		{
+			ClickedCornerID = *HitSelection.SelectedCornerIDs.CreateConstIterator();
+		}
+	}
+
+	Super::OnClicked(ClickPos);
+
+	// The new "current" entry must actually be selected after Super (a ctrl-toggle that
+	// removed it does not count).
+	const int32 NewLast = (ClickedCornerID != INDEX_NONE
+		&& PersistentSelection.SelectedCornerIDs.Contains(ClickedCornerID))
+		? ClickedCornerID : INDEX_NONE;
+
+	// Push current to previous so that a follow-up shift+double-click (whose first half
+	// arrived as this very single click) can read the click that came before it.
+	PreviousSingleClickedVertexID = LastSingleClickedVertexID;
+	LastSingleClickedVertexID = NewLast;
+
+	// A previously-tracked corner may have been removed from the selection by this click
+	// (e.g. shift+click that cleared and reselected, ctrl-toggle, empty-space click).
+	if (PreviousSingleClickedVertexID != INDEX_NONE
+		&& !PersistentSelection.SelectedCornerIDs.Contains(PreviousSingleClickedVertexID))
+	{
+		PreviousSingleClickedVertexID = INDEX_NONE;
+	}
+}
+
 void UToolMeshSelectorSelectionMechanic::SetPolygroupTopology(const UE::Geometry::FGroupTopology* InPolygroupTopology)
 {
 	LoopWalkTopology = InPolygroupTopology;
+}
+
+void UToolMeshSelectorSelectionMechanic::ClearLastSingleClickedVertex()
+{
+	LastSingleClickedVertexID = INDEX_NONE;
+	PreviousSingleClickedVertexID = INDEX_NONE;
 }
