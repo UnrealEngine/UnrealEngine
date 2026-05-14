@@ -64,12 +64,12 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, bool bWriting, bool bCompressed, ICacheStoreOwner& Owner);
+IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, ICacheStoreOwner& Owner);
 
 /**
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
@@ -222,19 +222,19 @@ private:
 				}
 				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
 				{
-					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner)))
+					const bool bIsWritable = NodeType == TEXT("WritePak");
+					if (bIsWritable && WritePakCache)
 					{
-						FString PakFilename;
-						FParse::Value(*Entry, TEXT("Filename="), PakFilename);
-
-						if (PakStore->IsWritable())
+						UE_LOGF(LogDerivedDataCache, Warning, "Unable to create %ls pak cache because only one pak cache write node is supported.", *StoreName);
+						return false;
+					}
+					if (IPakFileCacheStore* PakStore = CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner))
+					{
+						check(bIsWritable == PakStore->IsWritable());
+						if (bIsWritable)
 						{
-							if (WritePakCache)
-							{
-								UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to create %s pak cache because only one pak cache write node is supported."), *StoreName);
-								delete PakStore;
-								return false;
-							}
+							FString PakFilename;
+							FParse::Value(*Entry, TEXT("Filename="), PakFilename);
 							ReadPakFilename = PakFilename;
 							WritePakFilename = PakStore->GetFilename();
 							WritePakCache = PakStore;
@@ -454,7 +454,7 @@ private:
 				for(const FString& MergePakName : MergePakList)
 				{
 					TUniquePtr<IPakFileCacheStore> ReadPak(
-						CreatePakFileCacheStore(TEXT("Merge"), *FPaths::Combine(*FPaths::GetPath(WritePakFilename), *MergePakName), /*bWriting*/ false, /*bCompressed*/ false, *Hierarchy));
+						CreateReadPakFileCacheStore(TEXT("Merge"), *FPaths::Combine(*FPaths::GetPath(WritePakFilename), *MergePakName), *Hierarchy));
 					WritePakCache->MergeCache(ReadPak.Get());
 				}
 			}
@@ -535,18 +535,16 @@ protected:
 
 	virtual ILegacyCacheStore* MountPakFile(const TCHAR* PakFilename) override
 	{
-		// Assumptions: there's at least one read-only pak backend in the hierarchy
-		// and its parent is a hierarchical backend.
 		IPakFileCacheStore* ReadPak = nullptr;
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(PakFilename))
 		{
 			check(Hierarchy);
-			ReadPak = CreatePakFileCacheStore(TEXT("Mount"), PakFilename, /*bWriting*/ false, /*bCompressed*/ false, *Hierarchy);
+			ReadPak = CreateReadPakFileCacheStore(TEXT("Mount"), PakFilename, *Hierarchy);
 			ReadPakCache.Add(ReadPak);
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "Failed to add %ls read-only pak DDC backend. Make sure it exists and there's at least one hierarchical backend in the cache tree.", PakFilename);
+			UE_LOGF(LogDerivedDataCache, Warning, "Failed to add read-only pak DDC at '%ls'. Make sure it exists.", PakFilename);
 		}
 
 		return ReadPak;
@@ -559,12 +557,8 @@ protected:
 			IPakFileCacheStore* ReadPak = ReadPakCache[PakIndex];
 			if (ReadPak->GetFilename() == PakFilename)
 			{
-				// Wait until all async requests are complete.
-				WaitForQuiescence(false);
-
 				ReadPakCache.RemoveAt(PakIndex);
 				ReadPak->Close();
-				delete ReadPak;
 				return true;
 			}
 		}

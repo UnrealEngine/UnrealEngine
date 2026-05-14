@@ -13,8 +13,6 @@ class IPakFileCacheStore : public ILegacyCacheStore
 public:
 	virtual void Close() = 0;
 	virtual bool IsWritable() const = 0;
-	virtual bool SaveCache() = 0;
-	virtual bool LoadCache(const TCHAR* InFilename) = 0;
 	virtual void MergeCache(IPakFileCacheStore* OtherPak) = 0;
 	virtual const FString& GetFilename() const = 0;
 

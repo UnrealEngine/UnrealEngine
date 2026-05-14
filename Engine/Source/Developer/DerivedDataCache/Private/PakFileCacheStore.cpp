@@ -60,13 +60,13 @@ public:
 	 * Save the cache to disk
 	 * @return	true if file was saved successfully
 	 */
-	bool SaveCache() final;
+	bool SaveCache();
 
 	/**
 	 * Load the cache to disk	 * @param	Filename	Filename to load
 	 * @return	true if file was loaded successfully
 	 */
-	bool LoadCache(const TCHAR* InFilename) final;
+	bool LoadCache(const TCHAR* InFilename);
 
 	/**
 	 * Merges another cache file into this one.
@@ -254,6 +254,11 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 FPakFileCacheStore::~FPakFileCacheStore()
 {
 	Close();
+
+	if (StoreOwner)
+	{
+		StoreOwner->DestroyStats(StoreStats);
+	}
 }
 
 void FPakFileCacheStore::Close()
@@ -273,18 +278,6 @@ void FPakFileCacheStore::Close()
 		FileHandle.Reset();
 		CacheItems.Empty();
 		bClosed = true;
-	}
-
-	// Capture and clear the owner before calling RemoveNotSafe because RemoveNotSafe can delete
-	// this cache store. The local variable ensures re-entrancy safety from the destructor.
-	if (ICacheStoreOwner* Owner = StoreOwner)
-	{
-		StoreOwner = nullptr;
-		Owner->DestroyStats(StoreStats);
-		StoreStats = nullptr;
-		// RemoveNotSafe can delete this cache store.
-		Owner->RemoveNotSafe(this);
-		// DO NOT ACCESS ANY MEMBERS PAST THIS POINT!
 	}
 }
 
@@ -1624,12 +1617,12 @@ FValue FCompressedPakFileCacheStore::Compress(const FValue& Value)
 	return FValue(FCompressedBuffer::Compress(Data, RequiredCompressor, MinRequiredCompressionLevel, BlockSize));
 }
 
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, bool bWriting, bool bCompressed, ICacheStoreOwner& Owner)
+IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, ICacheStoreOwner& Owner)
 {
-	return bCompressed ? new FCompressedPakFileCacheStore(Name, CachePath, bWriting, &Owner) : new FPakFileCacheStore(Name, CachePath, bWriting, &Owner);
+	return new FPakFileCacheStore(Name, CachePath, /*bWriting*/ false, &Owner);
 }
 
-ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FString NodeType;
 	FParse::Value(Config, TEXT("Type="), NodeType);
@@ -1649,7 +1642,11 @@ ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Confi
 	{
 		FGuid TempGuid = FGuid::NewGuid();
 		FString WriteFilename = Filename + TEXT(".") + TempGuid.ToString();
-		return CreatePakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, bCompressed, Owner);
+		if (bCompressed)
+		{
+			return new FCompressedPakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, &Owner);
+		}
+		return new FPakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, &Owner);
 	}
 	else
 	{
@@ -1658,7 +1655,7 @@ ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Confi
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache file %s not found, will not use a pak cache."), Name, *Filename);
 			return nullptr;
 		}
-		return CreatePakFileCacheStore(Name, *Filename, /*bWriting*/ false, bCompressed, Owner);
+		return new FPakFileCacheStore(Name, *Filename, /*bWriting*/ false, &Owner);
 	}
 }
 
