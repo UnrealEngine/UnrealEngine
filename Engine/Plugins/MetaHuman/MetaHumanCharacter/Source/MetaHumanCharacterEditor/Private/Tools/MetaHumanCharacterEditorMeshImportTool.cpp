@@ -1010,7 +1010,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		LastUsedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
-		Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray);
+		// Transient: do NOT persist Gray to the asset's PreviewMaterialType UPROPERTY.
+		Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray, /*bWritePersistentState=*/false);
 
 		Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, 1.0f - MeshImportProperties->MetaHumanOpacity);
 		Subsystem->UpdateMatcapMaterialColorOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanMeshColor);
@@ -1158,10 +1159,16 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	
 	SetViewportClient(nullptr);
 	
-	// Update MH materials
-	if(LastUsedPreviewMaterial.IsSet() && MetaHumanCharacter->PreviewMaterialType != LastUsedPreviewMaterial)
+	// Restore the live MIDs back to whatever was active when the tool opened. The asset's
+	// PreviewMaterialType UPROPERTY was never mutated by the matcap toggle (bWritePersistentState=false),
+	// so this path also runs transient — Shutdown never dirties the asset post-Save.
+	// We must NOT inequality-guard on PreviewMaterialType here: with bWritePersistentState=false
+	// the UPROPERTY is unchanged, so an `!=` check is always false and the restore would be
+	// skipped, leaving the live MIDs stuck on Gray after the tool closes.
+	if(LastUsedPreviewMaterial.IsSet())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue());
+		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue(), /*bWritePersistentState=*/false);
+		LastUsedPreviewMaterial.Reset();
 	}
 
 	bHasBeenShutdown = true;
@@ -1345,7 +1352,8 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		if(MeshImportProperties->bUseGrayMaterialOnMetaHuman)
 		{
 			LastUsedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
-			Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray);
+			// Transient: do NOT persist Gray to the asset's PreviewMaterialType UPROPERTY.
+			Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray, /*bWritePersistentState=*/false);
 
 			Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, 1.0f - MeshImportProperties->MetaHumanOpacity);
 			Subsystem->UpdateMatcapMaterialColorOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanMeshColor);
@@ -1353,9 +1361,14 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		}
 		else
 		{
-			if(LastUsedPreviewMaterial.IsSet() && MetaHumanCharacter->PreviewMaterialType != LastUsedPreviewMaterial)
+			// Restore mirrors the transient apply: because bWritePersistentState=false never
+			// mutated PreviewMaterialType, the old inequality guard (PreviewMaterialType !=
+			// LastUsedPreviewMaterial) is always false and would skip the restore — leaving
+			// the live MIDs stuck on Gray. We always refresh the live MIDs to clear the override.
+			if(LastUsedPreviewMaterial.IsSet())
 			{
-				Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue());
+				Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue(), /*bWritePersistentState=*/false);
+				LastUsedPreviewMaterial.Reset();
 			}
 		}
 
@@ -1688,9 +1701,17 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 		}
 	}
 
-	// Persist the current mesh selection so the tool can restore it next time it opens
-	MetaHumanCharacter->LastTargetMeshKey = MeshImportProperties->GetTargetMeshKey();
-	MetaHumanCharacter->MarkPackageDirty();
+	// Persist the current mesh selection so the tool can restore it next time it opens.
+	// Equality-guard the write so re-entering the tool with the same mesh selection does not
+	// gratuitously dirty the asset (Setup() calls this even when nothing changed).
+	{
+		const FMetaHumanCharacterTargetMeshKey NewTargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+		if (MetaHumanCharacter->LastTargetMeshKey != NewTargetMeshKey)
+		{
+			MetaHumanCharacter->LastTargetMeshKey = NewTargetMeshKey;
+			MetaHumanCharacter->MarkPackageDirty();
+		}
+	}
 
 	// Clear existing target mesh before loading the new one
 	MeshTargetScene->ClearTargetMesh();

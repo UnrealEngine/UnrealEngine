@@ -3679,10 +3679,14 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 	return FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial, bool bWritePersistentState) const
 {
-	InCharacter->PreviewMaterialType = InPreviewMaterial;
-	InCharacter->MarkPackageDirty();
+	// When the caller treats this as a transient visualization
+	if (bWritePersistentState)
+	{
+		InCharacter->PreviewMaterialType = InPreviewMaterial;
+		InCharacter->MarkPackageDirty();
+	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 

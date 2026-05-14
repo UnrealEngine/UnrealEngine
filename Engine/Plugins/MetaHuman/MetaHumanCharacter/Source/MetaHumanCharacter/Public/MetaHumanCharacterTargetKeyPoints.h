@@ -64,6 +64,11 @@ struct FMetaHumanCharacterTargetMeshKey
 	{
 		return BodyMesh == Other.BodyMesh && HeadMesh == Other.HeadMesh && CombinedMesh == Other.CombinedMesh;
 	}
+
+	bool operator!=(const FMetaHumanCharacterTargetMeshKey& Other) const
+	{
+		return !(*this == Other);
+	}
 };
 
 FORCEINLINE FArchive& operator<<(FArchive& Ar, FMetaHumanCharacterTargetMeshKey& K)
