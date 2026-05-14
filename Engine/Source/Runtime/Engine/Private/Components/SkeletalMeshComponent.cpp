@@ -840,12 +840,23 @@ bool USkeletalMeshComponent::ShouldRunClothTick() const
 }
 
 extern TAutoConsoleVariable<int32> CVarEnableClothPhysics;
+extern TAutoConsoleVariable<int32> CVarClothPhysicsLODThreshold;
 
 bool USkeletalMeshComponent::CanSimulateClothing() const
 {
-	if(!GetSkeletalMeshAsset() || !bAllowClothActors || !CVarEnableClothPhysics.GetValueOnAnyThread())
+	if (!GetSkeletalMeshAsset() || !bAllowClothActors || !CVarEnableClothPhysics.GetValueOnAnyThread())
 	{
 		return false;
+	}
+
+	const int32 LODThreshold = CVarClothPhysicsLODThreshold.GetValueOnAnyThread();
+	if (LODThreshold >= 0)
+	{
+		const int32 LODIndex = GetPredictedLODLevel();
+		if (LODIndex < 0 || LODIndex > LODThreshold)
+		{
+			return false;
+		}
 	}
 
 	return GetSkeletalMeshAsset()->HasActiveClothingAssets() && !IsNetMode(NM_DedicatedServer);
