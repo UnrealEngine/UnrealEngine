@@ -16963,6 +16963,20 @@
         <member name="M:EpicGames.Horde.Issues.Handlers.UnacceptableWordsIssueHandler.GetIssues">
             <inheritdoc/>
         </member>
+        <member name="T:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler">
+            <summary>
+            Instance of a particular Verse build diagnostic
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.Priority">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.HandleEvent(EpicGames.Horde.Issues.IssueEvent)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.VerseBuildIssueHandler.GetIssues">
+            <inheritdoc/>
+        </member>
         <member name="T:EpicGames.Horde.Issues.Handlers.WorldLeakIssueHandler">
             <summary>
             World Leak error issue handler
@@ -25070,6 +25084,163 @@
         <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseSessionResponse.ErrorFingerprint">
             <summary>
             The error fingerprint from the event stream
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse">
+            <summary>
+            Response object for a test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Id">
+            <summary>
+            The unique id of the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.ErrorFingerprints">
+            <summary>
+            The error fingerprints associated with test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Summary">
+            <summary>
+            The summary associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Notes">
+            <summary>
+            Additional notes associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.StartDate">
+            <summary>
+            The date at which the test issue was acknowledge
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.JobIssueIds">
+            <summary>
+            The job issue ids that are associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.ExternalIssueKey">
+            <summary>
+            The external issue key associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestIssuesResponse.Phases">
+            <summary>
+            The phases that reproduced the test issue
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry">
+            <summary>
+            An issue occurence entry for test phase
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry.TestId">
+            <summary>
+            The related test id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.IssuePhaseOccurenceEntry.PhaseId">
+            <summary>
+            The related phase id
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry">
+            <summary>
+            Latest phase state
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.StreamId">
+            <summary>
+            The stream id that the state assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.Outcome">
+            <summary>
+            Phase outcome
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.ErrorFingerprint">
+            <summary>
+            Phase error fingerprint
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.CommitId">
+            <summary>
+            The commit id associated with the phase session
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse">
+            <summary>
+            The states of the chain
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.StreamId">
+            <summary>
+            The stream id that the chain assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.PhaseId">
+            <summary>
+            The phase id that the chain associates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.MetaId">
+            <summary>
+            The meta id that the state assosiates with
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse.Chain">
+            <summary>
+            Cross-stream merge chain with phase outcome per stream.
+            Entries are pre-ordered by RoboMerge merge flow (oldest release at [0], Main at [N-1]).
+            If no merge information is available, only the current stream state is available.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest">
+            <summary>
+            Patch Request for test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.ErrorFingerprints">
+            <summary>
+            List of error fingerprints to associate with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Summary">
+            <summary>
+            The summary associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Notes">
+            <summary>
+            The notes associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.ExternalIssueKey">
+            <summary>
+            The external issue key associated with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.JobIssueIds">
+            <summary>
+            List of error fingerprints to associate with the test issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest.Phases">
+            <summary>
+            The list of issue occurence in phases
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.PatchTestIssueResponse">
+            <summary>
+            A put test issue reponse
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.PatchTestIssueResponse.IssueId">
+            <summary>
+            The id of the test issue
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Jobs.Timing.IJobTiming">

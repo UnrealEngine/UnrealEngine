@@ -9,6 +9,16 @@
             Telemetry record that describes key stats for performance tests.
             </summary>
         </member>
+        <member name="F:EpicGames.Analytics.KeyStatTelemetryRecord.DefaultEventName">
+            <summary>
+            Default event name for the KeyStatTelemetryRecord.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Analytics.KeyStatTelemetryRecord.CurrentSchemaVersion">
+            <summary>
+            Current schema version.
+            </summary>
+        </member>
         <member name="P:EpicGames.Analytics.KeyStatTelemetryRecord.DynamicResolutionPercentageMax">
              <summary>
             Dynamic resolution max percentage.
