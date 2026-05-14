@@ -1445,7 +1445,8 @@ private:
                 {
                     return true;
                 }
-                if (ResultFunctionType.GetEffects() != SourceFunctionType.GetEffects())
+                if (ResultFunctionType.GetEffects().With(EEffect::dictates, true)
+                    != SourceFunctionType.GetEffects().With(EEffect::dictates, true))
                 {
                     return true;
                 }
