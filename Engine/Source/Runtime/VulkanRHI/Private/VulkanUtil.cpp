@@ -745,6 +745,7 @@ DEFINE_STAT(STAT_VulkanNumRenderPasses);
 DEFINE_STAT(STAT_VulkanNumFrameBuffers);
 DEFINE_STAT(STAT_VulkanNumBufferViews);
 DEFINE_STAT(STAT_VulkanNumImageViews);
+DEFINE_STAT(STAT_VulkanNumSemaphores);
 DEFINE_STAT(STAT_VulkanNumPhysicalMemAllocations);
 DEFINE_STAT(STAT_VulkanUniformBufferCreateTime);
 DEFINE_STAT(STAT_VulkanApplyPackedUniformBuffers);

@@ -189,6 +189,8 @@ FVulkanSemaphore::FVulkanSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlag
 	, SemaphoreHandle(VK_NULL_HANDLE)
 	, Flags(InFlags)
 {
+	INC_DWORD_STAT(STAT_VulkanNumSemaphores);
+
 	// Create semaphore
 	VkSemaphoreCreateInfo CreateInfo;
 	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
@@ -210,10 +212,13 @@ FVulkanSemaphore::FVulkanSemaphore(FVulkanDevice& InDevice, const VkSemaphore& I
 	: Device(InDevice)
 	, SemaphoreHandle(InExternalSemaphore)
 	, Flags(EVulkanSemaphoreFlags::ExternallySignaled)
-{}
+{
+	INC_DWORD_STAT(STAT_VulkanNumSemaphores);
+}
 
 FVulkanSemaphore::~FVulkanSemaphore()
 {
+	DEC_DWORD_STAT(STAT_VulkanNumSemaphores);
 	check(SemaphoreHandle != VK_NULL_HANDLE);
 	if (EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ImmediateDeletion))
 	{
