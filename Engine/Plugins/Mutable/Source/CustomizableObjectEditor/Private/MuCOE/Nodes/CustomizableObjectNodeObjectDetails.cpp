@@ -186,6 +186,13 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 		DetailBuilder.HideProperty("ParentObjectGroupId");
 		DetailBuilder.HideProperty("ParentObject");
 
+		// Hide States and RealTimeMorphSelectionOverrides when this node is a child object (not a base, or has a parent).
+		if (!BaseObjectNode->bIsBase || BaseObjectNode->ParentObject)
+		{
+			DetailBuilder.HideProperty(StatesProperty);
+			DetailBuilder.HideProperty("RealTimeMorphSelectionOverrides");
+		}
+
 		GroupNodeComboOptions.Empty();
 
 		if (BaseObjectNode->bIsBase)
