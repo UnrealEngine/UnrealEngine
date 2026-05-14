@@ -19,6 +19,9 @@ namespace UE::Dataflow
 
 		/* e.g. "0, 2, 5-10, 12-15" */
 		DATAFLOWCORE_API EErrorCode ParseIndicesStr(const FString& InFramesString, TArray<int32>& OutIndices);
+
+		// Compute Min/Max value in an array
+		DATAFLOWCORE_API void GetMinMaxInArray(const TArray<float>& InArray, float& OutMin, float& OutMax);
 	}
 }
 
