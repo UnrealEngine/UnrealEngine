@@ -27,6 +27,7 @@ class FElectraTextureSample;
 class FElectraTextureSamplePool;
 class FMediaSamples;
 class FRtpH264Depacketizer;
+class FRtpCpuBufferWorker;
 
 struct FSdpSession;
 
@@ -73,14 +74,12 @@ public:
 	FOnVideoDimensions OnVideoDimensions;
 	FOnDecoderError OnDecoderError;
 
-protected:
+private:
 	// ~FRunnable Start
 	virtual bool Init() override;
 	virtual uint32 Run() override;
 	virtual void Stop() override;
 	// ~FRunnable Stop
-
-private:
 
 	bool CreateElectraDecoder(const TArray<uint8>& InSequenceParameterSet, const TArray<uint8>& InPictureParameterSet);
 	void HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit);
@@ -125,7 +124,12 @@ private:
 	int64 DecoderBufferSize = RtspMedia::Default::DecoderBufferSize;
 	uint32 DecoderPollIntervalMs = RtspMedia::Default::DecoderPollIntervalMs;
 	bool bProvideCpuBuffer = RtspMedia::Default::bProvideCpuBuffer;
-	bool bLoggedCpuBufferWarning = false;
+
+	// Off-thread CPU-buffer staging. Created in Initialize when bProvideCpuBuffer
+	// is true. The decoder thread enqueues TextureSample/VideoOutput pairs; the
+	// worker performs the GPU->system staging copy (~8ms/frame at 1080p NV12 on
+	// Windows MFT) and forwards the sample to FMediaSamples.
+	TUniquePtr<FRtpCpuBufferWorker> CpuBufferWorker;
 
 	// Decoding State
 	TArray<uint8> FrameBuffer;
