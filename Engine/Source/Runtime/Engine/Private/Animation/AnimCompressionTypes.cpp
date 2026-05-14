@@ -16,6 +16,7 @@
 #include "BonePose.h"
 #include "Misc/CommandLine.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/GarbageCollection.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Misc/FileHelper.h"
@@ -939,22 +940,51 @@ FCompressibleAnimData::FCompressibleAnimData(class UAnimSequence* InSeq, const b
 	, TargetPlatform(InTargetPlatform)
 {
 }
-void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
+
+bool FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 {
 #if WITH_EDITOR
 	if (bDataFetched)
-		return;
+	{
+		return true;
+	}
 
+	// GC can mark sequence as unreachable during mark phase which makes TWeakObjPtr return nullptr. Cannot control all downstream calls of .Get() so use scope-guard instead
+	FGCScopeGuard GCScopeGuard;
+	
+	// Could have been cancelled after reachability phase 
+	if (IsCancelled())
+	{		
+		return false;
+	}
+	
 	checkf(InPlatform, TEXT("Invalid target platform while trying to fetch to-compress animation data"));
 
-	bDataFetched = true;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCompressibleAnimData::FetchData);
 
-	const UAnimSequence* AnimSequence = WeakSequence.GetEvenIfUnreachable();
-	checkf(AnimSequence, TEXT("Invalid animation sequence while trying to fetch to-compress animation data"));
+	// Attempt to retrieve animation sequence, if null check whether it is actually null or just unreachable (GC-ed but not yet destroyed)
+	const UAnimSequence* AnimSequence = WeakSequence.Get();
+	if (!AnimSequence)
+	{
+		if ( WeakSequence.GetEvenIfUnreachable() != nullptr)
+		{
+			UE_LOGF(LogAnimation, Display, "%ls was marked as garbage, but compression task has not been cancelled yet - skipping.", *FullName);
+		}
+		else
+		{
+			UE_LOGF(LogAnimation, Display, "%ls became null, invalid state - skipping.", *FullName);
+		}
+		
+		return false;
+	}
+	
 	USkeleton* Skeleton = AnimSequence->GetSkeleton();
-	checkf(Skeleton, TEXT("Invalid Skeleton while trying to fetch to-compress animation data, %s"), *AnimSequence->GetPathName());
-
+	if (!Skeleton)
+	{
+		UE_LOGF(LogAnimation, Display, "Invalid Skeleton while trying to fetch to-compress animation data - skipping %ls.", *AnimSequence->GetPathName());
+		return false;
+	}
+	
 	FAnimationUtils::BuildSkeletonMetaData(Skeleton, BoneData);
 
 	const FFrameRate FrameRateToSampleWith = UE::Anim::Compression::GetCompressionFrameRate(*AnimSequence, InPlatform);
@@ -990,7 +1020,7 @@ void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 
 	if (IsCancelled())
 	{		
-		return;
+		return false;
 	}
 
 	for (const FBoneAnimationTrack& AnimTrack : ResampledTrackData)
@@ -1157,7 +1187,11 @@ void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 	{
 		WriteCompressionDataToJSON(MakeArrayView(OriginalTrackNames), MakeArrayView(RawAnimationData), MakeArrayView(FinalTrackNames));	
 	}
+	
+	bDataFetched = true;
 #endif
+
+	return bDataFetched;
 }
 FCompressibleAnimData::FCompressibleAnimData(UAnimBoneCompressionSettings* InBoneCompressionSettings, UAnimCurveCompressionSettings* InCurveCompressionSettings, USkeleton* InSkeleton, EAnimInterpolationType InInterpolation, float InSequenceLength, int32 InNumberOfKeys, const ITargetPlatform* InTargetPlatform)
 	: CurveCompressionSettings(InCurveCompressionSettings)

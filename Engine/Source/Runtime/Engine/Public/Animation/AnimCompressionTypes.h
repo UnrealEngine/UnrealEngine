@@ -302,7 +302,7 @@ public:
 		return MemUsage;
 	}
 
-	ENGINE_API void FetchData(const ITargetPlatform* InPlatform);
+	ENGINE_API bool FetchData(const ITargetPlatform* InPlatform);
 	
 	ENGINE_API void Update(struct FCompressedAnimSequence& CompressedData) const;
 
