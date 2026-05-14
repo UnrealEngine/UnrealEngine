@@ -6,7 +6,14 @@
 #define UE_API DOWNLINKBANDWIDTHMANAGER_API
 #define UE_INVALID_BANDWIDTH_SERVICE_HANDLE -1
 
+#include "ProfilingDebugging/CsvProfilerConfig.h"
+
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthManager, Log, All);
+
+#if CSV_PROFILER_STATS
+#include "ProfilingDebugging/CsvProfiler.h"
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(DOWNLINKBANDWIDTHMANAGER_API, BandwidthAllocator);
+#endif
 
 // Usage for this callback will receive a parameter in Kbps
 using FOnBandwidthUpdate = TUniqueFunction<void(int32&&)>;
@@ -108,6 +115,7 @@ struct FBandwidthAllocatorTelemetry
 	int32 DecisionCount = 0;
 	int32 ReallocationCount = 0;
 	int32 AllocatorErrors = 0;
+	bool bInGameplay = false;
 	bool bMeasurementSuccess = false;
 	FString MeasurementResult; // "Success", "Failed", "NotAttempted"
 	// Measurement quality
@@ -184,6 +192,11 @@ private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
 
+#if CSV_PROFILER_STATS
+	// Emits allocator state, per-tick deltas, and measurement data to the CSV profiler
+	void UpdateCsvStats();
+#endif
+
 	// Source of Bandwidth Assignment
 	void DistributeBandwidth();
 
@@ -237,6 +250,12 @@ private:
 
 	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
 	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;
+
+#if CSV_PROFILER_STATS
+	int32 CsvPreviousDecisionCount = 0;
+	int32 CsvPreviousReallocationCount = 0;
+	int32 CsvPreviousAllocatorErrors = 0;
+#endif
 
 	// Delegate to be triggered when rollout CVars are set
 	UE::BandwidthManager::FOnCVarSetSubscription CVarSubscriptionDelegate;
