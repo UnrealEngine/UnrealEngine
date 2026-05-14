@@ -2267,7 +2267,7 @@ namespace UE::Mutable::Private
 				const bool bReshapeVertices = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeVertices);
 
 
-				if (Shape)
+				if (Shape && !Shape->GetVertexBuffers().IsDescriptor())
 				{
 					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
 
