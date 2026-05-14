@@ -80,6 +80,16 @@ namespace Chaos
 
 		}
 
+		int32 FPBDIslandGroupManager::GetMaxSerialConstraintBatches(const int32 ContainerId) const
+		{
+			int32 MaxBatches = 0;
+			for (int32 GroupIndex = 0; GroupIndex < NumActiveGroups; ++GroupIndex)
+			{
+				MaxBatches = FMath::Max(MaxBatches, IslandGroups[GroupIndex]->GetNumSerialConstraintBatches(ContainerId));
+			}
+			return MaxBatches;
+		}
+
 		void FPBDIslandGroupManager::AddConstraintContainer(FPBDConstraintContainer& ConstraintContainer, const int32 Priority)
 		{
 			const int32 ContainerId = ConstraintContainer.GetContainerId();

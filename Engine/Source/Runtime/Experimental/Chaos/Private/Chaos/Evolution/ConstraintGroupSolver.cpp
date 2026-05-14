@@ -224,6 +224,15 @@ namespace Chaos
 			return bUserTriggeredParallelSolve || bPartitioningTriggeredParallelSolve;
 		}
 
+		int32 FPBDConstraintGroupSolver::GetNumSerialConstraintBatches(const int32 ContainerId) const
+		{
+			if (ConstraintContainerSolvers.IsValidIndex(ContainerId) && ConstraintContainerSolvers[ContainerId].IsValid())
+			{
+				return ConstraintContainerSolvers[ContainerId]->GetConstraintsBatchIndices().Num();
+			}
+			return 0;
+		}
+
 		template<typename Lambda>
 		void FPBDConstraintGroupSolver::DispatchUpdateSolverBodies(Lambda UpdateSolverBodies, const FReal Dt)
 		{

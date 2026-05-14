@@ -176,6 +176,12 @@ namespace Chaos
 			*/
 			CHAOS_API const bool SolveInParallel() const;
 
+			/**
+			 * Returns the number of serial constraint batches for the given ContainerId.
+			 * Returns 0 if partitioning is disabled or the container doesn't exist in this group.
+			*/
+			UE_INTERNAL int32 GetNumSerialConstraintBatches(const int32 ContainerId) const;
+
 		protected:
 
 			// Loop over the range of constraints and apply the lambda. The range is treats constraints of all types as a contiguous list

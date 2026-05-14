@@ -108,6 +108,12 @@ namespace Chaos
 			inline FPBDIslandConstraintGroupSolver* GetGroup(const int32 GroupIndex) { return IslandGroups[GroupIndex].Get(); }
 
 			/**
+			 * Returns the max number of serial constraint batches for the given ContainerId across all active island groups.
+			 * Returns 0 if partitioning is disabled or no group has batches for the given container.
+			*/
+			UE_INTERNAL int32 GetMaxSerialConstraintBatches(const int32 ContainerId) const;
+
+			/**
 			 * Pull all the active islands from the IslandManager and assign to groups.
 			 * @return 
 			*/
