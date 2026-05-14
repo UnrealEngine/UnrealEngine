@@ -188,8 +188,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 				+ SSegmentedControl<EMeshVertexAttributePaintToolColorMode>::Slot(EMeshVertexAttributePaintToolColorMode::FullMaterial)
 				.Text(LOCTEXT("MaterialMode", "Full Material"))
 				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MaterialModeTooltip", "Displays normal mesh materials with textures."), UMeshVertexAttributePaintToolBase::MaterialColorDisplayInputChord))
-				+ SSegmentedControl<EMeshVertexAttributePaintToolColorMode>::Slot(EMeshVertexAttributePaintToolColorMode::Polygroup)
-				.Text(LOCTEXT("PolygroupMode", "Polygroup"))
 			]
 		];
 	}
@@ -420,9 +418,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 			TSharedRef<SColorGradientEditor> MaterialRampWidget =
 				MakeColorRampWidget(EMeshVertexAttributePaintToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
 
-			TSharedRef<SColorGradientEditor> PolygroupRampWidget =
-				MakeColorRampWidget(EMeshVertexAttributePaintToolColorMode::Polygroup, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
-
 			EditModeCategory.AddCustomRow(LOCTEXT("ColorRampCategory", "Color Ramp"), false)
 			.WholeRowContent()
 			[
@@ -453,11 +448,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 				.AutoHeight()
 				[
 					MaterialRampWidget
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					PolygroupRampWidget
 				]
 			];
 		}
