@@ -275,8 +275,8 @@ static void VisualizeMobileDynamicCSMSubjectCapsules(FViewInfo& View, FLightScen
 			{
 				// all culling modes draw the receiver frustum.
 				FViewElementPDI ShadowFrustumPDI(&View, nullptr, nullptr);
-				FMatrix Reciever(ProjectedShadowInfo->InvReceiverInnerMatrix);
-				DrawFrustumWireframe(&ShadowFrustumPDI, Reciever * FTranslationMatrix(-ProjectedShadowInfo->PreShadowTranslation), FColor::Cyan, 0);
+				FMatrix Receiver(ProjectedShadowInfo->InvReceiverInnerMatrix);
+				DrawFrustumWireframe(&ShadowFrustumPDI, Receiver * FTranslationMatrix(-ProjectedShadowInfo->PreShadowTranslation), FColor::Cyan, 0);
 			}
 		}
 		break;
@@ -370,42 +370,67 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 	return TaskData;
 }
 
-// generate a single FProjectedShadowInfo to encompass LightSceneInfo.
-// Used to determine whether a mesh is within shadow range only.
+// Build a single FProjectedShadowInfo whose bounds encompass the entire CSM receiver range
+// (near + far cascades), used for the "is this primitive a CSM receiver?" test.
 bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& VisibleLightInfos, FLightSceneInfo* LightSceneInfo, FProjectedShadowInfo& OUTSingleCascadeInfo)
 {
-	bool bSuccess = false;
-	
-	int32 ViewMaxCascades = View.MaxShadowCascades;
-	View.MaxShadowCascades = 1;
-	
-	FWholeSceneProjectedShadowInitializer WholeSceneInitializer;
-	if (LightSceneInfo->Proxy->GetViewDependentWholeSceneProjectedShadowInitializer(View, 0, LightSceneInfo->IsPrecomputedLightingValid(), WholeSceneInitializer))
+	const FLightSceneProxy* Proxy = LightSceneInfo->Proxy;
+	const bool bPrecomputedLightingIsValid = LightSceneInfo->IsPrecomputedLightingValid();
+
+	const float SplitNear = View.NearClippingDistance;
+	const float SplitFar = Proxy->GetMaxShadowReceiverDistance(View, bPrecomputedLightingIsValid);
+	if (SplitFar <= SplitNear)
 	{
-		// Create the projected shadow info.
-		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
-		if (VisibleLightInfo.AllProjectedShadows.Num())
-		{
-			// Use a pre-existing cascade tile for resolution.
-			FIntPoint ShadowBufferResolution;
-			ShadowBufferResolution.X = VisibleLightInfo.AllProjectedShadows[0]->ResolutionX;
-			ShadowBufferResolution.Y = VisibleLightInfo.AllProjectedShadows[0]->ResolutionY;
-			uint32 ShadowBorder = VisibleLightInfo.AllProjectedShadows[0]->BorderSize;
-			OUTSingleCascadeInfo.SetupWholeSceneProjection(
-				LightSceneInfo,
-				&View,
-				WholeSceneInitializer,
-				ShadowBufferResolution.X,
-				ShadowBufferResolution.Y,
-				ShadowBufferResolution.X,
-				ShadowBufferResolution.Y,
-				ShadowBorder
-			);
-			bSuccess = true;
-		}
+		return false;
 	}
-	View.MaxShadowCascades = ViewMaxCascades;
-	return bSuccess;
+
+	const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
+	if (VisibleLightInfo.AllProjectedShadows.Num() == 0)
+	{
+		return false;
+	}
+
+	FWholeSceneProjectedShadowInitializer WholeSceneInitializer;
+	FShadowCascadeSettings& Cascade = WholeSceneInitializer.CascadeSettings;
+
+	FSphere Bounds = Proxy->GetShadowSplitBoundsDepthRange(View, View.ViewMatrices.GetViewOrigin(), SplitNear, SplitFar, &Cascade);
+	Bounds.W = FMath::CeilToFloat(Bounds.W);
+
+	const float ShadowExtent = Bounds.W / FMath::Sqrt(3.0f);
+	const FBoxSphereBounds SubjectBounds(Bounds.Center, FVector(ShadowExtent, ShadowExtent, ShadowExtent), Bounds.W);
+
+	WholeSceneInitializer.PreShadowTranslation      = -Bounds.Center;
+	WholeSceneInitializer.WorldToLight              = FInverseRotationMatrix(Proxy->GetDirection().GetSafeNormal().Rotation());
+	WholeSceneInitializer.Scales                    = FVector2D(1.0f / Bounds.W, 1.0f / Bounds.W);
+	WholeSceneInitializer.SubjectBounds             = FBoxSphereBounds(FVector::ZeroVector, SubjectBounds.BoxExtent, SubjectBounds.SphereRadius);
+	WholeSceneInitializer.WAxis                     = FVector4(0, 0, 0, 1);
+	WholeSceneInitializer.MinLightW                 = FMath::Min<float>(-UE_OLD_HALF_WORLD_MAX, -SubjectBounds.SphereRadius);
+	WholeSceneInitializer.MaxDistanceToCastInLightW = SubjectBounds.SphereRadius - WholeSceneInitializer.MinLightW;
+	WholeSceneInitializer.bRayTracedDistanceField   = false;
+
+	Cascade.SplitNear         = SplitNear;
+	Cascade.SplitFar          = SplitFar;
+	Cascade.FadePlaneOffset   = SplitFar;
+	Cascade.FadePlaneLength   = 0.0f;
+	Cascade.ShadowSplitIndex  = 0;
+	Cascade.bFarShadowCascade = false;
+
+	const FProjectedShadowInfo* Existing = VisibleLightInfo.AllProjectedShadows[0];
+	OUTSingleCascadeInfo.SetupWholeSceneProjection(
+		LightSceneInfo,
+		&View,
+		WholeSceneInitializer,
+		Existing->ResolutionX,
+		Existing->ResolutionY,
+		Existing->ResolutionX,
+		Existing->ResolutionY,
+		Existing->BorderSize
+	);
+
+	// SetupWholeSceneProjection re-queries ShadowBounds from the proxy using cascade 0,
+	// which loses the full near+far CSM range. Restore the sphere we actually built from.
+	OUTSingleCascadeInfo.ShadowBounds = FSphere(Bounds.Center, Bounds.W);
+	return true;
 }
 
 // Build visibility lists of CSM receivers and non-csm receivers.
