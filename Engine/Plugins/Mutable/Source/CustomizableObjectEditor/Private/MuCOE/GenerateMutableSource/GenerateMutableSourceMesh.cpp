@@ -1882,7 +1882,7 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 }
 
 
-TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, UEdGraphPin* MeshPin, const TArray<FString>& MorphTargetNames, FMutableGraphGenerationContext& GenerationContext)
+TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, UEdGraphPin* MeshPin, FMutableGraphGenerationContext& GenerationContext)
 {
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 	TArray<FMorphNodeData> OutMorphData;
@@ -1894,20 +1894,19 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 			Node->SetRefreshNodeWarning();
 		}
 
-		TArray<UEdGraphPin*> MorphPins = TypedNodeMeshMorphStackDef->GetAllNonOrphanPins();
-
-		for (const UEdGraphPin* MorphPin : MorphPins)
+		const TArray<FEdGraphPinReference>& MorphPins = TypedNodeMeshMorphStackDef->MorphTargetPinReferences;
+		for (const FEdGraphPinReference& MorphPin : MorphPins)
 		{
-			FString MorphPinName = MorphPin->GetName();
-			// The pin name has an extra _Morph suffix at the end when compared to morph target names
-			MorphPinName.RemoveFromEnd(TEXT("_Morph"), ESearchCase::CaseSensitive);
-
-			if (MorphPin->LinkedTo.Num() && MorphTargetNames.Contains(MorphPinName))
+			const UEdGraphPin* MorphPinPointer = MorphPin.Get();
+			check(MorphPinPointer);
+			
+			if (MorphPinPointer->LinkedTo.Num())
 			{
 				// Generate Factor
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPin, GenerationContext);
-
-				OutMorphData.Add({ Node, FName(MorphPinName), FactorNode, MeshPin});
+				const FName MorphTargetName = TypedNodeMeshMorphStackDef->GetMorphTargetName(*MorphPinPointer);
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPinPointer, GenerationContext);
+			
+				OutMorphData.Add({ Node, MorphTargetName, FactorNode, MeshPin});
 			}
 		}
 	}
@@ -1919,7 +1918,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
 				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
-				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, MorphTargetNames, GenerationContext);
+				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, GenerationContext);
 				GenerationContext.MacroNodesStack.Pop();
 			}
 			else
@@ -1947,7 +1946,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
-				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, MorphTargetNames, GenerationContext);
+				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, GenerationContext);
 			}
 		}
 		else
@@ -2199,8 +2198,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			{
 				UE::Mutable::Private::NodeMeshPtr BaseMesh = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 				
-				const TArray<FString> MorphTargetNames = TypedNodeMeshMorphStackApp->GetMorphList();
-				TArray<FMorphNodeData> MorphDataArray = GenerateMeshMorphStackDefinition(ConnectedPin, TypedNodeMeshMorphStackApp->GetMeshPin(), MorphTargetNames, GenerationContext);
+				TArray<FMorphNodeData> MorphDataArray = GenerateMeshMorphStackDefinition(ConnectedPin, TypedNodeMeshMorphStackApp->GetMeshPin(), GenerationContext);
 				
 				if (MorphDataArray.Num())
 				{

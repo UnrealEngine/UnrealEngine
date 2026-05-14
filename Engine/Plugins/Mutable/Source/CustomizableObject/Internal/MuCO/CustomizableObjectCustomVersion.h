@@ -271,6 +271,8 @@ struct FCustomizableObjectCustomVersion
 		SkeletalMeshBreakMaterialPinType,
 
 		MorphReshapeMigratedToReshapeNode,
+		
+		MorphStackDefinition_RemovedMorphAutoPopulate,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

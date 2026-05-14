@@ -52,6 +52,7 @@
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshTransformInMesh.h"
@@ -656,6 +657,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		const UE::Mutable::Private::NodeSkeletalMeshTransform* NodeSkeletalMeshTransform = StaticCast<UE::Mutable::Private::NodeSkeletalMeshTransform*>(ParentNode);
 		AddChildFunc(NodeSkeletalMeshTransform->Source.get(), TEXT("SOURCE"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak* NodeSkeletalMeshObjectBreak = StaticCast<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshObjectBreak->SkeletalMeshObject.get(), TEXT("SKELETAL MESSH OBJECT"));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConstant::GetStaticType())
