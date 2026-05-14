@@ -222,6 +222,72 @@ public:
 	FCreateLeafConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+UENUM()
+enum class EPrimitiveCollisionShapeDataflowEnum : uint8
+{
+	Sphere,
+	Box,
+	Capsule,
+};
+
+/**
+ * Sets the ExternalCollisions attribute on each selected transform to a primitive shape
+ * (sphere / box / capsule) auto-fitted to that bone's geometry bounds. Any existing
+ * ExternalCollisions entry on the selected transforms is REPLACED.
+ *
+ * Shapes written here flow through the same runtime path used by static-mesh-imported
+ * primitive collisions: the GeometryCollection asset must have bImportCollisionFromSource
+ * enabled for the simulation to consume them.
+ *
+ * Empty/unconnected selection authors the shape on all rigid-leaf transforms.
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Experimental))
+struct FSetExternalCollisionsFromPrimitiveDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSetExternalCollisionsFromPrimitiveDataflowNode, "SetExternalCollisionsFromPrimitive", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/** Transforms to author the shape on. If unconnected or empty, all rigid-leaf transforms are used. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection OptionalSelectionFilter;
+
+	/** Which primitive shape to author. Size is fitted automatically to each bone's geometry bounds. */
+	UPROPERTY(EditAnywhere, Category = "Shape")
+	EPrimitiveCollisionShapeDataflowEnum Shape = EPrimitiveCollisionShapeDataflowEnum::Box;
+
+	/** Uniform multiplier applied to the auto-fitted shape extents. 1.0 = exact AABB fit; >1 pads out, <1 shrinks. */
+	UPROPERTY(EditAnywhere, Category = "Shape", meta = (DataflowInput, ClampMin = "0.01"))
+	float Scale = 1.0f;
+
+	/** For Box and Capsule: orient the shape along the bone geometry's principal axes (PCA over vertices) for a tighter fit. Off = axis-aligned (AABB) fit. No effect on Sphere (rotation-invariant). */
+	UPROPERTY(EditAnywhere, Category = "Shape", meta = (
+		EditCondition = "Shape != EPrimitiveCollisionShapeDataflowEnum::Sphere", EditConditionHides))
+	bool bAlignToPrincipalAxis = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override
+	{
+		return true;
+	}
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+	void GetBoneSelection(UE::Dataflow::FContext& Context, const FManagedArrayCollection& InCollection, TArray<int32>& OutSelection) const;
+
+public:
+	FSetExternalCollisionsFromPrimitiveDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FSimplifyConvexHullsDataflowNode : public FDataflowNode
 {
