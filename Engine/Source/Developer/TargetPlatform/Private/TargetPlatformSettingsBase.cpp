@@ -125,16 +125,9 @@ bool FTargetPlatformSettingsBase::UsesMobileDBuffer() const
 
 bool FTargetPlatformSettingsBase::UsesASTCHDR() const
 {
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.ASTCTextureCompressor"));
-	const bool bUsesARMCompressor = (CVar ? (CVar->GetInt() != 0) : false);
-
 	static IConsoleVariable* CVarASTCHDR = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.AllowASTCHDRProfile"));
-	const bool bUsesASTCHDR = (CVarASTCHDR ? (CVarASTCHDR->GetInt() != 0) : false);
-
-	return (bUsesARMCompressor && bUsesASTCHDR);
+	return (CVarASTCHDR ? (CVarASTCHDR->GetInt() != 0) : false);
 }
-
-
 
 FName FTargetPlatformSettingsBase::GetFallbackASTCHDR() const
 {

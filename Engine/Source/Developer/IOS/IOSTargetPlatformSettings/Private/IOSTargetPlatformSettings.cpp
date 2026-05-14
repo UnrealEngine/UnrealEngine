@@ -147,11 +147,7 @@ bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Featur
 			return UsesDistanceFields();
 
 		case ETargetPlatformFeatures::NormalmapLAEncodingMode:
-		{
-			static IConsoleVariable* CompressorCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.ASTCTextureCompressor"));
-			const bool bUsesARMCompressor = (CompressorCVar ? (CompressorCVar->GetInt() != 0) : false);
-			return bUsesARMCompressor;
-		}
+			return true;
 
 		case ETargetPlatformFeatures::SupportsMultipleConnectionTypes:
 			return true;
