@@ -1616,6 +1616,25 @@ bool FRigMapperMathOpTest::RunTest(const FString& InParameters)
 			return false;
 		}
 	}
+	// MathOp too many inputs: Abs is unary, giving it 2 inputs should warn but stay valid
+	{
+		URigMapperDefinition* Def = MakeMathOpDefinition(
+			ERigMapperMathOperation::Abs,
+			{ MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")) });
+
+		FRigMapperValidationContext Context;
+		const bool bIsValid = Def->IsDefinitionValid(&Context, /*bWarn=*/false, /*bForce=*/true);
+		if (!bIsValid)
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Abs with 2 inputs should stay valid (warning, not error)")
+				return false;
+		}
+		if (!Context.HasWarnings() || Context.HasErrors())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Abs with 2 inputs should produce exactly a warning (no errors)")
+				return false;
+		}
+	}
 
 	return true;
 }
