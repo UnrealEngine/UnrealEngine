@@ -59,6 +59,10 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include <detours/detours.h>
 #include <stdio.h>
 
+#if UBA_USE_MIMALLOC
+extern "C" bool _mi_prim_random_buf(void* buf, size_t buf_len);
+#endif
+
 namespace uba
 {
 	extern HANDLE g_hostProcess;
@@ -972,22 +976,18 @@ void PreInit(const DetoursPayload& payload)
 			FatalError(1349, L"Failed to reserve memory for cl.exe (%u)", GetLastError());
 	}
 
-	auto preloadDll = [](const tchar* dll)
-		{
-			DEBUG_LOG(L"Preloading %s", dll);
-			if (!LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
-				FatalError(1351, L"Failed to preload %s (%u)", dll, GetLastError());
-		};
+	
+	#if UBA_USE_MIMALLOC
+	_mi_prim_random_buf(nullptr, 0); // Mimalloc loads bcrypt and can deadlock processes, let's call this to initialize static variable
+	#endif
 
-	// Mimalloc loads bcrypt and can deadlock processes, so we might just as well load it ourselves
-	if (g_useMiMalloc)
-	{
-		preloadDll(TC("bcrypt.dll"));
-		preloadDll(TC("bcryptprimitives.dll"));
-	}
 	if (const tchar* const* preloads = g_rules->LibrariesToPreload())
 		for (auto it = preloads; *it; ++it)
-			preloadDll(*it);
+		{
+			DEBUG_LOG(L"Preloading %s", *it);
+			if (!LoadLibraryExW(*it, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
+				FatalError(1351, L"Failed to preload %s (%u)", *it, GetLastError());
+		}
 }
 
 struct PatchImportInfo
