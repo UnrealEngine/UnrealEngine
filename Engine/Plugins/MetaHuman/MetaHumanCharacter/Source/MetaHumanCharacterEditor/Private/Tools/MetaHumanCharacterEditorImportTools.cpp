@@ -410,9 +410,18 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	bool bConformedFaceStateFromBody = false;
 	if (!ImportOptions.bIsolateHeadFromBody)
 	{
-		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
+		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead && !BodyParams.bTargetIsInMetaHumanAPose)
 		{
 			constexpr bool bUpdateFaceStateFromBody = true;
+			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
+			if (bConformCompleted)
+			{
+				bConformedFaceStateFromBody = true;
+			}
+		}
+		else if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
+		{
+			constexpr bool bUpdateFaceStateFromBody = false;
 			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
 			if (bConformCompleted)
 			{
@@ -987,7 +996,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	bool bConformedFaceStateFromBody = false;
 	if (!ImportOptions.bIsolateHeadFromBody)
 	{
-		if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
+		if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead && !BodyParams.bTargetIsInMetaHumanAPose)
 		{
 			constexpr bool bUpdateFaceStateFromBody = true;
 			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
@@ -995,6 +1004,11 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 			{
 				bConformedFaceStateFromBody = true;
 			}
+		}
+		else if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
+		{
+			constexpr bool bUpdateFaceStateFromBody = false;
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
 		}
 		else if (ImportedMetaHumanBodyTemplate)
 		{
