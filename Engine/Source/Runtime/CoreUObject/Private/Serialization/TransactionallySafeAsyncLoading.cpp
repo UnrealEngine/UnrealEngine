@@ -275,14 +275,27 @@ public:
 					{
 						ensure(MapPayload->IsStillValid());
 
-						UPackage* const Package = MapPayload->GetPackage().Get();
+						UPackage* Package = MapPayload->GetPackage().Get();
 
 						// Now that the package has come into actual use we rename it to the actual
 						// package name that it originally was conceived with, making it discoverable
 						// in `FindObject` calls.
 						if (Package)
 						{
-							Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+							// Redirectors will cause a package to have appeared as the redirecting package also
+							// causes the redirected package to be loaded. So even though when we began to load
+							// the package didn't exist, we must check *again* that the package doesn't exist
+							// before we try and rename, otherwise we'd try and rename a package over one with the
+							// same name and explode.
+							UPackage* const Existing = FindObject<UPackage>(nullptr, *CustomPackageName.ToString());
+							if (Existing && Existing != Package)
+							{
+								Package = Existing;
+							}
+							else
+							{
+								Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+							}
 						}
 
 						InCompletionDelegate.ExecuteIfBound(CustomPackageName, Package, MapPayload->Result);

@@ -6,6 +6,7 @@
 #include "MyAutoRTFMTestObject.h"
 #include "Misc/PackageName.h"
 #include "UObject/LinkerInstancingContext.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobalsInternal.h"
@@ -171,6 +172,40 @@ struct AUTORTFM_DISABLE FPackageScopedMaker final
 		REQUIRE(FindObject<UObject>(nullptr, *PackageName) == nullptr);
 
 		ShouldDeferPackageCreation = EShouldDeferPackageCreation::No;
+	}
+};
+
+// Creates a .uasset on disk whose only export is a UObjectRedirector pointing
+// at the given destination. Mirrors FPackageScopedMaker -- save, verify, then
+// GC out of memory so subsequent loads exercise the real loader path.
+struct AUTORTFM_DISABLE FRedirectorScopedMaker final
+{
+	FString PackageName;
+	FString PackagePath;
+
+	FRedirectorScopedMaker(FString InPackageName, UObject* DestinationObject) :
+		PackageName(InPackageName),
+		PackagePath(FPackageName::LongPackageNameToFilename(*InPackageName, FPackageName::GetAssetPackageExtension()))
+	{
+		if (FPackageName::DoesPackageExist(PackageName))
+		{
+			REQUIRE(IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackagePath, false));
+			REQUIRE(IPlatformFile::GetPlatformPhysical().DeleteFile(*PackagePath));
+		}
+
+		FlushAsyncLoading();
+
+		UPackage* const Package = CreatePackage(*PackageName);
+		UObjectRedirector* const Redirector = NewObject<UObjectRedirector>(Package, ObjectName, RF_Public | RF_Standalone);
+		Redirector->DestinationObject = DestinationObject;
+		Package->MarkAsFullyLoaded();
+
+		REQUIRE(UPackage::SavePackage(Package, Redirector, *PackagePath, FSavePackageArgs()));
+		REQUIRE(FindObject<UObject>(nullptr, *PackageName) != nullptr);
+
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		REQUIRE(FindObject<UObject>(nullptr, *PackageName) == nullptr);
 	}
 };
 
@@ -995,6 +1030,110 @@ TEST_CASE("UPackage.AsyncLoading")
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
 
 			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Redirect: sync-load a package that is itself a redirector")
+	{
+		FString RealName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Real"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker RealMaker(RealName);
+
+		UPackage* const RealPackage = LoadPackage(nullptr, *RealName, LOAD_None);
+		REQUIRE(RealPackage);
+		UObject* const RealObject = FindObject<UObject>(RealPackage, ObjectName);
+		REQUIRE(RealObject);
+
+		FString RedirName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Redir"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FRedirectorScopedMaker RedirMaker(RedirName, RealObject);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const Loaded = LoadPackage(nullptr, *RedirName, LOAD_None);
+			REQUIRE(Loaded);
+			REQUIRE(Loaded->GetFName() == FName(*RedirName));
+		});
+	}
+
+	SECTION("Redirect: load a redirector inside a transaction and reach its destination")
+	{
+		FString RealName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Real"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker RealMaker(RealName);
+
+		UPackage* const RealPackage = LoadPackage(nullptr, *RealName, LOAD_None);
+		REQUIRE(RealPackage);
+		UMyAutoRTFMTestObject* const RealObject = FindObject<UMyAutoRTFMTestObject>(RealPackage, ObjectName);
+		REQUIRE(RealObject);
+
+		FString RedirName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Redir"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FRedirectorScopedMaker RedirMaker(RedirName, RealObject);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const LoadedRedir = LoadPackage(nullptr, *RedirName, LOAD_None);
+			REQUIRE(LoadedRedir);
+			REQUIRE(LoadedRedir->GetFName() == FName(*RedirName));
+
+			UObjectRedirector* const Redirector = FindObject<UObjectRedirector>(LoadedRedir, ObjectName);
+			REQUIRE(Redirector);
+			REQUIRE(Redirector->DestinationObject);
+
+			UMyAutoRTFMTestObject* const Destination = Cast<UMyAutoRTFMTestObject>(Redirector->DestinationObject);
+			REQUIRE(Destination);
+			REQUIRE(Destination->GetOutermost()->GetFName() == FName(*RealName));
+			REQUIRE(Destination->Value == 42);
+		});
+	}
+
+	SECTION("Redirect: concurrent load through redirector while sync-loading the target")
+	{
+		FString TargetName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Target"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker TargetMaker(TargetName);
+
+		UPackage* const TargetPackage = LoadPackage(nullptr, *TargetName, LOAD_None);
+		REQUIRE(TargetPackage);
+		UObject* const TargetObject = FindObject<UObject>(TargetPackage, ObjectName);
+		REQUIRE(TargetObject);
+
+		FString RedirName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Redir"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FRedirectorScopedMaker RedirMaker(RedirName, TargetObject);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FLoadPackageAsyncDelegate Delegate;
+			const int32 RedirReq = LoadPackageAsync(RedirName, Delegate);
+
+			UPackage* const Loaded = LoadPackage(nullptr, *TargetName, LOAD_None);
+			REQUIRE(Loaded);
+			REQUIRE(Loaded->GetFName() == FName(*TargetName));
+
+			FlushAsyncLoading(RedirReq);
+		});
+	}
+
+	SECTION("Redirect: trash a redirector package then sync-load it again in a transaction")
+	{
+		FString RealName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Real"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker RealMaker(RealName);
+
+		UPackage* const RealPackage = LoadPackage(nullptr, *RealName, LOAD_None);
+		REQUIRE(RealPackage);
+		UObject* const RealObject = FindObject<UObject>(RealPackage, ObjectName);
+		REQUIRE(RealObject);
+
+		FString RedirName(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d_Redir"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FRedirectorScopedMaker RedirMaker(RedirName, RealObject);
+
+		UPackage* const RedirPackage = LoadPackage(nullptr, *RedirName, LOAD_None);
+		REQUIRE(RedirPackage);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			TrashObject(RedirPackage);
+
+			UPackage* const Reloaded = LoadPackage(nullptr, *RedirName, LOAD_None);
+			REQUIRE(Reloaded);
+			REQUIRE(Reloaded->GetFName() == FName(*RedirName));
+			REQUIRE(RedirPackage != Reloaded);
 		});
 	}
 }
