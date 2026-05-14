@@ -153,7 +153,7 @@ struct FPluginTemplateDescriptionToolsetInfo
 	bool bCanBePlacedInEngine = false;
 };
 
-/// Tools for creating and querying Unreal plugins
+/// Tools for creating, editing, enabling, and querying Unreal plugins
 UCLASS(BlueprintType, MinimalAPI)
 class UPluginToolset : public UToolsetDefinition
 {
