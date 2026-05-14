@@ -314,7 +314,7 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQuery(const FSceneSnapQueryReq
 	}
 
 	// Early-exit if snapping is globally disabled. Editor Snapping always operates on current settings
-	if (!QueriesAPI->GetCurrentSnappingSettings().bEnableSnapping)
+	if (!QueriesAPI->GetCurrentSnappingSettings().bIsSnappingActive)
 	{
 		return false;
 	}
