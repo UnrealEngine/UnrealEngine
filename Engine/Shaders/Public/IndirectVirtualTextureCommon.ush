@@ -11,6 +11,7 @@ struct FIndirectVirtualTextureInfo
 	uint BlockY;
 	uint BlockWidth;
 	uint BlockHeight;
+	uint MaxLevel;
 };
 
 FIndirectVirtualTextureUniform GetIndirectVirtualTextureUniform(uint4 MaterialTextureCollectionPackedUniforms0, uint4 MaterialTextureCollectionPackedUniforms1
@@ -45,8 +46,9 @@ FIndirectVirtualTextureInfo UnpackIndirectVirtualTexture(in FIndirectVirtualText
 	FIndirectVirtualTextureInfo Out = (FIndirectVirtualTextureInfo)0;
 	Out.BlockX      = Entry.PackedCoordinateAndSize.x  & 0xFFFF;
 	Out.BlockY      = Entry.PackedCoordinateAndSize.x >> 16;
-	Out.BlockWidth  = Entry.PackedCoordinateAndSize.y  & 0xFFFF;
-	Out.BlockHeight = Entry.PackedCoordinateAndSize.y >> 16;
+	Out.BlockWidth  = Entry.PackedCoordinateAndSize.y & 0xFFF;
+	Out.BlockHeight = (Entry.PackedCoordinateAndSize.y >> 12) & 0xFFF;
+	Out.MaxLevel    = Entry.PackedCoordinateAndSize.y >> 24;
 	return Out;
 }
 
@@ -59,8 +61,7 @@ VTPageTableUniform UnpackIndirectVirtualTexturePageTableUniform(in FIndirectVirt
 	// Allow packing textures of different sizes and in turn number of mip levels
 	// So, to avoid lower physical mip levels "leaking" in, limit the level
 	// to that of this entry only.
-	// TODO[MP]: We could probably pack this as part of PackedCoordinateAndSize.y
-	Out.MaxLevel = log2(max(Info.BlockWidth, Info.BlockHeight));
+	Out.MaxLevel = Info.MaxLevel;
 	
 	// This avoids both:
 	//  1. Re-mapping the UV coordinates manually from 0-1 to the physical region

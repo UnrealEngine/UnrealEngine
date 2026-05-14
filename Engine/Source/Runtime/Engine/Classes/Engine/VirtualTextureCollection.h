@@ -46,6 +46,9 @@ public: /** FRenderResource */
 
 		// Number of blocks in this entry
 		FUintVector2 BlockCount;
+
+		// From square allocation size
+		uint8 MaxLevel = 0;
 	};
 	
 	UE::HLSL::FIndirectVirtualTextureUniform GetVirtualPackedUniform() const;

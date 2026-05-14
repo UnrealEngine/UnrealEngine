@@ -2019,13 +2019,18 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					void** ResourceTablePhysicalTexturePtr = (void**)((uint8*)BufferCursor + 2 * SHADER_PARAMETER_POINTER_ALIGNMENT);
 					void** ResourceTablePhysicalSamplerPtr = (void**)((uint8*)BufferCursor + 3 * SHADER_PARAMETER_POINTER_ALIGNMENT);
 					
+					*ResourceTableBufferPtr = nullptr;
+					*ResourceTablePageTablePtr = nullptr;
+					*ResourceTablePhysicalTexturePtr = nullptr;
+					
 					if (FVirtualTextureCollectionResource* VirtualResource = static_cast<FVirtualTextureCollectionResource*>(Resource))
 					{
 						*ResourceTableBufferPtr          = VirtualResource->GetVirtualCollectionRHI();
 						*ResourceTablePageTablePtr       = VirtualResource->GetVirtualPageTable();
 						*ResourceTablePhysicalTexturePtr = VirtualResource->GetVirtualPhysicalTextureSRV();
 					}
-					else
+					
+					if (!*ResourceTableBufferPtr || !*ResourceTablePageTablePtr || !*ResourceTablePhysicalTexturePtr)
 					{
 						*ResourceTableBufferPtr          = GEmptyVertexBufferUInt4WithUAV->ShaderResourceViewRHI;
 						*ResourceTablePageTablePtr       = GBlackUintTexture->TextureRHI.GetReference();
