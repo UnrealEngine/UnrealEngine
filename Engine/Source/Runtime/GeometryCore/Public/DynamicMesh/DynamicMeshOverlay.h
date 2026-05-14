@@ -369,6 +369,19 @@ public:
 		return bIsSet;
 	}
 
+	/**
+	 * @return true if this overlay's per-triangle storage is large enough to cover every triangle
+	 *  in the parent mesh's ID space. When false, the overlay was not grown alongside the parent
+	 *  (e.g., triangles were added to the parent through a path that did not fire OnNewTriangle,
+	 *  or the on-disk data was deserialized with mismatched element-triangle counts) and any
+	 *  IsSetTriangle / GetTri* call for a triangle ID near MaxTriangleID() will read past the end
+	 *  of ElementTriangles.
+	 */
+	bool IsTriangleStorageValid() const
+	{
+		return ParentMesh != nullptr
+			&& static_cast<int32>(ElementTriangles.Num()) >= 3 * ParentMesh->MaxTriangleID();
+	}
 
 	/**
 	 * Build overlay topology from a predicate function, e.g. to build topology for sharp normals
