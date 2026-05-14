@@ -94,3 +94,24 @@ inline FRigPhysicsControlComponent* GetPhysicsControl(URigHierarchy& Hierarchy, 
 	return const_cast<FRigPhysicsControlComponent*>(
 		Cast<FRigPhysicsControlComponent>(CachedComponent.GetComponent(&Hierarchy)));
 }
+
+//======================================================================================================================
+// Returns the element index of the cached component's owning element, refreshing the cache first.
+// Caller is responsible for ensuring the cached component has a seeded key.
+inline int32 GetElementIndex(const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
+{
+	CachedRigComponent.UpdateCache(&Hierarchy);
+	const FRigBaseElement* Element = CachedRigComponent.GetElement();
+	// Since all components are owned, they must have an element.
+	check(Element);
+	return Element->GetIndex();
+}
+
+//======================================================================================================================
+// Fetches the global transform of the cached component's owning element using the cached index,
+// avoiding the FRigElementKey TMap lookup that Hierarchy.GetGlobalTransform(Key) performs.
+inline FTransform GetGlobalTransform(const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
+{
+	const int32 Index = GetElementIndex(Hierarchy, CachedRigComponent);
+	return Hierarchy.GetGlobalTransform(Index);
+}
