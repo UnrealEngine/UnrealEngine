@@ -970,6 +970,16 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 		ConvertRawR16G16DataToFColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
+	else if (Format == PF_G8)
+	{
+		ConvertRawR8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_R8G8)
+	{
+		ConvertRawR8G8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
 	else
 	{
 		// not supported yet
