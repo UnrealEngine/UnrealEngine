@@ -45,7 +45,7 @@ namespace UE::MetaHuman::Private
 
 	static const TArray<TPair<FText, FText>> DefaultShortcuts =
 	{
-		{ LOCTEXT("FocusPoint_ShortcutKey", "Focus Point"), LOCTEXT("FocusCamera_ShortcutValue", "CTRL + ALT + LMB Click")},
+		{ LOCTEXT("OrbitSelection_ShortcutKey", "Orbit Selection"), LOCTEXT("OrbitSelection_ShortcutValue", "CTRL + ALT + LMB Click")},
 		{ LOCTEXT("OrbitCamera_ShortcutKey", "Orbit"), LOCTEXT("OrbitCamera_ShortcutValue", "LMB Drag")},
 		{ LOCTEXT("PanCamera_ShortcutKey", "Pan"), LOCTEXT("PanCamera_ShortcutValue", "MMB")},
 		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "RMB Drag")}
