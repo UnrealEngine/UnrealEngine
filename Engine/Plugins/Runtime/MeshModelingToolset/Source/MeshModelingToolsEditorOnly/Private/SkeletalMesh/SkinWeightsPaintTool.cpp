@@ -33,6 +33,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ModelingToolTargetUtil.h"
 #include "Selection/PolygonSelectionMechanic.h"
+#include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
 
 #include "MeshDescription.h"
@@ -2754,7 +2755,9 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 		Mesh.Attributes()->EnablePrimaryColors();
 		Mesh.Attributes()->PrimaryColors()->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB){return true;}, 0.f);
 	});
-	SetDisplayVertexColors(WeightToolProperties->ColorMode != EWeightColorMode::FullMaterial);
+	const EWeightColorMode InitColorMode = WeightToolProperties->ColorMode;
+	SetDisplayVertexColors(InitColorMode != EWeightColorMode::FullMaterial && InitColorMode != EWeightColorMode::Polygroup);
+	SetPolygroupDisplayMode(InitColorMode == EWeightColorMode::Polygroup);
 	
 	// update vertices & triangle octrees (this must be done after PreviewMesh has been updated)
 	InitializeOctrees();
@@ -2853,7 +2856,8 @@ void USkinWeightsPaintToolProperties::SetSharedFalloffMode(const EWeightBrushFal
 void USkinWeightsPaintToolProperties::SetColorMode(EWeightColorMode InColorMode)
 {
 	ColorMode = InColorMode;
-	WeightTool->SetDisplayVertexColors(ColorMode!=EWeightColorMode::FullMaterial);
+	WeightTool->SetDisplayVertexColors(ColorMode != EWeightColorMode::FullMaterial && ColorMode != EWeightColorMode::Polygroup);
+	WeightTool->SetPolygroupDisplayMode(ColorMode == EWeightColorMode::Polygroup);
 	WeightTool->SetFocusInViewport();
 }
 
@@ -3184,6 +3188,9 @@ FVector4f USkinWeightsPaintTool::GetColorOfVertex(VertexIndex InVertexIndex, Bon
 			return Color;
 		}
 	case EWeightColorMode::FullMaterial:
+	case EWeightColorMode::Polygroup:
+		// Polygroup tinting is applied at the SceneProxy layer via the component's
+		// ColorOverrideMode; the per-vertex color is ignored. Same neutral fallback as FullMaterial.
 		return FLinearColor::White;
 	default:
 		checkNoEntry();
@@ -5552,6 +5559,16 @@ void USkinWeightsPaintTool::SetDisplayVertexColors(bool bShowVertexColors)
 	else
 	{
 		PreviewMesh->ClearOverrideRenderMaterial();
+	}
+}
+
+void USkinWeightsPaintTool::SetPolygroupDisplayMode(bool bEnable)
+{
+	if (UDynamicMeshComponent* MeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()))
+	{
+		MeshComponent->SetColorOverrideMode(bEnable
+			? EDynamicMeshComponentColorOverrideMode::Polygroups
+			: EDynamicMeshComponentColorOverrideMode::None);
 	}
 }
 

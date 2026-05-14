@@ -96,6 +96,7 @@ enum class EMeshVertexAttributePaintToolColorMode : uint8
 	Greyscale,
 	Ramp,
 	FullMaterial,
+	Polygroup,
 };
 
 // mirror direction mode
