@@ -8,6 +8,7 @@
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "GeometryCollection/GeometryCollectionConvexUtility.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
@@ -17,6 +18,14 @@
 #include "Dataflow/DataflowDynamicMeshDebugDrawMesh.h"
 #include "FractureEngineConvex.h"
 #include "DynamicMesh/DynamicMesh3.h"
+
+#include "Chaos/Sphere.h"
+#include "Chaos/Box.h"
+#include "Chaos/Capsule.h"
+#include "Chaos/ImplicitObjectTransformed.h"
+#include "Chaos/ImplicitObjectUnion.h"
+
+#include "PCA3.h"
 
 #include "Operations/MeshSelfUnion.h"
 #include "MeshQueries.h"
@@ -36,6 +45,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowConvexDecompositionSettingsNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateNegativeSpaceSphereCovering);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateLeafConvexHullsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetExternalCollisionsFromPrimitiveDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyConvexHullsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateNonOverlappingConvexHullsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGenerateClusterConvexHullsFromLeafHullsDataflowNode);
@@ -304,6 +314,543 @@ void FCreateLeafConvexHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Conte
 
 				UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
 			}
+		}
+	}
+}
+#endif
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
+FSetExternalCollisionsFromPrimitiveDataflowNode::FSetExternalCollisionsFromPrimitiveDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&OptionalSelectionFilter);
+	RegisterInputConnection(&Scale);
+	RegisterOutputConnection(&Collection, &Collection);
+
+	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
+	DebugDrawRenderSettings.Color = FLinearColor::Green;
+	DebugDrawRenderSettings.LineWidthMultiplier = 2.0;
+}
+
+namespace UE::Dataflow::Private
+{
+	// Capsule fit derived from PCA over a vertex cloud.
+	// LongAxis is a unit vector in bone-local space; HalfHeight is along LongAxis (cylinder
+	// portion only, excluding caps); Radius is perpendicular.
+	struct FCapsulePCAFit
+	{
+		FVector LongAxis = FVector::ZAxisVector;
+		FVector Center = FVector::ZeroVector;
+		float HalfHeight = 0.f;
+		float Radius = 0.f;
+	};
+
+	// Returns false if PCA fails (degenerate vertex set); caller falls back to AABB fit.
+	static bool ComputeCapsulePCAFit(TArrayView<const FVector3f> BoneVerts, FCapsulePCAFit& Out)
+	{
+		using namespace UE::Geometry;
+
+		if (BoneVerts.Num() < 2)
+		{
+			return false;
+		}
+
+		FPCA3f PCA;
+		if (!PCA.Compute(BoneVerts))
+		{
+			return false;
+		}
+
+		// Take the dominant eigenvector as a candidate axis; build an orthonormal frame off it.
+		FVector3f ZCand = PCA.Eigenvectors[0];
+		if (!ZCand.Normalize())
+		{
+			return false;
+		}
+
+		FVector3f XCand, YCand;
+		ZCand.FindBestAxisVectors(XCand, YCand);
+
+		// Project all verts onto each candidate axis to measure extent along the oriented frame.
+		auto Interval = [BoneVerts](const FVector3f& A) -> float
+		{
+			float Min = std::numeric_limits<float>::max();
+			float Max = std::numeric_limits<float>::lowest();
+			for (const FVector3f& V : BoneVerts)
+			{
+				const float P = FVector3f::DotProduct(V, A);
+				if (P < Min) Min = P;
+				if (P > Max) Max = P;
+			}
+			return Max - Min;
+		};
+
+		const float ExtX = Interval(XCand);
+		const float ExtY = Interval(YCand);
+		const float ExtZ = Interval(ZCand);
+
+		// Pick the longest axis as the capsule's long direction; Radius = half the diagonal of
+		// the other two extents. Mirrors BoneGeometryGenerators.cpp:823-838 but keeps the
+		// orientation as a single unit vector instead of a hand-built basis (which avoids the
+		// chirality flip a Swap() would introduce).
+		FVector3f LongAxis;
+		float Length, ExtA, ExtB;
+		if (ExtX >= ExtY && ExtX >= ExtZ)
+		{
+			LongAxis = XCand; Length = ExtX; ExtA = ExtY; ExtB = ExtZ;
+		}
+		else if (ExtY >= ExtZ)
+		{
+			LongAxis = YCand; Length = ExtY; ExtA = ExtX; ExtB = ExtZ;
+		}
+		else
+		{
+			LongAxis = ZCand; Length = ExtZ; ExtA = ExtX; ExtB = ExtY;
+		}
+
+		const float Radius = 0.5f * FMath::Sqrt(ExtA * ExtA + ExtB * ExtB);
+
+		Out.LongAxis = (FVector)LongAxis;
+		Out.Center = (FVector)PCA.Mean;
+		Out.Radius = Radius;
+		Out.HalfHeight = FMath::Max(0.5f * Length - Radius, 0.0f);
+		return true;
+	}
+
+	// Oriented bounding box fit derived from PCA over a vertex cloud.
+	// AxisX/Y/Z form a right-handed orthonormal frame in bone-local space;
+	// HalfExtent is along each axis; Center is the OBB center in bone-local space.
+	struct FBoxPCAFit
+	{
+		FVector AxisX;
+		FVector AxisY;
+		FVector AxisZ;
+		FVector Center;
+		FVector HalfExtent;
+	};
+
+	// Returns false if PCA fails (degenerate vertex set); caller falls back to AABB fit.
+	static bool ComputeBoxPCAFit(TArrayView<const FVector3f> BoneVerts, FBoxPCAFit& Out)
+	{
+		using namespace UE::Geometry;
+
+		if (BoneVerts.Num() < 2)
+		{
+			return false;
+		}
+
+		FPCA3f PCA;
+		if (!PCA.Compute(BoneVerts))
+		{
+			return false;
+		}
+
+		// Take the two largest eigenvectors and derive Z via cross product to guarantee a
+		// right-handed orthonormal frame (PCA returns orthogonal but not necessarily right-handed).
+		FVector AxisX = (FVector)PCA.Eigenvectors[0];
+		FVector AxisY = (FVector)PCA.Eigenvectors[1];
+		if (!AxisX.Normalize() || !AxisY.Normalize())
+		{
+			return false;
+		}
+		FVector AxisZ = FVector::CrossProduct(AxisX, AxisY);
+		if (!AxisZ.Normalize())
+		{
+			return false;
+		}
+		// Re-orthogonalize Y in case the two largest eigenvectors weren't quite orthonormal.
+		AxisY = FVector::CrossProduct(AxisZ, AxisX);
+
+		// Project all verts onto each axis to measure extent.
+		auto Interval = [BoneVerts](const FVector& A, float& Min, float& Max)
+		{
+			Min = std::numeric_limits<float>::max();
+			Max = std::numeric_limits<float>::lowest();
+			for (const FVector3f& V : BoneVerts)
+			{
+				const float P = (float)FVector::DotProduct((FVector)V, A);
+				if (P < Min) Min = P;
+				if (P > Max) Max = P;
+			}
+		};
+
+		float MinX, MaxX, MinY, MaxY, MinZ, MaxZ;
+		Interval(AxisX, MinX, MaxX);
+		Interval(AxisY, MinY, MaxY);
+		Interval(AxisZ, MinZ, MaxZ);
+
+		Out.AxisX = AxisX;
+		Out.AxisY = AxisY;
+		Out.AxisZ = AxisZ;
+		Out.HalfExtent = FVector(0.5 * (MaxX - MinX), 0.5 * (MaxY - MinY), 0.5 * (MaxZ - MinZ));
+		// OBB center reconstructed in bone-local space from per-axis midpoints.
+		Out.Center =
+			0.5 * (MinX + MaxX) * AxisX +
+			0.5 * (MinY + MaxY) * AxisY +
+			0.5 * (MinZ + MaxZ) * AxisZ;
+		return true;
+	}
+
+	// Builds a primitive implicit that fits the given bone-local bounds (AABB) — and optionally,
+	// for box/capsule with bAlignToPrincipalAxis, the principal axes of the vertex cloud.
+	// Returns null if the bounds are empty/degenerate.
+	static Chaos::FImplicitObjectPtr MakePrimitiveImplicit(
+		EPrimitiveCollisionShapeDataflowEnum Shape,
+		float Scale,
+		bool bAlignToPrincipalAxis,
+		const FBox& BoundsLocal,
+		TArrayView<const FVector3f> BoneVerts)
+	{
+		using namespace Chaos;
+
+		if (!BoundsLocal.IsValid)
+		{
+			return nullptr;
+		}
+
+		const FVector BoundsCenter = BoundsLocal.GetCenter();
+		const FVector BoundsExtent = BoundsLocal.GetExtent() * Scale; // half-extent, padded by Scale
+
+		FImplicitObjectPtr Result;
+
+		switch (Shape)
+		{
+		case EPrimitiveCollisionShapeDataflowEnum::Sphere:
+		{
+			const FReal Radius = FMath::Max((FReal)BoundsExtent.Size(), (FReal)UE_KINDA_SMALL_NUMBER);
+			Result = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(BoundsCenter), Radius);
+			break;
+		}
+
+		case EPrimitiveCollisionShapeDataflowEnum::Box:
+		{
+			FBoxPCAFit Fit;
+			const bool bHavePCA = bAlignToPrincipalAxis && ComputeBoxPCAFit(BoneVerts, Fit);
+
+			if (bHavePCA)
+			{
+				const FVector HalfExt = Fit.HalfExtent * Scale;
+				FImplicitObjectPtr Inner = MakeImplicitObjectPtr<TBox<FReal, 3>>(
+					FVec3(-HalfExt.X, -HalfExt.Y, -HalfExt.Z),
+					FVec3(+HalfExt.X, +HalfExt.Y, +HalfExt.Z));
+				const FQuat Rotation = FRotationMatrix::MakeFromXY(Fit.AxisX, Fit.AxisY).ToQuat();
+				const FTransform Wrapper(Rotation, Fit.Center);
+				Result = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(
+					MoveTemp(Inner), FRigidTransform3(Wrapper));
+			}
+			else
+			{
+				FImplicitObjectPtr Inner = MakeImplicitObjectPtr<TBox<FReal, 3>>(
+					FVec3(-BoundsExtent.X, -BoundsExtent.Y, -BoundsExtent.Z),
+					FVec3(+BoundsExtent.X, +BoundsExtent.Y, +BoundsExtent.Z));
+				if (BoundsCenter.IsNearlyZero())
+				{
+					Result = MoveTemp(Inner);
+				}
+				else
+				{
+					Result = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(
+						MoveTemp(Inner), FRigidTransform3(FTransform(BoundsCenter)));
+				}
+			}
+			break;
+		}
+
+		case EPrimitiveCollisionShapeDataflowEnum::Capsule:
+		{
+			FCapsulePCAFit Fit;
+			const bool bHavePCA = bAlignToPrincipalAxis && ComputeCapsulePCAFit(BoneVerts, Fit);
+
+			if (bHavePCA)
+			{
+				const FReal Radius = FMath::Max((FReal)(Fit.Radius * Scale), (FReal)UE_KINDA_SMALL_NUMBER);
+				const FReal HalfHeight = FMath::Max((FReal)(Fit.HalfHeight * Scale), (FReal)0.0);
+
+				FImplicitObjectPtr Inner = MakeImplicitObjectPtr<FCapsule>(
+					FVec3(0, 0, -HalfHeight), FVec3(0, 0, +HalfHeight), Radius);
+
+				// Rotate the capsule's native +Z to the PCA-derived long axis.
+				const FQuat Rotation = FQuat::FindBetweenNormals(FVector::ZAxisVector, Fit.LongAxis);
+				const FTransform Wrapper(Rotation, Fit.Center);
+				Result = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(
+					MoveTemp(Inner), FRigidTransform3(Wrapper));
+			}
+			else
+			{
+				// Fallback: +Z-aligned AABB capsule.
+				const FReal Radius = FMath::Max((FReal)FMath::Max(BoundsExtent.X, BoundsExtent.Y), (FReal)UE_KINDA_SMALL_NUMBER);
+				const FReal HalfHeight = FMath::Max((FReal)BoundsExtent.Z - Radius, (FReal)0.0);
+				FImplicitObjectPtr Inner = MakeImplicitObjectPtr<FCapsule>(
+					FVec3(0, 0, -HalfHeight), FVec3(0, 0, +HalfHeight), Radius);
+
+				if (BoundsCenter.IsNearlyZero())
+				{
+					Result = MoveTemp(Inner);
+				}
+				else
+				{
+					Result = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(
+						MoveTemp(Inner), FRigidTransform3(FTransform(BoundsCenter)));
+				}
+			}
+			break;
+		}
+		}
+
+		return Result;
+	}
+}
+
+void FSetExternalCollisionsFromPrimitiveDataflowNode::GetBoneSelection(UE::Dataflow::FContext& Context, const FManagedArrayCollection& InCollection, TArray<int32>& OutSelection) const
+{
+	OutSelection.Reset();
+
+	const GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(InCollection);
+
+	const FDataflowTransformSelection& InSelection = GetValue(Context, &OptionalSelectionFilter);
+	const bool bValidSelection = InSelection.IsValidForCollection(InCollection);
+	if (bValidSelection)
+	{
+		OutSelection = InSelection.AsArray();
+		SelectionFacade.Sanitize(OutSelection, /*bFavorParent*/ false);
+	}
+	if (OutSelection.IsEmpty())
+	{
+		OutSelection = SelectionFacade.SelectAll();
+	}
+}
+
+void FSetExternalCollisionsFromPrimitiveDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (!Out->IsA(&Collection))
+	{
+		return;
+	}
+
+	FManagedArrayCollection InOutCollection = GetValue(Context, &Collection);
+	if (InOutCollection.NumElements(FGeometryCollection::TransformGroup) == 0)
+	{
+		// not an error, silently forward the collection 
+		SafeForwardInput(Context, &Collection, &Collection);
+		return;
+	}
+
+	// Resolve selection: connected and non-empty after sanitize, OR fall back to all rigid leaves.
+	TArray<int32> SelectedBones;
+	GetBoneSelection(Context, InOutCollection, SelectedBones);
+	if (SelectedBones.IsEmpty())
+	{
+		// not an error, silently forward the collection 
+		SafeForwardInput(Context, &Collection, &Collection);
+		return;
+	}
+
+	// Per-bone geometry bounds drive the shape size. Bones with no geometry (clusters) are skipped.
+	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InOutCollection);
+	if (!BoundsFacade.IsValid())
+	{
+		Context.Error(LOCTEXT("ExternalCollisionNode_MissingBoudningBoxAttribute", "Collection does not have a bounding box attribute, skipping generation of collision"));
+		SafeForwardInput(Context, &Collection, &Collection);
+		return;
+	}
+
+	// Per-bone vertex range — needed for PCA when bAlignToPrincipalAxis is on for capsules.
+	const TManagedArray<int32>* VertexStarts = InOutCollection.FindAttribute<int32>(FGeometryCollection::VertexStartAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<int32>* VertexCounts = InOutCollection.FindAttribute<int32>(FGeometryCollection::VertexCountAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<FVector3f>* Vertices = InOutCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+
+	if (!VertexStarts || !VertexCounts || !Vertices)
+	{
+		Context.Error(LOCTEXT("ExternalCollisionNode_MissingBoudningBoxAttribute", "Collection is missing vertex attributes, skipping generation of collision"));
+		SafeForwardInput(Context, &Collection, &Collection);
+		return;
+	}
+
+	TManagedArray<Chaos::FImplicitObjectPtr>& External = InOutCollection.AddAttribute<Chaos::FImplicitObjectPtr>(FGeometryCollection::ExternalCollisionsAttribute, FGeometryCollection::TransformGroup);
+
+	const TManagedArray<int32>& TransformToGeometryIndices = BoundsFacade.GetTransformToGeometryIndex();
+	const TManagedArray<FBox>& BoundingBoxes = BoundsFacade.GetBoundingBoxes();
+
+	const float ScaleVal = GetValue(Context, &Scale);
+	for (const int32 BoneIndex : SelectedBones)
+	{
+		const int32 GeoIdx = TransformToGeometryIndices.IsValidIndex(BoneIndex)? TransformToGeometryIndices[BoneIndex] : INDEX_NONE;
+		if (GeoIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		TArrayView<const FVector3f> BoneVerts;
+		if (VertexCounts->IsValidIndex(GeoIdx) && VertexStarts->IsValidIndex(GeoIdx))
+		{
+			const int32 VertexStart = (*VertexStarts)[GeoIdx];
+			const int32 VertexCount = (*VertexCounts)[GeoIdx];
+			if (VertexCount > 0 && Vertices->IsValidIndex(VertexStart) && Vertices->IsValidIndex(VertexStart + VertexCount - 1))
+			{
+				BoneVerts = TArrayView<const FVector3f>(&(*Vertices)[VertexStart], VertexCount);
+			}
+		}
+
+		if (BoundingBoxes.IsValidIndex(GeoIdx))
+		{
+			Chaos::FImplicitObjectPtr ShapeImplicit = UE::Dataflow::Private::MakePrimitiveImplicit(
+				Shape, ScaleVal, bAlignToPrincipalAxis, BoundingBoxes[GeoIdx], BoneVerts);
+			if (!ShapeImplicit)
+			{
+				continue;
+			}
+
+			// Wrap in a single-element FImplicitObjectUnion to match the layout produced by the
+			// static-mesh importer (SetExternalCollisions in GeometryCollectionEngineConversion.cpp),
+			// so downstream consumers see the same union-of-shapes shape they already handle.
+			TArray<Chaos::FImplicitObjectPtr> ShapeArray;
+			ShapeArray.Add(MoveTemp(ShapeImplicit));
+			External[BoneIndex] = MakeImplicitObjectPtr<Chaos::FImplicitObjectUnion>(MoveTemp(ShapeArray));
+		}
+	}
+
+	SetValue(Context, MoveTemp(InOutCollection), &Collection);
+}
+
+#if WITH_EDITOR
+bool FSetExternalCollisionsFromPrimitiveDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FSetExternalCollisionsFromPrimitiveDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if (!(DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		return;
+	}
+
+	const FDataflowOutput* Output = FindOutput(&Collection);
+	if (!Output)
+	{
+		return;
+	}
+
+	const FManagedArrayCollection& OutCollection = Output->GetValue(Context, Collection);
+
+	TArray<int32> SelectedBones;
+	GetBoneSelection(Context, OutCollection, SelectedBones);
+	if (SelectedBones.IsEmpty())
+	{
+		return;
+	}
+
+	const TManagedArray<FTransform3f>* BoneTransforms = OutCollection.FindAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<int32>* Parents = OutCollection.FindAttribute<int32>(FTransformCollection::ParentAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<int32>* SimulationType = OutCollection.FindAttribute<int32>(FGeometryCollection::SimulationTypeAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<int32>* TransformToGeometryIndex = OutCollection.FindAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<FBox>* BoundingBox = OutCollection.FindAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<int32>* VertexStarts = OutCollection.FindAttribute<int32>(FGeometryCollection::VertexStartAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<int32>* VertexCounts = OutCollection.FindAttribute<int32>(FGeometryCollection::VertexCountAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<FVector3f>* Vertices = OutCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+	if (!BoneTransforms || !Parents || !TransformToGeometryIndex || !BoundingBox || !VertexStarts || !VertexCounts || !Vertices)
+	{
+		return;
+	}
+
+	DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+	const float ScaleVal = GetValue(Context, &Scale);
+
+	for (int32 BoneIndex : SelectedBones)
+	{
+		const int32 GeoIdx = TransformToGeometryIndex->IsValidIndex(BoneIndex)? (*TransformToGeometryIndex)[BoneIndex]: INDEX_NONE;
+		if (GeoIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FBox& BoundsLocal = BoundingBox->IsValidIndex(GeoIdx)? (*BoundingBox)[GeoIdx]: FBox();
+		if (!BoundsLocal.IsValid)
+		{
+			continue;
+		}
+
+		const FVector BoundsCenter = BoundsLocal.GetCenter();
+		const FVector BoundsExtent = BoundsLocal.GetExtent() * ScaleVal;
+		const FTransform BoneWS = GeometryCollectionAlgo::GlobalMatrix(*BoneTransforms, *Parents, BoneIndex);
+
+		// Per-bone vertex view, used by the box and capsule OBB/PCA fits below.
+		TArrayView<const FVector3f> BoneVerts;
+		if (VertexCounts->IsValidIndex(GeoIdx) && VertexStarts->IsValidIndex(GeoIdx))
+		{
+			const int32 VertexStart = (*VertexStarts)[GeoIdx];
+			const int32 VertexCount = (*VertexCounts)[GeoIdx];
+			if (VertexCount > 0 && Vertices->IsValidIndex(VertexStart) && Vertices->IsValidIndex(VertexStart + VertexCount - 1))
+			{
+				BoneVerts = TArrayView<const FVector3f>(&(*Vertices)[VertexStart], VertexCount);
+			}
+		}
+
+		switch (Shape)
+		{
+		case EPrimitiveCollisionShapeDataflowEnum::Sphere:
+		{
+			const double Radius = FMath::Max(BoundsExtent.Size(), (double)UE_KINDA_SMALL_NUMBER);
+			const FTransform ShapeWS = FTransform(BoundsCenter) * BoneWS;
+			DataflowRenderingInterface.DrawSphere(ShapeWS.GetLocation(), Radius);
+			break;
+		}
+
+		case EPrimitiveCollisionShapeDataflowEnum::Box:
+		{
+			UE::Dataflow::Private::FBoxPCAFit BoxFit;
+			const bool bHavePCA = bAlignToPrincipalAxis && UE::Dataflow::Private::ComputeBoxPCAFit(BoneVerts, BoxFit);
+
+			if (bHavePCA)
+			{
+				const FVector HalfExt = BoxFit.HalfExtent * ScaleVal;
+				const FQuat LocalRot = FRotationMatrix::MakeFromXY(BoxFit.AxisX, BoxFit.AxisY).ToQuat();
+				const FTransform ShapeWS = FTransform(LocalRot, BoxFit.Center) * BoneWS;
+				DataflowRenderingInterface.DrawBox(HalfExt, ShapeWS.GetRotation(), ShapeWS.GetLocation(), /*UniformScale*/ 1.0);
+			}
+			else
+			{
+				const FTransform ShapeWS = FTransform(BoundsCenter) * BoneWS;
+				DataflowRenderingInterface.DrawBox(BoundsExtent, ShapeWS.GetRotation(), ShapeWS.GetLocation(), /*UniformScale*/ 1.0);
+			}
+			break;
+		}
+
+		case EPrimitiveCollisionShapeDataflowEnum::Capsule:
+		{
+			UE::Dataflow::Private::FCapsulePCAFit Fit;
+			const bool bHavePCA = bAlignToPrincipalAxis && UE::Dataflow::Private::ComputeCapsulePCAFit(BoneVerts, Fit);
+
+			// Chaos::FCapsule uses HalfHeight = half the cylinder section (caps excluded).
+			// FDebugRenderSceneProxy::FCapsule uses HalfHeight = half the total length (caps
+			// included) and Base = bottom-most point. Convert between the two conventions.
+			double Radius, ChaosHalfHeight;
+			FTransform ShapeWS;
+			if (bHavePCA)
+			{
+				Radius = FMath::Max((double)(Fit.Radius * ScaleVal), (double)UE_KINDA_SMALL_NUMBER);
+				ChaosHalfHeight = FMath::Max((double)(Fit.HalfHeight * ScaleVal), 0.0);
+				const FQuat LocalRot = FQuat::FindBetweenNormals(FVector::ZAxisVector, Fit.LongAxis);
+				ShapeWS = FTransform(LocalRot, Fit.Center) * BoneWS;
+			}
+			else
+			{
+				Radius = FMath::Max((double)FMath::Max(BoundsExtent.X, BoundsExtent.Y), (double)UE_KINDA_SMALL_NUMBER);
+				ChaosHalfHeight = FMath::Max(BoundsExtent.Z - Radius, 0.0);
+				ShapeWS = FTransform(BoundsCenter) * BoneWS;
+			}
+
+			const double DebugHalfHeight = ChaosHalfHeight + Radius;
+			const FQuat R = ShapeWS.GetRotation();
+			const FVector ZAxisWS = R.GetAxisZ();
+			const FVector Base = ShapeWS.GetLocation() - DebugHalfHeight * ZAxisWS;
+			DataflowRenderingInterface.DrawCapsule(Base, Radius, DebugHalfHeight,
+				R.GetAxisX(), R.GetAxisY(), ZAxisWS);
+			break;
+		}
 		}
 	}
 }
