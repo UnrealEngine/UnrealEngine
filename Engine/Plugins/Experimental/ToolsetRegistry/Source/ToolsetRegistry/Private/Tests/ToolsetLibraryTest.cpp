@@ -13,6 +13,7 @@
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -939,6 +940,137 @@ void FToolsetLibrarySpec::Define()
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
 			TestEqual(TEXT("ChangeType"),
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+		});
+	});
+
+	Describe(TEXT("SetObjectProperties block list"), [this]()
+	{
+		// RAII helper: swaps the configured block lists for the duration of a test
+		// and restores them on scope exit so individual tests can't leak into each other.
+		struct FScopedBlockLists
+		{
+			TArray<FString> SavedClasses;
+			TArray<FString> SavedProperties;
+
+			FScopedBlockLists(TArray<FString> Classes, TArray<FString> Properties)
+			{
+				UToolsetRegistrySettings* Mutable = GetMutableDefault<UToolsetRegistrySettings>();
+				SavedClasses = MoveTemp(Mutable->SetObjectPropertiesBlockedClasses);
+				SavedProperties = MoveTemp(Mutable->SetObjectPropertiesBlockedProperties);
+				Mutable->SetObjectPropertiesBlockedClasses = MoveTemp(Classes);
+				Mutable->SetObjectPropertiesBlockedProperties = MoveTemp(Properties);
+			}
+
+			~FScopedBlockLists()
+			{
+				UToolsetRegistrySettings* Mutable = GetMutableDefault<UToolsetRegistrySettings>();
+				Mutable->SetObjectPropertiesBlockedClasses = MoveTemp(SavedClasses);
+				Mutable->SetObjectPropertiesBlockedProperties = MoveTemp(SavedProperties);
+			}
+		};
+
+		It(TEXT("rejects the call when the leaf class is on the block list."), [this]()
+		{
+			FScopedBlockLists Guard({TEXT("ToolsetJsonTestObject")}, {});
+
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("visibleProperty"), true);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(
+							TestObject, JsonToString(JsonObject.ToSharedRef())));
+				});
+			TestFalse(TEXT("Property not modified"), TestObject->VisibleProperty);
+			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("rejects the call when a parent class is on the block list."), [this]()
+		{
+			// Anchored regex matches UObject's GetName() ("Object") but not the leaf
+			// class name "ToolsetJsonTestObject" — proves the inheritance walk runs.
+			FScopedBlockLists Guard({TEXT("/^Object$/")}, {});
+
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("visibleProperty"), true);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(
+							TestObject, JsonToString(JsonObject.ToSharedRef())));
+				});
+			TestFalse(TEXT("Property not modified"), TestObject->VisibleProperty);
+		});
+
+		It(TEXT("skips a single property when ClassName.PropertyName is blocked."), [this]()
+		{
+			FScopedBlockLists Guard({}, {TEXT("ToolsetContainerTestObject.IntArray")});
+
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2, 3};
+			Obj->IntMap = {};
+
+			TArray<TSharedPtr<FJsonValue>> ArrayItems;
+			ArrayItems.Add(MakeShared<FJsonValueNumber>(9));
+			TSharedPtr<FJsonObject> MapJson = MakeShared<FJsonObject>();
+			MapJson->SetNumberField(TEXT("a"), 1);
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("intArray"), ArrayItems);
+			Root->SetObjectField(TEXT("intMap"), MapJson);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false (partial failure)"),
+						UToolsetLibrary::SetObjectProperties(
+							Obj, JsonToString(Root.ToSharedRef())));
+				});
+			TestEqual(TEXT("Blocked property unchanged"), Obj->IntArray, TArray<int32>{1, 2, 3});
+			TestEqual(TEXT("Unblocked property written"), Obj->IntMap.FindRef(TEXT("a")), 1);
+		});
+
+		It(TEXT("matches property patterns as case-insensitive substrings."), [this]()
+		{
+			// Bare pattern is matched as a case-insensitive substring against
+			// "ClassName.PropertyName" — confirms the composed-string match path.
+			FScopedBlockLists Guard({}, {TEXT(".visibleproperty")});
+
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("visibleProperty"), true);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(
+							TestObject, JsonToString(JsonObject.ToSharedRef())));
+				});
+			TestFalse(TEXT("Property not modified"), TestObject->VisibleProperty);
+		});
+
+		It(TEXT("allows writes when block lists are empty."), [this]()
+		{
+			FScopedBlockLists Guard({}, {});
+
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("visibleProperty"), true);
+
+			TestTrue(TEXT("SetProp"), UToolsetLibrary::SetObjectProperties(
+				TestObject, JsonToString(JsonObject.ToSharedRef())));
+			TestTrue(TEXT("Property written"), TestObject->VisibleProperty);
 		});
 	});
 
