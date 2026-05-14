@@ -139,7 +139,9 @@ namespace VEUV
 	{
 	public:
 		/**
-		 * Solve the continuous parameterization with the R78 residuals
+		 * Solve the continuous parameterization with the R78 residuals.
+		 *	Progressively seeds one voxel then solves each subsequent voxel against
+		 *	already-pinned neighbours in a 3x3x3 neighbourhood LLS.
 		 * @param Grid Parent grid
 		 * @param Region Region to solve for
 		 * @param Capture Optional, debug capture
@@ -147,6 +149,19 @@ namespace VEUV
 		static void SolveContinuousField78(
 			FVoxelGrid& Grid,
 			FSolveRegion& Region, 
+			const TSharedPtr<FDebugCapture>& Capture
+		);
+
+		/**
+		 * Solve the continuous parameterization with the R78 residuals.
+		 *	Globally solves voxels against initial seed set, instead of 3x3x3 LLS.
+		 * @param Grid Parent grid
+		 * @param Region Region to solve for
+		 * @param Capture Optional, debug capture
+		 */
+		static void SolveContinuousDenseField78(
+			FVoxelGrid& Grid,
+			FSolveRegion& Region,
 			const TSharedPtr<FDebugCapture>& Capture
 		);
 		

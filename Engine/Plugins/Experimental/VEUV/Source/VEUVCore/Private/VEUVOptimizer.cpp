@@ -489,7 +489,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	// Solve for the continuous field with R78 constraints
 	// This aims to create conformality and orthogonality
 	VEUV::FGlobalSolveContext SolveContext;
-	VEUV::FSolver::SolveContinuousField78(Grid, SolveContext, Capture);
+	VEUV::FSolver::SolveContinuousDenseField78(Grid, SolveContext, Capture);
 	Timer.Mark(Result.Stats.ContinuousField78Ms);
 
 	// If adaptive is enabled, we re-sample on domains with high error

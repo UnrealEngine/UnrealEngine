@@ -128,7 +128,7 @@ struct FVEUVSolverConfig
 	 * If true, enables a general injectivity conforming pre-pass that better pre-conditions the R9ab solve pass.
 	 **/
 	UPROPERTY(EditAnywhere, Category="Solver")
-	bool bEnableInjectiveTerm = true;
+	bool bEnableInjectiveTerm = false;
 
 	/**
 	 * If true, enables a linear (Cholesky) solve of the non-linear system as if it was linear to act as a pre-conditioning,
