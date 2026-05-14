@@ -77,7 +77,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bReshapeVertices = true;
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	/** Enable recompute normals after the reshape operation. */
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (EditCondition = "bReshapeVertices"))
 	bool bRecomputeNormals = false;
 
 	/** Enable laplacian smoothing to the result of the base mesh reshape. */
