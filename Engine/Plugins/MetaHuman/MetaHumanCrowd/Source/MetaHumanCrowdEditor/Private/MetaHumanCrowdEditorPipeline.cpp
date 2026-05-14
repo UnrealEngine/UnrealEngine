@@ -1774,11 +1774,25 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			TArray<TObjectPtr<UAnimSequence>> BakedSequences;
 
-			for (const TPair<FName, FMetaHumanCrowdBakedAnimEntry>& AnimIt : Locals.AnimSequencePerEntry)
+			// The ASTPD Sequences array (and hence BakedSequences, which is used to populate it) 
+			// must end up in the same order as AnimationConfig->AnimationsToBake, because indices
+			// from AnimationsToBake are used to determine which animation index to play from 
+			// Sequences.
+			//
+			// Therefore, we iterate AnimationsToBake here rather than AnimSequencePerEntry to 
+			// ensure precise ordering.
+			for (const FMetaHumanCrowdBakeAnimationData& AnimEntry : AnimationConfig->AnimationsToBake)
 			{
-				const FMetaHumanCrowdBakeAnimationData& AnimEntry = AnimIt.Value.Config;
-				TObjectPtr<UAnimSequence> MergedAnimSequence = AnimIt.Value.AnimSequence;
-				
+				const FMetaHumanCrowdBakedAnimEntry* CachedEntry = Locals.AnimSequencePerEntry.Find(AnimEntry.Name);
+				if (!CachedEntry)
+				{
+					// This can only happen if there was an error populating AnimSequencePerEntry, 
+					// in which case the error will already have been logged.
+					continue;
+				}
+
+				TObjectPtr<UAnimSequence> MergedAnimSequence = CachedEntry->AnimSequence;
+
 				const FString BakedAnimationName = FString::Format(TEXT("AS_{0}_{1}_Baked"), { HeadCharacterName, AnimEntry.Name.ToString() });
 
 				UAnimSequence* BakedAnimation = UE::MetaHuman::CrowdEditorUtilities::BakeAnimation(
