@@ -743,11 +743,11 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 		const FText TrueText  = LabelOrDefault(SourceExpr ? SourceExpr->TrueLabel  : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchTrue",  "True"));
 		const FText FalseText = LabelOrDefault(SourceExpr ? SourceExpr->FalseLabel : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchFalse", "False"));
 
-		TWeakPtr<IPropertyHandle> WeakHandle = ParameterValueProperty;
+		TSharedPtr<IPropertyHandle> Handle = ParameterValueProperty;
 
-		auto GetValue = [WeakHandle]() -> bool
+		auto GetValue = [Handle]() -> bool
 		{
-			if (TSharedPtr<IPropertyHandle> H = WeakHandle.Pin())
+			if (TSharedPtr<IPropertyHandle> H = Handle)
 			{
 				bool V = false;
 				if (H->GetValue(V) == FPropertyAccess::Success)
@@ -758,9 +758,9 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 			return false;
 		};
 
-		auto SetValue = [WeakHandle](bool V)
+		auto SetValue = [Handle](bool V)
 		{
-			if (TSharedPtr<IPropertyHandle> H = WeakHandle.Pin())
+			if (TSharedPtr<IPropertyHandle> H = Handle)
 			{
 				H->SetValue(V);
 			}
