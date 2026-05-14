@@ -1886,6 +1886,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 	}
 
 
+	if (Scene->ShouldCacheReflectionCaptures())
 	{
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_ReflectionCaptures, FColor::Yellow);
 		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
@@ -2569,9 +2570,8 @@ const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
 
 bool FPrimitiveSceneInfo::NeedsReflectionCaptureUpdate() const
 {
-	return bNeedsCachedReflectionCaptureUpdate && 
-		// For mobile, the per-object reflection is used for everything
-		(Scene->GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(Scene->GetShaderPlatform()));
+	// Cached reflection captures are only consumed on mobile and desktop forward.
+	return bNeedsCachedReflectionCaptureUpdate && Scene->ShouldCacheReflectionCaptures();
 }
 
 bool FPrimitiveSceneInfo::CacheReflectionCaptures()

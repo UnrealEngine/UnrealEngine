@@ -2178,6 +2178,7 @@ public:
 	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override;
 	virtual void AddReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveReflectionCapture(UReflectionCaptureComponent* Component) override;
+	bool ShouldCacheReflectionCaptures() const { return GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(GetShaderPlatform()); }
 	void CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component);
 	void DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component);
 	virtual void GetReflectionCaptureData(UReflectionCaptureComponent* Component, class FReflectionCaptureData& OutCaptureData) override;

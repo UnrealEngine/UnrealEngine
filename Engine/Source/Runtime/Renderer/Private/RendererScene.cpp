@@ -2820,9 +2820,13 @@ void FScene::DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Componen
 			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 
 			// Need to clear out all reflection captures on removal to avoid dangling pointers.
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+			// Only mobile and desktop forward populate CachedReflectionCaptureProxy; on deferred there is nothing to clear.
+			if (Scene->ShouldCacheReflectionCaptures())
 			{
-				Scene->Primitives[PrimitiveIndex]->RemoveCachedReflectionCapture(Proxy);
+				for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+				{
+					Scene->Primitives[PrimitiveIndex]->RemoveCachedReflectionCapture(Proxy);
+				}
 			}
 
 			int32 CaptureIndex = Proxy->PackedIndex;
@@ -5221,12 +5225,12 @@ void UpdateReflectionSceneData(FScene* Scene)
 	}
 
 	// Mark all primitives for reflection proxy update
+	if (Scene->ShouldCacheReflectionCaptures())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_MarkAllPrimitivesForReflectionProxyUpdate);
 
-
 		// Mobile needs to re-cache all mesh commands when scene capture data has changed
-		bool bPlatformNeedsStaticMeshUpdate = GetFeatureLevelShadingPath(Scene->GetFeatureLevel()) == EShadingPath::Mobile;
+		const bool bPlatformNeedsStaticMeshUpdate = GetFeatureLevelShadingPath(Scene->GetFeatureLevel()) == EShadingPath::Mobile;
 
 		if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged)
 		{
