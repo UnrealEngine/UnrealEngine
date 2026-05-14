@@ -318,6 +318,30 @@ void UCineSplineComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	SynchronizeProperties();
+
+	const FProperty* TouchedProperty = PropertyChangedEvent.Property;
+	const FName TouchedName = TouchedProperty ? TouchedProperty->GetFName() : NAME_None;
+
+	static const FName AbsolutePositionName = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, AbsolutePosition);
+	static const FName FocalLengthName      = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocalLength);
+	static const FName ApertureName         = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, Aperture);
+	static const FName FocusDistanceName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocusDistance);
+	static const FName PointRotationName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, PointRotation);
+	static const FName SplineCurvesName     = GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves);
+
+	const bool bShouldBroadcast =
+		TouchedProperty == nullptr ||
+		TouchedName == AbsolutePositionName ||
+		TouchedName == FocalLengthName ||
+		TouchedName == ApertureName ||
+		TouchedName == FocusDistanceName ||
+		TouchedName == PointRotationName ||
+		TouchedName == SplineCurvesName;
+
+	if (bShouldBroadcast)
+	{
+		OnSplineUpdated.Broadcast();
+	}
 }
 #endif
 
