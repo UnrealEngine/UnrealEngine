@@ -281,6 +281,8 @@ IDisplayClusterViewportManager* ADisplayClusterRootActor::GetOrCreateViewportMan
 
 	if (!ViewportManagerPtr.IsValid())
 	{
+		UE_LOGF(LogDisplayClusterGame, Log, "DCRA '%ls': Create viewport manager.", *GetName());
+
 		ViewportManagerPtr = IDisplayClusterViewportManager::CreateViewportManager()->ToSharedRef();
 
 		// Set the owner's DCRA to the newly created viewport manager.
@@ -304,6 +306,8 @@ void ADisplayClusterRootActor::RemoveViewportManager()
 {
 	if (ViewportManagerPtr.IsValid())
 	{
+		UE_LOGF(LogDisplayClusterGame, Log, "DCRA '%ls': Remove viewport manager.", *GetName());
+
 		// This function must be called before destructor.
 		ViewportManagerPtr->Release();
 
@@ -454,7 +458,7 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 			// Add the node if it doesn't exist
 			if (!CurrentNodePtr)
 			{
-				CurrentConfigData->Cluster->Nodes.Add(
+				CurrentConfigData->Cluster->Nodes.Emplace(
 					NewNodeIt->Key,
 					DuplicateObject(NewNodeIt->Value, CurrentConfigData->Cluster, NewNodeIt->Value->GetFName())
 				);
@@ -868,12 +872,6 @@ void ADisplayClusterRootActor::InitializeRootActor()
 	// where the instanced media settings may be incorrectly considered dirty and therefore
 	// not propagated from the template to the instance.
 	UE::DisplayCluster::RootActor::PropagateMediaSettingsFromDefault(this);
-
-	// At this point, the DCRA components have been re-created and these changes should be reflected in the ViewportManager.
-	if (IDisplayClusterViewportManager* ViewportManager = GetViewportManager())
-	{
-		ViewportManager->GetConfiguration().ReleaseConfiguration();
-	}
 }
 
 void ADisplayClusterRootActor::UpdateProceduralMeshComponentData(const UProceduralMeshComponent* InProceduralMeshComponent)

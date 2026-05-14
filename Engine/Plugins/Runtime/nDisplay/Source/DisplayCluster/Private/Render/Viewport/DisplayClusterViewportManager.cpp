@@ -375,6 +375,8 @@ void FDisplayClusterViewportManager::HandleStartScene()
 		return;
 	}
 
+	UE_LOGF(LogDisplayClusterViewport, Log, "DCRA '%ls': Handling StartScene().", *Configuration->GetRootActorName());
+
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ImplGetEntireClusterViewports())
 	{
 		if (ViewportIt.IsValid())
@@ -391,6 +393,8 @@ void FDisplayClusterViewportManager::HandleStartScene()
 void FDisplayClusterViewportManager::HandleEndScene()
 {
 	check(IsInGameThread());
+
+	UE_LOGF(LogDisplayClusterViewport, Log, "DCRA '%ls': Handling EndScene().", *Configuration->GetRootActorName());
 
 	// Release preview from prev scene
 	ViewportManagerPreview->Release();

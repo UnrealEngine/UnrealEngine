@@ -111,7 +111,10 @@ private:
 	// runtime flags
 	EDisplayClusterViewportPreviewMeshFlags RuntimeFlags;
 
-	// Mesh component used for preview
+	// Persistent by-name binding to the mesh component used for preview.
+	FDisplayClusterSceneComponentRef MeshComponentBinding;
+
+	// Resolved weak handle from the binding above.
 	TWeakObjectPtr<UMeshComponent> MeshComponentPtr;
 
 	// This mesh component exists in DCRA and does not need to be deleted.

@@ -155,6 +155,7 @@ void FDisplayClusterViewportPreviewMesh::Update(FDisplayClusterViewport* InViewp
 		// Update mesh component refs
 		bIsRootActorMeshComponent = bNewIsRootActorPreviewMesh;
 		MeshComponentPtr = NewMeshComponent;
+		MeshComponentBinding.SetSceneComponent(NewMeshComponent);
 	}
 
 	// Update material instance and assign to the  mesh
@@ -237,11 +238,16 @@ void FDisplayClusterViewportPreviewMesh::ReleaseMeshComponent(FDisplayClusterVie
 {
 	using namespace UE::DisplayCluster::ViewportPreviewMesh;
 
+	// The weak ptr cache can go stale when the RootActor reruns its construction
+	// scripts (mesh component destroyed + recreated). Re-resolve via the binding
+	// so Release still operates on the live component.
 	UMeshComponent* MeshComponent = GetMeshComponent();
-	if (InViewport && !MeshComponent)
+	if (MeshComponent == nullptr)
 	{
-		// The mesh was destroyed earlier, (re-running build scripts inside RootActor), but we need to update the new mesh component to.
-		MeshComponent = GetOrCreatePreviewMeshComponent(InViewport, bIsRootActorMeshComponent);
+		if (USceneComponent* PreviewMeshComp = MeshComponentBinding.GetOrFindSceneComponent())
+		{
+			MeshComponent = Cast<UMeshComponent>(PreviewMeshComp);
+		}
 	}
 
 	if (MeshComponent)
@@ -275,6 +281,7 @@ void FDisplayClusterViewportPreviewMesh::ReleaseMeshComponent(FDisplayClusterVie
 	}
 
 	MeshComponentPtr.Reset();
+	MeshComponentBinding.ResetSceneComponent();
 }
 
 void FDisplayClusterViewportPreviewMesh::ReleaseMaterialInstance()
@@ -320,6 +327,11 @@ bool FDisplayClusterViewportPreviewMesh::ShouldUseMeshComponent(FDisplayClusterV
 
 UMeshComponent* FDisplayClusterViewportPreviewMesh::GetOrCreatePreviewMeshComponent(FDisplayClusterViewport* InViewport, bool& bOutIsRootActorComponent) const
 {
+	if (!ShouldUseMeshComponent(InViewport))
+	{
+		return nullptr;
+	}
+
 	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> ProjectionPolicy = InViewport ? InViewport->GetProjectionPolicy() : nullptr;
 	if (ProjectionPolicy.IsValid())
 	{

@@ -664,65 +664,79 @@ void ADisplayClusterRootActor::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		FEditorSupportDelegates::UpdateUI.Broadcast();
 		UObject::PostEditChangeProperty(PropertyChangedEvent);
 	};
-
-	bool bReinitializeActor = true;
-	bool bCanSkipConstructionScripts = false;
-	bool bResetPreviewComponents = false;
-	if (const UDisplayClusterBlueprint* Blueprint = Cast<UDisplayClusterBlueprint>(UBlueprint::GetBlueprintFromClass(GetClass())))
-	{
-		bCanSkipConstructionScripts = !Blueprint->bRunConstructionScriptOnInteractiveChange;
-	}
-
-	if (bCanSkipConstructionScripts && PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive && !CurrentTransactionAnnotation.IsValid())
-	{
-		// Avoid calling construction scripts when the change occurs while the user is dragging a slider.
-		SuperCallWithoutConstructionScripts();
-		bReinitializeActor = false;
-	}
-	else
-	{
-		bResetPreviewComponents = true;
-		Super::PostEditChangeProperty(PropertyChangedEvent);
-	}
+	
+	bool bResetInnerFrustumPriority = false;
+	bool bResetEntireClusterPreviewRendering = false;
 
 	// Config file has been changed, we should rebuild the nDisplay hierarchy
 	// Cluster node ID has been changed
+	bool bReinitializeActor = true;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bFreezePreviewRender)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewRenderTargetRatioMult)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewICVFXFrustums)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewICVFXFrustumsFarDistance)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewMaxTextureDimension)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewNodeId)
-	|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, RenderMode))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewRenderTargetRatioMult)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewICVFXFrustums)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewICVFXFrustumsFarDistance)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewMaxTextureDimension)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, PreviewNodeId)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, RenderMode))
 	{
 		bReinitializeActor = false;
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, TickPerFrame)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportsPerFrame))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportsPerFrame)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewEnablePostProcess)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewEnableHoldoutComposite)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, DefaultDisplayDeviceName))
 	{
-		ResetEntireClusterPreviewRendering();
+		bResetEntireClusterPreviewRendering = true;
 
 		bReinitializeActor = false;
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, InnerFrustumPriority))
 	{
-		ResetInnerFrustumPriority();
+		bResetInnerFrustumPriority = true;
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewEnablePostProcess)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, bPreviewEnableHoldoutComposite)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, DefaultDisplayDeviceName))
+
+	// Changes inside CurrentConfigData never alter DCRA component topology, so we always skip construction scripts for them,
+	// independent of the Blueprint's bRunConstructionScriptOnInteractiveChange flag. We still need to rebuild the nDisplay
+	// hierarchy afterwards (handled below via bReinitializeActor).
+	const bool bChangeInCurrentConfigData = PropertyName == GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, CurrentConfigData);
+
+	// For non-config interactive edits (e.g. dragging a slider), skipping construction scripts is opt-in per Blueprint.
+	bool bCanSkipForInteractive = false;
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		if (const UDisplayClusterBlueprint* Blueprint = Cast<UDisplayClusterBlueprint>(UBlueprint::GetBlueprintFromClass(GetClass())))
+		{
+			bCanSkipForInteractive = !Blueprint->bRunConstructionScriptOnInteractiveChange;
+		}
+	}
+
+	if (!CurrentTransactionAnnotation.IsValid() && (bChangeInCurrentConfigData || bCanSkipForInteractive))
+	{
+		SuperCallWithoutConstructionScripts();
+	}
+	else
+	{
+		// runs CS
+		Super::PostEditChangeProperty(PropertyChangedEvent);
+
+		// InitializeRootActor() already called in PostEditChangeProperty()->RerunConstructionScripts()->RerunConstructionScripts_Editor()
+		bReinitializeActor = false;
+	}
+
+	if (bResetEntireClusterPreviewRendering)
 	{
 		ResetEntireClusterPreviewRendering();
-		bReinitializeActor = false;
+	}
+
+	if (bResetInnerFrustumPriority)
+	{
+		ResetInnerFrustumPriority();
 	}
 
 	if (bReinitializeActor)
 	{
 		InitializeRootActor();
-	}
-
-	if (bResetPreviewComponents)
-	{
 	}
 }
 
