@@ -212,6 +212,8 @@ protected:
 	
 	void OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI);
 	void OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI);
+
+	void HandlePreSaveAsset();
 private:
 	EToolAcceptAction ToolAcceptAction = EToolAcceptAction::ApplyToAsset;
 	bool bApplyChangesToAssetOnToolEnd = false;

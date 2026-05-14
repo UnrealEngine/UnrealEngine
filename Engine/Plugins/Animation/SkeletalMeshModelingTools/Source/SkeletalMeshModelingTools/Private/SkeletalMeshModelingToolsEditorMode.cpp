@@ -2248,6 +2248,9 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	EditorBinding = InSkeletalMeshEditor.Pin()->GetBinding();
 	Editor = InSkeletalMeshEditor;
 
+	Editor.Pin()->OnPreSaveAsset().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandlePreSaveAsset);
+	Editor.Pin()->OnPreSaveAssetAs().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandlePreSaveAsset);
+
 	SkeletalMesh = InSkeletalMeshEditor.Pin()->GetPersonaToolkit()->GetMesh();
 	SkeletalMesh->GetOnPreMeshChange().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange);
 	SkeletalMesh->GetOnMeshChanged().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged);
@@ -2472,6 +2475,33 @@ void USkeletalMeshModelingToolsEditorMode::ApplyChanges()
 		return;
 	}
 	GetCurrentEditingCache()->ApplyChanges();
+}
+
+void USkeletalMeshModelingToolsEditorMode::HandlePreSaveAsset()
+{
+	// Note: AutoSave should not trigger this function because it bypasses 
+	// FSkeletalMeshEditor::SaveAsset_Execute and never broadcasts OnPreSaveAsset,
+	// which happens to match the desired behavior because we don't want autosave to interrupt users while they are using a tool either.
+	// If we do want autosave to also apply pending changes, we likely need to subscribe to a different delegate, 
+
+	if (!GetCurrentEditingCache())
+	{
+		return;
+	}
+
+	UInteractiveToolManager* ToolManager = GetInteractiveToolsContext()
+		? GetInteractiveToolsContext()->ToolManager
+		: nullptr;
+	const bool bToolActive = ToolManager && ToolManager->HasActiveTool(EToolSide::Left);
+
+	if (!bToolActive && !HasUnappliedChanges())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ApplyChangesOnSave", "Apply Changes To Skeletal Mesh Before Save"));
+	FToolReactivateScope ReactivateScope(this);
+	ApplyChanges();
 }
 
 void USkeletalMeshModelingToolsEditorMode::DiscardChanges()
