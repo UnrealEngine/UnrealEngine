@@ -131,6 +131,14 @@ void SGeometryCacheEditorViewport::Construct(const FArguments& InArgs)
 	AdvancedPreviewScene->SetFloorVisibility(false, /* bDirect */ true);
 }
 
+SGeometryCacheEditorViewport::~SGeometryCacheEditorViewport()
+{
+	if (SystemViewportClient.IsValid())
+	{
+		SystemViewportClient->Viewport = nullptr;
+	}
+}
+
 void SGeometryCacheEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (PreviewGeometryCacheComponent != nullptr)

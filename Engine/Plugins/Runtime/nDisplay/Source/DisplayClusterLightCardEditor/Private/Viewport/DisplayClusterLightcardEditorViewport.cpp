@@ -596,6 +596,12 @@ void SDisplayClusterLightCardEditorViewport::Construct(const FArguments& InArgs,
 
 SDisplayClusterLightCardEditorViewport::~SDisplayClusterLightCardEditorViewport()
 {
+	if (ViewportClient.IsValid())
+	{
+		ViewportClient->Viewport = nullptr;
+		ViewportClient.Reset();
+	}
+
 	if (PreviewScene.IsValid())
 	{
 		if (UWorld* PreviewWorld = PreviewScene->GetWorld())

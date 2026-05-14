@@ -157,14 +157,9 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 class FDisplayClusterSceneViewport : public FSceneViewport
 {
 public:
-	FDisplayClusterSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
-		: FSceneViewport(InViewportWidget)
+	FDisplayClusterSceneViewport(TStrongPtrVariant<FViewportClient>&& InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
+		: FSceneViewport(MoveTemp(InViewportClient), InViewportWidget)
 	{}
-
-	static TSharedRef<FDisplayClusterSceneViewport> Create(UDisplayClusterViewportClient* InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
-	{
-		return FSceneViewport::Create<FDisplayClusterSceneViewport>(InViewportClient, InViewportWidget);
-	}
 
 	~FDisplayClusterSceneViewport()
 	{
@@ -243,9 +238,9 @@ private:
 };
 
 // Override to allocate our custom viewport class
-TSharedRef<FSceneViewport> UDisplayClusterViewportClient::CreateViewport(TSharedPtr<SViewport> InViewportWidget)
+FSceneViewport* UDisplayClusterViewportClient::CreateGameViewport(TSharedPtr<SViewport> InViewportWidget)
 {
-	return FDisplayClusterSceneViewport::Create(this, InViewportWidget);
+	return new FDisplayClusterSceneViewport(this, InViewportWidget);
 }
 
 void UDisplayClusterViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice)

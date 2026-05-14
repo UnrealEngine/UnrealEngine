@@ -11,14 +11,9 @@ class FDMXPixelMappingSceneViewport :
 	public FSceneViewport
 {
 public:
-	FDMXPixelMappingSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
-		: FSceneViewport(InViewportWidget)
+	FDMXPixelMappingSceneViewport(const TSharedPtr<FViewportClient>& InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
+		: FSceneViewport(InViewportClient, InViewportWidget)
 	{
-	}
-
-	static TSharedRef<FDMXPixelMappingSceneViewport> Create(const TSharedPtr<FViewportClient>& InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
-	{
-		return FSceneViewport::Create<FDMXPixelMappingSceneViewport>(InViewportClient, InViewportWidget);
 	}
 
 protected:

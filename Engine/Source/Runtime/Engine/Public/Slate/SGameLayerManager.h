@@ -82,7 +82,6 @@ public:
 	virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible) = 0;
 	virtual void RestorePreviousWindowTitleBarState() = 0;
 	virtual void SetWindowTitleBarVisibility(bool bIsVisible) = 0;
-	virtual TSharedRef<SWidget> AsWidget() = 0;
 };
 
 /**
@@ -151,7 +150,6 @@ public:
 	ENGINE_API virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible);
 	ENGINE_API virtual void RestorePreviousWindowTitleBarState();
 	ENGINE_API virtual void SetWindowTitleBarVisibility(bool bIsVisible);
-	ENGINE_API virtual TSharedRef<SWidget> AsWidget() override;
 	// End IGameLayerManager
 
 	//~ Begin SWidget overrides

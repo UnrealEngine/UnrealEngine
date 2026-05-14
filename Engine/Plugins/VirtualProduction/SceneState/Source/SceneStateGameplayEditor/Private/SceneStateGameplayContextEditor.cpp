@@ -32,8 +32,11 @@ class SGameViewport : public SCompoundWidget
 			.EnableGammaCorrection(false) // Scene rendering handles gamma correction
 			.EnableBlending(true);
 
-		SceneViewport = FSceneViewport::Create(InViewportClient, ViewportWidget);
+		SceneViewport = MakeShared<FSceneViewport>(InViewportClient, ViewportWidget);
+		ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
+
 		ViewportClient.Reset(InViewportClient);
+		ViewportClient->SetViewport(SceneViewport.Get());
 
 		ChildSlot
 		[

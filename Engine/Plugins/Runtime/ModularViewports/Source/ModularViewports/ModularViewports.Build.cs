@@ -9,7 +9,6 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange([
 				"Core",
 				"CoreUObject",
-				"DeveloperSettings",
 				"Engine",
 				"UMG",
 			]);

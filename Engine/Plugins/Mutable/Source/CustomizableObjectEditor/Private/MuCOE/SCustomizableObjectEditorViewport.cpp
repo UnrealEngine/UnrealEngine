@@ -74,6 +74,8 @@ TSharedRef<FEditorViewportClient> SCustomizableObjectEditorViewport::MakeEditorV
 	LevelViewportClient->SetViewLocation(EditorViewportDefs::DefaultPerspectiveViewLocation);
 	LevelViewportClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
 
+	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
+
 	return LevelViewportClient.ToSharedRef();
 }
 

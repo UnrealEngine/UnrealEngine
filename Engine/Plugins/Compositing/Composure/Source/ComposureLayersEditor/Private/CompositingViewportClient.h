@@ -43,7 +43,7 @@ private:
 
 class FCompositingViewport final : public FDummyViewport
 {
-	FCompositingViewport();
+	FCompositingViewport(const TSharedRef<FCompositingViewportClient>& InViewportClient);
 public:
 	static TSharedRef<FCompositingViewport> Create(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements);
 

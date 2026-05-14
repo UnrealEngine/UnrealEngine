@@ -210,37 +210,48 @@ UGameEngine::UGameEngine(const FObjectInitializer& ObjectInitializer)
 	cleanup!!
 -----------------------------------------------------------------------------*/
 
-TSharedRef<SViewport> UGameEngine::CreateGameViewportWidget()
+void UGameEngine::CreateGameViewportWidget( UGameViewportClient* GameViewportClient )
 {
 	bool bRenderDirectlyToWindow = (!StartupMovieCaptureHandle.IsValid() || IMovieSceneCaptureModule::Get().IsStereoAllowed()) && GIsDumpingMovie == 0;
 
+	TSharedRef<SOverlay> ViewportOverlayWidgetRef = SNew( SOverlay );
+
+	TSharedRef<SGameLayerManager> GameLayerManagerRef = SNew(SGameLayerManager)
+		.SceneViewport_UObject(this, &UGameEngine::GetGameSceneViewport, GameViewportClient)
+		[
+			ViewportOverlayWidgetRef
+		];
+
 	const bool bStereoAllowed = bRenderDirectlyToWindow;
 
-	return SNew(SViewport)
+	TSharedRef<SViewport> GameViewportWidgetRef = 
+		SNew( SViewport )
 			// Render directly to the window backbuffer unless capturing a movie or getting screenshots
 			// @todo TEMP
 			.RenderDirectlyToWindow(bRenderDirectlyToWindow)
 			//gamma handled by the scene renderer
 			.EnableGammaCorrection(false)
-			.EnableStereoRendering(bStereoAllowed);
-}
+			.EnableStereoRendering(bStereoAllowed)
+			[
+				GameLayerManagerRef
+			];
 
-void UGameEngine::CreateGameViewportWidget( UGameViewportClient* GameViewportClient )
-{
-	GameViewportWidget = CreateGameViewportWidget();
+	GameViewportWidget = GameViewportWidgetRef;
+
+	GameViewportClient->SetViewportOverlayWidget( GameViewportWindow.Pin(), ViewportOverlayWidgetRef );
+	GameViewportClient->SetGameLayerManager(GameLayerManagerRef);
 }
 
 void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateGameViewport);
 	check(GameViewportWindow.IsValid());
-	check(!SceneViewport.IsValid());
 
 	if( !GameViewportWidget.IsValid() )
 	{
-		GameViewportWidget = CreateGameViewportWidget();
+		CreateGameViewportWidget( GameViewportClient );
 	}
-	SceneViewport = GameViewportClient->CreateViewport(GameViewportWidget);
+	TSharedRef<SViewport> GameViewportWidgetRef = GameViewportWidget.ToSharedRef();
 
 	auto Window = GameViewportWindow.Pin();
 
@@ -267,8 +278,17 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 		}
 	}
 
+	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
+	GameViewportClient->Viewport = SceneViewport.Get();
 	RegisterViewport(SceneViewport.ToSharedRef());
 	//GameViewportClient->CreateHighresScreenshotCaptureRegionWidget(); //  Disabled until mouse based input system can be made to work correctly.
+
+	// The viewport widget needs an interface so it knows what should render
+	GameViewportWidgetRef->SetViewportInterface( SceneViewport.ToSharedRef() );
+
+	GameViewport->SetViewport(SceneViewport.Get());
+
+	GameViewport->GetGameLayerManager()->SetSceneViewport(SceneViewport.Get());
 
 	FViewport::ViewportResizedEvent.AddUObject(this, &UGameEngine::OnViewportResized);
 }
@@ -782,7 +802,6 @@ void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClose
 	{
 		// This will shutdown the game
 		GameViewport->CloseRequested(SceneViewport.Get());
-		UnregisterViewport(SceneViewport.ToSharedRef());
 		SceneViewport.Reset();
 	}
 }

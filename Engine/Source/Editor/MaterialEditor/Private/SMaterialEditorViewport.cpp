@@ -309,6 +309,11 @@ SMaterialEditor3DPreviewViewport::~SMaterialEditor3DPreviewViewport()
 		PreviewMeshComponent->OverrideMaterials.Empty();
 	}
 
+	if (EditorViewportClient.IsValid())
+	{
+		EditorViewportClient->Viewport = NULL;
+	}
+
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnPropertyChangedHandleDelegateHandle);
 
 	PostProcessVolumeActor = nullptr;

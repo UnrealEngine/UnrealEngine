@@ -145,6 +145,11 @@ SPCGEditorViewport::SPCGEditorViewport()
 
 SPCGEditorViewport::~SPCGEditorViewport()
 {
+	if (EditorViewportClient.IsValid())
+	{
+		EditorViewportClient->Viewport = nullptr;
+	}
+
 	ReleaseManagedResources();
 }
 

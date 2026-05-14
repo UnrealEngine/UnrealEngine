@@ -42,6 +42,11 @@ SCascadePreviewViewport::~SCascadePreviewViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
 	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
+
+	if (ViewportClient.IsValid())
+	{
+		ViewportClient->Viewport = NULL;
+	}
 }
 
 void SCascadePreviewViewport::Construct(const FArguments& InArgs)

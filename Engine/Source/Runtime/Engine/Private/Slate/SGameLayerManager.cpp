@@ -753,11 +753,6 @@ void SGameLayerManager::SetWindowTitleBarVisibility(bool bIsVisible)
 	UpdateWindowTitleBarVisibility();
 }
 
-TSharedRef<SWidget> SGameLayerManager::AsWidget()
-{
-	return AsShared();
-}
-
 bool SGameLayerManager::CustomPrepass(float LayoutScaleMultiplier)
 {
 	SetIsProjectContentParent(true);

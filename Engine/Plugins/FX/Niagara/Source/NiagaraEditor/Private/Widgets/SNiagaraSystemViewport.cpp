@@ -910,6 +910,11 @@ SNiagaraSystemViewport::~SNiagaraSystemViewport()
 			EditorEngine->OnPreviewShaderPlatformChanged().Remove(OnPreviewFeatureLevelChangedHandle);
 		}
 	}
+
+	if (SystemViewportClient.IsValid())
+	{
+		SystemViewportClient->Viewport = NULL;
+	}
 }
 
 void SNiagaraSystemViewport::CreateThumbnail(UObject* InScreenShotOwner, TOptional<FGuid> InEmitterToCaptureThumbnailFor)
@@ -1612,6 +1617,14 @@ void SNiagaraBaselineViewport::Construct(const FArguments& InArgs)
 	AdvancedPreviewScene->SetEnvironmentVisibility(true);
 
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
+}
+
+SNiagaraBaselineViewport::~SNiagaraBaselineViewport()
+{
+	if (SystemViewportClient.IsValid())
+	{
+		SystemViewportClient->Viewport = NULL;
+	}
 }
 
 void SNiagaraBaselineViewport::RefreshViewport()

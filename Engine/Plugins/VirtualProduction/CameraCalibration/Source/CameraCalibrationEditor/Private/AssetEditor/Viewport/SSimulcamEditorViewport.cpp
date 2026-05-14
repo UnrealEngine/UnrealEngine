@@ -69,7 +69,22 @@ void SSimulcamEditorViewport::Construct(const FArguments& InArgs, const TSharedR
 	];
 
 	ViewportClient = MakeShared<FSimulcamEditorViewportClient>(InSimulcamViewport, bWithZoom, bWithPan);
-	Viewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
+	Viewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
+	ViewportClient->Viewport = Viewport.Get();
+	// The viewport widget needs an interface so it knows what should render
+	ViewportWidget->SetViewportInterface(Viewport.ToSharedRef());
+}
+
+SSimulcamEditorViewport::~SSimulcamEditorViewport()
+{
+	if (ViewportClient.IsValid())
+	{
+		ViewportClient->Viewport = nullptr;
+	}
+
+	Viewport.Reset();
+	ViewportWidget.Reset();
+	ViewportClient.Reset();
 }
 
 void SSimulcamEditorViewport::EnableRendering()
