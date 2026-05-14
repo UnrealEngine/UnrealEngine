@@ -1952,7 +1952,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	
 				// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 				// NOTE: Must be done after  system texture initialization
-				const bool bEnableVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, FeatureLevel) && ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
+				const bool bEnableVirtualShadowMaps =ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
 				VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags);
 	
 				if (InitViewTaskDatas.LumenFrameTemporaries)

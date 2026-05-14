@@ -953,12 +953,14 @@ void FVirtualShadowMapArray::Initialize(
 	bool bInEnabled,
 	const FEngineShowFlags& EngineShowFlags)
 {
+    const bool bUseVirtualShadowMaps = UseVirtualShadowMaps(Scene.GetShaderPlatform(), Scene.GetFeatureLevel());
 	bInitialized = true;
-	bEnabled = bInEnabled;
+	bEnabled = bInEnabled && bUseVirtualShadowMaps;
 	CacheManager = InCacheManager;
 
 	// Always retain the VSM cache data if the feature is enabled.
-	const bool bShouldRetainCacheInfo = UseVirtualShadowMaps(Scene.GetShaderPlatform(), Scene.GetFeatureLevel());
+	// Special case the path tracer, as we wish to minimize memory usage when it is in use
+	const bool bShouldRetainCacheInfo = bUseVirtualShadowMaps && EngineShowFlags.PathTracing == false;
 
 	bCullBackfacingPixels = CVarCullBackfacingPixels.GetValueOnRenderThread() != 0;
 	bUseHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() != 0;
