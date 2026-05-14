@@ -718,7 +718,7 @@ bool STrackerImageViewer::SetHighlightingFromPoint(const FVector2D& InMousePos)
 {
 	for(const FControlVertex& Point : ViewState.ControlVerticesForDraw)
 	{
-		if(FVector2D::Distance(InMousePos, Point.PointPosition) < PointSize + 3.f)
+		if(FVector2D::Distance(InMousePos, Point.PointPosition) < PointSize + 1)
 		{
 			ViewState.HighlightedPointID = Point.PointId;
 
