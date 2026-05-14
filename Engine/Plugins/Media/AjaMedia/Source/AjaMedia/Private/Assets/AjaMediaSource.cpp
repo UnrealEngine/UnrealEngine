@@ -315,9 +315,20 @@ void UAjaMediaSource::GetDetailsPanelInfoElements(TArray<TTuple<FText, FText, FT
 	
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("DeviceLabel", "Device"), FText::FromName(MediaConfiguration.MediaConnection.Device.DeviceName)));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("SourceLabel", "Source"), SourceText));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), MediaConfiguration.MediaMode.GetModeName()));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), UEnum::GetDisplayValueAsText(MediaConfiguration.MediaMode.Standard)));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), MediaConfiguration.MediaMode.FrameRate.ToPrettyText()));
+
+	// When auto-detect is on, prefer the live-detected mode published by a running player.
+	const bool bShowAuto = bAutoDetectInput;
+	const bool bDetectedConfigurationAvailable = bShowAuto && HasLastDetectedConfiguration();
+	const FMediaIOConfiguration& EffectiveConfig = bDetectedConfigurationAvailable ? GetLastDetectedConfiguration() : MediaConfiguration;
+	const FText AutoNoSignal = LOCTEXT("AutoNoSignal", "Auto (no signal)");
+
+	const FText ResolutionText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : EffectiveConfig.MediaMode.GetModeName();
+	const FText StandardText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : UEnum::GetDisplayValueAsText(EffectiveConfig.MediaMode.Standard);
+	const FText FramerateText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : EffectiveConfig.MediaMode.FrameRate.ToPrettyText();
+
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), StandardText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
 
 	const FText AdditionalHeader = LOCTEXT("AdditionalSettingsHeader", "Additional Settings");
 	const FText DisabledText = LOCTEXT("Disabled", "Disabled");

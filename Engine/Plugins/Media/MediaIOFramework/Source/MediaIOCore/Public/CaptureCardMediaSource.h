@@ -128,7 +128,43 @@ public:
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+	/**
+	 * Cache the configuration the player auto-detected from the live signal so the editor's
+	 * Media Profile info panel can show the actual format instead of the stored default.
+	 * Game-thread only.
+	 */
+	UE_API void SetLastDetectedConfiguration(const FMediaIOConfiguration& InConfiguration);
+
+	/**
+	 * Drop the cached detected configuration. Called from a player's Close path so the panel
+	 * reverts to "Auto (no signal)" instead of showing stale R/F/S after disconnect.
+	 * Game-thread only.
+	 */
+	UE_API void ClearLastDetectedConfiguration();
+
+	bool HasLastDetectedConfiguration() const { return bHasLastDetectedConfiguration; }
+	const FMediaIOConfiguration& GetLastDetectedConfiguration() const { return LastDetectedConfiguration; }
+
+	/** Broadcast on the game thread whenever the detected configuration is set or cleared, so editor UIs can refresh. */
+	FSimpleMulticastDelegate& OnLastDetectedConfigurationChanged() { return LastDetectedConfigurationChanged; }
 #endif //WITH_EDITOR
+
+private:
+#if WITH_EDITORONLY_DATA
+	/** The configuration last reported by a running player's auto-detection. Transient, never serialized. */
+	UPROPERTY(Transient)
+	FMediaIOConfiguration LastDetectedConfiguration;
+
+	/** True once a player has published a detected configuration this session. */
+	UPROPERTY(Transient)
+	bool bHasLastDetectedConfiguration = false;
+#endif
+
+#if WITH_EDITOR
+	/** Notifies editor listeners (e.g. the Media Profile info panel) when the detected configuration changes. */
+	FSimpleMulticastDelegate LastDetectedConfigurationChanged;
+#endif
 
 public:
 	//~ Deprecated properties
