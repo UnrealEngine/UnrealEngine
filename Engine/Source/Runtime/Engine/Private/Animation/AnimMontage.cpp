@@ -1770,20 +1770,25 @@ void FAnimMontageInstance::Terminate()
 		ActiveStateBranchingPoints.Empty();
 
 		FAnimMontageInstance* SelfPtr = this;
-		UAnimInstance* Inst = AnimInstance.Get();
-		uint32 LastMontageFlushFrame = Inst->GetLastMontageFlushFrame();
+		const uint32 LastMontageFlushFrame = AnimInstanceLocal->GetLastMontageFlushFrame();
 		
 		// terminating, trigger end
 		AnimInstance->QueueMontageEndedEvent(FQueuedMontageEndedEvent(OldMontage, InstanceID, bInterrupted, OnMontageEnded));
 
+		// Safety check if the anim instance is still valid after triggering montage end events 
+		if (!AnimInstanceLocal.IsValid())
+		{
+			return;
+		}
+
 		// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early to not use freed memory.
-		if (!AnimInstance->IsInitialized() && MontageCVars::bEarlyOutMontageWhenUninitialized)
+		if (!AnimInstanceLocal->IsInitialized() && MontageCVars::bEarlyOutMontageWhenUninitialized)
 		{
 			return;
 		}
 
 		// Prone to have being free self from trigger montage events.
-		if (LastMontageFlushFrame != Inst->GetLastMontageFlushFrame() && Inst->MontageInstances.Find(SelfPtr) == INDEX_NONE && MontageCVars::bEarlyOutMontageWhenUninitialized)
+		if (LastMontageFlushFrame != AnimInstanceLocal->GetLastMontageFlushFrame() && AnimInstanceLocal->MontageInstances.Find(SelfPtr) == INDEX_NONE && MontageCVars::bEarlyOutMontageWhenUninitialized)
 		{
 			return;
 		}
