@@ -165,8 +165,8 @@ namespace UE
 					const FString TextureMapInput = InputName.ToString() + TEXT("Map");
 					MaterialInstanceNode->AddTextureParameterValue(TextureMapInput, TextureNode->GetUniqueID());
 					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("Weight"), 1.f);
-					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), FbxTexture->GetScaleU());
-					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), FbxTexture->GetScaleV());
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), FbxTexture->GetScaleU()); //-V595
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), FbxTexture->GetScaleV()); //-V595
 					return TextureNode;
 				}
 
