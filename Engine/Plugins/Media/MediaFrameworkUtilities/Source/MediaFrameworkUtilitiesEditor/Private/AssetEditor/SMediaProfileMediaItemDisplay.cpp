@@ -1696,22 +1696,22 @@ FOptionalSize SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio(
 		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
 			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
-				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem() &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture)
 			{
-				if (CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None)
-				{
-					FIntPoint MediaTextureSize = FIntPoint(
-						CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetWidth(),
-						CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetHeight());
+				// For media texture, _always_ preserve aspect ratio even in situations when other capture methods would stretch (e.g. Resize in Render Pass) to ensure
+				// that the preview display of the capture matches what is displayed in the actual output
+				FIntPoint MediaTextureSize = FIntPoint(
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetWidth(),
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetHeight());
 
-					float Rotation = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue();
+				float Rotation = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue();
 
-					const FVector2D RotatedSize = FVector2D(
-						MediaTextureSize.X * FMath::Abs(FMath::Cos(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Sin(Rotation)),
-						MediaTextureSize.X * FMath::Abs(FMath::Sin(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Cos(Rotation)));
-				
-					TargetSize = FIntPoint(FMath::CeilToInt(RotatedSize.X), FMath::CeilToInt(RotatedSize.Y));
-				}
+				const FVector2D RotatedSize = FVector2D(
+					MediaTextureSize.X * FMath::Abs(FMath::Cos(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Sin(Rotation)),
+					MediaTextureSize.X * FMath::Abs(FMath::Sin(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Cos(Rotation)));
+
+				TargetSize = FIntPoint(FMath::CeilToInt(RotatedSize.X), FMath::CeilToInt(RotatedSize.Y));
 			}
 		}
 	}

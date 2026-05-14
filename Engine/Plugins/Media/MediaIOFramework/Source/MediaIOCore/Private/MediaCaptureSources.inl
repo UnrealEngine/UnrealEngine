@@ -620,66 +620,65 @@ namespace UE::MediaCapture::Private
 		
 		virtual void AddPasses(FRenderPipeline& Pipeline) override
 		{
-			if (!RotationScale.IsNearlyIdentity())
+			// This rendering code, in addition to applying rotation/scale transforms, does an aspect ratio fit to avoid stretching the media texture, and thus should run in all cases,
+			// even when the rotation/scale transform is identity. This is acknowledged to be different behavior to other capture methods that will stretch the output image to fit into
+			// the output resolution instead.
+			FRenderPass TransformRenderPass;
+			TransformRenderPass.Name = "TransformMediaTexture";
+			TransformRenderPass.OutputType = ERDGViewableResourceType::Texture;
+			TransformRenderPass.InitializePassOutputDelegate = FRenderPass::FInitializePassOutput::CreateLambda([](const UE::MediaCapture::FInitializePassOutputArgs& Args, uint32 FrameId)
 			{
-				FRenderPass TransformRenderPass;
-				TransformRenderPass.Name = "TransformMediaTexture";
-				TransformRenderPass.OutputType = ERDGViewableResourceType::Texture;
-				TransformRenderPass.InitializePassOutputDelegate = FRenderPass::FInitializePassOutput::CreateLambda([](const UE::MediaCapture::FInitializePassOutputArgs& Args, uint32 FrameId)
-				{
-					check(Args.InputResource && Args.InputResource->Type == ERDGViewableResourceType::Texture);
-					FRDGTextureDesc InputResourceDesc = static_cast<FRDGTextureRef>(Args.InputResource)->Desc;
-			
-					FRDGTextureDesc TransformOutputTextureDesc = InputResourceDesc;
-					TransformOutputTextureDesc.Reset();
-					TransformOutputTextureDesc.Flags = TexCreate_None;
-					TransformOutputTextureDesc.Flags |= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;
-					TransformOutputTextureDesc.ClearValue = FClearValueBinding(FLinearColor(0, 0, 0, 0));
-					TransformOutputTextureDesc.Extent = Args.MediaCapture->GetDesiredSize();
+				check(Args.InputResource && Args.InputResource->Type == ERDGViewableResourceType::Texture);
+				FRDGTextureDesc InputResourceDesc = static_cast<FRDGTextureRef>(Args.InputResource)->Desc;
 
-					TRefCountPtr<IPooledRenderTarget> RenderTarget = AllocatePooledTexture(TransformOutputTextureDesc, TEXT("MediaCapture Transformed Output"));
-					return RenderTargetResource(MoveTemp(RenderTarget));
-				});
-				TransformRenderPass.ExecutePassDelegate = FRenderPass::FExecutePass::CreateLambda([RotScale = RotationScale, Size = GetSize()](const UE::MediaCaptureData::FCaptureFrameArgs& Args, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGViewableResource* InputResource, FRDGViewableResource* OutputResource)
-				{
-					check(InputResource->Type == ERDGViewableResourceType::Texture);
+				FRDGTextureDesc TransformOutputTextureDesc = InputResourceDesc;
+				TransformOutputTextureDesc.Reset();
+				TransformOutputTextureDesc.Flags = TexCreate_None;
+				TransformOutputTextureDesc.Flags |= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;
+				TransformOutputTextureDesc.ClearValue = FClearValueBinding(FLinearColor(0, 0, 0, 0));
+				TransformOutputTextureDesc.Extent = Args.MediaCapture->GetDesiredSize();
 
-					const float FitScale = FMath::Min(FMath::Min(Args.DesiredSize.X / (float)Size.X, Args.DesiredSize.Y / (float)Size.Y), 1.0f);
-					const FMatrix2x2f FitRotScale = RotScale.Concatenate(FMatrix2x2f(1.0f / FitScale));
-					const FIntPoint FitSize = FIntPoint(FMath::CeilToInt(Size.X * FitScale), FMath::CeilToInt(Size.Y * FitScale));
-					
-					FScreenPassTexture InputTexture(static_cast<FRDGTextureRef>(InputResource));
-					FScreenPassRenderTarget Input;
-					const FIntVector InputSize = InputTexture.Texture->Desc.GetSize();
-					Input.Texture = InputTexture.Texture;
-					Input.ViewRect = FIntRect{ 0, 0, InputSize.X, InputSize.Y };
-					Input.LoadAction = ERenderTargetLoadAction::ENoAction;
-					Input.UpdateVisualizeTextureExtent();
+				TRefCountPtr<IPooledRenderTarget> RenderTarget = AllocatePooledTexture(TransformOutputTextureDesc, TEXT("MediaCapture Transformed Output"));
+				return RenderTargetResource(MoveTemp(RenderTarget));
+			});
+			TransformRenderPass.ExecutePassDelegate = FRenderPass::FExecutePass::CreateLambda([RotScale = RotationScale, Size = GetSize()](const UE::MediaCaptureData::FCaptureFrameArgs& Args, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGViewableResource* InputResource, FRDGViewableResource* OutputResource)
+			{
+				check(InputResource->Type == ERDGViewableResourceType::Texture);
 
-					FScreenPassRenderTarget OutputTexture(static_cast<FRDGTextureRef>(OutputResource), ERenderTargetLoadAction::ENoAction);
-					const FIntVector OutputSize = OutputTexture.Texture->Desc.GetSize();
-					OutputTexture.ViewRect = FIntRect {
-						FMath::CeilToInt(0.5f * (OutputSize.X - FitSize.X)), FMath::CeilToInt(0.5f * (OutputSize.Y - FitSize.Y)),
-						FMath::FloorToInt(0.5f * (OutputSize.X + FitSize.X)), FMath::FloorToInt(0.5f * (OutputSize.Y + FitSize.Y))};
-					OutputTexture.UpdateVisualizeTextureExtent();
+				const float FitScale = FMath::Min(FMath::Min(Args.DesiredSize.X / (float)Size.X, Args.DesiredSize.Y / (float)Size.Y), 1.0f);
+				const FMatrix2x2f FitRotScale = RotScale.Concatenate(FMatrix2x2f(1.0f / FitScale));
+				const FIntPoint FitSize = FIntPoint(FMath::CeilToInt(Size.X * FitScale), FMath::CeilToInt(Size.Y * FitScale));
 
-					MediaTextureCapture::FMediaTextureTransformPS::FParameters* PassParameters =
-						MediaTextureCapture::FMediaTextureTransformPS::AllocateAndSetParameters(Args.GraphBuilder, InputTexture, OutputTexture, FitRotScale);
-					
-					const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-					const TShaderMapRef<MediaTextureCapture::FMediaTextureTransformPS> PixelShader(GlobalShaderMap);
-					FPixelShaderUtils::AddFullscreenPass(
-						Args.GraphBuilder,
-						GlobalShaderMap,
-						RDG_EVENT_NAME("MediaCapture Texture Transform"),
-						PixelShader,
-						PassParameters,
-						OutputTexture.ViewRect);
-					
-				});
-			
-				Pipeline.AddPass(TransformRenderPass, TEXT("Uncompression"));
-			}
+				FScreenPassTexture InputTexture(static_cast<FRDGTextureRef>(InputResource));
+				FScreenPassRenderTarget Input;
+				const FIntVector InputSize = InputTexture.Texture->Desc.GetSize();
+				Input.Texture = InputTexture.Texture;
+				Input.ViewRect = FIntRect{ 0, 0, InputSize.X, InputSize.Y };
+				Input.LoadAction = ERenderTargetLoadAction::ENoAction;
+				Input.UpdateVisualizeTextureExtent();
+
+				FScreenPassRenderTarget OutputTexture(static_cast<FRDGTextureRef>(OutputResource), ERenderTargetLoadAction::ENoAction);
+				const FIntVector OutputSize = OutputTexture.Texture->Desc.GetSize();
+				OutputTexture.ViewRect = FIntRect {
+					FMath::CeilToInt(0.5f * (OutputSize.X - FitSize.X)), FMath::CeilToInt(0.5f * (OutputSize.Y - FitSize.Y)),
+					FMath::FloorToInt(0.5f * (OutputSize.X + FitSize.X)), FMath::FloorToInt(0.5f * (OutputSize.Y + FitSize.Y))};
+				OutputTexture.UpdateVisualizeTextureExtent();
+
+				MediaTextureCapture::FMediaTextureTransformPS::FParameters* PassParameters =
+					MediaTextureCapture::FMediaTextureTransformPS::AllocateAndSetParameters(Args.GraphBuilder, InputTexture, OutputTexture, FitRotScale);
+
+				const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				const TShaderMapRef<MediaTextureCapture::FMediaTextureTransformPS> PixelShader(GlobalShaderMap);
+				FPixelShaderUtils::AddFullscreenPass(
+					Args.GraphBuilder,
+					GlobalShaderMap,
+					RDG_EVENT_NAME("MediaCapture Texture Transform"),
+					PixelShader,
+					PassParameters,
+					OutputTexture.ViewRect);
+			});
+
+			Pipeline.AddPass(TransformRenderPass, TEXT("Uncompression"));
 		}
 		
 	private:
