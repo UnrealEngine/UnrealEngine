@@ -14,6 +14,38 @@ namespace UE::WordMutex::Private
 template <typename T>
 concept CAvoidsTemporaryInstances = requires { T::bAvoidTemporaryInstances; };
 
+class FThreadLocalEvent final
+{
+public:
+	FThreadLocalEvent(const FThreadLocalEvent&) = delete;
+	FThreadLocalEvent& operator=(const FThreadLocalEvent&) = delete;
+
+	inline FThreadLocalEvent()
+	{
+		AliveMarker = AliveValue;
+	}
+
+	inline ~FThreadLocalEvent()
+	{
+		AliveMarker = DeadValue;
+	}
+
+	[[nodiscard]] inline FPlatformManualResetEvent& Get()
+	{
+		checkf(AliveMarker == AliveValue,
+			TEXT("FWordMutex accessed its thread_local FPlatformManualResetEvent after it was destroyed. ")
+			TEXT("A thread_local with a later destruction order is using FWordMutex after the event was destroyed."));
+		return Event;
+	}
+
+private:
+	static constexpr uint32 AliveValue = 0x4C495645; // 'LIVE'
+	static constexpr uint32 DeadValue  = 0x44454144; // 'DEAD'
+
+	uint32 AliveMarker = 0;
+	FPlatformManualResetEvent Event;
+};
+
 } // UE::WordMutex::Private
 
 namespace UE
@@ -42,9 +74,10 @@ struct FWordMutexQueueNode
 	inline FWordMutexQueueNode()
 		: Event([]() -> FPlatformManualResetEvent&
 		{
-			thread_local FPlatformManualResetEvent Event;
-			Event.Reset();
-			return Event;
+			thread_local WordMutex::Private::FThreadLocalEvent ThreadEvent;
+			FPlatformManualResetEvent& LocalEvent = ThreadEvent.Get();
+			LocalEvent.Reset();
+			return LocalEvent;
 		}())
 	{
 	}
