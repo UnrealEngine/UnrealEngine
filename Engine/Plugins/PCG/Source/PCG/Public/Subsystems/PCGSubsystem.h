@@ -399,7 +399,7 @@ public:
 private:
 	void OnPCGGraphCancelled(IPCGGraphExecutionSource* InExecutionSource);
 	void OnPCGGraphStartGenerating(IPCGGraphExecutionSource* InExecutionSource);
-	void OnPCGGraphGenerated(IPCGGraphExecutionSource* InExecutionSource);
+	void OnPCGGraphGenerated(IPCGGraphExecutionSource* InExecutionSource, TOptional<FBox> OptionalExecutionBounds = {});
 	void OnPCGGraphCleaned(IPCGGraphExecutionSource* InExecutionSource);
 
 	PCG_API void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);

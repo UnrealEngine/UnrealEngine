@@ -1718,7 +1718,7 @@ void FPCGTrackingManager::OnPCGGraphCancelled(IPCGGraphExecutionSource* InExecut
 	}
 }
 
-void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource)
+void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource, TOptional<FBox> OptionalExecutionBounds)
 {
 	if (!PCGTrackingManager::IsValidExecutionSource(InExecutionSource))
 	{
@@ -1736,7 +1736,8 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(ChangedRoot);
 
-	OnSelectionKeyChanged(SelectionKey, ChangedObject, /*InRemoveTags=*/{}, /*bNoRefreshOwner=*/true, { InExecutionSource->GetExecutionState().GetTotalBounds() });
+	const FBox Bounds = OptionalExecutionBounds ? *OptionalExecutionBounds : InExecutionSource->GetExecutionState().GetTotalBounds();
+	OnSelectionKeyChanged(SelectionKey, ChangedObject, /*InRemoveTags=*/{}, /*bNoRefreshOwner=*/true, { Bounds });
 }
 
 bool FPCGTrackingManager::ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const

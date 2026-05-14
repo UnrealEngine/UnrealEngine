@@ -187,7 +187,7 @@ private:
 	void OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* InActorDescInstance);
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent);
 	void OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* InExecutionSource);
-	void OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource);
+	void OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource, TOptional<FBox> OptionalExecutionBounds = {});
 	void OnPCGGraphCancelled(IPCGGraphExecutionSource* InExecutionSource);
 
 	/** Remap the tracking in case of blueprints. */

@@ -781,7 +781,14 @@ private:
 
 	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug)
 	bool bGenerationInProgress = false;
-#endif
+
+	// In order to be more efficient for tracking when a partitioned PCG Component depends on another partitioned PCG component, keep the accumulated
+	// bounds of all the local changes.
+	UPROPERTY(Transient)
+	FBox LocalChangedBounds = FBox(EForceInit::ForceInit);
+
+	mutable PCG::FLock LocalChangedBoundsLock;
+#endif // WITH_EDITORONLY_DATA
 
 	// Flag to indicate whether this component was already generated on load.
 	bool bGeneratedOffline = false;
