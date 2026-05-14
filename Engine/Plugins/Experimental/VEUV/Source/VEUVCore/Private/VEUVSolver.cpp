@@ -1345,6 +1345,118 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 	}
 }
 
+static void SetSeedVoxel(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, TSet<int32>& SolvedCornerIndices)
+{
+	int32 Candidate        = 0;
+	int32 CandidateSamples = 0;
+
+	// Lazy pick the most complex voxel as a seed
+	for (int32 i = 0; i < Grid.Voxels.Num(); i++)
+	{
+		if (Grid.Voxels[i].Samples.Num() > CandidateSamples)
+		{
+			CandidateSamples = Grid.Voxels[i].Samples.Num();
+			Candidate = i;
+		}
+	}
+
+	// Set seed voxel
+	VEUV::FVoxelData& Voxel = Grid.Voxels[Candidate];
+	Grid.SeedVoxelIndex = Candidate;
+
+	// Seed two corners to pin the initial scale, orientation and translation (i.e., break symmetry)
+	// This is the basis that the rest of the solution implicitly uses
+	SeedCorner(Grid, Region, SolvedCornerIndices, Voxel, 0, 0, 0, Eigen::Vector2f(0, 0));
+	SeedCorner(Grid, Region, SolvedCornerIndices, Voxel, 1, 0, 0, Eigen::Vector2f(1, 0));
+}
+
+void VEUV::FSolver::SolveContinuousDenseField78(FVoxelGrid& Grid, FSolveRegion& Region, const TSharedPtr<FDebugCapture>& Capture)
+{
+	// Reset solution
+	Region.SolvedUV = Eigen::VectorXf::Zero(Grid.CornerAllocator * 2);
+
+	// Seed voxel to break translation and orientation
+	TSet<int32> SolvedCornerIndices;
+	SetSeedVoxel(Grid, Region, SolvedCornerIndices);
+
+	TArray<int32> CornerMappings;
+	CornerMappings.Init(INDEX_NONE, Grid.CornerAllocator);
+
+	// Create corner mappings
+	int32 UnknownCount = 0;
+	for (int32 i = 0; i < Grid.CornerAllocator; i++)
+	{
+		if (!SolvedCornerIndices.Contains(i))
+		{
+			CornerMappings[i] = UnknownCount++;
+		}
+	}
+
+	FLocalSolveContext LocalSolve;
+	LocalSolve.LocalCornerCount = UnknownCount;
+
+	// Create corner states
+	for (int32 i = 0; i < Grid.CornerAllocator; i++)
+	{
+		FLocalCornerState State;
+		State.bSolved = SolvedCornerIndices.Contains(i);
+		State.Mapping = State.bSolved ? i : CornerMappings[i];
+		LocalSolve.CornerStates.Add(i, State);
+	}
+
+	// Number of samples
+	int32 TotalSamples = 0;
+	for (const FVoxelData& Voxel : Grid.Voxels)
+	{
+		TotalSamples += Voxel.Samples.Num();
+	}
+
+	// Preallocate control structures
+	LocalSolve.SparseResiduals.Preallocate(TotalSamples, 8, 6);
+
+	// Create residual-78 samples
+	float ErrorSum = 0;
+	for (int32 i = 0; i < Grid.Voxels.Num(); i++)
+	{
+		FVoxelData& Voxel = Grid.Voxels[i];
+		
+		if (!Voxel.Samples.IsEmpty())
+		{
+			ErrorSum += ComputeSampleResidual78(Grid, Region, LocalSolve, Voxel, Capture.IsValid());
+			Region.VoxelIndices.Add(i);
+		}
+	}
+
+	// Error history
+	if (Capture)
+	{
+		Capture->R78ErrorHistory.Add(ErrorSum);
+	}
+
+	// Nothing to solve for?
+	if (!UnknownCount || LocalSolve.SparseResiduals.Rows.IsEmpty())
+	{
+		return;
+	}
+
+	// Create sparse set and scatter multiply
+	FResidualMatrix Matrix = CreateResidualMatrix(UnknownCount);
+	MultiplyLocalResidualsWithGlobalScatter(LocalSolve.SparseResiduals, 0, Matrix);
+
+	// Solve it
+	Eigen::VectorXf Solution = SolveFromResidualsInPlace(Grid, Region, LocalSolve, Matrix, UnknownCount);
+
+	// Inject the local solution back into the region
+	for (auto&& [GlobalIdx, State] : LocalSolve.CornerStates)
+	{
+		if (!State.bSolved)
+		{
+			Region.SolvedUV[GlobalIdx * 2 + 0] = Solution[State.Mapping * 2 + 0];
+			Region.SolvedUV[GlobalIdx * 2 + 1] = Solution[State.Mapping * 2 + 1];
+		}
+	}
+}
+
 static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, int32 Iterations, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	VEUV::FLocalSolveContext LocalSolve;
