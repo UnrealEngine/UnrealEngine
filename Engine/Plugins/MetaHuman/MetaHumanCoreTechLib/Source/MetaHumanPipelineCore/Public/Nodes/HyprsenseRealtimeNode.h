@@ -143,7 +143,7 @@ public:
 	UE_API void SetHeadStabilization(bool bInHeadStabilization);
 	UE_API bool GetHeadStabilization() const;
 
-	UE_API void SetHeadAllowedRotation(float InLeftRight, float InUpDown);
+	UE_API void SetHeadAllowedRotation(bool bInEnabled, float InLeftRight, float InUpDown);
 	UE_API void SetHeadRotationErrorHandler(EFaceUnsolvedFrameBehavior InHandler);
 
 	UE_API void SetNNEBackend(const FString& InNNEBackend);
@@ -202,6 +202,8 @@ private:
 	bool bFaceDetected = false;
 	TArray<FVector2D> TrackingPoints;
 	FVector HeadTranslation = FVector::ZeroVector;
+
+	bool bApplyAngleLimits = false;
 
 	const float FaceScoreThreshold = 0.5;
 	float LeftRightHeadRotationThreshold = 45;
