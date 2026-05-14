@@ -403,6 +403,16 @@ void FDataflowEditorModule::StartupModule()
 			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Tooltip", "Dataflow graph that subdivides a base skeletal mesh into a high resolution one. It is recommended to set this Dataflow on a copy of the base skeletal mesh you are trying to subdivide"),
 			 .Icon = SkeletalMeshIcon
 		});
+
+	// Skeleton mesh from mesh splitting
+	FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+		USkeletalMesh::StaticClass(),
+		{
+			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_MeshSplit_Template.DF_SKM_MeshSplit_Template")),
+			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_MeshSplit_Template_Label", "Mesh Split Template"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_MeshSplit_Template_Tooltip", "Dataflow graph that takes a static mesh, split it by mesh island and create a skeletal mesh and skeleton out of it, where each part of the mesh is a assigned a unique bone"),
+			 .Icon = SkeletalMeshIcon
+		});
 }
 
 void FDataflowEditorModule::ShutdownModule()
