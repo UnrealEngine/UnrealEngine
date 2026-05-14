@@ -9,18 +9,18 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
-#include "TextureLayout.h"
 #include "VirtualTextureEnum.h"
 #include "RHIStaticStates.h"
 #include "Rendering/Texture2DResource.h"
 #include "VT/CopyCompressShader.h"
+#include "ImageUtils.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "TextureCompiler.h"
-#include "VT/CopyCompressShader.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureCollection)
@@ -40,7 +40,31 @@ struct FTextureCollectionProducerData
 	/** All starting block coordinates of the textures */
 	TArray<FUintVector2> BlockCoordinates;
 
+	/** Square allocation size, always power of two */
+	TArray<uint32> AllocationSizes;
+
 	/** Total block count of the shared VT */
+	FUintVector2 BlockCount;
+};
+
+struct FTextureCollectionPackEntry
+{
+	/** Texture index, container is sorted */
+	int32 TextureIndex;
+	
+	/** Number of blocks for square allocation */
+	uint32 SquareSize;
+};
+
+struct FTextureCollectionPackResult
+{
+	/** All allocation coordinates */
+	TArray<FUintVector2> Coordinates;
+	
+	/** All square allocation sizes */
+	TArray<uint32> AllocationSizes;
+	
+	/** Final block count */
 	FUintVector2 BlockCount;
 };
 
@@ -79,6 +103,180 @@ static FTexture2DResource* GetTextureObjectResource2D(UTexture* Texture)
 {
 	FTextureResource* Resource = Texture ? Texture->GetResource() : nullptr;
 	return Resource ? Resource->GetTexture2DResource() : nullptr;
+}
+
+static bool TryPackTextureCollectionAtlas(TArrayView<const FTextureCollectionPackEntry> Entries, uint32 SquareSize, FTextureCollectionPackResult& Result)
+{
+	// Number of full 64-masks per row
+	const uint32 MasksPerRow = (SquareSize + 63) / 64;
+	
+	TArray<uint64> Occupancy;
+	Occupancy.SetNumZeroed(SquareSize * MasksPerRow);
+
+	for (const FTextureCollectionPackEntry& Entry : Entries)
+	{
+		bool bAllocated = false;
+
+		// Can we use a single mask per row?
+		if (Entry.SquareSize <= 64)
+		{
+			// Safe alignment positions, just because a certain position was free, doesn't mean it was aligned
+			uint64 AlignMask = 0;
+			for (uint32 BitOffset = 0; BitOffset + Entry.SquareSize <= 64; BitOffset += Entry.SquareSize)
+			{
+				AlignMask |= (1ull << BitOffset);
+			}
+
+			const uint64 OccupancyMask = (Entry.SquareSize < 64) ? ((1ull << Entry.SquareSize) - 1) : ~0ull;
+
+			// Scanline for all rows, per 64-mask for columns
+			for (uint32 MaskRow = 0; MaskRow <= SquareSize - Entry.SquareSize && !bAllocated; MaskRow += Entry.SquareSize)
+			{
+				for (uint32 MaskColumn = 0; MaskColumn < MasksPerRow && !bAllocated; MaskColumn++)
+				{
+					uint64 CombinedMask = 0;
+					
+					// Combine rows on the texture
+					for (uint32 EntryRow = 0; EntryRow < Entry.SquareSize; EntryRow++)
+					{
+						CombinedMask |= Occupancy[(MaskRow + EntryRow) * MasksPerRow + MaskColumn];
+					}
+
+					// Reduce the free positions down, shift since it's aligned by 2
+					uint64 FreeMask = ~CombinedMask;
+					for (uint32 Shift = 1; Shift < Entry.SquareSize; Shift <<= 1)
+					{
+						FreeMask &= (FreeMask >> Shift);
+					}
+					
+					// And, only accept aligned positions
+					FreeMask &= AlignMask;
+
+					// Any to allocate?
+					if (FreeMask != 0)
+					{
+						const uint32 MaskPosition = FMath::CountTrailingZeros64(FreeMask);
+						const uint32 BlockX       = MaskColumn * 64 + MaskPosition;
+
+						// Out of bounds?
+						if (BlockX + Entry.SquareSize <= SquareSize)
+						{
+							// Success, mark all rows as occupied
+							for (uint32 EntryRow = 0; EntryRow < Entry.SquareSize; EntryRow++)
+							{
+								Occupancy[(MaskRow + EntryRow) * MasksPerRow + MaskColumn] |= (OccupancyMask << MaskPosition);
+							}
+
+							Result.Coordinates[Entry.TextureIndex]     = FUintVector2(BlockX, MaskRow);
+							Result.AllocationSizes[Entry.TextureIndex] = Entry.SquareSize;
+							bAllocated = true;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			// Otherwise, number of masks needed
+			const uint32 EntryRowMaskCount = Entry.SquareSize / 64;
+
+			for (uint32 MaskRow = 0; MaskRow <= SquareSize - Entry.SquareSize && !bAllocated; MaskRow += Entry.SquareSize)
+			{
+				for (uint32 MaskColumn = 0; MaskColumn + EntryRowMaskCount <= MasksPerRow && !bAllocated; MaskColumn += EntryRowMaskCount)
+				{
+					bool bFree = true;
+					
+					// Check if we can allocate the entry at the current offset
+					for (uint32 EntryRow = 0; EntryRow < Entry.SquareSize && bFree; EntryRow++)
+					{
+						const uint32 RowBase = (MaskRow + EntryRow) * MasksPerRow;
+						for (uint32 MaskIndex = 0; MaskIndex < EntryRowMaskCount && bFree; MaskIndex++)
+						{
+							// Since we're >64, and always squared, just != 0
+							if (Occupancy[RowBase + MaskColumn + MaskIndex] != 0)
+							{
+								bFree = false;
+							}
+						}
+					}
+
+					// Can we allocate?
+					if (bFree)
+					{
+						const uint32 BlockX = MaskColumn * 64;
+
+						// Mark all rows as occupied
+						for (uint32 EntryRow = 0; EntryRow < Entry.SquareSize; EntryRow++)
+						{
+							const uint32 RowBase = (MaskRow + EntryRow) * MasksPerRow;
+							for (uint32 MaskIndex = 0; MaskIndex < EntryRowMaskCount; MaskIndex++)
+							{
+								Occupancy[RowBase + MaskColumn + MaskIndex] = ~0ull;
+							}
+						}
+
+						Result.Coordinates[Entry.TextureIndex] = FUintVector2(BlockX, MaskRow);
+						Result.AllocationSizes[Entry.TextureIndex] = Entry.SquareSize;
+						bAllocated = true;
+					}
+				}
+			}
+		}
+
+		// if any failed to allocate, the entire thing fails
+		if (!bAllocated)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static FTextureCollectionPackResult PackTextureCollectionAtlas(TArrayView<const FTextureCollectionPackEntry> Entries, int32 NumTextures)
+{
+	FTextureCollectionPackResult Result;
+	Result.Coordinates.SetNumZeroed(NumTextures);
+	Result.AllocationSizes.SetNumZeroed(NumTextures);
+	Result.BlockCount = FUintVector2(1, 1);
+
+	if (Entries.IsEmpty())
+	{
+		return Result;
+	}
+
+	// Estimate initial atlas size from total area
+	uint32 TotalArea = 0;
+	for (const FTextureCollectionPackEntry& Entry : Entries)
+	{
+		TotalArea += Entry.SquareSize * Entry.SquareSize;
+	}
+
+	uint32 SquareAtlasSize = FMath::Max(1u, FMath::RoundUpToPowerOfTwo(FMath::CeilToInt32(FMath::Sqrt(static_cast<float>(TotalArea)))));
+
+	// Maximum atlas size matches the 12-bit block coordinate limit
+	constexpr uint32 MaxAtlasSquareSize = 0xFFF;
+
+	// Just keep trying until we find a good fit
+	while (!TryPackTextureCollectionAtlas(Entries, SquareAtlasSize, Result))
+	{
+		SquareAtlasSize *= 2;
+		
+		if (SquareAtlasSize > MaxAtlasSquareSize)
+		{
+			UE_LOGF(LogVirtualTextureCollection, Error, "Atlas packing failed: %d entries exceed maximum atlas size (%u)", Entries.Num(), MaxAtlasSquareSize);
+			return Result;
+		}
+	}
+
+	// Compute tight bounding box from actual placements
+	for (const FTextureCollectionPackEntry& Entry : Entries)
+	{
+		Result.BlockCount.X = FMath::Max(Result.BlockCount.X, Result.Coordinates[Entry.TextureIndex].X + Entry.SquareSize);
+		Result.BlockCount.Y = FMath::Max(Result.BlockCount.Y, Result.Coordinates[Entry.TextureIndex].Y + Entry.SquareSize);
+	}
+
+	return Result;
 }
 
 /** Adapter finalizer, handles (optional) format conversions and block compression */
@@ -196,7 +394,7 @@ public:
 					TextureRHI,
 					FRHIViewDesc::CreateTextureSRV()
 						.SetDimensionFromTexture(TextureRHI)
-						.SetMipRange(FMath::Min(PendingTile.Level - Resource->GetCurrentFirstMip(), Resource->GetCurrentMipCount() - 1), 1)
+						.SetMipRange(FMath::Clamp(static_cast<int32>(PendingTile.Level) - static_cast<int32>(Resource->GetCurrentFirstMip()), 0, Resource->GetCurrentMipCount() - 1), 1)
 				);
 
 				// Physical coordinates on the texture entry
@@ -307,8 +505,14 @@ public:
 			return false;
 		}
 
-		// Non-adapter entries are cheap to produce
+		// Always allow for coarser mips to stream in to "unblock" finer ones, the physical level may be smaller than the logical due to packing
 		const FVirtualTextureCollectionResource::FTextureEntry& Texture = Data.Textures[TextureIndex];
+		if (vLevel > Texture.MaxLevel)
+		{
+			return true;
+		}
+
+		// Non-adapter entries are cheap to produce
 		return !Texture.bRequiresAdapter;
 	}
 
@@ -327,6 +531,13 @@ public:
 		if (Index == INDEX_NONE)
 		{
 			return EVTRequestPageStatus::Invalid;
+		}
+
+		// Always allow for coarser mips to produce to "unblock" finer ones, the physical level may be smaller than the logical due to packing
+		if (vLevel > Data.Textures[Index].MaxLevel)
+		{
+			FVTRequestPageResult Result = EVTRequestPageStatus::Available;
+			return Result;
 		}
 
 		// Shift the coordinates to the mip
@@ -406,10 +617,18 @@ public:
 			return nullptr;
 		}
 
-		// Shift the coordinates to the mip
+		// Safe mip clamp
+		const uint8 vLevelClamped = FMath::Min(vLevel, Data.Textures[Index].MaxLevel);
+
+		// Compute clamped address
 		FUintVector2 BlockAddress = Data.BlockCoordinates[Index];
-		BlockAddress.X >>= vLevel;
-		BlockAddress.Y >>= vLevel;
+		BlockAddress.X >>= vLevelClamped;
+		BlockAddress.Y >>= vLevelClamped;
+
+		// Back to physical
+		FUintVector2 AddressClamped;
+		AddressClamped.X = Address.X << (vLevel - vLevelClamped);
+		AddressClamped.Y = Address.Y << (vLevel - vLevelClamped);
 
 		const FVirtualTextureCollectionResource::FTextureEntry& Texture = Data.Textures[Index];
 
@@ -417,8 +636,8 @@ public:
 		FTextureCollectionPendingAdapterTile AdapterTile;
 		AdapterTile.Entry = Texture;
 		AdapterTile.Target = *TargetLayers;
-		AdapterTile.Level = vLevel;
-		AdapterTile.Address = EncodeBlockAddress(Address - BlockAddress);
+		AdapterTile.Level = vLevelClamped;
+		AdapterTile.Address = EncodeBlockAddress(AddressClamped - BlockAddress);
 
 		// Optional, target tile redirection for format conversion
 		FVTProduceTargetLayer RedirectedTarget = AdapterTile.Target;
@@ -455,7 +674,7 @@ public:
 					Flags,
 					GetLocalProducerHandle(ProducerHandle, Index),
 					LayerMask,
-					vLevel,
+					vLevelClamped,
 					AdapterTile.Address,
 					RequestHandle,
 					&RedirectedTarget
@@ -545,35 +764,34 @@ FVirtualTextureCollectionResource::FVirtualTextureCollectionResource(UVirtualTex
 
 void FVirtualTextureCollectionResource::ComputeLayout(FTextureCollectionProducerData& Data)
 {
-	// Note: The texture layout only supports 16-bits on each axis
-	FTextureLayout Layout(0, 0, UINT16_MAX, UINT16_MAX);
+	TArray<FTextureCollectionPackEntry> Entries;
 
-	for (UTexture* Texture : Textures)
+	for (int32 i = 0; i < Textures.Num(); i++)
 	{
-		FTextureResource* Resource = Texture ? Texture->GetResource() : nullptr;
+		FTextureResource* Resource = Textures[i] ? Textures[i]->GetResource() : nullptr;
 		if (!Resource)
 		{
 			continue;
 		}
+
+		uint32 WidthInBlocks = FMath::RoundUpToPowerOfTwo(FMath::DivideAndRoundUp(Resource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize)));
+		uint32 HeightInBlocks = FMath::RoundUpToPowerOfTwo(FMath::DivideAndRoundUp(Resource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize)));
 		
-		// To blocks
-		uint32 WidthInBlocks  = FMath::DivideAndRoundUp(Resource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize));
-		uint32 HeightInBlocks = FMath::DivideAndRoundUp(Resource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize));
-
-		// Natural mip reduction, if non-power of two, the lower mip regions will overlap
-		// While this does waste some page table memory, it should be fairly minimal compared to physical padding
-		WidthInBlocks  = FMath::RoundUpToPowerOfTwo(WidthInBlocks);
-		HeightInBlocks = FMath::RoundUpToPowerOfTwo(HeightInBlocks);
-
-		// Base addresses do not need to be a power of two
-		uint32 BaseX, BaseY;
-		Layout.AddElement(BaseX, BaseY, WidthInBlocks, HeightInBlocks);
-
-		Data.BlockCoordinates.Add(FUintVector2(BaseX, BaseY));
+		uint32 SquareSize = FMath::Max(WidthInBlocks, HeightInBlocks);
+		Entries.Add({ i, SquareSize });
 	}
 
-	Data.BlockCount.X = FMath::Max(1u, Layout.GetSizeX());
-	Data.BlockCount.Y = FMath::Max(1u, Layout.GetSizeY());
+	// Descending allocation sizes, better packing
+	Entries.Sort([](const FTextureCollectionPackEntry& A, const FTextureCollectionPackEntry& B)
+	{
+		return A.SquareSize > B.SquareSize;
+	});
+
+	// Actually pack
+	FTextureCollectionPackResult PackResult = PackTextureCollectionAtlas(Entries, Textures.Num());
+	Data.BlockCoordinates = MoveTemp(PackResult.Coordinates);
+	Data.AllocationSizes = MoveTemp(PackResult.AllocationSizes);
+	Data.BlockCount = PackResult.BlockCount;
 }
 
 static void OnTextureCollectionVirtualTextureDestroyed(const FVirtualTextureProducerHandle& InHandle, void* Baton)
@@ -594,25 +812,23 @@ void FVirtualTextureCollectionResource::CreateIndexTable(FTextureCollectionProdu
 	// Create a block to texture index table
 	for (int32 TextureIndex = 0; TextureIndex < Textures.Num(); TextureIndex++)
 	{
-		FTextureResource* Resource = Textures[TextureIndex] ? Textures[TextureIndex]->GetResource() : nullptr;
-		if (!Resource)
+		const uint32 AllocationSize = Data.AllocationSizes[TextureIndex];
+		if (AllocationSize == 0)
 		{
 			continue;
 		}
-		
-		// To blocks
-		const uint32       WidthInBlocks  = FMath::DivideAndRoundUp(Resource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize));
-		const uint32       HeightInBlocks = FMath::DivideAndRoundUp(Resource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize));
-		const FUintVector2 Offset         = Data.BlockCoordinates[TextureIndex];
+
+		const FUintVector2 Offset = Data.BlockCoordinates[TextureIndex];
 
 		// Write all block indices
-		for (uint32 Y = 0; Y < HeightInBlocks; Y++)
+		for (uint32 Row = 0; Row < AllocationSize; Row++)
 		{
-			const uint32 RowOffset = (Offset.Y + Y) * Data.BlockCount.X + Offset.X;
-			for (uint32 X = 0; X < WidthInBlocks; X++)
+			const uint32 RowOffset = (Offset.Y + Row) * Data.BlockCount.X + Offset.X;
+			
+			for (uint32 Column = 0; Column < AllocationSize; Column++)
 			{
-				checkf(Data.BlockVirtualPageTable[RowOffset + X] == INDEX_NONE, TEXT("Overlapping host index page table"));
-				Data.BlockVirtualPageTable[RowOffset + X] = TextureIndex;
+				checkf(Data.BlockVirtualPageTable[RowOffset + Column] == INDEX_NONE, TEXT("Overlapping host index page table"));
+				Data.BlockVirtualPageTable[RowOffset + Column] = TextureIndex;
 			}
 		}
 	}
@@ -669,9 +885,6 @@ void FVirtualTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList)
 			// Keep the producer handle for later queries
 			TextureEntry.VirtualProducerHandle = VirtualResource->GetProducerHandle();
 
-			// Actual maximum mip count required by this collection
-			MaxVirtualMipCount = FMath::Max(MaxVirtualMipCount, VirtualResource->GetNumMips());
-			
 			// To block count
 			TextureEntry.BlockCount.X = FMath::DivideAndRoundUp(VirtualResource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize)); 
 			TextureEntry.BlockCount.Y = FMath::DivideAndRoundUp(VirtualResource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize));
@@ -696,11 +909,6 @@ void FVirtualTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList)
 			TextureEntry.PhysicalTexture  = Textures[TextureIndex];
 			TextureEntry.Format           = PhysicalResource->GetPixelFormat();
 			
-			// Actual maximum mip count required by this collection
-			const uint32 EntryMipLimit = FMath::CeilLogTwo(FMath::Max(PhysicalResource->GetSizeX(), PhysicalResource->GetSizeY()));
-			const uint32 EntryMipCount = FMath::Min<uint32>(EntryMipLimit, PhysicalResource->GetState().MaxNumLODs);
-			MaxVirtualMipCount = FMath::Max<uint32>(MaxVirtualMipCount, EntryMipCount);
-			
 			// To block count
 			TextureEntry.BlockCount.X = FMath::DivideAndRoundUp(PhysicalResource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize));
 			TextureEntry.BlockCount.Y = FMath::DivideAndRoundUp(PhysicalResource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize));
@@ -711,16 +919,32 @@ void FVirtualTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList)
 			continue;
 		}
 
+		// Set per-entry MaxLevel from the square allocation size
+		const uint32 AllocSize = ProducerData.AllocationSizes[TextureIndex];
+		TextureEntry.MaxLevel = static_cast<uint8>(AllocSize > 0 ? FMath::CeilLogTwo(AllocSize) : 0);
+		MaxVirtualMipCount = FMath::Max<uint32>(MaxVirtualMipCount, TextureEntry.MaxLevel);
+
 		// Keep only the producer handle around
 		ProducerData.Textures[TextureIndex] = TextureEntry;
 
+		const uint32 BlockX = ProducerData.BlockCoordinates[TextureIndex].X;
+		const uint32 BlockY = ProducerData.BlockCoordinates[TextureIndex].Y;
+		checkf(BlockX <= 0xFFFF, TEXT("BlockX (%u) exceeds 16-bit limit for texture [%d]"), BlockX, TextureIndex);
+		checkf(BlockY <= 0xFFFF, TEXT("BlockY (%u) exceeds 16-bit limit for texture [%d]"), BlockY, TextureIndex);
+		checkf(TextureEntry.BlockCount.X <= 0xFFF, TEXT("BlockWidth (%u) exceeds 12-bit limit for texture [%d]"), TextureEntry.BlockCount.X, TextureIndex);
+		checkf(TextureEntry.BlockCount.Y <= 0xFFF, TEXT("BlockHeight (%u) exceeds 12-bit limit for texture [%d]"), TextureEntry.BlockCount.Y, TextureIndex);
+		checkf(TextureEntry.MaxLevel <= 0xFF, TEXT("MaxLevel (%u) exceeds 8-bit limit for texture [%d]"), TextureEntry.MaxLevel, TextureIndex);
+		
 		// Initialize uniforms
-		// Note that we could fit this in one uint, if we accepted 4k limits
+		// .x = BlockX (16) | BlockY (16)
+		// .y = BlockWidth (12) | BlockHeight (12) | MaxLevel (8)
+		// Real block dimensions for correct UV/SizeInPages, MaxLevel from square allocation
 		UE::HLSL::FIndirectVirtualTextureEntry& VirtualUniform = VirtualUniforms[TextureIndex];
 		VirtualUniform.PackedCoordinateAndSize.X = ProducerData.BlockCoordinates[TextureIndex].X;
 		VirtualUniform.PackedCoordinateAndSize.X |= ProducerData.BlockCoordinates[TextureIndex].Y << 16;
-		VirtualUniform.PackedCoordinateAndSize.Y = TextureEntry.BlockCount.X; 
-		VirtualUniform.PackedCoordinateAndSize.Y |= TextureEntry.BlockCount.Y << 16;
+		VirtualUniform.PackedCoordinateAndSize.Y = (TextureEntry.BlockCount.X & 0xFFF);
+		VirtualUniform.PackedCoordinateAndSize.Y |= (TextureEntry.BlockCount.Y & 0xFFF) << 12;
+		VirtualUniform.PackedCoordinateAndSize.Y |= static_cast<uint32>(TextureEntry.MaxLevel) << 24;
 	}
 
 	// Producer description, standard virtual texture with atlassed blocks
@@ -1104,5 +1328,160 @@ FTextureCollectionResource* UVirtualTextureCollection::CreateResource()
 
 	return new FVirtualTextureCollectionResource(this);
 }
+
+static FAutoConsoleCommand GRecreateVirtualTextureCollections(
+	TEXT("r.VTC.Recreate"),
+	TEXT("Recreate all virtual texture collections, refreshing resources and notifying materials"),
+	FConsoleCommandDelegate::CreateLambda([]
+	{
+		UE_LOGF(LogVirtualTextureCollection, Display, "Recreating all virtual texture collections");
+		
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			It->UpdateResource();
+		}
+	})
+);
+
+static FAutoConsoleCommand GDumpVirtualTextureCollections(
+	TEXT("r.VTC.DumpToDisk"),
+	TEXT("Dump all virtual texture collection atlas layouts to PNG files under Saved/VTC/"),
+	FConsoleCommandDelegate::CreateLambda([] 
+	{
+		const int32 PixelsPerBlock = 16;
+		const FColor EmptyColor(32, 32, 32);
+		const FColor GridColor(64, 64, 64);
+			
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UVirtualTextureCollection* Collection = *It;
+			if (!Collection->GetResource())
+			{
+				continue;
+			}
+
+			// Use default VT settings
+			FVirtualTextureBuildSettings BuildSettings;
+			BuildSettings.Init();
+
+			// Collect entries
+			TArray<FTextureCollectionPackEntry> Entries;
+			for (int32 TextureIndex = 0; TextureIndex < Collection->Textures.Num(); TextureIndex++)
+			{
+				FTextureResource* TexResource = Collection->Textures[TextureIndex] ? Collection->Textures[TextureIndex]->GetResource() : nullptr;
+				if (!TexResource)
+				{
+					continue;
+				}
+
+				uint32 WidthInBlocks  = FMath::RoundUpToPowerOfTwo(FMath::DivideAndRoundUp(TexResource->GetSizeX(), static_cast<uint32>(BuildSettings.TileSize)));
+				uint32 HeightInBlocks = FMath::RoundUpToPowerOfTwo(FMath::DivideAndRoundUp(TexResource->GetSizeY(), static_cast<uint32>(BuildSettings.TileSize)));
+				
+				uint32 SquareSize     = FMath::Max(WidthInBlocks, HeightInBlocks);
+				Entries.Add({ TextureIndex, SquareSize });
+			}
+
+			// Same sorting metric
+			Entries.Sort([](const FTextureCollectionPackEntry& Lhs, const FTextureCollectionPackEntry& Rhs)
+			{
+				return Lhs.SquareSize > Rhs.SquareSize;
+			});
+
+			// Re-pack it
+			FTextureCollectionPackResult PackResult = PackTextureCollectionAtlas(Entries, Collection->Textures.Num());
+
+			const int32 NumEntries = Entries.Num();
+			
+			// Destination path
+			const FString BaseDir = FPaths::ProjectSavedDir() / TEXT("VTC") / Collection->GetFName().ToString();
+			const uint32 MaxLevel = FMath::CeilLogTwo(FMath::Max(PackResult.BlockCount.X, PackResult.BlockCount.Y));
+
+			// Write out a separate image per level
+			for (uint32 Level = 0; Level <= MaxLevel; Level++)
+			{
+				// Level block dimensions
+				const uint32 LevelWidth = FMath::Max(1u, PackResult.BlockCount.X >> Level);
+				const uint32 LevelHeight = FMath::Max(1u, PackResult.BlockCount.Y >> Level);
+
+				// Level image dimensions
+				const int32 ImageWidth = LevelWidth * PixelsPerBlock;
+				const int32 ImageHeight = LevelHeight * PixelsPerBlock;
+
+				FImage Image(ImageWidth, ImageHeight, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+				TArrayView64<FColor> Pixels = Image.AsBGRA8();
+
+				// Default to empty
+				for (int64 PixelIndex = 0; PixelIndex < Pixels.Num(); PixelIndex++)
+				{
+					Pixels[PixelIndex] = EmptyColor;
+				}
+
+				// Write all entries
+				for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); EntryIndex++)
+				{
+					const FTextureCollectionPackEntry& Entry = Entries[EntryIndex];
+					
+					// Allocated coordinate
+					const FUintVector2& EntryCoord = PackResult.Coordinates[Entry.TextureIndex];
+
+					// Coordinates for this level
+					const uint32 BlockX = EntryCoord.X >> Level;
+					const uint32 BlockY = EntryCoord.Y >> Level;
+					const uint32 BlockSpan = FMath::Max(1u, Entry.SquareSize >> Level);
+
+					// Unique color
+					const uint8 Hue = NumEntries > 1 ? static_cast<uint8>(EntryIndex * 255 / (NumEntries - 1)) : 0;
+					FColor Color = FLinearColor::MakeFromHSV8(Hue, 200, 220).ToFColor(true);
+					
+					// If beyond the level, it's a useless block, just dim it
+					if (Level > FMath::CeilLogTwo(Entry.SquareSize))
+					{
+						Color.R /= 3;
+						Color.G /= 3;
+						Color.B /= 3;
+					}
+
+					// Rasterize pixels
+					for (uint32 BlockRow = 0; BlockRow < BlockSpan; BlockRow++)
+					{
+						for (uint32 BlockColumn = 0; BlockColumn < BlockSpan; BlockColumn++)
+						{
+							const int32 PixelStartX = (BlockX + BlockColumn) * PixelsPerBlock;
+							const int32 PixelStartY = (BlockY + BlockRow) * PixelsPerBlock;
+
+							for (int32 Y = 0; Y < PixelsPerBlock; Y++)
+							{
+								for (int32 X = 0; X < PixelsPerBlock; X++)
+								{
+									const int32 PixelX = PixelStartX + X;
+									const int32 PixelY = PixelStartY + Y;
+
+									if (PixelX < ImageWidth && PixelY < ImageHeight)
+									{
+										const bool bBorder = (X == 0 || Y == 0);
+										Pixels[PixelY * ImageWidth + PixelX] = bBorder ? GridColor : Color;
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// Write it out
+				const FString Filename = BaseDir / FString::Printf(TEXT("Mip%u_%ux%u.png"), Level, LevelWidth, LevelHeight);
+				FImageUtils::SaveImageByExtension(*Filename, Image);
+				UE_LOGF(LogVirtualTextureCollection, Display, "Dumped: %ls", *Filename);
+			}
+
+			// Info
+			UE_LOGF(
+				LogVirtualTextureCollection, Display, "Dumped '%ls': %u textures, atlas %ux%u, %u mip levels to %ls",
+				*Collection->GetFName().ToString(), Collection->Textures.Num(), 
+				PackResult.BlockCount.X, PackResult.BlockCount.Y, MaxLevel + 1, 
+				*BaseDir
+			);
+		}
+	})
+);
 
 #undef LOCTEXT_NAMESPACE
