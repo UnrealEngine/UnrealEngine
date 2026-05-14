@@ -2,7 +2,6 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceModifier.h"
 
-#include "GenerateMutableSourceSkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
@@ -32,7 +31,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuR/Mesh.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
@@ -576,29 +574,11 @@ namespace UE::Mutable::Private
 		SurfNode->MultipleTagsPolicy = Node.MultipleTagPolicy;
 		SurfNode->RequiredTags = Node.GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
-		FString MorphTargetName = Node.MorphTargetName;
+		SurfNode->MeshMorph = Node.GetMorphTargetName(GenerationContext);
 
-		if (UEdGraphPin* MorphTargetNamePin = Node.MorphTargetNamePin())
-		{
-			if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin))
-			{
-				if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
-				{
-					if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
-					{
-						MorphTargetName = StringNode->Value;
-					}
-				}
-				else
-				{
-					GenerationContext.Log(LOCTEXT("ModifierNodeTagError", "Could not find a linked String node."), &Node);
-				}
-			}
-		}
-
-		SurfNode->MeshMorph = MorphTargetName;
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.FactorPin()))
+		UEdGraphPin* FactorPinPtr = Node.FactorPinReference.Get();
+		check(FactorPinPtr);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*FactorPinPtr))
 		{
 			// Checking if it's linked to a Macro or tunnel node
 			const UEdGraphPin* FloatPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack);
