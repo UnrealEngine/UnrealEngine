@@ -14,11 +14,6 @@ void UChaosPathedMovementPatternBase::InitializePattern(UChaosMoverSimulation* I
 	Simulation = InSimulation;
 }
 
-void UChaosPathedMovementPatternBase::ProduceInputs_External(OUT FPhysicsMoverAsyncInput& Input)
-{
-	//@todo DanH: Push something with the total duration and playback behavior
-}
-
 template <typename T>
 T ApplyAxisMask(const T& Unmasked, EChaosPatternAxisMaskFlags Flags, float MaskedValue = 0.f)
 {
