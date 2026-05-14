@@ -10,6 +10,7 @@ namespace RtspMedia::Default
 	inline constexpr bool bProvideCpuBuffer = true;
 	inline constexpr int32 DecoderBufferSize = 5;
 	inline constexpr int32 DecoderPollIntervalMs = 5;
+	inline constexpr int32 DecoderLagThresholdMs = 1000;
 	inline constexpr bool bJitterBufferAutoAdjust = true;
 	inline constexpr uint32 JitterBufferDepthMs = 1000;
 	inline constexpr float JitterBufferObservationWindowSeconds = 60.0f;

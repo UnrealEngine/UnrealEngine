@@ -7,6 +7,7 @@
 #include "RtspMediaDefaults.h"
 
 DECLARE_DELEGATE_OneParam(FOnH264NalUnit, FRtpH264NalUnit);
+DECLARE_DELEGATE(FOnNalUnitSequenceGap);
 
 class FRtpH264Depacketizer
 {
@@ -15,6 +16,7 @@ public:
 	void SetMaxFragmentBufferSize(int64 InMaxFragmentBufferSize);
 
 	FOnH264NalUnit OnH264NalUnit;
+	FOnNalUnitSequenceGap OnNalUnitSequenceGap;
 private:
 	void HandleSingleUnit(TArrayView<const uint8> InPayload, uint32 InTimestamp, bool bInMarker); // Complete NAL
 	void HandleAggregate(TArrayView<const uint8> InPayload, uint32 InTimestamp, bool bInMarker); // STAP-A containing multiple NALs
