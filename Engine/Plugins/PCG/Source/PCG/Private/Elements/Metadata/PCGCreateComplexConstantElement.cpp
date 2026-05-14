@@ -53,7 +53,19 @@ FPCGDataTypeIdentifier UPCGCreateComplexConstantSettings::GetCurrentPinTypesID(c
 				const FPropertyBagPropertyDesc& Desc = PropertyBag->GetPropertyDescs()[0];
 				if (Desc.ContainerTypes.IsEmpty() || Desc.ContainerTypes[0] != EPropertyBagContainerType::Map)
 				{
-					Id.CustomSubtype = static_cast<int32>(FPCGMetadataAttributeDesc::CreateFromProperty(Desc.CachedProperty).ValueType);
+					// @todo_pcg: To be removed when we support Enums and Bytes natively with accessors
+					if (Desc.ValueType == EPropertyBagPropertyType::Byte)
+					{
+						Id.CustomSubtype = static_cast<int32>(EPCGMetadataTypes::Integer32);
+					}
+					else if (Desc.ValueType == EPropertyBagPropertyType::Enum)
+					{
+						Id.CustomSubtype = static_cast<int32>(EPCGMetadataTypes::Integer64);
+					}
+					else
+					{
+						Id.CustomSubtype = static_cast<int32>(FPCGMetadataAttributeDesc::CreateFromProperty(Desc.CachedProperty).ValueType);
+					}
 				}
 			}
 			
@@ -214,13 +226,32 @@ bool FPCGCreateComplexConstantElement::ExecuteInternal(FPCGContext* InContext) c
 		{
 			const FProperty* Property = Desc.CachedProperty;
 			check(Property);
-			const FPCGMetadataAttributeDesc AttributeDesc = FPCGMetadataAttributeDesc::CreateFromProperty(Property);
+
+			// @todo_pcg: To be removed when we support Enums and Bytes natively with accessors
+			FPCGMetadataAttributeDesc AttributeDesc{};
+			bool bUseGenericAccessors = true;
+			const bool bSingleValue = Desc.ContainerTypes.IsEmpty();
+			if (bSingleValue && Property->IsA<FByteProperty>())
+			{
+				AttributeDesc = PCG::Private::MakeAttributeDesc<int32>(Desc.Name);
+				bUseGenericAccessors = false;
+			}
+			else if (bSingleValue && Property->IsA<FEnumProperty>())
+			{
+				AttributeDesc = PCG::Private::MakeAttributeDesc<int64>(Desc.Name);
+				bUseGenericAccessors = false;
+			}
+			else
+			{
+				AttributeDesc = FPCGMetadataAttributeDesc::CreateFromProperty(Property);
+			}
+
 			if (!AttributeDesc.IsValid())
 			{
 				continue;
 			}
 			
-			const TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(Property, /*bUseGenericAccessor=*/true);
+			const TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(Property, /*bUseGenericAccessor=*/bUseGenericAccessors);
 			Selector.SetAttributeName(Desc.Name);			
 			PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams Params =
 			{
