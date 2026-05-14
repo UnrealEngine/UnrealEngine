@@ -18,6 +18,8 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "InteractiveToolChange.h"
+#include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "DynamicMesh/NonManifoldMappingSupport.h"
 
 #if WITH_EDITOR
 #include "StaticToSkeletalMeshConverter.h"
@@ -95,7 +97,6 @@ bool FillAttributeValues(const FManagedArrayCollection& SelectedCollection,
 		if(const TManagedArray<TArray<ScalarType>>* AttributeArray = SelectedCollection.FindAttributeTyped<TArray<ScalarType>>(AttributeName, AttributeGroup))
 		{
 			AttributeValues = AttributeArray->GetConstArray();
-			return true;
 		}
 		else if(const TManagedArray<VectorType>* AttributeVector = SelectedCollection.FindAttributeTyped<VectorType>(AttributeName, AttributeGroup))
 		{
@@ -110,8 +111,12 @@ bool FillAttributeValues(const FManagedArrayCollection& SelectedCollection,
 					AttributeValues[VertexIndex][ComponentIndex] = ElementVector[ComponentIndex];
 				}
 			}
-			return true;
 		}
+		else
+		{	
+			AttributeValues.SetNum(SelectedCollection.NumElements(*AttributeKey.Group));
+		}
+		return true;
 	}
 	return false;
 }
@@ -331,6 +336,37 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 										BoneParentIndices->SetValue(BoneIdx, RefSkeleton.GetRawRefBoneInfo()[BoneIdx].ParentIndex);
 										BonePoses->SetValue(BoneIdx, RefSkeleton.GetRawRefBonePose()[BoneIdx]);
 										BoneColors->SetValue(BoneIdx, FVector4f::One());
+									}
+
+									if(VertexSkinWeights.Num() > 0)
+									{ 
+										FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = Attributes->GetSkinWeightsAttribute(FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName);
+
+										TArray<int32> BoneIndices;
+										TArray<float> BoneWeights;
+
+										// Per-geometry vertex offset into the collection-global VertexSkinWeights array.
+										const int32 GeometryVertexOffset = RenderingFacade.GetVertexStart()[GeometryIndex];
+
+										FNonManifoldMappingSupport NonManifoldMappingSupport(DynamicMesh);
+										for (int32 MeshVertexIndex : DynamicMesh.VertexIndicesItr())
+										{
+											BoneIndices.Reset();
+											BoneWeights.Reset();
+
+											// Translate to the collection-global index used to key VertexSkinWeights.
+											const int32 GlobalVertexIndex = GeometryVertexOffset + NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(MeshVertexIndex);
+											VertexSkinWeights.ToArrays(GlobalVertexIndex, BoneIndices, BoneWeights);
+											check(BoneIndices.Num() == BoneWeights.Num());
+
+											UE::AnimationCore::FBoneWeights WeightsData;
+											const int32 NumWeights = BoneIndices.Num();
+											for (int32 WeightIndex = 0; WeightIndex < NumWeights; ++WeightIndex)
+											{
+												WeightsData.SetBoneWeight(BoneIndices[WeightIndex], BoneWeights[WeightIndex]);
+											}
+											SkinWeights->SetValue(MeshVertexIndex, WeightsData);
+										}
 									}
 								}
 							}
