@@ -2,6 +2,7 @@
 
 #include "MetaHumanCrowdSkeletonPickerDialog.h"
 
+#include "MetaHumanCollection.h"
 #include "MetaHumanCrowdEditorLog.h"
 
 #include "Animation/Skeleton.h"
@@ -12,6 +13,7 @@
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -154,6 +156,134 @@ bool PromptForTargetSkeleton(USkeleton* TemplateSkeleton, const FString& Default
 	}
 
 	return OutSkeleton != nullptr;
+}
+
+bool PromptToAddCompatibleSkeletons(
+	TNotNull<const UMetaHumanCollection*> Collection,
+	USkeleton* TargetSkeleton,
+	const TArray<USkeleton*>& SkeletonsToConsider)
+{
+	if (!TargetSkeleton)
+	{
+		return false;
+	}
+
+	// Build a set of paths that are already declared compatible by TargetSkeleton itself.
+	//
+	// We deliberately do NOT use USkeleton::IsCompatibleForEditor here for two reasons:
+	//
+	//   1. It short-circuits on the AreAllSkeletonsCompatibleDelegate global, which is bound
+	//      to UPersonaOptions::bAllowIncompatibleSkeletonSelection -- a local editor
+	//      preference. Pipeline behaviour must not depend on per-user editor settings.
+	//
+	//   2. It also returns true when the OTHER skeleton lists TargetSkeleton in its compat
+	//      tag (the reverse direction). For our purpose -- letting a PPABP compiled against
+	//      the source skeleton evaluate on a mesh whose skeleton is TargetSkeleton -- only
+	//      the one-way membership Source IN TargetSkeleton->CompatibleSkeletons matters.
+	//
+	// So consult only TargetSkeleton's own CompatibleSkeletons list.
+	TSet<FSoftObjectPath> AlreadyCompatible;
+	for (const TSoftObjectPtr<USkeleton>& Existing : TargetSkeleton->GetCompatibleSkeletons())
+	{
+		AlreadyCompatible.Add(Existing.ToSoftObjectPath());
+	}
+
+	TArray<USkeleton*> SkeletonsToAdd;
+	SkeletonsToAdd.Reserve(SkeletonsToConsider.Num());
+
+	for (USkeleton* Candidate : SkeletonsToConsider)
+	{
+		if (!Candidate || Candidate == TargetSkeleton)
+		{
+			continue;
+		}
+
+		if (SkeletonsToAdd.Contains(Candidate))
+		{
+			continue;
+		}
+
+		if (AlreadyCompatible.Contains(FSoftObjectPath(Candidate)))
+		{
+			continue;
+		}
+
+		SkeletonsToAdd.Add(Candidate);
+	}
+
+	if (SkeletonsToAdd.IsEmpty())
+	{
+		// Nothing to do -- treat as success so the caller doesn't surface a spurious failure.
+		return true;
+	}
+
+	if (FApp::IsUnattended())
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+			"Target Skeleton {Target} is missing {Count} compatible skeleton(s) required by "
+			"meshes in this Collection: {Collection}. "
+			"Rebuild the Collection manually to have this automatically fixed.",
+			TargetSkeleton->GetPathName(), SkeletonsToAdd.Num(), Collection->GetPathName());
+
+		return false;
+	}
+
+	// Build a bullet list of the skeletons we're proposing to add, by full asset path so the
+	// user can identify them unambiguously.
+	FString SkeletonList;
+	for (const USkeleton* Skeleton : SkeletonsToAdd)
+	{
+		SkeletonList += FString::Printf(TEXT("\n    \u2022 %s"), *Skeleton->GetPathName());
+	}
+
+	const FText DialogTitle = LOCTEXT("AddCompatibleSkeletonsTitle", "Mark Skeletons As Compatible?");
+	const FText DialogMessage = FText::Format(
+		LOCTEXT("AddCompatibleSkeletonsMessage",
+			"The following skeleton(s) are referenced by meshes in this Collection but are not yet in the "
+			"Target Skeleton's compatibility list:{1}\n\n"
+			"Add them now? (This modifies the Target Skeleton asset)"),
+		FText::FromString(TargetSkeleton->GetPathName()),
+		FText::FromString(SkeletonList));
+
+	enum
+	{
+		Button_AddAll = 0,
+		Button_Cancel = 1,
+	};
+
+	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(DialogTitle)
+		.Content()
+		[
+			SNew(STextBlock)
+				.Text(DialogMessage)
+				.AutoWrapText(true)
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("AddAllCompatibleSkeletonsButton", "Mark as compatible"))
+				.SetButtonRole(SCustomDialog::EButtonRole::Confirm),
+			SCustomDialog::FButton(LOCTEXT("CancelButton", "Cancel"))
+				.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+		});
+
+	const int32 Choice = Dialog->ShowModal(Button_Cancel);
+
+	if (Choice != Button_AddAll)
+	{
+		return false;
+	}
+
+	for (USkeleton* Skeleton : SkeletonsToAdd)
+	{
+		TargetSkeleton->AddCompatibleSkeleton(Skeleton);
+	}
+	TargetSkeleton->MarkPackageDirty();
+
+	UE_LOGFMT(LogMetaHumanCrowdEditor, Log,
+		"Added {Count} compatible skeleton(s) to {Target} from user prompt.",
+		SkeletonsToAdd.Num(), TargetSkeleton->GetPathName());
+
+	return true;
 }
 
 } // namespace UE::MetaHuman::CrowdEditor
