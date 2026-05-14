@@ -6,11 +6,12 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonObject.h"
-#include "JsonObjectConverter.h"
 
+#include "PCGEdge.h"
 #include "PCGGraph.h"
-#include "PCGToolset.h"
-#include "PCGToolsetCustomTypes.h"
+#include "PCGNode.h"
+#include "PCGSettings.h"
+#include "PCGSubgraph.h"
 
 namespace UE::SemanticSearch::Private
 {
@@ -33,66 +34,79 @@ TSharedPtr<FJsonObject> FPCGGraphProcessor::GetGraphJson(const TSharedRef<const 
 		return nullptr;
 	}
 
-	const FPCGGraphStructure Structure = UPCGToolset::GetGraphStructure(Graph);
-
-	// Serialize with SkipStandardizeCase so the JSON keys mirror FPCGGraphStructure's
-	// UPROPERTY names exactly (PascalCase). Saves the trim below from having to chase
-	// the default camelCase-first-letter standardization.
+	// Build the captioning payload directly from PCG types — keep the semantic
+	// skeleton (Name, NodeType, non-trivial Title, non-empty Comment, edges) and
+	// drop layout / identity bookkeeping plus per-node parameter overrides.
+	// Metadata-heavy nodes (PCGMetadataMaths, PCGMetadataVector, ...) carry large
+	// ParamOverrides bags that dominate the payload and time the captioning
+	// request out, so we never emit them.
 	TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
-	if (!FJsonObjectConverter::UStructToJsonObject(
-			FPCGGraphStructure::StaticStruct(), &Structure, Json,
-			/*CheckFlags=*/0, /*SkipFlags=*/0,
-			/*ExportCb=*/nullptr,
-			EJsonObjectConversionFlags::SkipStandardizeCase))
-	{
-		return nullptr;
-	}
+	Json->SetStringField(TEXT("Name"), Graph->GetFName().ToString());
+	Json->SetStringField(TEXT("Description"), Graph->Description.ToString());
 
-	// Trim per-node JSON to keep the captioning payload under the model's input
-	// context. Metadata-heavy nodes (PCGMetadataMaths, PCGMetadataVector, ...) emit
-	// large ParamOverrides bags that can dominate the payload and time the request
-	// out. We keep the semantic skeleton (Name, NodeType, non-trivial Title,
-	// non-empty Comment, edges) and drop layout / identity bookkeeping plus the
-	// per-node parameter overrides.
-	// Worth revisiting and optimizing as we test more thoroughly the load on the 
-	// captioning service (dynamic trimming? can we afford to keep more for smaller graph?...)
-	const TArray<TSharedPtr<FJsonValue>>* Nodes = nullptr;
-	if (Json->TryGetArrayField(TEXT("Nodes"), Nodes))
+	TArray<UPCGNode*> GraphNodes = Graph->GetNodes();
+	GraphNodes.Add(Graph->GetInputNode());
+	GraphNodes.Add(Graph->GetOutputNode());
+
+	TArray<TSharedPtr<FJsonValue>> NodesJson;
+	NodesJson.Reserve(GraphNodes.Num());
+	for (const UPCGNode* GraphNode : GraphNodes)
 	{
-		for (const TSharedPtr<FJsonValue>& NodeValue : *Nodes)
+		if (!GraphNode || !GraphNode->GetSettings())
 		{
-			const TSharedPtr<FJsonObject>* NodeObjectPtr = nullptr;
-			if (!NodeValue.IsValid() || !NodeValue->TryGetObject(NodeObjectPtr) || !NodeObjectPtr || !NodeObjectPtr->IsValid())
-			{
-				continue;
-			}
-			FJsonObject& Node = **NodeObjectPtr;
-
-			Node.RemoveField(TEXT("Path"));
-			Node.RemoveField(TEXT("Position"));
-			Node.RemoveField(TEXT("bEnabled"));
-			Node.RemoveField(TEXT("ParamOverrides"));
-
-			FString Comment;
-			if (Node.TryGetStringField(TEXT("Comment"), Comment) && Comment.TrimStartAndEnd().IsEmpty())
-			{
-				Node.RemoveField(TEXT("Comment"));
-			}
-
-			FString Title;
-			if (Node.TryGetStringField(TEXT("Title"), Title))
-			{
-				FString Name;
-				FString NodeType;
-				Node.TryGetStringField(TEXT("Name"), Name);
-				Node.TryGetStringField(TEXT("NodeType"), NodeType);
-				if (Title.Equals(Name) || Title.Equals(NodeType))
-				{
-					Node.RemoveField(TEXT("Title"));
-				}
-			}
+			continue;
 		}
+
+		const UPCGSettings* Settings = GraphNode->GetSettings();
+		FString NodeType;
+		if (const UPCGSubgraphSettings* SubgraphSettings = Cast<UPCGSubgraphSettings>(Settings))
+		{
+			const UPCGGraph* Subgraph = SubgraphSettings->GetSubgraph();
+			NodeType = Subgraph
+				? FString::Format(TEXT("Subgraph({0})"), {Subgraph->GetFName().ToString()})
+				: TEXT("Subgraph");
+		}
+		else
+		{
+			NodeType = GraphNode->GetDefaultTitle().ToString();
+		}
+
+		const FString Name = GraphNode->GetFName().ToString();
+		const FString Title = GraphNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString();
+		const FString Comment = GraphNode->NodeComment;
+
+		TSharedRef<FJsonObject> NodeJson = MakeShared<FJsonObject>();
+		NodeJson->SetStringField(TEXT("Name"), Name);
+		NodeJson->SetStringField(TEXT("NodeType"), NodeType);
+		if (!Title.IsEmpty() && !Title.Equals(Name) && !Title.Equals(NodeType))
+		{
+			NodeJson->SetStringField(TEXT("Title"), Title);
+		}
+		if (!Comment.TrimStartAndEnd().IsEmpty())
+		{
+			NodeJson->SetStringField(TEXT("Comment"), Comment);
+		}
+		NodesJson.Add(MakeShared<FJsonValueObject>(NodeJson));
 	}
+	Json->SetArrayField(TEXT("Nodes"), NodesJson);
+
+	const TArray<UPCGEdge*> Edges = Graph->GetAllEdges();
+	TArray<TSharedPtr<FJsonValue>> EdgesJson;
+	EdgesJson.Reserve(Edges.Num());
+	for (const UPCGEdge* Edge : Edges)
+	{
+		if (!Edge || !Edge->GetInputNode() || !Edge->GetOutputNode())
+		{
+			continue;
+		}
+		TSharedRef<FJsonObject> EdgeJson = MakeShared<FJsonObject>();
+		EdgeJson->SetStringField(TEXT("SrcNode"), Edge->GetInputNode()->GetFName().ToString());
+		EdgeJson->SetStringField(TEXT("SrcPin"), Edge->GetInputPinLabel().ToString());
+		EdgeJson->SetStringField(TEXT("DestNode"), Edge->GetOutputNode()->GetFName().ToString());
+		EdgeJson->SetStringField(TEXT("DestPin"), Edge->GetOutputPinLabel().ToString());
+		EdgesJson.Add(MakeShared<FJsonValueObject>(EdgeJson));
+	}
+	Json->SetArrayField(TEXT("Edges"), EdgesJson);
 
 	return Json;
 }

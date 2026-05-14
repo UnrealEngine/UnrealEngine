@@ -30,7 +30,6 @@ public class SemanticSearch : ModuleRules
 				"JsonUtilities",
 				"LevelEditor",
 				"PCG",
-				"PCGToolset",
 				"PhysicsCore",
 				"Projects",
 				"RHI",

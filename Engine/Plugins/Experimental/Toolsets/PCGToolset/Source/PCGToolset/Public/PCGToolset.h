@@ -40,7 +40,7 @@ public:
 	 * @return FPCGGraphStructure with graph name, description, nodes, and edges
 	 */
 	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
-	static PCGTOOLSET_API FPCGGraphStructure GetGraphStructure(const UPCGGraph* Graph);
+	static FPCGGraphStructure GetGraphStructure(const UPCGGraph* Graph);
 
 	/**
 	 * Adds one or more graph user parameters to a specific PCG graph, such that they will be overridable in per graph instance.
