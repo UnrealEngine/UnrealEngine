@@ -471,6 +471,15 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
 
 		AdvancedGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadAllowedRotationLeftRight)));
+
+		AdvancedGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadAllowedRotationUpDown)));
+
+		AdvancedGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadRotationHandler)));
+
+		AdvancedGroup.AddPropertyRow(
 			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MonocularAnimationPipelineModels)));
 
 		if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
@@ -514,6 +523,15 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			IDetailPropertyRow& BodyHeightRow = BodyTrackingGroup.AddPropertyRow(BodyHeightProperty);
 			BodyHeightRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return !Performance->bAutoBodyHeight; }), {});
 			BodyHeightRow.EditConditionHides(false);
+
+			IDetailGroup& BodyAdvancedGroup = BodyTrackingGroup.AddGroup(
+				TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
+
+			BodyAdvancedGroup.AddPropertyRow(
+				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyDetectionConfidence)));
+
+			BodyAdvancedGroup.AddPropertyRow(
+				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence)));
 		}
 	}
 	else
