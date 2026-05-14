@@ -32,10 +32,8 @@ public:
 	TCHAR const* GetClassName() const override { return TEXT("PCGDataCollection"); }
 	/** Return true if the associated UComputeDataProvider holds data that can be combined into a single dispatch invocation. */
 	bool CanSupportUnifiedDispatch() const override { return false; } // I think this means compute shader can produce multiple buffers simultaneously?
-	// TODO don't allow writing to an input!
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	// TODO could differentiate later for SRV vs UAV.
-	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override { GetSupportedInputs(OutFunctions); }
+	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	TCHAR const* GetShaderVirtualPath() const override; // TODO probably easier to just inline rather than external source?
 	void GetShaderHash(FString& InOutKey) const override;
@@ -58,6 +56,10 @@ public:
 	/** Multiplier applied to all element counts (only used for kernel output data). */
 	UPROPERTY()
 	uint32 ElementCountMultiplier = 0;
+
+	/** Make GetSupportedInputs return the union of read and write functions, to not break legacy Custom HLSL nodes. */
+	UPROPERTY()
+	bool bLegacyAllowSettersOnInputs = false;
 
 protected:
 	static TCHAR const* TemplateFilePath;
@@ -152,6 +154,7 @@ protected:
 	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 
 	FRDGBufferRef Buffer = nullptr;
+	FRDGBufferSRVRef BufferSRV = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;
 
 	// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.

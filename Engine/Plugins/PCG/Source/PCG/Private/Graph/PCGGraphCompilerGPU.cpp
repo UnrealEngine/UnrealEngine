@@ -13,9 +13,11 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/DataInterfaces/PCGCustomKernelDataInterface.h"
+#include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -1208,6 +1210,56 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			}
 		}
 	}
+
+	// Resolve bLegacyAllowSettersOnInputs on each UPCGDataCollectionDataInterface: a DI is legacy iff ANY of its consumer kernels is a UPCGCustomHLSLKernel
+	// with bUseLegacyDataCollectionAPI=true. Only consumer-side legacy matters because the flag controls what GetSupportedInputs exposes - i.e. what functions
+	// consumers see on their input pins.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ResolveDataInterfaceLegacy);
+
+		auto IsKernelLegacy = [&InTaskIdToKernel](FPCGTaskId TaskId) -> bool
+		{
+			const UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(TaskId);
+			if (!FoundKernel || !*FoundKernel)
+			{
+				return false;
+			}
+			const UPCGCustomHLSLSettings* CustomHLSLSettings = Cast<UPCGCustomHLSLSettings>((*FoundKernel)->GetSettings());
+			return CustomHLSLSettings && CustomHLSLSettings->GetUseLegacyDataCollectionAPI();
+		};
+
+		for (const TPair<TPair<FPCGTaskId, FName>, UPCGComputeDataInterface*>& PinAndDataInterface : InOutPinToDataInterface)
+		{
+			UPCGDataCollectionDataInterface* DataCollectionDI = Cast<UPCGDataCollectionDataInterface>(PinAndDataInterface.Value);
+			if (!DataCollectionDI)
+			{
+				continue;
+			}
+
+			const FPCGTaskId ProducerTaskId = PinAndDataInterface.Key.Key;
+			const FName ProducerPinLabel = PinAndDataInterface.Key.Value;
+
+			bool bAnyConsumerLegacy = false;
+
+			// Walk all consumers (any task with an input edge from this producer pin).
+			for (FPCGTaskId TaskId = 0; !bAnyConsumerLegacy && TaskId < (FPCGTaskId)InCompiledTasks.Num(); ++TaskId)
+			{
+				for (const FPCGGraphTaskInput& TaskInput : InCompiledTasks[TaskId].Inputs)
+				{
+					if (TaskInput.TaskId == ProducerTaskId
+						&& TaskInput.UpstreamPin.IsSet()
+						&& TaskInput.UpstreamPin.GetValue().Label == ProducerPinLabel
+						&& IsKernelLegacy(TaskId))
+					{
+						bAnyConsumerLegacy = true;
+						break;
+					}
+				}
+			}
+
+			DataCollectionDI->bLegacyAllowSettersOnInputs = bAnyConsumerLegacy;
+		}
+	}
 }
 
 void FPCGGraphCompilerGPU::CompileComputeGraph(
@@ -1746,9 +1798,14 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				{
 					TArray<FShaderFunctionDefinition>& DataInterfaceFunctions = bInEdgesAreInputs ? DataInterfaceToInputs.FindChecked(DataInterface) : DataInterfaceToOutputs.FindChecked(DataInterface);
 
+					// Strip the "_PCG_SRV" / "_PCG_UAV" suffix from the function name so the user-facing wrap name is direction-agnostic (e.g. In_Load / Out_Load, regardless of which underlying body is bound).
+					// The full suffixed name is still used by the shim to resolve the underlying body in the .ush.
+					FString PublicFuncName = DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name;
+					PCGComputeHelpers::StripSRVUAVSuffix(PublicFuncName);
+
 					Edge.BindingFunctionNameOverride = FString::Format(
 						TEXT("{0}_{1}"),
-						{ PCGComputeHelpers::SanitizePinLabelForHLSL(Binding.Prefix), DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name }
+						{ PCGComputeHelpers::SanitizePinLabelForHLSL(Binding.Prefix), PublicFuncName }
 					);
 				}
 

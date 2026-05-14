@@ -241,6 +241,14 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings")
 	bool bPerPinAttributeCreationSettings = false;
 
+public:
+	bool GetUseLegacyDataCollectionAPI() const { return bUseLegacyDataCollectionAPI; }
+
+protected:
+	/** Use the legacy data collection API where every pin direction exposes the full set of getter and setter functions regardless of pin direction. */
+	UPROPERTY()
+	bool bUseLegacyDataCollectionAPI = true;
+
 #if WITH_EDITORONLY_DATA
 	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.
 
@@ -272,6 +280,7 @@ protected:
 #endif
 
 	friend class UPCGCustomHLSLKernel;
+	friend struct FPCGCustomHLSLSettingsTestHelper;
 };
 
 class FPCGCustomHLSLElement : public IPCGElement

@@ -29,449 +29,14 @@
 
 #define LOCTEXT_NAMESPACE "PCGDataCollectionDataInterface"
 
-void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+#if WITH_EDITOR
+namespace PCGDataCollectionDataInterface
 {
-	// Internal direct access to buffer, used to optimize access.
+	using FMakeFunctionName = FString(*)(const TCHAR*);
+
+	/** Functions exposed identically on both SRV (input) and UAV (output) views. They don't touch the data collection buffer, so no duplication is needed. */
+	static void AddCommonFunctions(TArray<FShaderFunctionDefinition>& OutFunctions)
 	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("LoadBufferInternal"))
-			.AddReturnType(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("StoreBufferInternal"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-	}
-
-	// Header Readers
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetNumData"))
-			.AddReturnType(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetDataNumAttributesInternal"))
-			.AddReturnType(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetNumElements"))
-			.AddReturnType(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetThreadData"))
-			.AddParam(EShaderFundamentalType::Uint) // InThreadIndex
-			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutDataIndex
-			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutElementIndex
-			.AddReturnType(EShaderFundamentalType::Bool);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetNumElements"))
-			.AddReturnType(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetElementAddressInternal"))
-			.AddReturnType(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
-			.AddParam(EShaderFundamentalType::Int); // InAttributeId
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetElementAddressAndStrideInternal"))
-			.AddReturnType(EShaderFundamentalType::Uint, 2)
-			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
-			.AddParam(EShaderFundamentalType::Int); // InAttributeId
-	}
-
-	// Header Writers
-	{
-		// Deprecated (5.8)
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetAsExecutedInternal"));
-	}
-
-	// Attribute Getters
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetBool"))
-			.AddReturnType(EShaderFundamentalType::Bool)
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint); // AttributeId
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetInt"))
-			.AddReturnType(EShaderFundamentalType::Int)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFloat"))
-			.AddReturnType(EShaderFundamentalType::Float)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFloat2"))
-			.AddReturnType(EShaderFundamentalType::Float, 2)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFloat3"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFloat4"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetRotator"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetQuat"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetTransform"))
-			.AddReturnType(EShaderFundamentalType::Float, 4, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetStringKey"))
-			.AddReturnType(EShaderFundamentalType::Int) // String key represented by int
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint); // AttributeId
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetName"))
-			.AddReturnType(EShaderFundamentalType::Int) // Name represented by int
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint); // AttributeId
-	}
-
-	// Attribute Setters
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetBool"))
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint) // AttributeId
-			.AddParam(EShaderFundamentalType::Bool); // Value
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetInt"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Int);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetFloat"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetFloat2"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 2);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetFloat3"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetFloat4"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetRotator"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetQuat"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetTransform"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetStringKey"))
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint) // AttributeId
-			.AddParam(EShaderFundamentalType::Int); // String key represented by int
-		
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetName"))
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Uint) // AttributeId
-			.AddParam(EShaderFundamentalType::Int); // Name represented by int
-	}
-
-	// First Attribute Getters. Useful for overridable params. Currently not exposed to declarations and only called from compiler generated code.
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsBool"))
-			.AddReturnType(EShaderFundamentalType::Bool);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsUint"))
-			.AddReturnType(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsInt"))
-			.AddReturnType(EShaderFundamentalType::Int);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsFloat"))
-			.AddReturnType(EShaderFundamentalType::Float);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsFloat2"))
-			.AddReturnType(EShaderFundamentalType::Float, 2);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsFloat3"))
-			.AddReturnType(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsFloat4"))
-			.AddReturnType(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsRotator"))
-			.AddReturnType(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsQuat"))
-			.AddReturnType(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsTransform"))
-			.AddReturnType(EShaderFundamentalType::Float, 4, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsStringKey"))
-			.AddReturnType(EShaderFundamentalType::Int); // String key represented by int
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetFirstAttributeAsName"))
-			.AddReturnType(EShaderFundamentalType::Int); // Name represented by int
-	}
-
-	// Atomics
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("AtomicAddInt"))
-			.AddReturnType(EShaderFundamentalType::Int) // Value before it was incremented
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Int) // AttributeId
-			.AddParam(EShaderFundamentalType::Int); // ValueToAdd
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("AtomicMaxUint"))
-			.AddReturnType(EShaderFundamentalType::Uint) // Value before max operation
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Int) // AttributeId
-			.AddParam(EShaderFundamentalType::Uint); // ValueToMax
-	}
-
-	// Point Attribute Getters
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetPosition"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetRotation"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetScale"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetBoundsMin"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetBoundsMax"))
-			.AddReturnType(EShaderFundamentalType::Float, 3)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetColor"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetDensity"))
-			.AddReturnType(EShaderFundamentalType::Float)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetSeed"))
-			.AddReturnType(EShaderFundamentalType::Int)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetSteepness"))
-			.AddReturnType(EShaderFundamentalType::Float)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("IsPointRemoved"))
-			.AddReturnType(EShaderFundamentalType::Bool)
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetPointTransform"))
-			.AddReturnType(EShaderFundamentalType::Float, 4, 4)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-	}
-
-	// Point Attribute Setters
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetPosition"))
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
-			.AddParam(EShaderFundamentalType::Float, 3); // Value
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetRotation"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetScale"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetBoundsMin"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetBoundsMax"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 3);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetColor"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetDensity"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetSeed"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Int);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetSteepness"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SetPointTransform"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Float, 4, 4);
-	}
-
-	// Misc
-	{
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("RemovePoint"))
-			.AddParam(EShaderFundamentalType::Uint) // DataIndex
-			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("InitializePoint"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("InitializeMetadata"))
-			.AddParam(EShaderFundamentalType::Uint)
-			.AddParam(EShaderFundamentalType::Uint);
-
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetElementCountMultiplier"))
 			.AddReturnType(EShaderFundamentalType::Uint);
@@ -479,12 +44,470 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetAllocatedNativePropertiesMask"))
 			.AddReturnType(EShaderFundamentalType::Uint);
-
 	}
+
+	/** Read-path functions that need an SRV variant on input pins and a UAV variant on output pins. MakeName selects which suffix to apply. */
+	static void AddReadFunctions(TArray<FShaderFunctionDefinition>& OutFunctions, FMakeFunctionName MakeName)
+	{
+		// Internal direct access to buffer, used to optimize access.
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("LoadBufferInternal")))
+			.AddReturnType(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		// Header Readers
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetNumData")))
+			.AddReturnType(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetDataNumAttributesInternal")))
+			.AddReturnType(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetNumElements")))
+			.AddReturnType(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetThreadData")))
+			.AddParam(EShaderFundamentalType::Uint) // InThreadIndex
+			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutDataIndex
+			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutElementIndex
+			.AddReturnType(EShaderFundamentalType::Bool);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetNumElements")))
+			.AddReturnType(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetElementAddressInternal")))
+			.AddReturnType(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+			.AddParam(EShaderFundamentalType::Int); // InAttributeId
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetElementAddressAndStrideInternal")))
+			.AddReturnType(EShaderFundamentalType::Uint, 2)
+			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+			.AddParam(EShaderFundamentalType::Int); // InAttributeId
+
+		// Attribute Getters
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetBool")))
+			.AddReturnType(EShaderFundamentalType::Bool)
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint); // AttributeId
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetInt")))
+			.AddReturnType(EShaderFundamentalType::Int)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFloat")))
+			.AddReturnType(EShaderFundamentalType::Float)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFloat2")))
+			.AddReturnType(EShaderFundamentalType::Float, 2)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFloat3")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFloat4")))
+			.AddReturnType(EShaderFundamentalType::Float, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetRotator")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetQuat")))
+			.AddReturnType(EShaderFundamentalType::Float, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetTransform")))
+			.AddReturnType(EShaderFundamentalType::Float, 4, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetStringKey")))
+			.AddReturnType(EShaderFundamentalType::Int) // String key represented by int
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint); // AttributeId
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetName")))
+			.AddReturnType(EShaderFundamentalType::Int) // Name represented by int
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint); // AttributeId
+
+		// First Attribute Getters. Useful for overridable params. Currently not exposed to declarations and only called from compiler generated code.
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsBool")))
+			.AddReturnType(EShaderFundamentalType::Bool);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsUint")))
+			.AddReturnType(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsInt")))
+			.AddReturnType(EShaderFundamentalType::Int);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsFloat")))
+			.AddReturnType(EShaderFundamentalType::Float);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsFloat2")))
+			.AddReturnType(EShaderFundamentalType::Float, 2);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsFloat3")))
+			.AddReturnType(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsFloat4")))
+			.AddReturnType(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsRotator")))
+			.AddReturnType(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsQuat")))
+			.AddReturnType(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsTransform")))
+			.AddReturnType(EShaderFundamentalType::Float, 4, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsStringKey")))
+			.AddReturnType(EShaderFundamentalType::Int); // String key represented by int
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetFirstAttributeAsName")))
+			.AddReturnType(EShaderFundamentalType::Int); // Name represented by int
+
+		// Point Attribute Getters
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetPosition")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetRotation")))
+			.AddReturnType(EShaderFundamentalType::Float, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetScale")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetBoundsMin")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetBoundsMax")))
+			.AddReturnType(EShaderFundamentalType::Float, 3)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetColor")))
+			.AddReturnType(EShaderFundamentalType::Float, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetDensity")))
+			.AddReturnType(EShaderFundamentalType::Float)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetSeed")))
+			.AddReturnType(EShaderFundamentalType::Int)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetSteepness")))
+			.AddReturnType(EShaderFundamentalType::Float)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("IsPointRemoved")))
+			.AddReturnType(EShaderFundamentalType::Bool)
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("GetPointTransform")))
+			.AddReturnType(EShaderFundamentalType::Float, 4, 4)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+	}
+
+	/** Write-path functions. UAV-only, so they get a single (unsuffixed) registration on the output side. */
+	static void AddWriteFunctions(TArray<FShaderFunctionDefinition>& OutFunctions, FMakeFunctionName MakeName)
+	{
+		// Internal direct access to buffer, used to optimize access.
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("StoreBufferInternal")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		// Deprecated (5.8)
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetAsExecutedInternal")));
+
+		// Attribute Setters
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetBool")))
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint) // AttributeId
+			.AddParam(EShaderFundamentalType::Bool); // Value
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetInt")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Int);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetFloat")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetFloat2")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 2);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetFloat3")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetFloat4")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetRotator")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetQuat")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetTransform")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetStringKey")))
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint) // AttributeId
+			.AddParam(EShaderFundamentalType::Int); // String key represented by int
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetName")))
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Uint) // AttributeId
+			.AddParam(EShaderFundamentalType::Int); // Name represented by int
+
+		// Atomics
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("AtomicAddInt")))
+			.AddReturnType(EShaderFundamentalType::Int) // Value before it was incremented
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Int) // AttributeId
+			.AddParam(EShaderFundamentalType::Int); // ValueToAdd
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("AtomicMaxUint")))
+			.AddReturnType(EShaderFundamentalType::Uint) // Value before max operation
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Int) // AttributeId
+			.AddParam(EShaderFundamentalType::Uint); // ValueToMax
+
+		// Point Attribute Setters
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetPosition")))
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Float, 3); // Value
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetRotation")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetScale")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetBoundsMin")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetBoundsMax")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetColor")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetDensity")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetSeed")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Int);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetSteepness")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("SetPointTransform")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Float, 4, 4);
+
+		// Misc
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("RemovePoint")))
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint); // ElementIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("InitializePoint")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("InitializeMetadata")))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+	}
+}
+#endif // WITH_EDITOR
+
+void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+{
+#if WITH_EDITOR
+	PCGDataCollectionDataInterface::AddCommonFunctions(OutFunctions);
+
+	if (bLegacyAllowSettersOnInputs)
+	{
+		// In legacy mode input pins also expose writers when bound as kernel input, which can be undefined behaviour, but was exposed previously.
+		PCGDataCollectionDataInterface::AddReadFunctions(OutFunctions, &PCGComputeHelpers::GetUAVFunction);
+		PCGDataCollectionDataInterface::AddWriteFunctions(OutFunctions, &PCGComputeHelpers::GetUAVFunction);
+	}
+	else
+	{
+		PCGDataCollectionDataInterface::AddReadFunctions(OutFunctions, &PCGComputeHelpers::GetSRVFunction);
+	}
+#endif // WITH_EDITOR
+}
+
+void UPCGDataCollectionDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+{
+#if WITH_EDITOR
+	PCGDataCollectionDataInterface::AddCommonFunctions(OutFunctions);
+	PCGDataCollectionDataInterface::AddReadFunctions(OutFunctions, &PCGComputeHelpers::GetUAVFunction);
+	PCGDataCollectionDataInterface::AddWriteFunctions(OutFunctions, &PCGComputeHelpers::GetUAVFunction);
+#endif // WITH_EDITOR
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DataCollectionBufferSRV)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBufferUAV)
 	SHADER_PARAMETER(uint32, ElementCountMultiplier)
 	SHADER_PARAMETER(uint32, AllocatedNativePropertiesMask)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, GraphToBufferAttributeId)
@@ -512,16 +535,22 @@ void UPCGDataCollectionDataInterface::GetShaderHash(FString& InOutKey) const
 
 void UPCGDataCollectionDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+#if WITH_EDITOR
+	FString TemplateFile;
+	if (!ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
+	{
+		return;
+	}
+
+	// Expand the {{BeginDuplicateForSRVUAV}} / {{EndDuplicateForSRVUAV}} regions into parallel SRV and UAV variants.
+	const FString ExpandedTemplate = PCGComputeHelpers::ExpandShaderTemplateForSRVUAV(TemplateFile);
+
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
 	};
-
-	FString TemplateFile;
-	if (ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr)))
-	{
-		OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
-	}
+	OutHLSL += FString::Format(*ExpandedTemplate, TemplateArgs);
+#endif // WITH_EDITOR
 }
 
 void UPCGDataCollectionDataInterface::GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const
@@ -746,13 +775,16 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 
 void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	check(BufferSRV);
 	check(BufferUAV);
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.DataCollectionBuffer = BufferUAV;
+		// Both views target the same physical buffer. Shader DCE drops whichever view the shader doesn't reference.
+		Parameters.DataCollectionBufferSRV = BufferSRV;
+		Parameters.DataCollectionBufferUAV = BufferUAV;
 		Parameters.ElementCountMultiplier = ElementCountMultiplier;
 		Parameters.AllocatedNativePropertiesMask = AllocatedNativePropertiesMask;
 		Parameters.GraphToBufferAttributeId = AttributeIdRemapSRV;
@@ -785,6 +817,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		}
 
 		Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollection"));
+		BufferSRV = GraphBuilder.CreateSRV(Buffer);
 		BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
 		// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
@@ -870,6 +903,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	{
 		// For the CPU->GPU upload case, obtain the buffers from the data adaptor.
 		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
+		BufferSRV = GraphBuilder.CreateSRV(Buffer);
 		BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
 		AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);

@@ -17,6 +17,7 @@
 #include "Data/PCGPointData.h"
 #include "Data/PCGTextureData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
+#include "Helpers/PCGHelpers.h"
 
 #include "Internationalization/Regex.h"
 #include "Containers/StaticArray.h"
@@ -94,6 +95,14 @@ void UPCGCustomHLSLSettings::PostLoad()
 void UPCGCustomHLSLSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+	// Newly created kernels opt into the strict input/output split. Loaded assets keep the serialized value, which falls
+	// back to the CDO default (true) for assets authored before this flag existed. IsNewObjectAndNotDefault returns false
+	// during load (RF_NeedLoad still set), so we don't clobber existing serialized state.
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bUseLegacyDataCollectionAPI = false;
+	}
 
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on creation.
 	UpdatePinSettings();
@@ -949,6 +958,14 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		OutputDeclarations += FString::Format(TEXT(
 			"void {0}_GetElementCountMultiplier();\n"
 			"void {0}_CopyElementFrom_{input_pin}(uint TargetDataIndex, uint TargetElementIndex, uint SourceDataIndex, uint SourceElementIndex);\n"
+			"\n"
+			"uint {0}_GetNumData();\n"
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_GetNumElements(uint DataIndex);\n"
+			"\n"
+			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (int)\n"
+			"\n"
+			"{type} {0}_Get{type}(uint DataIndex, uint ElementIndex, 'AttributeName');\n"
 			"\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
@@ -975,6 +992,18 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		}
 
 		OutputDeclarations += FString::Format(TEXT(
+			"float3 {0}_GetPosition(uint DataIndex, uint ElementIndex);\n"
+			"float4 {0}_GetRotation(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetScale(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetBoundsMin(uint DataIndex, uint ElementIndex);\n"
+			"float3 {0}_GetBoundsMax(uint DataIndex, uint ElementIndex);\n"
+			"float4 {0}_GetColor(uint DataIndex, uint ElementIndex);\n"
+			"float {0}_GetDensity(uint DataIndex, uint ElementIndex);\n"
+			"int {0}_GetSeed(uint DataIndex, uint ElementIndex);\n"
+			"float {0}_GetSteepness(uint DataIndex, uint ElementIndex);\n"
+			"float4x4 {0}_GetPointTransform(uint DataIndex, uint ElementIndex);\n"
+			"bool {0}_IsPointRemoved(uint DataIndex, uint ElementIndex);\n"
+			"\n"
 			"void {0}_InitializePoint(uint DataIndex, uint ElementIndex);\n"
 			"bool {0}_RemovePoint(uint DataIndex, uint ElementIndex);\n"
 			"\n"

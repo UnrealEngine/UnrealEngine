@@ -56,20 +56,26 @@ namespace PCGCustomHLSLRawBufferTestHelpers
 }
 
 /**
- * GPU test: CustomHLSL Custom kernel writes to a raw buffer via Store and reads back.
+ * GPU test: CustomHLSL Custom kernel writes a raw buffer, reads it back via Out_Load, increments, and writes again.
  *
- *   CustomHLSL (Store: ThreadIndex * 10 + 1) -> Gather
+ *   CustomHLSL (Store -> DeviceMemoryBarrierWithGroupSync -> Out_Load -> +1 -> Store) -> Gather
  *
- * Dispatches 8 threads. Each thread writes a known value at its ThreadIndex.
- * Verifies readback contains [1, 11, 21, 31, 41, 51, 61, 71].
+ * Dispatches 8 threads. Each thread N:
+ *   1. Writes (N * 10 + 1) at slot N.
+ *   2. Issues a device memory barrier with group sync (orders UAV writes; GroupMemoryBarrier
+ *      would only order groupshared memory and is not the right barrier for raw buffer UAVs).
+ *   3. Loads back the value from its own output slot via Out_Load.
+ *   4. Adds 1 and stores the final value back.
+ * Exercises both write (Out_Store) and read (Out_Load) on a raw buffer output pin.
+ * Verifies readback contains [2, 12, 22, 32, 42, 52, 62, 72].
  */
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-	FPCGCustomHLSLRawBufferStoreTest,
+	FPCGCustomHLSLRawBufferStoreLoadStoreTest,
 	FPCGTestBaseClass,
-	"Plugins.PCG.Compute.CustomHLSL.RawBuffer.Store",
+	"Plugins.PCG.Compute.CustomHLSL.RawBuffer.StoreLoadStore",
 	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
-bool FPCGCustomHLSLRawBufferStoreTest::RunTest(const FString& Parameters)
+bool FPCGCustomHLSLRawBufferStoreLoadStoreTest::RunTest(const FString& Parameters)
 {
 	FPCGGPUGraphTestRunner Runner;
 
@@ -80,6 +86,9 @@ bool FPCGCustomHLSLRawBufferStoreTest::RunTest(const FString& Parameters)
 	PCGCustomHLSLRawBufferTestHelpers::SetupRawBufferOutputNode(HLSLSettings, NumElements);
 	HLSLSettings->SetSourceText(
 		TEXT("Out_Store(ThreadIndex, ThreadIndex * 10u + 1u);\n")
+		TEXT("DeviceMemoryBarrierWithGroupSync();\n")
+		TEXT("uint Value = Out_Load(ThreadIndex);\n")
+		TEXT("Out_Store(ThreadIndex, Value + 1u);\n")
 	);
 
 	UPCGGatherSettings* GatherSettings = nullptr;
@@ -96,7 +105,7 @@ bool FPCGCustomHLSLRawBufferStoreTest::RunTest(const FString& Parameters)
 	TArray<uint32> ExpectedValues;
 	for (int32 i = 0; i < NumElements; ++i)
 	{
-		ExpectedValues.Add(i * 10 + 1);
+		ExpectedValues.Add(i * 10 + 2);
 	}
 
 	return PCGCustomHLSLRawBufferTestHelpers::ValidateRawBufferReadback(this, OutNodeData[0], ExpectedValues);
@@ -212,6 +221,73 @@ bool FPCGCustomHLSLRawBufferChainTest::RunTest(const FString& Parameters)
 
 	const TArray<uint32> ExpectedValues = { 20, 40, 60, 80 };
 	return PCGCustomHLSLRawBufferTestHelpers::ValidateRawBufferReadback(this, OutNodeData[0], ExpectedValues);
+}
+
+/**
+ * GPU test: storing to a raw buffer INPUT pin must produce an error. The raw buffer DI
+ * registers Store only on its output (UAV) side, so `In_Store` is never wrapped and
+ * appears in the user's HLSL as an undeclared identifier - the shader compiler must reject it.
+ *
+ *   CustomHLSL_A (Store known values) -> CustomHLSL_B (Out_Store + In_Store: shader compile error expected) -> Gather
+ *
+ * Node B writes to its output via Out_Store (so PCG's "output uninitialized" static check
+ * does NOT fire) AND attempts to write to its input via In_Store. The Out_Store keeps the
+ * static analysis happy; the In_Store then has to be caught by shader compilation.
+ *
+ * If no error fires, In_Store is being silently dropped somewhere in the pipeline - that
+ * itself is a bug that this test must catch.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLRawBufferInputStoreErrorTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.RawBuffer.InputStoreError",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLRawBufferInputStoreErrorTest::RunTest(const FString& Parameters)
+{
+	// HLSL compiler must reject In_Store as undeclared: "use of undeclared identifier 'In_Store'".
+	AddExpectedError(TEXT("use of undeclared identifier 'In_Store'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+
+	FPCGGPUGraphTestRunner Runner;
+
+	constexpr int32 NumElements = 4;
+
+	// Node A: produce raw buffer data to feed Node B's input pin.
+	UPCGCustomHLSLSettings* SettingsA = nullptr;
+	UPCGNode* NodeA = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(SettingsA);
+	PCGCustomHLSLRawBufferTestHelpers::SetupRawBufferOutputNode(SettingsA, NumElements);
+	SettingsA->SetSourceText(
+		TEXT("Out_Store(ThreadIndex, ThreadIndex);\n")
+	);
+
+	// Node B: writes to its output (keeps the "uninitialized output" static check happy)
+	// AND attempts to write to its input via In_Store - the latter must error out.
+	UPCGCustomHLSLSettings* SettingsB = nullptr;
+	UPCGNode* NodeB = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(SettingsB);
+	SettingsB->SetKernelType(EPCGKernelType::Custom);
+	SettingsB->DispatchThreadCount = EPCGDispatchThreadCount::Fixed;
+	SettingsB->FixedThreadCount = NumElements;
+	SettingsB->InputPins = { FPCGPinProperties(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoRawBuffer::AsId()) };
+	SettingsB->OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeInfoRawBuffer::AsId()) };
+	SettingsB->OutputPins[0].PropertiesGPU.InitializationMode = EPCGPinInitMode::FromInputPins;
+	SettingsB->OutputPins[0].PropertiesGPU.PinsToInititalizeFrom = { PCGPinConstants::DefaultInputLabel };
+	SettingsB->SetSourceText(
+		TEXT("Out_Store(ThreadIndex, 100u);\n")
+		TEXT("In_Store(ThreadIndex, 42u);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(NodeA, PCGPinConstants::DefaultOutputLabel, NodeB, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(NodeB, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	// Execute with the error expected - return value intentionally ignored. The test framework
+	// passes if the registered expected error fires; it fails if the error never appears.
+	TArray<FPCGDataCollection> OutNodeData;
+	Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
+
+	return true;
 }
 
 #endif // WITH_EDITOR
