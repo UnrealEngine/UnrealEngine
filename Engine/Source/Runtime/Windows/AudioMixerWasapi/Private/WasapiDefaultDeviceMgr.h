@@ -31,6 +31,9 @@ namespace Audio
 		virtual bool StopAudioStream() override;
 		virtual void SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames) override;
 		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) override { }
+		virtual bool IsDeviceLost() const override;
+		virtual void SetDeviceLost() override;
+		virtual void ClearDeviceLost() override;
 		//~ End IAudioMixerWasapiDeviceManager
 
 	private:

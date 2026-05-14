@@ -66,32 +66,71 @@ namespace Audio
 
 		const int32 NumDirectOutChannels = DirectOutBuffers.Num();
 		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
-		
+
 		if (CurrStreamState == EAudioOutputStreamState::Running && NumDirectOutChannels > 0)
 		{
-			uint32 NumFramesPadding = 0;
-			AudioClient->GetCurrentPadding(&NumFramesPadding);
+#if PLATFORM_WINDOWS
+			// Once we've observed device loss, stop calling into the dead client. The audio thread
+			// will see bDeviceLost on its next CheckThreadedDeviceSwap and request a recovery swap.
+			// Xbox uses the synchronous swap path and does not poll bDeviceLost, so this guard
+			// would silently kill audio on Xbox until an external swap fires - keep it Windows-only.
+			if (bDeviceLost.load(std::memory_order_acquire))
+			{
+				return;
+			}
+#endif
 
-			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is guaranteed to 
+			uint32 NumFramesPadding = 0;
+			HRESULT PaddingResult = AudioClient->GetCurrentPadding(&NumFramesPadding);
+			if (IsDeviceLostHResult(PaddingResult))
+			{
+				if (!bDeviceLost.exchange(true, std::memory_order_acq_rel))
+				{
+					UE_LOGF(LogAudioMixerWasapi, Warning, "FWasapiAggregateRenderStream: device lost in GetCurrentPadding (HRESULT=0x%08x). Requesting swap.", static_cast<uint32>(PaddingResult));
+				}
+				return;
+			}
+			if (FAILED(PaddingResult))
+			{
+				++CallbackBufferErrors;
+				return;
+			}
+
+			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is guaranteed to
 			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
 			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
 			// to determine how much space is available currently in the buffer.
 			const int32 OutputSpaceAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
 			// The number of frames rendered by the engine currently in the circular buffer
 			const int32 EngineFramesAvailable = DirectOutBuffers[0].Num();
-			
+
 			if (const int32 WriteNumFrames = FMath::Min(EngineFramesAvailable, OutputSpaceAvailable))
 			{
 				uint8* RenderBufferPtr = nullptr;
 
-				if (SUCCEEDED(RenderClient->GetBuffer(WriteNumFrames, &RenderBufferPtr)))
+				HRESULT GetBufferResult = RenderClient->GetBuffer(WriteNumFrames, &RenderBufferPtr);
+				if (SUCCEEDED(GetBufferResult))
 				{
 					InterleaveOutput((float*)RenderBufferPtr, WriteNumFrames);
-					
+
 					HRESULT Result = RenderClient->ReleaseBuffer(WriteNumFrames, 0 /* flags */);
-					if (FAILED(Result))
+					if (IsDeviceLostHResult(Result))
+					{
+						if (!bDeviceLost.exchange(true, std::memory_order_acq_rel))
+						{
+							UE_LOGF(LogAudioMixerWasapi, Warning, "FWasapiAggregateRenderStream: device lost in ReleaseBuffer (HRESULT=0x%08x). Requesting swap.", static_cast<uint32>(Result));
+						}
+					}
+					else if (FAILED(Result))
 					{
 						++CallbackBufferErrors;
+					}
+				}
+				else if (IsDeviceLostHResult(GetBufferResult))
+				{
+					if (!bDeviceLost.exchange(true, std::memory_order_acq_rel))
+					{
+						UE_LOGF(LogAudioMixerWasapi, Warning, "FWasapiAggregateRenderStream: device lost in GetBuffer (HRESULT=0x%08x). Requesting swap.", static_cast<uint32>(GetBufferResult));
 					}
 				}
 				else

@@ -3,12 +3,52 @@
 #include "AudioMixerWasapi.h"
 
 #include "Async/Async.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "ScopedCom.h"
 #include "WasapiAggregateDeviceMgr.h"
 #include "WasapiDefaultDeviceMgr.h"
+#include "WasapiServiceWatcher.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+THIRD_PARTY_INCLUDES_START
+#include <mmdeviceapi.h>			// IMMDeviceEnumerator (CoCreateInstance smoke test)
+THIRD_PARTY_INCLUDES_END
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 namespace Audio
 {
+#if PLATFORM_WINDOWS
+	namespace
+	{
+		// Enables the SCM-state watcher that recovers audio when Audiosrv / AudioEndpointBuilder
+		// come back after a shutdown. When disabled, audio stays parked on the null renderer
+		// after the first service outage until process restart - the audio thread's park block
+		// in CheckThreadedDeviceSwap keeps re-parking any device that gets installed because
+		// nothing flips bAudioServiceAvailable back to true. This is the correct semantic for
+		// an emergency kill switch.
+		static bool bAudsrvWatcherEnabledCVar = true;
+		FAutoConsoleVariableRef CVarAudsrvWatcherEnabled(
+			TEXT("au.AudioMixerWasapi.AudsrvWatcher.Enabled"),
+			bAudsrvWatcherEnabledCVar,
+			TEXT("Enable the Audiosrv / AudioEndpointBuilder service-state watcher. ")
+			TEXT("When enabled, the engine recovers audio automatically after the Windows ")
+			TEXT("audio service is stopped and restarted. When disabled, audio stays parked ")
+			TEXT("on the null renderer after a service outage until process restart - this ")
+			TEXT("is an emergency kill switch, not a graceful-degradation mode. ")
+			TEXT("Default: 1 (enabled)."),
+			ECVF_Default);
+
+		// Smoke-test retries when audsrv reports RUNNING via SCM but isn't yet ready to serve
+		// CoCreateInstance calls. Conservative defaults; runs on the watcher thread so blocking
+		// briefly is fine.
+		static constexpr int32 SmokeTestMaxRetries = 5;
+		static constexpr float SmokeTestRetryDelaySeconds = 0.1f;
+	}
+#endif // PLATFORM_WINDOWS
+
 	FAudioMixerWasapi::FAudioMixerWasapi()
 	{
 	}
@@ -36,13 +76,28 @@ namespace Audio
 		SCOPED_NAMED_EVENT(FAudioMixerWasapi_InitializeHardware, FColor::Blue);
 
 		RegisterDeviceChangedListener();
-		
+
 		if (IAudioMixer::ShouldRecycleThreads())
 		{
 			// Pre-create the null render device thread so we can simply wake it up when needed.
 			// Give it nothing to do, with a slow tick as the default, but ask it to wait for a signal to wake up.
 			CreateNullDeviceThread([] {}, 1.0f, true);
 		}
+
+#if PLATFORM_WINDOWS
+		// Start the audio-service watcher so we can recover when Audiosrv / AudioEndpointBuilder
+		// come back after a shutdown. Bound to OnAudioServiceRestarted, which runs on the watcher
+		// thread - that's fine, RequestDeviceSwap is thread-safe.
+		if (bAudsrvWatcherEnabledCVar)
+		{
+			ServiceWatcher = MakeUnique<FWasapiServiceWatcher>();
+			if (!ServiceWatcher->StartWatching([this]() { this->OnAudioServiceRestarted(); }))
+			{
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::InitializeHardware: ServiceWatcher failed to start; audsrv shutdown recovery is disabled for this session.");
+				ServiceWatcher.Reset();
+			}
+		}
+#endif // PLATFORM_WINDOWS
 
 		return true;
 	}
@@ -55,6 +110,19 @@ namespace Audio
 			// and we want to clean up any state that exists.
 			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::TeardownHardware called when not fully initialized. Check for init errors earlier in the log."), Warning);
 		}
+
+#if PLATFORM_WINDOWS
+		// Stop the watcher *before* taking DeviceSwapCriticalSection. StopWatching joins the
+		// watcher thread; if the watcher were mid-callback into OnAudioServiceRestarted ->
+		// RequestDeviceSwap (which takes this same lock), holding the lock here would deadlock.
+		// COM session/device-event threads do not reach this lock (publish-only via
+		// bAudioServiceAvailable), so the watcher is the only external contributor.
+		if (ServiceWatcher.IsValid())
+		{
+			ServiceWatcher->StopWatching();
+			ServiceWatcher.Reset();
+		}
+#endif // PLATFORM_WINDOWS
 
 		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
 		FScopeLock Lock(&DeviceSwapCriticalSection);
@@ -476,24 +544,225 @@ namespace Audio
 		if (InReason == IAudioMixerDeviceChangedListener::EDisconnectReason::FormatChanged)
 		{
 			// OnFormatChanged, retry again same device.
-			RequestDeviceSwap(GetDeviceId(), /*force*/ true, TEXT("FAudioMixerWasapi::OnSessionDisconnect() - FormatChanged"));		
+			RequestDeviceSwap(GetDeviceId(), /*force*/ true, TEXT("FAudioMixerWasapi::OnSessionDisconnect() - FormatChanged"));
 		}
 		else if (InReason == IAudioMixerDeviceChangedListener::EDisconnectReason::DeviceRemoval)
 		{
 			// Ignore Device Removal, as this is handle by the Device Removal logic in the Notification Client.
 		}
+		else if (InReason == IAudioMixerDeviceChangedListener::EDisconnectReason::ServerShutdown)
+		{
+			// audsrv is going away. Any further WASAPI call (Activate, Initialize, Stop, Release)
+			// is a COM RPC to a service that no longer answers, and COM RPCs default to no
+			// timeout - they wait forever. Publish the flag; the audio thread observes it in
+			// CheckThreadedDeviceSwap and parks on the null renderer. Topology changes stay on
+			// the audio thread - we do not touch swap state from a COM notification thread.
+
+			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnSessionDisconnect() - ServerShutdown: audsrv is shutting down, publishing unavailable flag. Audio thread will park on next tick. InstanceID=%d", InstanceID);
+			bAudioServiceAvailable.store(false, std::memory_order_release);
+		}
 		else
 		{
-			// ServerShutdown, SessionLogoff, SessionDisconnected, ExclusiveModeOverride
-			// Attempt a default swap, will likely fail, but then we'll switch to a null device.
+			// SessionLogoff, SessionDisconnected, ExclusiveModeOverride
+			// audsrv is alive in these cases, so the existing default-swap path is safe.
 			RequestDeviceSwap(TEXT(""), /*force*/ true, TEXT("FAudioMixerWasapi::OnSessionDisconnect() - Other"));
 		}
 	}
-	
+
+	void FAudioMixerWasapi::OnAudioServiceRestarted()
+	{
+#if PLATFORM_WINDOWS
+		// Smoke-test that audsrv is actually ready to serve clients before we try to use it.
+		// SCM may report RUNNING the instant the service process starts, but the audio session
+		// manager / endpoint discovery layer can take a beat to come back online. CoCreateInstance
+		// against MMDeviceEnumerator goes through audsrv and gives us a cheap readiness probe:
+		// success means we can safely issue a RequestDeviceSwap; failure means defer.
+		TComPtr<IMMDeviceEnumerator> Enumerator;
+		HRESULT LastHr = E_FAIL;
+		
+		FScopedCoInitialize CoInitialize; 
+		
+		for (int32 Attempt = 0; Attempt < SmokeTestMaxRetries; ++Attempt)
+		{
+			LastHr = CoCreateInstance(
+				__uuidof(MMDeviceEnumerator),
+				nullptr,
+				CLSCTX_INPROC_SERVER,
+				__uuidof(IMMDeviceEnumerator),
+				IID_PPV_ARGS_Helper(&Enumerator));
+
+			if (SUCCEEDED(LastHr) && Enumerator.IsValid())
+			{
+				break;
+			}
+
+			UE_LOGF(LogAudioMixer, Display,
+				"FAudioMixerWasapi::OnAudioServiceRestarted: smoke-test CoCreateInstance attempt %d/%d returned 0x%08x; retrying.",
+				Attempt + 1, SmokeTestMaxRetries, static_cast<uint32>(LastHr));
+			FPlatformProcess::Sleep(SmokeTestRetryDelaySeconds);
+		}
+
+		if (FAILED(LastHr) || !Enumerator.IsValid())
+		{
+			UE_LOGF(LogAudioMixer, Warning,
+				"FAudioMixerWasapi::OnAudioServiceRestarted: smoke test failed after %d attempts (last HR=0x%08x). Staying parked; will retry on next service-state notification.",
+				SmokeTestMaxRetries, static_cast<uint32>(LastHr));
+			return;
+		}
+
+		// Drop the smoke-test enumerator - the device-swap path creates its own when it
+		// rebuilds the device manager. Holding this one would not hurt but it's not needed.
+		Enumerator.Reset();
+
+		// Refresh the device cache before resolving the swap target. Entries from before the
+		// outage hold IMMDevice proxies that may not survive audsrv recycling; re-enumerate
+		// so InitializeDeviceSwapContext's lookup sees current state. Note: the audio thread's
+		// bDeviceLost block in CheckThreadedDeviceSwap is gated on IsAudioServiceAvailable(),
+		// which is still false at this point, so it will not race us by issuing a swap based
+		// on the refreshed cache.
+		if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+		{
+			Cache->Refresh();
+		}
+
+		// Prefer the device the player originally selected (stashed in OpenAudioStream when
+		// bRestoreIfRemoved is true). An empty TargetId is correct for the "follow system
+		// default" config - RequestDeviceSwap resolves it to the current default endpoint.
+		// For non-default-device players, an empty swap target lands on whatever audsrv
+		// reports as the default during warm-up, which is often a placeholder / non-audible
+		// endpoint rather than the player's chosen device.
+		const FString TargetId = GetOriginalAudioDeviceId();
+		FString SwapTarget = TargetId;
+
+		if (!TargetId.IsEmpty())
+		{
+			// Verify the original device made it into the refreshed cache. If the player
+			// unplugged it during the outage, fall back to a default-device swap rather than
+			// handing InitializeDeviceSwapContext an ID it can't resolve.
+			bool bOriginalDeviceAvailable = false;
+			if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+			{
+				if (TOptional<FAudioPlatformDeviceInfo> Info = Cache->FindActiveOutputDevice(FName(*TargetId)))
+				{
+					bOriginalDeviceAvailable = IsDeviceInfoValid(*Info);
+				}
+			}
+
+			if (!bOriginalDeviceAvailable)
+			{
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnAudioServiceRestarted: original device '%ls' not present after recovery; falling back to system default. InstanceID=%d", *TargetId, InstanceID);
+				SwapTarget = TEXT("");
+			}
+		}
+
+		// Clear bDeviceLost and flip the service flag atomically under the swap lock so a
+		// CheckThreadedDeviceSwap tick can never observe (service==available, device-lost==true)
+		// and race us with a duplicate RequestDeviceSwap targeting a different device. The
+		// bDeviceLost block in CheckThreadedDeviceSwap takes this same lock and re-checks
+		// state under it. Release the lock before issuing RequestDeviceSwap - RequestDeviceSwap
+		// acquires DeviceSwapCriticalSection internally; FCriticalSection is recursive on
+		// Windows but nesting here is unnecessary and fragile.
+		//
+		// Note: clearing bDeviceLost here opens a brief window where the WASAPI render thread
+		// can pump one buffer through the wedged client before the swap tears it down. The
+		// render thread will re-set bDeviceLost on its next failed call; the trade-off is
+		// strictly better than letting the audio thread race us with a duplicate swap.
+		{
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+			if (DeviceManager.IsValid())
+			{
+				DeviceManager->ClearDeviceLost();
+			}
+			MarkAudioServiceAvailable();
+		}
+
+		UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi::OnAudioServiceRestarted: smoke test passed, issuing recovery swap to '%ls'. InstanceID=%d", SwapTarget.IsEmpty() ? TEXT("[System Default]") : *SwapTarget, InstanceID);
+		RequestDeviceSwap(SwapTarget, /*force*/ true, TEXT("FAudioMixerWasapi::OnAudioServiceRestarted"));
+#endif // PLATFORM_WINDOWS
+	}
+
 	bool FAudioMixerWasapi::CheckThreadedDeviceSwap()
 	{
 		bool bDidStopGeneratingAudio = false;
 #if PLATFORM_WINDOWS
+		// Park on the null renderer if the audio service is unavailable. Set from
+		// OnSessionDisconnect(ServerShutdown) and from the device-listener SCM probes.
+		// Centralizing the transition here keeps null-renderer changes on the audio
+		// thread and out of COM notification threads.
+		if (!IsAudioServiceAvailable()
+			&& AudioStreamInfo.StreamState == EAudioOutputStreamState::Running
+			&& !bIsUsingNullDevice)
+		{
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+			if (!bIsUsingNullDevice)  // re-check under lock; swap machine could race
+			{
+				// SetDeviceLost is guarded on DeviceManager.IsValid() because
+				// PreDeviceSwap can race us between the outer StreamState==Running
+				// check and acquiring this lock, leaving DeviceManager moved-out
+				// into the swap context. When that happens there is no live WASAPI
+				// render callback to neutralize, so the kill-switch invariant
+				// (described below) is trivially satisfied with no action needed.
+				// We still start the null renderer below to keep the renderer
+				// command queue draining while the in-flight swap resolves.
+				if (DeviceManager.IsValid())
+				{
+					// Arm the render-callback kill switch BEFORE starting the null
+					// renderer. Without this the WASAPI render thread could pump one
+					// or more buffers into ReadNextBuffer concurrently with the null
+					// thread, in the window between audsrv going down and WASAPI
+					// calls returning failure. bDeviceLost stays set until
+					// OnAudioServiceRestarted's swap tears the OldDeviceManager down.
+					DeviceManager->SetDeviceLost();
+				}
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::CheckThreadedDeviceSwap: audio service unavailable, parking on null renderer. InstanceID=%d", InstanceID);
+				StartRunningNullDevice();
+			}
+		}
+
+		// When the WASAPI render thread sets bDeviceLost (AUDCLNT_E_DEVICE_INVALIDATED
+		// or AUDCLNT_E_SERVICE_NOT_RUNNING), trigger a recovery swap immediately rather
+		// than spinning on the dead client.
+		if (DeviceManager.IsValid()
+			&& DeviceManager->IsDeviceLost()
+			&& AudioStreamInfo.StreamState == EAudioOutputStreamState::Running)
+		{
+			// Take the swap lock and re-check state under it. OnAudioServiceRestarted
+			// does (ClearDeviceLost + MarkAudioServiceAvailable) atomically under this
+			// same lock; without the re-check we could observe (service==available,
+			// device-lost==true) and race the watcher's recovery swap with one of our
+			// own targeting a different device. Capture the post-decision state here
+			// and perform the swap request after releasing the lock - matches
+			// OnAudioServiceRestarted's pattern of avoiding nested acquisition.
+			bool bShouldRequestSwap = false;
+			FString FailedDeviceId;
+			{
+				FScopeLock Lock(&DeviceSwapCriticalSection);
+				if (DeviceManager.IsValid() && DeviceManager->IsDeviceLost())
+				{
+					if (IsAudioServiceAvailable())
+					{
+						// Only clear bDeviceLost when a swap will actually fire - while parked,
+						// the flag is load-bearing as the kill switch for the WASAPI render
+						// callback (see park block above). OnAudioServiceRestarted's swap will
+						// tear the OldDeviceManager down and the flag goes away with it.
+						DeviceManager->ClearDeviceLost();
+						FailedDeviceId = AudioStreamInfo.DeviceInfo.DeviceId;
+						bShouldRequestSwap = true;
+					}
+					// else: service is unavailable - park block above already handled topology.
+					// Leave bDeviceLost set so the render callback continues to early-return.
+				}
+				// else: watcher's recovery already cleared the flag. Nothing to do.
+			}
+
+			if (bShouldRequestSwap)
+			{
+				UpdateCacheFromFailedDevice(FailedDeviceId);
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::CheckThreadedDeviceSwap: device lost detected by render thread, requesting swap. InstanceID=%d", InstanceID);
+				RequestDeviceSwap(TEXT(""), /*force*/ true, TEXT("FAudioMixerWasapi::CheckThreadedDeviceSwap - device lost"));
+			}
+		}
+
 		bDidStopGeneratingAudio = FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap();
 #endif //PLATFORM_WINDOWS
 		return bDidStopGeneratingAudio;

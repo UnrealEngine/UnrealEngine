@@ -245,4 +245,39 @@ namespace Audio
 			}
 		}
 	}
+
+	bool FWasapiAggregateDeviceMgr::IsDeviceLost() const
+	{
+		// Any stream observing device loss invalidates the aggregate.
+		for (const TUniquePtr<FAudioMixerWasapiRenderStream>& Device : RenderStreamDevices)
+		{
+			if (Device.IsValid() && Device->IsDeviceLost())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void FWasapiAggregateDeviceMgr::SetDeviceLost()
+	{
+		for (TUniquePtr<FAudioMixerWasapiRenderStream>& Device : RenderStreamDevices)
+		{
+			if (Device.IsValid())
+			{
+				Device->SetDeviceLost();
+			}
+		}
+	}
+
+	void FWasapiAggregateDeviceMgr::ClearDeviceLost()
+	{
+		for (TUniquePtr<FAudioMixerWasapiRenderStream>& Device : RenderStreamDevices)
+		{
+			if (Device.IsValid())
+			{
+				Device->ClearDeviceLost();
+			}
+		}
+	}
 }

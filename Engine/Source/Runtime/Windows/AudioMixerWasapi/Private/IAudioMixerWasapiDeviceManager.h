@@ -78,6 +78,16 @@ namespace Audio
 		virtual bool StopAudioStream() = 0;
 		virtual void SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames) = 0;
 		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) = 0;
+
+		/** Returns true if the underlying main render stream observed a device-invalidation HRESULT. */
+		virtual bool IsDeviceLost() const = 0;
+
+		/** Forces the device-lost flag on. Called by the audio thread when parking the
+		 *  WASAPI render callback ahead of audsrv-driven failure. */
+		virtual void SetDeviceLost() = 0;
+
+		/** Clears the device-lost flag on the underlying main render stream. */
+		virtual void ClearDeviceLost() = 0;
 	};
 
 	/**

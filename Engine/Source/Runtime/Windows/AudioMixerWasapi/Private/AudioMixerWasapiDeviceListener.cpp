@@ -16,6 +16,9 @@
 THIRD_PARTY_INCLUDES_START
 // Linkage for  Windows GUIDs included by Notification/DeviceInfoCache, otherwise they are extern.
 #include <initguid.h>
+#if PLATFORM_WINDOWS
+#include <winsvc.h>		// OpenSCManagerW / QueryServiceStatusEx
+#endif
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
@@ -33,9 +36,12 @@ THIRD_PARTY_INCLUDES_END
 // practical to repro locally, and so the best decision for cvar configuration will be determined
 // by analysis of the crash logs coming in from the field. 
 //
-// Recovery dispatch when FAudioMixerWasapi::GetMMDevice cannot resolve a cached device ID at the
-// OS level. Two independent kill-switches; Refresh wins when both are enabled because re-enumerating
-// from the OS naturally evicts the stale entry.
+// Recovery dispatch shared by two paths that observe a cached IAudioPlatformDeviceInfoCache entry
+// is out of sync with the OS: (1) FAudioMixerWasapi::GetMMDevice when the OS cannot resolve a
+// cached device ID, and (2) FAudioMixerWasapi::CheckThreadedDeviceSwap when the render thread
+// reports AUDCLNT_E_DEVICE_INVALIDATED / AUDCLNT_E_SERVICE_NOT_RUNNING. Two independent
+// kill-switches; Refresh wins when both are enabled because re-enumerating from the OS naturally
+// evicts the stale entry and also rebuilds DefaultRenderId / DefaultCaptureId.
 //
 //   InvalidateDevice  Refresh  Behaviour
 //   ----------------  -------  ---------------------------------------------------
@@ -48,23 +54,56 @@ static int32 bWasapiInvalidateDeviceOnGetFailureCVar = 1;
 FAutoConsoleVariableRef CVarWasapiInvalidateDeviceOnGetFailure(
 	TEXT("au.AudioMixerWasapi.InvalidateDeviceOnGetFailure"),
 	bWasapiInvalidateDeviceOnGetFailureCVar,
-	TEXT("When 1 (default) and RefreshCacheOnGetFailure is 0, FAudioMixerWasapi::GetMMDevice flips ")
-	TEXT("the failing device's cache entry from Active to NotPresent so the next swap retry skips it. ")
-	TEXT("Set to 0 to disable per-device invalidation. Has no effect when RefreshCacheOnGetFailure is 1 ")
-	TEXT("(Refresh subsumes invalidation)."),
+	TEXT("When 1 (default) and RefreshCacheOnGetFailure is 0, FAudioMixerWasapi recovery paths ")
+	TEXT("(GetMMDevice and render-thread device-loss detection) flip the failing device's cache entry ")
+	TEXT("from Active to NotPresent so the next swap retry skips it. Set to 0 to disable per-device ")
+	TEXT("invalidation. Has no effect when RefreshCacheOnGetFailure is 1 (Refresh subsumes invalidation)."),
 	ECVF_Default);
 
 static int32 bWasapiRefreshCacheOnGetFailureCVar = 1;
 FAutoConsoleVariableRef CVarWasapiRefreshCacheOnGetFailure(
 	TEXT("au.AudioMixerWasapi.RefreshCacheOnGetFailure"),
 	bWasapiRefreshCacheOnGetFailureCVar,
-	TEXT("When 1 (default), FAudioMixerWasapi::GetMMDevice triggers IAudioPlatformDeviceInfoCache::Refresh ")
-	TEXT("to drop and rebuild the device cache from the OS if the requested device ID cannot be resolved. ")
-	TEXT("Set to 0 to disable the refresh-on-failure recovery."),
+	TEXT("When 1 (default), FAudioMixerWasapi recovery paths (GetMMDevice and render-thread device-loss ")
+	TEXT("detection) trigger IAudioPlatformDeviceInfoCache::Refresh to drop and rebuild the device cache ")
+	TEXT("from the OS. Set to 0 to disable the refresh-on-failure recovery."),
 	ECVF_Default);
 
 namespace Audio
-{	
+{
+#if PLATFORM_WINDOWS
+	namespace
+	{
+		// SCM probe to distinguish audsrv death (taskkill, crash) from user-initiated device
+		// changes. Returns true on probe failure so a transient SCM hiccup doesn't park audio.
+		bool IsAudsrvCurrentlyRunning()
+		{
+			SC_HANDLE Scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+			if (!Scm)
+			{
+				return true;
+			}
+
+			SC_HANDLE Service = OpenServiceW(Scm, L"Audiosrv", SERVICE_QUERY_STATUS);
+			if (!Service)
+			{
+				CloseServiceHandle(Scm);
+				return true;
+			}
+
+			SERVICE_STATUS_PROCESS Status{};
+			DWORD BytesNeeded = 0;
+			const BOOL bQueried = QueryServiceStatusEx(Service, SC_STATUS_PROCESS_INFO,
+				reinterpret_cast<LPBYTE>(&Status), sizeof(Status), &BytesNeeded);
+
+			CloseServiceHandle(Service);
+			CloseServiceHandle(Scm);
+
+			return !bQueried || Status.dwCurrentState == SERVICE_RUNNING;
+		}
+	}
+#endif // PLATFORM_WINDOWS
+
 	TSharedPtr<FWindowsMMNotificationClient> WasapiWinNotificationClient;
 
 #if PLATFORM_WINDOWS
@@ -222,6 +261,17 @@ namespace Audio
 			{
 				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceRemoved"));
 			}
+#if PLATFORM_WINDOWS
+			else if (IsAudioServiceAvailable() && !IsAudsrvCurrentlyRunning())
+			{
+				// taskkill of audsrv can surface as device removal without OnSessionDisconnect; publish
+				// here when SCM confirms the service is down. Audio thread parks on next
+				// CheckThreadedDeviceSwap tick - we do not touch swap state from a COM notification thread.
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnDeviceRemoved: pinned device [%ls] removed and audsrv is not RUNNING; publishing unavailable flag. InstanceID=%d",
+					*DeviceId, InstanceID);
+				bAudioServiceAvailable.store(false, std::memory_order_release);
+			}
+#endif // PLATFORM_WINDOWS
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifySubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -262,6 +312,17 @@ namespace Audio
 
 				RequestDeviceSwap(DefaultDeviceId, /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"));
 			}
+#if PLATFORM_WINDOWS
+			else if (IsAudioServiceAvailable() && !IsAudsrvCurrentlyRunning())
+			{
+				// taskkill of audsrv produces this notification without OnSessionDisconnect; publish
+				// here when SCM confirms the service is down. Audio thread parks on next
+				// CheckThreadedDeviceSwap tick - we do not touch swap state from a COM notification thread.
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnDeviceStateChanged: pinned device [%ls] went unavailable and audsrv is not RUNNING; publishing unavailable flag. InstanceID=%d",
+					*DeviceId, InstanceID);
+				bAudioServiceAvailable.store(false, std::memory_order_release);
+			}
+#endif // PLATFORM_WINDOWS
 		}
 		
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifySubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -324,24 +385,28 @@ namespace Audio
 			}
 
 			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::GetMMDevice: OS cannot resolve DeviceID='%ls'", *InDeviceID);
-
-			// Cache disagrees with the OS for this ID. Refresh wins over Invalidate when both
-			// CVars are on, since re-enumerating from the OS naturally evicts the stale entry
-			// and per-device invalidation would be redundant work.
-			if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
-			{
-				if (bWasapiRefreshCacheOnGetFailureCVar)
-				{
-					Cache->Refresh();
-				}
-				else if (bWasapiInvalidateDeviceOnGetFailureCVar && !InDeviceID.IsEmpty())
-				{
-					Cache->InvalidateDevice(FName(*InDeviceID));
-				}
-			}
+			UpdateCacheFromFailedDevice(InDeviceID);
 		}
 
 		return TComPtr<IMMDevice>();
+	}
+
+	void FAudioMixerWasapi::UpdateCacheFromFailedDevice(const FString& InDeviceID) const
+	{
+		// Refresh wins over Invalidate when both CVars are on: re-enumerating from the OS
+		// naturally evicts the stale entry, and Refresh additionally rebuilds DefaultRenderId /
+		// DefaultCaptureId, which per-device InvalidateDevice does not touch.
+		if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+		{
+			if (bWasapiRefreshCacheOnGetFailureCVar)
+			{
+				Cache->Refresh();
+			}
+			else if (bWasapiInvalidateDeviceOnGetFailureCVar && !InDeviceID.IsEmpty())
+			{
+				Cache->InvalidateDevice(FName(*InDeviceID));
+			}
+		}
 	}
 
 	FString FAudioMixerWasapi::ExtractAggregateDeviceName(const FString& InName) const
