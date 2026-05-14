@@ -10,11 +10,11 @@ namespace UE::MeshPartition
 struct IDependencyInterface;
 
 /**
- * Grid configuration: cell size and 2D-vs-3D mode. Used everywhere a mesh is
- * split on a regular grid -- WP-aligned compiled sections, complexity-driven
- * subsection splits, and PIE placeholders. Hashed in field-declaration order
- * via GatherDependencies; new attributes (origin offset, padding, ...) extend
- * this struct rather than threading parallel parameters.
+ * Grid configuration: cell size, 2D-vs-3D mode, and grid origin offset. Used everywhere
+ * a mesh is split on a regular grid -- WP-aligned compiled sections, complexity-driven
+ * subsection splits, and PIE placeholders. Hashed in field-declaration order via
+ * GatherDependencies; new attributes (padding, ...) extend this struct rather than
+ * threading parallel parameters.
  *
  */
 USTRUCT(BlueprintType)
@@ -29,6 +29,12 @@ struct FGridSettings
 	// True when the grid collapses Z into a single column per X/Y cell (matches WP runtime LHGrid Is2D).
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	bool bIs2D = false;
+
+	// World-space anchor of the grid (typically FFixedGridInfo::Origin). Consumers must shift
+	// by the MeshPartition actor's LocalToWorld translation before snapping mesh-local bounds --
+	// see GridHelpers::ComputeLocalAnchor.
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
+	FVector WorldOriginOffset = FVector::ZeroVector;
 
 	// True when the grid is configured for grid-aligned splitting (CellSize > 0).
 	// CellSize == 0 means "no grid" (single-section path, or WP grid resolution failed).

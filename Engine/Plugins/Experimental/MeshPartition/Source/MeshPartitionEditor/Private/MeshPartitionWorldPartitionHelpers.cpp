@@ -60,7 +60,17 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 				return {};
 			}
 
-			return { Info->CellSize, Info->bIs2D };
+			// 2D grids ignore Origin.Z downstream (cell coords are X/Y-only, Z column spans the full input range).
+			// Zero it here so the stored FGridSettings.WorldOriginOffset always equals the effective Origin -- prevents
+			// spurious BuildVariantHash differences when Origin.Z is edited on a 2D grid.
+			FVector EffectiveOrigin = Info->Origin;
+
+			if (Info->bIs2D)
+			{
+				EffectiveOrigin.Z = 0.0;
+			}
+
+			return { Info->CellSize, Info->bIs2D, EffectiveOrigin };
 		}
 	}
 
@@ -90,8 +100,8 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 				{
 					if (MeshPartition::FGridSettings MainResolved = WorldPartitionHelpersLocals::ResolveGridSettings(InWorld, NAME_None); MainResolved.IsGridSplit())
 					{
-						UE_LOGF(LogMegaMeshEditor, Warning, "WP grid '%ls' not found -- falling back to main grid (cell size %u).",
-								*GridName.ToString(), MainResolved.CellSize);
+						UE_LOGF(LogMegaMeshEditor, Warning, "WP grid '%ls' not found -- falling back to main grid (cell size %u, origin %ls).",
+								*GridName.ToString(), MainResolved.CellSize, *MainResolved.WorldOriginOffset.ToString());
 
 						return MainResolved;
 					}
@@ -106,7 +116,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		return {};
 	}
 
-	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings)
+	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld)
 	{
 		TArray<FGridCellEstimate> Cells;
 
@@ -115,7 +125,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 			return Cells;
 		}
 
-		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InGridSettings);
+		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InGridSettings, InLocalToWorld);
 
 		Cells.Reserve(Grid.TotalCells);
 

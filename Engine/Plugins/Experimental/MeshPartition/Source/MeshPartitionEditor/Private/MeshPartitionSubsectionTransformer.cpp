@@ -22,7 +22,9 @@ namespace MeshPartitionSubsectionTransformerLocals
 
 		constexpr bool bFilterEmptyMeshes = true;
 		const MeshPartition::FGridSettings GridSettings { .CellSize = InSubSectionSize, .bIs2D = false };
-		TArray<MeshPartition::FMeshData> SubSections = UE::MeshPartition::BuildHelpers::BuildSections(MeshData, GridSettings, bFilterEmptyMeshes);
+		// Subsection splits operate in mesh-local space with no WP-grid alignment intent — Identity is correct here.
+		const UE::MeshPartition::GridHelpers::FGridDimensions Grid = UE::MeshPartition::GridHelpers::ComputeGridDimensions(FBox(MeshData.GetBounds()), GridSettings, FTransform::Identity);
+		TArray<MeshPartition::FMeshData> SubSections = UE::MeshPartition::BuildHelpers::BuildSections(MeshData, Grid, bFilterEmptyMeshes);
 
 		OutResults.Reserve(OutResults.Num() + SubSections.Num());  
 

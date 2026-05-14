@@ -63,37 +63,45 @@ namespace UE::MeshPartition::GridHelpers
 struct FGridDimensions
 {
 	FVector SnappedMin;
-	
-	// Absolute grid coordinate of the cell at local index (0,0,0): floor(SnappedMin / CellSize).
-	// 2D mode (FGridSettings::bIs2D) intentionally breaks this on Z: OriginCoord.Z=0 is a sentinel
-	// that disagrees with floor(SnappedMin.Z / CellSize). Consumers match on the (X,Y,0) key only --
-	// never reconstruct world-Z from OriginCoord.Z in 2D (use SnappedMin.Z + CellExtent.Z directly).
 	FIntVector OriginCoord;
-	
 	FIntVector CellNumber;
 	FVector CellExtent;			// Per-axis size of one cell. (CellSize, CellSize, CellSize) in 3D; in 2D the Z component carries the full input Z extent.
 	int32 TotalCells;
 };
 
 /**
+ * Returns the snap anchor in translated by the passed argument.
+ * Translation-only: LocalAnchor = InGridSettings.WorldOriginOffset - InLocalToWorld.GetTranslation().
+ * @param InGridSettings Grid configuration carrying the world-space WP origin.
+ * @param InLocalToWorld The transform to offset the grid. Pass FTransform::Identity for non world space aligned splits.
+ * @return The snap anchor expressed in the same space as the mesh bounds (mesh-local).
+ */
+MESHPARTITIONEDITOR_API FVector ComputeLocalAnchor(const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld);
+
+/**
  * Computes grid dimensions from bounds and grid configuration.
- * Snaps bounds min to grid-aligned coordinate (floor), then divides the snapped extents.
+ * Snaps bounds min to grid-aligned coordinate (floor) anchored on ComputeLocalAnchor(InGridSettings, InLocalToWorld),
+ * then divides the snapped extents. With WorldOriginOffset=Zero and InLocalToWorld=Identity, this reproduces the
+ * legacy world-zero-anchored snap. Pass the actor's LocalToWorld to align the lattice with a WP runtime grid even
+ * when the MeshPartition actor is translated.
  * This is the single source of truth for grid dimension logic — used by both BuildSections and EstimateGridCells.
- * @param InBounds The bounding box to subdivide.
- * @param InGridSettings Grid configuration. CellSize must be > 0; bIs2D collapses Z into a single column.
+ * @param InBounds The bounding box to subdivide (mesh-local space when InLocalToWorld is the actor transform).
+ * @param InGridSettings Grid configuration. CellSize must be > 0; bIs2D collapses Z into a single column; WorldOriginOffset offsets the lattice.
+ * @param InLocalToWorld Actor transform used to shift WorldOriginOffset into the same space as InBounds. Pass FTransform::Identity for non world space aligned splits.
  * @return Grid dimensions including snapped origin, per-axis cell counts, and per-axis cell extent.
  */
-MESHPARTITIONEDITOR_API FGridDimensions ComputeGridDimensions(const FBox& InBounds, const MeshPartition::FGridSettings& InGridSettings);
+MESHPARTITIONEDITOR_API FGridDimensions ComputeGridDimensions(const FBox& InBounds, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld);
 
 /**
  * Splits a mesh into grid-aligned cells and returns a map keyed by absolute world-space grid coordinates.
- * Each coordinate component = floor(cellWorldMin / CellSize), making it independent of the input bounds.
+ * Each coordinate component = floor((cellLocalMin - LocalAnchor) / CellSize), making it independent of the input bounds.
  * Empty cells are excluded from the result.
  * @param InMesh The mesh to split.
  * @param InGridSettings Grid configuration. CellSize must be > 0; bIs2D collapses Z (all cells share Z=0; cell mesh spans full source Z range).
+ * @param InLocalToWorld Actor transform used by ComputeLocalAnchor to align cells with a WP runtime grid. Pass FTransform::Identity for non world space aligned splits.
  * @return Map from absolute grid coordinate to cell mesh. Only non-empty cells are included.
  */
-MESHPARTITIONEDITOR_API TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings);
+MESHPARTITIONEDITOR_API TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld);
 }
 
 namespace UE::MeshPartition::BuildHelpers
@@ -130,13 +138,16 @@ TArray<MeshPartition::FModifierDesc> InitializeModifierDescriptors(const MeshPar
 
 
 /**
- * Splits the given mesh into multiple meshes according to the grid configuration.
+ * Splits the given mesh into multiple meshes according to pre-computed grid dimensions.
+ * Callers compute FGridDimensions via GridHelpers::ComputeGridDimensions and pass it here -- this avoids
+ * recomputing dimensions when the caller already needs them (e.g. BuildGridCellMeshes), and keeps BuildSections
+ * agnostic of how the grid was resolved (FGridSettings, FTransform, future fields, ...).
  * @param InMesh The mesh to split.
- * @param InGridSettings Grid configuration. CellSize must be > 0; bIs2D collapses Z (NumZ=1, each section spans full mesh Z range).
+ * @param InGridDimensions Pre-computed grid dimensions. Determines per-cell extent, count, and snapping origin.
  * @param bInFilterEmptyMeshes When true, empty cells are removed from the output; when false all cells are included.
  * @return An array containing the splitted mesh.
  */
-TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings, const bool bInFilterEmptyMeshes);
+TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const GridHelpers::FGridDimensions& InGridDimensions, const bool bInFilterEmptyMeshes);
 
 /**
  * Produces a simplified version of the input mesh by collapsing edges whose lengths fall below the requested tolerance.

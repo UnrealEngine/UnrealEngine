@@ -38,8 +38,10 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 
 	/** Computes per-cell bounds from a bounding box and grid configuration, using the same snapping as BuildSections.
 	 *  Returns all cells that the bounds overlap (some may contain no actual geometry).
-	 *  When `InGridSettings.bIs2D` is true, all cells share `GridCellCoord.Z=0` and span the full Z extent of `InGroupBounds`. */
-	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings);
+	 *  When `InGridSettings.bIs2D` is true, all cells share `GridCellCoord.Z=0` and span the full Z extent of `InGroupBounds`.
+	 *  Pass the MeshPartition actor's LocalToWorld so cell coords align with the WP runtime grid when the actor is translated;
+	 *  pass FTransform::Identity for non world space aligned splits. */
+	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld);
 
 	TSet<ULevelStreaming*> LoadAllLevelInstances(UWorldPartition* WorldPartition, TSet<FWorldPartitionReference>& InOutActorRefs);
 
