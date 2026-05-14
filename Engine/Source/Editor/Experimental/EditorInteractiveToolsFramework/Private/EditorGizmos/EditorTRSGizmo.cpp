@@ -1443,9 +1443,7 @@ void UEditorTRSGizmo::SetupBehaviors()
 		TAttribute<bool>::CreateLambda(
 			[this]()
 			{
-				// If we're interacting in rotation mode, we should use unbound cursor so we don't hit "dead-zones"
-				return CameraFollowsMovement() || IsRotationPrecisionMode()
-					|| (bInInteraction && CurrentMode == EGizmoTransformMode::Rotate);
+				return CameraFollowsMovement() || IsRotationPrecisionMode();
 			}
 		)
 	);
