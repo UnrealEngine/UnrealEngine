@@ -23,7 +23,6 @@ namespace PV::EditorCommon
 	constexpr float PointMinScale = 0.1f;
 
 	// Scale biases applied to the mesh sphere, point highlight, and edge highlight.
-	constexpr float PointScaleBias = 1.2f;
 	constexpr float HighlightPointScaleBias = 1.25f;
 	constexpr float HighlightEdgeScaleBias = 1.1f;
 
