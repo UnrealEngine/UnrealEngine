@@ -68,6 +68,8 @@ bool FFusionVoice::AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* 
 	check(InKeyZone);
 	check(InKeyZone->SoundWaveData);
 
+	KeyZone = InKeyZone;
+
 #if CPUPROFILERTRACE_ENABLED
 	const IConsoleVariable* ProfilingAllGraphsCheat = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.ProfileAllGraphs"));
 	bProfiling = (ProfilingAllGraphsCheat && ProfilingAllGraphsCheat->GetBool());
@@ -141,11 +143,6 @@ bool FFusionVoice::AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* 
 
 	OutputBuffer.SetNumValidChannels(InKeyZone->SoundWaveData->GetNumChannels());
 
-	// Cache the validated keyzone for the rest of this voice's lifetime. Do this after
-	// all in-function uses so we keep using the parameter (which we've checked for
-	// SoundWaveData validity) rather than re-reading the member mid-function.
-	KeyZone = InKeyZone;
-
 	VoiceID = InVoiceID;
 	bWaitingForAttack = true;
 	return true;
@@ -214,6 +211,7 @@ void FFusionVoice::Kill()
 	EndOfSampleData = 0.0f;
 	bIsRendererForAlias = false;
 	MySampler = nullptr;
+	KeyZone = nullptr;
 	ModulatedFilterSettings.ResetToDefaults();
 
 	if (ActiveRenderer.IsValid())
@@ -497,6 +495,8 @@ void FFusionVoice::AggregatePansSetTargetAndRamp(float InTotalGain, bool InSnap 
 		Panner.SetEdgeProximityOffset(1.0f);
 		return;
 	}
+	
+	checkSlow(KeyZone);
 
 	if (InSnap)
 	{
