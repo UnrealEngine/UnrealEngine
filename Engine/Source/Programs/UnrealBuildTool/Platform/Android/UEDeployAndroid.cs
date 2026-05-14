@@ -3813,6 +3813,8 @@ LD_HWASAN=1 exec $cmd";
 
 			GradleProperties.AppendLine("org.gradle.daemon=false");
 			GradleProperties.AppendLine("org.gradle.jvmargs=-XX:MaxHeapSize=4096m -Xmx9216m");
+			GradleProperties.AppendLine("systemProp.org.gradle.internal.http.connectionTimeout=15000");
+			GradleProperties.AppendLine("systemProp.org.gradle.internal.http.socketTimeout=30000");
 			GradleProperties.AppendLine("android.injected.testOnly=false");
 			GradleProperties.AppendLine("android.useAndroidX=true");
 			GradleProperties.AppendLine("android.enableJetifier=true");
