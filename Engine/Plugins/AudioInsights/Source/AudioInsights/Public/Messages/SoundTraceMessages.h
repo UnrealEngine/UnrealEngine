@@ -103,6 +103,7 @@ namespace UE::Audio::Insights
 		FString Name;
 		ESoundDashboardEntryType EntryType;
 		FString ActorLabel;
+		FString AudioComponentName;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
@@ -339,6 +340,7 @@ namespace UE::Audio::Insights
 		float RelativeRenderCostDataPoint = 0.0f;
 
 		FText ActorLabel;
+		FText AudioComponentName;
 
 	private:
 		FString FullName;

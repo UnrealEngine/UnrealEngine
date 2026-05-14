@@ -1258,6 +1258,11 @@ namespace UE::Audio::Insights
 			EntryRef.Name = Msg.Name;
 			EntryRef.IconName = FSignalFlowTraceProviderPrivate::GetSourceIconName(Msg.EntryType);
 
+			if (!Msg.AudioComponentName.IsEmpty())
+			{
+				EntryRef.AudioComponentName = Msg.AudioComponentName;
+			}
+
 			if (Msg.SourceBusID != INDEX_NONE)
 			{
 				EntryRef.LinkedSourceBus = FSignalFlowEntryKey(Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.SourceBusID);

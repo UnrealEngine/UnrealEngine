@@ -45,6 +45,9 @@ bool FSignalFlowNodeDetailFilterSettings::GetParameterIsVisible(const UE::Audio:
 		case ESignalFlowNodeDetailParam::RelativeRenderCost:
 			return bRelativeRenderCost;
 
+		case ESignalFlowNodeDetailParam::AudioComponentName:
+			return bAudioComponentName;
+
 		case ESignalFlowNodeDetailParam::SendOutputVolume:
 			return bSendOutputVolume;
 
@@ -149,6 +152,10 @@ void FSignalFlowNodeDetailFilterSettings::SetParameterVisibility(const UE::Audio
 
 		case ESignalFlowNodeDetailParam::RelativeRenderCost:
 			bRelativeRenderCost = bIsVisible;
+			break;
+
+		case ESignalFlowNodeDetailParam::AudioComponentName:
+			bAudioComponentName = bIsVisible;
 			break;
 
 		case ESignalFlowNodeDetailParam::SendOutputVolume:

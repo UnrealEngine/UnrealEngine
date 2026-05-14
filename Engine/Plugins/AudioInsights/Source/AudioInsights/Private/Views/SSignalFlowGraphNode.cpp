@@ -709,6 +709,13 @@ namespace UE::Audio::Insights
 				.AutoHeight()
 				[
 					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::RelativeRenderCost)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, NodeDetailVerticalPadding, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::AudioComponentName)
 				];
 	}
 
@@ -722,7 +729,15 @@ namespace UE::Audio::Insights
 					const bool bParamIsFiltered = NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ParamType);
 					const bool bParamIsHiddenByExpander = !bNodeDetailsAreExpanded && ParamType != ESignalFlowNodeDetailParam::Amplitude;
 
-					return bParamIsFiltered && !bParamIsHiddenByExpander && Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+					if (!bParamIsFiltered || bParamIsHiddenByExpander || !Entry.IsValid())
+					{
+						return EVisibility::Collapsed;
+					}
+
+					const bool bHasValue = GetNodeDetailParamValue(Entry, ParamType).IsSet()
+										|| GetNodeDetailParamStringValue(Entry, ParamType).IsSet();
+
+					return bHasValue ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 
 				+ SHorizontalBox::Slot()
@@ -740,6 +755,12 @@ namespace UE::Audio::Insights
 					SNew(STextBlock)
 					.Text_Lambda([this, ParamType]()
 					{
+						const TOptional<FString> StringValueOpt = GetNodeDetailParamStringValue(Entry, ParamType);
+						if (StringValueOpt.IsSet())
+						{
+							return FText::Format(GetNodeDetailDisplayName(ParamType), FText::FromString(StringValueOpt.GetValue()));
+						}
+
 						const TOptional<float> ParamValueOpt = GetNodeDetailParamValue(Entry, ParamType);
 						if (!ParamValueOpt.IsSet())
 						{
@@ -833,7 +854,8 @@ namespace UE::Audio::Insights
 					}
 				}
 			}
-			else if (NodeDetailFilterSettings->GetParameterIsVisible(Param) && GetNodeDetailParamValue(Entry, Param).IsSet())
+			else if (NodeDetailFilterSettings->GetParameterIsVisible(Param)
+				&& (GetNodeDetailParamValue(Entry, Param).IsSet() || GetNodeDetailParamStringValue(Entry, Param).IsSet()))
 			{
 				return true;
 			}

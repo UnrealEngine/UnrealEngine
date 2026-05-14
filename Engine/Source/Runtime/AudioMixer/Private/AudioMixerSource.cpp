@@ -35,6 +35,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
@@ -47,6 +48,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStop)
@@ -1981,7 +1983,8 @@ namespace Audio
 					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
 					<< SoundWaveStart.ActorLabel(*OwnerActorLabel)
 					<< SoundWaveStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
-					<< SoundWaveStart.SourceBusID(SourceBusID);
+					<< SoundWaveStart.SourceBusID(SourceBusID)
+					<< SoundWaveStart.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*WaveInstance->ActiveSound));
 			}
 		}
 	}
@@ -2027,7 +2030,8 @@ namespace Audio
 						<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
 						<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel)
 						<< SoundWaveIsAlivePing.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
-						<< SoundWaveIsAlivePing.SourceBusID(SourceBusID);
+						<< SoundWaveIsAlivePing.SourceBusID(SourceBusID)
+						<< SoundWaveIsAlivePing.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*WaveInstance->ActiveSound));
 				}
 			}
 		}

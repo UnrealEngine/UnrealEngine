@@ -119,8 +119,30 @@ namespace UE::Audio::Insights
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
 					return Entry->RelativeRenderCost;
 
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return NullOpt;
+
 				default:
 					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
+					break;
+			}
+
+			return NullOpt;
+		}
+
+		TOptional<FString> GetNodeDetailParamStringValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType)
+		{
+			if (!Entry.IsValid())
+			{
+				return NullOpt;
+			}
+
+			switch (ParamType)
+			{
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return Entry->AudioComponentName;
+
+				default:
 					break;
 			}
 
@@ -157,6 +179,9 @@ namespace UE::Audio::Insights
 
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
 					return FStyleColors::AccentGray;
+
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return FStyleColors::AccentWhite;
 
 				default:
 					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
@@ -195,7 +220,10 @@ namespace UE::Audio::Insights
 					return LOCTEXT("SignalFlowGraph_NodeDetails_Attenuation", "Distance/Occlusion: {0}");
 
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
-					return LOCTEXT("SignalFlowGraph_NodeDetails_RekativeRenderCost", "Rel. Render Cost: {0}");
+					return LOCTEXT("SignalFlowGraph_NodeDetails_RelativeRenderCost", "Rel. Render Cost: {0}");
+
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_AudioComponentName", "Component: {0}");
 
 				default:
 					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
@@ -235,6 +263,9 @@ namespace UE::Audio::Insights
 
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
 					return FSlateStyle::Get().GetRelativeRenderCostFormat();
+
+				case ESignalFlowNodeDetailParam::AudioComponentName:
+					return nullptr;
 
 				default:
 					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
