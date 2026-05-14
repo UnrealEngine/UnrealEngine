@@ -131,7 +131,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 TIoStatusOr<FStorageServerConnection::Workspaces> FStorageServerConnection::GetWorkspaces()
 {
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(BaseURI, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> RequestResult = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> RequestResult = ResultTuple.IoStatus;
 	if (RequestResult.IsOk())
 	{
 		FMemoryReaderView Reader(RequestResult.ValueOrDie().GetView());
@@ -223,7 +223,7 @@ TIoStatusOr<FString> FStorageServerConnection::CreateShare(const FString& Worksp
 		PercentEncodeString(ResourceBuilder, Alias);
 	}
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::Unknown, "PUT");
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		FMemoryView TextView(Result.ValueOrDie().GetView());
@@ -238,10 +238,10 @@ void FStorageServerConnection::PackageStoreRequest(TFunctionRef<void(FPackageSto
 	ResourceBuilder.Append(BaseURI).Append("/entries?fieldfilter=packagestoreentry");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CompressedBinary);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
-		EStorageServerContentType ContentType = ResultTuple.Get<1>();
+		EStorageServerContentType ContentType = ResultTuple.ContentType;
 		FCbObject ResponseObj = ProcessResponse(Result.ValueOrDie(), ContentType);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerPackageStoreRequestParseEntries);
@@ -267,10 +267,10 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	ResourceBuilder.Append(BaseURI).Append("/files?refresh=true&fieldnames=id,clientpath,rawsize");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CompressedBinary);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
-		EStorageServerContentType ContentType = ResultTuple.Get<1>();
+		EStorageServerContentType ContentType = ResultTuple.ContentType;
 		FCbObject ResponseObj = ProcessResponse(Result.ValueOrDie(), ContentType);
 		for (FCbField& FileArrayEntry : ResponseObj["files"].AsArray())
 		{
@@ -301,7 +301,7 @@ void FStorageServerConnection::ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id
 	ResourceBuilder.Append(BaseURI).Append("/chunkinfos?fieldnames=id,rawhash,rawsize");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
@@ -345,7 +345,7 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 
 	const double StartTime = FPlatformTime::Seconds();
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		const double Duration = FPlatformTime::Seconds() - StartTime;
@@ -396,7 +396,11 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	{
 		bWasCached = true;
 		ZenCacheHit(CacheChunkBuffer.GetSize());
-		ResultTuple = IStorageServerHttpClient::FResult(CacheChunkBuffer, CacheContentType);
+		ResultTuple = IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(CacheChunkBuffer),
+			.ContentType    = CacheContentType,
+			.HttpStatusCode = 200
+		};
 	}
 	else
 	{
@@ -420,13 +424,21 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 				{
 					ensure(ChunkId == Id);
 					Data.MakeOwned();
-					ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
+					ResultTuple = IStorageServerHttpClient::FResult{
+						.IoStatus       = TIoStatusOr<FIoBuffer>(Data),
+						.ContentType    = MimeType,
+						.HttpStatusCode = 200
+					};
 					ResultModTag = ModTag.GetValue(); // ModTag must be present for cache invalidation to work
 				});
 
 			if (!ResultStatus.IsOk())
 			{
-				ResultTuple = IStorageServerHttpClient::FResult(ResultStatus, EStorageServerContentType::Unknown);
+				ResultTuple = IStorageServerHttpClient::FResult{
+					.IoStatus       = TIoStatusOr<FIoBuffer>(ResultStatus),
+					.ContentType    = EStorageServerContentType::Unknown,
+					.HttpStatusCode = 0
+				};
 			}
 		}
 #else
@@ -446,8 +458,8 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	{
 		if (!bWasCached && CacheStrategy.IsValid())
 		{
-			ZenCacheMiss(ResultTuple.Key.ValueOrDie().GetSize());
-			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.Key.ValueOrDie(), ResultTuple.Value, ResultModTag);
+			ZenCacheMiss(ResultTuple.IoStatus.ValueOrDie().GetSize());
+			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.IoStatus.ValueOrDie(), ResultTuple.ContentType, ResultModTag);
 		}
 
 		const double Duration = FPlatformTime::Seconds() - StartTime;
@@ -543,7 +555,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		EStorageServerContentType::CbObject
 	);
 
-	TIoStatusOr<FIoBuffer> Result = HttpResult.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = HttpResult.IoStatus;
 
 	if (!Result.IsOk())
 	{
@@ -944,6 +956,28 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 	return Result;
 }
 
+bool FStorageServerConnection::ShouldRetryRequest(const IStorageServerHttpClient::FResult& Result)
+{
+	// Success doesn't need a retry.
+	if (Result.IoStatus.IsOk())
+	{
+		return false;
+	}
+
+	// 4xx responses encode a deterministic client-side failure (e.g. 400 Bad Request,
+	// 401 Unauthorized, 404 Not Found). Retrying the same request will produce the same
+	// response, so treat the whole 4xx range as terminal and let the caller report it.
+	if (Result.HttpStatusCode >= 400 && Result.HttpStatusCode < 500)
+	{
+		return false;
+	}
+
+	// Everything else - transport errors (HttpStatusCode == 0, e.g. send/recv failed
+	// before getting a response) and 5xx server errors - is potentially transient. Let
+	// the caller retry with backoff.
+	return true;
+}
+
 bool FStorageServerConnection::HandshakeRequest()
 {
 	// Handshakes are done with a limited per-attempt connection timeout so that we can
@@ -974,7 +1008,7 @@ bool FStorageServerConnection::HandshakeRequest()
 			ConnectionTimeoutSeconds,
 			false
 		);
-		TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+		TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 		if (Result.IsOk())
 		{
 			FMemoryReaderView Reader(Result.ValueOrDie().GetView());
@@ -984,6 +1018,14 @@ bool FStorageServerConnection::HandshakeRequest()
 			// any breaking API change would need to be done in a backward
 			// compatible manner
 			return true;
+		}
+
+		// Bail out early on a deterministic non-retryable response (e.g. any 4xx).
+		// Burning the remaining attempts on something the server has already definitively
+		// said no to is wasted time and noise in the logs.
+		if (!ShouldRetryRequest(ResultTuple))
+		{
+			break;
 		}
 	}
 
@@ -1222,8 +1264,8 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequestProcessHttpResu
 	const bool bHardwareTargetBuffer
 )
 {
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
-	EStorageServerContentType MimeType = ResultTuple.Get<1>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
+	EStorageServerContentType MimeType = ResultTuple.ContentType;
 	if (!Result.IsOk())
 	{
 		UE_LOG(LogStorageServerConnection, Warning, TEXT("Failed read chunk from storage server. '%s'  Offset:%" UINT64_FMT "  Size:%" UINT64_FMT), *Result.Status().ToString(), Offset, Size);

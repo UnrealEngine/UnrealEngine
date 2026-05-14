@@ -139,7 +139,11 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 			UE_LOGF(LogStorageServerConnection, Display, "Send to storage server failed (peer likely closed the connection): %.*hs %.*hs", Verb.Len(), Verb.GetData(), Url.Len(), Url.GetData());
 		}
 
-		return {TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)), EStorageServerContentType::Unknown};
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)),
+			.ContentType    = EStorageServerContentType::Unknown,
+			.HttpStatusCode = 0
+		};
 	}
 
 	bool bRecvOk = true;
@@ -223,7 +227,11 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 
 	if (bIsOk)
 	{
-		return {TIoStatusOr<FIoBuffer>(MoveTemp(ResponsePayload.GetValue())), ContentType};
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(MoveTemp(ResponsePayload.GetValue())),
+			.ContentType    = ContentType,
+			.HttpStatusCode = StatusCode
+		};
 	}
 	else
 	{
@@ -236,7 +244,11 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		// HTTP error" at the cost of one extra Display line per failed request.
 		UE_LOGF(LogStorageServerConnection, Display, "Storage server returned HTTP %d for %.*hs: %ls", StatusCode, Url.Len(), Url.GetData(), *ErrorMessage);
 
-		return {TIoStatusOr<FIoBuffer>(FIoStatus(ErrorCode, ErrorMessage)), ContentType};
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(FIoStatus(ErrorCode, ErrorMessage)),
+			.ContentType    = ContentType,
+			.HttpStatusCode = StatusCode
+		};
 	}
 }
 
