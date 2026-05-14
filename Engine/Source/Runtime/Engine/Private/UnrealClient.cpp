@@ -1503,27 +1503,34 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 /** Send when a viewport is resized */
 FViewport::FOnViewportResized FViewport::ViewportResizedEvent;
 
-FViewport::FViewport(const TStrongPtrVariant<FViewportClient>& Client)
-	: FViewport(Client, Client.Get())
+FViewport::FViewport(FViewportClient* const InClient)
+	: FViewport()
 {
-}
-
-FViewport::FViewport(FViewportClient* const Client)
-	: FViewport(nullptr, Client)
-{
-}
-
-FViewport::FViewport(UScriptViewportClient* const Client)
-	: FViewport(Client, Client)
-{
-}
-
-FViewport::FViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* RawClient)
-	: Client(InClient)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, ViewportClient(RawClient)
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+
+		bRequiresHitProxyStorage = InClient->RequiresHitProxyStorage();
+#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (bRequiresHitProxyStorage)
+		{
+			UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?");
+		}
+#endif
+
+		InClient->AddAssociation(*this);
+	}
+}
+
+FViewport::FViewport()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: ViewportClient(nullptr)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed)
+	, bRequiresHitProxyStorage(false)
 	, bHitProxiesCached(false)
 	, bHasRequestedToggleFreeze(false)
 	, bIsSlateViewport(false)
@@ -1538,18 +1545,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		HitProxySize = FMath::Clamp( HitProxySize, (uint32)1, (uint32)MAX_HITPROXYSIZE );
 	}
 
-	// Cache the viewport client's hit proxy storage requirement.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FViewportClient* ClientPtr = ViewportClient;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	bRequiresHitProxyStorage = ClientPtr && ClientPtr->RequiresHitProxyStorage();
-#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if ( bRequiresHitProxyStorage )
-	{
-		UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?" );
-	}
-#endif
-
 	AppVersionString = FString::Printf( TEXT( "Build: %s" ), FApp::GetBuildVersion() );
 
 	bIsPlayInEditorViewport = false;
@@ -1557,6 +1552,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FViewport::~FViewport()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		FViewport::SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
+	}
 }
 
 bool FViewport::TakeHighResScreenShot()
@@ -1641,7 +1642,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FString CachedScreenshotName = FScreenshotRequest::GetFilename();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FDummyViewport* DummyViewport = new FDummyViewport(ViewportClientPtr);
+	TUniquePtr<FDummyViewport> DummyViewport = FDummyViewport::Create(ViewportClientPtr);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DummyViewport->SetInitialSize(FIntPoint(
 		(GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX,
@@ -1650,7 +1651,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DummyViewport->SetupHDR(GetDisplayColorGamut(), GetDisplayOutputFormat(), GetSceneHDREnabled());
 
-	BeginInitResource(DummyViewport);
+	BeginInitResource(DummyViewport.Get());
 
 	bool MaskShowFlagBackup = EngineShowFlags->HighResScreenshotMask;
 	const auto MotionBlurShowFlagBackup = EngineShowFlags->MotionBlur;
@@ -1692,15 +1693,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Perform run-up.
 	while (FrameDelay)
 	{
-		HighResScreenshotBeginFrame(DummyViewport);
+		HighResScreenshotBeginFrame(DummyViewport.Get());
 		if (FrameDelay == 1)
 		{
 			GIsHighResScreenshot = true;
 		}
 		UWorld* const World = ViewportClientPtr->GetWorld();
-		FCanvas Canvas(DummyViewport, nullptr, World, World->GetFeatureLevel());
+		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetFeatureLevel());
 		{
-			ViewportClientPtr->Draw(DummyViewport, &Canvas);
+			ViewportClientPtr->Draw(DummyViewport.Get(), &Canvas);
 		}
 		Canvas.Flush_GameThread();
 
@@ -1708,7 +1709,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		DummyViewport->GetDebugCanvas()->SetAllowedModes(FCanvas::Allow_DeleteOnRender);
 		DummyViewport->GetDebugCanvas()->Flush_GameThread(true);
 
-		HighResScreenshotEndFrame(DummyViewport);
+		HighResScreenshotEndFrame(DummyViewport.Get());
 		
 		FlushRenderingCommands();
 
@@ -1717,7 +1718,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	EngineShowFlags->SetHighResScreenshotMask(MaskShowFlagBackup);
 	EngineShowFlags->MotionBlur = MotionBlurShowFlagBackup;
-	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport);
+	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport.Get());
 
 	SceneColorFormatVar->Set(OldSceneColorFormat, ECVF_SetByCode);
 	PostColorFormatVar->Set(OldPostColorFormat, ECVF_SetByCode);
@@ -1726,9 +1727,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ForceLODVar->Set(OldForceLOD, ECVF_SetByCode);
 	}
 
-	BeginReleaseResource(DummyViewport);
+	BeginReleaseResource(DummyViewport.Get());
 	FlushRenderingCommands();
-	delete DummyViewport;
+	DummyViewport.Reset();
 
 	// once the screenshot is done we disable the feature to get only one frame
 	GIsHighResScreenshot = false;
@@ -2218,16 +2219,43 @@ FIntRect FViewport::CalculateViewExtents(float AspectRatio, const FIntRect& View
 	return CalculateViewExtents(AspectRatio, GetDesiredAspectRatio(), ViewRect, GetSizeXY());
 }
 
-/**
- *	Sets a viewport client if one wasn't provided at construction time.
- *	@param InViewportClient	- The viewport client to set.
- **/
 void FViewport::SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const OldClient = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FViewportClient* const NewClient = InViewportClient.Get();
+	if (OldClient == NewClient)
+	{
+		return;
+	}
+
+	if (OldClient)
+	{
+		OldClient->RemoveAssociation(*this);
+	}
+
 	Client = InViewportClient;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ViewportClient = InViewportClient.Get();
+	ViewportClient = NewClient;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (NewClient)
+	{
+		bRequiresHitProxyStorage = NewClient->RequiresHitProxyStorage();
+#if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (bRequiresHitProxyStorage)
+		{
+			UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?");
+		}
+#endif
+
+		NewClient->AddAssociation(*this);
+	}
+	else
+	{
+		bRequiresHitProxyStorage = false;
+	}
 }
 
 void FViewport::ReleaseRHI()
@@ -2569,33 +2597,34 @@ float FCommonViewportClient::GetDPIDerivedResolutionFraction() const
  * FDummyViewport
  */
 
-FDummyViewport::FDummyViewport(const TStrongPtrVariant<FViewportClient>& InClient)
-	: FDummyViewport(InClient, InClient.Get())
+FDummyViewport::FDummyViewport()
+	: DebugCanvas(nullptr)
 {
 }
 
-FDummyViewport::FDummyViewport(FViewportClient* const InClient)
-	: FDummyViewport(nullptr, InClient)
-{
-}
-
-FDummyViewport::FDummyViewport(UScriptViewportClient* const InClient)
-	: FDummyViewport(InClient, InClient)
-{
-}
-
-FDummyViewport::FDummyViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* RawClient)
-	: FViewport(InClient, RawClient)
-	, DebugCanvas(NULL)
+TUniquePtr<FDummyViewport> FDummyViewport::Create(const TStrongPtrVariant<FViewportClient>& InClient)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FViewportClient* const ClientPtr = ViewportClient;
+	TUniquePtr<FDummyViewport> Self = Create(InClient.Get());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Self->Client = InClient;
+	return Self;
+}
+
+TUniquePtr<FDummyViewport> FDummyViewport::Create(FViewportClient* InClient)
+{
+	TUniquePtr<FDummyViewport> Self(new FDummyViewport());
+
+	UWorld* World = InClient ? InClient->GetWorld() : nullptr;
+	Self->DebugCanvas = new FCanvas(Self.Get(), nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	Self->DebugCanvas->SetAllowedModes(0);
+
+	// Skip invocation of Add/Remove Association for screenshots
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Self->ViewportClient = InClient;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UWorld* World = ClientPtr ? ClientPtr->GetWorld() : nullptr;
-	DebugCanvas = new FCanvas(this, nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
-
-	DebugCanvas->SetAllowedModes(0);
+	return Self;
 }
 
 FDummyViewport::~FDummyViewport()
@@ -2605,6 +2634,9 @@ FDummyViewport::~FDummyViewport()
 		delete DebugCanvas;
 		DebugCanvas = NULL;
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FDummyViewport::InitRHI(FRHICommandListBase& RHICmdList)

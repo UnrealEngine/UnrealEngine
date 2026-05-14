@@ -15,7 +15,6 @@ class SNiagaraSimCacheViewport : public SEditorViewport, public FGCObject, publi
 	
 public:
 	void Construct(FArguments InArgs);
-	virtual ~SNiagaraSimCacheViewport() override;
 
 	/** FGCObject interface **/
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;

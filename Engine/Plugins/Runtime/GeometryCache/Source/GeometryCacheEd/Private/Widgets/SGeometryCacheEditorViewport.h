@@ -22,7 +22,6 @@ class SGeometryCacheEditorViewport : public SEditorViewport, public FGCObject, p
 {
 public:
 	void Construct(const FArguments& InArgs);
-	~SGeometryCacheEditorViewport();
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override

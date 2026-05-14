@@ -8,10 +8,6 @@
 
 #define UE_API MODULARVIEWPORTS_API
 
-class FSceneViewport;
-class SOverlay;
-class SViewport;
-
 namespace UE::Engine
 {
 	/**
@@ -36,7 +32,6 @@ namespace UE::Engine
 	class FAuxiliaryGameInstance final : public FNoncopyable
 	{
 		TStrongObjectPtr<UGameInstance> GameInstance;
-		TSharedRef<SOverlay> OverlayWidget;
 
 #if WITH_EDITOR
 		FDelegateHandle EndPIEHandle;
@@ -68,23 +63,6 @@ namespace UE::Engine
 		{
 			return GameInstance->GetWorld();
 		}
-
-		TSharedPtr<SOverlay> GetOverlayWidget() const
-		{
-			return OverlayWidget;
-		}
-
-		/** Wires this game instance's UGameViewportClient to render into the given scene viewport, and spawns player actors.
-		 *
-		 * If the scene viewport is bound to an SViewport widget, also installs an SGameLayerManager wrapping this instance's overlay widget into it.
-		 */
-		UE_API void Bind(FSceneViewport& Viewport);
-
-		/** Creates an FSceneViewport backed by the given SViewport widget, then calls Bind(FSceneViewport&).
-		 *
-		 * Returns the created FSceneViewport; the caller is responsible for keeping it alive.
-		 */
-		UE_API TSharedRef<FSceneViewport> Bind(const TSharedRef<SViewport>& Viewport);
 	};
 }
 

@@ -12,7 +12,6 @@
 
 class FSceneViewport;
 class FViewportClient;
-class SOverlay;
 class SViewport;
 class UCameraComponent;
 class UGameInstance;
@@ -23,7 +22,7 @@ class ULocalPlayer;
  * Provides properties/functions for setting up with a GameInstance, Camera, or Player.  
  */
 UCLASS(MinimalAPI)
-class USceneViewport final : public UContentWidget
+class USceneViewport final : public UWidget
 {
 	GENERATED_BODY()
 
@@ -110,11 +109,6 @@ private:
 #endif
 	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// ~UWidget
-
-	// UPanelWidget
-	UE_API virtual void OnSlotAdded(UPanelSlot* Slot) override;
-	UE_API virtual void OnSlotRemoved(UPanelSlot* Slot) override;
-	// ~UPanelWidget
 
 	void Bind();
 };

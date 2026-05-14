@@ -218,7 +218,6 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex);
 	SAnimationEditorViewportTabBody();
-	virtual ~SAnimationEditorViewportTabBody();
 
 	/** IPersonaViewport interface */
 	virtual TSharedRef<IPersonaViewportState> SaveState() const override;

@@ -776,7 +776,7 @@ void UEditorEngine::TeardownPlaySession(FWorldContext& PieWorldContext)
 				FSlateApplication::Get().UnregisterGameViewport();
 
 				// Viewport client is cleaned up.  Make sure its not being accessed
-				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport->SetViewportClient(NULL);
+				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport.Reset();
 
 				// The window may have already been destroyed in the case that the PIE window close box was pressed 
 				if (SlatePlayInEditorSession->SlatePlayInEditorWindow.IsValid())
@@ -3370,15 +3370,6 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 #endif
 	}
 
-	TSharedRef<SOverlay> ViewportOverlayWidgetRef = SNew(SOverlay);
-
-	TSharedRef<SGameLayerManager> GameLayerManagerRef = SNew(SGameLayerManager)
-		.SceneViewport_UObject(this, &UEditorEngine::GetGameSceneViewport, InViewportClient)
-		[
-			ViewportOverlayWidgetRef
-		];
-
-
 	bool bRenderDirectlyToWindow = bVRPreview;
 	bool bEnableStereoRendering = bVRPreview;
 
@@ -3389,10 +3380,7 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 		SNew(SPIEViewport)
 		.RenderDirectlyToWindow(bRenderDirectlyToWindow)
 		.EnableStereoRendering(bEnableStereoRendering)
-		.IgnoreTextureAlpha(bIgnoreTextureAlpha)
-		[
-			GameLayerManagerRef
-		];
+		.IgnoreTextureAlpha(bIgnoreTextureAlpha);
 
 	// Create a wrapper widget for PIE viewport to process play world actions
 	TSharedRef<SGlobalPlayWorldActions> GlobalPlayWorldActionsWidgetRef =
@@ -3408,9 +3396,6 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 		// Ensure the PIE window appears does not appear behind other windows.
 		PieWindow->BringToFront();
 	}
-
-	InViewportClient->SetViewportOverlayWidget(PieWindow, ViewportOverlayWidgetRef);
-	InViewportClient->SetGameLayerManager(GameLayerManagerRef);
 
 	const bool bShouldMinimizeRootWindowForVRPreview = bVRPreview && GEngine->XRSystem.IsValid() && InSessionParams.EditorPlaySettings->ShouldMinimizeEditorOnVRPIE;
 	const bool bShouldMinimizeRootWindowForNonVRPreview = !bVRPreview && InSessionParams.EditorPlaySettings->bShouldMinimizeEditorOnNonVRPIE;
@@ -3479,21 +3464,15 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 			InViewportIndex, bShouldMinimizeRootWindowForVRPreview || bShouldMinimizeRootWindowForNonVRPreview, PreviewPlatformChangedHandle));
 	}
 
-	// Create a new viewport that the viewport widget will use to render the game
-	InSlateInfo.SlatePlayInEditorWindowViewport = MakeShared<FSceneViewport>(InViewportClient, PieViewportWidget);
-
-	GameLayerManagerRef->SetSceneViewport(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
+	InSlateInfo.SlatePlayInEditorWindowViewport = FSceneViewport::Create(InViewportClient, PieViewportWidget);
 
 	const bool bShouldGameGetMouseControl = InSessionParams.EditorPlaySettings->GameGetsMouseControl || (bEnableStereoRendering && GEngine && GEngine->XRSystem.IsValid());
 	InSlateInfo.SlatePlayInEditorWindowViewport->SetPlayInEditorGetsMouseControl(bShouldGameGetMouseControl);
-	PieViewportWidget->SetViewportInterface(InSlateInfo.SlatePlayInEditorWindowViewport.ToSharedRef());
 
 	FSlateApplication::Get().RegisterViewport(PieViewportWidget);
 
 	InSlateInfo.SlatePlayInEditorWindow = PieWindow;
 
-	// Let the viewport client know what viewport is using it.
-	InViewportClient->SetViewport(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
 	// Mark the viewport as PIE viewport
 	InViewportClient->Viewport->SetPlayInEditorViewport(InViewportClient->bIsPlayInEditorViewport);
 

@@ -559,12 +559,6 @@ SAnimationRefPoseViewport::~SAnimationRefPoseViewport()
 		}
 		check(PreviewComponent->GetAttachChildren().Num() == 0);
 	}
-
-	// Close viewport
-	if (LevelViewportClient.IsValid())
-	{
-		LevelViewportClient->Viewport = NULL;
-	}
 }
 
 void SAnimationRefPoseViewport::CleanupComponent(USceneComponent* Component)
@@ -642,13 +636,10 @@ void SAnimationRefPoseViewport::Construct(const FArguments& InArgs)
 	LevelViewportClient->SetViewLocation( EditorViewportDefs::DefaultPerspectiveViewLocation );
 	LevelViewportClient->SetViewRotation( EditorViewportDefs::DefaultPerspectiveViewRotation );
 
-	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
-	LevelViewportClient->Viewport = SceneViewport.Get();
+	SceneViewport = FSceneViewport::Create(LevelViewportClient, ViewportWidget);
 	LevelViewportClient->SetRealtime( true );
 	LevelViewportClient->VisibilityDelegate.BindSP( this, &SAnimationRefPoseViewport::IsVisible );
 	LevelViewportClient->SetViewMode( VMI_Lit );
-
-	ViewportWidget->SetViewportInterface( SceneViewport.ToSharedRef() );
 
 	InitSkeleton();
 }
