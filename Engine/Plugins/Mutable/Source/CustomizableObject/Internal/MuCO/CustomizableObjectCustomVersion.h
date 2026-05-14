@@ -280,6 +280,8 @@ struct FCustomizableObjectCustomVersion
 		
 		MorphStackDefinition_RemoveOrphanMeshPin,
 
+		MeshReshapeBonesToDeformAsFName,				// Mesh Reshape node BonesToDeform changed from TArray<FMeshReshapeBoneReference> to TArray<FName>.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

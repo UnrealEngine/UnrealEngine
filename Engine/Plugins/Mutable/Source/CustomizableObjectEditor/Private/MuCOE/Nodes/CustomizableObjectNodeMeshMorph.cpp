@@ -249,12 +249,12 @@ void UCustomizableObjectNodeMeshMorph::BackwardsCompatibleFixup(int32 Customizab
 		NewReshape->bReshapeVertices = false;
 		NewReshape->bRecomputeNormals = false;
 		NewReshape->bApplyLaplacianSmoothing = false;
-		NewReshape->bReshapeSkeleton = bReshapeSkeleton_DEPRECATED;
-		NewReshape->bReshapePhysicsVolumes = bReshapePhysicsVolumes_DEPRECATED;
+		NewReshape->bReshapePose = bReshapeSkeleton_DEPRECATED;
+		NewReshape->bReshapePhysics = bReshapePhysicsVolumes_DEPRECATED;
 		NewReshape->SelectionMethod = SelectionMethod_DEPRECATED;
 		NewReshape->PhysicsSelectionMethod = PhysicsSelectionMethod_DEPRECATED;
-		NewReshape->BonesToDeform = BonesToDeform_DEPRECATED;
-		NewReshape->PhysicsBodiesToDeform = PhysicsBodiesToDeform_DEPRECATED;
+		NewReshape->BonesToDeform_DEPRECATED = BonesToDeform_DEPRECATED;
+		NewReshape->PhysicsBodiesToDeform_DEPRECATED = PhysicsBodiesToDeform_DEPRECATED;
 
 		NewReshape->NodePosX = NodePosX + 320;
 		NewReshape->NodePosY = NodePosY;

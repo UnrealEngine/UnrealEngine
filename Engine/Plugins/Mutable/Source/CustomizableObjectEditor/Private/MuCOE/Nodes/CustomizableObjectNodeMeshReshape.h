@@ -55,6 +55,7 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API FString GetRefreshMessage() const override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	inline UEdGraphPin* BaseMeshPin() const
 	{
@@ -70,9 +71,7 @@ public:
 	{
 		return FindPin(TEXT("Target Shape"), EGPD_Input);
 	}
-
-	UE_API void Serialize(FArchive& Ar) override;
-
+	
 	/** Enable the deformation of the vertices of the base mesh. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bReshapeVertices = true;
@@ -86,12 +85,12 @@ public:
 	bool bApplyLaplacianSmoothing = false;
 
 	/** Enable the deformation of the skeleton of the base mesh. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReshapeSkeleton = false;
+	UPROPERTY(EditAnywhere, Category = ReshapePose)
+	bool bReshapePose = false;
 
 	/** Enable the deformation of physics volumes of the base mesh */
-    UPROPERTY(EditAnywhere, Category = CustomizableObject)
-    bool bReshapePhysicsVolumes = false;
+    UPROPERTY(EditAnywhere, Category = ReshapePhysics)
+    bool bReshapePhysics = false;
 	
 	UPROPERTY()
 	bool bEnableRigidParts_DEPRECATED = false;
@@ -100,19 +99,25 @@ public:
 	FMeshReshapeColorUsage VertexColorUsage;
 
 	/** Bone Reshape Selection Method */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton"))
+	UPROPERTY(EditAnywhere, Category = ReshapePose, meta = (EditCondition = "bReshapePose"))
 	EBoneDeformSelectionMethod SelectionMethod;
 
 	/** Array with selected bones that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton && (SelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> BonesToDeform;
+	UPROPERTY(EditAnywhere, Category = ReshapePose, DisplayName = "Bones To Deform", meta = (EditCondition = "bReshapePose"))
+	TArray<FName> BonesToDeform_V2;
 
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysicsVolumes"))
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> BonesToDeform_DEPRECATED;
+
+	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysics"))
 	EBoneDeformSelectionMethod PhysicsSelectionMethod;
 
 	/** Array with bones with physics bodies that will be deformed */
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (EditCondition = "bReshapePhysicsVolumes && (PhysicsSelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
-	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform;
+	UPROPERTY(EditAnywhere, Category = ReshapePhysics, DisplayName = "Physics Bodies To Deform", meta = (EditCondition = "bReshapePhysics"))
+	TArray<FName> PhysicsBodiesToDeform_V2;
+
+	UPROPERTY()
+	TArray<FMeshReshapeBoneReference> PhysicsBodiesToDeform_DEPRECATED;
 
 	UPROPERTY()
 	bool bDeformAllBones_DEPRECATED = false;

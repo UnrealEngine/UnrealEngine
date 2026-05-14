@@ -54,29 +54,29 @@ public:
 	bool bApplyLaplacianSmoothing = false;
 
 	/** Enable the deformation of the skeleton of the base mesh. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReshapeSkeleton = false;
+	UPROPERTY(EditAnywhere, Category = ReshapePose)
+	bool bReshapePose = false;
 
 	/** Enable the deformation of physics volumes of the base mesh. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReshapePhysicsVolumes = false;
+	UPROPERTY(EditAnywhere, Category = ReshapePhysics)
+	bool bReshapePhysics = false;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FMeshReshapeColorUsage VertexColorUsage;
 
 	/** Bone reshape selection method. */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton"))
+	UPROPERTY(EditAnywhere, Category = ReshapePose, meta = (EditCondition = "bReshapePose"))
 	EBoneDeformSelectionMethod SelectionMethod = EBoneDeformSelectionMethod::ONLY_SELECTED;
 
 	/** Bones that participate in the skeleton reshape. Type the bone name as it appears in the source skeleton. */
-	UPROPERTY(EditAnywhere, Category = ReshapeBones, meta = (EditCondition = "bReshapeSkeleton && (SelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
+	UPROPERTY(EditAnywhere, Category = ReshapePose, meta = (EditCondition = "bReshapePose"))
 	TArray<FName> BonesToDeform;
 
 	/** Physics body selection method. */
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysicsVolumes"))
+	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (DisplayName = "Selection Method", EditCondition = "bReshapePhysics"))
 	EBoneDeformSelectionMethod PhysicsSelectionMethod = EBoneDeformSelectionMethod::ONLY_SELECTED;
 
 	/** Bones whose physics bodies participate in the physics reshape. Type the bone name as it appears in the source skeleton. */
-	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (EditCondition = "bReshapePhysicsVolumes && (PhysicsSelectionMethod == EBoneDeformSelectionMethod::ONLY_SELECTED || PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED)"))
+	UPROPERTY(EditAnywhere, Category = ReshapePhysics, meta = (EditCondition = "bReshapePhysics"))
 	TArray<FName> PhysicsBodiesToDeform;
 };
