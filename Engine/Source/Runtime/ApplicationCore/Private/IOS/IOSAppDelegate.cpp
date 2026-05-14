@@ -873,6 +873,38 @@ static IOSAppDelegate* CachedDelegate = nil;
 #endif
 }
 
+-(FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus)GetMicrophonePermissionStatus
+{
+#if PLATFORM_TVOS
+	// TVOS does not have sound recording capabilities.
+	return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+#elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
+	switch ([[AVAudioApplication sharedInstance] recordPermission])
+	{
+	case AVAudioApplicationRecordPermissionUndetermined:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioApplicationRecordPermissionDenied:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioApplicationRecordPermissionGranted:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
+#else
+	switch ([[AVAudioSession sharedInstance] recordPermission])
+	{
+	case AVAudioSessionRecordPermissionUndetermined:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioSessionRecordPermissionDenied:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioSessionRecordPermissionGranted:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
+#endif
+}
+
 -(void)EnableHighQualityVoiceChat:(bool)bEnable
 {
 	[self SetFeature:EAudioFeature::VoiceChat Active:bEnable];

@@ -10,6 +10,7 @@
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Containers/UnrealString.h"
+#include "IOS/IOSPlatformMisc.h"
 #endif
 
 #if PLATFORM_VISIONOS
@@ -286,6 +287,7 @@ APPLICATIONCORE_API
 - (bool)HasRecordPermission;
 #ifndef SWIFT_IMPORT
 - (void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete;
+- (FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus)GetMicrophonePermissionStatus;
 #endif //SWIFT_IMPORT
 - (void)EnableVoiceChat:(bool)bEnable;
 - (void)EnableHighQualityVoiceChat:(bool)bEnable;
