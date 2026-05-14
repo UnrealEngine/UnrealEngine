@@ -55,6 +55,12 @@ public:
 	/** Start polling for test completion. Call after RunTests() has started execution. */
 	void EnableRunResultPolling();
 
+	/** Mark that the controller filter should be reset to empty and visible tests
+	 *  re-enabled when the current run completes. RunTestsByFilter narrows the
+	 *  report tree via SetFilter; this widens it back so subsequent ListTests
+	 *  and DiscoverTests calls see the full test set. */
+	void SetRestoreFilterOnComplete(bool bRestore) { bRestoreFilterOnComplete = bRestore; }
+
 	/** Get the test names from the current or most recent run. */
 	const TSet<FString>& GetRunningTestNames() const { return RunningTestNames; }
 
@@ -103,4 +109,6 @@ private:
 	bool bWorkersRequested = false;
 
 	bool bWaitingForResults = false;
+
+	bool bRestoreFilterOnComplete = false;
 };
