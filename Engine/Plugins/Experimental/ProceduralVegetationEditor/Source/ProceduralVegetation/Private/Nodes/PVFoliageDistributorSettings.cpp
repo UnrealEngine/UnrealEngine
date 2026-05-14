@@ -249,7 +249,8 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					VectorSettings,
 					ConditionSettings,
 					Settings->RandomSeed,
-					Settings->ChainMaskDistance
+					Settings->ChainMaskDistance,
+					Settings->TrunkOffset
 				);
 				
 				PVE_PARAM_DEBUG_END()
@@ -313,7 +314,8 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					VectorSettings,
 					ConditionSettings,
 					Settings->RandomSeed,
-					Settings->ChainMaskDistance
+					Settings->ChainMaskDistance,
+					Settings->TrunkOffset
 				);
 			}
  

@@ -156,7 +156,10 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FPVDistributionVectorParams& VectorSettings,
-	FRandomStream& RandomStream, TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
+	FRandomStream& RandomStream,
+	float TrunkOffset,
+	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints
+)
 {
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
 	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
@@ -463,12 +466,18 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					// Create FAttachmentPoint for each generated bud
 					for (int32 BudIdx = 0; BudIdx < NumBuds; ++BudIdx)
 					{
+						const FVector3f Dir = (PointPositionAttribute[NextPointIndex] - PointPositionAttribute[CurrentPointIndex]).GetSafeNormal();
+						const FVector3f CrossVector = FVector3f::CrossProduct(ComputedUpVectors[BudIdx], Dir);
+						const FVector3f UpVec = FVector3f::CrossProduct(Dir, CrossVector);
+						const float OffsetBias = FMath::Lerp(PointScaleAttribute[CurrentPointIndex], PointScaleAttribute[NextPointIndex], DistanceAlpha) * TrunkOffset;
+						const FVector3f FoliagePosition = Position + UpVec.GetSafeNormal() * OffsetBias;
+						
 						DistributionHelper::FAttachmentPoint Point;
 						Point.BranchIndex = BranchIndex;
 						Point.PointIndexA = CurrentPointIndex;
 						Point.PointIndexB = NextPointIndex;
 						Point.PointAlpha = DistanceAlpha;
-						Point.Position = Position;
+						Point.Position = FoliagePosition;
 						Point.UpDirection = ComputedUpVectors[BudIdx];
 						Point.NormalDirection = ComputedNormalVectors[BudIdx];
 						Point.Scale = Scale;

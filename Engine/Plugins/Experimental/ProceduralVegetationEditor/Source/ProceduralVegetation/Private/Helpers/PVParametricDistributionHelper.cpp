@@ -140,6 +140,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	const FParametricSettings::FScaleSettings& ScaleSettings,
 	const FPVDistributionVectorParams& VectorSettings,
 	const int32 RandomSeed,
+	float TrunkOffset,
 	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
 	auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(OutCollection);
@@ -150,6 +151,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(OutCollection);
 	auto BudDevelopmentAttribute = FBudDevelopmentAttribute::GetAttribute(OutCollection);
 	auto PointLengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+	auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(OutCollection);
 
 	if (!ValidateAttributeCollection(
 		BranchParentNumberAttribute,
@@ -159,7 +161,8 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		PointPositionAttribute,
 		BudDirectionAttribute,
 		BudDevelopmentAttribute,
-		PointLengthFromRootAttribute
+		PointLengthFromRootAttribute,
+		PointScaleAttribute
 	))
 	{
 		return;
@@ -540,12 +543,18 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 							
 				DistributionVectorUtils::ApplyVectorSettings(VectorSettings, PointVectorData, GlobalBudIndex, UpDirection, NormalDirection);
 
+				const FVector3f Dir = (PointPositionAttribute[PointIndexB] - PointPositionAttribute[PointIndexA]).GetSafeNormal();
+				const FVector3f CrossVector = FVector3f::CrossProduct(UpDirection, Dir);
+				const FVector3f UpVector = FVector3f::CrossProduct(Dir, CrossVector);
+				const float OffsetBias = FMath::Lerp(PointScaleAttribute[PointIndexA], PointScaleAttribute[PointIndexB], PointAlpha) * TrunkOffset;
+				const FVector3f FoliagePosition = Pos + UpVector.GetSafeNormal() * OffsetBias;
+				
 				OutAttachmentPoints.Add({
 					.BranchIndex = BranchIndex,
 					.PointIndexA = PointIndexA,
 					.PointIndexB = PointIndexB,
 					.PointAlpha = PointAlpha,
-					.Position = Pos,
+					.Position = FoliagePosition,
 					.UpDirection = UpDirection,
 					.NormalDirection = NormalDirection,
 					.Scale = Scale,

@@ -65,6 +65,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, ClampMin = 0, UIMin = 0, UIMax = 100))
 	float ChainMaskDistance = 0.f;
+	
+	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(ToolTip="Offset spawned foliage along the trunk thickness", PCG_Overridable, UIMin=0.0f, UIMax=1.0f))
+	float TrunkOffset = 0.0f;
 };
  
 class FPVFoliageDistributorElement : public FPVBaseElement

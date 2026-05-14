@@ -1036,6 +1036,7 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		PhyllotaxySettings,
 		VectorSettings,
 		RandomStream,
+		0.0f,
 		AttachmentPoints);
 	
 	PVGrafter::DistributeGrafts(
@@ -1091,6 +1092,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		ScaleSettings,
 		VectorSettings,
 		RandomSeed,
+		0.0f,
 		AttachmentPoints
 	);
 

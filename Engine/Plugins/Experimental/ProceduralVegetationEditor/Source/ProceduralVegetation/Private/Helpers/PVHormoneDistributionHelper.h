@@ -79,5 +79,6 @@ namespace PV::HormoneDistributionHelper
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FPVDistributionVectorParams& VectorSettings,
 		FRandomStream& RandomStream,
+		float TrunkOffset,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 }
