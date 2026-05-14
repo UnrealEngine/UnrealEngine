@@ -11,6 +11,8 @@ class PROCEDURALVEGETATION_API UProceduralVegetationGrowerPreset : public UDataA
 {
 	GENERATED_BODY()
 public:
+	virtual void PostLoad() override;
+
 	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties))
 	FPVGrowerParams GrowthParams;
 };
