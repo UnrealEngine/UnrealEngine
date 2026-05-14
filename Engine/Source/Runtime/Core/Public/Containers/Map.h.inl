@@ -243,7 +243,7 @@ public:
 	{
 		OutKeys.Reset();
 
-		TSet<KeyType> VisitedKeys;
+		TSet<KeyType, TMapKeyKeyFuncs<KeyFuncs>> VisitedKeys;
 		VisitedKeys.Reserve(Num());
 
 		// Presize the array if we know there are supposed to be no duplicate keys

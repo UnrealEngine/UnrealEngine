@@ -118,6 +118,42 @@ struct TDefaultMapHashableKeyFuncs : TDefaultMapKeyFuncs<KeyType, ValueType, bIn
 	using HashabilityCheck = decltype(GetTypeHash(DeclVal<const KeyType>()));
 };
 
+// A TSet-based KeyFuncs adapted from the key of a TMap-based KeyFuncs
+template <typename MapKeyFuncs>
+struct TMapKeyKeyFuncs : DefaultKeyFuncs<typename MapKeyFuncs::KeyType, MapKeyFuncs::bAllowDuplicateKeys>
+{
+	using KeyType         = typename MapKeyFuncs::KeyType;
+	using KeyInitType     = typename MapKeyFuncs::KeyInitType;
+	using ElementInitType = typename MapKeyFuncs::KeyInitType;
+
+	[[nodiscard]] UE_REWRITE static KeyInitType GetSetKey(ElementInitType Element)
+	{
+		return Element;
+	}
+
+	[[nodiscard]] UE_REWRITE static bool Matches(KeyInitType A, KeyInitType B)
+	{
+		return MapKeyFuncs::Matches(A, B);
+	}
+
+	template<typename ComparableKey>
+	[[nodiscard]] UE_REWRITE static bool Matches(KeyInitType A, ComparableKey B)
+	{
+		return MapKeyFuncs::Matches(A, B);
+	}
+
+	[[nodiscard]] UE_REWRITE static uint32 GetKeyHash(KeyInitType Key)
+	{
+		return MapKeyFuncs::GetKeyHash(Key);
+	}
+
+	template<typename ComparableKey>
+	[[nodiscard]] UE_REWRITE static uint32 GetKeyHash(ComparableKey Key)
+	{
+		return MapKeyFuncs::GetKeyHash(Key);
+	}
+};
+
 template <typename AllocatorType, typename InDerivedType = void>
 class TScriptMap;
 
