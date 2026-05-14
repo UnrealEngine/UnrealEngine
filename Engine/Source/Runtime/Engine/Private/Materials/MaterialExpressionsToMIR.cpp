@@ -2009,6 +2009,67 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 	}
 }
 
+// Bundles the MIR Externs and the auto-emit helper that produce the texture streaming analysis markup picked up by the texture streaming build 
+// and the DVSM_MaterialTextureScaleAccuracy view mode when TEX_COORD_SCALE_ANALYSIS is enabled in the shader.
+struct FTextureStreamingMarkup
+{
+	// Emits MaterialStoreTexCoordScale().
+	struct FStoreTexCoordScaleExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXT("StoreTexCoordScale"),
+				.Type  = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
+			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
+		}
+	};
+
+	// Emits MaterialStoreTexSample()" after the sample.
+	struct FStoreTexSampleExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXT("StoreTexSample"),
+				.Type  = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
+			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexSample(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
+		}
+	};
+
+	// Wraps a texture read value with StoreTexCoordScale (pre-sample) and StoreTexSample (post-sample) markup for the pixel stage only.
+	static FValueRef Emit(MIR::FEmitter& Em, FValueRef Texture, FValueRef TexCoords, FValueRef TextureRead)
+	{
+		if (!TextureRead || !Texture->As<MIR::FTextureUniform>())
+		{
+			return TextureRead;
+		}
+
+		const FValueRef FloatUV = Em.CastToFloatKind(TexCoords);
+		const FValueRef PreSampleStore = Em.Extern<FStoreTexCoordScaleExtern>({}, FloatUV, Texture);
+		const FValueRef PostSampleStore = Em.Extern<FStoreTexSampleExtern>({}, TextureRead, Texture);
+		const FValueRef Wrapped = Em.SideEffect(Em.SideEffect(TextureRead, PreSampleStore), PostSampleStore);
+
+		return Em.StageSwitch(TextureRead->Type, /*Vertex*/ TextureRead, /*Pixel*/ Wrapped, /*Compute*/ TextureRead);
+	}
+};
+
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
 	FValueRef TextureRead{};
@@ -2062,7 +2123,8 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		}
 	}
 
-	return TextureRead;
+	const FValueRef TextureReadWithMarkup = FTextureStreamingMarkup::Emit(Em, Texture, TexCoords, TextureRead);
+	return TextureReadWithMarkup;
 }
 
 static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr)
@@ -3308,29 +3370,10 @@ void UMaterialExpressionSparseVolumeTextureSampleParameter::Build(MIR::FEmitter&
 
 void UMaterialExpressionRecordTextureStreamingInfo::Build(MIR::FEmitter& Em)
 {
-	/** Extern type for adding function that outputs texture coordinate info. */
-	struct FStoreTexCoordScaleExtern
-	{
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name  = TEXT("StoreTexCoordScale"),
-				.Type  = MIR::FType::MakeVoid(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
-			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
-			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
-		}
-	};
-
+	// Reuse the FStoreTexCoordScaleExtern used by BuildTextureSample().
 	const FValueRef TextureValue = Em.CheckIsTexture(Em.Input(&TextureObject));
 	const FValueRef CoordinatesValue = Em.CastToFloat(Em.Input(&Coordinates), 2);
-	const FValueRef StoreScaleValue = Em.Extern<FStoreTexCoordScaleExtern>({}, CoordinatesValue, TextureValue);
+	const FValueRef StoreScaleValue = Em.Extern<FTextureStreamingMarkup::FStoreTexCoordScaleExtern>({}, CoordinatesValue, TextureValue);
 
 	// Emit a side-effect node to forward the texture object while keeping StoreScaleValue live.
 	Em.Output(0, Em.SideEffect(TextureValue, StoreScaleValue));

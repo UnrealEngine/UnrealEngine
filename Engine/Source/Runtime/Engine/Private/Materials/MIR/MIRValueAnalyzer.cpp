@@ -134,6 +134,16 @@ static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead
 	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
 }
 
+// Walk through any FSideEffect wrappers around a value and return the underlying value.
+static MIR::FValue* UnwrapSideEffectChain(MIR::FValue* Value)
+{
+	while (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(Value))
+	{
+		Value = SideEffect->PassthroughValue;
+	}
+	return Value;
+}
+
 static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
 {
 	// The VirtualTextureUniform can be either an RVT (URuntimeVirtualTexture) or a VT (UTexture2D)
@@ -142,7 +152,9 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 	uint16 VTPageTableIndex = 0;
 	int32 PreallocatedStackTextureIndex = INDEX_NONE;
 
-	if (const MIR::FRuntimeVirtualTextureUniform* VTUniform = MIR::As<MIR::FRuntimeVirtualTextureUniform>(VTPageTableRead->VirtualTextureUniform))
+	MIR::FValue* VirtualTextureUniform = UnwrapSideEffectChain(VTPageTableRead->VirtualTextureUniform);
+
+	if (const MIR::FRuntimeVirtualTextureUniform* VTUniform = MIR::As<MIR::FRuntimeVirtualTextureUniform>(VirtualTextureUniform))
 	{
 		TextureUniformIndex = VTUniform->Analysis_UniformIndex;
 		VTLayerIndex = VTUniform->VTLayerIndex;
@@ -157,7 +169,7 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 	}
 	else
 	{
-		const MIR::FTextureUniform* TexUniform = MIR::As<MIR::FTextureUniform>(VTPageTableRead->VirtualTextureUniform);
+		const MIR::FTextureUniform* TexUniform = MIR::As<MIR::FTextureUniform>(VirtualTextureUniform);
 		checkf(TexUniform && TexUniform->Type.IsVirtualTexture(), TEXT("VTPageTableRead's VirtualTextureUniform must be FRuntimeVirtualTextureUniform or a VirtualTexture FTextureUniform"));
 		TextureUniformIndex = TexUniform->Analysis_UniformIndex;
 	}
