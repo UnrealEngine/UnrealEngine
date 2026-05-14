@@ -4,6 +4,7 @@
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVRecomputePointScale.h"
+#include "Helpers/PVAttributesHelper.h"
 #include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVRecomputePointScaleSettings"
@@ -75,6 +76,13 @@ bool FPVRecomputePointScaleElement::ExecuteInternal(FPCGContext* InContext) cons
 		FManagedArrayCollection OutCollection = InputData->GetCollection();
 
 		UPVGrowthData* OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+
+		if (Settings->Mode == EPVRecomputePointScaleMode::UserTrunkRadius
+			|| Settings->Mode == EPVRecomputePointScaleMode::MaxScaleAsTrunkRadius)
+		{
+			PV::FPointPlantGradientAttributeView PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::AddAttribute(OutCollection);
+			PV::AttributesHelper::ComputePointPlantGradient(OutCollection);
+		}
 
 		switch (Settings->Mode)
 		{
