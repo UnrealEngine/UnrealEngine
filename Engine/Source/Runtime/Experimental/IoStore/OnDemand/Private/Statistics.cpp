@@ -610,6 +610,8 @@ CSV_DEFINE_STAT(Iax, StreamingCacheWriteCount);
 CSV_DEFINE_STAT(Iax, StreamingCacheWriteMiB);
 CSV_DEFINE_STAT(Iax, StreamingCacheDecodeErrorCount);
 
+CSV_DEFINE_STAT(Iax, DiskWriteRateMBps);
+
 ////////////////////////////////////////////////////////////////////////////////
 struct FHttpCounters
 {
@@ -817,9 +819,9 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 	EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
 	{
+		GCacheWriteRate.Set(GWriteRate.GetMegabytesPerSecond());
 		UpdateCSVValues();
 		PrintPeriodicLogging();
-		GCacheWriteRate.Set(GWriteRate.GetMegabytesPerSecond());
 	});
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
@@ -870,6 +872,8 @@ FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
 void FOnDemandIoBackendStats::UpdateCSVValues()
 {
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
+
+	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
 
 	// Streaming cache stats
 	{
