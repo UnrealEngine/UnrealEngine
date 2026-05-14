@@ -552,9 +552,9 @@ private:
 		int32 InstanceBodyIndex = INDEX_NONE;
 
 		// This returns true if the object hasn't been seen recently, or is invalid
-		bool GetExpired(int64 InUpdateCounter, int64 InRetainCount) const
+		bool GetExpired(int64 InUpdateCounter) const
 		{
-			if (LastSeenUpdateCounter != -1 && InUpdateCounter > LastSeenUpdateCounter + InRetainCount)
+			if (LastSeenUpdateCounter != -1 && InUpdateCounter > LastSeenUpdateCounter + 1)
 			{
 				return true;
 			}

@@ -59,7 +59,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 		for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 		{
 			FWorldObject& WorldObject = WorldObjectPair.Value;
-			if (WorldObject.GetExpired(UpdateCounter, SolverSettings.WorldCollisionExpiryFrames))
+			if (WorldObject.GetExpired(UpdateCounter))
 			{
 				if (WorldObject.ActorHandle)
 				{
