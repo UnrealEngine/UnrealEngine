@@ -28,11 +28,11 @@ FText UPVPlantProfileLoaderSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVPlantProfileLoaderSettings::GetNodeTooltipText() const
-{	
-	return LOCTEXT("NodeTooltip", 
-		"This allows the user to load a plant profile data"
-		"It contains points data for a shape of the trunk. "
-		"\n\nPress Ctrl + L to lock/unlock node output"
+{
+	return LOCTEXT("NodeTooltip",
+		"Load a saved Plant Profile data asset containing trunk shape."
+		"\n\n"
+		"Loads a Procedural Vegetation Plant Profile asset, which contains data defining the shape of a trunk."
 	);
 }
 

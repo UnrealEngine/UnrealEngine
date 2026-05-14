@@ -29,11 +29,12 @@ FText UPVRemoveBranchesSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVRemoveBranchesSettings::GetNodeTooltipText() const
-{ 
+{
 	return LOCTEXT("NodeTooltip",
-		"Removes certain branches on the basis of Length, Radius, Light (How exposed a branch is to the light), Age and Generation"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+		"Remove branches that meet a criterion (length, radius, light, age, or generation)."
+		"\n\n"
+		"Filters out branches based on a single per-branch attribute. Use to mimic natural pruning (shade-pruning short or thin twigs), to simplify a plant for performance, or to clean up the silhouette."
+	);
 }
 #endif
 

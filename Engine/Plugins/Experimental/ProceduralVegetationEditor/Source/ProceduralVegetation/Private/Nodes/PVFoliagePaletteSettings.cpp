@@ -37,12 +37,12 @@ FText UPVFoliagePaletteSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Foliage Palette");
 }
  
-FText UPVFoliagePaletteSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Allows the user to visualize and optionally change the foliage meshes. "
-		"The user can add or remove foliage meshes. The placement of foliage meshes is driven by the procedural vegetation preset and cannot be modified"
-		"\n\nPress Ctrl + L to lock/unlock node output"
+FText UPVFoliagePaletteSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
+		"Define which mesh assets are used as leaves/needles/etc., feeding the Foliage Distributor."
+		"\n\n"
+		"Holds the list of leaf, needle, flower, or fruit meshes for this plant. The Foliage Distributor consumes this palette to scatter instances on the grown plant."
 	);
 }
  

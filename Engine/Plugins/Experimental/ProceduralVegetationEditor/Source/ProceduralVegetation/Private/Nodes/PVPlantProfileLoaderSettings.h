@@ -33,10 +33,10 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = Settings, meta=(Tooltip="Loads the selected procedural vegetation plant profile data\n\n. A procedural vegatation profile data contains points data for a shape of the trunk."))
+	UPROPERTY(EditAnywhere, Category = Settings, meta=(Tooltip="The Plant Profile asset to load.\n\nA procedural vegetation profile data asset contains data for a shape of the trunk."))
 	TObjectPtr<class UProceduralVegetationPlantProfileDataAsset> PlantProfileData = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = Settings)
+	UPROPERTY(VisibleAnywhere, Category = Settings, meta=(Tooltip="List of variations available within the loaded profile.\n\nWhen the loaded asset contains multiple variations, this array exposes them. Each entry typically defines one variant."))
 	TArray<FPVPlantProfile> Profiles;
 };
 

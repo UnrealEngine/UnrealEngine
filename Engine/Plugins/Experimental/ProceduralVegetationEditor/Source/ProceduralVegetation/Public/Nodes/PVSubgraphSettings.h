@@ -21,7 +21,13 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationSubgraph")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVSubgraphSettings", "NodeTitle", "Subgraph"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVSubgraphSettings", "NodeTooltip", "Create Procedural Vegetation subgraph"); }
+	virtual FText GetNodeTooltipText() const override
+	{
+		return NSLOCTEXT("PVSubgraphSettings", "NodeTooltip",
+			"Embed a reusable PVE graph as a single node.\n\n"
+			"Wraps a saved Procedural Vegetation graph asset as a node in the current graph. Inputs are forwarded to the subgraph; outputs are forwarded back. "
+			"Use to share complex configurations across multiple plants, or to package frequently-used node chains into reusable components.");
+	}
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Subgraph; }
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
@@ -58,7 +64,7 @@ protected:
 #endif
 
 private:
-	UPROPERTY(VisibleAnywhere, Category = Properties, Instanced, meta = (NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Category = Properties, Instanced, meta = (NoResetToDefault, Tooltip="The Procedural Vegetation graph instance to embed.\n\nPick a UProceduralVegetationInstance asset. The subgraph's nodes execute within this node's context. Edits to the source asset propagate to this instance."))
 	TObjectPtr<UProceduralVegetationInstance> SubgraphInstance;
 	
 public:
@@ -70,7 +76,7 @@ public:
 
 protected:
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides, Tooltip="Debug visualization overrides for the subgraph."))
 	FPVSettingsVisualization Visualization;
 #endif
 

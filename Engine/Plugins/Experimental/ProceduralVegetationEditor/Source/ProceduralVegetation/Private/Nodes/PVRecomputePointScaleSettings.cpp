@@ -32,10 +32,11 @@ FText UPVRecomputePointScaleSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVRecomputePointScaleSettings::GetNodeTooltipText() const
-{ 
+{
 	return LOCTEXT("NodeTooltip",
-		"Recomputes the scale of each point to define the radius at said point along the plant."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+		"Recompute each skeleton point's scale attribute (its radius along the plant)."
+		"\n\n"
+		"Replaces existing per-point scale values with newly-computed ones. Useful after importing or hand-editing a skeleton where the scales are wrong, or to apply a consistent taper. Three modes: explicit trunk radius, max-scale auto-detection, or smooth tip-to-base taper."
 	);
 }
 #endif

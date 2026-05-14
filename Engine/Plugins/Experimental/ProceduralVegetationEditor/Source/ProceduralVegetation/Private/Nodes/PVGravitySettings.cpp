@@ -29,16 +29,12 @@ FText UPVGravitySettings::GetDefaultNodeTitle() const
 }
 
 FText UPVGravitySettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"This node controls how generated vegetation responds to directional forces, mimicking natural phenomena such as the downward pull of gravity and the growth tendency toward the direction of the optimal light conditions.(phototropism).\n\n"
-
-		"Gravity Mode: Defines the behavior — either Gravity (branches bend downward under weight) or Phototropic (branches orient toward light).\n"
-		"Strength Controls: Parameters adjust how strongly branches respond, allowing subtle or dramatic curvature.\n"
-		"Direction Vector: When in gravity mode, you can set the exact vector (e.g., world down, custom direction).\n"
-		"Angle Correction & Bias: Additional properties fine-tune how branches preserve their initial angles or bias between optimal light direction/shadow avoidance.\n"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+{
+	return LOCTEXT("NodeTooltip",
+		"This node controls how generated vegetation responds to directional forces, mimicking natural phenomena such as the downward pull of gravity and the growth tendency toward the direction of the optimal light conditions.(phototropism)"
+		"\n\n"
+		"Adds bending or uprighting effects after growth has completed. Distinct from the Grower's built-in gravity (which runs during simulation). Useful for tweaking the result without re-running the simulation. Mode selects gravity (downward pull) or phototropic (upward toward light)."
+	);
 }
 #endif
 

@@ -19,19 +19,19 @@ struct FPVColliderParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Collider")
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(Tooltip="The static mesh used as the collider shape.\n\nAny static mesh — typically simple primitives like boxes, spheres, or capsules. Complex meshes work but cost more per evaluation."))
 	TSoftObjectPtr<UStaticMesh> Mesh;
 
-	UPROPERTY(EditAnywhere, Category = "Collider")
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(Tooltip="World-space transform of the collider.\n\nPosition, rotation, and scale of the collider relative to the plant's origin."))
 	FTransform Transform;
 
-	UPROPERTY(EditAnywhere, Category = "Collider")
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(Tooltip="How growth responds to this collider.\n\nAvoid: branches bend around the volume. Trim Outside: keep only growth inside the volume. Trim Inside: remove growth inside the volume."))
 	EPVCollisionType CollisionType = EPVCollisionType::AVOID;
-	
-	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, ClampMin=0))
+
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, ClampMin=0, Tooltip="Smoothing iterations applied to deflected branches.\n\nHigher values create smoother bends around the collider. 0 = sharp deflection at contact; higher values produce gradual curves over more points."))
 	int32 SmoothnessAmount = 0;
-	
-	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1))
+
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1, Tooltip="Strength of the smoothing per iteration.\n\n1.0 = full smoothing per iteration. Lower values produce more subtle smoothing."))
 	float SmoothnessFactor = 1.0f;
 };
 
@@ -40,7 +40,7 @@ struct FPVObjectInteractionParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Colliders")
+	UPROPERTY(EditAnywhere, Category = "Colliders", meta=(Tooltip="List of collider volumes that affect growth.\n\nEach entry defines one collider's mesh, transform, and interaction mode. The list is evaluated in order."))
 	TArray<FPVColliderParams> Colliders;
 };
 
@@ -58,7 +58,10 @@ public:
 
 	virtual FText GetNodeTooltipText() const override
 	{
-		return FText::FromString("Object Interaction");
+		return NSLOCTEXT("PVObjectInteractionSettings", "NodeTooltip",
+			"Make the plant respond to collider volumes (avoid, trim inside, or trim outside).\n\n"
+			"Defines collision volumes the grown plant must respect. Each collider can avoid (branches grow around it), trim outside (keep only growth inside the volume), or trim inside (keep only growth outside). "
+			"Useful for plants growing past obstacles, topiary shaping, or carving clearance volumes for windows/walkways.");
 	}
 
 	virtual FLinearColor GetNodeTitleColor() const override;

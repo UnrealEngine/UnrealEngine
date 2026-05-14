@@ -27,16 +27,16 @@ struct FPVGravityParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ToolTip="Selects gravity behavior (bending mode).\n\nChooses how bending is applied: Gravity (downward pull) or Phototropic (growth toward light/up). Affects the direction and style of branch curvature."))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ToolTip="Gravity (downward pull) or Phototropic (growth toward light/up).\n\nGravity = branches bend in the `Direction` vector (default downward). Phototropic = branches bend upward toward the sky."))
 	EGravityMode Mode = EGravityMode::Gravity;
 
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Strength of gravity/phototropic effect.\n\nSets how strongly branches bend under gravity or orient toward light in phototropic mode. Higher values yield more pronounced curvature."))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Strength of the gravity / phototropic effect.\n\nHigher values yield more pronounced curvature. 0 = no effect."))
 	float Gravity = 0;
 
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(EditCondition = "Mode == EGravityMode::Gravity", Tooltip="Direction vector used for gravity.\n\nDefines the gravity vector for bending (e.g., world down or a custom direction). Only applies in gravity mode."))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(EditCondition = "Mode == EGravityMode::Gravity", Tooltip="Direction vector for the gravity pull.\n\nWorld-space gravity direction. Default is straight down. Use custom directions for stylized effects (e.g. sideways wind-blown look)."))
 	FVector3f Direction = FVector3f::DownVector;
 
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Preserves initial branch angle during bending.\n\nBias that resists over-bending by maintaining the original branching angle. Increase to keep initial structure while still responding to forces."))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Preserves the original branch angle during bending.\n\nBias that resists over-bending by maintaining the original branching angle. Higher = branches keep more of their original orientation. 0 = full bend; 1 = no bend at all (overrides Gravity)."))
 	float AngleCorrection = 0;
 
 	// UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EGravityMode::Phototropic", Tooltip="Bias toward light-facing growth.\n\nBias between optimal light direction and shadow avoidance.  0 Being Light optimal, 1 being shadow avoidance"))

@@ -18,7 +18,13 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("PointScatter")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("UPVPointScatterSettings", "NodeTitle", "Point Scatter"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("UPVPointScatterSettings", "NodeTooltip", "Scatter Points using a PCG Graph"); }
+	virtual FText GetNodeTooltipText() const override
+	{
+		return NSLOCTEXT("UPVPointScatterSettings", "NodeTooltip",
+			"Scatter points using a configured PCG graph (for use as seeds).\n\n"
+			"Wraps an underlying PCG Graph that emits scattered points. Useful for generating seed positions across an area. "
+			"The configuration of the underlying PCG graph determines the scatter behavior — density, area, randomness, etc.");
+	}
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override { return false; }
