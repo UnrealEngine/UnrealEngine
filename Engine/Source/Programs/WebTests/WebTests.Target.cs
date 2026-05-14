@@ -10,5 +10,10 @@ public class WebTestsTarget : TestTargetRules
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		bCompileAgainstCoreUObject = true;
 		bCompileAgainstApplicationCore = true;
+
+		// Enable embedded CA certificate bundle for WebTests
+		// WebTests runs in LLT sandbox where file-based loading may fail
+		// Games can keep this disabled (default 0) to load from disk and reduce executable size
+		GlobalDefinitions.Add("UE_SSL_EMBED_CACERT_PEM_ENABLED=1");
 	}
 }

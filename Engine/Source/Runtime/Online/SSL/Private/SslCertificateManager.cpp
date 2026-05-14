@@ -49,14 +49,35 @@ namespace
 
 void FSslCertificateManager::AddCertificatesToSslContext(SSL_CTX* SslContextPtr) const
 {
+	if (!SslContextPtr)
+	{
+		UE_LOGF(LogSsl, Warning, "AddCertificatesToSslContext: SslContextPtr is null");
+		return;
+	}
+
 	X509_STORE* CertStore = SSL_CTX_get_cert_store(SslContextPtr);
+	if (!CertStore)
+	{
+		UE_LOGF(LogSsl, Warning, "AddCertificatesToSslContext: Failed to get certificate store from context");
+		return;
+	}
+
+	UE_LOGF(LogSsl, Log, "AddCertificatesToSslContext: Adding %d certificates to SSL context", RootCertificateArray.Num());
+
+	int32 AddedCount = 0;
 	for (int i = 0; i < RootCertificateArray.Num(); ++i)
 	{
 		if (X509_STORE_add_cert(CertStore, RootCertificateArray[i]) == 0)
 		{
-			UE_LOGF(LogSsl, Log, "Unable to add certificate: %ls", *GetSslErrorString());
+			UE_LOGF(LogSsl, Log, "Unable to add certificate %d: %ls", i, *GetSslErrorString());
+		}
+		else
+		{
+			AddedCount++;
 		}
 	}
+
+	UE_LOGF(LogSsl, Log, "AddCertificatesToSslContext: Successfully added %d/%d certificates", AddedCount, RootCertificateArray.Num());
 }
 
 bool FSslCertificateManager::HasCertificatesAvailable() const
@@ -342,8 +363,14 @@ void FSslCertificateManager::BuildRootCertificateArray()
 			if (FPaths::FileExists(SearchPath))
 			{
 				CertificateBundlePath = SearchPath;
+				UE_LOGF(LogSsl, Log, "Found certificate bundle at: %ls", *SearchPath);
 				break;
 			}
+		}
+
+		if (CertificateBundlePath.IsEmpty())
+		{
+			UE_LOGF(LogSsl, Log, "Certificate bundle file not found. Searched paths: Project+Platform, Project+Common, Engine+ThirdParty");
 		}
 	}
 

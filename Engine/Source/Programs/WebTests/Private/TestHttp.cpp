@@ -164,7 +164,9 @@ public:
 
 		InitModule();
 
+#if !UE_BUILD_SHIPPING
 		CVarHttpInsecureProtocolEnabled->Set(true);
+#endif
 	}
 
 	void InitModule()

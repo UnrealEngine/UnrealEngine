@@ -22,7 +22,9 @@
  */
 
 /** Defined in HttpModule.cpp — allows tests to connect over plain http:// / ws:// */
+#if !UE_BUILD_SHIPPING
 extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
+#endif
 
 /**
  * Parses web test runtime settings from the command line.

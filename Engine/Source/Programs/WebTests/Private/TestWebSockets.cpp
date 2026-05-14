@@ -31,7 +31,9 @@ public:
 	FWebSocketsModuleTestFixture()
 		: OldVerbosity(LogWebSockets.GetVerbosity())
 	{
+#if !UE_BUILD_SHIPPING
 		CVarHttpInsecureProtocolEnabled->Set(true);
+#endif
 
 		if (Settings.bVeryVerbose)
 		{
@@ -293,7 +295,9 @@ public:
 	FHttpFirstThenWebSocketsFixture()
 		: OldVerbosity(LogWebSockets.GetVerbosity())
 	{
+#if !UE_BUILD_SHIPPING
 		CVarHttpInsecureProtocolEnabled->Set(true);
+#endif
 
 		// Http starts first — this is the key difference from FHttpAndWebSocketsFixture.
 		HttpModule = new FHttpModule();
