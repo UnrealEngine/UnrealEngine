@@ -20,7 +20,6 @@
 #include "GeometryCollection/Facades/PointsFacade.h"
 
 #include "UObject/ObjectPtr.h"
-#include "GeometryCollection/Facades/PointsFacade.h"
 #include "Dataflow/DataflowPoints.h"
 #include "DataflowRendering/DataflowDebugMeshRenderableType.h"
 
@@ -296,11 +295,10 @@ namespace UE::Dataflow::Private
 						PointComponent->SetPointMaterial(Material);
 
 						// Display point IDs
-						if (Settings->bShowPointIDs)
+						static FName DebugMeshComponentBaseName = TEXT("DebugInfo");
+						if (UDataflowDebugMeshComponent* DebugDrawComponent = OutComponents.AddNewComponent<UDataflowDebugMeshComponent>(DebugMeshComponentBaseName, PointComponent))
 						{
-							static FName DebugMeshComponentBaseName = TEXT("DebugInfo");
-
-							if (UDataflowDebugMeshComponent* DebugDrawComponent = OutComponents.AddNewComponent<UDataflowDebugMeshComponent>(DebugMeshComponentBaseName, PointComponent))
+							if (Settings->bShowPointIDs)
 							{
 								DebugDrawComponent->IDs.Reserve(NumPoints);
 								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
@@ -309,6 +307,19 @@ namespace UE::Dataflow::Private
 									Text.Color = Settings->IDsColor;
 									Text.Location = RenderablePoints[Idx].Position + FVector(4.0, 0.0, -4.0);
 									Text.Text = FString::FromInt(Idx);
+									DebugDrawComponent->IDs.Add(MoveTemp(Text));
+								}
+							}
+
+							if (Settings->bShowPositions)
+							{
+								DebugDrawComponent->IDs.Reserve(DebugDrawComponent->IDs.Num() + NumPoints);
+								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+								{
+									UDataflowDebugMeshComponent::FText3d Text;
+									Text.Color = Settings->PositionsColor;
+									Text.Location = RenderablePoints[Idx].Position + FVector(4.0, 0.0, -4.0);
+									Text.Text = FString::Printf(TEXT("(%.2f, %.2f, %.2f)"), RenderablePoints[Idx].Position.X, RenderablePoints[Idx].Position.Y, RenderablePoints[Idx].Position.Z);
 									DebugDrawComponent->IDs.Add(MoveTemp(Text));
 								}
 							}
