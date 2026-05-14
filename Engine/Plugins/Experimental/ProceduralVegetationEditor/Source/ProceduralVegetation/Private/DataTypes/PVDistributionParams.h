@@ -227,7 +227,7 @@ struct FPVDistributionAimVectorSettings
 	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(Tooltip="Automatically align the foliage to the branch end direction on tips.\n\nWhen enabled, foliage placed on the tip aligns with the branch tip's direction. Avoids unintended tip orientations."))
 	bool bAutoAlignEnd = true;
 
-	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(Tooltip="List of aim-vector strategies for orienting foliage.\n\nAim vector is the direction the leaf should be pointing, root to tip. Each entry blends one or two aim vectors based on a ramp. Most cases need only one entry. Use multiple to layer different orientations (e.g. tip-aiming for the lower half, light-seeking for the upper half). By defualt with a single entry it blends agains the basic phyllotaxy."))
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(Tooltip="List of aim-vector strategies for orienting foliage.\n\nAim vector is the direction the leaf should be pointing, root to tip. Each entry blends one or two aim vectors based on a ramp. Most cases need only one entry. Use multiple to layer different orientations (e.g. tip-aiming for the lower half, light-seeking for the upper half). By default with a single entry it blends against the basic phyllotaxy."))
 	TArray<FPVAimVectorSettings> AimVectors;
 };
 
@@ -310,13 +310,13 @@ struct FPVHormoneDistributionSettings
 		InstanceSpacingRamp.InitializeLinearCurve();
 	}
 
-	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Branch points above this ethylene level keep their foliage.\n\nHigher Threshold → more buds/branches retained, making the plant foliage travel futher down the trunk. Lower Threshold → fewer retained, concentrates foliage more at tips. Drives the natural look of where foliage is and isn't."))
+	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Branch points above this ethylene level keep their foliage.\n\nHigher Threshold → more buds/branches retained, making the plant foliage travel further down the trunk. Lower Threshold → fewer retained, concentrates foliage more at tips. Drives the natural look of where foliage is and isn't."))
 	float EthyleneThreshold = 0.85f;
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Minimum distance between placed foliage instances.\n\nHigher spacing yields a more open distribution; lower spacing allows denser placement. Combine with InstanceSpacingRamp to vary along the plant."))
 	float InstanceSpacing = 0.3f;
 
-	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Curve that varies instance spacing along plant height.\n\nX = normalized gradient along the plant 0 at root and 1 at tips. Y = spacing multiplier. Use to reduce or inrease density."))
+	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Curve that varies instance spacing along plant height.\n\nX = normalized gradient along the plant, 0 at root and 1 at tips. Y = spacing multiplier. Use to reduce or increase density."))
 	FPVFloatRamp InstanceSpacingRamp;
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Blend strength between base spacing and the ramp curve.\n\nLower values favor the base spacing (subtle ramp effect). Higher values apply the ramp more strongly. Use to subtly tune the ramp's influence."))
@@ -389,13 +389,13 @@ struct FPVHormonePhyllotaxySettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, Tooltip="Restart the phyllotaxy pattern at each branch.\n\nWhen enabled, each branch's foliage starts the phyllotaxy pattern from rotation 0 in relation to the branch up direction. When disabled the roataion is inherited from the parant and carried over to the branches."))
+	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, Tooltip="Restart the phyllotaxy pattern at each branch.\n\nWhen enabled, each branch's foliage starts the phyllotaxy pattern from rotation 0 in relation to the branch up direction. When disabled the rotation is inherited from the parent and carried over to the branches."))
 	bool ResetPhyllotaxy = false;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, Tooltip="Foliage arrangement pattern around the stem.\n\nAlternate (180° flip), Opposite (paired), Whorled (3+ at same node), Spiral (continuous rotation)."))
 	EPhyllotaxyType PhyllotaxyType = EPhyllotaxyType::Alternate;
 
-	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides, Tooltip="Spiral sub-formation angle.\n\nThis is the number of branches occurs in a full 360° revolve. E.g Distichous is two and by extention; Distichous (180°), Tristichous (120°), Pentastichous (144°), Octastichous (135°), Parastichous (0°)."))
+	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides, Tooltip="Spiral sub-formation angle.\n\nThis is the number of branches that occur in a full 360° revolve. E.g. Distichous is two and by extension; Distichous (180°), Tristichous (120°), Pentastichous (144°), Octastichous (135°), Parastichous (0°)."))
 	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Octastichous;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Whorled", EditConditionHides, ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip="Minimum buds per node for Whorled phyllotaxy.\n\nSets the lower bound on instances at each node. Guarantees at least this many. Should be ≤ MaximumNodeBuds."))
@@ -450,10 +450,10 @@ struct FPVParametricSpacingSettings
 		SpacingRamp.InitializeLinearCurve();
 	}
 
-	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, UIMin=0, UIMax=100, ClampMin=0, ClampMax=10000, Tooltip="Number of foliage instances per asset.\n\nTotal instances scattered trhoughout the entire tree. Higher = denser foliage. Combine with `RelativeStart` and `RelativeEnd` to limit the range, and with `SpacingRamp` to vary density along the branch or plant."))
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, UIMin=0, UIMax=100, ClampMin=0, ClampMax=10000, Tooltip="Number of foliage instances per asset.\n\nTotal instances scattered throughout the entire tree. Higher = denser foliage. Combine with `RelativeStart` and `RelativeEnd` to limit the range, and with `SpacingRamp` to vary density along the branch or plant."))
 	int32 BranchDensity = 45;
 
-	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Fraction along the branch where placement begins.\n\n0 = start from the branch base. 0.5 = start at the midpoint. Useful for plants that have bare lower stems or for seperating the distribution int multiple distributors in a chain."))
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Fraction along the branch where placement begins.\n\n0 = start from the branch base. 0.5 = start at the midpoint. Useful for plants that have bare lower stems or for separating the distribution into multiple distributors in a chain."))
 	float RelativeStart = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Fraction along the branch where placement ends.\n\n1 = continues to the branch tip. Lower values stop placement before the tip — useful when you want clean tips without foliage."))
@@ -473,11 +473,11 @@ struct FPVParametricSpacingSettings
 		meta=(PCG_Overridable, ClampMin=0, ClampMax=10, EditCondition="LimitEndGeneration", EditConditionHides, Tooltip="Last generation to receive foliage.\n\nHigher numbers include more generations. 10 = effectively unlimited."))
 	int32 EndGeneration = 0;
 
-	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, Tooltip="Whether the spacing ramp is normalized to the plant or to each branch.\n\nPlant: ramp covers the whole plant from 0 at the root an 1 at each tip. Branch: ramp covers each branch's length individually."))
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, Tooltip="Whether the spacing ramp is normalized to the plant or to each branch.\n\nPlant: ramp covers the whole plant from 0 at the root and 1 at each tip. Branch: ramp covers each branch's length individually."))
 	EPVDistributionBasis SpacingBasis = EPVDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings",
-		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Curve that varies instance spacing along the plant or branch.\n\nX = position along the spacing basis. Y = relative output position. Typical usecase is leaving start and end as default and add a keypoint inbeween to concentrate the desnity of foliage either around the start and end."))
+		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Curve that varies instance spacing along the plant or branch.\n\nX = position along the spacing basis. Y = relative output position. Typical use case is leaving start and end as default and add a keypoint in between to concentrate the density of foliage either around the start and end."))
 	FPVFloatRamp SpacingRamp;
 };
 
@@ -487,7 +487,7 @@ struct FPVParametricPhyllotaxySettings
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
-		meta=(PCG_Overridable, Tooltip="Restart the phyllotaxy pattern at each branch.\n\nWhen enabled, each branch's foliage starts the phyllotaxy pattern from rotation 0 in relation to the branch up direction. When disabled the roataion is inherited from the parant and carried over to the branches."))
+		meta=(PCG_Overridable, Tooltip="Restart the phyllotaxy pattern at each branch.\n\nWhen enabled, each branch's foliage starts the phyllotaxy pattern from rotation 0 in relation to the branch up direction. When disabled the rotation is inherited from the parent and carried over to the branches."))
 	bool ResetPhyllotaxy = false;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
@@ -495,7 +495,7 @@ struct FPVParametricPhyllotaxySettings
 	EPhyllotaxyType PhyllotaxyType = EPhyllotaxyType::Spiral;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
-		meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides, Tooltip="Spiral sub-formation angle.\n\nThis is the number of branches occurs in a full 360° revolve. E.g Distichous is two and by extention; Distichous (180°), Tristichous (120°), Pentastichous (144°), Octastichous (135°), Parastichous (0°)."))
+		meta=(PCG_Overridable, EditCondition="PhyllotaxyType == EPhyllotaxyType::Spiral", EditConditionHides, Tooltip="Spiral sub-formation angle.\n\nThis is the number of branches that occur in a full 360° revolve. E.g. Distichous is two and by extension; Distichous (180°), Tristichous (120°), Pentastichous (144°), Octastichous (135°), Parastichous (0°)."))
 	EPhyllotaxyFormation PhyllotaxyFormation = EPhyllotaxyFormation::Octastichous;
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
@@ -540,7 +540,7 @@ struct FPVParametricAngleSettings
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=45.0f, Tooltip="Maximum random tilt added to each instance.\n\nUpper bound of random variation. Combine with the Minimum for symmetric jitter (e.g. -5 to +5)."))
 	float RandomizeAxilAngleMaximum = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, Tooltip="Whether the axil angle ramp is normalized to plant or branch.\n\nPlant: ramp spans the full plant where its 0 at root an one at all tips. Branch: ramp spans each branch individually."))
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, Tooltip="Whether the axil angle ramp is normalized to plant or branch.\n\nPlant: ramp spans the full plant where it's 0 at root and one at all tips. Branch: ramp spans each branch individually."))
 	EPVDistributionBasis AxilAngleRampBasis = EPVDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings",

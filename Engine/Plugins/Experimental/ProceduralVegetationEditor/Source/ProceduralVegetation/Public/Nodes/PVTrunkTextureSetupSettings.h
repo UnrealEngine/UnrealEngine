@@ -17,7 +17,13 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("TrunkTextureSetup")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVTrunkTextureSetupSettings", "NodeTitle", "Trunk Texture Setup"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVTrunkTextureSetupSettings", "NodeTooltip", "Create Trim Sheet textures and also output the trim sheet UV details"); }
+	virtual FText GetNodeTooltipText() const override
+	{
+		return NSLOCTEXT("PVTrunkTextureSetupSettings", "NodeTooltip",
+			"Bake or load trim sheet textures for plant materials.\n\n"
+			"Generates trim sheet textures (or loads previously-baked ones) and outputs the trim sheet UV details that feed into the Mesh Builder's materials. "
+			"Use Texture Create mode to bake fresh textures; switch to Texture Load to use baked output.");
+	}
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetCategoryOverride() const override;
 

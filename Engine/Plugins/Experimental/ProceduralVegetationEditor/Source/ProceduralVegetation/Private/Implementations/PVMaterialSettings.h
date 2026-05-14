@@ -44,14 +44,13 @@ struct FTrunkGenerationMaterialSetup
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName="Use Trunk Texture Setup",
-		Tooltip="When enabled, the Material and X Range for this generation are sourced automatically from the connected Trunk Texture Setup pin, matched by generation index."))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName="Use Trunk Texture Setup", Tooltip="When enabled, the Material and X Range for this generation are sourced automatically from the connected Trunk Texture Setup pin, matched by generation index."))
 	bool bDeriveFromTrunkTextureSetup = false;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition="!bDeriveFromTrunkTextureSetup", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition="!bDeriveFromTrunkTextureSetup", EditConditionHides, Tooltip="Material to apply to this generation."))
 	TObjectPtr<UMaterialInterface> Material;
 
-	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode", Tooltip="Projection/alignment mode along Y.\n\nChooses how textures are aligned or projected along the Y axis of the mesh (e.g., to align bark grain vertically on trunk and branches)."))
+	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode", Tooltip="How textures align vertically (Default uses native tiling; Fit0_1 stretches once)."))
 	EYTextureMode YTextureMode = EYTextureMode::Default;
 
 	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Scale", EditCondition = "YTextureMode == EYTextureMode::Default", Tooltip="Texture tiling scale along Y.\n\nAdjusts vertical texture scale. Higher values increase tiling frequency (finer detail); lower values broaden patterns."))
@@ -87,13 +86,13 @@ struct FPVMaterialSettings
 	UPROPERTY(EditAnywhere, Category="Materials", meta=(ClampMin = "0", Tooltip="Shifts which branch generation the material targets.\n\nAdjusts the generation index used for material assignment. For example, an offset of 1 targets branches one level above the default (trunk → gen0, first branches → gen1, etc.)."))
 	int32 GenerationOffset = 0;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="How materials are selected based on number of materials available vs generations\n\nIf number of generations exceed the number of materials, Fit will fit all generations between available materials. Repeat will apply the last material entry to all generations exceeding number of materials"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Repeat or Fit materials across generations.\n\nRepeat: cycle materials when generations exceed material count. Fit: stretch N materials across all generations."))
 	EMaterialDistributionMethod DistributionMethod = EMaterialDistributionMethod::Repeat;
 
 	UPROPERTY(EditAnywhere, Category="Materials" , DisplayName="Generation Materials", meta=(Tooltip="List of materials applied to the mesh.\n\nDefines the collection of materials that can be distributed by generation, age, or radius. Enables complex setups (e.g., bark, moss, twig materials by region)."))
 	TArray<FTrunkGenerationMaterialSetup> MaterialSetups;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Distributes materials by generation, age, or radius.\n\nSelects the logic for assigning materials: Generation (branch hierarchy), Age (segment age), or Radius (thickness). Useful for realistic variation across the plant."))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Driver for material selection: Generation, Age, or Radius.\n\nGeneration: by branch hierarchy. Age: by segment age. Radius: by branch thickness."))
 	EUVMaterialMode MaterialMode = EUVMaterialMode::Generation;
 
 	/*

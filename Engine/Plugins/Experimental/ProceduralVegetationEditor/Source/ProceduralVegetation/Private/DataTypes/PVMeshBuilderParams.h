@@ -31,7 +31,7 @@ struct FPVSkeletonShapingEntry
 
 	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Noise Strength",
 		meta=(ClampMin=0.0f, ClampMax=200.0f, UIMin=0.0f, UIMax=50.0f, Tooltip=
-			"Amplitude of the skeleton noise displacement in centimetres for this generation."))
+			"Amplitude of noise displacement in cm.\n\nHow far branches can bend at their peak displacement. 0 = straight branches. 5 cm = subtle bending. 20+ = dramatic curvature."))
 	float NoiseStrength = 5.0f;
 
 	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Noise Frequency",
@@ -97,19 +97,19 @@ struct FPVMeshBuilderMeshDetailParams
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Point Removal",
 		meta=(ClampMin=0.0f, ClampMax=0.1f, UIMin=0.0f, UIMax=0.1f, Tooltip=
-			"Removes small points to simplify the mesh.\n\nPoints are used to define the tree structure and used as basis for generating the mesh. This does not remove points but reduces the points considered for mesh generation. The impact is dependent on Hull, Main Trunk, Ground and Scale Retention settings."
+			"Removes small points to simplify the mesh.\n\nReduces the points considered for mesh generation. Depends on Hull, Main Trunk, Ground, and Scale Retention settings. Higher = more aggressive simplification."
 		))
 	float PointRemoval = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Segment Reduction",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Controls how aggressively segments are reduced.\n\nSegments are created based on the number of points required to represent the shape of the plant. The algorithm tries to simplify the polyline by reducing the number of points required to represent it, while maintaining its overall shape. The impact is dependent on Hull, Main Trunk, Ground and Scale Retention settings.\nHigher values reduce edge count for lighter meshes; lower values preserve detail."
+			"How aggressively segments are reduced.\n\nSimplifies the branch polyline while preserving overall shape. Higher = fewer edges, lighter mesh. Combine with Retention settings to preserve important regions."
 		))
 	float SegmentReduction = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Min Divisions",
 		meta=(ClampMin=3, ClampMax=1024, UIMin=3, UIMax=36, Tooltip=
-			"Minimum radial divisions.\n\nThe lowest polygon count around cross-sections. Higher values keep sections smooth; lower values produce blockier geometry with better performance."
+			"Minimum radial polygon count around branch cross-sections.\n\nLower bound on cross-section detail. 3 = triangular cross-sections (very angular); higher values for smooth round branches."
 		))
 	int32 MinDivisions = 6;
 
@@ -121,13 +121,13 @@ struct FPVMeshBuilderMeshDetailParams
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Add End Caps",
 		meta=(Tooltip=
-			"Toggles end caps at the end of each branch.\n\nWhen checked a spherical end cap will be added to the tip of each branch."
+			"Add spherical end caps to branch tips.\n\nWhen on, each branch tip gets a hemispherical cap. Avoids open-ended cylinders. Turn off if your tip foliage will hide the open end anyway."
 		))
 	bool AddEndCaps = true;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details|Advanced", DisplayName="Reduction Accuracy",
 		meta=(ClampMin=1, ClampMax=15, UIMin=1, UIMax=15, Tooltip=
-			"Accuracy level for mesh reduction.\n\nControls how closely the simplified mesh follows the original. It specifies number of iterations that are used to evaluate the curve reduction path. The more number of iterations the more accurate the reduction will be at the cost of processing power."
+			"Iterations of the simplification algorithm.\n\nMore iterations = more accurate reduction at the cost of processing power."
 		))
 	int32 Accuracy = 5;
 
@@ -145,7 +145,7 @@ struct FPVMeshBuilderMeshDetailParams
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details|Advanced", DisplayName="Segment Retention Impact",
 		meta=(ClampMin=0.0f, ClampMax=5.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Control the impact of reduced segments based on other criteria\n\nSegment retention impact allows you to reintroduce points that have been reduced based on user defined criteria\'s. See; Hull Retention, Ground Retention and Trunk Retention."
+			"How strongly retention rules can reintroduce reduced points.\n\nRetention rules (Hull, Main Trunk, Ground, Scale) can reintroduce points the simplifier removed. This multiplier governs how strongly they push back. 0 = retention has no effect; 1 = full impact."
 		))
 	float SegmentRetentionImpact = 1.0f;
 
@@ -215,7 +215,7 @@ struct FPVMeshBuilderProfileDetailParams
 
 	UPROPERTY(EditAnywhere, Category="Profile Details", DisplayName="Falloff",
 		meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f,
-			Tooltip = "Gradient controlling how the profile shape is applied across the length of the trunk and branches\n\nCan be used to create a base where the trunk widens and transitions into main roots (Root Flare)"
+			Tooltip = "How the profile shape is applied along trunk/branch length.\n\nX = position from base to tip. Y = profile intensity. Can create root flare (wider profile at base tapering to round at top)."
 		))
 	FPVFloatRamp FallOff;
 
@@ -223,7 +223,7 @@ struct FPVMeshBuilderProfileDetailParams
 		meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=10.0f, Tooltip="Scale of the profile applied\n\nCan be used to create a wider base in conjection with Profile Falloff"))
 	float Scale = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Profile Details", meta=(Tooltip = "Should the profile be applied to branches or just the trunk"))
+	UPROPERTY(EditAnywhere, Category="Profile Details", meta=(Tooltip = "Apply the profile to side branches, not just the trunk.\n\nTurn on for species with consistent cross-section throughout (e.g. cacti)."))
 	bool bApplyToBranches = false;
 
 	FPVMeshBuilderProfileDetailParams()
@@ -241,7 +241,7 @@ struct FPVMeshBuilderBranchRadiusParams
 
 	UPROPERTY(EditAnywhere, Category="Branch Radius", DisplayName="DaVinci Rule Strength",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Influence of the DaVinci branching rule on branch radii.\n\nAt 0 the existing radius distribution is unchanged. Higher values blend each branch radius toward a value derived from the cross-sectional area conservation law, producing more physically plausible branch tapering."
+			"Blend toward physically-plausible branch tapering (Da Vinci's rule).\n\n0 = use existing radius distribution unchanged. 1 = fully apply the cross-sectional area conservation law (parent cross-section = sum of child cross-sections). Higher values produce more realistic branch tapering."
 		))
 	float DaVinciRuleStrength = 0.0f;
 
@@ -259,7 +259,7 @@ struct FPVMeshBuilderBranchRadiusParams
 
 	UPROPERTY(EditAnywhere, Category="Branch Radius", DisplayName="Min Radius",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Minimum branch radius as a lateral-meristem value.\n\nRemaps the radius distribution so that the thinnest branches are raised to this floor while the thickest remain unchanged. A value of 0 leaves the distribution as-is."
+			"Minimum radius as a fraction of the max.\n\nRaises the thinnest branches to this floor while leaving the thickest unchanged. 0 = no floor (natural tapering). Higher = thicker twigs (better for older mature plants)."
 		))
 	float MinRadius = 0.0f;
 };
@@ -278,7 +278,7 @@ struct FPVMeshBuilderDisplacementParams
 	TObjectPtr<UTexture2D> Texture = nullptr;
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="Scale",
-		meta=(Tooltip= "Intensity of displacement effect.\n\nSets the overall strength of the displacement. Higher values exaggerate surface depth and detail, while lower values apply subtle variation. Use to balance realism with mesh stability.")
+		meta=(Tooltip= "Intensity of displacement effect.\n\nHigher = more exaggerated surface depth. Lower = subtler. Balance with mesh stability — extreme values can cause polygons to overlap.")
 		)
 	float Strength = 0.5f;
 
@@ -289,13 +289,13 @@ struct FPVMeshBuilderDisplacementParams
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="UV Scale",
 		meta=(Tooltip=
-			"Controls tiling of displacement texture.\n\nAdjusts the repetition of the displacement texture across the mesh in U and V directions. Higher values increase tiling frequency (smaller details repeated more often), while lower values stretch the texture over a larger area."
+			"Tiling of the displacement texture (U, V).\n\nHigher values increase tiling frequency (smaller repeats). Lower values stretch the texture. 1 = native tile size."
 		))
 	FVector2f UVScale = FVector2f(1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="Generation Upper Limit",
 		meta=(ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip=
-			"Controls which generations the displacement is applied on"))
+			"Apply displacement only up to this generation.\n\n1 = trunk only. 2 = trunk + first branches. Higher = more generations covered. Limits performance cost on fine twigs where displacement would be invisible."))
 	int32 GenerationUpperLimit = 1;
 };
 
@@ -308,6 +308,6 @@ struct FPVMeshBuilderSkeletonShapingParams
 
 	UPROPERTY(EditAnywhere, Category="Skeleton Shaping",
 		meta=(Tooltip=
-			"Per-generation noise layers.\n\nEach entry targets a specific branch-hierarchy generation. When Impact Remaining Generations is enabled on an entry, that entry also governs all higher generations that have no dedicated entry. A higher-generation entry always overrides a lower-generation fallback."))
+			"Per-generation noise layers.\n\nEach entry targets a specific generation. Higher-generation entries override lower-generation fallbacks when bImpactRemainingGenerations is on."))
 	TArray<FPVSkeletonShapingEntry> Entries;
 };

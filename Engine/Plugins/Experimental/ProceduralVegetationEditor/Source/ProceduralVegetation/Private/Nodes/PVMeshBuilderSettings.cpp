@@ -40,16 +40,13 @@ FText UPVMeshBuilderSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Mesh Builder"); 
 }
 
-FText UPVMeshBuilderSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Builds a 3D Mesh for the plant based on the structure incoming from previous nodes.\n\n"
-		"Users can specify materials to be used for the mesh. By default it uses the materials specified in the Procedural Vegetation Preset. It has 3 groups of settings : \n"
-		"- Material\n"
-		"- Mesh\n"
-		"- Displacement\n"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+FText UPVMeshBuilderSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
+		"Build a 3D mesh from the plant skeleton with materials, displacement, and detail control."
+		"\n\n"
+		"Converts the grown skeleton into a renderable mesh. Configure mesh resolution, branch radius shaping, profile detail, displacement, skeleton noise, and material assignments."
+	);
 }
 
 void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
