@@ -10,6 +10,7 @@
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieScene.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneTransformTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
@@ -135,8 +136,9 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSection::CacheChannelProxy()
 
 #if WITH_EDITOR
 
-	static FMovieSceneChannelMetaData MetaData("RootDestination", NSLOCTEXT("AnimMixer", "RootDestinationName", "Root Destination"));
+	FMovieSceneChannelMetaData MetaData("RootDestination", NSLOCTEXT("AnimMixer", "RootDestinationName", "Root Destination"));
 	MetaData.bCanCollapseToTrack = false;
+	MetaData.WeakOwningObject = GetTypedOuter<UMovieSceneRootMotionTargetDecoration>();
 
 	Channels.Add(RootDestinationChannel, MetaData, TMovieSceneExternalValue<uint8>());
 
