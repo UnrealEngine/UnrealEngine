@@ -2846,7 +2846,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
 
 	if (!RenderData
-		|| !GetSkinnedAsset())
+		|| !GetSkinnedAsset()
+		|| FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this))
 	{
 		// In order to select the right deformer, there needs to be a valid mesh and valid render data.
 		return FMeshDeformerSet();
