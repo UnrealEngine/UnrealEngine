@@ -112,6 +112,24 @@ void FSkeletonEditor::InitSkeletonEditor(const EToolkitMode::Type Mode, const TS
 	SkeletonTreeArgs.PreviewScene = PersonaToolkit->GetPreviewScene();
 	SkeletonTreeArgs.ContextName = GetToolkitFName();
 
+	// Extend the skeleton tree's right-click menu with Skeleton-Editor-specific asset-level actions.
+	// Other hosts (Skeletal Mesh Editor, AnimBP editor, Animation Editor) create their own SSkeletonTree
+	// without this extender, so the entries below are scoped to the Skeleton Editor only.
+	SkeletonTreeArgs.Extenders = MakeShared<FExtender>();
+	SkeletonTreeArgs.Extenders->AddMenuExtension(
+		TEXT("SkeletonTreeContextMenu"),
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& InMenuBuilder)
+		{
+			InMenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSection", "Asset"));
+			{
+				InMenuBuilder.AddMenuEntry(FSkeletonEditorCommands::Get().RemoveUnusedBones);
+				InMenuBuilder.AddMenuEntry(FSkeletonEditorCommands::Get().UpdateSkeletonRefPose);
+			}
+			InMenuBuilder.EndSection();
+		}));
+
 	ISkeletonEditorModule& SkeletonEditorModule = FModuleManager::GetModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
 	SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
 
