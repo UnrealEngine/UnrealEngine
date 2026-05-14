@@ -439,12 +439,6 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 	// Don't warn user that the tree they just saved is not compiled. Only for submit or manual validation
 	if (Context.GetValidationUsecase() != EDataValidationUsecase::Save)
 	{
-		if (!IsReadyToRun())
-		{
-			Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not ready to run yet. Compile State: %d"), *GetPathName(), (uint8)CompileStatus)));
-			return EDataValidationResult::Invalid;
-		}
-
 		if (UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
 		{
 			const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
@@ -454,6 +448,14 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 				return EDataValidationResult::Invalid;
 			}
 		}
+
+#if WITH_EDITOR
+		if (bCompilationPending)
+		{
+			// The asset can be in the compiler queue. Compile the asset sync.
+			const_cast<UStateTree*>(this)->CompileIfChanged();
+		}
+#endif
 
 		if (!const_cast<UStateTree*>(this)->Link())
 		{
