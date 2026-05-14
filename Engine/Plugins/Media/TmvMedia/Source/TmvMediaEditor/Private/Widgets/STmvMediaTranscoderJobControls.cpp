@@ -7,6 +7,7 @@
 #include "TmvMediaTranscodeListHandle.h"
 #include "TmvMediaTranscodeNotification.h"
 #include "TmvMediaTranscodeTaskMakeMediaSource.h"
+#include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/ITmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
@@ -253,15 +254,36 @@ bool STmvMediaTranscoderJobControls::CanCancelJobs() const
 
 FReply STmvMediaTranscoderJobControls::OnCancelJobs()
 {
-	if (ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get())
+	ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+	if (!Runner)
 	{
-		// Snapshot since OnJobFinished prunes SubmittedJobIds during the cancel loop.
-		TArray<FGuid> ToCancel = SubmittedJobIds.Array();
-		for (const FGuid& JobId : ToCancel)
+		return FReply::Handled();
+	}
+
+	// Snapshot since OnJobFinished prunes SubmittedJobIds during the cancel loop.
+	const TArray<FGuid> ToCancel = SubmittedJobIds.Array();
+
+	// Drain pending entries first: cancelling the active job promotes the next pending via
+	// OnPreStart, which flashes an empty CS_Pending toast before we can cancel it.
+	const ITmvMediaTranscodeJobManager* Manager = ITmvMediaTranscodeJobManager::Get();
+	FGuid ActiveId;
+	for (const FGuid& JobId : ToCancel)
+	{
+		const UTmvMediaTranscodeJob* Job = Manager ? Manager->GetTranscodeJob(JobId) : nullptr;
+		if (Job && Job->IsRunning())
+		{
+			ActiveId = JobId;
+		}
+		else
 		{
 			Runner->CancelJob(JobId);
 		}
 	}
+	if (ActiveId.IsValid())
+	{
+		Runner->CancelJob(ActiveId);
+	}
+
 	return FReply::Handled();
 }
 

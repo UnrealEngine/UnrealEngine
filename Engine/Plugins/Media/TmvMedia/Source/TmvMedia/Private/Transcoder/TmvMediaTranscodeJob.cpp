@@ -215,8 +215,20 @@ void UTmvMediaTranscodeJob::Discard(double InCurrentTime)
 		UE_LOGF(LogTmvMedia, Warning, "Transcode Job for \"%ls\" is being discarded while still running. Stopping... ", *Settings.GetInputPath());
 		RequestStop(InCurrentTime, ETmvMediaTranscodeJobStopReason::Discarded);
 	}
-	
-	UE_LOGF(LogTmvMedia, Verbose, "Discarding Transcode Job for \"%ls\".", *Settings.GetInputPath()); 
+
+	// Close explicitly: OnStopped only fires when stages settle inline, so async stops leave
+	// the toast dangling until GC. No-op once NotificationItem has already been cleared.
+	if (Notification.IsValid())
+	{
+		if (StopReason == ETmvMediaTranscodeJobStopReason::Cancelled)
+		{
+			Notification->SetText(LOCTEXT("TranscodeCancelled", "Transcode Cancelled"));
+		}
+		Notification->Close(/*bInSuccess*/ false);
+		Notification.Reset();
+	}
+
+	UE_LOGF(LogTmvMedia, Verbose, "Discarding Transcode Job for \"%ls\".", *Settings.GetInputPath());
 	ITmvMediaTranscodeJobManager::SafeUnregisterTranscodeJob(this);
 }
 
