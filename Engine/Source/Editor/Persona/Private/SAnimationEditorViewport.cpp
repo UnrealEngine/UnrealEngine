@@ -1273,7 +1273,7 @@ void SAnimationEditorViewportTabBody::BindCommands()
 	CommandList.MapAction(
 		ViewportShowMenuCommands.DoNotVisualizeRootMotion,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::SetVisualizeRootMotionMode, EVisualizeRootMotionMode::None),
-		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::CanVisualizeRootMotion),
+		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsVisualizeRootMotionModeSet, EVisualizeRootMotionMode::None));
 
 	CommandList.MapAction(

@@ -468,6 +468,9 @@ void FIKRetargetEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPrevi
 	EditorController->SourceSkelMeshComponent->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
 	EditorController->TargetSkelMeshComponent->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
 
+	// show flags only control the source mesh, suppress the default trajectory mode on target mesh to avoid drawing a second trajectory.
+	EditorController->TargetSkelMeshComponent->SetVisualizeRootMotionMode(EVisualizeRootMotionMode::None);
+
 	// hide skeletons, we want to do custom rendering
 	EditorController->SourceSkelMeshComponent->SkeletonDrawMode = ESkeletonDrawMode::Hidden;
 	EditorController->TargetSkelMeshComponent->SkeletonDrawMode = ESkeletonDrawMode::Hidden;

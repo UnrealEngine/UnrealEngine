@@ -86,6 +86,23 @@ void FRetargetPlaybackManager::PlayAnimationAsset(UAnimationAsset* AssetToPlay)
 		AnimInstance->SetAnimationAsset(AssetToPlay);
 		AnimInstance->SetPlaying(true);
 		AnimThatWasPlaying = AssetToPlay;
+		
+		if (FIKRetargetEditorController* Controller = EditorController.Pin().Get())
+		{
+			if (UDebugSkelMeshComponent* SourceMesh = Controller->SourceSkelMeshComponent)
+			{
+				// reset root motion to avoid drawing previous trajectory
+				SourceMesh->ConsumeRootMotionPreviousPlaybackTime = 0.0f;
+				SourceMesh->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
+				
+				// reset preview options on animation switch (mirrors UDebugSkelMeshComponent::EnablePreview).
+				if (!SourceMesh->DoesCurrentAssetHaveRootMotion())
+				{
+					SourceMesh->SetVisualizeRootMotionMode(EVisualizeRootMotionMode::None);
+				}
+			}
+		}
+
 		// ensure we are running the retargeter so you can see the animation
 		if (FIKRetargetEditorController* Controller = EditorController.Pin().Get())
 		{
