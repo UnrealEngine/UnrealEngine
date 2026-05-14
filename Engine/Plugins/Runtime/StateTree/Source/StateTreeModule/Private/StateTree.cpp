@@ -449,6 +449,14 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 			}
 		}
 
+#if WITH_EDITOR
+		if (bCompilationPending)
+		{
+			// The asset can be in the compiler queue. Compile the asset sync.
+			const_cast<UStateTree*>(this)->CompileIfChanged();
+		}
+#endif
+
 		if (!const_cast<UStateTree*>(this)->Link())
 		{
 			Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
