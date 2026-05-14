@@ -256,7 +256,7 @@ namespace uba
 		template<typename... Args>
 		Node* create_node(Args&&... args)
 		{
-			Node* n = (Node*)m_alloc.allocate(sizeof(Node), alignof(Node));
+			Node* n = (Node*)m_alloc.Allocate(sizeof(Node), alignof(Node));
 			new (n) Node(std::forward<Args>(args)...);
 			return n;
 		}
@@ -264,7 +264,7 @@ namespace uba
 		void destroy_node(Node* n)
 		{
 			n->~Node();
-			m_alloc.deallocate(n, sizeof(Node), alignof(Node));
+			m_alloc.Deallocate(n, sizeof(Node), alignof(Node));
 		}
 
 		void link_before(NodeBase* pos, NodeBase* n)

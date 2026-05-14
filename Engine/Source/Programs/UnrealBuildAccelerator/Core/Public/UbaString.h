@@ -56,7 +56,7 @@ namespace uba
 
 		~TString()
 		{
-			if (m_data) m_alloc.deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
+			if (m_data) m_alloc.Deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
 		}
 
 		TString& operator=(const TString& o)
@@ -73,7 +73,7 @@ namespace uba
 		{
 			if (this != &o)
 			{
-				if (m_data) m_alloc.deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
+				if (m_data) m_alloc.Deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
 				m_data = nullptr; m_size = 0; m_capacity = 0;
 				swap(o);
 			}
@@ -232,11 +232,11 @@ namespace uba
 			// capacity stored includes space for null terminator.
 			size_type need = n + 1;
 			if (need <= m_capacity) return;
-			tchar* nd = (tchar*)m_alloc.allocate(sizeof(tchar)*need, alignof(tchar));
+			tchar* nd = (tchar*)m_alloc.Allocate(sizeof(tchar)*need, alignof(tchar));
 			if (m_data)
 			{
 				for (size_type i = 0; i <= m_size; ++i) nd[i] = m_data[i];
-				m_alloc.deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
+				m_alloc.Deallocate(m_data, sizeof(tchar)*m_capacity, alignof(tchar));
 			}
 			else
 			{

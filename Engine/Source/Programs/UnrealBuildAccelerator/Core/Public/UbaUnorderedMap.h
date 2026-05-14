@@ -142,7 +142,7 @@ namespace uba
 		~UnorderedMap()
 		{
 			clear();
-			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+			if (m_buckets) m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 		}
 
 		UnorderedMap& operator=(const UnorderedMap& o)
@@ -160,7 +160,7 @@ namespace uba
 			if (this != &o)
 			{
 				clear();
-				if (m_buckets) m_bucketAlloc.deallocate(m_buckets, m_bucketCount);
+				if (m_buckets) m_bucketAlloc.Deallocate(m_buckets, m_bucketCount);
 				m_buckets = nullptr; m_bucketCount = 0; m_size = 0;
 				swap(o);
 			}
@@ -379,7 +379,7 @@ namespace uba
 
 		Node* create_node_piecewise(Node* next, const Key& k)
 		{
-			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
+			Node* n = (Node*)m_nodeAlloc.Allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple());
 			return n;
 		}
@@ -387,7 +387,7 @@ namespace uba
 		template<typename... Args>
 		Node* create_node_piecewise_args(Node* next, const Key& k, Args&&... args)
 		{
-			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
+			Node* n = (Node*)m_nodeAlloc.Allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::piecewise_construct,
 			             std::forward_as_tuple(k),
 			             std::forward_as_tuple(std::forward<Args>(args)...));
@@ -397,7 +397,7 @@ namespace uba
 		template<typename P>
 		Node* create_node_from_pair(Node* next, P&& p)
 		{
-			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
+			Node* n = (Node*)m_nodeAlloc.Allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::forward<P>(p));
 			return n;
 		}
@@ -405,7 +405,7 @@ namespace uba
 		void destroy_node(Node* n)
 		{
 			n->~Node();
-			m_nodeAlloc.deallocate(n, sizeof(Node), alignof(Node));
+			m_nodeAlloc.Deallocate(n, sizeof(Node), alignof(Node));
 		}
 
 		void ensure_capacity()
@@ -417,7 +417,7 @@ namespace uba
 
 		void rehash(size_type newCount)
 		{
-			Node** newBuckets = (Node**)m_bucketAlloc.allocate(sizeof(Node*)*newCount, alignof(Node*));
+			Node** newBuckets = (Node**)m_bucketAlloc.Allocate(sizeof(Node*)*newCount, alignof(Node*));
 			for (size_type i = 0; i < newCount; ++i) newBuckets[i] = nullptr;
 			if (m_buckets)
 			{
@@ -433,7 +433,7 @@ namespace uba
 						n = nx;
 					}
 				}
-				m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+				m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 			}
 			m_buckets = newBuckets;
 			m_bucketCount = newCount;
@@ -515,7 +515,7 @@ namespace uba
 		~UnorderedSet()
 		{
 			clear();
-			if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+			if (m_buckets) m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 		}
 
 		UnorderedSet& operator=(const UnorderedSet& o)
@@ -529,7 +529,7 @@ namespace uba
 			if (this != &o)
 			{
 				clear();
-				if (m_buckets) m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+				if (m_buckets) m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 				m_buckets = nullptr; m_bucketCount = 0; m_size = 0;
 				swap(o);
 			}
@@ -683,7 +683,7 @@ namespace uba
 		template<typename K_>
 		Node* create_node(Node* next, K_&& k)
 		{
-			Node* n = (Node*)m_nodeAlloc.allocate(sizeof(Node), alignof(Node));
+			Node* n = (Node*)m_nodeAlloc.Allocate(sizeof(Node), alignof(Node));
 			new (n) Node(next, std::forward<K_>(k));
 			return n;
 		}
@@ -691,7 +691,7 @@ namespace uba
 		void destroy_node(Node* n)
 		{
 			n->~Node();
-			m_nodeAlloc.deallocate(n, sizeof(Node), alignof(Node));
+			m_nodeAlloc.Deallocate(n, sizeof(Node), alignof(Node));
 		}
 
 		void ensure_capacity()
@@ -702,7 +702,7 @@ namespace uba
 
 		void rehash(size_type newCount)
 		{
-			Node** newBuckets = (Node**)m_bucketAlloc.allocate(sizeof(Node*)*newCount, alignof(Node*));
+			Node** newBuckets = (Node**)m_bucketAlloc.Allocate(sizeof(Node*)*newCount, alignof(Node*));
 			for (size_type i = 0; i < newCount; ++i) newBuckets[i] = nullptr;
 			if (m_buckets)
 			{
@@ -718,7 +718,7 @@ namespace uba
 						n = nx;
 					}
 				}
-				m_bucketAlloc.deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+				m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
 			}
 			m_buckets = newBuckets;
 			m_bucketCount = newCount;
