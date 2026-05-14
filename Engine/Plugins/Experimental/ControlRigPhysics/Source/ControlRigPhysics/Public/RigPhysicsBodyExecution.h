@@ -484,7 +484,12 @@ struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_Phys
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	// A per-body "alpha" on how much of the physics movement to apply to the target bone.
+	// A per-body "alpha" on how much of the physics movement to apply to the target bone. The
+	// effective blend for this body is Alpha * PhysicsBlendWeight, applied at hierarchy
+	// writeback. A weight of zero leaves the bone at the input animation pose, but the body
+	// still simulates (and still affects neighbouring bodies through joints/contacts). Only the
+	// Step Physics Solver's Alpha pin triggers the cheap simulation-bypass pass-through. Setting
+	// every body's PhysicsBlendWeight to zero does not.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float PhysicsBlendWeight = 1.0f;
 };
