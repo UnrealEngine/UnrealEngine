@@ -683,6 +683,8 @@ struct FStateTreeTest_Delegate_DispatcherOnNodeListenerOnTransition : FStateTree
 			Exec.Tick(0.1f);
 			AITEST_TRUE("Expected Tree to be succeeded.", Exec.GetStateTreeRunStatus() == EStateTreeRunStatus::Succeeded);
 			Exec.LogClear();
+
+			Exec.Stop();
 		}
 
 		return true;
@@ -821,23 +823,35 @@ struct FStateTreeTest_Delegate_ManyToMany : FStateTreeTestBase
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
 
-		TArray<TStateTreeEditorNode<FTestTask_BroadcastDelegate>*> Dispatchers;
-		for (int32 i = 0; i < 5; ++i)
+		constexpr int32 NumDispatcher = 5;
+		TArray<FGuid> DispatcherIDs;
+		DispatcherIDs.Reserve(NumDispatcher);
+
+		constexpr int32 NumListener = 5;
+		TArray<FGuid> ListenerIDs;
+		ListenerIDs.Reserve(NumListener);
+		for (int32 Index = 0; Index < NumDispatcher; ++Index)
 		{
-			Dispatchers.Add(&Root.AddTask<FTestTask_BroadcastDelegate>(*FString::Printf(TEXT("Dispatcher%d"), i)));
+			DispatcherIDs.Add(Root.AddTask<FTestTask_BroadcastDelegate>(*FString::Printf(TEXT("Dispatcher%d"), Index)).ID);
 		}
 
-		TArray<TStateTreeEditorNode<FTestTask_ListenDelegate>*> Listeners;
-		for (int32 i = 0; i < 5; ++i)
+		for (int32 Index = 0; Index < NumListener; ++Index)
 		{
-			Listeners.Add(&Root.AddTask<FTestTask_ListenDelegate>(*FString::Printf(TEXT("Listener%d"), i)));
+			ListenerIDs.Add(Root.AddTask<FTestTask_ListenDelegate>(*FString::Printf(TEXT("Listener%d"), Index)).ID);
 		}
 
-		for (TStateTreeEditorNode<FTestTask_BroadcastDelegate>* Dispatcher : Dispatchers)
+		// There are NumDispatcher*NumListener bindings but Listener can only bind to one dispatcher. It should compile to NumListener bindings.
+		for (const FGuid& DispatcherID : DispatcherIDs)
 		{
-			for (TStateTreeEditorNode<FTestTask_ListenDelegate>* Listener : Listeners)
+			for (const FGuid& ListenerID : ListenerIDs)
 			{
-				EditorData.AddPropertyBinding(*Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), *Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+				FPropertyBindingPath SourcePath;
+				FPropertyBindingPath TargetPath;
+				SourcePath.SetStructID(DispatcherID);
+				TargetPath.SetStructID(ListenerID);
+				SourcePath.FromString(GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate));
+				TargetPath.FromString(GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+				EditorData.EditorBindings.AddBinding(SourcePath, TargetPath);
 			}
 		}
 
@@ -851,12 +865,15 @@ struct FStateTreeTest_Delegate_ManyToMany : FStateTreeTestBase
 		AITEST_TRUE("Should initialize", Exec.IsValid());
 
 		Exec.Start();
+		Exec.LogClear();
+
 		Exec.Tick(0.1f);
 
-		for (int32 i = 0; i < 5; ++i)
+		for (int32 Index = 0; Index < NumListener; ++Index)
 		{
-			AITEST_TRUE(*FString::Printf(TEXT("Listener%d should be triggered"), i), Exec.Expect(*FString::Printf(TEXT("Listener%d"), i)));
+			AITEST_TRUE(*FString::Printf(TEXT("Listener%d should be triggered"), Index), Exec.Expect(*FString::Printf(TEXT("Listener%d"), Index), TEXT("OnDelegate1")));
 		}
+		Exec.LogClear();
 
 		Exec.Stop();
 		return true;
@@ -874,18 +891,12 @@ struct FStateTreeTest_Delegate_StressTest_ManyListeners : FStateTreeTestBase
 
 		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& Dispatcher = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Dispatcher"));
 
-		const int32 NumListeners = 31;
-		TArray<TStateTreeEditorNode<FTestTask_ListenDelegate>*> Listeners;
-		Listeners.Reserve(NumListeners);
-
-		for (int32 i = 0; i < NumListeners; ++i)
+		constexpr int32 NumListeners = 31;
+		for (int32 Index = 0; Index < NumListeners; ++Index)
 		{
-			Listeners.Add(&Root.AddTask<FTestTask_ListenDelegate>(*FString::Printf(TEXT("Listener%d"), i)));
-		}
-
-		for (TStateTreeEditorNode<FTestTask_ListenDelegate>* Listener : Listeners)
-		{
-			EditorData.AddPropertyBinding(Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), *Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+			const FName TaskName = *FString::Printf(TEXT("Listener%d"), Index);
+			TStateTreeEditorNode<FTestTask_ListenDelegate>& Listener = Root.AddTask<FTestTask_ListenDelegate>(TaskName);
+			EditorData.AddPropertyBinding(Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
 		}
 
 		FStateTreeCompilerLog Log;
