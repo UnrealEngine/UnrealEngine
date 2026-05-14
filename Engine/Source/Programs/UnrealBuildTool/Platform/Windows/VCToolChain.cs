@@ -1319,6 +1319,16 @@ namespace UnrealBuildTool
 				FPSemantics = FPSemanticsMode.Precise;
 			}
 
+			// If we are the editor we want to be precise to ensure more consistent data generation across builds.
+			// Programs may get used as child processes for data generation.
+			if (FPSemantics == FPSemanticsMode.Default)
+			{
+				if (Target.Type == TargetType.Editor || Target.Type == TargetType.Program)
+				{
+					FPSemantics = FPSemanticsMode.Precise;
+				}
+			}
+
 			switch (FPSemantics)
 			{
 				case FPSemanticsMode.Default: // Default is imprecise FP semantics.
