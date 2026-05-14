@@ -890,12 +890,30 @@ namespace Audio
 			const double WaitStartTime = FPlatformTime::Seconds();
 			if (AudioRenderEvent && !AudioRenderEvent->Wait(CurrentWaitTimeout))
 			{
-				// if we reached this block, we timed out, and should attempt to
-				// bail on our current device.
-				RequestDeviceSwap(TEXT(""), /* force */true, TEXT("AudioMixerPlatformInterface. Timeout waiting for h/w."));
-
 				const float TimeWaited = FPlatformTime::Seconds() - WaitStartTime;
-				UE_LOGF(LogAudioMixer, Warning, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d", TimeWaited,InstanceID);
+
+				// Only request a recovery swap if we're actually running. If we're already
+				// mid-swap (SwappingDevice) or being torn down (Stopping/Stopped), the swap
+				// orchestrator owns recovery from here. Issuing RequestDeviceSwap from this
+				// thread in those states is a lock+Kill deadlock: this thread blocks on
+				// DeviceSwapCriticalSection while the orchestrator holds it and is in
+				// AudioRenderThread->Kill() waiting for THIS thread to exit.
+				//
+				// StreamState is std::atomic so the read is safe without locking. A Running
+				// -> SwappingDevice transition we miss here gets caught on the next iteration
+				// of the outer loop's state check, so no correctness issue.
+				const EAudioOutputStreamState::Type StreamState = AudioStreamInfo.StreamState;
+				if (StreamState == EAudioOutputStreamState::Running)
+				{
+					// if we reached this block, we timed out, and should attempt to
+					// bail on our current device.
+					RequestDeviceSwap(TEXT(""), /* force */true, TEXT("AudioMixerPlatformInterface. Timeout waiting for h/w."));
+					UE_LOGF(LogAudioMixer, Warning, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d", TimeWaited, InstanceID);
+				}
+				else
+				{
+					UE_LOGF(LogAudioMixer, Display, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w while StreamState=%d; skipping recovery swap (orchestrator owns teardown/swap). InstanceID=%d", TimeWaited, (int32)StreamState, InstanceID);
+				}
 			}
 		}
 
