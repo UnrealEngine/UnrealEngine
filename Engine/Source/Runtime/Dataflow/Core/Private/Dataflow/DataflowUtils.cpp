@@ -79,5 +79,34 @@ namespace UE::Dataflow
 
 			return EErrorCode::None;
 		}
+	
+	
+		void GetMinMaxInArray(const TArray<float>& InArray, float& OutMin, float& OutMax)
+		{
+			OutMin = FLT_MAX;
+			OutMax = -FLT_MAX;
+
+			const int32 NumElems = InArray.Num();
+			if (NumElems > 0)
+			{
+				for (int32 Idx = 0; Idx < NumElems; ++Idx)
+				{
+					if (InArray[Idx] < OutMin)
+					{
+						OutMin = InArray[Idx];
+					}
+
+					if (InArray[Idx] > OutMax)
+					{
+						OutMax = InArray[Idx];
+					}
+				}
+
+				return;
+			}
+
+			OutMin = 0.0;
+			OutMax = 0.0;
+		}
 	}
 }

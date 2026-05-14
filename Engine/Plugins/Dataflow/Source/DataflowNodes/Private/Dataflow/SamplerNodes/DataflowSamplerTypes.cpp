@@ -37,6 +37,9 @@
 #include "Dataflow/SamplerNodes/DataflowModuloSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowStepSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowSmoothStepSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowSamplerRangeNode.h"
+#include "Dataflow/SamplerNodes/DataflowVectorDeviationSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowElectricFieldVectorSamplerNode.h"
 
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
@@ -103,7 +106,10 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowStepVectorSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSmoothStepFloatSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSmoothStepVectorSamplerNode);
-
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSamplerRangeDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorDeviationSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowElectricFieldVectorSamplerNode);
+		
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Samplers", FLinearColor(1.f, 0.f, 0.93f), CDefaultNodeBodyTintColor);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFloatSampler", FLinearColor(1.f, 0.3f, 0.95f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowVectorSampler", FLinearColor(0.4f, 0.f, 0.35f), CDefaultWireThickness);
