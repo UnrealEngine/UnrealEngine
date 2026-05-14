@@ -3,50 +3,71 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuCOE/RemapPins/CustomizableObjectNodeRemapPins.h"
 
 #include "CustomizableObjectNodeMeshMorphStackDefinition.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
 
 
-UCLASS(MinimalAPI)
+UCLASS()
+class UCONodeMeshMorphStackDefinitionPinData : public UCustomizableObjectNodePinData
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(EditAnywhere, Category = NoCategory)
+	FName TargetMorphName = NAME_None;
+};
+
+
+
+UCLASS()
 class UCustomizableObjectNodeMeshMorphStackDefinition : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
 	// EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TittleType)const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
-	UE_API virtual FText GetTooltipText() const override;
-	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType)const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
+	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual void AddPinFromUI() override;
+	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
+	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
 
-	// Own interface
-	/** Returns the mesh pin of the node. */
-	UE_API UEdGraphPin* GetMeshPin() const;
-
-	/** Returns the morph pin at Index. */
-	UE_API UEdGraphPin* GetMorphPin(int32 Index) const;
+	FName GetMorphTargetName(const UEdGraphPin& Pin) const;
 	
-	/** Returns the index of the next connected stack node. Returns -1 if there is none. */
-	UE_API int32 NextConnectedPin(int32 Index, TArray<FString> AvailableMorphs)const;
+protected:
+	
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 
 private:
-	/** Fills the list with all the morphs. */
-	UE_API void UpdateMorphList();
+	
+	bool IsMorphTargetPin(const UEdGraphPin& Pin) const;
+	
+	UEdGraphPin* CreateMorphTargetPin(UCONodeMeshMorphStackDefinitionPinData& InPinData);
 
+public:
+
+	UPROPERTY()
+	TArray<FEdGraphPinReference> MorphTargetPinReferences;
+	
+private:
 	/** List with all the morphs of the linked skeletal mesh. */
 	UPROPERTY()
-	TArray<FString> MorphNames;
+	TArray<FString> MorphNames_DEPRECATED;
 };
 
-#undef UE_API
