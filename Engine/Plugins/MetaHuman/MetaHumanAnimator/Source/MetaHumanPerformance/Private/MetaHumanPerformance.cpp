@@ -3084,24 +3084,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			constexpr float MissingFaceFractionThreshold = 0.5f;
 
-			if (bFaceProcessingExpected && AnimationData.Num() > 0)
+			if (bFaceProcessingExpected && EndFrameToProcess > StartFrameToProcess)
 			{
+				const uint32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 				int64 FramesWithoutFace = 0;
-				for (const FFrameAnimationData& Frame : AnimationData)
+				for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
 				{
-					if (Frame.AnimationData.Num() < MinFaceCurveCount)
+					if (AnimationData[FrameNumber].AnimationData.Num() < MinFaceCurveCount)
 					{
 						++FramesWithoutFace;
 					}
 				}
 
-				const float MissingFraction = static_cast<float>(FramesWithoutFace) / static_cast<float>(AnimationData.Num());
+				const int64 NumProcessedFrames = static_cast<int64>(EndFrameToProcess - StartFrameToProcess);
+				const float MissingFraction = static_cast<float>(FramesWithoutFace) / static_cast<float>(NumProcessedFrames);
 				if (MissingFraction > MissingFaceFractionThreshold)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Warning,
 						"No face was detected in %lld of %lld processed frames (%.1f%%) in range [%u, %u]. "
 						"See https://dev.epicgames.com/documentation/metahuman/facial-performance-capture-guidelines for guidance on capture and processing.",
-						FramesWithoutFace, static_cast<int64>(AnimationData.Num()), MissingFraction * 100.0f,
+						FramesWithoutFace, NumProcessedFrames, MissingFraction * 100.0f,
 						StartFrameToProcess, EndFrameToProcess);
 				}
 			}

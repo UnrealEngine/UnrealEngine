@@ -1567,7 +1567,10 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				}
 				const double FaceRegionWidth = MaxX - MinX;
 				const double FaceRegionHeight = MaxY - MinY;
-				const float FaceSizeThreshold = 0.5f;
+				// anecdotally, the image-based solver works surprisingly well at 25% of model input size
+				// but not well at 12.5% of model input size, so setting threshold somewhere between the two
+				// to avoid log spam
+				const float FaceSizeThreshold = 0.15f;
 				if (FaceRegionWidth < FaceSizeThreshold * SolverInputSizeX || FaceRegionHeight < FaceSizeThreshold * SolverInputSizeY)
 				{
 					UE_LOGF(LogMetaHumanPipeline, Warning,
