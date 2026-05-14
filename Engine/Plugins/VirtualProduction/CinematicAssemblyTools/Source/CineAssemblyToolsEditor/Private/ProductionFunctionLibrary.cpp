@@ -9,7 +9,7 @@ UProductionSettings* UProductionFunctionLibrary::GetProductionSettings()
 	return GetMutableDefault<UProductionSettings>();
 }
 
-const TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
+TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
 {
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
 	return ProductionSettings->GetProductions();
