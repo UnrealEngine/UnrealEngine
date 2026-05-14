@@ -45,6 +45,7 @@ void FCustomizableObjectDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 		DetailBuilder.HideProperty("bDisableTableMaterialsParentCheck");
 		DetailBuilder.HideProperty("bEnableMeshCache");
 		DetailBuilder.HideProperty("bEnableUseRefSkeletalMeshAsPlaceholder");
+		DetailBuilder.HideProperty("bUseLegacyLayouts");
 	}
 
 	TSharedRef<IPropertyHandle> VersionBridgeProperty = DetailBuilder.GetProperty("VersionBridge");

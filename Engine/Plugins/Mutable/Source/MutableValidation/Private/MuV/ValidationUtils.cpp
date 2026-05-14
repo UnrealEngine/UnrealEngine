@@ -14,6 +14,7 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "MuR/Model.h"
 #include "Serialization/MemoryWriter.h"
@@ -72,7 +73,7 @@ void Wait(const double ToWaitSeconds)
 FCompilationOptions GetCompilationOptionsForBenchmarking (const UCustomizableObject& ReferenceCustomizableObject)
 {
 	// Override some configurations that may have been changed by the user
-	FCompilationOptions CISCompilationOptions = ReferenceCustomizableObject.GetPrivate()->GetCompileOptions();
+	FCompilationOptions CISCompilationOptions = GetCompilationOptions(ReferenceCustomizableObject);
 	CISCompilationOptions.OptimizationLevel = CustomizableObjectBenchmarkingUtils::GetOptimizationLevelForBenchmarking();
 	CISCompilationOptions.TextureCompression = ECustomizableObjectTextureCompression::Fast;	// Does not affect instance update speed but does compilation
 	return CISCompilationOptions;

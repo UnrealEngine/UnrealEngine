@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
@@ -132,7 +133,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	UCustomizableObject* Object = Editor->GetCustomizableObject();
 	check(Object);
 
-	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
+	FCompilationOptions Options = GetCompilationOptions(*Object);
 
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);

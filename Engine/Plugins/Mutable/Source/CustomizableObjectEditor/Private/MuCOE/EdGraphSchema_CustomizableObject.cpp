@@ -16,7 +16,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditorActions.h"
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectExtension.h"

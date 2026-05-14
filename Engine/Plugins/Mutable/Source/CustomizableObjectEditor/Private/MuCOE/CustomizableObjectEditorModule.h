@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "ICustomizableObjectEditorModulePrivate.h"
-#include "TickableEditorObject.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 
+#include "TickableEditorObject.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCOE/CustomizableObjectCompiler.h"

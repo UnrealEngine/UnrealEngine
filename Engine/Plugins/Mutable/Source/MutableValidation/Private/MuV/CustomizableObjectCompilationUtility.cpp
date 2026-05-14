@@ -2,7 +2,7 @@
 
 #include "CustomizableObjectCompilationUtility.h"
 
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "ScopedLogSection.h"
 #include "Commandlets/Commandlet.h"
 #include "MuCO/CustomizableObject.h"
@@ -14,6 +14,7 @@
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectEditorFunctionLibrary.h"
 #include "HAL/FileManager.h"
+#include "MuCOE/CompilationOptions.h"
 
 
 bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject& InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
@@ -35,7 +36,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	}
 	else
 	{
-		CompilationOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
+		CompilationOptions = GetCompilationOptions(*CustomizableObject);
 		UE_LOGF(LogMutable,Display, "Compiling CO using it's own compilation options.");
 	}
 

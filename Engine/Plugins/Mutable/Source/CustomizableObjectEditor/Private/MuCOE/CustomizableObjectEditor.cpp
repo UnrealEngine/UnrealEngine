@@ -62,6 +62,7 @@
 #include "MuCOE/CompileRequest.h"
 #include "MessageLogModule.h"
 #include "ActorFactories/ActorFactoryBasicShape.h"
+#include "MuCOE/CompilationOptions.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeTransformInMesh.h"
 
@@ -1407,7 +1408,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectEditor:
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,
 	TArray<FMutableSourceMeshData>& CompilerMeshes) const
 {
-	FCompilationOptions CompileOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
+	FCompilationOptions CompileOptions = GetCompilationOptions(*CustomizableObject);
 	CompileOptions.TargetPlatform = GetTargetPlatform(DebugTargetPlatformName);
 	CompileOptions.bForceLargeLODBias = bDebugForceLargeLODBias;
 	

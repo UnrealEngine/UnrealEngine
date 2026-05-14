@@ -34,6 +34,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
+#include "MuCO/ICustomizableObjectModule.h"
 #include "MuR/External/Operation.h"
 #include "MuR/MutableEditorLogger.h"
 

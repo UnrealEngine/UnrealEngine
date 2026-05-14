@@ -3,16 +3,18 @@
 
 #include "MuCOE/CompileRequest.h"
 
+#include "CustomizableObjectCompiler.h"
 #include "DerivedDataCachePolicy.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCOE/CompilationOptions.h"
 
 
 FCompilationRequest::FCompilationRequest(UCustomizableObject& InCustomizableObject)
 {
 	CustomizableObject = &InCustomizableObject;
-	Options = InCustomizableObject.GetPrivate()->GetCompileOptions();
+	Options = GetCompilationOptions(InCustomizableObject);
 	DDCPolicy = UE::DerivedData::ECachePolicy::None;
 }
 
