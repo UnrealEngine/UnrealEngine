@@ -4,9 +4,9 @@
 
 #include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "ProjectUtilities/MetaHumanDependencyWalker.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Containers/Queue.h"
 #include "Engine/Texture.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
@@ -187,137 +187,141 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		}
 	}
 
-	// Allow references to any project content. The BFS boundary in UpdateAssetDependencies
-	// controls what actually gets included in the package; this just validates that
-	// dependencies point to legitimate locations (project content or engine/plugins).
+	// Project content can live anywhere under /Game/; per-folder packaging is no longer
+	// enforced. Engine/plugin classification still happens per-dep in IsDependencyAllowed.
 	AllowedDependenciesPaths = {TEXT("/Game")};
 
-	// Check all dependencies are allowed
-	TQueue<FName> ToProcess;
-	ToProcess.Enqueue(ThisPackage);
-	TSet<FName> Seen = {ThisPackage};
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TArray<FName> Seeds;
+	Seeds.Add(ThisPackage);
 
-	// Add in optional WardrobeItem files as dependency roots
 	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::OutfitClothing) || UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::SkeletalClothing) || UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::Groom))
 	{
-		FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(ThisPackage);
+		const FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(ThisPackage);
 		if (!WardrobeItemPackage.IsNone())
 		{
-			// Simply accept the first WI found as part of the potential package. Validity tests are carried out in the package-specific verification so are not required here.
-			ToProcess.Enqueue(WardrobeItemPackage);
-			Seen.Add(WardrobeItemPackage);
+			// WI validity is the type-specific verifier's responsibility, not ours.
+			Seeds.Add(WardrobeItemPackage);
 		}
 	}
 
-	while (ToProcess.Dequeue(ThisPackage))
-	{
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
-		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Check that all referenced packages are included in the allowed folders
-				Args.Add(TEXT("SourceName"), FText::FromName(ThisPackage));
-				Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
-				Args.Add(TEXT("ShortDependencyName"), FText::FromString(FPaths::GetCleanFilename(Dependency.ToString())));
-				EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
-				if (AllowState == EDependencyState::Forbidden)
-				{
-					UObject* SourceObject = GetMainObjectFromPackageName(ThisPackage);
-					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {SourceName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), SourceObject});
-				}
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
-				if (AllowState == EDependencyState::Allowed)
+	// Read below by the CharacterAssembly orphan-files scan.
+	TSet<FName> SeenPackages;
+
+	UE::MetaHuman::DependencyWalker::WalkDependencies(Seeds,
+		[ToVerify, Report, &Args, &AllowedDependenciesPaths, &AssetRegistry]
+		(const FName& SourcePackage, const FName& Dependency) -> UE::MetaHuman::DependencyWalker::EVisitResult
+	{
+		using EVisitResult = UE::MetaHuman::DependencyWalker::EVisitResult;
+
+		Args.Add(TEXT("SourceName"), FText::FromName(SourcePackage));
+		Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
+		Args.Add(TEXT("ShortDependencyName"), FText::FromString(FPaths::GetCleanFilename(Dependency.ToString())));
+
+		const EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
+		if (AllowState == EDependencyState::Forbidden)
+		{
+			UObject* SourceObject = GetMainObjectFromPackageName(SourcePackage);
+			Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {SourceName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), SourceObject});
+			return EVisitResult::Skip;
+		}
+
+		if (AllowState == EDependencyState::AllowedDoNotFollow)
+		{
+			// Engine/plugin leaf: accepted, but its deps aren't our concern.
+			return EVisitResult::Skip;
+		}
+
+		// Check that referenced asset files actually exist.
+		FString DependencyFilename;
+		FPackageName::TryConvertLongPackageNameToFilename(Dependency.ToString(), DependencyFilename, FPackageName::GetAssetPackageExtension());
+		if (!IFileManager::Get().FileExists(*DependencyFilename))
+		{
+			Args.Add(TEXT("DependencyFileName"), FText::FromString(DependencyFilename));
+			Report->AddError({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
+		}
+
+		// Check for any asset types that need warning about among the dependencies.
+		TArray<FAssetData> PackagedAssets;
+		AssetRegistry.GetAssetsByPackageName(Dependency, PackagedAssets);
+		for (const FAssetData& AssetData : PackagedAssets)
+		{
+			const UClass* AssetClass = AssetData.GetClass();
+			if (!AssetClass)
+			{
+				continue;
+			}
+
+			if (AssetClass->IsChildOf<UTexture>())
+			{
+				if (UTexture* Texture = Cast<UTexture>(AssetData.GetAsset()))
 				{
-					if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+					// Ignore the default placeholder textures in Assemblies
+					if (Texture->VirtualTextureStreaming && !AssetData.GetObjectPathString().Contains(TEXT("/Common/Lookdev_UHM/Common/Textures/Placeholders/")))
 					{
-						// Check that referenced asset files actually exist
-						FString DependencyFilename;
-						FPackageName::TryConvertLongPackageNameToFilename(Dependency.ToString(), DependencyFilename, FPackageName::GetAssetPackageExtension());
-						if (!IFileManager::Get().FileExists(*DependencyFilename))
-						{
-							Args.Add(TEXT("DependencyFileName"), FText::FromString(DependencyFilename));
-							Report->AddError({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
-						}
-
-						// Check for any asset types that need warning about amongst the dependencies
-						TArray<FAssetData> PackagedAssets;
-						AssetRegistry.GetAssetsByPackageName(Dependency, PackagedAssets);
-						for (const FAssetData& AssetData : PackagedAssets)
-						{
-							if (const UClass* AssetClass = AssetData.GetClass())
-							{
-								if (AssetClass->IsChildOf<UTexture>())
-								{
-									if (UTexture* Texture = Cast<UTexture>(AssetData.GetAsset()))
-									{
-										// Ignore the default placeholder textures in Assemblies
-										if (Texture->VirtualTextureStreaming && !AssetData.GetObjectPathString().Contains(TEXT("/Common/Lookdev_UHM/Common/Textures/Placeholders/")))
-										{
-											// Count all textures using VT
-											Report->AddWarning({FText::Format(LOCTEXT("ItemUsesVirtualTexturesWarning", "The Texture {ShortDependencyName} uses Virtual Texture Streaming. This may not work correctly in projects which do not have Virtual Texture support enabled."), Args), Texture});
-										}
-									}
-								}
-								else if (AssetClass->IsChildOf<UMaterial>())
-								{
-									// Only need to check for Materials that are directly defined in the package. MIs that use these don't need additional warnings
-									// and MIs that use Materials from approved packages are not the package author's responsibility.
-									if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
-									{
-										const UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
-										if (EditorOnlyData && EditorOnlyData->FrontMaterial.IsConnected())
-										{
-											// Count all materials that require substrate enabled
-											Report->AddWarning({FText::Format(LOCTEXT("ItemUsesSubstrateMaterialsWarning", "The Material {ShortDependencyName} uses Substrate. This will not work correctly in projects which do not have Substrate support enabled."), Args), Material});
-										}
-									}
-								}
-							}
-						}
+						// Count all textures using VT
+						Report->AddWarning({FText::Format(LOCTEXT("ItemUsesVirtualTexturesWarning", "The Texture {ShortDependencyName} uses Virtual Texture Streaming. This may not work correctly in projects which do not have Virtual Texture support enabled."), Args), Texture});
 					}
-
-					ToProcess.Enqueue(Dependency);
+				}
+			}
+			else if (AssetClass->IsChildOf<UMaterial>())
+			{
+				// Only check Materials directly defined in the package. MIs that use these
+				// don't need additional warnings, and MIs that use Materials from approved
+				// packages are not the package author's responsibility.
+				if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
+				{
+					const UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
+					if (EditorOnlyData && EditorOnlyData->FrontMaterial.IsConnected())
+					{
+						// Count all materials that require substrate enabled
+						Report->AddWarning({FText::Format(LOCTEXT("ItemUsesSubstrateMaterialsWarning", "The Material {ShortDependencyName} uses Substrate. This will not work correctly in projects which do not have Substrate support enabled."), Args), Material});
+					}
 				}
 			}
 		}
-	}
 
-	// Check all files in the folder are included in the package
-	FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
-	TArray<FString> PackageFiles;
-	IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
-	bool bFirstAdditionalFile = true;
-	for (const FString& File : PackageFiles)
+		return EVisitResult::Follow;
+	},
+		&SeenPackages);
+
+	// Orphan-files-in-folder scan only makes sense where a packaging folder convention
+	// is still mandated — i.e. CharacterAssembly's BP_<Name>/ + Common/ layout.
+	if (bIsCharacterAssembly)
 	{
-		Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
-		// Extra bundled files
-		if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
+		const FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
+		TArray<FString> PackageFiles;
+		IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
+		bool bFirstAdditionalFile = true;
+		for (const FString& File : PackageFiles)
 		{
-			// Embedded DNA files
-			continue;
-		}
-		if (FPaths::GetPath(FPaths::GetPath(File)) == RootFilepath && FPaths::GetCleanFilename(File) == TEXT("VersionInfo.txt"))
-		{
-			// Embedded Version data
-			continue;
-		}
-		FName PackageName(FPackageName::FilenameToLongPackageName(File));
-		if (!Seen.Contains(PackageName))
-		{
-			if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
+			Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
+			// Extra bundled files
+			if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
 			{
-				Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
+				// Embedded DNA files
+				continue;
 			}
-			if (bFirstAdditionalFile)
+			if (FPaths::GetPath(FPaths::GetPath(File)) == RootFilepath && FPaths::GetCleanFilename(File) == TEXT("VersionInfo.txt"))
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("ExtraFilesInPackageFolder", "The packaging folder contains files not referenced by the main asset {AssetName}. These files will not be included in the package. See the info section for further details."), Args), ToVerify});
-				bFirstAdditionalFile = false;
+				// Embedded Version data
+				continue;
 			}
-			Report->AddInfo({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The unreferenced file {AdditionalFileName} is in the packaging folder."), Args), ToVerify});
+			FName PackageName(FPackageName::FilenameToLongPackageName(File));
+			if (!SeenPackages.Contains(PackageName))
+			{
+				if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
+				{
+					Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
+				}
+				if (bFirstAdditionalFile)
+				{
+					Report->AddWarning({FText::Format(LOCTEXT("ExtraFilesInPackageFolder", "The packaging folder contains files not referenced by the main asset {AssetName}. These files will not be included in the package. See the info section for further details."), Args), ToVerify});
+					bFirstAdditionalFile = false;
+				}
+				Report->AddInfo({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The unreferenced file {AdditionalFileName} is in the packaging folder."), Args), ToVerify});
+			}
 		}
 	}
 }
