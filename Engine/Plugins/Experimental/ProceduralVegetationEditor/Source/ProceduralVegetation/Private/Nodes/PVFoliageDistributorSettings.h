@@ -41,29 +41,29 @@ protected:
  
 private:
  
-	UPROPERTY(EditAnywhere, Category="Distribution Settings Mode", meta=(PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="Distribution Settings Mode", meta=(PCG_Overridable, Tooltip="Choose between hormone-based or parametric placement.\n\nHormone Based: leverages the Grower's growth data in order to produce more botanically correct and realistic foliage that mirrors the growth simulation. Parametric: gradient and ramp based control for more artisic control whith less reliance on botanical properties."))
 	EPVDistributionSettingsMode Mode = EPVDistributionSettingsMode::HormoneBasedSettings;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Settings",
-		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::ParametricSettings", EditConditionHides))
+		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::ParametricSettings", EditConditionHides, Tooltip="Parametric distribution rules using ramps and gradients."))
 	FPVDistributionParametricParams ParametricSettings;
 
 	UPROPERTY(EditAnywhere, Category="Hormone Based Settings",
-		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::HormoneBasedSettings", EditConditionHides))
+		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::HormoneBasedSettings", EditConditionHides, Tooltip="Hormone-driven distribution rules using the Grower's growth data."))
 	FPVDistributionHormoneBasedParams HormoneBasedSettings;
 
 	UPROPERTY(EditAnywhere, Category="Vector Settings",
-		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
+		meta=(PCG_NotOverridable, ShowOnlyInnerProperties, Tooltip="Orientation rules: aim direction, face direction, roll/pitch/yaw."))
 	FPVDistributionVectorParams VectorSettings;
 
 	UPROPERTY(EditAnywhere, Category="ConditionSettings",
-		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
+		meta=(PCG_NotOverridable, ShowOnlyInnerProperties, Tooltip="Per-condition filters (Light, Scale, UpAlignment, Tip, Health, Height, Generation)."))
 	FPVDistributionConditionParams ConditionSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, Tooltip="Random seed for the distributor.\n\nIndependent of the Grower's RandomSeed. Same seed = identical foliage layout."))
 	int32 RandomSeed = 123456;
 
-	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, ClampMin = 0, UIMin = 0, UIMax = 100))
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, ClampMin = 0, UIMin = 0, UIMax = 100, Tooltip="Distance from previous foliage to mask out new placement.\n\nWhen chaining multiple Foliage Distributors, this prevents the new one from placing too close to existing foliage. 0 = no masking. Higher values create larger clear zones."))
 	float ChainMaskDistance = 0.f;
 	
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(ToolTip="Offset spawned foliage along the trunk thickness", PCG_Overridable, UIMin=0.0f, UIMax=1.0f))

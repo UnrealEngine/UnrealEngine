@@ -35,12 +35,9 @@ FText UPVFoliageDistributorSettings::GetDefaultNodeTitle() const
 FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"Allows the user to customize the distribution of the foliage. \n"
-		"Ethylene plays a key role in plant aging and leaf abscission (falling).\n"
-		"EthyleneThreshold: Defines how sensitive the procedural system is to \"ethylene levels.\"\n"
-		"\tHigher Threshold = more buds/branches retained, making the plant denser and bushier.\n"
-		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+		"Place foliage meshes onto a meshed plant using hormone-based or parametric rules."
+		"\n\n"
+		"Takes growth data from a Grower plus a Foliage Palette and produces foliage instances (each instance = one foliage-mesh transform). Choose between two distribution modes: Hormone Based (uses the simulation's growth data — natural feel) or Parametric (gradient and ramp based settings for more artistic control)."
 	);
 }
 
