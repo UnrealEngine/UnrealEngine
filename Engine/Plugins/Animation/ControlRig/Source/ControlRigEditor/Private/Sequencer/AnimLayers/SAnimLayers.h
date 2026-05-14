@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EditorUndoClient.h"
 #include "EditMode/ControlRigBaseDockableView.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
@@ -18,7 +19,7 @@ class UAnimLayers;
 enum class EMovieSceneDataChangeType;
 
 
-class SAnimLayers : public FControlRigBaseDockableView, public SCompoundWidget
+class SAnimLayers : public FControlRigBaseDockableView, public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 {
 	SLATE_BEGIN_ARGS(SAnimLayers) {}
 	SLATE_END_ARGS()
@@ -35,6 +36,11 @@ class SAnimLayers : public FControlRigBaseDockableView, public SCompoundWidget
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
 
 private:
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
+
 	void HandleOnControlRigBound(UControlRig* InControlRig);
 	void HandleOnObjectBoundToControlRig(UObject* InObject);
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected) override;

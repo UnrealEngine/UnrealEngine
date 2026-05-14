@@ -460,42 +460,25 @@ FText FAnimLayerSourceUIEntry::GetTypeToText() const
 	return FText();
 }
 
-namespace UE::AnimLayers
-{
-	/** Handles deletion */
-	template <typename ListType, typename ListElementType>
-	class SAnimLayersBaseListView : public ListType
-	{
-	public:
-		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
-		{
-			if (InKeyEvent.GetKey() == EKeys::Delete || InKeyEvent.GetKey() == EKeys::BackSpace)
-			{
-				TArray<ListElementType> SelectedItem = ListType::GetSelectedItems();
-				for (ListElementType Item : SelectedItem)
-				{
-					Item->DeleteAnimLayer();
-				}
-				
-				return FReply::Handled();
-			}
+class FAnimLayerSourcesView;
 
-			return FReply::Unhandled();
-		}
-	};
-}
-
-class SAnimLayerListView : public UE::AnimLayers::SAnimLayersBaseListView<STreeView<FAnimLayerSourceUIEntryPtr>, FAnimLayerSourceUIEntryPtr>
+/** List view that routes Delete/Backspace through the owning view for a unified transaction + refresh. */
+class SAnimLayerListView : public STreeView<FAnimLayerSourceUIEntryPtr>
 {
 public:
-	void Construct(const FArguments& InArgs)
-	{
-		UE::AnimLayers::SAnimLayersBaseListView<STreeView<FAnimLayerSourceUIEntryPtr>, FAnimLayerSourceUIEntryPtr>::Construct(InArgs);
-	}
+	void SetSourcesView(TSharedPtr<FAnimLayerSourcesView> InSourcesView) { WeakSourcesView = InSourcesView; }
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+private:
+	TWeakPtr<FAnimLayerSourcesView> WeakSourcesView;
 };
 
 class FAnimLayerSourcesView : public TSharedFromThis<FAnimLayerSourcesView>
 {
+	// Routes keyboard Delete through the private menu handler.
+	friend class SAnimLayerListView;
+
 public:
 	FAnimLayerSourcesView();
 
@@ -1142,6 +1125,19 @@ void FAnimLayerSourcesView::CreateSourcesListView()
 		);
 }
 
+FReply SAnimLayerListView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::Delete || InKeyEvent.GetKey() == EKeys::BackSpace)
+	{
+		if (TSharedPtr<FAnimLayerSourcesView> PinnedView = WeakSourcesView.Pin())
+		{
+			PinnedView->DeleteAnimLayer();
+			return FReply::Handled();
+		}
+	}
+	return STreeView<FAnimLayerSourceUIEntryPtr>::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
 void FAnimLayerSourcesView::AddSelected()
 {
 	TArray<FAnimLayerSourceUIEntryPtr> Selected;
@@ -1165,6 +1161,11 @@ void FAnimLayerSourcesView::RemoveSelected()
 		for (const FAnimLayerSourceUIEntryPtr& Ptr : Selected)
 		{
 			Ptr->RemoveSelected();
+		}
+
+		if (Controller)
+		{
+			Controller->RefreshSourceData(true);
 		}
 	}
 }
@@ -1194,6 +1195,11 @@ void FAnimLayerSourcesView::DeleteAnimLayer()
 		{
 			Ptr->DeleteAnimLayer();
 		}
+
+		if (Controller)
+		{
+			Controller->RefreshSourceData(true);
+		}
 	}
 }
 void FAnimLayerSourcesView::Duplicate()
@@ -1206,6 +1212,11 @@ void FAnimLayerSourcesView::Duplicate()
 		for (const FAnimLayerSourceUIEntryPtr& Ptr : Selected)
 		{
 			Ptr->Duplicate();
+		}
+
+		if (Controller)
+		{
+			Controller->RefreshSourceData(true);
 		}
 	}
 }
@@ -1330,6 +1341,11 @@ FReply FAnimLayerSourcesView::OnAcceptDrop(
 	TargetIndex = UE::AIE::ConvertUIIndexIntoAnimIndex(TargetIndex, AnimLayers->AnimLayers.Num());
 
 	AnimLayers->ReorderAnimLayers(SequencerPtr.Get(), DraggedElement->GetAnimLayerIndex(), TargetIndex);
+
+	if (Controller)
+	{
+		Controller->RefreshSourceData(true);
+	}
 
 	return FReply::Handled();
 }
@@ -1550,10 +1566,16 @@ void FAnimLayerSourcesView::MergeLayers()
 			if (LayersToMerge.Num() > 1)
 			{
 			
-				FMergeAnimLayersCB MergeCB = FMergeAnimLayersCB::CreateLambda([AnimLayers,LayersToMerge](TSharedPtr<ISequencer>& InSequencer,const FMergeAnimLayerSettings& InSettings)
+				FMergeAnimLayersCB MergeCB = FMergeAnimLayersCB::CreateLambda([AnimLayers, LayersToMerge, WeakThis = AsWeak()](TSharedPtr<ISequencer>& InSequencer, const FMergeAnimLayerSettings& InSettings)
 				{
 					AnimLayers->MergeAnimLayers(InSequencer, LayersToMerge, &InSettings);
-
+					if (TSharedPtr<FAnimLayerSourcesView> PinnedView = WeakThis.Pin())
+					{
+						if (PinnedView->Controller)
+						{
+							PinnedView->Controller->RefreshSourceData(true);
+						}
+					}
 				});
 
 
@@ -1806,6 +1828,7 @@ FAnimLayerController::FAnimLayerController()
 {
 
 	SourcesView = MakeShared<FAnimLayerSourcesView>();
+	SourcesView->SourcesListView->SetSourcesView(SourcesView);
 	RebuildSourceList();
 }
 
@@ -2288,6 +2311,24 @@ void SAnimLayers::HandleControlAdded(UControlRig* ControlRig, bool bIsAdded)
 				Binding->OnControlRigBind().RemoveAll(this);
 			}
 		}
+	}
+}
+
+void SAnimLayers::PostUndo(bool bSuccess)
+{
+	if (AnimLayerController.IsValid())
+	{
+		constexpr bool bRefreshUI = true;
+		AnimLayerController->RefreshSourceData(bRefreshUI);
+	}
+}
+
+void SAnimLayers::PostRedo(bool bSuccess)
+{
+	if (AnimLayerController.IsValid())
+	{
+		constexpr bool bRefreshUI = true;
+		AnimLayerController->RefreshSourceData(bRefreshUI);
 	}
 }
 
