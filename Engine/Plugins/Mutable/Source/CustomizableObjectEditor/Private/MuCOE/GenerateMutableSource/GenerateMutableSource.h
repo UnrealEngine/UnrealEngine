@@ -69,7 +69,6 @@ struct FAnimBpOverridePhysicsAssetsInfo;
 struct FMutableGraphGenerationContext;
 struct FMutableParameterData;
 struct FMutableRefSkeletalMeshData;
-struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
 enum class EPinMode;
 enum class ETableCompilationFilterOperationType : uint8;
@@ -548,8 +547,6 @@ struct FMutableCompilationContext
 
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
 
-	/** Data used for SkinWeightProfiles reconstruction. */
-	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
 	
 	/** Only Mesh Components (no passthrough). */
 	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
@@ -560,10 +557,6 @@ private:
 
 	/** Non-owned reference to the compiler object */
 	TWeakPtr<FCustomizableObjectCompiler> WeakCompiler;
-
-	/** */
-	TMap<uint32, FName> UniqueSkinWeightProfileIds;
-	TMap<FName, uint32> RemappedSkinWeightProfileIds;
 
 public:
 
@@ -581,8 +574,6 @@ public:
 
 	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
 
-	/** */
-	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
 };
 
 

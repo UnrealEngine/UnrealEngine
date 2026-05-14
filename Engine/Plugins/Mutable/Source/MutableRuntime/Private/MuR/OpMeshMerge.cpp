@@ -589,6 +589,277 @@ namespace OpMeshMergeClothInternal
 	}
 } // namespace OpMeshMergeClothInternal
 
+namespace SkinWeightProfilesInternal
+{
+	void GatherMergedSkinWeightProfilesMetadata(TConstArrayView<TManagedPtr<const FMesh>> Meshes, 
+		TArray<FSkinWeightProfile>& ProfilesWithMetadata, TArray<TArray<const FSkinWeightProfile*>>& SourceProfilesPerProfile)
+	{
+		ProfilesWithMetadata.Reset(8);
+		SourceProfilesPerProfile.Reset(8);
+
+		TArray<FName, TInlineAllocator<8>> ProfileNames;
+		
+		// Iterate all meshes to find the final list of merged SkinWeightProfiles.
+		// Fill the metadata of the merged profiles and collect the source profiles contributing to each one. 
+		const int32 NumMeshes = Meshes.Num();
+		for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+		{
+			const TManagedPtr<const FMesh>& Mesh = Meshes[MeshIndex];
+			if (!Mesh || Mesh->SkinWeightProfiles.IsEmpty())
+			{
+				continue;
+			}
+
+			for (const FSkinWeightProfile& SourceProfile : Mesh->SkinWeightProfiles)
+			{
+				if (SourceProfile.VertexIndexToInfluenceOffset.IsEmpty())
+				{
+					continue;
+				}
+
+				int32 ProfileIndex = ProfileNames.Find(SourceProfile.Name);
+				if (ProfileIndex == INDEX_NONE)
+				{
+					ProfileIndex = ProfileNames.Add(SourceProfile.Name);
+					
+					ProfilesWithMetadata.AddDefaulted();
+					SourceProfilesPerProfile.AddDefaulted();
+
+					// SourceProfilesPerProfile must match the number of meshes. Init to nullptr. 
+					SourceProfilesPerProfile[ProfileIndex].Init(nullptr, Meshes.Num());
+				}
+
+				FSkinWeightProfile& Profile = ProfilesWithMetadata[ProfileIndex];
+				Profile.Name = SourceProfile.Name;
+
+				if (SourceProfile.bDefaultProfile)
+				{
+					if (Profile.bDefaultProfile)
+					{
+						Profile.DefaultProfileFromLODIndex = FMath::Min(Profile.DefaultProfileFromLODIndex, SourceProfile.DefaultProfileFromLODIndex);
+					}
+					else
+					{
+						Profile.bDefaultProfile = true;
+						Profile.DefaultProfileFromLODIndex = SourceProfile.DefaultProfileFromLODIndex;
+					}
+				}
+
+				Profile.NumBoneInfluences = FMath::Max(Profile.NumBoneInfluences, SourceProfile.NumBoneInfluences);
+				Profile.bUse16BitBoneIndex = Profile.bUse16BitBoneIndex || SourceProfile.bUse16BitBoneIndex;
+				Profile.bUse16BitBoneWeight = Profile.bUse16BitBoneWeight || SourceProfile.bUse16BitBoneWeight;
+
+				SourceProfilesPerProfile[ProfileIndex][MeshIndex] = &SourceProfile;
+			}
+		}
+	}
+
+	struct FSkinWeightProfileView
+	{
+		FName Name;
+
+		uint8 NumBoneInfluences = 0;
+		bool bUse16BitBoneIndex = false;
+		bool bUse16BitBoneWeight = false;
+
+		TArray<uint8>* BoneIDs = nullptr;
+		TArray<uint8>* BoneWeights = nullptr;
+
+		// Mutable uses an array and the SkeletalMesh a map
+		TMap<int32, int32>* VertexIndexToInfluenceOffsetMap = nullptr;
+		TArray<FSkinWeightProfile::FVertexInfo>* VertexIndexToInfluenceOffset = nullptr;
+	};
+
+	void MergeSkinWeightProfiles(FSkinWeightProfileView& Result, TConstArrayView<const FSkinWeightProfile*> SourceProfiles, TConstArrayView<int32> NumVerticesPerMesh)
+	{
+		uint32 NumWeights = 0;
+		uint32 NumVertexIndexToInfluenceOffsets = 0;
+
+		check(Result.BoneIDs);
+		check(Result.BoneWeights);
+		check(Result.VertexIndexToInfluenceOffset || Result.VertexIndexToInfluenceOffsetMap);
+		check(SourceProfiles.Num() == NumVerticesPerMesh.Num());
+
+		// Accumulate the number of weights/influences and vertex infos to allocate.
+		for (const FSkinWeightProfile* SourceProfile : SourceProfiles)
+		{
+			if (!SourceProfile)
+			{
+				continue;
+			}
+
+			if (SourceProfile->NumBoneInfluences == 0)
+			{
+				check(false);
+				continue;
+			}
+
+			check(Result.Name == SourceProfile->Name);
+
+			const int32 BoneIndexSize = SourceProfile->bUse16BitBoneIndex ? sizeof(uint16) : sizeof(uint8);
+			NumWeights += SourceProfile->BoneIDs.Num() / (SourceProfile->NumBoneInfluences * BoneIndexSize);
+			NumVertexIndexToInfluenceOffsets += SourceProfile->VertexIndexToInfluenceOffset.Num();
+		}
+
+		const uint8 NumInfluences = Result.NumBoneInfluences;
+		const bool b16BitBoneIndices = Result.bUse16BitBoneIndex;
+		const bool b16BitBoneWeights = Result.bUse16BitBoneWeight;
+
+		const int32 BoneIndexByteSize = b16BitBoneIndices ? sizeof(uint16) : sizeof(uint8);
+		const int32 BoneWeightByteSize = b16BitBoneWeights ? sizeof(uint16) : sizeof(uint8);
+
+		const uint8 BoneIndicesStride = NumInfluences * BoneIndexByteSize;
+		const uint8 BoneWeightsStride = NumInfluences * BoneWeightByteSize;
+
+		Result.BoneIDs->SetNumUninitialized(NumWeights * BoneIndicesStride);
+		Result.BoneWeights->SetNumUninitialized(NumWeights * BoneWeightsStride);
+
+		int32 BoneWeightsIndex = 0;
+		int32 BaseVertexOffset = 0;
+
+		const int32 NumProfiles = SourceProfiles.Num();
+		for (int32 ProfileIndex = 0; ProfileIndex < NumProfiles; ++ProfileIndex)
+		{
+			const FSkinWeightProfile* SourceProfile = SourceProfiles[ProfileIndex];
+			if (!SourceProfile)
+			{
+				BaseVertexOffset += NumVerticesPerMesh[ProfileIndex];
+				continue;
+			}
+
+			if (SourceProfile->NumBoneInfluences == 0)
+			{
+				BaseVertexOffset += NumVerticesPerMesh[ProfileIndex];
+				check(false);
+				continue;
+			}
+
+			// BoneIndices channel info
+			const uint8 SourceBoneIndexByteSize = SourceProfile->bUse16BitBoneIndex ? 2 : 1;
+			const uint8 SourceBoneIndicesStride = SourceBoneIndexByteSize * SourceProfile->NumBoneInfluences;
+
+			// BoneWeights channel info
+			const uint8 SourceBoneWeightByteSize = SourceProfile->bUse16BitBoneWeight ? 2 : 1;
+			const uint8 SourceBoneWeightsStride = SourceBoneWeightByteSize * SourceProfile->NumBoneInfluences;
+
+			check(SourceProfile->NumBoneInfluences <= NumInfluences);
+			check(SourceProfile->BoneIDs.Num() + BoneWeightsIndex * BoneIndicesStride <= Result.BoneIDs->Num());
+			check(SourceProfile->BoneWeights.Num() + BoneWeightsIndex * BoneWeightsStride <= Result.BoneWeights->Num());
+
+			const int32 SourceNumBoneWeights = SourceProfile->BoneIDs.Num() / SourceBoneIndicesStride;
+
+			// Copy Bone IDs. May add padding if source data has less influences.
+			if (BoneIndexByteSize == SourceBoneIndexByteSize)
+			{
+				if (NumInfluences == SourceProfile->NumBoneInfluences)
+				{
+					FMemory::Memcpy(Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride, SourceProfile->BoneIDs.GetData(), SourceProfile->BoneIDs.Num());
+				}
+				else
+				{
+					uint8* BoneIDsData = Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride;
+					const uint8* SourceBoneIDsData = SourceProfile->BoneIDs.GetData();
+
+					for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+					{
+						FMemory::Memzero(BoneIDsData, BoneIndicesStride);
+						FMemory::Memcpy(BoneIDsData, SourceBoneIDsData, SourceBoneIndicesStride);
+
+						BoneIDsData += BoneIndicesStride;
+						SourceBoneIDsData += SourceBoneIndicesStride;
+					}
+				}
+			}
+			else
+			{
+				check(b16BitBoneIndices && !SourceProfile->bUse16BitBoneIndex); // Result must be the type with more bits
+
+				uint16* TypedDestBoneIDs = reinterpret_cast<uint16*>(Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride);
+				const uint8* SourceBoneIDsData = SourceProfile->BoneIDs.GetData();
+
+				for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+				{
+					FMemory::Memzero(TypedDestBoneIDs, BoneIndicesStride);
+
+					for (int32 InfluenceIndex = 0; InfluenceIndex < SourceProfile->NumBoneInfluences; ++InfluenceIndex)
+					{
+						*(TypedDestBoneIDs + InfluenceIndex) = *(SourceBoneIDsData + InfluenceIndex);
+					}
+
+					TypedDestBoneIDs += NumInfluences;
+					SourceBoneIDsData += SourceBoneIndicesStride;
+				}
+			}
+
+			// Copy Bone Weights. May add padding if source data has less influences.
+			if (BoneWeightByteSize == SourceBoneWeightByteSize)
+			{
+				if (NumInfluences == SourceProfile->NumBoneInfluences)
+				{
+					FMemory::Memcpy(Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride, SourceProfile->BoneWeights.GetData(), SourceProfile->BoneWeights.Num());
+				}
+				else
+				{
+					uint8* DestBoneWeights = Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride;
+					const uint8* SourceBoneWeights = SourceProfile->BoneWeights.GetData();
+
+					for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+					{
+						FMemory::Memzero(DestBoneWeights, BoneWeightsStride);
+						FMemory::Memcpy(DestBoneWeights, SourceBoneWeights, SourceBoneWeightsStride);
+
+						DestBoneWeights += BoneWeightsStride;
+						SourceBoneWeights += SourceBoneWeightsStride;
+					}
+				}
+			}
+			else
+			{
+				check(b16BitBoneWeights && !SourceProfile->bUse16BitBoneWeight);  // Result must be the type with more bits
+
+				uint16* TypedDestBoneWeights = reinterpret_cast<uint16*>(Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride);
+				const uint8* SourceBoneWeights = SourceProfile->BoneWeights.GetData();
+
+				for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+				{
+					FMemory::Memzero(TypedDestBoneWeights, BoneWeightsStride);
+
+					for (int32 InfluenceIndex = 0; InfluenceIndex < SourceProfile->NumBoneInfluences; ++InfluenceIndex)
+					{
+						*(TypedDestBoneWeights +InfluenceIndex) = static_cast<uint16>(*(SourceBoneWeights + InfluenceIndex)) * 257;
+					}
+
+					TypedDestBoneWeights += NumInfluences;
+					SourceBoneWeights += SourceBoneWeightsStride;
+				}
+			}
+
+			// Add VertexIndex to Influence Offset 
+			if (Result.VertexIndexToInfluenceOffsetMap)
+			{
+				Result.VertexIndexToInfluenceOffsetMap->Reserve(NumVertexIndexToInfluenceOffsets);
+
+				for (const FSkinWeightProfile::FVertexInfo& VertexInfo : SourceProfile->VertexIndexToInfluenceOffset)
+				{
+					Result.VertexIndexToInfluenceOffsetMap->Add(VertexInfo.VertexIndex + BaseVertexOffset, VertexInfo.InfluenceOffset + BoneWeightsIndex);
+				}
+			}
+			else if (Result.VertexIndexToInfluenceOffset)
+			{
+				Result.VertexIndexToInfluenceOffset->Reserve(NumVertexIndexToInfluenceOffsets);
+
+				for (const FSkinWeightProfile::FVertexInfo& VertexInfo : SourceProfile->VertexIndexToInfluenceOffset)
+				{
+					Result.VertexIndexToInfluenceOffset->Emplace(VertexInfo.VertexIndex + BaseVertexOffset, VertexInfo.InfluenceOffset + BoneWeightsIndex);
+				}
+			}
+
+			BoneWeightsIndex += SourceNumBoneWeights;
+			BaseVertexOffset += NumVerticesPerMesh[ProfileIndex];
+		}
+	}
+}
+
 	void MergeSkeletons(FSkeleton& Base, const FSkeleton& Other, TArray<int32>& OutRemappedOtherBoneIndices)
 	{
 		const int32 NumBonesBaseBeforeMerge = Base.GetNumBones();
@@ -614,7 +885,7 @@ namespace OpMeshMergeClothInternal
 	}
 
 	
-	void MeshMerge(FMesh* Result, const FMesh* pFirst, const FMesh* pSecond, bool bMergeSurfaces)
+	void MeshMerge(FMesh* Result, const TManagedPtr<const FMesh>& pFirst, const TManagedPtr<const FMesh>& pSecond, bool bMergeSurfaces)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshMerge);
 
@@ -1707,6 +1978,45 @@ namespace OpMeshMergeClothInternal
 		}
 
 
+		// SkinWeightProfiles
+		//-----------------
+		{
+			TArray<TManagedPtr<const FMesh>, TInlineAllocator<2>> Meshes({pFirst, pSecond});
+
+			TArray<TArray<const FSkinWeightProfile*>> SourceProfilesPerProfile;
+			SkinWeightProfilesInternal::GatherMergedSkinWeightProfilesMetadata(Meshes, Result->SkinWeightProfiles, SourceProfilesPerProfile);
+
+			if (Result->SkinWeightProfiles.Num())
+			{
+				TArray<int32, TInlineAllocator<2>> NumVerticesPerMesh;
+				NumVerticesPerMesh.SetNumZeroed(2);
+				NumVerticesPerMesh[0] = pFirst ? pFirst->GetVertexCount() : 0;
+				NumVerticesPerMesh[1] = pSecond ? pSecond->GetVertexCount() : 0;
+
+				ParallelExecutionUtils::InvokeBatchParallelForUnbalanced(Result->SkinWeightProfiles.Num(),
+					[Result,
+					SourceProfilesPerProfile = TConstArrayView<TArray<const FSkinWeightProfile*>>(SourceProfilesPerProfile),
+					NumVerticesPerMesh = TConstArrayView<int32>(NumVerticesPerMesh)](int32 Index)
+					{
+						FSkinWeightProfile& ResultProfile = Result->SkinWeightProfiles[Index];
+
+						SkinWeightProfilesInternal::FSkinWeightProfileView SkinWeightProfileScratch;
+						SkinWeightProfileScratch.Name = ResultProfile.Name;
+						SkinWeightProfileScratch.NumBoneInfluences = ResultProfile.NumBoneInfluences;
+						SkinWeightProfileScratch.bUse16BitBoneIndex = ResultProfile.bUse16BitBoneIndex;
+						SkinWeightProfileScratch.bUse16BitBoneWeight = ResultProfile.bUse16BitBoneWeight;
+
+						SkinWeightProfileScratch.BoneIDs = &ResultProfile.BoneIDs;
+						SkinWeightProfileScratch.BoneWeights = &ResultProfile.BoneWeights;
+						SkinWeightProfileScratch.VertexIndexToInfluenceOffset = &ResultProfile.VertexIndexToInfluenceOffset;
+						TConstArrayView<const FSkinWeightProfile*> SourceProfiles(SourceProfilesPerProfile[Index]);
+
+						SkinWeightProfilesInternal::MergeSkinWeightProfiles(SkinWeightProfileScratch, SourceProfilesPerProfile[Index], NumVerticesPerMesh);
+					});
+			}
+		}
+
+
 		// Tags
 		Result->GameplayTags = pFirst->GameplayTags;
 
@@ -1952,11 +2262,6 @@ namespace OpMeshMergeClothInternal
 					{
 						BufferType = EBaseMeshBufferType::Color;
 						Result.bHasVertexColors = true;
-						break;
-					}
-					case EMeshBufferSemantic::AltSkinWeight:
-					{
-						ChannelIndex = NumChannels; // Skip AltSkinWeight Profiles 
 						break;
 					}
 					default: 
@@ -2694,8 +2999,34 @@ namespace OpMeshMergeClothInternal
 		}
 
 		// SkinWeightProfiles
-		{	
+		//-----------------
+		{
+			TArray<TArray<const FSkinWeightProfile*>> SourceProfilesPerProfile;
+			SkinWeightProfilesInternal::GatherMergedSkinWeightProfilesMetadata(Meshes, Result->SkinWeightProfiles, SourceProfilesPerProfile);
 
+			if (Result->SkinWeightProfiles.Num())
+			{
+				ParallelExecutionUtils::InvokeBatchParallelForUnbalanced(Result->SkinWeightProfiles.Num(),
+					[Result,
+					SourceProfilesPerProfile = TConstArrayView<TArray<const FSkinWeightProfile*>>(SourceProfilesPerProfile),
+					NumVerticesPerMesh = TConstArrayView<int32>(MeshScratch.NumVerticesPerMesh)](int32 Index)
+					{
+						FSkinWeightProfile& ResultProfile = Result->SkinWeightProfiles[Index];
+
+						SkinWeightProfilesInternal::FSkinWeightProfileView SkinWeightProfileScratch;
+						SkinWeightProfileScratch.Name = ResultProfile.Name;
+						SkinWeightProfileScratch.NumBoneInfluences = ResultProfile.NumBoneInfluences;
+						SkinWeightProfileScratch.bUse16BitBoneIndex = ResultProfile.bUse16BitBoneIndex;
+						SkinWeightProfileScratch.bUse16BitBoneWeight = ResultProfile.bUse16BitBoneWeight;
+
+						SkinWeightProfileScratch.BoneIDs = &ResultProfile.BoneIDs;
+						SkinWeightProfileScratch.BoneWeights = &ResultProfile.BoneWeights;
+						SkinWeightProfileScratch.VertexIndexToInfluenceOffset = &ResultProfile.VertexIndexToInfluenceOffset;
+						TConstArrayView<const FSkinWeightProfile*> SourceProfiles(SourceProfilesPerProfile[Index]);
+
+						SkinWeightProfilesInternal::MergeSkinWeightProfiles(SkinWeightProfileScratch, SourceProfilesPerProfile[Index], NumVerticesPerMesh);
+					});
+			}
 		}
 
 		// Append Surfaces

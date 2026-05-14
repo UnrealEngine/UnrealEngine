@@ -126,14 +126,12 @@ namespace UnrealConversionUtils
 	 * @param Owner - Outer mesh of the LODResource. 
 	 * @param LODIndex - LOD Index of the LODResource.
 	 * @param InMutableMesh - Mutable mesh to be used to initialize the SkinWeightProfilesBuffers.
-	 * @param InActiveProfiles - Profiles to initialize. Values are ProfileID and ProfileName.
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableSkinWeightProfilesBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		USkeletalMesh& Owner,
 		int32 LODIndex,
-		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<TPair<uint32, FName>>& InActiveProfiles
+		const UE::Mutable::Private::FMesh* InMutableMesh
 		);
 
 

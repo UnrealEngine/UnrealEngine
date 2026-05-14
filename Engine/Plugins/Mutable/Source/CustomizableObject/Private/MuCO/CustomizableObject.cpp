@@ -3162,7 +3162,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->PassthroughObjects;
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
-				Arch << ModelResources->SkinWeightProfilesInfo;
 				Arch << ModelResources->ParameterUIDataMap;
 				Arch << ModelResources->StateUIDataMap;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
@@ -3239,21 +3238,6 @@ bool FMutableRefSocket::operator==(const FMutableRefSocket& Other) const
 		bForceAlwaysAnimated == Other.bForceAlwaysAnimated;
 }
 
-
-bool FMutableSkinWeightProfileInfo::operator==(const FMutableSkinWeightProfileInfo& Other) const
-{
-	return Name == Other.Name;
-}
-
-FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info)
-{
-	Ar << Info.Name;
-	Ar << Info.NameId;
-	Ar << Info.DefaultProfile;
-	Ar << Info.DefaultProfileFromLODIndex;
-
-	return Ar;
-}
 
 FIntegerParameterUIData::FIntegerParameterUIData(const FMutableParamUIMetadata& InParamUIMetadata)
 {

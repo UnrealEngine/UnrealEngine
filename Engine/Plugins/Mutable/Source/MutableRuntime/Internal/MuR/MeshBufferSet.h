@@ -128,8 +128,7 @@ namespace UE::Mutable::Private
 		BarycentricCoords,
 		Distance,
 
-		/** Semantics useful for alternative skin weight profiles. */
-		AltSkinWeight,
+		AltSkinWeight_DEPRECATED,
 
 		/** Utility */
 		Count,
