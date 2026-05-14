@@ -34,43 +34,43 @@ UE_TRACE_CHANNEL_DEFINE(AudioMixerChannel, "AudioInsights parameter data (such a
 namespace Audio::Trace::EventLog::ID
 {
 	// Active Sound : Playing Audio
-	const FString SoundStart = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_Playing", "Playing").ToString();
-	const FString SoundStop = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_Stopped", "Stopped").ToString();
+	const FString SoundStart = TEXT("Playing");
+	const FString SoundStop = TEXT("Stopped");
 
 	// Virtualization
-	const FString SoundVirtualized = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_Virtualize", "Virtualized").ToString();
-	const FString SoundRealized = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_Realize", "Realized").ToString();
+	const FString SoundVirtualized = TEXT("Virtualized");
+	const FString SoundRealized = TEXT("Realized");
 
 	// Triggers
-	const FString PlayRequestSoundHandle = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequestedSoundHandle", "Play Request : Sound Handle").ToString();
-	const FString StopRequestedSoundHandle = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopRequestedSoundHandle", "Stop Request : Sound Handle").ToString();
-	
-	const FString PlayRequestAudioComponent = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequestedAudioComponent", "Play Request : Audio Component").ToString();
-	const FString StopRequestAudioComponent = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopRequestedAudioComponent", "Stop Request : Audio Component").ToString();
-	
-	const FString PlayRequestOneShot = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequestedOneShot", "Play Request : One shot").ToString();
-	const FString PlayRequestSoundAtLocation = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequestedSoundAtLocation", "Play Request : Sound at location").ToString();
-	const FString PlayRequestSound2D = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequested2DSound", "Play Request : Play Sound 2D").ToString();
-	const FString PlayRequestSlateSound = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayRequestedSlateSound", "Play Request : Slate Sound").ToString();
-	
-	const FString StopRequestActiveSound = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopRequestedActiveSound", "Stop Request : Active Sound").ToString();
-	const FString StopRequestSoundsUsingResource = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopRequestedSoundsUsingResource", "Stop Request : Sounds using resource").ToString();
-	const FString StopRequestConcurrency = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopRequestedConcurrency", "Stop Request : Concurrency").ToString();
-	
-	const FString PauseSoundRequested = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PauseSoundRequested", "Paused").ToString();
-	const FString ResumeSoundRequested = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_ResumeSoundRequested", "Resumed").ToString();
-	
-	const FString StopAllRequested = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_StopAllRequested", "Stop All").ToString();
-	const FString FlushAudioDeviceRequested = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_FlushAudioDeviceRequested", "Flush Audio Device").ToString();
+	const FString PlayRequestSoundHandle = TEXT("Play Request : Sound Handle");
+	const FString StopRequestedSoundHandle = TEXT("Stop Request : Sound Handle");
 
-	const FString PlayFailedNotPlayable = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedNotPlayable", "Play Failed : Not playable").ToString();
-	const FString PlayFailedOutOfRange = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range").ToString();
-	const FString PlayFailedDebugFiltered = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered").ToString();
-	const FString PlayFailedConcurrency = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency").ToString();
+	const FString PlayRequestAudioComponent = TEXT("Play Request : Audio Component");
+	const FString StopRequestAudioComponent = TEXT("Stop Request : Audio Component");
+
+	const FString PlayRequestOneShot = TEXT("Play Request : One shot");
+	const FString PlayRequestSoundAtLocation = TEXT("Play Request : Sound at location");
+	const FString PlayRequestSound2D = TEXT("Play Request : Play Sound 2D");
+	const FString PlayRequestSlateSound = TEXT("Play Request : Slate Sound");
+
+	const FString StopRequestActiveSound = TEXT("Stop Request : Active Sound");
+	const FString StopRequestSoundsUsingResource = TEXT("Stop Request : Sounds using resource");
+	const FString StopRequestConcurrency = TEXT("Stop Request : Concurrency");
+
+	const FString PauseSoundRequested = TEXT("Paused");
+	const FString ResumeSoundRequested = TEXT("Resumed");
+
+	const FString StopAllRequested = TEXT("Stop All");
+	const FString FlushAudioDeviceRequested = TEXT("Flush Audio Device");
+
+	const FString PlayFailedNotPlayable = TEXT("Play Failed : Not playable");
+	const FString PlayFailedOutOfRange = TEXT("Play Failed : Out of range");
+	const FString PlayFailedDebugFiltered = TEXT("Play Failed : Debug filtered");
+	const FString PlayFailedConcurrency = TEXT("Play Failed : Concurrency");
 
 	// PIE Session
-	const FString PIEStarted = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PIEStarted", "PIE Started").ToString();
-	const FString PIEStopped = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PIEStopped", "PIE Stopped").ToString();
+	const FString PIEStarted = TEXT("PIE Started");
+	const FString PIEStopped = TEXT("PIE Stopped");
 }
 
 // Command to enable logging to display accurate audio render times

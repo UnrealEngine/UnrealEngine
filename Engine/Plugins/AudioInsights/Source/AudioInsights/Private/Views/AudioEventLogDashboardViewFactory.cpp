@@ -42,14 +42,14 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		}
 
-		const FString CategorySoundActivity = LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity").ToString();
-		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
-		const FString CategoryPlayRequests = LOCTEXT("EventLogCategory_PlayRequests", "Play Requests").ToString();
-		const FString CategoryStopRequests = LOCTEXT("EventLogCategory_StopRequests", "Stop Requests").ToString();
-		const FString CategoryPlayErrors = LOCTEXT("EventLogCategory_PlayErrors", "Play Errors").ToString();
-		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
-		const FString CategoryPIESession = LOCTEXT("EventLogCategory_PIESession", "PIE Session").ToString();
-		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
+		const FString CategorySoundActivity = TEXT("Sound Activity");
+		const FString CategoryVirtualization = TEXT("Virtualization");
+		const FString CategoryPlayRequests = TEXT("Play Requests");
+		const FString CategoryStopRequests = TEXT("Stop Requests");
+		const FString CategoryPlayErrors = TEXT("Play Errors");
+		const FString CategoryMessages = TEXT("Messages");
+		const FString CategoryPIESession = TEXT("PIE Session");
+		const FString CategoryCustom = TEXT("Custom");
 
 		const FName CacheStatusColumnID = "CacheStatus";
 		const FName MessageIDColumnID = "MessageID";
@@ -64,6 +64,76 @@ namespace UE::Audio::Insights
 		const FText ClearLogText = LOCTEXT("AudioEventLog_ClearLog_Text", "Clear Log");
 		const FText ClearLogTooltipText = LOCTEXT("AudioEventLog_ClearLog_Tooltip", "Clears the event log for the currently selected world.");
 		const FText CacheStatusColumnDisplayName = LOCTEXT("AudioEventLog_CacheStatus", "Cache Status");
+
+		FText FindLocalizedName(const FString& Key, const TMap<FString, FText>& InBuiltinNames, const TMap<FString, FText>& InExternalNames)
+		{
+			const FText* const Found = InBuiltinNames.Find(Key);
+			if (Found != nullptr)
+			{
+				return *Found;
+			}
+
+			const FText* const ExternalFound = InExternalNames.Find(Key);
+			if (ExternalFound != nullptr)
+			{
+				return *ExternalFound;
+			}
+
+			return FText::FromString(Key);
+		}
+
+		FText GetLocalizedEventTypeName(const FString& EventType, const TMap<FString, FText>& InExternalDisplayNames)
+		{
+			using namespace ::Audio::Trace::EventLog;
+
+			static const TMap<FString, FText> LocalizedNames =
+			{
+				{ ID::SoundStart,                     LOCTEXT("EventLogTraceMessage_Playing", "Playing") },
+				{ ID::SoundStop,                      LOCTEXT("EventLogTraceMessage_Stopped", "Stopped") },
+				{ ID::SoundVirtualized,               LOCTEXT("EventLogTraceMessage_Virtualize", "Virtualized") },
+				{ ID::SoundRealized,                  LOCTEXT("EventLogTraceMessage_Realize", "Realized") },
+				{ ID::PlayRequestSoundHandle,         LOCTEXT("EventLogTraceMessage_PlayRequestedSoundHandle", "Play Request : Sound Handle") },
+				{ ID::StopRequestedSoundHandle,       LOCTEXT("EventLogTraceMessage_StopRequestedSoundHandle", "Stop Request : Sound Handle") },
+				{ ID::PlayRequestAudioComponent,      LOCTEXT("EventLogTraceMessage_PlayRequestedAudioComponent", "Play Request : Audio Component") },
+				{ ID::StopRequestAudioComponent,      LOCTEXT("EventLogTraceMessage_StopRequestedAudioComponent", "Stop Request : Audio Component") },
+				{ ID::PlayRequestOneShot,             LOCTEXT("EventLogTraceMessage_PlayRequestedOneShot", "Play Request : One shot") },
+				{ ID::PlayRequestSoundAtLocation,     LOCTEXT("EventLogTraceMessage_PlayRequestedSoundAtLocation", "Play Request : Sound at location") },
+				{ ID::PlayRequestSound2D,             LOCTEXT("EventLogTraceMessage_PlayRequested2DSound", "Play Request : Play Sound 2D") },
+				{ ID::PlayRequestSlateSound,          LOCTEXT("EventLogTraceMessage_PlayRequestedSlateSound", "Play Request : Slate Sound") },
+				{ ID::StopRequestActiveSound,         LOCTEXT("EventLogTraceMessage_StopRequestedActiveSound", "Stop Request : Active Sound") },
+				{ ID::StopRequestSoundsUsingResource, LOCTEXT("EventLogTraceMessage_StopRequestedSoundsUsingResource", "Stop Request : Sounds using resource") },
+				{ ID::StopRequestConcurrency,         LOCTEXT("EventLogTraceMessage_StopRequestedConcurrency", "Stop Request : Concurrency") },
+				{ ID::PauseSoundRequested,            LOCTEXT("EventLogTraceMessage_PauseSoundRequested", "Paused") },
+				{ ID::ResumeSoundRequested,           LOCTEXT("EventLogTraceMessage_ResumeSoundRequested", "Resumed") },
+				{ ID::StopAllRequested,               LOCTEXT("EventLogTraceMessage_StopAllRequested", "Stop All") },
+				{ ID::FlushAudioDeviceRequested,      LOCTEXT("EventLogTraceMessage_FlushAudioDeviceRequested", "Flush Audio Device") },
+				{ ID::PlayFailedNotPlayable,          LOCTEXT("EventLogTraceMessage_PlayFailedNotPlayable", "Play Failed : Not playable") },
+				{ ID::PlayFailedOutOfRange,           LOCTEXT("EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range") },
+				{ ID::PlayFailedDebugFiltered,        LOCTEXT("EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered") },
+				{ ID::PlayFailedConcurrency,          LOCTEXT("EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency") },
+				{ ID::PIEStarted,                     LOCTEXT("EventLogTraceMessage_PIEStarted", "PIE Started") },
+				{ ID::PIEStopped,                     LOCTEXT("EventLogTraceMessage_PIEStopped", "PIE Stopped") },
+			};
+
+			return FindLocalizedName(EventType, LocalizedNames, InExternalDisplayNames);
+		}
+
+		FText GetLocalizedCategoryName(const FString& Category, const TMap<FString, FText>& InExternalDisplayNames)
+		{
+			static const TMap<FString, FText> LocalizedNames =
+			{
+				{ CategorySoundActivity, LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity") },
+				{ CategoryVirtualization, LOCTEXT("EventLogCategory_Virtualization", "Virtualization") },
+				{ CategoryPlayRequests,  LOCTEXT("EventLogCategory_PlayRequests", "Play Requests") },
+				{ CategoryStopRequests,  LOCTEXT("EventLogCategory_StopRequests", "Stop Requests") },
+				{ CategoryPlayErrors,    LOCTEXT("EventLogCategory_PlayErrors", "Play Errors") },
+				{ CategoryMessages,      LOCTEXT("EventLogCategory_Messages", "Messages") },
+				{ CategoryPIESession,    LOCTEXT("EventLogCategory_PIESession", "PIE Session") },
+				{ CategoryCustom,        LOCTEXT("EventLogCategory_Custom", "Custom") },
+			};
+
+			return FindLocalizedName(Category, LocalizedNames, InExternalDisplayNames);
+		}
 	} // namespace AudioEventLogPrivate
 
 	const TMap<FString, TSet<FString>> FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters()
@@ -484,7 +554,7 @@ namespace UE::Audio::Insights
 					EventColumnID,
 					{
 						LOCTEXT("AudioEventLog_EventColumnDisplayName", "Event"),
-						[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).EventName); },
+						[this](const IDashboardDataViewEntry& InData) { return GetLocalizedEventTypeName(CastEntry(InData).EventName, ExternalDisplayNames); },
 						nullptr /* GetIconName */,
 						!VisibleColumns.GetIsVisible(EventColumnID) /* bDefaultHidden */,
 						0.2f  /* FillWidth */
@@ -634,7 +704,7 @@ namespace UE::Audio::Insights
 
 			for (const auto& [Category, EventTypes] : InitEventTypeFilters)
 			{
-				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(Category, MakeShared<FFilterCategory>(FText::FromString(Category), FText::GetEmpty()));
+				const TSharedPtr<FFilterCategory>& FilterCategory = FindOrAddFilterCategory(Category);
 				for (const FString& EventType : EventTypes)
 				{
 					Filters.Add(CreateNewEventFilterType(FilterCategory, EventType));
@@ -643,7 +713,7 @@ namespace UE::Audio::Insights
 
 			for (const auto& [Category, EventTypes] : ExternalEventTypeFilters)
 			{
-				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(Category, MakeShared<FFilterCategory>(FText::FromString(Category), FText::GetEmpty()));
+				const TSharedPtr<FFilterCategory>& FilterCategory = FindOrAddFilterCategory(Category);
 				for (const FString& EventType : EventTypes)
 				{
 					Filters.Add(CreateNewEventFilterType(FilterCategory, EventType));
@@ -946,24 +1016,33 @@ namespace UE::Audio::Insights
 		{
 			CreateFilterBarWidget();
 
-			const TSharedPtr<FFilterCategory>& CustomCategory = FilterCategories.FindOrAdd(CategoryCustom, MakeShared<FFilterCategory>(FText::FromString(CategoryCustom), FText::GetEmpty()));
+			const TSharedPtr<FFilterCategory>& CustomCategory = FindOrAddFilterCategory(CategoryCustom);
 			FilterBar->AddFilter(CreateNewEventFilterType(CustomCategory, EventLogEntry.EventName));
 		}
 	}
 
 	TSharedRef<FAudioEventLogFilter> FAudioEventLogDashboardViewFactory::CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType)
 	{
+		using namespace AudioEventLogPrivate;
+
 		static FEventLogFilterID FilterID = 0;
 
 		TSharedPtr<FAudioEventLogFilter> Filter = MakeShared<FAudioEventLogFilter>(FilterID,
 																				   EventType,
-																				   FText::FromString(EventType),
+																				   GetLocalizedEventTypeName(EventType, ExternalDisplayNames),
 																				   NAME_None,
 																				   FText::GetEmpty(),
 																				   FLinearColor::MakeRandomColor(),
 																				   FilterCategory);
 		EventFilterTypes.Add(EventType, FilterID++);
 		return Filter.ToSharedRef();
+	}
+
+	const TSharedPtr<FFilterCategory>& FAudioEventLogDashboardViewFactory::FindOrAddFilterCategory(const FString& CategoryName)
+	{
+		using namespace AudioEventLogPrivate;
+
+		return FilterCategories.FindOrAdd(CategoryName, MakeShared<FFilterCategory>(GetLocalizedCategoryName(CategoryName, ExternalDisplayNames), FText::GetEmpty()));
 	}
 
 	bool FAudioEventLogDashboardViewFactory::PassesEventTypeFilter(const FEventLogFilterID EventLogID) const
@@ -1001,6 +1080,8 @@ namespace UE::Audio::Insights
 
 	void FAudioEventLogDashboardViewFactory::RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
 	{
+		using namespace AudioEventLogPrivate;
+
 		check(IsInGameThread());
 
 		for (const auto& [CategoryName, EventTypes] : InCategoriesToEvents)
@@ -1009,7 +1090,7 @@ namespace UE::Audio::Insights
 
 			if (FilterBar.IsValid() && !EventTypes.IsEmpty())
 			{
-				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(CategoryName, MakeShared<FFilterCategory>(FText::FromString(CategoryName), FText::GetEmpty()));
+				const TSharedPtr<FFilterCategory>& FilterCategory = FindOrAddFilterCategory(CategoryName);
 
 				for (const FString& EventType : EventTypes)
 				{
@@ -1020,6 +1101,13 @@ namespace UE::Audio::Insights
 				}
 			}
 		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::RegisterExternalDisplayNames(const TMap<FString, FText>& InDisplayNames)
+	{
+		check(IsInGameThread());
+
+		ExternalDisplayNames.Append(InDisplayNames);
 	}
 
 	void FAudioEventLogDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FAudioEventLogDashboardEntry&, const FAudioEventLogDashboardEntry&)> Predicate)
@@ -1141,6 +1229,8 @@ namespace UE::Audio::Insights
 
 	void FAudioEventLogDashboardViewFactory::AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)
 	{
+		using namespace AudioEventLogPrivate;
+
 		if (!FilterBar.IsValid())
 		{
 			return;
@@ -1159,7 +1249,7 @@ namespace UE::Audio::Insights
 			const FAudioEventLogCustomEvents* FoundEventTypesFromCachedCategory = CachedCustomEventSettings.Find(SettingsCategoryName);
 
 			// Find the category if it exists, or create a new one if it doesn't
-			const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(SettingsCategoryName, MakeShared<FFilterCategory>(FText::FromString(SettingsCategoryName), FText::GetEmpty()));
+			const TSharedPtr<FFilterCategory>& FilterCategory = FindOrAddFilterCategory(SettingsCategoryName);
 
 			for (const FString& SettingsEvent : SettingsEventTypes.EventNames)
 			{

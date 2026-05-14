@@ -38,6 +38,7 @@ namespace UE::Audio::Insights
 		virtual void RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory) override;
 		virtual void UnregisterDashboardViewFactory(FName InName) override;
 		virtual void RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents) override;
+		virtual void RegisterEventLogDisplayNames(const TMap<FString, FText>& InDisplayNames) override;
 
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 

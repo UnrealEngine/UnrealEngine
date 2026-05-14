@@ -173,6 +173,16 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 	}
 
+	void FAudioInsightsModule::RegisterEventLogDisplayNames(const TMap<FString, FText>& InDisplayNames)
+	{
+#if !WITH_EDITOR
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalDisplayNames(InDisplayNames);
+		}
+#endif // !WITH_EDITOR
+	}
+
 	::Audio::FDeviceId FAudioInsightsModule::GetDeviceId() const
 	{
 		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
