@@ -655,7 +655,7 @@ public:
 	float DistanceToWallOffset = 0.0;
 
 	/** A gain factor that scales the amount of depth of field blur rendered on the wall */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NDisplay, meta = (UIMin=0.0, UIMax=4.0, ClampMin=0.0, ClampMax=4.0))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NDisplay, meta = (UIMin=0.0, UIMax=10.0, ClampMin=0.0, ClampMax=10.0))
 	float DepthOfFieldGain = 1.0;
 
 	/** Look-up texture that encodes the specific amount of compensation used for each combination of wall distance and object distance */
