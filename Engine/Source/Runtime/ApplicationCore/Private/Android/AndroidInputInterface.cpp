@@ -30,6 +30,8 @@ FCriticalSection FAndroidInputInterface::TouchInputCriticalSection;
 TInputDeviceMap<FString> FAndroidInputInterface::InternalDeviceIdMappings;
 TMap<int32, FAndroidInputDeviceInfo> FAndroidInputInterface::InputDeviceInfoMap;
 TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> FAndroidInputInterface::GameControllerDataMap;
+TMap<FInputDeviceId, TWeakPtr<FGenericWindow>> FAndroidInputInterface::InputMappedSurfaces;
+TArray<FInputDeviceId> FAndroidInputInterface::FreeSurfaceInputDeviceIds;
 TArray<int32> FAndroidInputInterface::GameControllerIdMapping;
 
 FName FAndroidInputInterface::InputClassName_DefaultMobileTouch;
@@ -1193,7 +1195,16 @@ void FAndroidInputInterface::SendControllerEvents()
 		
 		FAndroidInputDeviceInfo* TouchDeviceInfo = nullptr;
 		TouchInput Touch = FAndroidInputInterface::TouchInputStack[i];
-		if (Touch.DeviceId > 0)
+		TSharedPtr<FGenericWindow> TouchWindow;
+		if (Touch.InputDeviceId.IsValid())
+		{
+			TouchInputDeviceId = Touch.InputDeviceId;
+			if (TWeakPtr<FGenericWindow>* WindowWeak = InputMappedSurfaces.Find(TouchInputDeviceId))
+			{
+				TouchWindow = WindowWeak->Pin();
+			}
+		}
+		else if (Touch.DeviceId > 0)
 		{
 			TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
 			if (TouchDeviceInfo == nullptr)
@@ -1244,7 +1255,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		switch ( Touch.Type )
 		{
 		case TouchBegan:
-			MessageHandler->OnTouchStarted(nullptr, Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
+			MessageHandler->OnTouchStarted(TouchWindow, Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
 			break;
 		case TouchEnded:
 			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, PlatformUserId, TouchInputDeviceId);
@@ -1484,6 +1495,40 @@ void FAndroidInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEv
 	FScopeLock Lock(&TouchInputCriticalSection);
 
 	FAndroidInputInterface::TouchInputStack.Append(InTouchEvents);
+}
+
+FInputDeviceId FAndroidInputInterface::RegisterSurfaceForTouch(const TSharedRef<FAndroidWindow>& Window)
+{
+	FScopeLock Lock(&TouchInputCriticalSection);
+
+	// Recycle a previously-freed FInputDeviceId when one is available; otherwise allocate a fresh one from the platform mapper.
+	FInputDeviceId DeviceId;
+	if (FreeSurfaceInputDeviceIds.Num() > 0)
+	{
+		DeviceId = FreeSurfaceInputDeviceIds.Pop(EAllowShrinking::No);
+	}
+	else
+	{
+		DeviceId = IPlatformInputDeviceMapper::Get().AllocateNewInputDeviceId();
+	}
+	InputMappedSurfaces.Emplace(DeviceId, TWeakPtr<FGenericWindow>(Window));
+
+	FInputDeviceDescriptor RegistryDescriptor;
+	RegistryDescriptor.HardwareDeviceHandle = DeviceId;
+	RegistryDescriptor.InputDeviceName = InputClassName_DefaultMobileTouch;
+	RegistryDescriptor.HardwareDeviceIdentifier = FName(*HardwareDeviceIdentifier_DefaultMobileTouch);
+	FInputDeviceRegistry::RegisterDevice(RegistryDescriptor);
+
+	return DeviceId;
+}
+
+void FAndroidInputInterface::UnregisterSurface(FInputDeviceId DeviceId)
+{
+	FScopeLock Lock(&TouchInputCriticalSection);
+
+	InputMappedSurfaces.Remove(DeviceId);
+	FInputDeviceRegistry::RemoveDevice(DeviceId);
+	FreeSurfaceInputDeviceIds.Add(DeviceId);
 }
 
 int32 FAndroidInputInterface::FindControllerId(int32 DeviceId)

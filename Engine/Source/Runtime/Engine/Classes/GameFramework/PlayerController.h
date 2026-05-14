@@ -2003,9 +2003,9 @@ protected:
 	ENGINE_API virtual ACameraActor* GetAutoActivateCameraForPlayer() const;
 
 	UE_DEPRECATED(5.8, "Use the overload with FTouchId instead")
-	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit) final;
+	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, bool bHit) final;
 
-	ENGINE_API virtual void ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit);
+	ENGINE_API virtual void ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, bool bHit);
 
 	/** Allows the PlayerController to set up custom input bindings. */
 	ENGINE_API virtual void SetupInputComponent();

@@ -76,6 +76,7 @@ class UPrimitiveComponent;
 class UTexture2D;
 class FPhysScene_Chaos;
 class FSceneView;
+struct FSceneViewProjectionData;
 struct FUniqueNetIdRepl;
 struct FEncryptionKeyResponse;
 struct FParticlePerfStats;
@@ -2158,6 +2159,19 @@ public:
 	 *  @return TRUE if a blocking hit is found
 	 */
 	UE_API bool LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+
+	/**
+	 *  Deproject a 2D screen-space coordinate using the supplied projection data, then line-trace from the resulting world-space ray.
+	 *
+	 *  @param  OutHit          First blocking hit found
+	 *  @param  ProjectionData  View origin / rotation / projection matrix and view rect used for deprojection
+	 *  @param  ScreenPosition  Screen-space coordinate (pixels, relative to the view rect)
+	 *  @param  TraceChannel    The 'channel' the ray is in, used to determine which components to hit
+	 *  @param  Params          Additional parameters used for the trace
+	 *  @param  TraceDistance   Maximum distance to trace along the deprojected direction
+	 *  @return TRUE if a blocking hit is found
+	 */
+	UE_API bool LineTraceFromScreenProjection(FHitResult& OutHit, const FSceneViewProjectionData& ProjectionData, const FVector2D& ScreenPosition, const ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const float TraceDistance) const;
 
 	/**
 	 *  Trace a ray against the world using object types and return the first blocking hit

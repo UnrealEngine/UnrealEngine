@@ -4896,6 +4896,57 @@ void UPrimitiveComponent::DispatchMouseOverEvents(UPrimitiveComponent* CurrentCo
 	}
 }
 
+void UPrimitiveComponent::DispatchTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FHitResult& HitResult, const bool bHit,
+	APlayerController* const Controller, const ETouchEventFamilies EnabledFamilies,
+	TArrayView<TWeakObjectPtr<UPrimitiveComponent>> TouchedPrimitives)
+{
+	TWeakObjectPtr<UPrimitiveComponent>& Slot = TouchedPrimitives[TouchId.GetIndex()];
+	UPrimitiveComponent* PreviousComponent = Slot.Get();
+	UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : nullptr);
+
+	const bool bBeginEnd = EnumHasAnyFlags(EnabledFamilies, ETouchEventFamilies::BeginEnd);
+	const bool bOver = EnumHasAnyFlags(EnabledFamilies, ETouchEventFamilies::Over);
+
+	switch (Type)
+	{
+	case ETouchType::Began:
+		if (bBeginEnd && CurrentComponent != nullptr)
+		{
+			CurrentComponent->DispatchOnInputTouchBegin(TouchId, Controller, HitResult);
+		}
+
+		if (bOver)
+		{
+			DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			Slot = CurrentComponent;
+		}
+		break;
+	case ETouchType::Ended:
+		if (bBeginEnd && CurrentComponent != nullptr)
+		{
+			CurrentComponent->DispatchOnInputTouchEnd(TouchId, Controller, HitResult);
+		}
+
+		if (bOver)
+		{
+			// If the finger moved faster than tick and is being released over a different component than it was last dragged over,
+			// notify the old component that the touch left it before reporting release on the current one.
+			if (PreviousComponent != CurrentComponent && PreviousComponent != nullptr)
+			{
+				DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			}
+
+			PreviousComponent = CurrentComponent;
+			CurrentComponent = nullptr;
+			DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			Slot = CurrentComponent;
+		}
+		break;
+	default:
+		break;
+	}
+}
+
 void UPrimitiveComponent::DispatchTouchOverEvents(ETouchIndex::Type FingerIndex, UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent)
 {
 	if (NewComponent)
@@ -5257,7 +5308,7 @@ void UPrimitiveComponent::SetCustomNavigableGeometry(const EHasCustomNavigableGe
 {
 	bHasCustomNavigableGeometry = InType;
 }
- 
+
 int32 UPrimitiveComponent::GetRayTracingGroupId() const
 {
 	if (RayTracingGroupId == FPrimitiveSceneProxy::InvalidRayTracingGroupId && GetOwner() != nullptr)

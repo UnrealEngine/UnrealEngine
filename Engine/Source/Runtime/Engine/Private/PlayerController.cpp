@@ -2517,71 +2517,38 @@ bool APlayerController::InputTouch(const FTouchId TouchId, const ETouchType::Typ
 }
 
 void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation,
-	const FHitResult& HitResult, const bool bHit)
+	const FHitResult& HitResult, bool bHit)
 {
 	ProcessTouchHitResult(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, HitResult, bHit);
 }
 
 void APlayerController::ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
-	const FHitResult& HitResult, const bool bHit)
+	const FHitResult& HitResult, bool bHit)
 {
-	UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[TouchId.GetIndex()].Get();
-	UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : NULL);
-
 	if (GetHUD())
 	{
 		if (Type == ETouchType::Began || Type == ETouchType::Ended)
 		{
 			if (GetHUD()->UpdateAndDispatchHitBoxClickEvents(TouchLocation, (Type == ETouchType::Began ? EInputEvent::IE_Pressed : EInputEvent::IE_Released)))
 			{
-				CurrentComponent = NULL;
+				bHit = false;
 			}
 		}
 	}
 
-	switch (Type)
+	ETouchEventFamilies EnabledFamilies = ETouchEventFamilies::None;
+	if (bEnableTouchEvents)
 	{
-	case ETouchType::Began:
-		// Give it a begin touch
-		if (bEnableTouchEvents && (CurrentComponent != NULL))
-		{
-			CurrentComponent->DispatchOnInputTouchBegin(TouchId, this, HitResult);
-		}
-
-		// Give a touch enter event
-		if (bEnableTouchOverEvents)
-		{
-			UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[TouchId.GetIndex()] = CurrentComponent;
-		}
-		break;
-	case ETouchType::Ended:
-		// Give it a touch exit
-		if (bEnableTouchEvents && (CurrentComponent != NULL))
-		{
-			CurrentComponent->DispatchOnInputTouchEnd(TouchId, this, HitResult);
-		}
-
-		// Give it a end touch
-		if (bEnableTouchOverEvents)
-		{
-			// Handle the case where the finger moved faster than tick, and is being released over a different component than it was last dragged over
-			if ((PreviousComponent != CurrentComponent) && (PreviousComponent != NULL))
-			{
-				// First notify the old component that the touch left it to go to the current component
-				UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
-			}
-
-			// Now notify that the current component is being released and thus the touch is leaving it
-			PreviousComponent = CurrentComponent;
-			CurrentComponent = NULL;
-			UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[TouchId.GetIndex()] = CurrentComponent;
-		}
-		break;
-	default:
-		break;
-	};
+		EnabledFamilies |= ETouchEventFamilies::BeginEnd;
+	}
+	if (bEnableTouchOverEvents)
+	{
+		EnabledFamilies |= ETouchEventFamilies::Over;
+	}
+	if (EnabledFamilies != ETouchEventFamilies::None)
+	{
+		UPrimitiveComponent::DispatchTouchHitResult(TouchId, Type, HitResult, bHit, this, EnabledFamilies, CurrentTouchablePrimitives);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

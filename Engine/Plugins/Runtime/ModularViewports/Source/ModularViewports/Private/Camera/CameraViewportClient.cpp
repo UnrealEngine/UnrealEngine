@@ -3,13 +3,17 @@
 #include "Camera/CameraViewportClient.h"
 #include "ViewportFunctions.h"
 #include "CanvasTypes.h"
+#include "CollisionQueryParams.h"
 #include "UnrealClient.h"
 #include "SceneView.h"
 #include "Engine/Engine.h"
+#include "Engine/HitResult.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "SceneManagement.h"
 
 namespace UE::CameraViewportClient
@@ -96,8 +100,15 @@ namespace UE::CameraViewportClient
 
 namespace UE
 {
-	FCameraViewportClient::FCameraViewportClient(const UCameraComponent& InCameraComponent)
+	FCameraViewportClient::FCameraViewportClient(
+		const UCameraComponent& InCameraComponent,
+		ETouchEventFamilies InEnabledTouchEventFamilies,
+		ECollisionChannel InTouchTraceChannel,
+		float InTouchTraceDistance)
 		: Camera(&InCameraComponent)
+		, EnabledTouchEventFamilies(InEnabledTouchEventFamilies)
+		, TouchTraceChannel(InTouchTraceChannel)
+		, TouchTraceDistance(InTouchTraceDistance)
 	{
 	}
 
@@ -158,4 +169,27 @@ namespace UE
 		TryRenderViewFamily(*ViewFamily, *Canvas);
 	}
 
+	bool FCameraViewportClient::InputTouch(FViewport* const Viewport, const FTouchId TouchId, const ETouchType::Type Type,
+		const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
+	{
+		UWorld* const World = GetWorld();
+		if (!World || !Viewport || !Camera.IsValid())
+		{
+			return false;
+		}
+
+		FSceneViewProjectionData ProjectionData;
+		CalculateProjectionData(*Viewport, ProjectionData);
+
+		FHitResult HitResult;
+		const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CameraViewportTouch), /*bTraceComplex=*/ true);
+		const bool bHit = World->LineTraceFromScreenProjection(HitResult, ProjectionData, TouchLocation, TouchTraceChannel, QueryParams, TouchTraceDistance);
+
+		UPrimitiveComponent::DispatchTouchHitResult(
+			TouchId, Type, HitResult, bHit, /*Controller=*/ nullptr,
+			EnabledTouchEventFamilies,
+			TouchedPrimitives);
+
+		return true;
+	}
 }

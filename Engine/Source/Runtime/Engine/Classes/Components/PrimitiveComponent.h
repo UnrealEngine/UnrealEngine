@@ -61,6 +61,19 @@ struct FOverlapResult;
 
 enum class EObjectMigrationSendType : uint8;
 
+/**
+ * Selects which families of touch component events UPrimitiveComponent::DispatchTouchHitResult should fire.
+ * BeginEnd mirrors APlayerController::bEnableTouchEvents; Over mirrors bEnableTouchOverEvents.
+ */
+enum class ETouchEventFamilies : uint8
+{
+	None = 0,
+	BeginEnd = 1 << 0,
+	Over = 1 << 1,
+	All = BeginEnd | Over,
+};
+ENUM_CLASS_FLAGS(ETouchEventFamilies);
+
 namespace PrimitiveComponentCVars
 {
 	extern float HitDistanceToleranceCVar;
@@ -3193,6 +3206,22 @@ public:
 
 	/** Set value of HasCustomNavigableGeometry */
 	ENGINE_API void SetCustomNavigableGeometry(const EHasCustomNavigableGeometry::Type InType);
+
+	/**
+	 * Dispatches Begin/End/Over component events for a single touch.
+	 *
+	 * @param Controller the responsible Player Controller, or null.
+	 * @param EnabledFamilies selects which event families to fire (BeginEnd, Over, or both).
+	 * @param TouchedPrimitives per-finger-index array of the caller's currently touched components.  Assumes caller is coupled to a single device.
+	 */
+	static ENGINE_API void DispatchTouchHitResult(
+		const FTouchId TouchId,
+		const ETouchType::Type Type,
+		const FHitResult& HitResult,
+		const bool bHit,
+		APlayerController* const Controller,
+		const ETouchEventFamilies EnabledFamilies,
+		TArrayView<TWeakObjectPtr<UPrimitiveComponent>> TouchedPrimitives);
 
 	static ENGINE_API void DispatchMouseOverEvents(UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent);
 

@@ -101,6 +101,11 @@ public:
 
 	bool GetNativeWindowResolution(int32_t& OutWidth, int32_t& OutHeight) const;
 
+	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
+
+	/** Game thread only; the touch loop brackets each OnTouch* call with set / clear. */
+	void SetCurrentlyTouchedWindow(TSharedPtr<FGenericWindow> InWindow);
+
 	static TAutoConsoleVariable<bool> CVarAndroidSupportsTimestampQueries;
 	static TAutoConsoleVariable<bool> CVarAndroidSupportsDynamicResolution;
 
@@ -116,6 +121,9 @@ private:
 
 	TSharedPtr< class FAndroidInputInterface > InputInterface;
 	bool bHasLoadedInputPlugins;
+
+	/** See GetWindowUnderCursor. Game thread only. */
+	TSharedPtr<FGenericWindow> CurrentlyTouchedWindow;
 
 	TArray< TSharedRef< FAndroidWindow > > Windows;
 

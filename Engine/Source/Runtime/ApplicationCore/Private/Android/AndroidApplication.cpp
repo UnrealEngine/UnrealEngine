@@ -168,6 +168,16 @@ bool FAndroidApplication::GetNativeWindowResolution(int32_t& OutWidth, int32_t& 
 	return Window->GetNativeWindowResolution(OutWidth, OutHeight);
 }
 
+TSharedPtr<FGenericWindow> FAndroidApplication::GetWindowUnderCursor()
+{
+	return CurrentlyTouchedWindow;
+}
+
+void FAndroidApplication::SetCurrentlyTouchedWindow(TSharedPtr<FGenericWindow> InWindow)
+{
+	CurrentlyTouchedWindow = MoveTemp(InWindow);
+}
+
 void FDisplayMetrics::RebuildDisplayMetrics( FDisplayMetrics& OutDisplayMetrics )
 {
 	// Get screen rect
