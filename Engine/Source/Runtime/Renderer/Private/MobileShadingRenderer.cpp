@@ -3212,9 +3212,9 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 
 	auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode];
 	if (!Pass)
-		{
+	{
 		return;
-		}
+	}
 
 	FRDGTextureRef SceneColorTexture = BasePassParameters.RenderTargets[0].GetTexture();
 	if (!SceneColorTexture)
@@ -3236,16 +3236,11 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	// Shader-complexity output is additive over black; folding the clear into the load action avoids
 	// an extra render-pass scope on tile GPUs.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
-
-	// Only emit a dummy SV_Target1 sink when the base pass actually had a second RT bound
-	// (DepthAux / ViewFamilyTexture / GBuffer).
-	// Memoryless: write-only, never sampled or read back — keeps the dummy in tile memory.
-	if (BasePassParameters.RenderTargets[1].GetTexture())
-{
+	{
 		FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
 		DummyDesc.Format = PF_R8_UINT;
-		DummyDesc.Flags = TexCreate_RenderTargetable | TexCreate_Memoryless;
-		DummyDesc.ClearValue = FClearValueBinding::None;
+		DummyDesc.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
+		DummyDesc.ClearValue = FClearValueBinding::Black;
 		FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
 	}
@@ -3266,14 +3261,14 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		ERDGPassFlags::Raster,
 		[&View, Pass, PassParameters](FRHICommandList& RHICmdList)
 		{
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
+			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 		});
 #endif
 }
 
 void FMobileSceneRenderer::PostRenderBasePass(FRHICommandList& RHICmdList, FViewInfo& View)
-		{
+{
 	if (ViewFamily.ViewExtensions.Num() > 1)
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewExtensionPostRenderBasePass);
