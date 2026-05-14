@@ -360,6 +360,20 @@ static void ApplyTopologyMaterials(USkeletalMesh* InMesh)
 	InMesh->SetMaterials(MaterialSlots);
 }
 
+static void ApplyClayMaterial(USkeletalMesh* InMesh)
+{
+	UMaterialInterface* ClayMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_FullBody_Clay.M_FullBody_Clay'"));
+	check(ClayMaterial);
+
+	TArray<FSkeletalMaterial> MaterialSlots = InMesh->GetMaterials();
+
+	for (FSkeletalMaterial& Material : MaterialSlots)
+	{
+		Material.MaterialInterface = ClayMaterial;
+	}
+
+	InMesh->SetMaterials(MaterialSlots);
+}
 } // namespace UE::MetaHuman::GeometryExportInternal
 
 void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharacter* InCharacter, const FMetaHumanGeometryExportParams& InParams)
@@ -451,7 +465,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		}
 		else
 		{
-			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(FullBodyMesh);
+			UE::MetaHuman::GeometryExportInternal::ApplyClayMaterial(FullBodyMesh);
 			AssetToSyncContentBrowser.Add(FullBodyMesh);
 			ExportedMeshesToFinalize.Add(FullBodyMesh);
 		}
