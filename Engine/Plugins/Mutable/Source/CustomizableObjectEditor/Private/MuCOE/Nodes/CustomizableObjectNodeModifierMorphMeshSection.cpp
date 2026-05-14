@@ -2,13 +2,12 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSection.h"
 
+#include "CustomizableObjectNodeStaticString.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierMorphMeshSection)
 
@@ -20,12 +19,10 @@ struct FPropertyChangedEvent;
 
 void UCustomizableObjectNodeModifierMorphMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
+	FactorPinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Factor"), LOCTEXT("Factor", "Factor"));
 
-	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
-	CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Factor"), LOCTEXT("Factor", "Factor"));
-
-	MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String,  TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
+	MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String,  TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -56,9 +53,9 @@ bool UCustomizableObjectNodeModifierMorphMeshSection::IsSingleOutputNode() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeModifierMorphMeshSection::MorphTargetNamePin() const
+bool UCustomizableObjectNodeModifierMorphMeshSection::IsMorphTargetNamePin(const UEdGraphPin& Pin) const
 {
-	return MorphTargetNamePinRef.Get();
+	return FEdGraphPinReference(&Pin) == MorphTargetNamePinRef;
 }
 
 
@@ -73,6 +70,63 @@ void UCustomizableObjectNodeModifierMorphMeshSection::BackwardsCompatibleFixup(i
 			MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
 		}
 	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierMorphMeshSection_CacheFactorPin)
+	{
+		FactorPinReference = FindPin(TEXT("Factor"));
+		check(FactorPinReference.Get());
+	}
+}
+
+
+bool UCustomizableObjectNodeModifierMorphMeshSection::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return IsMorphTargetNamePin(Pin);
+}
+
+
+FText UCustomizableObjectNodeModifierMorphMeshSection::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	if (IsMorphTargetNamePin(Pin))
+	{
+		return FText::FromString(MorphTargetName);
+	}
+
+	return Super::GetPinEditableName(Pin);
+}
+
+
+void UCustomizableObjectNodeModifierMorphMeshSection::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+{
+	if (IsMorphTargetNamePin(Pin))
+	{
+		MorphTargetName = Value.ToString();
+	}
+}
+
+
+FString UCustomizableObjectNodeModifierMorphMeshSection::GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const
+{
+	FString OutputMorphTargetName = MorphTargetName;
+
+	const UEdGraphPin* MorphTargetNamePinPtr = MorphTargetNamePinRef.Get();
+	check(MorphTargetNamePinPtr);
+	if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePinPtr))
+	{
+		if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
+		{
+			if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+			{
+				OutputMorphTargetName = StringNode->Value;
+			}
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("NodeModifierMorphMeshSection_FailedToFindLinkedName", "Could not find a linked String node."), this);
+		}
+	}
+	
+	return OutputMorphTargetName;
 }
 
 
