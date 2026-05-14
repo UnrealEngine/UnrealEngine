@@ -177,17 +177,26 @@ namespace AutomationScripts.Oplog
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
 
 			// ---- Assign packages to chunks ----
-			DataTable chunkTable = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
+			ChunkAssignments assignments = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
 
-			string workspaceRoot = (ProjectFile.Directory.ParentDirectory ?? ProjectFile.Directory).FullName
-				.Replace('/', '\\').TrimEnd('\\');
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
-			string relativeCookDir = normalizedCookDir.StartsWith(workspaceRoot, System.StringComparison.OrdinalIgnoreCase)
-				? normalizedCookDir.Substring(workspaceRoot.Length).TrimStart('\\')
-				: normalizedCookDir;
-			// ---- Write chunk_assignments.json (primary artifact) ----
+
+			// ---- Write chunk_assignments.json (debug-only; oplog op is authoritative) ----
 			var jsonWriter = new ChunkAssignmentJsonWriter();
-			jsonWriter.Write(chunkTable, outputDir, relativeCookDir);
+			jsonWriter.Write(assignments, outputDir);
+
+			// ---- Append ChunkAssignment op to the Zen oplog ----
+			try
+			{
+				var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
+				jsonWriter.WriteOp(assignments, oplogWriter);
+			}
+			catch (System.Exception ex)
+			{
+				Logger.LogWarning("Failed to append ChunkAssignment op to oplog ({Proj}.{Oplog}): {Msg}. " +
+					"chunk_assignments.json was still written.",
+					projectId, oplogId, ex.Message);
+			}
 
 			// ---- Run Commandlet ----
 			// Commandlet is used to fixup the AssetRegistry.bin as well as write out the localization files.
@@ -198,6 +207,10 @@ namespace AutomationScripts.Oplog
 			}
 			CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
 			CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
+			// ChunkAssignerCommandlet reads chunk assignments from the per-platform Zen
+			// oplog (ChunkAssignment op written above)
+			CommandletArgs.Append($" -ProjectId=\"{projectId}\"");
+			CommandletArgs.Append($" -OplogId=\"{oplogId}\"");
 
 			FileReference AssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/AssetRegistry.bin");
 			if (AssetRegistryFile.ToFileInfo().Exists)

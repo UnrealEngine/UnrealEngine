@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <ProjectReference Include="..\AutomationTool\Scripts\AutomationScripts.Automation.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
     <ProjectReference Include="..\UnrealBuildTool\UnrealBuildTool.csproj" />
