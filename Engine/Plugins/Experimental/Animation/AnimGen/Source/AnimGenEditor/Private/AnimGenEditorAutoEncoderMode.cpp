@@ -321,12 +321,13 @@ namespace UE::AnimGen::Editor
 
 		// If Auto-Encoder is valid re-build frame attributes
 
-		if (bAutoEncoderValid && bQueryUpdated)
+		if (bAutoEncoderValid && (bQueryUpdated || !bFrameAttributesGenerated))
 		{
 			const int32 AttributeNum = AutoEncoder->TrainedFrameAttributes.Num();
 			FrameAttributeObjects.SetNum(AttributeNum);
 			FrameAttributeTypes.SetNum(AttributeNum);
 			FrameAttributeNames.SetNum(AttributeNum);
+			bFrameAttributesGenerated = true;
 
 			if (AttributeNum > 0)
 			{
@@ -353,11 +354,12 @@ namespace UE::AnimGen::Editor
 			FrameAttributeObjects.Reset();
 			FrameAttributeTypes.Reset();
 			FrameAttributeNames.Reset();
+			bFrameAttributesGenerated = false;
 		}
 
 		if (bAutoEncoderValid && AutoEncoder->AttributeTypes != FrameAttributeTypes)
 		{
-			ViewportClient->SetWarningMessage(LOCTEXT("InvalidFrameAttributes", "Warning: Frame Attributes no longer match AutoEncoder."));
+			ViewportClient->SetWarningMessage(LOCTEXT("InvalidFrameAttributes", "Warning: Frame Attributes don't match AutoEncoder."));
 			bAutoEncoderValid = false;
 		}
 
