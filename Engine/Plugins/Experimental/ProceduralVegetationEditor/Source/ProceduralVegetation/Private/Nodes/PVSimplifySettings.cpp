@@ -26,11 +26,12 @@ FText UPVSimplifySettings::GetDefaultNodeTitle() const
 }
 
 FText UPVSimplifySettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Simplifies the plant skeleton using the \"douglas peucker\" algorithm. Points with child branches will not be removed."
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+{
+	return LOCTEXT("NodeTooltip",
+		"Simplify the plant skeleton by removing redundant points."
+		"\n\n"
+		"Reduces skeleton complexity by removing points that don't significantly contribute to the branch shape. Uses the Douglas-Peucker line simplification algorithm. Useful for performance optimization without changing the overall plant silhouette."
+	);
 }
 #endif
 

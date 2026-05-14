@@ -23,7 +23,7 @@ public:
 
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties, PCG_Overridable, Tooltip="Asset export configuration: target folder, filename, overwrite policy.\n\nWhere to save, what to name it, and what to do if the asset already exists. The preset asset can then be referenced from any Grower node's `Preset` field."))
 	FPCGAssetExporterParameters ExportParams;
 
 protected:

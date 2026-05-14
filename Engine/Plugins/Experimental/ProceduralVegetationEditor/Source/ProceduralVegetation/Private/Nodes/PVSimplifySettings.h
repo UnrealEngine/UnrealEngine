@@ -28,7 +28,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Simplify", meta = (ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1.0))
+	UPROPERTY(EditAnywhere, Category = "Simplify", meta = (ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1.0, Tooltip="How aggressively to simplify (0 = no change, 1 = maximum simplification).\n\n0 = no simplification (keep all points). 1 = maximum simplification (collapse to the fewest possible points that still represent the rough shape)."))
 	float Amount = 0;
 };
 

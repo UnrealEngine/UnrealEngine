@@ -28,12 +28,12 @@ FText UPVBoneReductionSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Bone Reduction"); 
 }
 
-FText UPVBoneReductionSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Allows the user to reduce the complexity of the skeletal bones generated. "
-		"Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+FText UPVBoneReductionSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
+		"Reduce the bone count of the skeletal mesh (trades wind-animation accuracy for performance)."
+		"\n\n"
+		"Simplifies the skeletal hierarchy. Fewer bones = faster runtime cost but less accurate sway. "
 	);
 }
 #endif

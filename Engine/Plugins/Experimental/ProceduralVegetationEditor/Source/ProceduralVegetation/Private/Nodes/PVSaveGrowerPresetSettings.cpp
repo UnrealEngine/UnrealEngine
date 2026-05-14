@@ -35,7 +35,11 @@ FText UPVSaveGrowerPresetSettings::GetDefaultNodeTitle() const
 
 FText UPVSaveGrowerPresetSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "Saves the fully-resolved grower parameters into a Grower Preset asset.");
+	return LOCTEXT("NodeTooltip",
+		"Save the current Grower's configuration as a reusable preset asset."
+		"\n\n"
+		"Captures the upstream Grower's fully-resolved parameters (including any Standalone Override nodes' contributions) and writes them to a ProceduralVegetationGrowerPreset asset on disk. Use to share configurations across graphs or to build a library of your authored plants."
+	);
 }
 #endif
 

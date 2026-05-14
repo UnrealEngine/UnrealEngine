@@ -43,24 +43,24 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "RecomputePointScale")
+	UPROPERTY(EditAnywhere, Category = "RecomputePointScale", meta=(Tooltip="How to compute the new scales.\n\n`UserTrunkRadius`: set the trunk radius; everything else scales proportionally. `MaxScaleAsTrunkRadius`: largest existing scale is treated as the trunk; others are rescaled. `SmoothTaper`: scales taper smoothly from base to tip using a ramp profile."))
 	EPVRecomputePointScaleMode Mode = EPVRecomputePointScaleMode::UserTrunkRadius;
 
 	UPROPERTY(EditAnywhere, Category = "RecomputePointScale",
-		meta=(EditCondition="Mode == EPVRecomputePointScaleMode::UserTrunkRadius", EditConditionHides))
+		meta=(EditCondition="Mode == EPVRecomputePointScaleMode::UserTrunkRadius", EditConditionHides, Tooltip="Trunk radius in cm.\n\nThe absolute radius (in cm) the trunk's thickest point should have. Other points scale relative to this."))
 	float TrunkRadius = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "RecomputePointScale",
-		meta = (EditCondition = "Mode == EPVRecomputePointScaleMode::MaxScaleAsTrunkRadius", EditConditionHides))
+		meta = (EditCondition = "Mode == EPVRecomputePointScaleMode::MaxScaleAsTrunkRadius", EditConditionHides, Tooltip="Multiplier applied to the auto-detected trunk radius.\n\nScales the auto-detected trunk radius by this factor. Use to thicken or thin the whole plant relative to its original values."))
 	float TrunkRadiusScale = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "RecomputePointScale",
-		meta = (EditCondition = "Mode == EPVRecomputePointScaleMode::SmoothTaper", EditConditionHides, ClampMin = "1.0"))
+		meta = (EditCondition = "Mode == EPVRecomputePointScaleMode::SmoothTaper", EditConditionHides, ClampMin = "1.0", Tooltip="Smoothing tolerance for the taper algorithm.\n\nHigher = smoother taper curves at the cost of less faithful reproduction of the original skeleton's local variations. 1 = minimal smoothing."))
 	float TaperTolerance = 3.0f;
 
-	UPROPERTY(EditAnywhere, Category = "RecomputePointScale", 
+	UPROPERTY(EditAnywhere, Category = "RecomputePointScale",
 		meta = (XAxisMin = 0.0f, XAxisMax = 1.0f, YAxisMin = -1.0f, YAxisMax = 1.0f,
-				EditCondition = "Mode != EPVRecomputePointScaleMode::SmoothTaper", EditConditionHides))
+				EditCondition = "Mode != EPVRecomputePointScaleMode::SmoothTaper", EditConditionHides, Tooltip="Curve controlling the per-position taper modulation.\n\nLets you override the default linear taper with a custom curve. X = position from base to tip. Y = scale modifier. Note: visible in non-SmoothTaper modes — `SmoothTaper` uses its own internal algorithm."))
 	FPVFloatRamp TaperProfile;
 };
 

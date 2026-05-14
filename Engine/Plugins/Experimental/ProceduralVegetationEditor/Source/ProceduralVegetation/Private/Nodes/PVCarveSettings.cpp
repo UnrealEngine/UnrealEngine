@@ -28,15 +28,12 @@ FText UPVCarveSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVCarveSettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Allows the user to trim the vegetation structure.The Carve Basis determines the reference used for the cut. \n\n"
-		"LengthFromRoot – distance measured from the plant’s root / trunk base.\n"
-		"From Bottom – relative height starting from the plant’s lowest point.\n"
-		"ZPosition – absolute world - space Z axis position.\n"
-		"Radius – Thickness of branch"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+{
+	return LOCTEXT("NodeTooltip",
+		"Trim branches off the plant based on a chosen rule (length, height, world Z, or thickness)."
+		"\n\n"
+		"Removes branch from the plant structure using one of four reference systems. Useful for cleaning up low-hanging branches, thinning out fine twigs, or shaping the silhouette. Acts as a post-process — does not re-run the growth simulation."
+	);
 }
 #endif
 

@@ -53,7 +53,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Meshes",
 		Meta = (AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ShowOnlyInnerProperties, FullyExpand="true", Tooltip=
-			"List of Foliage meshes used for this plant\n\nList of all foliage meshes applied based on procedural vegetation preset."))
+			"List of foliage meshes used for this plant.\n\nEach entry references a Static Mesh or Skeletal Mesh and lets users set per-instance distribution attributes such as light recieved or if its a tip. The Foliage Distributor consumes this list to populate branches."))
 	TArray<struct FPVFoliageInfo> FoliageInfos;
 
 private:

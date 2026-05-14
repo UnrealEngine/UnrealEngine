@@ -29,11 +29,12 @@ FText UPVSlopeSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVSlopeSettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Simulates vegetation growing on a slope, e.g it will start growing perpendicular to the slope and slowly bend towards the sky as it grows larger."
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+{
+	return LOCTEXT("NodeTooltip",
+		"Simulate vegetation growing on a slope."
+		"\n\n"
+		"Tilts a fully-grown plant to mimic real-world slope adaptation: the trunk starts growing perpendicular to the slope surface and gradually curves toward vertical as it gains height. Useful for placing vegetation on hillsides, cliffs, or any sloped terrain."
+	);
 }
 #endif
 
