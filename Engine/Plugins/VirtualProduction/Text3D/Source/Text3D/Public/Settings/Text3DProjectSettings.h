@@ -109,6 +109,9 @@ public:
 	bool GetDebugMode() const;
 #endif
 
+	/** Returns whether Text3D collision should be forced disabled */
+	TEXT3D_API bool ShouldForceDisableTextCollision() const;
+
 	bool GetUseExistingCharactersAsTemplates() const
 	{
 		return bUseExistingCharactersAsTemplates;
@@ -117,11 +120,14 @@ public:
 protected:
 	void AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial);
 
-#if WITH_EDITOR
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
+#if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InChangeEvent) override;
+#endif
 	//~ End UObject
 
+#if WITH_EDITOR
 	void Save();
 #endif
 
@@ -156,6 +162,16 @@ protected:
 	/** Once a glyph mesh becomes unused, how long to wait before a cleanup happens. <= 0 means immediate. */
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
 	float FontFaceGlyphCleanupDelay = 5.f;
+
+	/** 
+	 * Option to disable Text3D collisions globally, as Text3D with collisions can have a significant hit on perf. 
+	 * NOTE: Enabling this and saving levels with text3D will leave them in the 'No Collision' state.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	bool bForceDisableTextCollision = false;
+
+	/** Mirror atomic version of bForceDisableTextCollision */
+	std::atomic<bool> ForceDisableTextCollision;
 
 	/**
 	 * If enabled, when generating components for characters, attempt to use existing character components as templates.

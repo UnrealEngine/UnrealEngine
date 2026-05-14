@@ -25,6 +25,7 @@ public class AvalancheShapes : ModuleRules
 			new string[]
 			{
 				"ActorModifierCore",
+				"DeveloperSettings",
 				"DynamicMaterial",
 				"DynamicMesh",
 				"GeometryCore",

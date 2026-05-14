@@ -106,6 +106,7 @@ void UText3DProjectSettings::SetFontFaceGlyphCleanupDelay(float InDelay)
 }
 
 UText3DProjectSettings::UText3DProjectSettings()
+	: ForceDisableTextCollision(false)
 {
 	// Config
 	CategoryName = TEXT("Text3D");
@@ -139,6 +140,12 @@ UText3DProjectSettings::UText3DProjectSettings()
 	    , TSoftObjectPtr<UMaterial>(FSoftObjectPath(TEXT("/Text3D/Materials/M_Text3DTranslucentUnlit.M_Text3DTranslucentUnlit"))));
 }
 
+void UText3DProjectSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	ForceDisableTextCollision.store(bForceDisableTextCollision, std::memory_order_relaxed);
+}
+
 void UText3DProjectSettings::AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial)
 {
 	BaseMaterials.Emplace(InKey, InMaterial);
@@ -161,11 +168,17 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyItalic),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupDelay),
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bUseExistingCharactersAsTemplates),
 	};
 
 	const FName MemberName = InChangeEvent.GetMemberPropertyName();
 
-	if (PropertyNames.Contains(MemberName))
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bForceDisableTextCollision))
+	{
+		ForceDisableTextCollision.store(bForceDisableTextCollision, std::memory_order_relaxed);
+		Save();
+	}
+	else if (PropertyNames.Contains(MemberName))
 	{
 		Save();
 	}
@@ -247,6 +260,11 @@ FName UText3DProjectSettings::GetDefaultMaterialPropertyName()
 bool UText3DProjectSettings::GetDebugMode() const
 {
 	return bDebugMode;
+}
+
+bool UText3DProjectSettings::ShouldForceDisableTextCollision() const
+{
+	return ForceDisableTextCollision.load(std::memory_order_relaxed);
 }
 
 void UText3DProjectSettings::OpenEditorSettingsWindow() const
