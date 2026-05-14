@@ -759,22 +759,6 @@ void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerD
 	
 	const FPVFoliageParams& LeafGrowth = InGrowerParams.Foliage;
 
-	FPVGrowerPhyllotaxyParams LeafPhyllotaxy = InGrowerParams.LeafPhyllotaxy;
-
-	if (InGrowerParams.bLeafPhyllotaxySameAsBranch)
-	{
-		InGrowerParams.GetPhyllotaxy(LeafPhyllotaxy, 1);
-	}
-
-	// GetPhyllotaxyAngle already returns radians — do NOT wrap in DegreesToRadians again.
-	const float PhyllotaxyAngleRad = InGrowerParams.GetPhyllotaxyAngle(LeafPhyllotaxy);
-	const float AxilAngleRad       = FMath::DegreesToRadians(LeafPhyllotaxy.AxilAngle);
-	const float OffsetRad          = FMath::DegreesToRadians(LeafPhyllotaxy.Offset);
-	// Flatten is stored as a normalised [0,1] value;
-	const float FlattenRad         = FMath::DegreesToRadians(LeafPhyllotaxy.Flatten * 90.0f);
-	const uint32 MinBuds           = GetPhyllotaxyMin(LeafPhyllotaxy);
-	const uint32 MaxBuds           = GetPhyllotaxyMax(LeafPhyllotaxy);
-
 	// Sapling age: ramps from 0 to 1 as cycles progress (controls leaf scale).
 	// When loaded from an upstream grower, InputCycleOffset is the max bud age accumulated
 	// by that grower.  Adding it to the local cycle gives an effective cycle that reflects
@@ -787,6 +771,38 @@ void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerD
 	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
 	{
 		if (Primitive->BranchBuds.Num() < 2) continue;
+
+		UPVGrowerPoint* SourcePoint = Skeleton->GetPoint(Primitive->BranchBuds[0]);
+
+		int Generation = 1;
+
+		if (SourcePoint)
+		{
+			Generation = SourcePoint->Bud.Development.Generation;
+		}
+
+		FPVGrowerPhyllotaxyParams LeafPhyllotaxy = InGrowerParams.LeafPhyllotaxy;
+
+		if (InGrowerParams.bLeafPhyllotaxySameAsBranch)
+		{
+			if (InGrowerParams.bBranchPhyllotaxySameAsTrunk)
+			{
+				LeafPhyllotaxy = InGrowerParams.Phyllotaxy;
+			}
+			else
+			{
+				LeafPhyllotaxy = InGrowerParams.BranchPhyllotaxy;
+			}
+		}
+
+		// GetPhyllotaxyAngle already returns radians — do NOT wrap in DegreesToRadians again.
+		const float PhyllotaxyAngleRad = InGrowerParams.GetPhyllotaxyAngle(LeafPhyllotaxy);
+		const float AxilAngleRad       = FMath::DegreesToRadians(LeafPhyllotaxy.AxilAngle);
+		const float OffsetRad          = FMath::DegreesToRadians(LeafPhyllotaxy.Offset);
+		// Flatten is stored as a normalised [0,1] value;
+		const float FlattenRad         = FMath::DegreesToRadians(LeafPhyllotaxy.Flatten * 90.0f);
+		const uint32 MinBuds           = GetPhyllotaxyMin(LeafPhyllotaxy);
+		const uint32 MaxBuds           = GetPhyllotaxyMax(LeafPhyllotaxy);
 
 		const int32 BranchNumber = Primitive->BranchNumber;
 
@@ -1627,7 +1643,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 			FPVAuxinParams AuxinLocal;
 			InGrowerParams.GetAuxin(AuxinLocal, Generation);
 			
-			bool bReset = PhyllotaxyLocal.bReset;
+			bool bReset = InGrowerParams.BranchPhyllotaxy.bReset && !InGrowerParams.bBranchPhyllotaxySameAsTrunk;
 			float Offset = PhyllotaxyLocal.Offset;
 			
 			if (Generation > 1)
