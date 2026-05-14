@@ -1572,7 +1572,7 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	if (lastBackslash)
 		fileName = lastBackslash + 1;
 
-	UBA_ASSERT(lastBackslash);
+	UBA_ASSERTF(lastBackslash, TC("No expected backslash in %s (%s)"), fileName, lpFileName);
 	u32 bufChars = u32(lastBackslash - buf + 1);
 
 	if (wcscmp(fileName, L"*") == 0 || wcscmp(fileName, L"*.*") == 0)
@@ -2756,7 +2756,7 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		const tchar* fileName = lpLibFileName;
 		if (auto lastSeparator = TStrrchr(fileName, PathSeparator))
 			fileName = lastSeparator + 1;
-		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName);
+		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"(KNOWN) %ls (%s)", lpLibFileName, fileName);
 		return True_LoadLibraryExW(fileName, hFile, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	}
 

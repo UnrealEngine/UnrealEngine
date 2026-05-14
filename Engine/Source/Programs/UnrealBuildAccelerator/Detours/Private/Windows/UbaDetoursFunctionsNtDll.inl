@@ -1012,7 +1012,7 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 	if (isSelf)
 	{
 		// Not called through ExitProcess
-		if (!g_exitMessageSent)
+		if (!g_exitMessageSent && !DisallowDetourDepth())
 			CloseProcess((DWORD)ExitStatus);
 	}
 	else
