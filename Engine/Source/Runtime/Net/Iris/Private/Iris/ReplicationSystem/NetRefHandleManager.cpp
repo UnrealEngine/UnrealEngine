@@ -1196,7 +1196,7 @@ void FNetRefHandleManager::InternalRemoveCreationDependency(FInternalNetRefIndex
 	ObjectsWithDirtyCreationDependencies.SetBit(ChildIndex);
 }
 
-TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const
+TConstArrayView<FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const
 {
 	if (ObjectsWithCreationDependents.IsBitSet(ParentInternalIndex) == false)
 	{
@@ -1213,7 +1213,7 @@ TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDep
 	return MakeArrayView(*CreationDependentArray);
 }
 
-TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const
+TConstArrayView<FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const
 {
 	if (ObjectsWithCreationDependencies.IsBitSet(ChildInternalIndex) == false)
 	{

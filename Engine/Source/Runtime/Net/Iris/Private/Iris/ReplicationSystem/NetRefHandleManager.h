@@ -336,14 +336,14 @@ public:
 		return MakeNetBitArrayView(ObjectsWithCreationDependents);
 	}
 
-	TConstArrayView<const FInternalNetRefIndex> GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const;
+	TConstArrayView<FInternalNetRefIndex> GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const;
 
 	const FNetBitArrayView GetObjectsWithCreationDependencies() const
 	{
 		return MakeNetBitArrayView(ObjectsWithCreationDependencies);
 	}
 
-	TConstArrayView<const FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
+	TConstArrayView<FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
 
 	FNetBitArrayView GetObjectsWithDirtyCreationDependencies() const
 	{

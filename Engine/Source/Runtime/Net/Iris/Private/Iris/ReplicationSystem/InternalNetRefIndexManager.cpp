@@ -18,9 +18,19 @@ TConstArrayView<FInternalNetRefIndex> FInternalNetRefIndexManager::GetCreationDe
 	return NetRefHandleManager.GetCreationDependencies(ObjectIndex);
 }
 
+TConstArrayView<FInternalNetRefIndex> FInternalNetRefIndexManager::GetCreationDependents(FInternalNetRefIndex ParentIndex) const
+{
+	return NetRefHandleManager.GetCreationDependents(ParentIndex);
+}
+
 const FNetBitArrayView FInternalNetRefIndexManager::GetObjectsWithCreationDependencies() const
 {
 	return NetRefHandleManager.GetObjectsWithCreationDependencies();
+}
+
+const FNetBitArrayView FInternalNetRefIndexManager::GetObjectsWithDirtyCreationDependencies() const
+{
+	return NetRefHandleManager.GetObjectsWithDirtyCreationDependencies();
 }
 
 FString FInternalNetRefIndexManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIndex) const

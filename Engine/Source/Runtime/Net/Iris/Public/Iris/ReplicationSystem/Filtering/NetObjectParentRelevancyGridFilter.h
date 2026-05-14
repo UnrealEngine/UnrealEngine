@@ -57,7 +57,7 @@ private:
 	};
 
 	// Walks the creation-dependency graph of the replicated object and fills OutChain.
-	void BuildParentChain(UE::Net::FInternalNetRefIndex ChildNetIndex, FParentChain& OutChain, const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager) const;
+	void BuildParentChain(UE::Net::FInternalNetRefIndex ChildNetIndex, FParentChain& OutChain, const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager, const UE::Net::FNetBitArrayView ObjectsInFilter) const;
 
 	enum : unsigned
 	{
@@ -66,11 +66,8 @@ private:
 	/** Per-object parent chain, indexed by FObjectLocationInfo's info index. */
 	TChunkedArray<FParentChain, ParentChainsChunkSize> ParentChains;
 
-	/** Objects that need to build their parent chain on the next PreFilter. */
-	UE::Net::FNetBitArray NeedParentChainRebuild;
-
-	/** Bitarray reused across Filter() calls to track parents already evaluated during the filter update. */
-	UE::Net::FNetBitArray VisitedParents;
+	/** Bitarray used for temporary operations in PreFilter() and Filter(). Should never be accessed outside those functions */
+	UE::Net::FNetBitArray ScratchList;
 
 	int32 MaxParentChainDepth = 0;
 };

@@ -21,23 +21,20 @@ void UNetObjectParentRelevancyGridFilter::OnInit(const FNetObjectFilterInitParam
 		MaxParentChainDepth = (int32)FilterConfig->MaxParentChainDepth;
 	}
 
-	NeedParentChainRebuild.Init(Params.CurrentMaxInternalIndex);
-	VisitedParents.Init(Params.CurrentMaxInternalIndex);
+	ScratchList.Init(Params.CurrentMaxInternalIndex);
 }
 
 void UNetObjectParentRelevancyGridFilter::OnDeinit()
 {
 	ParentChains.Empty();
-	NeedParentChainRebuild.Empty();
-	VisitedParents.Empty();
+	ScratchList.Empty();
 	Super::OnDeinit();
 }
 
 void UNetObjectParentRelevancyGridFilter::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	Super::OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
-	NeedParentChainRebuild.SetNumBits(NewMaxInternalIndex);
-	VisitedParents.SetNumBits(NewMaxInternalIndex);
+	ScratchList.SetNumBits(NewMaxInternalIndex);
 }
 
 bool UNetObjectParentRelevancyGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, FNetObjectFilterAddObjectParams& Params)
@@ -58,18 +55,9 @@ bool UNetObjectParentRelevancyGridFilter::AddObject(UE::Net::FInternalNetRefInde
 		ParentChains.Add(NumElementsPerChunk);
 	}
 
-	FParentChain& ParentChain = ParentChains[InfoIndex];
-	ParentChain.ParentNetIndexes.Reset();
-	ParentChain.NumImmediateParents = 0;
+	check(ParentChains.IsValidIndex(InfoIndex));
 
-	// The creation dependencies can only be set after the object was added to Iris.
-	// This is why we need to delay building the parent list to PreFilter
-	// TODO: Should Iris only allow creation dependencies at replication start.
-
-	// TODO BUG: If a creation dependency is added or removed after the first PreFilter of the object, it will never be picked up and the parent chain won't be rebuilt.
-	// Need to add callbacks or flags for this somewhere.
-
-	NeedParentChainRebuild.SetBit(ObjectNetIndex);
+	// TODO: If Iris ever allows setting creation dependencies at replication start, then we'd need to build the chain here.
 
 	return true;
 }
@@ -87,48 +75,76 @@ void UNetObjectParentRelevancyGridFilter::RemoveObject(UE::Net::FInternalNetRefI
 		ParentChain.NumImmediateParents = 0;
 	}
 
-	NeedParentChainRebuild.ClearBit(ObjectNetIndex);
-
 	Super::RemoveObject(ObjectNetIndex, Info);
 }
 
 void UNetObjectParentRelevancyGridFilter::PreFilter(FNetObjectPreFilteringParams& Params)
 {
+	using namespace UE::Net;
+
 	Super::PreFilter(Params);
 
-	IRIS_PROFILER_SCOPE(UNetObjectParentRelevancyGridFilter_ResolveChains);
+	IRIS_PROFILER_SCOPE(UNetObjectParentRelevancyGridFilter_PreFilter);
 
-	NeedParentChainRebuild.ForAllSetBits([this, &Params](UE::Net::FInternalNetRefIndex ObjectIndex)
+	const FNetBitArrayView DirtyCreationDeps = Params.NetRefIndexManager.GetObjectsWithDirtyCreationDependencies();
+	const FNetBitArrayView ObjectsInFilter = GetFilteredObjects();
+
+	ScratchList.ClearAllBits();
+
+	FNetBitArrayView RebuiltObjects = MakeNetBitArrayView(ScratchList);
+
+	auto RebuildParentChain = [this, &Params, &RebuiltObjects, &ObjectsInFilter](FInternalNetRefIndex ObjectToRebuild)
 	{
-		const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Params.FilteringInfos[ObjectIndex]);
+		const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Params.FilteringInfos[ObjectToRebuild]);
 		const uint32 InfoIndex = ObjectLocationInfo.GetInfoIndex();
 		checkSlow(ParentChains.IsValidIndex(InfoIndex));
 
 		FParentChain& ParentChain = ParentChains[InfoIndex];
-		BuildParentChain(ObjectIndex, ParentChain, Params.NetRefIndexManager);
+		BuildParentChain(ObjectToRebuild, ParentChain, Params.NetRefIndexManager, ObjectsInFilter);
 
-		NeedParentChainRebuild.ClearBit(ObjectIndex);
+		RebuiltObjects.SetBit(ObjectToRebuild);
+	};
+
+	// Rebuild the parent list of every object with dirty creation dependencies
+	FNetBitArrayView::ForAllSetBits(DirtyCreationDeps, ObjectsInFilter, FNetBitArrayView::AndOp, [&](FInternalNetRefIndex ObjectIndex)
+	{
+		if (!RebuiltObjects.IsBitSet(ObjectIndex))
+		{
+			RebuildParentChain(ObjectIndex);
+	
+			// Ask all it's children to rebuild their chains too
+			for (const FInternalNetRefIndex ChildIndex : Params.NetRefIndexManager.GetCreationDependents(ObjectIndex))
+			{
+				// The children must not have been rebuilt yet and be managed by this filter
+				if (!RebuiltObjects.IsBitSet(ChildIndex) && ObjectsInFilter.IsBitSet(ChildIndex))
+				{
+					RebuildParentChain(ChildIndex);
+				}
+			}	
+		}
 	});
 }
 
-void UNetObjectParentRelevancyGridFilter::BuildParentChain(UE::Net::FInternalNetRefIndex ChildNetIndex, FParentChain& OutParentChain, const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager) const
+void UNetObjectParentRelevancyGridFilter::BuildParentChain(UE::Net::FInternalNetRefIndex ChildNetIndex, FParentChain& OutParentChain, const UE::Net::FInternalNetRefIndexManager& NetRefIndexManager, const UE::Net::FNetBitArrayView ObjectsInFilter) const
 {
 	using namespace UE::Net;
 
-	TArray<FInternalNetRefIndex>& OutParentList = OutParentChain.ParentNetIndexes;
+	OutParentChain.ParentNetIndexes.Reset();
+	OutParentChain.NumImmediateParents = 0;
+	OutParentChain.bIsLinearChain = false;
 
-	const FNetBitArrayView FilterObjects = GetFilteredObjects();
+	TArray<FInternalNetRefIndex>& OutParentList = OutParentChain.ParentNetIndexes;
 
 	TArray<FInternalNetRefIndex, TInlineAllocator<16>> ParentsToVisit;
 
-	// Immediate parents are stored at the beginning of ChainIndices so that Filter() can test them first and possibly skip the entire parent chain
+	// Immediate parents are stored at the beginning of the list so that Filter() can test them first and possibly skip the entire parent chain
 	for (const FInternalNetRefIndex ParentNetIndex : NetRefIndexManager.GetCreationDependencies(ChildNetIndex))
 	{
 		// Look at the creation dependencies of this parent 
 		ParentsToVisit.Emplace(ParentNetIndex);
 
 		// We can only promote this parent if its part of this filter.
-		if (FilterObjects.IsBitSet(ParentNetIndex))
+		if (ObjectsInFilter.IsBitSet(ParentNetIndex))
 		{
 			OutParentList.Emplace(ParentNetIndex);
 		}
@@ -165,7 +181,7 @@ void UNetObjectParentRelevancyGridFilter::BuildParentChain(UE::Net::FInternalNet
 				ParentsToVisit.Emplace(ParentNetIndex);
 
 				// We can only promote this parent if its part of this filter.
-				if (FilterObjects.IsBitSet(ParentNetIndex))
+				if (ObjectsInFilter.IsBitSet(ParentNetIndex))
 				{
 					OutParentList.Emplace(ParentNetIndex);
 
@@ -190,7 +206,8 @@ void UNetObjectParentRelevancyGridFilter::Filter(FNetObjectFilteringParams& Para
 	// Run the base grid filter first. Then we will look at the filtered in objects to also force their parents to be visible
 	Super::Filter(Params);
 
-	VisitedParents.ClearAllBits();
+	ScratchList.ClearAllBits();
+	FNetBitArrayView VisitedParents = MakeNetBitArrayView(ScratchList);
 
 	// Note: We assume the base filter didn't set bits to objects not managed by this filter. If that ever changes we would need to AND with the list of objects owned by this filter.
 	FNetBitArrayView FilteredInObjects = Params.OutAllowedObjects;
