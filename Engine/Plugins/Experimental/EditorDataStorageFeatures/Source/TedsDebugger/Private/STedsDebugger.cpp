@@ -46,20 +46,30 @@ STedsDebugger::~STedsDebugger()
 {
 }
 
-void STedsDebugger::FocusDiscoveryRowHandleSearch(RowHandle Row)
+void STedsDebugger::NavigateToRowHandle(RowHandle Row)
 {
 	if (!TabManager)
 	{
 		return;
 	}
 
-	// Bring the Discover sub-tab to the front (opens it if it was closed in the layout).
-	TabManager->TryInvokeTab(FTabId(Private::DiscoveryTabName));
-
-	if (TSharedPtr<SDiscoveryDebuggerTab> Discovery = DiscoveryTabWidget.Pin())
+	// Bring the first Query Editor sub-tab to the front (opens it if it was closed in the layout).
+	TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(
+		FTabId(GetQueryTabName(EQueryEditorTabs::QueryEditorOne)));
+	if (!Tab)
 	{
-		Discovery->SetRowHandleSearch(Row);
+		return;
 	}
+
+	// SpawnQueryEditorTab sets either an SQueryEditorWidget (normal path) or an
+	// STextBlock fallback when the model can't load. Guard the cast on the runtime type.
+	TSharedRef<SWidget> Content = Tab->GetContent();
+	static const FName QueryEditorWidgetTypeName = TEXT("QueryEditor::SQueryEditorWidget");
+	if (Content->GetType() != QueryEditorWidgetTypeName)
+	{
+		return;
+	}
+	StaticCastSharedRef<QueryEditor::SQueryEditorWidget>(Content)->NavigateToRow(Row);
 }
 
 void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
@@ -240,9 +250,7 @@ TSharedRef<SDockTab> STedsDebugger::SpawnDiscoverTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_DiscoverDisplayName", "Discover"));
 
-	TSharedRef<SDiscoveryDebuggerTab> DiscoveryWidget = SNew(SDiscoveryDebuggerTab);
-	DiscoveryTabWidget = DiscoveryWidget;
-	DockTab->SetContent(DiscoveryWidget);
+	DockTab->SetContent(SNew(SDiscoveryDebuggerTab));
 	return DockTab;
 }
 

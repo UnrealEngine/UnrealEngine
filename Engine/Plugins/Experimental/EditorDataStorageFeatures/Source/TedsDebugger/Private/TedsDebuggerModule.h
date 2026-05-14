@@ -31,9 +31,7 @@ namespace UE::Editor::DataStorage
 			virtual void StartupModule() override;
 			virtual void ShutdownModule() override;
 
-			// Routes a Discover-tab RowHandle search to the live STedsDebugger instance, if any.
-			// Safe to call when the debugger is not open (silently no-ops).
-			static void NavigateToDiscoveryRowHandleSearch(RowHandle Row);
+			static void NavigateToRowHandle(RowHandle Row);
 
 		private:
 			void RegisterTabSpawners();

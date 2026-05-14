@@ -38,14 +38,7 @@ void SRowDetailsNavigator::Construct(const FArguments& InArgs)
 void SRowDetailsNavigator::SetRow(RowHandle Row)
 {
 	TruncateStack(0);
-
-	TSharedRef<SRowDetails> Panel = CreatePanel();
-	PanelStack.Add(Panel);
-	PanelSwitcher->AddSlot()[Panel];
-	PanelSwitcher->SetActiveWidgetIndex(0);
-
-	Panel->SetRow(Row);
-	Breadcrumbs->PushCrumb(FText::FromString(FString::Printf(TEXT("Row %llu"), Row)), Row);
+	NavigateTo(Row);
 }
 
 void SRowDetailsNavigator::ClearRow()

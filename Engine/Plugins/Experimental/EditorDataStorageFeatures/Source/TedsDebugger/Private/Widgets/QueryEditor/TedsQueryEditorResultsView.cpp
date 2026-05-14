@@ -56,7 +56,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
 
 		TSharedPtr<FMetaData> NavigatorMetaData = MakeShared<FMetaData>();
-		NavigatorMetaData->AddOrSetMutableData("TedsDebugEnableHyperlinkNavToDiscoveryTab", true);
+		NavigatorMetaData->AddOrSetMutableData("TedsDebugEnableHyperlinkNavToRowDetails", true);
 
 		// Create a custom column for the table viewer to display row handles
 		CreateRowHandleColumn();
@@ -316,6 +316,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			.InSearchableQueryNode(QueryNode)
 			.InSearchableQueryFlags(QueryFlags)
 			.OutSearchNode(&RowQueryStack);
+	}
+
+	void SResultsView::NavigateToRow(RowHandle Row) const
+	{
+		if (RowDetailsNavigator)
+		{
+			RowDetailsNavigator->NavigateTo(Row);
+		}
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 

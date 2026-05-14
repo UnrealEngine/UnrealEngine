@@ -35,9 +35,10 @@ namespace UE::Editor::DataStorage
 		// Clear everything.
 		UE_API void ClearRow();
 
-	private:
 		// Push a new panel for the given row.
-		void NavigateTo(RowHandle Row);
+		UE_API void NavigateTo(RowHandle Row);
+
+	private:
 
 		// Called when a breadcrumb is clicked; pops panels beyond that point.
 		void OnBreadcrumbClicked(const RowHandle& Row);

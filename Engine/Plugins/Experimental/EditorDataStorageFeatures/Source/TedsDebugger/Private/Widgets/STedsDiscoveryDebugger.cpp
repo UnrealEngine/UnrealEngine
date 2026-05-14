@@ -190,19 +190,6 @@ namespace UE::Editor::DataStorage::Debug
 		}
 	}
 
-	void SDiscoveryDebuggerTab::SetRowHandleSearch(RowHandle Row)
-	{
-		SearchMode = ESearchMode::RowHandle;
-		SearchText = FText::FromString(FString::Printf(TEXT("%llu"), Row));
-		if (SearchBox)
-		{
-			// SSearchBox::SetText updates the visible text but does not fire OnTextChanged,
-			// so we drive the query stack directly below.
-			SearchBox->SetText(SearchText);
-			SetRowQueryStack();
-		}
-	}
-
 	TSharedRef<SWidget> SDiscoveryDebuggerTab::CreateTableViewer()
 	{
 		CreateRowHandleColumn();

@@ -237,6 +237,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return FSlateIcon();
 		}
 	}
+
+	void SQueryEditorWidget::NavigateToRow(RowHandle Row) const
+	{
+		if (ResultsView)
+		{
+			ResultsView->NavigateToRow(Row);
+		}
+	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 #undef LOCTEXT_NAMESPACE

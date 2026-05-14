@@ -68,7 +68,10 @@ TSharedRef<SDockTab> FTedsDebuggerModule::OpenTedsDebuggerTab(const FSpawnTabArg
 	return MajorTab;
 }
 
-void FTedsDebuggerModule::NavigateToDiscoveryRowHandleSearch(RowHandle Row)
+// Routes a row-handle navigation request to the first Query Editor tab's
+// breadcrumb-driven row inspector on the live STedsDebugger instance.
+// Safe to call when the debugger is not open (silently no-ops).
+void FTedsDebuggerModule::NavigateToRowHandle(RowHandle Row)
 {
 	FTedsDebuggerModule* Module = FModuleManager::GetModulePtr<FTedsDebuggerModule>(TEXT("TedsDebugger"));
 	if (!Module)
@@ -77,7 +80,7 @@ void FTedsDebuggerModule::NavigateToDiscoveryRowHandleSearch(RowHandle Row)
 	}
 	if (TSharedPtr<STedsDebugger> Pinned = Module->TedsDebuggerInstance.Pin())
 	{
-		Pinned->FocusDiscoveryRowHandleSearch(Row);
+		Pinned->NavigateToRowHandle(Row);
 	}
 }
 } // namespace UE::Editor::DataStorage::Debug

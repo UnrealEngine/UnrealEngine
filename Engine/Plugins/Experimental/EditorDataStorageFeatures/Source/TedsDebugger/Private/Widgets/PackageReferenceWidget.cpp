@@ -64,7 +64,7 @@ TSharedPtr<SWidget> FPackageReferenceWidgetConstructor::CreateWidget(UE::Editor:
 			return FText::GetEmpty();
 		});
 
-	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindGeneric("TedsDebugEnableHyperlinkNavToDiscoveryTab");
+	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindGeneric("TedsDebugEnableHyperlinkNavToRowDetails");
 	const bool *bHyperlinkEnabled = MetaDataEntryView.TryGetExact<bool>();
 
 	if (bHyperlinkEnabled && *bHyperlinkEnabled)
@@ -81,7 +81,7 @@ TSharedPtr<SWidget> FPackageReferenceWidgetConstructor::CreateWidget(UE::Editor:
 					{
 						if (const FTypedElementPackageReference* Ref = DataStorage->GetColumn<FTypedElementPackageReference>(TargetRow))
 						{
-							UE::Editor::DataStorage::Debug::FTedsDebuggerModule::NavigateToDiscoveryRowHandleSearch(Ref->Row);
+							UE::Editor::DataStorage::Debug::FTedsDebuggerModule::NavigateToRowHandle(Ref->Row);
 						}
 					}))
 			];

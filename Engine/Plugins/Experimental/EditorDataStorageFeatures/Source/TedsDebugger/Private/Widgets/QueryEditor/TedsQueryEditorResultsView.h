@@ -45,6 +45,10 @@ namespace UE::Editor::DataStorage
 			ETableViewMode::Type GetViewMode() const;
 			void SetViewMode(ETableViewMode::Type InViewMode);
 
+			// Forwards to the embedded SRowDetailsNavigator::SetRow — resets its
+			// breadcrumb stack and shows the given row.
+			void NavigateToRow(RowHandle Row) const;
+
 		private:
 
 			void OnModelChanged();
