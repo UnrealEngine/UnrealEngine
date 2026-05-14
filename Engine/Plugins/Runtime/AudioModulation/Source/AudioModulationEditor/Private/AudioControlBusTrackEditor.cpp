@@ -7,6 +7,7 @@
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "LevelSequence.h"
+#include "MovieSceneAudioControlBusSection.h"
 #include "MovieSceneAudioControlBusTrack.h"
 #include "SequencerSettings.h"
 #include "SoundControlBus.h"
@@ -100,6 +101,15 @@ bool FAudioControlBusTrackEditor::SupportsSequence(UMovieSceneSequence* InSequen
 const FSlateBrush* FAudioControlBusTrackEditor::GetIconBrush() const
 {
 	return FSlateIconFinder::FindIconForClass(USoundControlBus::StaticClass()).GetIcon();
+}
+
+TSharedRef<ISequencerSection> FAudioControlBusTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
+{
+	if (Cast<UMovieSceneAudioControlBusSection>(&SectionObject))
+	{
+		return MakeShared<FAudioControlBusSection>(SectionObject);
+	}
+	return FMovieSceneTrackEditor::MakeSectionInterface(SectionObject, Track, ObjectBinding);
 }
 
 bool FAudioControlBusTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)

@@ -8,6 +8,7 @@
 #include "ISequencerTrackEditor.h"
 #include "LevelSequence.h"
 #include "MovieSceneAudioControlBusMixTrack.h"
+#include "MovieSceneAudioControlBusMixSection.h"
 #include "SequencerSettings.h"
 #include "Styling/SlateIconFinder.h"
 
@@ -156,6 +157,15 @@ bool FAudioControlBusMixTrackEditor::HandleAssetAdded(UObject* Asset, const FGui
 const FSlateBrush* FAudioControlBusMixTrackEditor::GetIconBrush() const
 {
 	return FSlateIconFinder::FindIconForClass(USoundControlBusMix::StaticClass()).GetIcon();
+}
+
+TSharedRef<ISequencerSection> FAudioControlBusMixTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
+{
+	if (Cast<UMovieSceneAudioControlBusMixSection>(&SectionObject))
+	{
+		return MakeShared<FAudioControlBusMixSection>(SectionObject);
+	}
+	return FMovieSceneTrackEditor::MakeSectionInterface(SectionObject, Track, ObjectBinding);
 }
 
 #undef LOCTEXT_NAMESPACE
