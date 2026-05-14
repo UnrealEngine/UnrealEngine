@@ -219,6 +219,10 @@ private:
 	/** Handles lightweight decoration sync when child track changes */
 	void OnChildTrackChanged();
 	FDelegateHandle ChildTrackChangedHandle;
+
+	/** Handles decoration sync when layer changes */
+	void OnLayerChanged();
+	FDelegateHandle LayerChangedHandle;
 };
 
 } // namespace UE::Sequencer
