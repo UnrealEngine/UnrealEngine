@@ -613,21 +613,25 @@ void FeaturePointMethod(T& Function , float StartTime,  float EndTime, float Sta
 	float PrevTangent = StartValue - Function.Eval(StartTime-Mu);
 	EndTime += Mu;
 
-	for (float f = StartTime + Mu;f < EndTime; f += Mu)
+	// Make sure to try and keep our iteration floats within a similar range to avoid incrementing a large float with a small one leading
+	// to an infinite loop
+	const float RelativeEndTime = EndTime - StartTime;
+	for (float f = Mu; f < RelativeEndTime; f += Mu)
 	{
-		float Value		 = Function.Eval(f);
+		const float CurrentTime = StartTime + f;
+		float Value		 = Function.Eval(CurrentTime);
 
 		MaxV   = FMath::Max(Value, MaxV);
 		MinVal = FMath::Min(Value, MinVal);
 
 		float CurTangent = Value - PrevValue;
-		
+
 		//Change direction? Examine this area closer
 		if (FMath::Sign(CurTangent) != FMath::Sign(PrevTangent))
 		{
 			//feature point centered around the previous tangent
-			float FeaturePointTime = f-Mu*2.0f;
-			FeaturePointMethod(Function, FeaturePointTime, f, Function.Eval(FeaturePointTime), Mu*0.4f,Depth+1, MaxDepth, MaxV, MinVal);
+			float FeaturePointTime = CurrentTime-Mu*2.0f;
+			FeaturePointMethod(Function, FeaturePointTime, CurrentTime, Function.Eval(FeaturePointTime), Mu*0.4f,Depth+1, MaxDepth, MaxV, MinVal);
 		}
 
 		PrevTangent = CurTangent;
