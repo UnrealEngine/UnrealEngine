@@ -38,11 +38,6 @@ void FVulkanSyncPoint::Wait() const
 
 FVulkanPayload::~FVulkanPayload()
 {
-	for (FVulkanSemaphore* Semaphore : WaitSemaphores)
-	{
-		Semaphore->Release();
-	}
-
 	if (Fence)
 	{
 		Fence->GetOwner().ReleaseFence(Fence);

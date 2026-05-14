@@ -118,7 +118,6 @@ public:
 			Payload.WaitFlags.Reserve(Payload.WaitFlags.Num() + InWaitSemaphores.Num());
 			for (int32 Index = 0; Index < InWaitSemaphores.Num(); ++Index)
 			{
-				InWaitSemaphores[Index]->AddRef();
 				Payload.WaitFlags.Add(InWaitFlags);
 			}
 			Payload.WaitSemaphores.Append(InWaitSemaphores);

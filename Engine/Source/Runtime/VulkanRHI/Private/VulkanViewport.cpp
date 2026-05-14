@@ -104,7 +104,6 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, 
 	, SwapChain(nullptr)
 	, WindowHandle(InWindowHandle)
 	, PresentCount(0)
-	, AcquiredSemaphore(nullptr)
 {
 	check(IsInGameThread());
 
@@ -238,6 +237,7 @@ bool FVulkanViewport::TryAcquireImageIndex(FVulkanCommandListContext& Context)
 {
 	if (SwapChain && FVulkanPlatform::IsWindowValid(WindowHandle))
 	{
+		TRefCountPtr<FVulkanSemaphore> AcquiredSemaphore;
 		const int32 Result = SwapChain->AcquireImageIndex(&AcquiredSemaphore);
 		if (Result >= 0)
 		{
@@ -555,7 +555,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 
 void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo)
 {
-	FVulkanDynamicRHI::Get().RHIBlockUntilGPUIdle();
+	Device.WaitUntilIdle();
 
 	// Intentionally leave RenderingBackBuffer alive, so it can be used a dummy backbuffer while we don't have swapchain images
 	// RenderingBackBuffer = nullptr;
