@@ -29,6 +29,7 @@ namespace PV::FoliageAttributeNames
 	inline static const FName FoliageParentBoneID = FName(TEXT("FoliageParentBoneID"));
 
 	//FoliageInfo Attributes
+	inline static const FName FoliageUseAsMask = FName(TEXT("UseAsMask"));
 	inline static const FName FoliageName = FName(TEXT("Name"));
 	inline static const FName FoliageAttributeLight = FName(TEXT("Light"));
 	inline static const FName FoliageAttributeScale = FName(TEXT("Scale"));

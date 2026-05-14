@@ -69,6 +69,10 @@ namespace PV::Facades
 		int32 NumFoliageNames() const { return FoliageInfoNamesAttribute.Num(); };
 		
 		void SetFoliageBranchId(int32 Index, int32 InputId);
+
+		bool IsMaskFoliageEntry(int32 Index) const;
+		
+		void SetMaskFoliageEntry(int32 Index, bool InUseAsMask);
 		
 		const FString GetFoliageName(int32 Index) const;
  
@@ -154,6 +158,7 @@ namespace PV::Facades
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
  
+		TManagedArrayAccessor<bool> FoliageInfoUseAsMaskAttribute;
 		TManagedArrayAccessor<FString> FoliageInfoNamesAttribute;
 		TManagedArrayAccessor<float> FoliageInfoLightAttribute;
 		TManagedArrayAccessor<float> FoliageInfoScaleAttribute;

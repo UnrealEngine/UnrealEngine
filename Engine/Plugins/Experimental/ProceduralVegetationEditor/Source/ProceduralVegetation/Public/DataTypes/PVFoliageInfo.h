@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 
+#include "UObject/SoftObjectPtr.h"
+
 #include "PVFoliageInfo.generated.h"
 
 USTRUCT()
-struct FPVFoliageAttributes
+struct FPVDistributionConditions
 {
 	GENERATED_BODY()
 
@@ -52,11 +54,14 @@ struct FPVFoliageInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Info", meta = (AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Info")
+	bool bUseAsMask = false;
+	
+	UPROPERTY(EditAnywhere, Category = "Info", meta = (EditCondition="!bUseAsMask", EditConditionHides, AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
 
 	UPROPERTY(EditAnywhere, Category="Info", meta=(ShowInnerProperties, FullyExpand="true", Tooltip=""))
-	FPVFoliageAttributes Attributes;
+	FPVDistributionConditions Attributes;
 
 	bool IsValid() const
 	{

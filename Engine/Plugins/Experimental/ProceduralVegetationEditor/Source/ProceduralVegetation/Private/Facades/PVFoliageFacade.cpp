@@ -15,6 +15,7 @@ namespace PV::Facades
 	FFoliageFacade::FFoliageFacade(FManagedArrayCollection& InCollection, int32 InitialSize)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
+		, FoliageInfoUseAsMaskAttribute(InCollection, FoliageAttributeNames::FoliageUseAsMask, GroupNames::FoliageNamesGroup)
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
@@ -47,6 +48,7 @@ namespace PV::Facades
 	FFoliageFacade::FFoliageFacade(const FManagedArrayCollection& InCollection)
 		: ConstCollection(InCollection)
 		, Collection(nullptr)
+		, FoliageInfoUseAsMaskAttribute(InCollection, FoliageAttributeNames::FoliageUseAsMask, GroupNames::FoliageNamesGroup)
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
@@ -98,6 +100,7 @@ namespace PV::Facades
 			Collection->AddGroup(GroupNames::DetailsGroup);
 		}
  
+		FoliageInfoUseAsMaskAttribute.Add();
 		FoliageInfoNamesAttribute.Add();
 		FoliageInfoLightAttribute.Add();
 		FoliageInfoScaleAttribute.Add();
@@ -341,13 +344,36 @@ namespace PV::Facades
 			BranchIdsAttribute.ModifyAt(Index, InputId);
 		}
 	}
- 
+
+	bool FFoliageFacade::IsMaskFoliageEntry(const int32 Index) const
+	{
+		if (FoliageInfoUseAsMaskAttribute.IsValid() && FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
+		{
+			return FoliageInfoUseAsMaskAttribute.Get()[Index];
+		}
+		return false;
+	}
+
+	void FFoliageFacade::SetMaskFoliageEntry(const int32 Index, const bool InUseAsMask)
+	{
+		check(!IsConst());
+		if (IsValid() && FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
+		{
+			FoliageInfoUseAsMaskAttribute.ModifyAt(Index, InUseAsMask);
+		}
+	}
+
 	FPVFoliageInfo FFoliageFacade::GetFoliageInfo(const int32 Index) const
 	{
 		FPVFoliageInfo ReturnData = {};
 		
 		if (IsValid() && Index > -1)
 		{
+			if (FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
+			{
+				ReturnData.bUseAsMask = FoliageInfoUseAsMaskAttribute.Get()[Index];
+			}
+			
 			if (FoliageInfoNamesAttribute.IsValidIndex(Index))
 			{
 				ReturnData.Mesh = FoliageInfoNamesAttribute.Get()[Index];
@@ -540,6 +566,7 @@ namespace PV::Facades
 		{
 			const FPVFoliageInfo& Info = Infos[Index];
 			
+			FoliageInfoUseAsMaskAttribute.Modify()[Index] = Info.bUseAsMask;
 			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
@@ -561,6 +588,7 @@ namespace PV::Facades
 		{
 			const FPVFoliageInfo& Info = Infos[Index - PrevSize];
 
+			FoliageInfoUseAsMaskAttribute.Modify()[Index] = Info.bUseAsMask;
 			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;

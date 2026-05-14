@@ -173,13 +173,12 @@ void UPVFoliagePaletteSettings::PostLoad()
 		{
 			for (int32 i = 0; i < FoliageMeshes.Num(); i++)
 			{
-				FoliageInfos.Emplace(FoliageMeshes[i]);
+				FoliageInfos.Emplace(!FoliageMeshes[i].IsValid(), FoliageMeshes[i]);
 			}
 		}
 	}
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 }
  
 bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
@@ -197,6 +196,15 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
  
 	PV::Facades::FFoliageFacade Facade(FoliageCollection);
  
+	for (const FPVFoliageInfo& FoliageInfo : Settings->FoliageInfos)
+	{
+		if (!FoliageInfo.bUseAsMask && !FoliageInfo.Mesh.IsValid())
+		{
+			PCGLog::LogWarningOnGraph(LOCTEXT("NullFoliageMesh", "A foliage mesh is None. It will be used as a mask"), InContext);
+			break;
+		}
+	}
+	
 	Facade.SetFoliageInfos(Settings->FoliageInfos);
  
 	OutManagedArrayCollectionData->Initialize(MoveTemp(FoliageCollection));

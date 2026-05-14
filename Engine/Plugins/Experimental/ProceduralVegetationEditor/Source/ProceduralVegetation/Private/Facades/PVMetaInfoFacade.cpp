@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Facades/PVMetaInfoFacade.h"
+
+#include "DataTypes/PVGraftInfo.h"
+
 #include "Facades/PVAttributesNames.h"
 
 namespace PV::Facades
@@ -12,10 +15,14 @@ namespace PV::Facades
 		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
 		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
 		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
+		, GraftUseAsMask(InCollection, AttributeNames::GraftUseAsMask, GroupNames::DetailsGroup)
 		, GraftLightAttribute(InCollection, AttributeNames::GraftLight, GroupNames::DetailsGroup)
 		, GraftUpAlignmentAttribute(InCollection, AttributeNames::GraftUpAlignment, GroupNames::DetailsGroup)
 		, GraftHealthAttribute(InCollection, AttributeNames::GraftHealth, GroupNames::DetailsGroup)
 		, GraftTipAttribute(InCollection, AttributeNames::GraftTip, GroupNames::DetailsGroup)
+		, GraftHeightAttribute(InCollection, AttributeNames::GraftHeight, GroupNames::DetailsGroup)
+		, GraftGenerationAttribute(InCollection, AttributeNames::GraftGeneration, GroupNames::DetailsGroup)
+		, GraftScaleAttribute(InCollection, AttributeNames::GraftScale, GroupNames::DetailsGroup)
 	{
 		DefineSchema(InitialSize);
 	}
@@ -27,10 +34,14 @@ namespace PV::Facades
 		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
 		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
 		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
+		, GraftUseAsMask(InCollection, AttributeNames::GraftUseAsMask, GroupNames::DetailsGroup)
 		, GraftLightAttribute(InCollection, AttributeNames::GraftLight, GroupNames::DetailsGroup)
 		, GraftUpAlignmentAttribute(InCollection, AttributeNames::GraftUpAlignment, GroupNames::DetailsGroup)
 		, GraftHealthAttribute(InCollection, AttributeNames::GraftHealth, GroupNames::DetailsGroup)
 		, GraftTipAttribute(InCollection, AttributeNames::GraftTip, GroupNames::DetailsGroup)
+		, GraftHeightAttribute(InCollection, AttributeNames::GraftHeight, GroupNames::DetailsGroup)
+		, GraftGenerationAttribute(InCollection, AttributeNames::GraftGeneration, GroupNames::DetailsGroup)
+		, GraftScaleAttribute(InCollection, AttributeNames::GraftScale, GroupNames::DetailsGroup)
 	{}
 
 	void FMetaInfoFacade::DefineSchema(const int32 InitialSize)
@@ -42,11 +53,15 @@ namespace PV::Facades
 			Collection->AddGroup(GroupNames::DetailsGroup);
 		}
 
+		GraftUseAsMask.Add();
 		GuidAttribute.Add();
 		GraftLightAttribute.Add();
 		GraftUpAlignmentAttribute.Add();
 		GraftHealthAttribute.Add();
 		GraftTipAttribute.Add();
+		GraftHeightAttribute.Add();
+		GraftGenerationAttribute.Add();
+		GraftScaleAttribute.Add();
 		LeafGrowthAttribute.Add();
 		AbscissionSenescenseAttribute.Add();
 		LateralElongationAttribute.Add();
@@ -81,7 +96,7 @@ namespace PV::Facades
 		return FGuid::NewGuid();
 	}
 
-	void FMetaInfoFacade::SetGraftAttributes(const FGraftData& InGraftData)
+	void FMetaInfoFacade::SetGraftAttributes(const FPVGraftInfo& InGraftData)
 	{
 		check(!IsConst());
 
@@ -92,29 +107,62 @@ namespace PV::Facades
 			Collection->AddElements(1, GroupNames::DetailsGroup);
 		}
 		
-		GraftLightAttribute.Modify()[0] = InGraftData.Light;
-		GraftUpAlignmentAttribute.Modify()[0] = InGraftData.UpAlignment;
-		GraftHealthAttribute.Modify()[0] = InGraftData.Health;
-		GraftTipAttribute.Modify()[0] = InGraftData.Tip ? 1 : 0;
+		GraftUseAsMask.Modify()[0] = InGraftData.bUseAsMask;
+		GraftLightAttribute.Modify()[0] = InGraftData.Attributes.Light;
+		GraftUpAlignmentAttribute.Modify()[0] = InGraftData.Attributes.UpAlignment;
+		GraftHealthAttribute.Modify()[0] = InGraftData.Attributes.Health;
+		GraftTipAttribute.Modify()[0] = InGraftData.Attributes.Tip ? 1 : 0;
+		GraftHeightAttribute.Modify()[0] = InGraftData.Attributes.Height;
+		GraftGenerationAttribute.Modify()[0] = InGraftData.Attributes.Generation;
+		GraftScaleAttribute.Modify()[0] = InGraftData.Attributes.Scale;
 	}
 
-	FGraftData FMetaInfoFacade::GetGraftAttributes() const
+	FPVGraftInfo FMetaInfoFacade::GetGraftAttributes() const
 	{
-		FGraftData GraftData = {};
+		FPVGraftInfo GraftData = {};
+		
+		if (GraftUseAsMask.IsValidIndex(0))
+			GraftData.bUseAsMask = GraftUseAsMask.Get()[0];
 		
 		if (GraftLightAttribute.IsValidIndex(0))
-			GraftData.Light = GraftLightAttribute[0];
+			GraftData.Attributes.Light = GraftLightAttribute[0];
 		
 		if (GraftUpAlignmentAttribute.IsValidIndex(0))
-			GraftData.UpAlignment = GraftUpAlignmentAttribute[0];
+			GraftData.Attributes.UpAlignment = GraftUpAlignmentAttribute[0];
 		
 		if (GraftHealthAttribute.IsValidIndex(0))
-			GraftData.Health = GraftHealthAttribute[0];
+			GraftData.Attributes.Health = GraftHealthAttribute[0];
 			
 		if (GraftTipAttribute.IsValidIndex(0))
-			GraftData.Tip = (GraftTipAttribute[0] > 0);
+			GraftData.Attributes.Tip = (GraftTipAttribute[0] > 0);
+		
+		if (GraftHeightAttribute.IsValidIndex(0))
+			GraftData.Attributes.Height = GraftHeightAttribute[0];
+		
+		if (GraftGenerationAttribute.IsValidIndex(0))
+			GraftData.Attributes.Generation = GraftGenerationAttribute[0];
+		
+		if (GraftScaleAttribute.IsValidIndex(0))
+			GraftData.Attributes.Scale = GraftScaleAttribute[0];
 		
 		return GraftData;
+	}
+
+	bool FMetaInfoFacade::GraftEntryUseAsMask() const
+	{
+		if (GraftUseAsMask.IsValid() && GraftUseAsMask.IsValidIndex(0))
+		{
+			return GraftUseAsMask.Get()[0];
+		}
+		return false;
+	}
+
+	void FMetaInfoFacade::SetGraftUseAsMask(const bool InUseAsMask)
+	{
+		if (GraftUseAsMask.IsValid() && GraftUseAsMask.IsValidIndex(0))
+		{
+			GraftUseAsMask.Modify()[0] = InUseAsMask;
+		}
 	}
 
 	void FMetaInfoFacade::SetLeafGrowth(const TArray<float>& InLeafGrowth)

@@ -5,16 +5,10 @@
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
+struct FPVGraftInfo;
+
 namespace PV::Facades
 {
-	struct PROCEDURALVEGETATION_API FGraftData
-	{
-		float Light;
-		float UpAlignment;
-		float Health;
-		bool Tip;
-	};
-	
 	class PROCEDURALVEGETATION_API FMetaInfoFacade
 	{
 	public:
@@ -27,8 +21,11 @@ namespace PV::Facades
 		void CreateGuid(const FString& InPath);
 		FGuid GetGuid() const;
 		
-		void SetGraftAttributes(const FGraftData& InGraftData);
-		FGraftData GetGraftAttributes() const;
+		void SetGraftAttributes(const FPVGraftInfo& InGraftData);
+		FPVGraftInfo GetGraftAttributes() const;
+		
+		bool GraftEntryUseAsMask() const;
+		void SetGraftUseAsMask(const bool InUseAsMask);
 		
 		void SetLeafGrowth(const TArray<float>& InLeafGrowth);
 		void SetAbscissionSenescense(const TArray<float>& InAbscissionSenescense);
@@ -48,9 +45,13 @@ namespace PV::Facades
 		TManagedArrayAccessor<TArray<float>> LeafGrowthAttribute;
 		TManagedArrayAccessor<TArray<float>> AbscissionSenescenseAttribute;
 		TManagedArrayAccessor<TArray<float>> LateralElongationAttribute;
+		TManagedArrayAccessor<bool> GraftUseAsMask;
 		TManagedArrayAccessor<float> GraftLightAttribute;
 		TManagedArrayAccessor<float> GraftUpAlignmentAttribute;
 		TManagedArrayAccessor<float> GraftHealthAttribute;
 		TManagedArrayAccessor<float> GraftTipAttribute;
+		TManagedArrayAccessor<float> GraftHeightAttribute;
+		TManagedArrayAccessor<float> GraftGenerationAttribute;
+		TManagedArrayAccessor<float> GraftScaleAttribute;
 	};
 }

@@ -20,7 +20,7 @@ UPVGraftPaletteSettings::UPVGraftPaletteSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		GrafterInfos = { FPVFoliageAttributes{} };
+		GraftInfos = {{false, FPVDistributionConditions{}}};
 	}
 }
 
@@ -55,12 +55,16 @@ TArray<FPCGPinProperties> UPVGraftPaletteSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
-	if (GrafterInfos.Num() > 0)
+	if (GraftInfos.Num() > 0)
 	{
-		for (int32 i = 0; i < GrafterInfos.Num(); i++)
+		for (int32 i = 0; i < GraftInfos.Num(); i++)
 		{
 			FName PinName = FName(*FString::Printf(TEXT("Graft %d"), i + 1));
 			FPCGPinProperties& Pin = Properties.Emplace_GetRef(PinName, GetInputPinTypeIdentifier());
+			if (GraftInfos[i].bUseAsMask)
+			{
+				Pin.bInvisiblePin = true;
+			}
 			Pin.bAllowMultipleData = false;
 		}
 	}
@@ -83,6 +87,26 @@ FPCGElementPtr UPVGraftPaletteSettings::CreateElement() const
 	return MakeShared<FPVGraftPaletteElement>();
 }
 
+void UPVGraftPaletteSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+ 
+	if (GrafterInfos.Num())
+	{
+		GraftInfos.Empty();
+		for (int32 i = 0; i < GrafterInfos.Num(); i++)
+		{
+			GraftInfos.Emplace(false, GrafterInfos[i]);
+		}
+	}
+	
+	GrafterInfos.Empty();
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGraftPaletteElement::Execute);
@@ -101,37 +125,35 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 		const FName PinName = InputPins[PinIndex].Label;
 		const TArray<FPCGTaggedData> Inputs = InContext->InputData.GetInputsByPin(PinName);
 
-		if (Inputs.IsEmpty())
+		if (Settings->GraftInfos.IsValidIndex(PinIndex))
 		{
-			continue;
-		}
-
-		const UPVGrowthData* InGrowthData = Cast<UPVGrowthData>(Inputs[0].Data);
-		if (!InGrowthData)
-		{
-			PCGLog::InputOutput::LogInvalidInputDataError(InContext);
-			return true;
-		}
-
-		UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-
-		FManagedArrayCollection OutCopy;
-		InGrowthData->GetCollection().CopyTo(&OutCopy);
-
-		if (Settings->GrafterInfos.IsValidIndex(PinIndex))
-		{
+			UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			
+			FManagedArrayCollection OutCopy;
 			PV::Facades::FMetaInfoFacade Facade(OutCopy);
-			const auto& Attributes = Settings->GrafterInfos[PinIndex];
-			Facade.SetGraftAttributes({
-				.Light = Attributes.Light,
-				.UpAlignment = Attributes.UpAlignment,
-				.Health = Attributes.Health,
-				.Tip = Attributes.Tip
-			});
-		}
 
-		NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
-		GrowthDataElements.Add(NewGrowthDataElement);
+			const FPVGraftInfo& GrafterInfo = Settings->GraftInfos[PinIndex];
+			
+			const UPVGrowthData* InGrowthData = Inputs.IsValidIndex(0) ? Cast<UPVGrowthData>(Inputs[0].Data) : nullptr;
+			if (!GrafterInfo.bUseAsMask && InGrowthData)
+			{
+				InGrowthData->GetCollection().CopyTo(&OutCopy);
+			}
+			else if (!GrafterInfo.bUseAsMask && !InGrowthData)
+			{
+				PCGLog::InputOutput::LogInvalidInputDataError(InContext);
+				return true;
+			}
+			else if (GrafterInfo.bUseAsMask && InGrowthData)
+			{
+				PCGLog::LogWarningOnGraph(LOCTEXT("MaskPinWithGrowthData", "A mask pin is connected to growth data. It will be ignored"), InContext);
+			}
+			
+			Facade.SetGraftAttributes(GrafterInfo);
+			
+			NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
+			GrowthDataElements.Add(NewGrowthDataElement);
+		}
 	}
 
 	UPVGrafterPaletteData* OutPalette = FPCGContext::NewObject_AnyThread<UPVGrafterPaletteData>(InContext);
