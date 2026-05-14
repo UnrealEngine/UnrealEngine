@@ -2224,6 +2224,11 @@ protected:
 
 	float DeviceDeltaTime;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
+	static constexpr float SoundIsAlivePingWaitTimeSec = 1.0f;
+	float SoundIsAlivePingTimeSec = 0.0f;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
+
 	/** Whether the device was initialized. */
 	inline bool IsInitialized() const { return bIsInitialized; }
 
