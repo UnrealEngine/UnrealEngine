@@ -1938,6 +1938,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		ParsedRootBoxes.SetNum(RootBoxes.Num());
 		TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe> MetaBox;
 		TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> SidxBox;
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>> MoofMetaBoxes;
 		TArray<TSharedPtr<MP4Boxes::FMP4BoxPRFT, ESPMode::ThreadSafe>> ProducerReferenceTimeBoxes;
 		TArray<TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>> EventMessageBoxes;
 		TArray<TSharedPtr<MP4Boxes::FMP4BoxPSSH, ESPMode::ThreadSafe>> ProtectionSystemBoxes;
@@ -1952,6 +1953,18 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					case MP4Utilities::MakeBoxAtom('m','o','o','f'):
 					{
 						++NumMoofs;
+
+						// Is there a udta/meta in this moof?
+						auto UdtaBox = StaticCastSharedPtr<MP4Boxes::FMP4BoxMOOF>(ParsedRootBoxes[i])->FindBoxRecursive<MP4Boxes::FMP4BoxUDTA>(MP4Utilities::MakeBoxAtom('u','d','t','a'), 0);
+						if (UdtaBox)
+						{
+							auto UdtaMetaBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxMETA>(MP4Utilities::MakeBoxAtom('m','e','t','a'), 0);
+							if (UdtaMetaBox)
+							{
+								MoofMetaBoxes.Emplace(MoveTemp(UdtaMetaBox));
+								bSendMetaData = true;
+							}
+						}
 						break;
 					}
 					case MP4Utilities::MakeBoxAtom('m','d','a','t'):
@@ -2106,6 +2119,14 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		// This is not per-track metadata, only segment-global metadata!
 		if (bSendMetaData)
 		{
+			// Use the first meta data box contained in the moof, if it exists.
+			// Otherwise use the root level metadata box of the fragment, which should not
+			// exist because it is not permitted by ISO/IEC 14496:12 to be at the root level
+			// but in case some tool puts it there we use it.
+			if (MoofMetaBoxes.Num())
+			{
+				MetaBox = MoofMetaBoxes[0];
+			}
 			HandleMP4Metadata(InRequest, InitSegment->GetMETABox(), MetaBox);
 			bSendMetaData = false;
 		}
@@ -4815,7 +4836,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Metadata(const TShared
 	{
 		return;
 	}
-	const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& MetaBox = InMoovMetaBox ? InMoovMetaBox : InMoofMetaBox;
+	const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& MetaBox = InMoofMetaBox ? InMoofMetaBox : InMoovMetaBox;
 	if (auto HdlrBox = MetaBox->GetHandler())
 	{
 		uint32 hdlr = HdlrBox->GetHandlerType();
