@@ -12,6 +12,7 @@
 #include "MediaTexture.h"
 #include "OpenCVHelperLocal.h"
 #include "SceneView.h"
+#include "Async/Async.h"
 #include "UObject/ConstructorHelpers.h"
 
 /////////////////////////////////////////////////////
@@ -43,15 +44,36 @@ UMetaHumanFootageComponent::UMetaHumanFootageComponent()
 		FootagePlane->SetupAttachment(this);
 	}
 
-	CreateFootageMaterialInstances();
+	// Material creation requires the game thread (creates UMaterial via NewObject).
+	// During async loading of old identity assets, this constructor runs on the
+	// async loading thread. PostLoad handles material creation for that case.
+	if (IsInGameThread())
+	{
+		CreateFootageMaterialInstances();
+	}
 }
 
 void UMetaHumanFootageComponent::PostLoad()
 {
 	Super::PostLoad();
 
-	// CreateMovieContourDepthMaterial returns a transient material, so when loading this component check to see if the materials are valid
-	CreateFootageMaterialInstances();
+	// CreateMovieContourDepthMaterial returns a transient material, so when loading
+	// this component check to see if the materials are valid. Material creation
+	// requires the game thread, so defer if we're on the async loading thread.
+	if (IsInGameThread())
+	{
+		CreateFootageMaterialInstances();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = MakeWeakObjectPtr(this)]()
+		{
+			if (UMetaHumanFootageComponent* StrongThis = WeakThis.Get())
+			{
+				StrongThis->CreateFootageMaterialInstances();
+			}
+		});
+	}
 
 	for (const TPair<EABImageViewMode, FFootagePlaneData>& FootagePlanePair : FootagePlanes)
 	{

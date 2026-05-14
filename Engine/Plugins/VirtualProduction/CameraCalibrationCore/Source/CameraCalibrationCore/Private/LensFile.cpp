@@ -179,6 +179,7 @@ const TArray<FVector2D> ULensFile::UndistortedUVs =
 };
 
 ULensFile::ULensFile()
+	: FTickableGameObject(ETickableTickType::Never)
 {
 	LensInfo.LensModel = USphericalLensModel::StaticClass();
 	
@@ -1027,6 +1028,10 @@ void ULensFile::PostInitProperties()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
+		// Enable ticking now that construction is complete and we're on the game thread.
+		// Constructor uses ETickableTickType::Never because UObjects can be constructed on worker threads.
+		SetTickableTickType(ETickableTickType::Conditional);
+
 		const FIntPoint DisplacementMapResolution = GetDefault<UCameraCalibrationSettings>()->GetDisplacementMapResolution();
 		CreateIntermediateDisplacementMaps(DisplacementMapResolution);
 	}
