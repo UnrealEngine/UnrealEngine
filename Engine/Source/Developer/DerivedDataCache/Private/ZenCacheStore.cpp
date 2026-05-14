@@ -277,6 +277,7 @@ private:
 	UE::Zen::FScopeZenService ZenService;
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
 	FHttpRequestQueue RequestQueue;
 	bool bIsUsable = false;
@@ -2029,7 +2030,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 	}
 
-	StoreOwner.Add(NodeName, this, Flags);
+	StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
 	bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);

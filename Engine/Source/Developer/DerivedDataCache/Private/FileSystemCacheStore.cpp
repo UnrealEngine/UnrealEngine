@@ -978,6 +978,7 @@ private:
 	FString CachePath;
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	/** If true, this cache store is considered to be remote. */
 	bool		bRemote;
@@ -1268,7 +1269,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	Flags |= Params.bDeleteOnly || bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::Local;
 
-	StoreOwner.Add({Params.CacheName}, this, Flags);
+	StoreIndex = StoreOwner.Add({Params.CacheName}, this, Flags);
 	if (!Params.bDeleteOnly)
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);

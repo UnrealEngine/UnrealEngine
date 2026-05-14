@@ -192,6 +192,7 @@ private:
 
 	ICacheStoreOwner* StoreOwner = nullptr;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	enum 
 	{
@@ -246,7 +247,7 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 	if (StoreOwner)
 	{
 		const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
-		StoreOwner->Add({InName}, this, Flags);
+		StoreIndex = StoreOwner->Add({InName}, this, Flags);
 		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
 	}
 }

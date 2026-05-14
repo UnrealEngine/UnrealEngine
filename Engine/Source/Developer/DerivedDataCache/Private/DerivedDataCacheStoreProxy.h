@@ -23,12 +23,12 @@ public:
 	{
 	}
 
-	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) override
+	FCacheStoreIndex Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) override
 	{
 		check(!InnerStore);
 		InnerStore.Reset(CacheStore);
 		InnerStoreName = Name;
-		OuterOwner.Add(Name, this, Flags);
+		return OuterOwner.Add(Name, this, Flags);
 	}
 
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) override

@@ -6,6 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheTraits.h"
+#include "Math/NumericLimits.h"
 #include "Misc/MonotonicTime.h"
 #include "Templates/DontCopy.h"
 
@@ -25,6 +26,9 @@ namespace UE::DerivedData { enum class EStatus : uint8; }
 
 namespace UE::DerivedData
 {
+
+/** Index of a cache store within its owner. */
+struct FCacheStoreIndex { uint32 Index = MAX_uint32; };
 
 /**
  * Interface to a store of cache records and cache values.
@@ -200,7 +204,7 @@ class ICacheStoreOwner
 public:
 	virtual ~ICacheStoreOwner() = default;
 
-	virtual void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual FCacheStoreIndex Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 	virtual void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */

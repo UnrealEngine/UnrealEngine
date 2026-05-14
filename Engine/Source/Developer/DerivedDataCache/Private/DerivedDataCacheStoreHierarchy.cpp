@@ -53,7 +53,7 @@ public:
 
 	// ICacheStoreOwner Interface
 
-	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
+	FCacheStoreIndex Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
@@ -331,15 +331,15 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 	}
 }
 
-void FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
+FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
 {
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
 	ILegacyCacheStore* AsyncCacheStore = EnumHasAnyFlags(Flags, ECacheStoreFlags::NativeAsync) ? CacheStore
 		: CreateCacheStoreAsync(*this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false);
-	Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{});
-	UpdateNodeFlags();
+	ON_SCOPE_EXIT { UpdateNodeFlags(); };
+	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{})};
 }
 
 void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)

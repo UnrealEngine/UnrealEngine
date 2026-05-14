@@ -259,6 +259,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	TArray<FBundle> Bundles;
 	TUniquePtr<FRequestPool> RequestPool;
@@ -1024,7 +1025,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 				bEnabled = true;
 
 				constexpr ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopStore;
-				StoreOwner.Add({InName}, this, Flags);
+				StoreIndex = StoreOwner.Add({InName}, this, Flags);
 				StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("S3"), InName, BaseUrl);
 			}
 

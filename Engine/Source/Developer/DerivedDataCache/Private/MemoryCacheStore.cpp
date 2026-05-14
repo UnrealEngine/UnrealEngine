@@ -76,6 +76,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	/** Set of records in this cache. */
 	TMap<FCacheKey, FCacheRecordComponents> CacheRecords;
@@ -147,7 +148,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 	{
 		Flags |= ECacheStoreFlags::StopGetStore;
 	}
-	StoreOwner.Add(Name, this, Flags);
+	StoreIndex = StoreOwner.Add(Name, this, Flags);
 	if (!FParse::Param(InConfig, TEXT("NoStats")))
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);

@@ -315,6 +315,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	FDerivedDataCacheUsageStats UsageStats;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
@@ -2387,7 +2388,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 		TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-		StoreOwner.Add(NodeName, this, Flags);
+		StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
 
 		StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);

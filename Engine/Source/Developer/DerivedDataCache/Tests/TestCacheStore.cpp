@@ -95,6 +95,9 @@ private:
 	ECachePolicy CacheStorePolicy;
 	const ECacheStoreFlags CacheStoreFlags;
 	const ETestCacheStoreFlags TestFlags;
+
+	ICacheStoreOwner& StoreOwner;
+	FCacheStoreIndex StoreIndex;
 };
 
 class FTestCacheStore::FAsyncRequest final : public FRequestBase
@@ -140,13 +143,14 @@ FTestCacheStore::FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, con
 	: CacheStorePolicy(ECachePolicy::None)
 	, CacheStoreFlags(Flags | ECacheStoreFlags::NativeAsync)
 	, TestFlags(InTestFlags)
+	, StoreOwner(Owner)
 {
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Local) ? ECachePolicy::QueryLocal : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Local) ? ECachePolicy::StoreLocal : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Remote) ? ECachePolicy::QueryRemote : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Remote) ? ECachePolicy::StoreRemote : ECachePolicy::None;
 
-	Owner.Add({Name}, this, CacheStoreFlags);
+	StoreIndex = Owner.Add({Name}, this, CacheStoreFlags);
 }
 
 FTestCacheStore::~FTestCacheStore()
