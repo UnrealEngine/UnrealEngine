@@ -141,6 +141,7 @@ Copies files from one directory to another.
 | Overwrite       | Boolean   | Optional | Whether or not to overwrite existing files.                                       |
 | Tag             | TagList   | Optional | Tag to be applied to build products of this task.                                 |
 | ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if no files were found to copy                   |
+| TagInDefaultSet | Boolean   | Optional | Whether copied files should be tagged in the default set.                         |
 | If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
 ### CopyDDC
@@ -686,6 +687,7 @@ Retrieves an artifact from Cloud DDC
 | Exclude               | FileSpec      | Optional | Optional pattern(s) to exclude from the copy for example, Engine/NoCopy*.txt)                                                                                                                                                                                     |
 | Append                | Boolean       | Optional | Whether to append downloads to an existing directory (true) or to clear the directory before download (false) Set this to true if you want to download an artifact to a directory, then download an additional artifact from another without wiping state between |
 | Clean                 | Boolean       | Optional | Delete all data in target folder that is not part of the downloaded content                                                                                                                                                                                       |
+| BuildParts            | String        | Optional | Optional semicolon separated list of build parts to download, if not specified only the default part is downloaded. Use * to download everything.                                                                                                                 |
 | If                    | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                 |
 
 ### SanitizeReceipt
