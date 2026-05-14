@@ -6,6 +6,16 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformManualResetEvent.h"
 
+#include <type_traits>
+
+namespace UE::WordMutex::Private
+{
+
+template <typename T>
+concept CAvoidsTemporaryInstances = requires { T::bAvoidTemporaryInstances; };
+
+} // UE::WordMutex::Private
+
 namespace UE
 {
 
@@ -17,7 +27,27 @@ struct FWordMutexQueueNode
 	// Null until UnlockSlow() has traversed from the tail to fill in next pointers.
 	FWordMutexQueueNode* Next = nullptr;
 
-	FPlatformManualResetEvent Event;
+	// Reference to a thread-local event when avoiding temporary instances, otherwise an instance of the event.
+	std::conditional_t<WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>,
+		FPlatformManualResetEvent&, FPlatformManualResetEvent> Event;
+
+	template <bool bAvoidsTemporaryInstances = WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>>
+		requires (!bAvoidsTemporaryInstances)
+	inline FWordMutexQueueNode()
+	{
+	}
+
+	template <bool bAvoidsTemporaryInstances = WordMutex::Private::CAvoidsTemporaryInstances<FPlatformManualResetEvent>>
+		requires bAvoidsTemporaryInstances
+	inline FWordMutexQueueNode()
+		: Event([]() -> FPlatformManualResetEvent&
+		{
+			thread_local FPlatformManualResetEvent Event;
+			Event.Reset();
+			return Event;
+		}())
+	{
+	}
 };
 
 void FWordMutex::LockSlow()
@@ -52,8 +82,6 @@ void FWordMutex::LockSlow()
 
 		// Create the node that will be used to add this thread to the queue.
 		FWordMutexQueueNode Self;
-
-		Self.Event.Reset();
 
 		// The state points to the tail of the queue, and each node points to the previous node.
 		if (FWordMutexQueueNode* Tail = (FWordMutexQueueNode*)(CurrentState & QueueMask))
