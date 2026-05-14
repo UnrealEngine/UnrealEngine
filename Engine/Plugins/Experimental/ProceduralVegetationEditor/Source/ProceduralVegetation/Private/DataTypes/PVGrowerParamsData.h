@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGData.h"
+#include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowerParams.h"
 #include "Data/Registry/PCGDataType.h"
 #include "PVGrowerParamsData.generated.h"
@@ -18,7 +18,7 @@ struct FPVDataTypeInfoGrowerParams : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerParamsData : public UPCGData
+class UPVGrowerParamsData : public UPVData
 {
 	GENERATED_BODY()
 

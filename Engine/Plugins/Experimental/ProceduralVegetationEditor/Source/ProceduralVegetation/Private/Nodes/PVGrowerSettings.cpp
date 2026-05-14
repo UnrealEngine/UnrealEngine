@@ -524,13 +524,12 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		UPVGrowerParamsData* OutParamsData = FPCGContext::NewObject_AnyThread<UPVGrowerParamsData>(InContext);
-		OutParamsData->Params = GrowerParams;
-		FPCGTaggedData& GrowthParamsOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
-		GrowthParamsOutput.Data = OutParamsData;
-		GrowthParamsOutput.Pin = PV::Pins::GrowerParamsOutputLabel;
-		
+		// Compute the growth collection first so we can share it with the params output for visualization.
+		FManagedArrayCollection OutCollection;
+		bool bHasCollection = false;
+
 		const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+		
 		if (Inputs.IsValidIndex(0))
 		{
 			if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
@@ -543,16 +542,8 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 					return true;
 				}
 
-				FManagedArrayCollection OutCollection;
-		
 				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection, Settings->bUseSplitPoints);
-			
-				UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-				OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
-		
-				FPCGTaggedData& GrowthOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
-				GrowthOutput.Data = OutManagedArrayCollectionData;
-				GrowthOutput.Pin = PCGPinConstants::DefaultOutputLabel;
+				bHasCollection = true;
 			}
 			else
 			{
@@ -561,18 +552,36 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			FManagedArrayCollection OutCollection;
-
 			FPVSeedPoint SeedPoint;
 			FPVGrower::Grow(SeedPoint, GrowerParams, OutCollection, Settings->bUseSplitPoints);
+			bHasCollection = true;
+		}
 
-			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
+		// Emit growth data on the default pin (owns the collection via move).
+		UPVGrowthData* OutGrowthData = nullptr;
+		
+		if (bHasCollection)
+		{
+			OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutGrowthData->Initialize(MoveTemp(OutCollection));
 
 			FPCGTaggedData& GrowthOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
-			GrowthOutput.Data = OutManagedArrayCollectionData;
+			GrowthOutput.Data = OutGrowthData;
 			GrowthOutput.Pin = PCGPinConstants::DefaultOutputLabel;
 		}
+
+		// Emit params data on the params pin; share the growth collection so the viewport can visualize it.
+		UPVGrowerParamsData* OutParamsData = FPCGContext::NewObject_AnyThread<UPVGrowerParamsData>(InContext);
+		OutParamsData->Params = GrowerParams;
+		
+		if (OutGrowthData)
+		{
+			OutParamsData->GetSharedCollection() = OutGrowthData->GetSharedCollection();
+		}
+
+		FPCGTaggedData& GrowthParamsOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
+		GrowthParamsOutput.Data = OutParamsData;
+		GrowthParamsOutput.Pin = PV::Pins::GrowerParamsOutputLabel;
 	}
 	else
 	{
