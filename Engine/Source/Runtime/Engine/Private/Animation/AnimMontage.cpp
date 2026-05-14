@@ -57,6 +57,12 @@ namespace MontageCVars
 		bUseForcedFromPositionAsSubStepOrigin,
 		TEXT(" When true (default), if a ForcedNextFromPosition is set during Montage Advance, use that forced position as the sub-step start point rather than the stale cached Position."));
 	
+	static bool bUseForcedSequencerMontageLoopBehavior = false;
+	static FAutoConsoleVariableRef CVarUseForcedSequencerMontageLoopBehavior(
+		TEXT("a.Montage.UseForcedSequencerMontageLoopBehavior"),
+		bUseForcedSequencerMontageLoopBehavior,
+		TEXT(" When true, if a montage is updated from Sequencer by utilising forced positions also handle wrapping correctly when the Sequencer loops"));
+	
 } // end namespace MontageCVars
 
 ///////////////////////////////////////////////////////////////////////////
@@ -2188,9 +2194,25 @@ EMontageSubStepResult FMontageSubStepper::Advance(float& InOut_P_Original, const
 			CurrentSectionStartTime = Montage->GetAnimCompositeSection(CurrentSectionIndex).GetTime();
 			CurrentSectionLength = Montage->GetSectionLength(CurrentSectionIndex);
 		}
-		DeltaMove = NewPosition - InOut_P_Original;
-		PlayRate = DeltaMove / TimeRemaining;
-		bPlayingForward = (DeltaMove >= 0.f);
+
+		if (MontageCVars::bUseForcedSequencerMontageLoopBehavior 
+			&& MontageInstance->ForcedLoopBoundaryPosition.IsSet() && MontageInstance->ForcedLoopResumePosition.IsSet())
+		{
+			const float BoundaryPosition = MontageInstance->ForcedLoopBoundaryPosition.GetValue();
+			const float ResumePosition = MontageInstance->ForcedLoopResumePosition.GetValue();
+			const float TotalDelta = (BoundaryPosition - InOut_P_Original) + (NewPosition - ResumePosition);
+			
+			DeltaMove = BoundaryPosition - InOut_P_Original;
+			PlayRate = TotalDelta / TimeRemaining;
+			bPlayingForward = (TotalDelta >= 0.f);
+		}
+		else
+		{
+			DeltaMove = NewPosition - InOut_P_Original;
+			PlayRate = DeltaMove / TimeRemaining;
+			bPlayingForward = (DeltaMove >= 0.f);
+		}
+		
 		TimeStretchMarkerIndex = INDEX_NONE;
 	}
 	else if (MontageInstance->OnComputeDeltaFrameTime.IsBound())
@@ -2671,6 +2693,17 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 						}
 					}
 				}
+				
+				// After the first loop segment has been processed and events have been handled,
+				// clear out the loop data and update the position for the next iteration 
+				if (MontageCVars::bUseForcedSequencerMontageLoopBehavior 
+					&& ForcedLoopBoundaryPosition.IsSet() && ForcedLoopResumePosition.IsSet())
+				{
+					Position = ForcedLoopResumePosition.GetValue();
+					ForcedNextFromPosition = ForcedLoopResumePosition.GetValue();
+					ForcedLoopBoundaryPosition.Reset();
+					ForcedLoopResumePosition.Reset();
+				}
 
 				// Note that we have to check this even if there is no time remaining, in order to correctly handle loops
 				// CVar allows reverting to old behavior, in case a project relies on it
@@ -2736,6 +2769,8 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 			// if we had a ForcedNextPosition set, reset it.
 			ForcedNextToPosition.Reset();
 			ForcedNextFromPosition.Reset();
+			ForcedLoopBoundaryPosition.Reset();
+			ForcedLoopResumePosition.Reset();
 		}
 	}
 
@@ -3049,6 +3084,32 @@ UAnimMontage* FAnimMontageInstance::SetSequencerMontagePosition(FName SlotName, 
 			
 			if (bInPlaying)
 			{
+				// If the forced from position is still set, it means we either haven't advanced the montage yet (e.g. because of URO) 
+				// or the sequencer is looping and calling this function twice in one frame before the montage had a chance to advance 
+				if (MontageCVars::bUseForcedSequencerMontageLoopBehavior 
+					&& MontageInstanceToUpdate->ForcedNextFromPosition.IsSet() && MontageInstanceToUpdate->ForcedNextToPosition.IsSet())
+				{
+					const float ForcedFromPosition = MontageInstanceToUpdate->ForcedNextFromPosition.GetValue();
+					const bool bPlayingForwards = InToPosition >= InFromPosition; 
+					const bool bIsLooping = bPlayingForwards ? (ForcedFromPosition > InToPosition) : (ForcedFromPosition < InToPosition);
+
+					// If we detected that a loop is being performed, cache the loop boundary positions 
+					// so we can evaluate them correctly when advancing the montage 
+					if (bIsLooping)
+					{
+						// This is the location in the animation that marks the end of that section 
+						MontageInstanceToUpdate->ForcedLoopBoundaryPosition = MontageInstanceToUpdate->ForcedNextToPosition.GetValue();
+					
+						// This is the location we want to resume from after hitting the loop boundary 
+						MontageInstanceToUpdate->ForcedLoopResumePosition = InFromPosition;
+					}
+					
+					// Update the from position to the previous from position to account for the full range of update that needs to happen
+					// Even if no loop is detected we want to update the from position to allow full range evaluation if sequencer happened to tick
+					// more frequently than the montage advanced (e.g. if URO is active)
+					InFromPosition = ForcedFromPosition;
+				}
+				
 				MontageInstanceToUpdate->SetNextPositionWithEvents(InFromPosition, InToPosition);
 			}
 			else
