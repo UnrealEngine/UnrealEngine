@@ -47,6 +47,11 @@ class FBitonicUseWaveOps : SHADER_PERMUTATION_BOOL("BITONIC_USE_WAVE_OPS");
 
 static bool UseWaveOps(EShaderPlatform ShaderPlatform)
 {
+	if ((GRHIGlobals.MinimumWaveSize > 32) || (GRHIGlobals.MaximumWaveSize < 32))
+	{
+		return false;
+	}
+
 	const ERHIFeatureSupport WaveOpsSupport = FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(ShaderPlatform);
 	return (GRHISupportsWaveOperations && WaveOpsSupport == ERHIFeatureSupport::RuntimeDependent)
 		|| (WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed);
@@ -79,16 +84,27 @@ public:
 	{
 		const ERHIFeatureSupport WaveOpsSupport = FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(Parameters.Platform);
 		const bool bWaveOpsPermutation = FPermutationDomain(Parameters.PermutationId).Get<FBitonicUseWaveOps>();
-		if (bWaveOpsPermutation && WaveOpsSupport == ERHIFeatureSupport::Unsupported) return false;
-		if (!bWaveOpsPermutation && WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed) return false;
+		if (bWaveOpsPermutation)
+		{
+			if (WaveOpsSupport == ERHIFeatureSupport::Unsupported)
+			{
+				return false;
+			}
+		}
+		else if ((WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed) &&
+			(FDataDrivenShaderPlatformInfo::GetMinimumWaveSize(Parameters.Platform) == 32) &&
+			(FDataDrivenShaderPlatformInfo::GetMaximumWaveSize(Parameters.Platform) == 32))
+		{
+			return false;
+		}
+
 		return true;
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FBitonicUseWaveOps>() &&
-			((GRHIGlobals.MinimumWaveSize > 32) || (GRHIGlobals.MaximumWaveSize < 32)))
+		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
@@ -203,16 +219,27 @@ public:
 	{
 		const ERHIFeatureSupport WaveOpsSupport = FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(Parameters.Platform);
 		const bool bWaveOpsPermutation = FPermutationDomain(Parameters.PermutationId).Get<FBitonicUseWaveOps>();
-		if (bWaveOpsPermutation && WaveOpsSupport == ERHIFeatureSupport::Unsupported) return false;
-		if (!bWaveOpsPermutation && WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed) return false;
+		if (bWaveOpsPermutation)
+		{
+			if (WaveOpsSupport == ERHIFeatureSupport::Unsupported)
+			{
+				return false;
+			}
+		}
+		else if ((WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed) &&
+			(FDataDrivenShaderPlatformInfo::GetMinimumWaveSize(Parameters.Platform) == 32) &&
+			(FDataDrivenShaderPlatformInfo::GetMaximumWaveSize(Parameters.Platform) == 32))
+		{
+			return false;
+		}
+
 		return true;
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FBitonicUseWaveOps>() &&
-			((GRHIGlobals.MinimumWaveSize > 32) || (GRHIGlobals.MaximumWaveSize < 32)))
+		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
