@@ -13,7 +13,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitterHandle)
 
-int32 GNiagaraPruneSystemScriptsOnCook = 0;
+int32 GNiagaraPruneSystemScriptsOnCook = 1;
 static FAutoConsoleVariableRef CVarNiagaraPruneSystemScriptsOnCook(
 	TEXT("fx.Niagara.CookOut.PruneSystemScripts"),
 	GNiagaraPruneSystemScriptsOnCook,
