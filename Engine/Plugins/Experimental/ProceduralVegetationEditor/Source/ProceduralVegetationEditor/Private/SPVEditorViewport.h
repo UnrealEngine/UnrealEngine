@@ -75,8 +75,7 @@ public:
 	SLATE_END_ARGS()
 
 	SPVEditorViewport();
-	virtual ~SPVEditorViewport() override;
-
+	
 	void Construct(const FArguments& InArgs);
 	FToolMenuEntry CreateSettingsToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
@@ -132,7 +131,7 @@ private:
 	float GetMannequinOffset() const;
 	void SetMannequinOffset(float NewValue, bool bSaveConfig = false) const;
 
-	static UPVMannequinWidgetContext* CreateMannequinWidgetContext(TSharedPtr<SWidget> InOffsetWidget);
+	UPVMannequinWidgetContext* CreateMannequinWidgetContext();
 	UPVFoliageComponentsContext* CreateFoliageComponentsContext();
 
 	TArray<EPVRenderType> SupportedRenderTypes;
@@ -151,6 +150,10 @@ private:
 	TObjectPtr<UStaticMeshComponent> MannequinComponent = nullptr;
 	TObjectPtr<UPVScaleVisualizationComponent> ScaleVisualizationComponent = nullptr;
 	TObjectPtr<UPVSkeletonVisualizerComponent> SkeletonVisualizerComponent = nullptr;
+
+	TSharedPtr<SWidget> MannequinOffsetWidget;
+	TStrongObjectPtr<UPVMannequinWidgetContext> MannequinWidgetContext;
+	TStrongObjectPtr<UPVFoliageComponentsContext> FoliageComponentsContext;
 
 	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents;
 	TSharedPtr<TMap<FString, bool>> FoliageVisibility;

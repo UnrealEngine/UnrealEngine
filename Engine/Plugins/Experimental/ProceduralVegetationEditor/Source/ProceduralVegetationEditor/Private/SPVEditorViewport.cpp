@@ -90,6 +90,16 @@ SPVEditorViewport::SPVEditorViewport()
 	FoliageComponents = MakeShared<TArray<TObjectPtr<UMeshComponent>>>();
 	FoliageVisibility = MakeShared<TMap<FString, bool>>();
 
+	// Cache the offset widget and the two context objects once. They live for the lifetime of this viewport
+	MannequinOffsetWidget = CreateMannequinOffsetWidget();
+
+	MannequinWidgetContext.Reset(NewObject<UPVMannequinWidgetContext>());
+	MannequinWidgetContext->MannequinOffsetWidget = MannequinOffsetWidget;
+
+	FoliageComponentsContext.Reset(NewObject<UPVFoliageComponentsContext>());
+	FoliageComponentsContext->FoliageComponents = FoliageComponents;
+	FoliageComponentsContext->FoliageVisibility = FoliageVisibility;
+
 	PreviewNodeBackgroundBrush = MakeShared<FSlateColorBrush>(FColor{70, 100, 200});
 
 	if (AdvancedPreviewScene)
@@ -102,16 +112,6 @@ SPVEditorViewport::SPVEditorViewport()
 		{
 			AdvancedPreviewScene->HandleTogglePostProcessing();
 		}
-	}
-}
-
-SPVEditorViewport::~SPVEditorViewport()
-{
-	const FName ToolbarName = "PVE.ViewportToolbar";
-
-	if (UToolMenus::Get()->IsMenuRegistered(ToolbarName))
-	{
-		UToolMenus::Get()->RemoveMenu(ToolbarName);
 	}
 }
 
@@ -161,7 +161,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 		Context.AppendCommandList(GetCommandList());
 		Context.AddExtender(GetExtenders());
 		Context.AddObject(UE::UnrealEd::CreateViewportToolbarDefaultContext(GetViewportWidget()));
-		Context.AddObject(CreateMannequinWidgetContext(CreateMannequinOffsetWidget()));
+		Context.AddObject(CreateMannequinWidgetContext());
 		Context.AddObject(CreateFoliageComponentsContext());
 	}
 
@@ -535,19 +535,14 @@ void SPVEditorViewport::SetMannequinOffset(const float NewValue, const bool bSav
 	}
 }
 
-UPVMannequinWidgetContext* SPVEditorViewport::CreateMannequinWidgetContext(TSharedPtr<SWidget> InOffsetWidget)
+UPVMannequinWidgetContext* SPVEditorViewport::CreateMannequinWidgetContext()
 {
-	UPVMannequinWidgetContext* Context = NewObject<UPVMannequinWidgetContext>();
-	Context->MannequinOffsetWidget = InOffsetWidget;
-	return Context;
+	return MannequinWidgetContext.Get();
 }
 
 UPVFoliageComponentsContext* SPVEditorViewport::CreateFoliageComponentsContext()
 {
-	UPVFoliageComponentsContext* Context = NewObject<UPVFoliageComponentsContext>();
-	Context->FoliageComponents = FoliageComponents;
-	Context->FoliageVisibility = FoliageVisibility;
-	return Context;
+	return FoliageComponentsContext.Get();
 }
 
 void SPVEditorViewport::OnSetupScene()
@@ -600,20 +595,23 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 							LOCTEXT("PVE_OverlaySettingsSectionLabel", "Overlay Settings"));
 						OverlaySection.AddMenuEntry(FPVEditorCommands::Get().ShowStats);
 
-						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
-							LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
-						MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
-						MannequinSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"PVE_MannequinOffset",
-								MannequinContext->MannequinOffsetWidget.ToSharedRef(),
-								LOCTEXT("PVE_MannequinOffsetLabel", "Mannequin Offset"),
-								false,
-								true,
-								false,
-								LOCTEXT("PVE_MannequinOffsetTooltip", "Manually Offset the Mannequin")
-							)
-						);
+						if (MannequinContext && MannequinContext->MannequinOffsetWidget.IsValid())
+						{
+							FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
+								LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
+							MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
+							MannequinSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"PVE_MannequinOffset",
+									MannequinContext->MannequinOffsetWidget.ToSharedRef(),
+									LOCTEXT("PVE_MannequinOffsetLabel", "Mannequin Offset"),
+									false,
+									true,
+									false,
+									LOCTEXT("PVE_MannequinOffsetTooltip", "Manually Offset the Mannequin")
+								)
+							);
+						}
 						FToolMenuSection& ScaleVisSection = Submenu->FindOrAddSection(TEXT("PVE_ScaleVisSettings"),
 							LOCTEXT("PVE_ScaleVisSettingsSectionLabel", "Scale Vis. Settings"));
 						ScaleVisSection.AddMenuEntry(FPVEditorCommands::Get().ShowScaleVisualization);
