@@ -5795,12 +5795,11 @@ void UEditorTRSGizmo::CacheSnappingStates()
 {
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		const bool bSnappingActive = Settings->IsSnappingActive();
-		bCachedTranslationSnap = bSnappingActive && Settings->IsGridSnappingEnabled();
-		bCachedRotationSnap = bSnappingActive && Settings->IsRotGridSnappingEnabled();
-		bCachedScaleSnap = bSnappingActive && Settings->IsScaleSnappingEnabled();
+		bCachedTranslationSnap = Settings->GridEnabled;
+		bCachedRotationSnap = Settings->RotGridEnabled;
+		bCachedScaleSnap = Settings->SnapScaleEnabled;
 
-		bCachedSurfaceSnap = bSnappingActive && Settings->IsSurfaceSnappingEnabled();
+		bCachedSurfaceSnap = Settings->SnapToSurface.bEnabled;
 	}
 }
 
@@ -5809,17 +5808,16 @@ bool UEditorTRSGizmo::HasCurrentTRSSnappingChanged() const
 	bool bChanged = false;
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		const bool bSnappingActive = Settings->IsSnappingActive();
 		switch (CurrentMode)
 		{
 		case EGizmoTransformMode::Translate:
-			bChanged = bCachedTranslationSnap != (bSnappingActive && Settings->IsGridSnappingEnabled());
+			bChanged = bCachedTranslationSnap != Settings->GridEnabled;
 			break;
 		case EGizmoTransformMode::Rotate:
-			bChanged = bCachedRotationSnap != (bSnappingActive && Settings->IsRotGridSnappingEnabled());
+			bChanged = bCachedRotationSnap != Settings->RotGridEnabled;
 			break;
 		case EGizmoTransformMode::Scale:
-			bChanged = bCachedScaleSnap != (bSnappingActive && Settings->IsScaleSnappingEnabled());
+			bChanged = bCachedScaleSnap != Settings->SnapScaleEnabled;
 			break;
 		default:;
 		}
@@ -5832,7 +5830,7 @@ bool UEditorTRSGizmo::HasSurfaceSnappingChanged() const
 {
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		return bCachedSurfaceSnap != (Settings->IsSnappingActive() && Settings->SnapToSurface.bEnabled);
+		return bCachedSurfaceSnap != Settings->SnapToSurface.bEnabled;
 	}
 
 	return false;

@@ -30,40 +30,6 @@ namespace SnappingUtilsLocals
 		TEXT("Editor.AlwaysSnapPercentageBasedScale"),
 		bAlwaysSnapPercentageBasedScaleToGrid,
 		TEXT("When true (default), grid snapping is always used when scaling an object with Percentage based scaling, regardless of snap state."));
-
-	/**
-	 * Guards the mutual-exclusion policy listener against re-entering itself.
-	 */
-	bool bIsSnapTypeToggling = false;
-
-	/**
-	 * Central listener on FSnappingUtils::OnSnapTypeToggled that enforces the mutual-exclusion
-	 * reactivation policy: when a non-Global snap type is enabled while global snapping is off,
-	 * disable peers and reactivate global so the visible snap mode matches the one the user
-	 * just turned on. Runs uniformly for any path that routes through SetSnapTypeEnabled
-	 * (menu/toolbar, hotkey, Exec, Blueprint), not just FLevelEditorActionCallbacks::HandleSnapTypeToggle.
-	 */
-	static void OnSnapTypeToggled(FName InSnapTypeName, bool bEnabled)
-	{
-		if (bIsSnapTypeToggling || !bEnabled)
-		{
-			return;
-		}
-
-		if (InSnapTypeName == LevelEditorViewportSettingsSnapNames::GlobalSnapTypeName)
-		{
-			return; // The Global toggle itself is not a trigger for the policy.
-		}
-
-		const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
-		if (!Settings || Settings->IsSnappingActive())
-		{
-			return; // Global snap was already active → policy is a no-op.
-		}
-
-		TGuardValue<bool> Guard(bIsSnapTypeToggling, true);
-		FSnappingUtils::DisableOtherSnapTypesAndActivateGlobal(InSnapTypeName);
-	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -81,10 +47,6 @@ public:
 	virtual bool IsTranslationSnappingEnabled() const override;
 	virtual bool IsRotationSnappingEnabled() const override;
 	virtual bool IsScaleSnappingEnabled() const override;
-	virtual TArray<FName> GetSnapTypeNames() const override;
-	virtual bool IsSnapTypeEnabled(FName InSnapTypeName) const override;
-	virtual void SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled) override;
-	virtual bool IsAnySnapTypeEnabled() const override;
 	// End of FEditorViewportSnapping interface
 
 	bool IsSnappingActive() const;
@@ -186,7 +148,7 @@ private:
 
 bool FEditorViewportSnapping::IsSnapToGridEnabled()
 {
-	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled() && !IsSnapToVertexEnabledInternal();
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsSnapRotationEnabled()
@@ -201,18 +163,14 @@ bool FEditorViewportSnapping::IsSnapScaleEnabled()
 
 bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
 {
-	if (!IsSnappingActive())
-	{
-		return false;
-	}
 	// Ask Current Editor Mode if Rotation Snap is enabled
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
-	return GLevelEditorModeTools().IsSnapRotationEnabled() || (Settings->IsSurfaceSnappingEnabled() && Settings->SnapToSurface.bSnapRotation);
+	return GLevelEditorModeTools().IsSnapRotationEnabled() || (Settings->SnapToSurface.bEnabled && Settings->SnapToSurface.bSnapRotation);
 }
 
 bool FEditorViewportSnapping::IsSnapScaleEnabledInternal() const
 {
-	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->IsScaleSnappingEnabled();
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
 }
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
@@ -227,7 +185,7 @@ bool FEditorViewportSnapping::IsSnapToVertexEnabledInternal(bool bIsPivot) const
 		return false;
 	}
 
-	if( GetDefault<ULevelEditorViewportSettings>()->IsVertexSnappingEnabled() )
+	if( GetDefault<ULevelEditorViewportSettings>()->bSnapVertices )
 	{
 		return true;
 	}
@@ -250,13 +208,14 @@ bool FEditorViewportSnapping::IsSnapToActorEnabled()
 
 bool FEditorViewportSnapping::IsSnapToActorEnabledInternal() const
 {
-	return IsSnappingActive() && (GetDefault<ULevelEditorViewportSettings>()->IsActorSnappingEnabled() && !IsSnapToVertexEnabledInternal());
+	return IsSnappingActive() && (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal());
 }
 
 void FEditorViewportSnapping::EnableActorSnap(bool bEnable)
 {
-	// Route through the setter so PostEditChange fires consistently.
-	GetMutableDefault<ULevelEditorViewportSettings>()->SetActorSnappingEnabled(bEnable);
+	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
+	ViewportSettings->bEnableActorSnap = bEnable;
+	ViewportSettings->PostEditChange();
 }
 
 float FEditorViewportSnapping::GetActorSnapDistance(bool bScalar)
@@ -480,13 +439,14 @@ void FEditorViewportSnapping::DrawSnappingHelpers(const FSceneView* View, FPrimi
 
 bool FEditorViewportSnapping::IsSnappingActive() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsSnappingActive();
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+	return ViewportSettings->bSnappingActive;
 }
 
 bool FEditorViewportSnapping::IsTranslationSnappingEnabled() const
 {
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
-	return Settings->IsGridSnappingEnabled() || Settings->IsSurfaceSnappingEnabled() || IsSnapToVertexEnabledInternal() || IsSnapToActorEnabledInternal();
+	return Settings->GridEnabled || Settings->SnapToSurface.bEnabled || IsSnapToVertexEnabledInternal() || IsSnapToActorEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsRotationSnappingEnabled() const
@@ -497,71 +457,6 @@ bool FEditorViewportSnapping::IsRotationSnappingEnabled() const
 bool FEditorViewportSnapping::IsScaleSnappingEnabled() const
 {
 	return IsSnapScaleEnabledInternal();
-}
-
-TArray<FName> FEditorViewportSnapping::GetSnapTypeNames() const
-{
-	using namespace LevelEditorViewportSettingsSnapNames;
-
-	return {
-		TranslateGridSnapTypeName,
-		RotateGridSnapTypeName,
-		ScaleGridSnapTypeName,
-		SurfaceSnapTypeName,
-		ActorSnapTypeName,
-		VertexSnapTypeName,
-		LayerSnapTypeName,
-		SocketSnapTypeName
-	};
-}
-
-bool FEditorViewportSnapping::IsSnapTypeEnabled(FName InSnapTypeName) const
-{
-	using namespace LevelEditorViewportSettingsSnapNames;
-
-	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InSnapTypeName == TranslateGridSnapTypeName) { return Settings->GridEnabled > 0; }
-	if (InSnapTypeName == RotateGridSnapTypeName)    { return Settings->RotGridEnabled > 0; }
-	if (InSnapTypeName == ScaleGridSnapTypeName)     { return Settings->SnapScaleEnabled > 0; }
-	if (InSnapTypeName == SurfaceSnapTypeName)       { return Settings->SnapToSurface.bEnabled; }
-	if (InSnapTypeName == ActorSnapTypeName)         { return Settings->bEnableActorSnap != 0; }
-	if (InSnapTypeName == VertexSnapTypeName)        { return Settings->bSnapVertices; }
-	if (InSnapTypeName == LayerSnapTypeName)         { return Settings->bEnableLayerSnap != 0; }
-	if (InSnapTypeName == SocketSnapTypeName)        { return GEditor && GEditor->bEnableSocketSnapping; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return false;
-}
-
-void FEditorViewportSnapping::SetSnapTypeEnabled(FName InSnapTypeName, bool bEnabled)
-{
-	// Delegate to the settings-class setter for all snap types (including Socket, which
-	// ULevelEditorViewportSettings::SetSnapTypeEnabled handles by writing through to
-	// GEditor->bEnableSocketSnapping). This keeps PostEditChange and the
-	// FSnappingUtils::OnSnapTypeToggled broadcast firing on a single code path so the
-	// mutual-exclusion listener runs no matter which entry point callers use.
-	if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
-	{
-		Settings->SetSnapTypeEnabled(InSnapTypeName, bEnabled);
-	}
-}
-
-bool FEditorViewportSnapping::IsAnySnapTypeEnabled() const
-{
-	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Settings->GridEnabled != 0
-		|| Settings->RotGridEnabled != 0
-		|| Settings->SnapScaleEnabled != 0
-		|| Settings->SnapToSurface.bEnabled
-		|| Settings->bEnableActorSnap != 0
-		|| Settings->bSnapVertices
-		|| Settings->bEnableLayerSnap != 0
-		|| (GEditor && GEditor->bEnableSocketSnapping);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FEditorViewportSnapping::SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, TNotNull<FEditorViewportClient*> ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers, const TSet<TWeakObjectPtr<AActor>>& ActorsToIgnore )
@@ -603,39 +498,10 @@ bool FEditorViewportSnapping::SnapDragLocationToNearestVertex( const FVector& Ba
 // FSnappingUtils
 
 TSharedPtr<FEditorViewportSnapping> FSnappingUtils::EditorViewportSnapper;
-FDelegateHandle FSnappingUtils::OnSnapTypeToggledHandle;
-
-FOnSnapTypeToggled& FSnappingUtils::OnSnapTypeToggled()
-{
-	static FOnSnapTypeToggled Delegate;
-	return Delegate;
-}
 
 bool FSnappingUtils::IsSnappingActive()
 {
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnappingActive();
-}
-
-void FSnappingUtils::DisableOtherSnapTypesAndActivateGlobal(const FName InSnappingTypeName)
-{
-	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-
-	if (const TSharedPtr<ISnappingPolicy> SnapManager = IViewportSnappingModule::GetSnapManager())
-	{
-		for (const FName& SnapTypeName : SnapManager->GetSnapTypeNames())
-		{
-			if (SnapTypeName != InSnappingTypeName)
-			{
-				SnapManager->SetSnapTypeEnabled(SnapTypeName, false);
-			}
-		}
-	}
-
-	if (ViewportSettings)
-	{
-		// Route through the setter so PostEditChange fires consistently.
-		ViewportSettings->SetSnappingActive(true);
-	}
 }
 
 bool FSnappingUtils::IsSnapToGridEnabled()
@@ -795,23 +661,4 @@ void FSnappingUtils::InitEditorSnappingTools()
 
 	IViewportSnappingModule& Module = FModuleManager::LoadModuleChecked<IViewportSnappingModule>("ViewportSnapping");
 	Module.RegisterSnappingPolicy(EditorViewportSnapper);
-
-	// Install the mutual-exclusion policy listener for the editor's lifetime. This is the single
-	// point that enforces "enabling a snap type while global is off reactivates global and
-	// disables peers", covering every path that routes through ULevelEditorViewportSettings::SetSnapTypeEnabled.
-	// Guard against double-registration if Init is called twice (e.g. module hot-reload) without a matching Shutdown.
-	if (OnSnapTypeToggledHandle.IsValid())
-	{
-		OnSnapTypeToggled().Remove(OnSnapTypeToggledHandle);
-	}
-	OnSnapTypeToggledHandle = OnSnapTypeToggled().AddStatic(&SnappingUtilsLocals::OnSnapTypeToggled);
-}
-
-void FSnappingUtils::ShutdownEditorSnappingTools()
-{
-	if (OnSnapTypeToggledHandle.IsValid())
-	{
-		OnSnapTypeToggled().Remove(OnSnapTypeToggledHandle);
-		OnSnapTypeToggledHandle.Reset();
-	}
 }

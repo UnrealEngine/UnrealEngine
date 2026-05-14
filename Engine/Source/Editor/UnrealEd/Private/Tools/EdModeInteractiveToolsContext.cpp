@@ -207,17 +207,17 @@ public:
 		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 
 		FToolContextSnappingConfiguration Config;
-		Config.bIsSnappingActive = ViewportSettings->IsSnappingActive();
-		Config.bEnablePositionGridSnapping = ViewportSettings->IsGridSnappingEnabled();
+		Config.bIsSnappingActive = ViewportSettings->bSnappingActive;
+		Config.bEnablePositionGridSnapping = (ViewportSettings->GridEnabled != 0);
 		float EditorGridSize = GEditor->GetGridSize();
 		Config.PositionGridDimensions = FVector(EditorGridSize, EditorGridSize, EditorGridSize);
-		Config.bEnableRotationGridSnapping = ViewportSettings->IsRotGridSnappingEnabled();
+		Config.bEnableRotationGridSnapping = (ViewportSettings->RotGridEnabled != 0);
 		Config.RotationGridAngles = GEditor->GetRotGridSize();
-		Config.bEnableScaleGridSnapping = ViewportSettings->IsScaleSnappingEnabled();
+		Config.bEnableScaleGridSnapping = (ViewportSettings->SnapScaleEnabled != 0);
 		Config.ScaleGridSize = GEditor->GetScaleGridSize();
 		Config.bEnableAbsoluteWorldSnapping = ToolsContext->GetAbsoluteWorldSnappingEnabled();
 
-		Config.ObjectTransform.bEnable = ViewportSettings->IsActorSnappingEnabled();
+		Config.ObjectTransform.bEnable = (ViewportSettings->bEnableActorSnap != 0);
 		Config.ObjectTransform.SnapDistance = FSnappingUtils::GetActorSnapDistance();
 		
 		return Config;

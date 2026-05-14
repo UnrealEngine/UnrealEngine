@@ -10,7 +10,6 @@
 #include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "GizmoElementRotateAxis.h"
 #include "GizmoElementTranslateAxis.h"
-#include "Snapping/EditorSnappingManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGizmoElementTranslateAxisSet, Log, All);
 
@@ -60,18 +59,18 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			}
 
 			const FToolContextSnappingConfiguration& CurrentSnappingSettings = InGetCurrentSnappingSettingsFunction();
-			const bool bIsTranslationSnappingEnabled = CurrentSnappingSettings.bIsSnappingActive && Internal::IsTranslationSnappingEnabled(CurrentSnappingSettings);
+			const bool bIsSnappingEnabled =	CurrentSnappingSettings.bEnablePositionGridSnapping || CurrentSnappingSettings.ObjectTransform.bEnable;
 
 			// Only show alternate when snapping on
 			if (AlternateSnappingElementsOption == 1)
 			{
-				return bIsTranslationSnappingEnabled == bInIsAlternateElement;
+				return bIsSnappingEnabled == bInIsAlternateElement;
 			}
 
 			// Inverse - only show alternate when snapping off, regular when on
 			if (AlternateSnappingElementsOption == 2)
 			{
-				return bIsTranslationSnappingEnabled != bInIsAlternateElement;
+				return bIsSnappingEnabled != bInIsAlternateElement;
 			}
 
 			// We shouldn't even be here

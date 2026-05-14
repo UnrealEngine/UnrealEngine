@@ -30,7 +30,6 @@
 #include "ToolMenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
-#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SVolumeControl.h"
@@ -450,7 +449,7 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 							FCanExecuteAction::CreateLambda(
 								[]()
 								{
-									return GetDefault<ULevelEditorViewportSettings>()->IsActorSnappingEnabled();
+									return !!GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap;
 								}
 							)
 						),
@@ -501,15 +500,15 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 			{
 				if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
 				{
-					Settings->SetActorSnappingEnabled(!Settings->IsActorSnappingEnabled());
+					Settings->bEnableActorSnap = !Settings->bEnableActorSnap;
 				}
 			}
 		);
 		CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
 			[](const FToolMenuContext& InContext)
 			{
-				return GetDefault<ULevelEditorViewportSettings>()->IsActorSnappingEnabled() ? ECheckBoxState::Checked
-																							: ECheckBoxState::Unchecked;
+				return GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap ? ECheckBoxState::Checked
+																					: ECheckBoxState::Unchecked;
 			}
 		);
 	}
@@ -518,7 +517,7 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 		LOCTEXT("ActorSnapLabel", "Actor"),
 		FLevelEditorCommands::Get().EnableActorSnap->GetDescription(),
 		MakeMenuDelegate,
-		UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(CheckboxMenuAction, LevelEditorViewportSettingsSnapNames::ActorSnapTypeName),
+		CheckboxMenuAction,
 		EUserInterfaceActionType::ToggleButton,
 		false,
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.EnableActorSnap")
@@ -3163,38 +3162,14 @@ void ExtendSnappingSubmenu(FName InSnappingSubmenuName)
 	{
 		FToolMenuSection& SnappingSection = Submenu->FindOrAddSection("Snapping");
 
-		SnappingSection.AddDynamicEntry(
-			"LevelEditorSnapping",
-			FNewToolMenuSectionDelegate::CreateLambda(
-				[](FToolMenuSection& InDynamicSection)
-				{
-					// Actor Snapping
-					InDynamicSection.AddEntry(UE::LevelEditor::Private::CreateActorSnapCheckboxMenu());
+		// Actor Snapping
+		SnappingSection.AddEntry(UE::LevelEditor::Private::CreateActorSnapCheckboxMenu());
 
-					// Socket & Vertex Snapping
-					auto AddCommandSnapEntry = [&InDynamicSection](const TSharedPtr<const FUICommandInfo>& Command, const FName InSnapTypeName)
-					{
-						FUIAction Action;
-						if (const FUIAction* FoundAction = InDynamicSection.Context.GetActionForCommand(Command))
-						{
-							Action = *FoundAction;
-						}
+		// Socket Snapping
+		SnappingSection.AddMenuEntry(FLevelEditorCommands::Get().ToggleSocketSnapping);
 
-						InDynamicSection.AddMenuEntry(
-							Command->GetCommandName(),
-							Command->GetLabel(),
-							Command->GetDescription(),
-							Command->GetIcon(),
-							UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, InSnapTypeName),
-							EUserInterfaceActionType::ToggleButton
-						);
-					};
-
-					AddCommandSnapEntry(FLevelEditorCommands::Get().ToggleSocketSnapping, LevelEditorViewportSettingsSnapNames::SocketSnapTypeName);
-					AddCommandSnapEntry(FLevelEditorCommands::Get().EnableVertexSnap, LevelEditorViewportSettingsSnapNames::VertexSnapTypeName);
-				}
-			)
-		);
+		// Vertex Snapping
+		SnappingSection.AddMenuEntry(FLevelEditorCommands::Get().EnableVertexSnap);
 	}
 }
 

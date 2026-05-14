@@ -1233,14 +1233,6 @@ public:
 	static UE_API void RemoveActorsFromGroup_Clicked();
 
 	/**
-	 * Generalized snap-type toggle handler. Re-activates global snapping (disabling other
-	 * snap types) when it is off, then flips the named snap type via
-	 * ULevelEditorViewportSettings::SetSnapTypeEnabled. Snap type names match the FName
-	 * registry used by ISnappingPolicy and FSnappingUtils (see LevelEditorViewportSettingsSnapNames).
-	 */
-	static UE_API void HandleSnapTypeToggle(FName InSnapTypeName);
-
-	/**
 	 * Called when the location grid snap is toggled off and on
 	 */
 	static UE_API void LocationGridSnap_Clicked();

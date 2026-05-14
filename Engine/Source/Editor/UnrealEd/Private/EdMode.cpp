@@ -327,5 +327,5 @@ bool FEdMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* In
 
 bool FEdMode::IsSnapRotationEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled();
+	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled;
 }

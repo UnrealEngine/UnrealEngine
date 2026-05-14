@@ -61,18 +61,18 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			}
 
 			const FToolContextSnappingConfiguration& CurrentSnappingSettings = InGetCurrentSnappingSettingsFunction();
-			const bool bIsScaleSnappingEnabled = CurrentSnappingSettings.bIsSnappingActive && Internal::IsScaleSnappingEnabled(CurrentSnappingSettings);
+			const bool bIsSnappingEnabled =	CurrentSnappingSettings.bEnableScaleGridSnapping;
 
 			// Only show alternate when snapping on
 			if (AlternateSnappingElementsOption == 1)
 			{
-				return bIsScaleSnappingEnabled == bInIsAlternateElement;
+				return bIsSnappingEnabled == bInIsAlternateElement;
 			}
 
 			// Inverse - only show alternate when snapping off, regular when on
 			if (AlternateSnappingElementsOption == 2)
 			{
-				return bIsScaleSnappingEnabled != bInIsAlternateElement;
+				return bIsSnappingEnabled != bInIsAlternateElement;
 			}
 
 			// We shouldn't even be here

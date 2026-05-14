@@ -1171,7 +1171,7 @@ void FWidget::DrawRotationArc(const FSceneView* View, FPrimitiveDrawInterface* P
 
 				FVector SnapLocation = InLocation;
 
-				if (GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled())
+				if (GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled)
 				{
 					float DeltaAngle = GEditor->GetRotGridSize().Yaw;
 					//every 22.5 degrees

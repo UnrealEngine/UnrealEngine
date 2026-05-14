@@ -304,19 +304,6 @@ struct FLevelEditorViewporEditorViews
 	TArray<FLevelViewportInfo> LevelViewportsInfo;
 };
 
-namespace LevelEditorViewportSettingsSnapNames
-{
-	UNREALED_API extern const FName GlobalSnapTypeName;
-	UNREALED_API extern const FName TranslateGridSnapTypeName;
-	UNREALED_API extern const FName RotateGridSnapTypeName;
-	UNREALED_API extern const FName ScaleGridSnapTypeName;
-	UNREALED_API extern const FName SurfaceSnapTypeName;
-	UNREALED_API extern const FName ActorSnapTypeName;
-	UNREALED_API extern const FName VertexSnapTypeName;
-	UNREALED_API extern const FName LayerSnapTypeName;
-	UNREALED_API extern const FName SocketSnapTypeName;
-}
-
 /**
  * Implements the Level Editor's view port settings.
  */
@@ -325,41 +312,6 @@ class ULevelEditorViewportSettings
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
-
-public:
-	/**
-	 * Returns the enabled state of the named snap type. Unknown names return false.
-	 */
-	UNREALED_API bool IsSnapTypeEnabled(FName InSnapTypeName) const;
-
-	/**
-	 * Sets the enabled state of the named snap type. Unknown names are ignored.
-	 */
-	UNREALED_API void SetSnapTypeEnabled(FName InSnapTypeName, bool bInEnabled);
-
-	UNREALED_API bool IsSnappingActive() const;
-	UNREALED_API void SetSnappingActive(bool bInEnabled);
-
-	UNREALED_API bool IsGridSnappingEnabled() const;
-	UNREALED_API void SetGridSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsRotGridSnappingEnabled() const;
-	UNREALED_API void SetRotGridSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsScaleSnappingEnabled() const;
-	UNREALED_API void SetScaleSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsSurfaceSnappingEnabled() const;
-	UNREALED_API void SetSurfaceSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsLayerSnappingEnabled() const;
-	UNREALED_API void SetLayerSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsActorSnappingEnabled() const;
-	UNREALED_API void SetActorSnappingEnabled(bool bInEnabled);
-
-	UNREALED_API bool IsVertexSnappingEnabled() const;
-	UNREALED_API void SetVertexSnappingEnabled(bool bInEnabled);
 
 	/** Enable the use of flight camera controls under various circumstances. */
 	UPROPERTY(EditAnywhere, config, Category=Controls)
@@ -496,7 +448,7 @@ public:
 public:
 
 	/** If disabled, any and all snapping is disabled */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Getter="IsSnappingActive", Setter="SetSnappingActive", Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
 	bool bSnappingActive = true;
 
 	/** If enabled will use power of 2 grid settings (e.g, 1,2,4,8,16,...,1024) instead of decimal grid sizes */
@@ -532,15 +484,15 @@ public:
 	TArray<float> ScalingGridSizes;
 
 	/** If enabled, actor positions will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, Getter="IsGridSnappingEnabled", Setter="SetGridSnappingEnabled", meta=(DisplayName = "Enable Grid Snapping", EditCondition="bSnappingActive"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Grid Snapping", EditCondition="bSnappingActive"))
 	uint32 GridEnabled:1;
-
+	
 	/** If enabled, actor rotations will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, Getter="IsRotGridSnappingEnabled", Setter="SetRotGridSnappingEnabled", meta=(DisplayName = "Enable Rotation Snapping", EditCondition="bSnappingActive"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Rotation Snapping", EditCondition="bSnappingActive"))
 	uint32 RotGridEnabled:1;
 
 	/** If enabled, actor sizes will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, Getter="IsScaleSnappingEnabled", Setter="SetScaleSnappingEnabled", meta=(DisplayName = "Enable Scale Snapping", EditCondition="bSnappingActive"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Scale Snapping", EditCondition="bSnappingActive"))
 	uint32 SnapScaleEnabled:1;
 
 	/** If enabled, actors will snap to surfaces in the viewport when dragged around */
@@ -556,7 +508,7 @@ private:
 public:
 
 	/** If enabled, new Actors that you drag into the viewport snap to the active 2D layer. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, Getter="IsLayerSnappingEnabled", Setter="SetLayerSnappingEnabled", meta=(DisplayName = "Enable 2D Layer Snapping", EditCondition="bSnappingActive"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable 2D Layer Snapping", EditCondition="bSnappingActive"))
 	uint32 bEnableLayerSnap:1;
 
 	/** The index of the snap plane to use when 2D Layer Snapping is enabled, from the array of Snap Layers set for the project. */
@@ -564,7 +516,7 @@ public:
 	int32 ActiveSnapLayerIndex;
 
 	/** If true actor snap will be enabled in the editor **/
-	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay, Getter="IsActorSnappingEnabled", Setter="SetActorSnappingEnabled", meta=(EditCondition="bSnappingActive"))
+	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay, meta=(EditCondition="bSnappingActive"))
 	uint32 bEnableActorSnap:1;
 
 	/** Global actor snap scale for the editor */
@@ -575,9 +527,9 @@ public:
 	UPROPERTY(config)
 	float ActorSnapDistance;
 
-	UPROPERTY(config, Getter="IsVertexSnappingEnabled", Setter="SetVertexSnappingEnabled")
+	UPROPERTY(config)
 	bool bSnapVertices;
-
+ 
 	UPROPERTY(config)
 	float SnapDistance;
 

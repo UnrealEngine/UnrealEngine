@@ -3136,9 +3136,10 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 		FinishAllSnaps();
 
 		ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-		ViewportSettings->SetGridSnappingEnabled(!!DWord1);
+		ViewportSettings->GridEnabled = DWord1;
+		ViewportSettings->PostEditChange();
 
-		FEditorDelegates::OnGridSnappingChanged.Broadcast(ViewportSettings->IsGridSnappingEnabled(), GetGridSize());
+		FEditorDelegates::OnGridSnappingChanged.Broadcast(ViewportSettings->GridEnabled, GetGridSize());
 		FEditorSupportDelegates::UpdateUI.Broadcast();
 	}
 
@@ -3147,7 +3148,8 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 		FinishAllSnaps();
 
 		ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-		ViewportSettings->SetRotGridSnappingEnabled(!!DWord1);
+		ViewportSettings->RotGridEnabled = DWord1;
+		ViewportSettings->PostEditChange();
 
 		FEditorSupportDelegates::UpdateUI.Broadcast();
 	}
@@ -3157,7 +3159,8 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 		FinishAllSnaps();
 
 		ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-		ViewportSettings->SetScaleSnappingEnabled(!!DWord1);
+		ViewportSettings->SnapScaleEnabled = DWord1;
+		ViewportSettings->PostEditChange();
 
 		FEditorSupportDelegates::UpdateUI.Broadcast();
 	}
@@ -3167,7 +3170,8 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 		FinishAllSnaps();
 
 		ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-		ViewportSettings->SetVertexSnappingEnabled(!!DWord1);
+		ViewportSettings->bSnapVertices = !!DWord1;
+		ViewportSettings->PostEditChange();
 
 		FEditorSupportDelegates::UpdateUI.Broadcast();
 	}

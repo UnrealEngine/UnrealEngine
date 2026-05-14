@@ -25,7 +25,6 @@
 #include "Settings/EditorProjectSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Styling/SlateIconFinder.h"
-#include "Styling/ToolBarStyle.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
@@ -35,7 +34,6 @@
 #include "TransformGizmoEditorSettings.h"
 #include "Tests/ToolMenusTestUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
-#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -96,7 +94,7 @@ void ToggleSurfaceSnapping()
 {
 	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
 	{
-		ViewportSettings->SetSurfaceSnappingEnabled(!ViewportSettings->IsSurfaceSnappingEnabled());
+		ViewportSettings->SnapToSurface.bEnabled = !ViewportSettings->SnapToSurface.bEnabled;
 	}
 }
 
@@ -193,9 +191,7 @@ FToolMenuEntry CreateSurfaceSnapCheckboxMenu(const FToolMenuContext& InContext)
 			return IsSurfaceSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		});
 	}
-
-	const FUIAction WrappedAction = UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, LevelEditorViewportSettingsSnapNames::SurfaceSnapTypeName);
-
+	
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"SurfaceSnapping",
 		LOCTEXT("SurfaceSnapLabel", "Surface"),
@@ -208,7 +204,7 @@ FToolMenuEntry CreateSurfaceSnapCheckboxMenu(const FToolMenuContext& InContext)
 			SurfaceSnappingSection.AddMenuEntry(FEditorViewportCommands::Get().RotateToSurfaceNormal);
 			SurfaceSnappingSection.AddEntry(CreateSurfaceSnapOffsetEntry());
 		}),
-		WrappedAction,
+		Action,
 		EUserInterfaceActionType::ToggleButton
 	);
 	
@@ -308,7 +304,7 @@ FToolMenuEntry CreateLocationSnapCheckboxMenu(const FToolMenuContext& InContext)
 				);
 			}
 		}),
-		UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, LevelEditorViewportSettingsSnapNames::TranslateGridSnapTypeName),
+		Action,
 		EUserInterfaceActionType::ToggleButton
 	);
 			
@@ -423,7 +419,9 @@ FToolMenuEntry CreateRotationSnapCheckboxMenu(const FToolMenuContext& InContext)
 		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::RotationGridSnap_Clicked);
 		Action.GetActionCheckState.BindLambda([]
 		{
-			return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked()
+				? ECheckBoxState::Checked
+				: ECheckBoxState::Unchecked;
 		});
 	}
 	
@@ -448,7 +446,7 @@ FToolMenuEntry CreateRotationSnapCheckboxMenu(const FToolMenuContext& InContext)
 				)
 			);
 		}),
-		UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, LevelEditorViewportSettingsSnapNames::RotateGridSnapTypeName),
+		Action,
 		EUserInterfaceActionType::ToggleButton
 	);
 
@@ -500,11 +498,13 @@ FToolMenuEntry CreateScaleSnapCheckboxMenu(const FToolMenuContext& InContext)
 		});
 	}
 
+	const FName ScaleSnapName = "ScaleSnap";
+	
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"ScaleSnapping",
 		LOCTEXT("ScaleSnapLabel", "Scale"),
 		Command->GetDescription(),
-		FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+		FNewToolMenuDelegate::CreateLambda([ScaleSnapName](UToolMenu* InToolMenu)
 		{
 			UUnrealEdViewportToolbarContext* Context = InToolMenu->FindContext<UUnrealEdViewportToolbarContext>();
 			if (!Context)
@@ -554,7 +554,7 @@ FToolMenuEntry CreateScaleSnapCheckboxMenu(const FToolMenuContext& InContext)
 				);
 			}
 		}),
-		UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, LevelEditorViewportSettingsSnapNames::ScaleGridSnapTypeName),
+		Action,
 		EUserInterfaceActionType::ToggleButton
 	);
 
@@ -602,24 +602,22 @@ FToolMenuEntry CreateLayer2DSnapCheckboxMenu(const FToolMenuContext& InContext)
 		{
 			ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
 			const ULevelEditor2DSettings* Settings2D = GetDefault<ULevelEditor2DSettings>();
-			const bool bCurrentlyEnabled = ViewportSettings->IsLayerSnappingEnabled();
-			if (!bCurrentlyEnabled && Settings2D->SnapLayers.Num() > 0)
+			if (!ViewportSettings->bEnableLayerSnap && (Settings2D->SnapLayers.Num() > 0))
 			{
-				// Clamp the index first so the single PostEditChange fired inside
-				// SetLayerSnappingEnabled covers both fields.
+				ViewportSettings->bEnableLayerSnap = true;
 				ViewportSettings->ActiveSnapLayerIndex = FMath::Clamp(ViewportSettings->ActiveSnapLayerIndex, 0, Settings2D->SnapLayers.Num() - 1);
-				ViewportSettings->SetLayerSnappingEnabled(true);
 			}
-			else if (bCurrentlyEnabled)
+			else
 			{
-				ViewportSettings->SetLayerSnappingEnabled(false);
+				ViewportSettings->bEnableLayerSnap = false;
 			}
+			ViewportSettings->PostEditChange();
 		});
 		Action.GetActionCheckState.BindLambda([]
 		{
 			const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 			const ULevelEditor2DSettings* Settings2D = GetDefault<ULevelEditor2DSettings>();
-			const bool bChecked = ViewportSettings->IsSnappingActive() && ViewportSettings->IsLayerSnappingEnabled() && Settings2D->SnapLayers.IsValidIndex(ViewportSettings->ActiveSnapLayerIndex);
+			const bool bChecked = ViewportSettings->bEnableLayerSnap && Settings2D->SnapLayers.IsValidIndex(ViewportSettings->ActiveSnapLayerIndex);
 			return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		});
 	}
@@ -656,17 +654,9 @@ FToolMenuEntry CreateLayer2DSnapCheckboxMenu(const FToolMenuContext& InContext)
 						FExecuteAction::CreateLambda([LayerIndex]
 						{
 							ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-							const bool bWasLayerSnapEnabled = ViewportSettings->IsLayerSnappingEnabled();
+							ViewportSettings->bEnableLayerSnap = true;
 							ViewportSettings->ActiveSnapLayerIndex = LayerIndex;
-							if (bWasLayerSnapEnabled)
-							{
-								// SetLayerSnappingEnabled below is idempotent — fire one PostEditChange for the index.
-								ViewportSettings->PostEditChange();
-							}
-							else
-							{
-								ViewportSettings->SetLayerSnappingEnabled(true);
-							}
+							ViewportSettings->PostEditChange();
 						}),
 						FCanExecuteAction(),
 						FIsActionChecked::CreateLambda([LayerIndex]
@@ -718,7 +708,7 @@ FToolMenuEntry CreateLayer2DSnapCheckboxMenu(const FToolMenuContext& InContext)
 			}
 			
 		}),
-		UUnrealEdViewportToolbarContext::WithGlobalSnappingCheck(Action, LevelEditorViewportSettingsSnapNames::LayerSnapTypeName),
+		Action,
 		EUserInterfaceActionType::ToggleButton
 	);
 	
@@ -1659,189 +1649,29 @@ FToolMenuEntry CreateViewportToolbarSnappingSubmenu()
 
 FToolMenuEntry CreateSnappingSubmenu()
 {
-	// This has to be a dynamic entry to access the context.
-	return FToolMenuEntry::InitDynamicEntry(
-	"DynamicSnapping",
-	FNewToolMenuSectionDelegate::CreateLambda(
-	[](FToolMenuSection& InDynamicSection) -> void
-	{
-		const TSharedPtr<FUICommandInfo> Command = FEditorViewportCommands::Get().Snapping;
-		FUIAction Action;
-		if (const FUIAction* FoundAction = InDynamicSection.Context.GetActionForCommand(Command))
-		{
-			Action = *FoundAction;
-		}
-		else
-		{
-			TWeakObjectPtr<UUnrealEdViewportToolbarContext> WeakContext = InDynamicSection.Context.FindContext<UUnrealEdViewportToolbarContext>();
-
-			// Provide a default implementation
-			// TODO: This would be better handled by ensuring each editor has a bound command.
-			Action.ExecuteAction.BindLambda([]
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Snapping",
+		LOCTEXT("SnappingSubmenuLabel", "Snapping"),
+		LOCTEXT("SnappingSubmenuTooltip", "Viewport-related snapping settings"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
 			{
-				if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
-				{
-					ViewportSettings->SetSnappingActive(!ViewportSettings->IsSnappingActive());
-				}
-			});
-			Action.GetActionCheckState.BindLambda([WeakContext]
-			{
-				return WeakContext.IsValid() && WeakContext->IsSnappingActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			});
-		}
+				FToolMenuSection& SnappingSection =
+					Submenu->FindOrAddSection("Snapping", LOCTEXT("SnappingLabel", "Snapping"));
 
-		const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.Snap");
-		const FVector2D AnySnappingEnabledIndicatorSize = FVector2D(6.0f);
+				SnappingSection.AddEntry(Private::CreateSurfaceSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateLocationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateLayer2DSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+			}
+		)
+	);
 
-		// @note: this is intentionally added as a "button", rather than a "togglebutton".
-		// Done to avoid a solid Primary/Blue background when toggled AND a split button.
-		// The icon itself is the toggle state indicator.
-		FUIAction ButtonAction = Action;
-		ButtonAction.GetActionCheckState.Unbind();
-
-		FToolMenuEntry& ToggleEntry = InDynamicSection.AddEntry(
-			FToolMenuEntry::InitToolBarButton(
-				"SnappingToggle",
-				ButtonAction,
-				FText::GetEmpty(),
-				LOCTEXT("SnappingToggleTooltip", "Toggle Viewport Snapping"),
-				FSlateIcon(),
-				// Icon supplied by MakeCustomWidget below
-				EUserInterfaceActionType::Button
-			));
-
-		ToggleEntry.ToolBarData.LabelOverride = FText();
-		ToggleEntry.ToolBarData.ResizeParams.ClippingPriority = 900;
-
-		if (Command.IsValid())
-		{
-			ToggleEntry.InputBindingLabel = Command->GetInputText().ToUpper();
-		}
-
-		ToggleEntry.MakeCustomWidget = FNewToolMenuCustomWidget::CreateLambda(
-			[CheckStateDelegate = Action.GetActionCheckState, Icon, AnySnappingEnabledIndicatorSize](
-				const FToolMenuContext& InMenuContext, const FToolMenuCustomWidgetContext& InWidgetContext) -> TSharedRef<SWidget>
-				{
-					TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
-					if (!ensure(InWidgetContext.StyleSet != nullptr))
-					{
-						return IconWidget;
-					}
-
-					const FToolBarStyle& ToolBarStyle = InWidgetContext.StyleSet->GetWidgetStyle<FToolBarStyle>(InWidgetContext.StyleName);
-
-					// Icon Widget
-					{
-						TSharedPtr<SLayeredImage> ActualIconWidget =
-						SNew(SLayeredImage)
-						.Image(Icon.GetIcon());
-
-						// Bind the foreground color after construction so the hover query targets the actual
-						// image widget rather than a value-captured SNullWidget (which never reports hover).
-						TWeakPtr<SLayeredImage> WeakIconWidget = ActualIconWidget;
-						ActualIconWidget->SetColorAndOpacity(
-							TAttribute<FSlateColor>::CreateLambda(
-								[CheckStateDelegate, WeakIconWidget, CheckBoxStyle = ToolBarStyle.ToggleButton]() -> FSlateColor
-									{
-										const ECheckBoxState CheckBoxState = CheckStateDelegate.IsBound()
-										? CheckStateDelegate.Execute()
-										: ECheckBoxState::Unchecked;
-										const TSharedPtr<SLayeredImage> PinnedIconWidget = WeakIconWidget.Pin();
-										if (PinnedIconWidget.IsValid() && PinnedIconWidget->IsHovered())
-										{
-											switch (CheckBoxState)
-											{
-											case ECheckBoxState::Unchecked:
-											case ECheckBoxState::Undetermined:
-												return CheckBoxStyle.HoveredForeground;
-											case ECheckBoxState::Checked:
-												return CheckBoxStyle.CheckedHoveredForeground;
-											default:
-												return FSlateColor::UseForeground();
-											}
-										}
-										else
-										{
-											switch (CheckBoxState)
-											{
-											case ECheckBoxState::Unchecked:
-												return CheckBoxStyle.ForegroundColor;
-											case ECheckBoxState::Checked:
-												return CheckBoxStyle.CheckedForeground;
-											case ECheckBoxState::Undetermined:
-												return CheckBoxStyle.UndeterminedForeground;
-											default:
-												return FSlateColor::UseForeground();
-											}
-										}
-									}));
-
-						const FVector2f IconSize = ToolBarStyle.IconSize;
-
-						IconWidget = SNew(SBox)
-						.WidthOverride(IconSize.X)
-						.HeightOverride(IconSize.Y)
-						[
-							ActualIconWidget.ToSharedRef()
-						];
-					}
-
-					const FSlateColor AnySnappingEnabledIndicatorColor = FStyleColors::AccentRed;
-					TWeakObjectPtr<UUnrealEdViewportToolbarContext> WeakSnappingContext = InMenuContext.FindContext<
-						UUnrealEdViewportToolbarContext>();
-					const TAttribute<EVisibility> ShowAnySnappingIndicator = TAttribute<EVisibility>::CreateLambda(
-						[WeakSnappingContext]
-							{
-								return WeakSnappingContext.IsValid() && WeakSnappingContext->IsAnySnappingEnabled()
-								? EVisibility::Visible
-								: EVisibility::Hidden;
-							});
-
-					return SNew(SOverlay)
-						// Icon image
-						+ SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							IconWidget
-						]
-
-						// "Dot" indicator
-						+ SOverlay::Slot()
-						.HAlign(HAlign_Right)
-						.VAlign(VAlign_Top)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
-							.ColorAndOpacity(AnySnappingEnabledIndicatorColor)
-							.DesiredSizeOverride(AnySnappingEnabledIndicatorSize)
-							.Visibility(ShowAnySnappingIndicator)
-						];
-				});
-
-		FToolMenuEntry& SnappingEntry = InDynamicSection.AddEntry(
-			FToolMenuEntry::InitSubMenu(
-				"Snapping",
-				FText::GetEmpty(),
-				LOCTEXT("SnappingSubmenuTooltip", "Open Snap Settings"),
-				FNewToolMenuDelegate::CreateLambda(
-					[](UToolMenu* Submenu)
-						{
-							FToolMenuSection& SnappingSection =
-							Submenu->FindOrAddSection("Snapping", LOCTEXT("SnappingLabel", "Snapping"));
-
-							SnappingSection.AddEntry(Private::CreateSurfaceSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
-							SnappingSection.AddEntry(Private::CreateLocationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
-							SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
-							SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
-							SnappingSection.AddEntry(Private::CreateLayer2DSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
-						})
-			));
-
-		SnappingEntry.ToolBarData.bSimpleComboBox = true;
-		SnappingEntry.ToolBarData.LabelOverride = FText();
-		SnappingEntry.ToolBarData.ResizeParams.ClippingPriority = 900;
-	}));
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.Snap");
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 900;
+	return Entry;
 }
 
 FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport)

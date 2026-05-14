@@ -50,7 +50,7 @@ FText FVREditorActionCallbacks::SequencerLoopText;
 
 ECheckBoxState FVREditorActionCallbacks::GetTranslationSnapState()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->GridEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void FVREditorActionCallbacks::OnTranslationSnapSizeButtonClicked()
@@ -78,7 +78,7 @@ FText FVREditorActionCallbacks::GetTranslationSnapSizeText()
 
 ECheckBoxState FVREditorActionCallbacks::GetRotationSnapState()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void FVREditorActionCallbacks::OnRotationSnapSizeButtonClicked()
@@ -104,7 +104,7 @@ FText FVREditorActionCallbacks::GetRotationSnapSizeText()
 
 ECheckBoxState FVREditorActionCallbacks::GetScaleSnapState()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->IsScaleSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void FVREditorActionCallbacks::OnScaleSnapSizeButtonClicked()
