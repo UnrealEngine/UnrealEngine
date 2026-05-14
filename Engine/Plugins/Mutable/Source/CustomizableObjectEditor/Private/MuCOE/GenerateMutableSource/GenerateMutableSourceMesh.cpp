@@ -2353,8 +2353,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			MeshNode->bReshapeVertices = TypedNodeReshape->bReshapeVertices;
 			MeshNode->bRecomputeNormals = TypedNodeReshape->bRecomputeNormals;
 			MeshNode->bApplyLaplacian = TypedNodeReshape->bApplyLaplacianSmoothing;
-			MeshNode->bReshapeSkeleton = TypedNodeReshape->bReshapeSkeleton;
-			MeshNode->bReshapePhysicsVolumes = TypedNodeReshape->bReshapePhysicsVolumes;
+			MeshNode->bReshapeSkeleton = TypedNodeReshape->bReshapePose;
+			MeshNode->bReshapePhysicsVolumes = TypedNodeReshape->bReshapePhysics;
 
 			EMeshReshapeVertexColorChannelUsage ChannelUsages[4] =
 			{
@@ -2410,8 +2410,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			MeshNode->bReshapeSkeletonInvertSelection = TypedNodeReshape->SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
 			MeshNode->bReshapePhysicsVolumesInvertSelection = TypedNodeReshape->PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
 
-			Algo::Transform(TypedNodeReshape->BonesToDeform, MeshNode->BonesToDeform, [](const FMeshReshapeBoneReference& Elem){ return Elem.BoneName; });
-			Algo::Transform(TypedNodeReshape->PhysicsBodiesToDeform, MeshNode->PhysicsToDeform, [](const FMeshReshapeBoneReference& Elem){ return Elem.BoneName; });
+			MeshNode->BonesToDeform = TypedNodeReshape->BonesToDeform_V2;
+			MeshNode->PhysicsToDeform = TypedNodeReshape->PhysicsBodiesToDeform_V2;
 		}
 		// We don't need all the data for the shape meshes
 		const EMutableMeshConversionFlags ShapeFlags = 

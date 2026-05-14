@@ -47,22 +47,20 @@ FString UCustomizableObjectNodeMeshReshape::GetRefreshMessage() const
 }
 
 
-void UCustomizableObjectNodeMeshReshape::Serialize(FArchive& Ar)
+void UCustomizableObjectNodeMeshReshape::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	Super::Serialize(Ar);
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-	Ar.UsingCustomVersion(FCustomizableObjectCustomVersion::GUID);
-
-	if (Ar.CustomVer(FCustomizableObjectCustomVersion::GUID) < FCustomizableObjectCustomVersion::DeformSkeletonOptionsAdded)
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::DeformSkeletonOptionsAdded)
 	{
 		if (bDeformAllBones_DEPRECATED)
 		{
 			SelectionMethod = EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
-			BonesToDeform.Empty();
+			BonesToDeform_V2.Empty();
 		}
 	}
 
-	if (Ar.CustomVer(FCustomizableObjectCustomVersion::GUID) < FCustomizableObjectCustomVersion::MeshReshapeVertexColorUsageSelection)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MeshReshapeVertexColorUsageSelection)
 	{
 		if (bEnableRigidParts_DEPRECATED)
 		{
@@ -72,6 +70,24 @@ void UCustomizableObjectNodeMeshReshape::Serialize(FArchive& Ar)
 			VertexColorUsage.A = EMeshReshapeVertexColorChannelUsage::RigidClusterId;
 		}
 	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MeshReshapeBonesToDeformAsFName)
+	{
+		BonesToDeform_V2.Reserve(BonesToDeform_DEPRECATED.Num());
+		for (const FMeshReshapeBoneReference& Old : BonesToDeform_DEPRECATED)
+		{
+			BonesToDeform_V2.Add(Old.BoneName);
+		}
+		BonesToDeform_DEPRECATED.Empty();
+
+		PhysicsBodiesToDeform_V2.Reserve(PhysicsBodiesToDeform_DEPRECATED.Num());
+		for (const FMeshReshapeBoneReference& Old : PhysicsBodiesToDeform_DEPRECATED)
+		{
+			PhysicsBodiesToDeform_V2.Add(Old.BoneName);
+		}
+		PhysicsBodiesToDeform_DEPRECATED.Empty();
+	}
 }
+
 
 #undef LOCTEXT_NAMESPACE

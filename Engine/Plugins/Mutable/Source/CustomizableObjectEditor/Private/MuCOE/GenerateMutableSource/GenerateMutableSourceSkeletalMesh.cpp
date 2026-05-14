@@ -253,8 +253,8 @@ namespace UE::Mutable::Private
 		Result->bReshapeVertices = Node.bReshapeVertices;
 		Result->bRecomputeNormals = Node.bRecomputeNormals;
 		Result->bApplyLaplacian = Node.bApplyLaplacianSmoothing;
-		Result->bReshapeSkeleton = Node.bReshapeSkeleton;
-		Result->bReshapePhysicsVolumes = Node.bReshapePhysicsVolumes;
+		Result->bReshapeSkeleton = Node.bReshapePose;
+		Result->bReshapePhysicsVolumes = Node.bReshapePhysics;
 
 		EMeshReshapeVertexColorChannelUsage ChannelUsages[4] =
 		{

@@ -127,9 +127,7 @@ private:
 
 	bool HandleSettingsSaved();
 	void RegisterSettings();
-
-	FName MeshReshapeBoneReferenceUStructName;
-
+	
 	/** Cook requests. */
 	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;
 	

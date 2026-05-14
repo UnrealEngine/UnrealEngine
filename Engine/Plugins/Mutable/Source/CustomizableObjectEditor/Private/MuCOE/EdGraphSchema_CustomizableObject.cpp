@@ -1900,7 +1900,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	}
 	else if (PinCategory == PC_PoseAsset)
 	{
-		return LOCTEXT("Pose_Pin_Category", "PoseAsset");
+		return LOCTEXT("Pose_Pin_Category", "Pose Asset");
 	}
 	else if (PinCategory == PC_Transform)
 	{
