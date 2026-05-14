@@ -414,6 +414,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LayerNum = 2;
 
+public:
+
 	/**
 	 * If the auto-encoder should use compressed learning layers.
 	 * This reduces the memory use by half at some very small cost to reproduction accuracy.
@@ -431,40 +433,49 @@ public:
 
 public:
 
-	/** The number of iterations to run before ending training. */
+	/**
+	 * The number of iterations to train the auto-encoder for. Typical values are between 100000 and 2000000. Generally this does not need
+	 * adjusting as 250000 is sufficient
+	 */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
 	int32 NumberOfIterations = 250000;
 
-	/** The number of learning rate warm-up iterations to apply. Stabilizes the beginning of training. */
-	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
-	int32 WarmupIterations = 1000;
-
-	/** Learning rate. Typical values are between 0.001 and 0.0001. */
+	/** Learning rate. Typical values are between 0.001 and 0.0001. Reduce if training is unsable. Generally this does not need adjusting. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
 	float LearningRate = 0.001f;
 
 	/**
-	 * Batch size to use for training. Smaller values tend to produce better results at the cost of slowing down
-	 * training. Large batch sizes are much more computationally efficient when training on the GPU.
+	 * Batch size to use for training. Smaller values can sometimes produce better results at the cost of slowing down training. Large batch
+	 * sizes are much more computationally efficient when training on the GPU. Reduce this if you are getting GPU out-of-memory errors during
+	 * training. Generally this should not need adjusting.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1", UIMax = "4096"))
 	int32 BatchSize = 512;
+
+	/**
+	* If to enable logging to the UE log in the training subprocess. Enable this if training is failing for an unknown reason as it will allow you
+	* to check the log for errors.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Training")
+	bool bEnableLogging = false;
+
+	/** If to enable logging to TensorBoard in the intermediate directory. This can slow down training but gives important analytics. */
+	UPROPERTY(EditAnywhere, Category = "Training")
+	bool bEnableTensorboard = false;
+
+public:
 
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
 	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0"))
 	int32 RandomSeed = 1234;
 
+	/** The number of learning rate warm-up iterations to apply. Stabilizes the beginning of training. */
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
+	int32 WarmupIterations = 1000;
+
 	/** The device to train on. */
 	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay)
 	EAnimGenTrainingDevice Device = EAnimGenTrainingDevice::GPU;
-
-	/** If to enable logging to the UE log in the training subprocess. */
-	UPROPERTY(EditAnywhere, Category = "Training")
-	bool bEnableLogging = false;
-
-	/** If to enable logging to TensorBoard in the intermediate directory. */
-	UPROPERTY(EditAnywhere, Category = "Training")
-	bool bEnableTensorboard = false;
 
 public:
 
