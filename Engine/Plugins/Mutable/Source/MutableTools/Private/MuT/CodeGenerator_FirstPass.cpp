@@ -26,6 +26,7 @@
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
+#include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -212,6 +213,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshMorph::GetStaticType())
 		{
 			Generate_SkeletalMeshMorph(static_cast<const NodeSkeletalMeshMorph*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshReshape::GetStaticType())
+		{
+			Generate_SkeletalMeshReshape(static_cast<const NodeSkeletalMeshReshape*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshModify::GetStaticType())
 		{
@@ -960,6 +965,23 @@ namespace UE::Mutable::Private
 
 
 	void FirstPassGenerator::Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+	
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Base.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();		
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshReshape(const NodeSkeletalMeshReshape* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
 

@@ -800,7 +800,7 @@ namespace UE::Mutable::Private
 					}
 					else if (IndexTypeSize == 2)
 					{
-						uint16* FaceIndicesData = reinterpret_cast<uint16*>((IndicesBegin + BatchBeginFaceIndex).ptr());
+						uint16* FaceIndicesData = reinterpret_cast<uint16*>((IndicesBegin + BatchBeginFaceIndex * 3).ptr());
 						for (int32 FaceIndex = BatchBeginFaceIndex; FaceIndex < BatchEndFaceIndex; ++FaceIndex)
 						{
 							check(UsedVerticesMap[FaceIndicesData[0]] >= 0);

@@ -3,7 +3,6 @@
 
 #include "MuT/Node.h"
 
-#include "ASTOpImageTransform.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeObjectGroup.h"
@@ -131,6 +130,7 @@
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
+#include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
@@ -186,6 +186,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshConvert::StaticType = FNodeType(Node::EType::SkeletalMeshConvert, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshModify::StaticType = FNodeType(Node::EType::SkeletalMeshModify, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshMorph::StaticType = FNodeType(Node::EType::SkeletalMeshMorph, Node::GetStaticType());
+	FNodeType NodeSkeletalMeshReshape::StaticType = FNodeType(Node::EType::SkeletalMeshReshape, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshSwitch, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshVariation::StaticType = FNodeType(Node::EType::SkeletalMeshVariation, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshTransform::StaticType = FNodeType(Node::EType::SkeletalMeshTransform, NodeSkeletalMesh::GetStaticType());

@@ -1332,10 +1332,12 @@ enum class ECustomizableObjectVersions : int32
 	MI_SKELETALMESHOBJECT_BREAK,
 
 	ReshapeMorphInvertedSelection,
-
+	
 	RemovedMorphReshapeOp,
 
 	RemoveSurfaceMetadata,
+
+	SK_RESHAPE,
 	
 	SkinWeightProfilesCore,
 

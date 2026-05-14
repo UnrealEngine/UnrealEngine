@@ -12,6 +12,7 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshReshape.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
@@ -30,6 +31,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -204,7 +206,115 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
-	
+
+	Ptr<NodeSkeletalMeshReshape> GenerateMutableSourceSkeletalMeshReshape(const UCONodeSkeletalMeshReshape& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshReshape> Result = new NodeSkeletalMeshReshape();
+
+		// Base skeletal mesh
+		const UEdGraphPin* BasePin = Node.BasePinReference.Get();
+		check(BasePin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BasePin))
+		{
+			Result->Base = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshReshape_MissingBaseConnection", "Missing Base connection. Skeletal Mesh Reshape requires a base skeletal mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		// Base shape
+		const UEdGraphPin* BaseShapePin = Node.BaseShapePinReference.Get();
+		check(BaseShapePin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseShapePin))
+		{
+			Result->BaseShape = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshReshape_MissingBaseShapeConnection", "Missing Base Shape connection. Skeletal Mesh Reshape requires a base shape skeletal mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		// Target shape
+		const UEdGraphPin* TargetShapePin = Node.TargetShapePinReference.Get();
+		check(TargetShapePin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TargetShapePin))
+		{
+			Result->TargetShape = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshReshape_MissingTargetShapeConnection", "Missing Target Shape connection. Skeletal Mesh Reshape requires a target shape skeletal mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		Result->bReshapeVertices = Node.bReshapeVertices;
+		Result->bRecomputeNormals = Node.bRecomputeNormals;
+		Result->bApplyLaplacian = Node.bApplyLaplacianSmoothing;
+		Result->bReshapeSkeleton = Node.bReshapeSkeleton;
+		Result->bReshapePhysicsVolumes = Node.bReshapePhysicsVolumes;
+
+		EMeshReshapeVertexColorChannelUsage ChannelUsages[4] =
+		{
+			Node.VertexColorUsage.R,
+			Node.VertexColorUsage.G,
+			Node.VertexColorUsage.B,
+			Node.VertexColorUsage.A
+		};
+
+		{
+			int32 MaskWeightChannelNum = 0;
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (ChannelUsages[I] == EMeshReshapeVertexColorChannelUsage::MaskWeight)
+				{
+					++MaskWeightChannelNum;
+				}
+			}
+
+			if (MaskWeightChannelNum > 1)
+			{
+				for (int32 I = 0; I < 4; ++I)
+				{
+					if (ChannelUsages[I] == EMeshReshapeVertexColorChannelUsage::MaskWeight)
+					{
+						ChannelUsages[I] = EMeshReshapeVertexColorChannelUsage::None;
+					}
+				}
+
+				const FText Message = LOCTEXT("MutableSkeletalMeshReshape_MultipleMaskWeights", "Only one color channel with mask weight usage is allowed. All mask weight usages disabled.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			}
+		}
+
+		auto ConvertColorUsage = [](EMeshReshapeVertexColorChannelUsage Usage) -> EVertexColorUsage
+		{
+			switch (Usage)
+			{
+			case EMeshReshapeVertexColorChannelUsage::None:           return EVertexColorUsage::None;
+			case EMeshReshapeVertexColorChannelUsage::RigidClusterId: return EVertexColorUsage::ReshapeClusterId;
+			case EMeshReshapeVertexColorChannelUsage::MaskWeight:     return EVertexColorUsage::ReshapeMaskWeight;
+			default: check(false); return EVertexColorUsage::None;
+			};
+		};
+
+		Result->ColorRChannelUsage = ConvertColorUsage(ChannelUsages[0]);
+		Result->ColorGChannelUsage = ConvertColorUsage(ChannelUsages[1]);
+		Result->ColorBChannelUsage = ConvertColorUsage(ChannelUsages[2]);
+		Result->ColorAChannelUsage = ConvertColorUsage(ChannelUsages[3]);
+
+		Result->bReshapeSkeletonInvertSelection = Node.SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
+		Result->bReshapePhysicsVolumesInvertSelection = Node.PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
+
+		Result->BonesToDeform = Node.BonesToDeform;
+		Result->PhysicsToDeform = Node.PhysicsBodiesToDeform;
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSourceSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshSwitch> Result = new NodeSkeletalMeshSwitch();
@@ -449,6 +559,10 @@ namespace UE::Mutable::Private
 		else if (const UCONodeSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeSkeletalMeshMorph>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext, Options);
+		}
+		else if (const UCONodeSkeletalMeshReshape* SkeletalMeshReshapeNode = Cast<UCONodeSkeletalMeshReshape>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshReshape(*SkeletalMeshReshapeNode, GenerationContext, Options);
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
 		{

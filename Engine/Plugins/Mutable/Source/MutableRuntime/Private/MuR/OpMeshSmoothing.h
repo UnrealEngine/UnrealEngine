@@ -5,6 +5,7 @@
 
 //#include "CoreMinimal.h"
 #include "Algo/Reverse.h"
+#include "Algo/RemoveIf.h"
 #include "Math/Vector.h"
 #include "Math/UnrealMathUtility.h"
 #include "Spatial/PointHashGrid3.h"
@@ -443,37 +444,36 @@ namespace UE::Mutable::Private
 
 		return MakeTuple(MoveTemp(VertexRingsOffsets), MoveTemp(VertexRings));
 	}
+	
+	inline void RemoveLaplacianData(FMesh& Mesh)
+	{
+		const int32 NewNumAdditionalBuffers = Algo::RemoveIf(Mesh.AdditionalBuffers,
+		[](const TPair<EMeshBufferType, FMeshBufferSet>& A)
+		{
+			const bool bIsLaplacianBuffer =
+				A.Key == EMeshBufferType::UniqueVertexMap   ||
+				A.Key == EMeshBufferType::MeshLaplacianData ||
+				A.Key == EMeshBufferType::MeshLaplacianOffsets;
+			
+			return bIsLaplacianBuffer;
+		});
 
-	inline void SmoothMeshLaplacian(FMesh& DstMesh, const FMesh& SrcMesh, int32 Iterations = 1)
+		Mesh.AdditionalBuffers.SetNum(NewNumAdditionalBuffers, EAllowShrinking::No);
+	}
+
+	inline void SmoothMeshLaplacian(FMesh& Mesh, bool bRemoveData, int32 Iterations = 1)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshSmoothing_SmoothMeshLaplacian);
 
-		constexpr EMeshCopyFlags CopyFlags = ~EMeshCopyFlags::WithAdditionalBuffers;
-		DstMesh.CopyFrom(SrcMesh, CopyFlags);
-
 		using BufferEntryType = TPair<EMeshBufferType, FMeshBufferSet>;
-		
-		// Copy AdditionalBuffers skipping LaplacianData. 
-		for (const BufferEntryType& AdditionalBuffer : SrcMesh.AdditionalBuffers)
-		{
-			const bool bIsLaplacianBuffer =
-				AdditionalBuffer.Key == EMeshBufferType::UniqueVertexMap   ||
-				AdditionalBuffer.Key == EMeshBufferType::MeshLaplacianData ||
-				AdditionalBuffer.Key == EMeshBufferType::MeshLaplacianOffsets;
 
-			if (!bIsLaplacianBuffer)
-			{
-				DstMesh.AdditionalBuffers.Add(AdditionalBuffer);
-			}
-		}
-
-		const BufferEntryType* MeshLaplacianDataBuffer = SrcMesh.AdditionalBuffers.FindByPredicate(
+		const BufferEntryType* MeshLaplacianDataBuffer = Mesh.AdditionalBuffers.FindByPredicate(
 				[](const BufferEntryType& E) { return E.Key == EMeshBufferType::MeshLaplacianData; });
 
-		const BufferEntryType* MeshLaplacianOffsetsBuffer = SrcMesh.AdditionalBuffers.FindByPredicate(
+		const BufferEntryType* MeshLaplacianOffsetsBuffer = Mesh.AdditionalBuffers.FindByPredicate(
 				[](const BufferEntryType& E) { return E.Key == EMeshBufferType::MeshLaplacianOffsets; });
 
-		const BufferEntryType* MeshUniqueVertexMapBuffer = SrcMesh.AdditionalBuffers.FindByPredicate(
+		const BufferEntryType* MeshUniqueVertexMapBuffer = Mesh.AdditionalBuffers.FindByPredicate(
 				[](const BufferEntryType& E) { return E.Key == EMeshBufferType::UniqueVertexMap; });
 
 		const bool bHasNecessaryBuffers = MeshLaplacianDataBuffer && MeshLaplacianOffsetsBuffer && MeshUniqueVertexMapBuffer;
@@ -495,11 +495,15 @@ namespace UE::Mutable::Private
 				reinterpret_cast<const int32*>(MeshUniqueVertexMapBuffer->Value.GetBufferData(0)),
 				MeshUniqueVertexMapBuffer->Value.GetElementCount());
 
-		const UntypedMeshBufferIteratorConst SrcPositionBegin(SrcMesh.GetVertexBuffers(), EMeshBufferSemantic::Position);
-		const UntypedMeshBufferIterator      DstPositionBegin(DstMesh.GetVertexBuffers(), EMeshBufferSemantic::Position);
+		const UntypedMeshBufferIterator SrcPositionBegin(Mesh.GetVertexBuffers(), EMeshBufferSemantic::Position);
 
-		const int32 NumVertices = DstMesh.GetVertexCount();
- 
+		const int32 NumVertices = Mesh.GetVertexCount();
+
+		TArray<FVector3f> AccumulatedPositions;
+		AccumulatedPositions.SetNumUninitialized(NumVertices);
+
+		FMemory::Memcpy(AccumulatedPositions.GetData(), SrcPositionBegin.ptr(), AccumulatedPositions.NumBytes());
+
 		TArray<FVector3f, TInlineAllocator<8>> RingVerticesStorage;
 		
 		for (int32 VertexIndex = 0, UniqueVertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -558,21 +562,23 @@ namespace UE::Mutable::Private
 			const FVector3f VertexPositionLaplacian = 
 				(WeightedPositionLaplacian / FMath::Max(UE_KINDA_SMALL_NUMBER, TotalWeight));
 
-			(DstPositionBegin + VertexIndex).SetFromVec3f(VertexPosition + (VertexPositionLaplacian-VertexPosition)*0.5f);
+			AccumulatedPositions[VertexIndex] = VertexPosition + (VertexPositionLaplacian-VertexPosition)*0.5f;
 			++UniqueVertexIndex;
 		}
 
 		// Copy positions to the collapsed vertices.
-		const SIZE_T PositionElemSize = GetMeshFormatData(DstPositionBegin.GetFormat()).SizeInBytes * DstPositionBegin.GetComponents();
+		constexpr SIZE_T PositionElemSize = sizeof(FVector3f);
+
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 		{
 			const int32 MappedIndex = UniqueVertexMap[VertexIndex];  
-			if (VertexIndex == MappedIndex)
-			{
-				continue;
-			}
 
-			FMemory::Memcpy((DstPositionBegin + VertexIndex).ptr(), (DstPositionBegin + MappedIndex).ptr(), PositionElemSize);
+			FMemory::Memcpy((SrcPositionBegin + VertexIndex).ptr(), &AccumulatedPositions[MappedIndex], PositionElemSize);
+		}
+
+		if (bRemoveData)
+		{
+			RemoveLaplacianData(Mesh);
 		}
 	}
 }

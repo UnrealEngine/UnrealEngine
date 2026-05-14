@@ -745,6 +745,29 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_RESHAPE:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_RESHAPE);
+        		
+						FOperation::FSkeletalMeshReshapeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshReshapeArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.Base, Item));
+						PushOp(FScheduledOpInline(Args.BaseShape, Item));
+						PushOp(FScheduledOpInline(Args.TargetShape, Item));
+
+						StoreNone(Item);
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
 			case EOpType::SK_MATERIALMODIFY:
 				{
 					check(!Item.bEvaluate);

@@ -2815,7 +2815,7 @@ void FCustomizableObjectInstanceDescriptor::SetRandomValuesFromStream(const FRan
 			{
 				RangeValue = CustomizableObject->GetEnumParameterValue(IntParameter.ParameterName, NumValues * InStream.GetFraction());
 			}
-		}		
+		}
 	}
  
 	for (FCustomizableObjectVectorParameterValue& VectorParameter : VectorParameters)
@@ -2825,11 +2825,11 @@ void FCustomizableObjectInstanceDescriptor::SetRandomValuesFromStream(const FRan
 		VectorParameter.ParameterValue.B = InStream.GetFraction();
 		VectorParameter.ParameterValue.A = InStream.GetFraction();
 	}
- 
+
 	// Currently we are not randomizing the projectors since we do not know the valid range of values.
 }
- 
- 
+
+
 void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 {
 	if (!CustomizableObject)

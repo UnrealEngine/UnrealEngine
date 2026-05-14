@@ -830,6 +830,17 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::SK_RESHAPE:
+		{
+			FOperation::FSkeletalMeshReshapeArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshReshapeArgs>(at);
+			
+			f(Args.Base);
+			f(Args.BaseShape);
+			f(Args.TargetShape);
+
+			break;
+		}
+
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);

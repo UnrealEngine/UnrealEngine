@@ -195,6 +195,8 @@ namespace  UE::Mutable::Private
 		//!
 		FProgramCache& GetMemory();
 
+		FLiveInstanceLogger& GetLog();
+
 
 		struct FTask
 		{

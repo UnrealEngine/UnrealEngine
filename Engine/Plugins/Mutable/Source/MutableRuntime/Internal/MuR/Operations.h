@@ -422,6 +422,9 @@ namespace UE::Mutable::Private
 		/** Apply a morph to a Skeletal Mesh */
 		SK_MORPH,
 
+		/** Transfer a mesh defromation from one SkletalMesh to another */
+		SK_RESHAPE,
+
 		/** SkeletalMesh material modification. */
 		SK_MATERIALMODIFY,
 
@@ -1475,6 +1478,19 @@ namespace UE::Mutable::Private
 			CONSTANT_STRING MorphName;
 			ADDRESS Base;
 			ADDRESS Factor;
+    	};
+
+    	struct FSkeletalMeshReshapeArgs
+    	{
+			ADDRESS Base;
+			ADDRESS BaseShape;
+			ADDRESS TargetShape;
+			uint32 Flags;
+			uint32 BindingMethod;
+			uint32 ColorUsage;
+
+			int32 NumBones;
+			int32 NumPhysics;
     	};
 
 		struct FSkeletalMeshMaterialModifyArgs
