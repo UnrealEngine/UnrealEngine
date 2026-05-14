@@ -57,7 +57,7 @@
 #import <UserNotifications/UserNotifications.h>
 
 #if !PLATFORM_TVOS
-#import <AVFAudio/AVAudioApplication.h>
+#include <AVFAudio/AVAudioApplication.h>
 #import <AVFoundation/AVAudioSession.h>
 #endif
 
