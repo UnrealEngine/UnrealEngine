@@ -16,7 +16,7 @@
 #define UE_API MOVER_API
 
 class UMoverComponent;
-class UMoverSimulation;
+class UKinematicActorSimulation;
 
 
 using KinematicMoverStateTypes = TNetworkPredictionStateTypes<FMoverInputCmdContext, FMoverSyncState, FMoverAuxStateContext>;
@@ -72,6 +72,7 @@ public:
 	// End IMoverBackendLiaisonInterface
 
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// UObject interface
 	UE_API void InitializeComponent() override;
@@ -94,10 +95,10 @@ protected:
 	FMoverAuxStateContext* StartingOutAux;
 
 	// Type of simulation to instantiate as the system spins up
-	TSubclassOf<UMoverSimulation> SimulationClass;
+	TSubclassOf<UKinematicActorSimulation> SimulationClass;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMoverSimulation> Simulation;
+	TObjectPtr<UKinematicActorSimulation> Simulation;
 };
 
 #undef UE_API
