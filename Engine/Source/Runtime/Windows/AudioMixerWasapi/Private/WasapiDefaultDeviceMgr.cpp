@@ -124,4 +124,25 @@ namespace Audio
 			MainRenderStreamDevice->SubmitBuffer(InBuffer, InNumFrames);
 		}
 	}
+
+	bool FWasapiDefaultDeviceMgr::IsDeviceLost() const
+	{
+		return MainRenderStreamDevice.IsValid() && MainRenderStreamDevice->IsDeviceLost();
+	}
+
+	void FWasapiDefaultDeviceMgr::SetDeviceLost()
+	{
+		if (MainRenderStreamDevice.IsValid())
+		{
+			MainRenderStreamDevice->SetDeviceLost();
+		}
+	}
+
+	void FWasapiDefaultDeviceMgr::ClearDeviceLost()
+	{
+		if (MainRenderStreamDevice.IsValid())
+		{
+			MainRenderStreamDevice->ClearDeviceLost();
+		}
+	}
 }

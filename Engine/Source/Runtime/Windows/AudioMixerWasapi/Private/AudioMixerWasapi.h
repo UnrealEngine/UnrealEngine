@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "AudioMixer.h"	
+#include "AudioMixer.h"
 #include "AudioMixerWasapiRenderStream.h"
 #include "IAudioMixerWasapiDeviceManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/AllowWindowsPlatformAtomics.h"
@@ -24,6 +26,7 @@ THIRD_PARTY_INCLUDES_END
 namespace Audio
 {
 	class FWasapiDefaultRenderStream;
+	class FWasapiServiceWatcher;
 
 	struct FWasapiDeviceSwapContext : public FDeviceSwapContext
 	{
@@ -106,6 +109,24 @@ namespace Audio
 		virtual bool PostDeviceSwap() override;
 		//~ End FAudioMixerPlatformSwappable
 
+		/** Returns false if we have observed an audsrv shutdown (IAudioSessionEvents::OnSessionDisconnected
+		 *  with reason ServerShutdown) and have not yet seen the service come back. While false, no new
+		 *  WASAPI calls should be issued: they would block on a dead service. The SCM watcher (future CL)
+		 *  is responsible for calling MarkAudioServiceAvailable() once the service is confirmed running. */
+		bool IsAudioServiceAvailable() const { return bAudioServiceAvailable.load(std::memory_order_acquire); }
+
+		/** Called when the SCM watcher confirms Audiosrv/AudioEndpointBuilder are RUNNING again
+		 *  (or by tests that simulate recovery). Caller is responsible for issuing a fresh
+		 *  RequestDeviceSwap to bring real audio back. */
+		void MarkAudioServiceAvailable() { bAudioServiceAvailable.store(true, std::memory_order_release); }
+
+		/** Recovery handler invoked by FWasapiServiceWatcher when both Audiosrv and
+		 *  AudioEndpointBuilder have returned to SERVICE_RUNNING after either was observed
+		 *  non-RUNNING. Smoke-tests audsrv readiness via CoCreateInstance, then marks the
+		 *  service available and issues a recovery swap. Runs on the watcher thread;
+		 *  RequestDeviceSwap is thread-safe so no explicit marshalling is required. */
+		void OnAudioServiceRestarted();
+
 	protected:
 		/** Can be used by subclasses to initialize a device swap context by supplying a specific 
 		 *  FAudioPlatformDeviceInfo rather than looking it up via the requested device Id.
@@ -126,11 +147,34 @@ namespace Audio
 		/** Indicates if this object has been successfully initialized. */
 		bool bIsInitialized = false;
 
+		/** True while the Windows audio service is believed to be alive.
+		 *  Writers (publish-only, never take DeviceSwapCriticalSection):
+		 *    - FAudioMixerWasapi::OnSessionDisconnect(ServerShutdown) on COM session-events thread
+		 *    - FAudioMixerWasapi::OnDeviceRemoved / OnDeviceStateChanged on COM device-events thread
+		 *      (gated on IsAudsrvCurrentlyRunning() SCM probe)
+		 *    - MarkAudioServiceAvailable() on the SCM watcher thread (from OnAudioServiceRestarted)
+		 *  Consumers:
+		 *    - FAudioMixerWasapi::CheckThreadedDeviceSwap on the audio thread - parks on null
+		 *      renderer when false, gates recovery swaps when true. */
+		std::atomic<bool> bAudioServiceAvailable = true;
+
+		/** Watches Audiosrv / AudioEndpointBuilder for SCM state transitions. Started in
+		 *  InitializeHardware (gated on au.AudioMixerWasapi.AudsrvWatcher.Enabled), stopped
+		 *  in TeardownHardware. Calls OnAudioServiceRestarted on its thread when both
+		 *  services return to RUNNING after either was observed non-RUNNING. */
+		TUniquePtr<FWasapiServiceWatcher> ServiceWatcher;
+
 		/** Device swap context which holds necessary data required to perform a device wap. */
 		TUniquePtr<FWasapiDeviceSwapContext> DeviceSwapContext;
 		
 		/** Fetches an IMMDevice with the given ID. May invalidate or refresh the device info cache when the OS reports the ID unresolvable . */
 		TComPtr<IMMDevice> GetMMDevice(const FString& InDeviceID) const;
+
+		/** Recovery dispatch when a cached IAudioPlatformDeviceInfoCache entry is out of sync with
+		 *  the OS: either GetMMDevice could not resolve the ID, or the render thread observed
+		 *  AUDCLNT_E_DEVICE_INVALIDATED / AUDCLNT_E_SERVICE_NOT_RUNNING. Governed by
+		 *  au.AudioMixerWasapi.{Refresh,Invalidate}DeviceOnGetFailure. No-op if no cache is in use. */
+		void UpdateCacheFromFailedDevice(const FString& InDeviceID) const;
 
 		/** Extracts the hardware device name from a logical device name. The OS
 		 *  places the hardware name in parentheses at the end of the string).
