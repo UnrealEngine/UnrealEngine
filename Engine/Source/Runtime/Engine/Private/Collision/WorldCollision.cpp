@@ -14,6 +14,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Chaos/ImplicitObject.h"
 #include "Collision/CollisionConversions.h"
+#include "SceneView.h"
 
 using namespace PhysicsInterfaceTypes;
 
@@ -127,6 +128,17 @@ bool UWorld::LineTraceTestByChannel(const FVector& Start,const FVector& End,ECol
 bool UWorld::LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */, const FCollisionResponseParams& ResponseParam /* = FCollisionResponseParams::DefaultResponseParam */) const
 {
 	return FPhysicsInterface::RaycastSingle(this, OutHit, Start, End, TraceChannel, Params, ResponseParam, FCollisionObjectQueryParams::DefaultObjectQueryParam);
+}
+
+bool UWorld::LineTraceFromScreenProjection(FHitResult& OutHit, const FSceneViewProjectionData& ProjectionData, const FVector2D& ScreenPosition, const ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const float TraceDistance) const
+{
+	const FMatrix InvViewProjMatrix = ProjectionData.ComputeViewProjectionMatrix().InverseFast();
+
+	FVector WorldOrigin;
+	FVector WorldDirection;
+	FSceneView::DeprojectScreenToWorld(ScreenPosition, ProjectionData.GetConstrainedViewRect(), InvViewProjMatrix, WorldOrigin, WorldDirection);
+
+	return LineTraceSingleByChannel(OutHit, WorldOrigin, WorldOrigin + WorldDirection * TraceDistance, TraceChannel, Params);
 }
 
 bool UWorld::LineTraceMultiByChannel(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */, const FCollisionResponseParams& ResponseParam /* = FCollisionResponseParams::DefaultResponseParam */) const
