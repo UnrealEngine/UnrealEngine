@@ -2189,6 +2189,60 @@ bool UMetaHumanCrowdEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollec
 			GetPathName(), ChosenSkeleton->GetPathName());
 	}
 
+	// Ensure TargetSkeleton is marked compatible with the skeletons of any head or body meshes used
+	{
+		TArray<USkeleton*> CandidateSkeletons;
+
+		auto AddSkeletonFromMesh = [&CandidateSkeletons](USkeletalMesh* Mesh)
+		{
+			if (Mesh)
+			{
+				if (USkeleton* MeshSkeleton = Mesh->GetSkeleton())
+				{
+					CandidateSkeletons.AddUnique(MeshSkeleton);
+				}
+			}
+		};
+
+		for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+		{
+			if (Item.SlotName != UMetaHumanCrowdPipeline::HeadSlotName
+				&& Item.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
+			{
+				continue;
+			}
+
+			const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
+
+			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+			static_cast<void>(Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+			if (!ItemPipeline)
+			{
+				continue;
+			}
+
+			const UMetaHumanCrowdCharacterEditorPipeline* CharacterEditorPipeline =
+				Cast<UMetaHumanCrowdCharacterEditorPipeline>(ItemPipeline->GetEditorPipeline());
+			if (!CharacterEditorPipeline)
+			{
+				continue;
+			}
+
+			AddSkeletonFromMesh(CharacterEditorPipeline->FaceMesh);
+			AddSkeletonFromMesh(CharacterEditorPipeline->BodyMesh);
+			AddSkeletonFromMesh(CharacterEditorPipeline->MergedHeadAndBodyMesh);
+		}
+
+		if (!UE::MetaHuman::CrowdEditor::PromptToAddCompatibleSkeletons(Collection, TargetSkeleton, CandidateSkeletons))
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+				"Crowd pipeline {Pipeline} build aborted: user did not approve adding "
+				"compatible skeletons to {Skeleton}.",
+				GetPathName(), TargetSkeleton->GetPathName());
+			return false;
+		}
+	}
+
 	return true;
 }
 

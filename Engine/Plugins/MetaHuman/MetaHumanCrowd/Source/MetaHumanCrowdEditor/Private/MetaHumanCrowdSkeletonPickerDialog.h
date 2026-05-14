@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+class UMetaHumanCollection;
 class USkeleton;
 
 namespace UE::MetaHuman::CrowdEditor
@@ -19,4 +20,17 @@ namespace UE::MetaHuman::CrowdEditor
 	 * @return true if the user chose or created a satisfactory skeleton.
 	 */
 	bool PromptForTargetSkeleton(USkeleton* TemplateSkeleton, const FString& DefaultCreatePath, USkeleton*& OutSkeleton);
+
+	/**
+	 * Prompt the user to add a list of skeletons to TargetSkeleton's CompatibleSkeletons list.
+	 *
+	 * @param Collection          The Collection being built, for logging purposes.
+	 * @param TargetSkeleton      The skeleton being prepared for use by the pipeline.
+	 * @param SkeletonsToConsider Candidate skeletons to add. Duplicates and nulls are tolerated.
+	 * @return true if the user agreed (or there was nothing to do); false if the user cancelled.
+	 */
+	bool PromptToAddCompatibleSkeletons(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		USkeleton* TargetSkeleton,
+		const TArray<USkeleton*>& SkeletonsToConsider);
 }
