@@ -10,10 +10,12 @@ class IPropertyHandle;
 class IPropertyTypeCustomizationUtils;
 
 /**
- * Detail customization for FSoundSubmixSendInfo and FSoundSourceBusSendInfo.
- * Injects Units, Delta, and ClampMin metadata onto the inner float property of the
- * TOptional<float> LPF/HPF cutoff frequency UPROPERTYs so the editor spinbox shows
- * Hz units, steps by 0.1 Hz, and rejects values below 20 Hz.
+ * Detail customization for FSoundSubmixSendInfo, FSoundSourceBusSendInfo, and
+ * FAttenuationSubmixSendSettings. Overrides the value widget for the
+ * LPFCutoffFrequency / HPFCutoffFrequency float properties to display Hz with
+ * one fractional digit. Works around the fact that meta=(MaxFractionalDigits=...)
+ * on a float UPROPERTY is silently overridden by SNumericEntryBox / SSpinBox's
+ * DefaultMaxFractionalDigits=6 during widget construction.
  */
 class FSoundSubmixSendFilterCustomization : public IPropertyTypeCustomization
 {
