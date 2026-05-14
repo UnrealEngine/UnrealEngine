@@ -48,6 +48,7 @@
 #include "GraphEditorActions.h"
 #include "GraphEditorSettings.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -209,6 +210,11 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleAssetRequestClose);
 
 	CreateDefaultCommands();
+	
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetToolkitEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
 
 	TArray<FRigVMEditorAssetInterfacePtr> Blueprints;
 	Blueprints.Add(InRigVMBlueprint);

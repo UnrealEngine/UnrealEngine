@@ -101,6 +101,7 @@
 #include "IMovieSceneRootMotionOffsetProvider.h"
 #include "UnrealWidget.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportLegacyClickInteraction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
@@ -537,21 +538,17 @@ void FControlRigEditMode::Enter()
 		{
 			GEngine->OnActorMoving().AddRaw(this, &FControlRigEditMode::HandleActorMoving);
 		}
+	}
 
-		if (const ILevelEditor* const LevelEditor = Private::GetLevelEditor())
+	if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
+	{
+		if (!BuildViewportInteractionsDelegate.IsValid())
 		{
-			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext =
-					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
+			BuildViewportInteractionsDelegate = InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [](UViewportInteractionsBehaviorSource* Source)
 			{
-				if (!BuildViewportInteractionsDelegate.IsValid())
-				{
-					BuildViewportInteractionsDelegate = InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [](UViewportInteractionsBehaviorSource* Source)
-					{
-						// Add interactions specific to Control Rig
-						Source->AddInteraction<UControlRigFrustumSelectInteraction>();
-					});
-				}
-			}
+				// Add interactions specific to Control Rig
+				Source->AddInteraction<UControlRigFrustumSelectInteraction>();
+			});
 		}
 	}
 
