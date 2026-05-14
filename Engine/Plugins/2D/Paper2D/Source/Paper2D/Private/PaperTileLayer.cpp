@@ -148,7 +148,10 @@ void UPaperTileLayer::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Force our owning tile map to recreate any component instances
-	GetTileMap()->PostEditChange();
+	if (UPaperTileMap* TileMap = Cast<UPaperTileMap>(GetOuter()))
+	{
+		TileMap->PostEditChange();
+	}
 }
 #endif
 
