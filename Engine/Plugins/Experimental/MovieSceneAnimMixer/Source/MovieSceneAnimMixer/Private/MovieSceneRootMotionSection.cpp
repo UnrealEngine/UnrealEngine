@@ -25,7 +25,7 @@ namespace
 		{
 			return false;
 		}
-		if (Settings->GetLoopMode() != EMovieSceneAnimLoopMode::AccumulatedOffset)
+		if (Settings->GetLoopMode() != EMovieSceneAnimLoopMode::Accumulated)
 		{
 			return false;
 		}
@@ -50,7 +50,7 @@ namespace
 		{
 			return true;
 		}
-		return Settings->GetLoopMode() == EMovieSceneAnimLoopMode::AccumulatedOffset;
+		return Settings->GetLoopMode() == EMovieSceneAnimLoopMode::Accumulated;
 	}
 
 	// Computes the runtime's loop index at an outer tick by harvesting the

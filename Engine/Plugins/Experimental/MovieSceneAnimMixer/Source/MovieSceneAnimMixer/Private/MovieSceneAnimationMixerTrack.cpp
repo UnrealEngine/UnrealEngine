@@ -79,7 +79,7 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 	KeepStateChannel.SetDefault((uint8)EMovieSceneRootMotionKeepState::DontKeep);
 
 	LoopModeChannel.SetEnum(StaticEnum<EMovieSceneAnimLoopMode>());
-	LoopModeChannel.SetDefault((uint8)EMovieSceneAnimLoopMode::AccumulatedOffset);
+	LoopModeChannel.SetDefault((uint8)EMovieSceneAnimLoopMode::Accumulated);
 
 	// Invalidate root motion caches whenever this decoration is modified.
 	// This covers channel default edits (which only call Modify(), not
@@ -1737,7 +1737,7 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 				}
 				const bool bIsAccumulatedOffset = Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
 				const bool bWantsLoopAccumulation =
-					Settings->GetLoopMode() == EMovieSceneAnimLoopMode::AccumulatedOffset;
+					Settings->GetLoopMode() == EMovieSceneAnimLoopMode::Accumulated;
 				if (!bIsAccumulatedOffset && !bWantsLoopAccumulation)
 				{
 					continue;

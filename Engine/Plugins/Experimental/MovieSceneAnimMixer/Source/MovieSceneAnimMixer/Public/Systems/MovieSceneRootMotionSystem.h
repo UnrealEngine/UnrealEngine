@@ -63,7 +63,7 @@ enum class EMovieSceneAnimLoopMode : uint8
 {
 	// Preserves the section's root bone offset at the loop boundary so the
 	// animation continues spatially from where the previous loop ended.
-	AccumulatedOffset,
+	Accumulated,
 	// Resets the section's root bone back to its original start position at
 	// each loop boundary.
 	Reset
@@ -102,7 +102,7 @@ struct FMovieSceneRootMotionSettings
 	EMovieSceneRootMotionTransformMode TransformMode = EMovieSceneRootMotionTransformMode::Offset;
 	EMovieSceneRootMotionSource RootMotionSource = EMovieSceneRootMotionSource::RootBone;
 	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
-	EMovieSceneAnimLoopMode LoopMode = EMovieSceneAnimLoopMode::AccumulatedOffset;
+	EMovieSceneAnimLoopMode LoopMode = EMovieSceneAnimLoopMode::Accumulated;
 
 	uint8 bHasRootMotionOverride : 1 = 0;
 	/** If true we use the ChildBoneIndex otherwise we use the root*/
