@@ -740,7 +740,7 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 
-	const TRange<FFrameNumber> TimeBounds       = TimeSliderController.IsValid() ? TimeSliderController->GetTimeBounds() : TRange<FFrameNumber>::Empty();
+	const TRange<FFrameNumber> TimeBounds       = TimeSliderController.IsValid() ? TimeSliderController->GetTimeBounds() : TRange<FFrameNumber>();
 	const FFrameRate           TickResolution   = TimeSliderController.IsValid() ? TimeSliderController->GetTickResolution() : FFrameRate();
 	const bool                 bHasTimeBounds   = TimeBounds.HasLowerBound() && TimeBounds.HasUpperBound();
 
