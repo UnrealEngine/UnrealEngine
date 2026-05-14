@@ -66,7 +66,7 @@ void SRevisionControlPanel::Construct(const FArguments& InArgs)
 						.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 						[
 							SNew(STextBlock)
-								.Text(LOCTEXT("RevisionControlInfoText2", "If your project is in a revision control system, use the settings here to connect the Unreal editor to your project’s repository."))
+								.Text(LOCTEXT("RevisionControlInfoText2", "If your project is in a revision control system, use the settings here to connect the Unreal editor to your project's repository."))
 								.AutoWrapText(true)
 						]
 
