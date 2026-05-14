@@ -2,7 +2,7 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
@@ -25,7 +25,7 @@ _Options_setattr(object obj, str name, object value)
 	// undetected when set via python.
 	static const std::set<std::string> fieldNames
 	{
-		"pluginName",
+		"storagePluginName",
 		"manifestDir",
 		"packageSubPathTemplate"
 	};
@@ -49,15 +49,15 @@ _Options_setattr(object obj, str name, object value)
 
 } // anonymous namespace
 
-void wrapStoragePluginOptions()
+void wrapStorageOptions()
 {
-	typedef StoragePluginOptions This;
+	typedef StorageOptions This;
 
-	class_<This>("StoragePluginOptions")
+	class_<This>("StorageOptions")
 		.def(init<>())
 
-		.def_readwrite("pluginName",
-			&This::pluginName)
+		.def_readwrite("storagePluginName",
+			&This::storagePluginName)
 
 		.def_readwrite("manifestDir",
 			&This::manifestDir)

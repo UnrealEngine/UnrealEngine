@@ -18,7 +18,7 @@ namespace UE::UsdPregen
  * Reflected product entry for UObject-backed manifest storage.
  */
 USTRUCT()
-struct USDPREGENUSTORAGE_API FUsdPregenProductEntry
+struct USDPREGENUOBJECTSTORAGE_API FUsdPregenProductEntry
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ public:
  * Reflected serialized PermutationOp argument (one entry under "opargs:").
  */
 USTRUCT()
-struct USDPREGENUSTORAGE_API FUsdPregenSerializedOpArgEntry
+struct USDPREGENUOBJECTSTORAGE_API FUsdPregenSerializedOpArgEntry
 {
 	GENERATED_BODY()
 
@@ -72,7 +72,7 @@ public:
  * Reflected serialized PermutationOp.
  */
 USTRUCT()
-struct USDPREGENUSTORAGE_API FUsdPregenSerializedOpEntry
+struct USDPREGENUOBJECTSTORAGE_API FUsdPregenSerializedOpEntry
 {
 	GENERATED_BODY()
 
@@ -90,7 +90,7 @@ public:
  * manifest's own target uid and for each entry in the dependencies array.
  */
 USTRUCT()
-struct USDPREGENUSTORAGE_API FUsdPregenTargetUidEntry
+struct USDPREGENUOBJECTSTORAGE_API FUsdPregenTargetUidEntry
 {
 	GENERATED_BODY()
 
@@ -113,7 +113,7 @@ public:
  * re-registered into the AssetDefinitionRegistry on load.
  */
 USTRUCT()
-struct USDPREGENUSTORAGE_API FUsdPregenDefinitionEntry
+struct USDPREGENUOBJECTSTORAGE_API FUsdPregenDefinitionEntry
 {
 	GENERATED_BODY()
 
@@ -165,7 +165,7 @@ public:
  * custom storage plugin if richer state is needed.
  */
 UCLASS(BlueprintType)
-class USDPREGENUSTORAGE_API UUsdPregenManifestAsset : public UObject
+class USDPREGENUOBJECTSTORAGE_API UUsdPregenManifestAsset : public UObject
 {
 	GENERATED_BODY()
 

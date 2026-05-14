@@ -4,7 +4,7 @@
 
 #include "USDPregenContext.h"
 #include "USDPregenSettings.h"
-#include "UsdPregenWrappers/DefaultStoragePlugin.h"
+#include "UsdPregenWrappers/JsonStoragePlugin.h"
 #include "UsdPregenWrappers/Manifest.h"
 #include "UsdPregenWrappers/ManifestTypes.h"
 #include "UsdPregenWrappers/StorageInterface.h"
@@ -44,7 +44,7 @@ static FAutoConsoleVariableRef CVarPregenDiscoveryPluginName(
 	TEXT("Name of the pregen discovery plugin to use. Empty uses the built-in default.")
 );
 
-static FString GPregenStoragePluginName = TEXT("builtin_json");
+static FString GPregenStoragePluginName = TEXT("uobject_storage");
 static FAutoConsoleVariableRef CVarPregenStoragePluginName(
 	TEXT("USD.Pregen.StoragePluginName"),
 	GPregenStoragePluginName,
@@ -104,9 +104,9 @@ namespace UE::USDPregenInterchange::Private
 		return ShortestPrimPath;
 	}
 
-	FPregenDiscoveryOptions MakeDiscoveryOptions(const FPregenImportTask& Task)
+	FPregenDiscoveryOptions MakeDiscoveryOptions(const FPregenImportOptions& ImportOptions)
 	{
-		FPregenDiscoveryOptions Options = Task.DiscoveryOptions;
+		FPregenDiscoveryOptions Options = ImportOptions.DiscoveryOptions;
 		Options.DiscoveryMode = EPregenDiscoveryMode::ComposedPermutationOnly;
 		Options.AssetIdentifierFallback = EPregenIdentifierFallbackMode::FirstDirectReferenceOrPayload;
 
@@ -123,13 +123,13 @@ namespace UE::USDPregenInterchange::Private
 		return Options;
 	}
 
-	FPregenStoragePluginOptions MakeStorageOptions(const FPregenImportTask& Task)
+	FPregenStorageOptions MakeStorageOptions(const FPregenImportOptions& ImportOptions)
 	{
-		FPregenStoragePluginOptions Options = Task.StorageOptions;
+		FPregenStorageOptions Options = ImportOptions.StorageOptions;
 
-		if (Options.PluginName.IsEmpty())
+		if (Options.StoragePluginName.IsEmpty())
 		{
-			Options.PluginName = GPregenStoragePluginName;
+			Options.StoragePluginName = GPregenStoragePluginName;
 		}
 
 		if (Options.PackageSubPathTemplate.IsEmpty())
@@ -140,7 +140,7 @@ namespace UE::USDPregenInterchange::Private
 		return Options;
 	}
 
-	// Apply the task's permutation overlay (if any) to Stage by sublayering the
+	// Apply the import's permutation overlay (if any) to Stage by sublayering the
 	// overlay onto the stage's session layer. Session-layer opinions compose
 	// stronger than anything in the root layer's stack.
 	bool ApplyPermutationOverlay(UE::FUsdStage& Stage, const FString& PermutationLayerPath)
@@ -171,34 +171,34 @@ void FUSDPregenInterchangeModule::ShutdownModule()
 }
 
 void FUSDPregenInterchangeModule::ImportFile(
-	const FPregenImportTask& Task,
+	const FPregenImportOptions& ImportOptions,
 	FOnImportDone OnImportDone)
 {
 	using namespace UE::USDPregenInterchange::Private;
 
-	auto NotifyFailedImport = [&Task, &OnImportDone]()
+	auto NotifyFailedImport = [&ImportOptions, &OnImportDone]()
 		{
 			if (OnImportDone)
 			{
 				const bool bSuccess = false;
 				const static TArray<FString> SavedPackageFilePaths;
-				OnImportDone(Task, bSuccess, SavedPackageFilePaths);
+				OnImportDone(ImportOptions, bSuccess, SavedPackageFilePaths);
 			}
 		};
 
-	const FString& FilePath = Task.SourceFilePath;
+	const FString& FilePath = ImportOptions.SourceFilePath;
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen import task has no source file path"));
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen import has no source file path"));
 
 		NotifyFailedImport();
 
 		return;
 	}
 
-	if (!Task.Title.IsEmpty())
+	if (!ImportOptions.Title.IsEmpty())
 	{
-		UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import: %s (%s)"), *Task.Title, *FilePath);
+		UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import: %s (%s)"), *ImportOptions.Title, *FilePath);
 	}
 
 	const TArray<UE::FUsdStage> StagesBeforeOpen = UnrealUSDWrapper::GetAllStagesFromCache();
@@ -229,7 +229,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 		);
 	}
 
-	if (!ApplyPermutationOverlay(EntryStage, Task.PermutationLayerPath))
+	if (!ApplyPermutationOverlay(EntryStage, ImportOptions.PermutationLayerPath))
 	{
 		NotifyFailedImport();
 
@@ -237,7 +237,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	}
 
 	// Discovery
-	FPregenDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(Task);
+	FPregenDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(ImportOptions);
 	UE::UsdPregen::FSceneDiscovery SceneDiscovery{EntryStage, DiscoveryOptions};
 	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
 	if (!SceneDiscovery.TraverseAndFindTargets(SceneDiscoveryResults))
@@ -256,11 +256,11 @@ void FUSDPregenInterchangeModule::ImportFile(
 		SceneDiscoveryResults.Num()
 	);
 
-	FPregenStoragePluginOptions StorageOptions = MakeStorageOptions(Task);
+	FPregenStorageOptions StorageOptions = MakeStorageOptions(ImportOptions);
 	UE::UsdPregen::FStorageInterface Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StorageOptions);
 	if (!Storage.IsValid())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StorageOptions.PluginName);
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StorageOptions.StoragePluginName);
 
 		NotifyFailedImport();
 
@@ -273,7 +273,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	PregenContext->SceneDiscovery = MakeShared<UE::UsdPregen::FSceneDiscovery>(SceneDiscovery);
 	PregenContext->SceneDiscoveryResults = SceneDiscoveryResults;
 	PregenContext->Storage = Storage;
-	PregenContext->AllowedTargetUid = Task.TargetUid;
+	PregenContext->AllowedTargetUid = ImportOptions.TargetUid;
 
 	UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
 	SourceData->SetFilename(FilePath);
@@ -298,24 +298,24 @@ void FUSDPregenInterchangeModule::ImportFile(
 		InstancingCVar->Set(false);
 	}
 
-	// When the task targets a specific prim subtree, narrow the USD translator's PrimsToImport
+	// When the import targets a specific prim subtree, narrow the USD translator's PrimsToImport
 	// for the duration of this import. We mutate the CDO because the translator's GetSettings()
 	// duplicates from it lazily on first read, and there's no per-import override channel
 	// otherwise. The previous value is restored in OnSceneImportDoneNative below.
 	UInterchangeUsdTranslatorSettings* TranslatorSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>();
-	const FString& TaskInitialPath = Task.DiscoveryOptions.InitialPath;
-	const bool bOverrodePrimsToImport = !TaskInitialPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
+	const FString& OptionsInitialPath = ImportOptions.DiscoveryOptions.InitialPath;
+	const bool bOverrodePrimsToImport = !OptionsInitialPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
 	TArray<FString> PreviousPrimsToImport;
 	if (bOverrodePrimsToImport)
 	{
 		PreviousPrimsToImport = TranslatorSettingsCDO->PrimsToImport;
-		TranslatorSettingsCDO->PrimsToImport = {TaskInitialPath};
+		TranslatorSettingsCDO->PrimsToImport = {OptionsInitialPath};
 	}
 
 	// Shared state for the callbacks (must outlive this function scope).
 	// We accumulate products per target in-memory during the per-asset callback,
 	// then save all manifests in the completion callback. This is necessary because
-	// the DefaultStoragePlugin is write-once and won't overwrite existing manifests,
+	// the JsonStoragePlugin is write-once and won't overwrite existing manifests,
 	// so we can't do incremental saves when a target produces multiple assets.
 	TSharedRef<UE::UsdPregen::FSceneDiscovery::ResultMap> SharedSceneDiscoveryResults = MakeShared<UE::UsdPregen::FSceneDiscovery::ResultMap>(MoveTemp(SceneDiscoveryResults));
 	TSharedRef<UE::UsdPregen::FStorageInterface> SharedStorage = MakeShared<UE::UsdPregen::FStorageInterface>(Storage);
@@ -329,14 +329,14 @@ void FUSDPregenInterchangeModule::ImportFile(
 	TSharedRef<TMap<FString, UE::UsdPregen::FManifest>> AccumulatedManifests = MakeShared<TMap<FString, UE::UsdPregen::FManifest>>();
 
 	FImportAssetParameters ImportAssetParameters;
-	ImportAssetParameters.bIsAutomated = Task.bAutomated;
+	ImportAssetParameters.bIsAutomated = ImportOptions.bAutomated;
 	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
 
-	// Final on-disk package files. Note this is only populated when Task.bAutoSavePackages is true.
+	// Final on-disk package files. Note this is only populated when ImportOptions.bAutoSavePackages is true.
 	TSharedRef<TArray<FString>> SavedPackageFilePaths = MakeShared<TArray<FString>>();
 	TSharedRef<bool> bSuccess = MakeShared<bool>(true);
 
-	const FString AllowedTargetUid = Task.TargetUid;
+	const FString AllowedTargetUid = ImportOptions.TargetUid;
 
 	// TODO: This would also be done from the pipeline's PostFactoryPipeline if needed
 	ImportAssetParameters.OnAssetDoneNative.BindLambda(
@@ -458,8 +458,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 	);
 
 	// Save packages, if requested.
-	const bool bAutoSavePackages = Task.bAutoSavePackages;
-	const bool bAutomated = Task.bAutomated;
+	const bool bAutoSavePackages = ImportOptions.bAutoSavePackages;
+	const bool bAutomated = ImportOptions.bAutomated;
 	ImportAssetParameters.OnAssetsImportDoneNative.BindLambda([bAutoSavePackages, bAutomated, SavedPackageFilePaths, bSuccess, FilePath]
 	(const TArray<UObject*>& ImportedAssets)
 		{
@@ -560,7 +560,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			bAutoSavePackages,
 			bOverrodePrimsToImport,
 			PreviousPrimsToImport = MoveTemp(PreviousPrimsToImport),
-			Task,
+			ImportOptions,
 			OnImportDone = MoveTemp(OnImportDone)
 		](const TArray<UObject*>&)
 		{
@@ -663,7 +663,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 			if (OnImportDone)
 			{
-				OnImportDone(Task, *bSuccess, *SavedPackageFilePaths);
+				OnImportDone(ImportOptions, *bSuccess, *SavedPackageFilePaths);
 			}
 		}
 	);

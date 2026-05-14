@@ -9,7 +9,7 @@
 
 #if USE_USD_SDK
 #include "UsdPregen/storageInterface.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 #include "UsdPregen/storagePluginRegistry.h"
 #endif	  // #if USE_USD_SDK
 
@@ -18,19 +18,19 @@ namespace UE::UsdPregen
 #if USE_USD_SDK
 	namespace
 	{
-		PREGEN_NS::StoragePluginOptions ToNativeOptions(const FPregenStoragePluginOptions& Options)
+		PREGEN_NS::StorageOptions ToNativeOptions(const FPregenStorageOptions& Options)
 		{
-			PREGEN_NS::StoragePluginOptions NativeOptions;
-			NativeOptions.pluginName = TCHAR_TO_UTF8(*Options.PluginName);
+			PREGEN_NS::StorageOptions NativeOptions;
+			NativeOptions.storagePluginName = TCHAR_TO_UTF8(*Options.StoragePluginName);
 			NativeOptions.manifestDir = TCHAR_TO_UTF8(*Options.ManifestDir);
 			NativeOptions.packageSubPathTemplate = TCHAR_TO_UTF8(*Options.PackageSubPathTemplate);
 			return NativeOptions;
 		}
 
-		FPregenStoragePluginOptions ToWrappedOptions(const PREGEN_NS::StoragePluginOptions& NativeOptions)
+		FPregenStorageOptions ToWrappedOptions(const PREGEN_NS::StorageOptions& NativeOptions)
 		{
-			FPregenStoragePluginOptions Options;
-			Options.PluginName = UTF8_TO_TCHAR(NativeOptions.pluginName.c_str());
+			FPregenStorageOptions Options;
+			Options.StoragePluginName = UTF8_TO_TCHAR(NativeOptions.storagePluginName.c_str());
 			Options.ManifestDir = UTF8_TO_TCHAR(NativeOptions.manifestDir.c_str());
 			Options.PackageSubPathTemplate = UTF8_TO_TCHAR(NativeOptions.packageSubPathTemplate.c_str());
 			return Options;
@@ -82,7 +82,7 @@ namespace UE::UsdPregen
 
 		return PregenRegistry->RegisterFactory(
 			TCHAR_TO_UTF8(*Name),
-			[SharedFactory](const PREGEN_NS::StoragePluginOptions& NativeOptions) -> PREGEN_NS::StorageInterface*
+			[SharedFactory](const PREGEN_NS::StorageOptions& NativeOptions) -> PREGEN_NS::StorageInterface*
 			{
 				// The native registry invokes us with native-allocator
 				// scope; flip back to Unreal allocs while we run the
@@ -103,7 +103,7 @@ namespace UE::UsdPregen
 	}
 
 	FStorageInterface FStoragePluginRegistry::Create(
-		const FPregenStoragePluginOptions& Options
+		const FPregenStorageOptions& Options
 	) const
 	{
 #if USE_USD_SDK

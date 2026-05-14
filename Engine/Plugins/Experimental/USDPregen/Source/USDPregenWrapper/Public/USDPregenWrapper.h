@@ -156,22 +156,22 @@ struct FPregenDiscoveryOptions
 };
 
 USTRUCT(BlueprintType)
-struct FPregenStoragePluginOptions
+struct FPregenStorageOptions
 {
 	GENERATED_BODY()
 
 	/// Name of the storage plugin to use. An empty string will use the
-	/// built-in JSON plugin ("builtin_json").
+	/// built-in JSON plugin ("json_storage").
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
-	FString PluginName;
+	FString StoragePluginName;
 
 	/// Directory where manifest files should be written.
 	///
-	/// Used by the built-in JSON DefaultStoragePlugin. UObject-backed
-	/// plugins ignore this since their manifests are UAssets, not files
-	/// on disk.
+	/// Used by the built-in JsonStoragePlugin. UObject-backed plugins
+	/// ignore this since their manifests are UAssets, not files on
+	/// disk.
 	///
-	/// Empty => plugin default (DefaultStoragePlugin falls back to the
+	/// Empty => plugin default (JsonStoragePlugin falls back to the
 	/// USDPREGEN_DEFAULT_STORAGE_DIR environment variable, then to
 	/// "<HOME>/UE_UsdPregen_Manifests").
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
@@ -189,7 +189,7 @@ struct FPregenStoragePluginOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
 	FString PackageSubPathTemplate;
 
-	bool operator==(const FPregenStoragePluginOptions& Other) const = default;
+	bool operator==(const FPregenStorageOptions& Other) const = default;
 };
 
 class USDPregenWrapper

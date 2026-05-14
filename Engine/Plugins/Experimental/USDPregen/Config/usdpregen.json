@@ -47,7 +47,7 @@
     "asset_version_fallback": ""
   },
   "storage": {
-    "plugin_name": "",
+    "storage_plugin_name": "",
     "manifest_dir": "",
     "package_sub_path_template": ""
   }

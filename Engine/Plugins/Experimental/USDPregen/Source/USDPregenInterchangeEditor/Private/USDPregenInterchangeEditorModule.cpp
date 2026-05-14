@@ -69,11 +69,11 @@ namespace UE::USDPregenInterchangeEditor::Private
 			return;
 		}
 
-		FPregenImportTask Task;
-		Task.SourceFilePath = SelectedFile;
-		Task.bAutomated = false;
-		Task.bAutoSavePackages = false;
-		FUSDPregenInterchangeModule::ImportFile(Task);
+		FPregenImportOptions ImportOptions;
+		ImportOptions.SourceFilePath = SelectedFile;
+		ImportOptions.bAutomated = false;
+		ImportOptions.bAutoSavePackages = false;
+		FUSDPregenInterchangeModule::ImportFile(ImportOptions);
 	}
 }
 

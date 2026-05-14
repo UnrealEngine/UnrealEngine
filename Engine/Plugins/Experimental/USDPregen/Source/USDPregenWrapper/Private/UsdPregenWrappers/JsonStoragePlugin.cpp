@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UsdPregenWrappers/DefaultStoragePlugin.h"
+#include "UsdPregenWrappers/JsonStoragePlugin.h"
 
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/Manifest.h"
@@ -10,11 +10,11 @@
 #include "USDMemory.h"
 
 #if USE_USD_SDK
-#include "UsdPregen/defaultStoragePlugin.h"
+#include "UsdPregen/jsonStoragePlugin.h"
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 #endif	  // #if USE_USD_SDK
 
 namespace UE::UsdPregen
@@ -22,17 +22,17 @@ namespace UE::UsdPregen
 	namespace Internal
 	{
 		template<typename PtrType>
-		class FDefaultStoragePluginImpl
+		class FJsonStoragePluginImpl
 		{
 		public:
-			FDefaultStoragePluginImpl() = default;
+			FJsonStoragePluginImpl() = default;
 
-			explicit FDefaultStoragePluginImpl(const PtrType& InPtr)
+			explicit FJsonStoragePluginImpl(const PtrType& InPtr)
 				: PregenPtr(InPtr)
 			{
 			}
 
-			explicit FDefaultStoragePluginImpl(PtrType&& InPtr)
+			explicit FJsonStoragePluginImpl(PtrType&& InPtr)
 				: PregenPtr(MoveTemp(InPtr))
 			{
 			}
@@ -53,72 +53,72 @@ namespace UE::UsdPregen
 	}	 // namespace Internal
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase()
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>();
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>();
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(const FPregenStoragePluginOptions& Options)
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase(const FPregenStorageOptions& Options)
 	{
 #if USE_USD_SDK
 		PtrType NativePlugin;
 		{
 			FScopedUsdAllocs UsdAllocs;
-			PREGEN_NS::StoragePluginOptions NativeOptions;
+			PREGEN_NS::StorageOptions NativeOptions;
 			NativeOptions.manifestDir = TCHAR_TO_UTF8(*Options.ManifestDir);
 			NativeOptions.packageSubPathTemplate = TCHAR_TO_UTF8(*Options.PackageSubPathTemplate);
-			NativePlugin = PtrType{ new PREGEN_NS::DefaultStoragePlugin{ NativeOptions } };
+			NativePlugin = PtrType{ new PREGEN_NS::JsonStoragePlugin{ NativeOptions } };
 		}
 
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(MoveTemp(NativePlugin));
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(MoveTemp(NativePlugin));
 #else
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>();
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>();
 #endif	  // #if USE_USD_SDK
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(const FDefaultStoragePlugin& Other)
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase(const FJsonStoragePlugin& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(Other.Impl->GetInner());
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(Other.Impl->GetInner());
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(FDefaultStoragePlugin&& Other)
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase(FJsonStoragePlugin&& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(MoveTemp(Other.Impl->GetInner()));
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(MoveTemp(Other.Impl->GetInner()));
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>& FDefaultStoragePluginBase<PtrType>::operator=(const FDefaultStoragePlugin& Other)
+	FJsonStoragePluginBase<PtrType>& FJsonStoragePluginBase<PtrType>::operator=(const FJsonStoragePlugin& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(Other.Impl->GetInner());
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(Other.Impl->GetInner());
 		return *this;
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>& FDefaultStoragePluginBase<PtrType>::operator=(FDefaultStoragePlugin&& Other)
+	FJsonStoragePluginBase<PtrType>& FJsonStoragePluginBase<PtrType>::operator=(FJsonStoragePlugin&& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(MoveTemp(Other.Impl->GetInner()));
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(MoveTemp(Other.Impl->GetInner()));
 		return *this;
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::~FDefaultStoragePluginBase()
+	FJsonStoragePluginBase<PtrType>::~FJsonStoragePluginBase()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
 		Impl.Reset();
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::operator bool() const
+	FJsonStoragePluginBase<PtrType>::operator bool() const
 	{
 #if USE_USD_SDK
 		return static_cast<bool>(Impl->GetInner());
@@ -129,40 +129,40 @@ namespace UE::UsdPregen
 
 #if USE_USD_SDK
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(const PREGEN_NS::DefaultStoragePluginRefPtr& InPtr)
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase(const PREGEN_NS::JsonStoragePluginRefPtr& InPtr)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(PtrType{ InPtr });
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(PtrType{ InPtr });
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(PREGEN_NS::DefaultStoragePluginRefPtr&& InPtr)
+	FJsonStoragePluginBase<PtrType>::FJsonStoragePluginBase(PREGEN_NS::JsonStoragePluginRefPtr&& InPtr)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FDefaultStoragePluginImpl<PtrType>>(PtrType{ MoveTemp(InPtr) });
+		Impl = MakeUnique<Internal::FJsonStoragePluginImpl<PtrType>>(PtrType{ MoveTemp(InPtr) });
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::operator PtrType& ()
+	FJsonStoragePluginBase<PtrType>::operator PtrType& ()
 	{
 		return Impl->GetInner();
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::operator const PtrType& () const
+	FJsonStoragePluginBase<PtrType>::operator const PtrType& () const
 	{
 		return Impl->GetInner();
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::operator PREGEN_NS::DefaultStoragePluginRefPtr() const
+	FJsonStoragePluginBase<PtrType>::operator PREGEN_NS::JsonStoragePluginRefPtr() const
 	{
 		return Impl->GetInner();
 	}
 #endif	  // #if USE_USD_SDK
 
 	template<typename PtrType>
-	FManifestLoadResult FDefaultStoragePluginBase<PtrType>::LoadManifestPayload(const FTargetUid& TargetUid) const
+	FManifestLoadResult FJsonStoragePluginBase<PtrType>::LoadManifestPayload(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK
 		if (Impl->GetInner())
@@ -181,7 +181,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestSaveResult FDefaultStoragePluginBase<PtrType>::StoreManifestPayload(
+	FManifestSaveResult FJsonStoragePluginBase<PtrType>::StoreManifestPayload(
 		const FTargetUid& TargetUid,
 		const FManifestPayload& Payload
 	) const
@@ -203,7 +203,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestSaveResult FDefaultStoragePluginBase<PtrType>::PersistManifestPayload(const FTargetUid& TargetUid) const
+	FManifestSaveResult FJsonStoragePluginBase<PtrType>::PersistManifestPayload(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK
 		if (Impl->GetInner())
@@ -222,7 +222,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestPayload FDefaultStoragePluginBase<PtrType>::SerializeManifest(const FManifest& Manifest) const
+	FManifestPayload FJsonStoragePluginBase<PtrType>::SerializeManifest(const FManifest& Manifest) const
 	{
 #if USE_USD_SDK
 		if (Impl->GetInner())
@@ -241,7 +241,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifest FDefaultStoragePluginBase<PtrType>::DeserializeManifestPayload(const FManifestPayload& Payload) const
+	FManifest FJsonStoragePluginBase<PtrType>::DeserializeManifestPayload(const FManifestPayload& Payload) const
 	{
 #if USE_USD_SDK
 		if (Impl->GetInner())
@@ -259,7 +259,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FString FDefaultStoragePluginBase<PtrType>::GetNameForUAsset(
+	FString FJsonStoragePluginBase<PtrType>::GetNameForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
@@ -298,7 +298,7 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FString FDefaultStoragePluginBase<PtrType>::GetPackageSubPathForUAsset(
+	FString FJsonStoragePluginBase<PtrType>::GetPackageSubPathForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
@@ -337,8 +337,8 @@ namespace UE::UsdPregen
 	}
 
 #if USE_USD_SDK
-	template class FDefaultStoragePluginBase<PREGEN_NS::DefaultStoragePluginRefPtr>;
+	template class FJsonStoragePluginBase<PREGEN_NS::JsonStoragePluginRefPtr>;
 #else
-	template class FDefaultStoragePluginBase<FDummyRefPtrType>;
+	template class FJsonStoragePluginBase<FDummyRefPtrType>;
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdPregen

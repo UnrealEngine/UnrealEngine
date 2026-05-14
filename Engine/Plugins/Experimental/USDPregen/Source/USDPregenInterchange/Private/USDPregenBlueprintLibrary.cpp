@@ -4,7 +4,7 @@
 
 #include "USDPregenInterchangeModule.h"
 
-void UUSDPregenBlueprintLibrary::ImportFile(const FPregenImportTask& Task, const FUSDPregenOnImportDoneDynamic& OnImportDone)
+void UUSDPregenBlueprintLibrary::ImportFile(const FPregenImportOptions& ImportOptions, const FUSDPregenOnImportDoneDynamic& OnImportDone)
 {
 	// Wrap the dynamic delegate in a TFunction so the native ImportFile can fire it.
 	// Copy the delegate into the lambda: the import is async, so the original ref
@@ -12,12 +12,12 @@ void UUSDPregenBlueprintLibrary::ImportFile(const FPregenImportTask& Task, const
 	// allowed (AutoCreateRefTerm / explicit default-constructed) and simply skip
 	// the Execute call.
 	FUSDPregenInterchangeModule::ImportFile(
-		Task,
-		[OnImportDoneCopy = OnImportDone](const FPregenImportTask& CompletedTask, bool bSuccess, const TArray<FString>& SavedPackageFilePaths)
+		ImportOptions,
+		[OnImportDoneCopy = OnImportDone](const FPregenImportOptions& CompletedOptions, bool bSuccess, const TArray<FString>& SavedPackageFilePaths)
 		{
 			if (OnImportDoneCopy.IsBound())
 			{
-				OnImportDoneCopy.Execute(CompletedTask, bSuccess, SavedPackageFilePaths);
+				OnImportDoneCopy.Execute(CompletedOptions, bSuccess, SavedPackageFilePaths);
 			}
 		});
 }

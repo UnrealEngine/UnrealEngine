@@ -2,36 +2,36 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 
 #include <sstream>
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
 bool
-StoragePluginOptions::operator==(const StoragePluginOptions& rhs) const
+StorageOptions::operator==(const StorageOptions& rhs) const
 {
 	return
-		pluginName == rhs.pluginName &&
+		storagePluginName == rhs.storagePluginName &&
 		manifestDir == rhs.manifestDir &&
 		packageSubPathTemplate == rhs.packageSubPathTemplate;
 }
 
 bool
-StoragePluginOptions::operator!=(const StoragePluginOptions& rhs) const
+StorageOptions::operator!=(const StorageOptions& rhs) const
 {
 	return !(*this == rhs);
 }
 
 std::string
-StoragePluginOptions::DumpToString() const
+StorageOptions::DumpToString() const
 {
 	std::ostringstream os;
 
-	os << "StoragePluginOptions {\n";
+	os << "StorageOptions {\n";
 
-	os << "  pluginName: \""
-	   << pluginName << "\"\n";
+	os << "  storagePluginName: \""
+	   << storagePluginName << "\"\n";
 
 	os << "  manifestDir: \""
 	   << manifestDir << "\"\n";

@@ -15,7 +15,7 @@
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-/// \struct StoragePluginOptions
+/// \struct StorageOptions
 ///
 /// Options forwarded to a storage plugin at construction time, via
 /// StoragePluginRegistry::Create. Each plugin interprets fields it
@@ -23,27 +23,27 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 /// plugin's own default".
 ///
 /// Example:
-///     StoragePluginOptions options;
-///     options.pluginName = "builtin_json";
+///     StorageOptions options;
+///     options.storagePluginName = "json_storage";
 ///     options.manifestDir = "/tmp/manifests";
 ///     options.packageSubPathTemplate
 ///         = "assets/${DEFINITION_NAME}/${PERMUTATION_ID}";
 ///     auto storage = StoragePluginRegistry::GetInstance().Create(options);
-struct StoragePluginOptions
+struct StorageOptions
 {
 	/// Name of the storage plugin to use. An empty string will use the
-	/// built-in JSON plugin ("builtin_json"). The registry looks the
+	/// built-in JSON plugin ("json_storage"). The registry looks the
 	/// name up in its factory map to construct the right plugin
 	/// implementation.
-	std::string pluginName;
+	std::string storagePluginName;
 
 	/// Directory where manifest files should be written.
 	///
-	/// Used by DefaultStoragePlugin (filesystem-backed JSON storage).
+	/// Used by JsonStoragePlugin (filesystem-backed JSON storage).
 	/// UObject-backed plugins ignore this since their manifests are
 	/// UAssets, not files on disk.
 	///
-	/// Empty => plugin default (DefaultStoragePlugin falls back to the
+	/// Empty => plugin default (JsonStoragePlugin falls back to the
 	/// USDPREGEN_DEFAULT_STORAGE_DIR environment variable, and then to
 	/// "<HOME>/UE_UsdPregen_Manifests").
 	std::string manifestDir;
@@ -61,9 +61,9 @@ struct StoragePluginOptions
 	/// (StorageInterface::DefaultPackageSubPathTemplate).
 	std::string packageSubPathTemplate;
 
-	PREGEN_API bool operator==(const StoragePluginOptions& rhs) const;
+	PREGEN_API bool operator==(const StorageOptions& rhs) const;
 
-	PREGEN_API bool operator!=(const StoragePluginOptions& rhs) const;
+	PREGEN_API bool operator!=(const StorageOptions& rhs) const;
 
 	PREGEN_API std::string DumpToString() const;
 };
