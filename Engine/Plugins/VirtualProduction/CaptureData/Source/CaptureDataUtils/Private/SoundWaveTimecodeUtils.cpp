@@ -99,4 +99,69 @@ FFrameRate USoundWaveTimecodeUtils::GetFrameRate(const USoundWave* InSoundWave)
 	return SoundWaveTimecodeInfo->TimecodeRate;
 }
 
+bool USoundWaveTimecodeUtils::HasTimecode(const USoundWave* InSoundWave)
+{
+	if (!ensure(IsValid(InSoundWave)))
+	{
+		UE_LOGF(LogSoundWaveTimecodeUtils, Error, "[%ls] Sound wave pointer is invalid", ANSI_TO_TCHAR(__FUNCTION__));
+		return false;
+	}
 
+	TOptional<FSoundWaveTimecodeInfo> SoundWaveTimecodeInfo;
+
+#if WITH_EDITORONLY_DATA
+	SoundWaveTimecodeInfo = InSoundWave->GetTimecodeInfo();
+#else 
+	// This function may not really belong in this module...
+	check(false);
+	UE_LOGF(LogSoundWaveTimecodeUtils, Error, "Function %ls is not supported in non-editor targets", ANSI_TO_TCHAR(__FUNCTION__));
+#endif
+
+	if (!SoundWaveTimecodeInfo)
+	{
+		return false;
+	}
+
+	if (!SoundWaveTimecodeInfo->TimecodeRate.IsValid() || SoundWaveTimecodeInfo->TimecodeRate.Numerator <= 0 || SoundWaveTimecodeInfo->TimecodeRate == FFrameRate())
+	{
+		return false;
+	}
+
+	if (SoundWaveTimecodeInfo->NumSamplesPerSecond == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool USoundWaveTimecodeUtils::HasTimecodeRate(const USoundWave* InSoundWave)
+{
+	if (!ensure(IsValid(InSoundWave)))
+	{
+		UE_LOGF(LogSoundWaveTimecodeUtils, Error, "[%ls] Sound wave pointer is invalid", ANSI_TO_TCHAR(__FUNCTION__));
+		return false;
+	}
+
+	TOptional<FSoundWaveTimecodeInfo> SoundWaveTimecodeInfo;
+
+#if WITH_EDITORONLY_DATA
+	SoundWaveTimecodeInfo = InSoundWave->GetTimecodeInfo();
+#else 
+	// This function may not really belong in this module...
+	check(false);
+	UE_LOGF(LogSoundWaveTimecodeUtils, Error, "Function %ls is not supported in non-editor targets", ANSI_TO_TCHAR(__FUNCTION__));
+#endif
+
+	if (!SoundWaveTimecodeInfo)
+	{
+		return false;
+	}
+
+	if (!SoundWaveTimecodeInfo->TimecodeRate.IsValid() || SoundWaveTimecodeInfo->TimecodeRate.Numerator <= 0 || SoundWaveTimecodeInfo->TimecodeRate == FFrameRate())
+	{
+		return false;
+	}
+
+	return true;
+}

@@ -564,7 +564,7 @@ FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) cons
 	{
 		return DepthSequenceFrameRate;
 	}
-
+	
 	FTimecode Timecode;
 	FFrameRate FrameRate;
 	GetDefaultTimecodeInfo(Timecode, FrameRate);
@@ -582,10 +582,10 @@ FTimecode UFootageCaptureData::GetEffectiveAudioTimecode() const
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr)
 		{
-			TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
-			if (TimecodeOpt.IsSet())
+			// Checks the timecode rate as well
+			if (USoundWaveTimecodeUtils::HasTimecode(SoundWave))
 			{
-				Timecode = TimecodeOpt.GetValue();
+				Timecode = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
 				TimecodeFromAsset = true;
 			}
 		}
@@ -610,10 +610,9 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr)
 		{
-			TOptional<FFrameRate> FrameRateOpt = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
-			if (FrameRateOpt.IsSet())
+			if (USoundWaveTimecodeUtils::HasTimecodeRate(SoundWave))
 			{
-				FrameRate = FrameRateOpt.GetValue();
+				FrameRate = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
 				TimecodeRateFromAsset = true;
 			}
 		}
@@ -630,6 +629,9 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 
 void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const
 {
+	bool bTimecodeSet = false;
+	bool bFrameRateSet = false;
+
 	for (const TObjectPtr<class UImgMediaSource>& ImageSequence : ImageSequences)
 	{
 		if (ImageSequence.Get() != nullptr)
@@ -637,11 +639,16 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 			FTimecode Timecode = UImageSequenceTimecodeUtils::GetTimecode(ImageSequence);
 			FFrameRate FrameRate = UImageSequenceTimecodeUtils::GetFrameRate(ImageSequence);
 
-			if (UImageSequenceTimecodeUtils::IsValidTimecodeInfo(Timecode, FrameRate))
+			if (!bTimecodeSet && UImageSequenceTimecodeUtils::IsValidTimecode(Timecode))
 			{
 				OutTimecode = MoveTemp(Timecode);
+				bTimecodeSet = true;
+			}
+
+			if (!bFrameRateSet && UImageSequenceTimecodeUtils::IsValidFrameRate(FrameRate))
+			{
 				OutFrameRate = MoveTemp(FrameRate);
-				return;
+				bFrameRateSet = true;
 			}
 		}
 	}
@@ -653,11 +660,16 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 			FTimecode Timecode = UImageSequenceTimecodeUtils::GetTimecode(DepthSequence);
 			FFrameRate FrameRate = UImageSequenceTimecodeUtils::GetFrameRate(DepthSequence);
 
-			if (UImageSequenceTimecodeUtils::IsValidTimecodeInfo(Timecode, FrameRate))
+			if (!bTimecodeSet && UImageSequenceTimecodeUtils::IsValidTimecode(Timecode))
 			{
 				OutTimecode = MoveTemp(Timecode);
+				bTimecodeSet = true;
+			}
+
+			if (!bFrameRateSet && UImageSequenceTimecodeUtils::IsValidFrameRate(FrameRate))
+			{
 				OutFrameRate = MoveTemp(FrameRate);
-				return;
+				bFrameRateSet = true;
 			}
 		}
 	}
@@ -667,20 +679,30 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr) 
 		{
-			TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
-			TOptional<FFrameRate> FrameRateOpt = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
-
-			if (TimecodeOpt.IsSet() && FrameRateOpt.IsSet())
+			// Checks the timecode rate as well
+			if (!bTimecodeSet && USoundWaveTimecodeUtils::HasTimecode(SoundWave))
 			{
-				OutTimecode = TimecodeOpt.GetValue();
-				OutFrameRate = FrameRateOpt.GetValue();
-				return;
+				OutTimecode = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
+				bTimecodeSet = true;
+			}
+			
+			if (!bFrameRateSet)
+			{
+				OutFrameRate = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
+				bFrameRateSet = true;
 			}
 		}
 	}
 
-	OutTimecode = FTimecode(0, 0, 0, 0, false);
-	OutFrameRate = FFrameRate(30, 1);
+	if (!bTimecodeSet)
+	{
+		OutTimecode = FTimecode(0, 0, 0, 0, false);
+	}
+
+	if (!bFrameRateSet)
+	{
+		OutFrameRate = FFrameRate(30, 1);
+	}
 }
 
 void UFootageCaptureData::PostLoad()
