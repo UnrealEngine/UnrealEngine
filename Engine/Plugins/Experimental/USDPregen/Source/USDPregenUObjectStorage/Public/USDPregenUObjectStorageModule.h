@@ -5,7 +5,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Delegates/IDelegateInstance.h"
 
-class FUSDPregenUStorageModule : public IModuleInterface
+class FUSDPregenUObjectStorageModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override;

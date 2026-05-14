@@ -4,9 +4,9 @@
 
 #include "UsdPregen/storagePluginRegistry.h"
 
-#include "UsdPregen/defaultStoragePlugin.h"
+#include "UsdPregen/jsonStoragePlugin.h"
 #include "UsdPregen/storageInterface.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/base/arch/defines.h"
@@ -31,7 +31,7 @@ PXR_NAMESPACE_USING_DIRECTIVE // for TF macros
 TF_DEFINE_PRIVATE_TOKENS(
 	_tokens,
 	(builtin)
-	((builtinJson, "builtin_json"))
+	((jsonStorage, "json_storage"))
 );
 // clang-format on
 
@@ -51,16 +51,16 @@ namespace
 
 StoragePluginRegistry::StoragePluginRegistry()
 {
-	const bool inserted = _registry.emplace(_tokens->builtinJson,
-		[](const StoragePluginOptions& options) -> StorageInterface*
+	const bool inserted = _registry.emplace(_tokens->jsonStorage,
+		[](const StorageOptions& options) -> StorageInterface*
 		{
-			return new DefaultStoragePlugin(options);
+			return new JsonStoragePlugin(options);
 		}
 	).second;
 
 	if (!inserted)
 	{
-		TF_WARN("Failed to register built-in storage plugin '%s'", _tokens->builtinJson.GetText());
+		TF_WARN("Failed to register built-in storage plugin '%s'", _tokens->jsonStorage.GetText());
 	}
 }
 
@@ -94,13 +94,13 @@ StoragePluginRegistry::RegisterFactory(const std::string& pluginName, FactoryFn 
 }
 
 StorageInterfaceRefPtr
-StoragePluginRegistry::Create(const StoragePluginOptions& options) const
+StoragePluginRegistry::Create(const StorageOptions& options) const
 {
 	pxr::TfRegistryManager::GetInstance().SubscribeTo<StoragePluginRegistry>();
 
-	const std::string& effectivePluginName = options.pluginName.empty()
-		? _tokens->builtinJson.GetString()
-		: options.pluginName;
+	const std::string& effectivePluginName = options.storagePluginName.empty()
+		? _tokens->jsonStorage.GetString()
+		: options.storagePluginName;
 
 	auto itr = _registry.find(effectivePluginName);
 	if (itr == _registry.end() || itr->second == nullptr)

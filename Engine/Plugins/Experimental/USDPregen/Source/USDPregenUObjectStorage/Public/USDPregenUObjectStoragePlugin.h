@@ -23,12 +23,12 @@ namespace UE::UsdPregen
 	// UUSDPregenSettings and uses it to place each manifest UAsset in the
 	// same content folder as that target's products. Reusing one instance
 	// across imports with different content paths would surface stale paths.
-	class USDPREGENUSTORAGE_API FUsdPregenUStoragePlugin : public IStorageInterface
+	class USDPREGENUOBJECTSTORAGE_API FUsdPregenUObjectStoragePlugin : public IStorageInterface
 	{
 	public:
-		FUsdPregenUStoragePlugin();
+		FUsdPregenUObjectStoragePlugin();
 
-		explicit FUsdPregenUStoragePlugin(const FPregenStoragePluginOptions& Options);
+		explicit FUsdPregenUObjectStoragePlugin(const FPregenStorageOptions& Options);
 
 		virtual FManifestLoadResult LoadManifestPayload(const FTargetUid& TargetUid) override;
 

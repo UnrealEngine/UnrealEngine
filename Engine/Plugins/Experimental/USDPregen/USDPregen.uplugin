@@ -64,7 +64,7 @@
 			]
 		},
 		{
-			"Name": "USDPregenUStorage",
+			"Name": "USDPregenUObjectStorage",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [

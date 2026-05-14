@@ -114,9 +114,8 @@ namespace UE::UsdPregen
 	///
 	/// Captures the prim-spec type name authored by the underlying op's
 	/// Serialize() implementation plus its "opargs:*" attributes. Mirrors
-	/// the Core SerializedOp shape one-for-one so wrapper consumers (e.g.
-	/// USDPregenUStorage) can round-trip an op without depending on Core
-	/// or USD headers directly.
+	/// the Core SerializedOp shape one-for-one so wrapper consumers can 
+	/// round-trip an op without depending on Core or USD headers directly.
 	struct FPermutationOp
 	{
 		/// Op type name (e.g. "UsdVariantSelectionOp", "UsdInheritOp",
@@ -233,7 +232,7 @@ namespace UE::UsdPregen
 
 	/// Builder for reconstructing an FTargetData from snapshot fields.
 	///
-	/// Used by storage backends (e.g. USDPregenUStorage) to rebuild a target
+	/// Used by storage backends to rebuild a target
 	/// data from serialized form without having to depend on Core or USD
 	/// headers directly. Internally creates the underlying TargetData via
 	/// Core's internal::TargetDataBuilder.

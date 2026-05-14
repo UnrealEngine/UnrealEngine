@@ -2,11 +2,11 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/defaultStoragePlugin.h"
+#include "UsdPregen/jsonStoragePlugin.h"
 
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 #include "UsdPregen/target.h"
 
 #include "UsdIncludesStart.h"
@@ -21,13 +21,13 @@ PREGEN_NAMESPACE_USING_DIRECTIVE
 
 using namespace pxr::pxr_boost::python;
 
-void wrapDefaultStoragePlugin()
+void wrapJsonStoragePlugin()
 {
-	using This = DefaultStoragePlugin;
+	using This = JsonStoragePlugin;
 
-	class_<This, DefaultStoragePluginRefPtr, bases<StorageInterface>, noncopyable>
-		("DefaultStoragePlugin", init<const StoragePluginOptions&>(
-		 (arg("options") = StoragePluginOptions{})))
+	class_<This, JsonStoragePluginRefPtr, bases<StorageInterface>, noncopyable>
+		("JsonStoragePlugin", init<const StorageOptions&>(
+		 (arg("options") = StorageOptions{})))
 
 		.def("LoadManifestPayload", &This::LoadManifestPayload,
 			(arg("targetUid")))

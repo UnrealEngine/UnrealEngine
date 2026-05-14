@@ -7,7 +7,7 @@
 #include "UsdPregen/pregen.h"
 
 #include "UsdPregen/storageInterface.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/pxr.h"
@@ -23,7 +23,7 @@
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-namespace DefaultStoragePluginTokens
+namespace JsonStoragePluginTokens
 {
 	extern PREGEN_API const pxr::TfToken manifestDirEnvvar;
 }
@@ -31,11 +31,11 @@ namespace DefaultStoragePluginTokens
 class ExtAssetDefinition;
 class TargetUid;
 
-using DefaultStoragePluginRefPtr = std::shared_ptr<class DefaultStoragePlugin>;
+using JsonStoragePluginRefPtr = std::shared_ptr<class JsonStoragePlugin>;
 
-/// \class DefaultStoragePlugin
+/// \class JsonStoragePlugin
 ///
-/// Default filesystem-based implementation of StorageInterface.
+/// Filesystem-based JSON implementation of StorageInterface.
 ///
 /// This plugin stores manifest payloads as serialized JSON files under a
 /// configurable directory. Each manifest file corresponds to a single
@@ -43,13 +43,13 @@ using DefaultStoragePluginRefPtr = std::shared_ptr<class DefaultStoragePlugin>;
 ///
 /// The storage directory may be overridden via the environment variable
 /// `USDPREGEN_DEFAULT_STORAGE_DIR`.
-class DefaultStoragePlugin : public StorageInterface
+class JsonStoragePlugin : public StorageInterface
 {
 public:
 
 	/// Construct a filesystem-backed storage plugin.
 	///
-	PREGEN_API explicit DefaultStoragePlugin(const StoragePluginOptions& options = {});
+	PREGEN_API explicit JsonStoragePlugin(const StorageOptions& options = {});
 
 	/// Load a manifest payload from the filesystem.
 	///

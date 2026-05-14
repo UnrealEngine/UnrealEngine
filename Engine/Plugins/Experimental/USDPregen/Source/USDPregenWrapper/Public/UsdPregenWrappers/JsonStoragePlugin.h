@@ -11,9 +11,9 @@
 #if USE_USD_SDK
 namespace PREGEN_NS
 {
-	class DefaultStoragePlugin;
+	class JsonStoragePlugin;
 
-	using DefaultStoragePluginRefPtr = std::shared_ptr<DefaultStoragePlugin>;
+	using JsonStoragePluginRefPtr = std::shared_ptr<JsonStoragePlugin>;
 }
 #endif	  // #if USE_USD_SDK
 
@@ -22,7 +22,7 @@ namespace UE::UsdPregen
 	namespace Internal
 	{
 		template<typename PtrType>
-		class FDefaultStoragePluginImpl;
+		class FJsonStoragePluginImpl;
 	}
 
 	struct FManifestPayload;
@@ -34,40 +34,40 @@ namespace UE::UsdPregen
 	class FTargetUid;
 
 	template<typename PtrType>
-	class FDefaultStoragePluginBase;
+	class FJsonStoragePluginBase;
 
 #if USE_USD_SDK
-	using FDefaultStoragePlugin = FDefaultStoragePluginBase<PREGEN_NS::DefaultStoragePluginRefPtr>;
+	using FJsonStoragePlugin = FJsonStoragePluginBase<PREGEN_NS::JsonStoragePluginRefPtr>;
 #else
-	using FDefaultStoragePlugin = FDefaultStoragePluginBase<FDummyRefPtrType>;
+	using FJsonStoragePlugin = FJsonStoragePluginBase<FDummyRefPtrType>;
 #endif	  // #if USE_USD_SDK
 
 	template<typename PtrType>
-	class FDefaultStoragePluginBase
+	class FJsonStoragePluginBase
 	{
 	public:
-		UE_API FDefaultStoragePluginBase();
+		UE_API FJsonStoragePluginBase();
 
-		UE_API explicit FDefaultStoragePluginBase(const FPregenStoragePluginOptions& Options);
+		UE_API explicit FJsonStoragePluginBase(const FPregenStorageOptions& Options);
 
-		UE_API FDefaultStoragePluginBase(const FDefaultStoragePlugin& Other);
-		UE_API FDefaultStoragePluginBase(FDefaultStoragePlugin&& Other);
+		UE_API FJsonStoragePluginBase(const FJsonStoragePlugin& Other);
+		UE_API FJsonStoragePluginBase(FJsonStoragePlugin&& Other);
 
-		UE_API FDefaultStoragePluginBase& operator=(const FDefaultStoragePlugin& Other);
-		UE_API FDefaultStoragePluginBase& operator=(FDefaultStoragePlugin&& Other);
+		UE_API FJsonStoragePluginBase& operator=(const FJsonStoragePlugin& Other);
+		UE_API FJsonStoragePluginBase& operator=(FJsonStoragePlugin&& Other);
 
-		UE_API ~FDefaultStoragePluginBase();
+		UE_API ~FJsonStoragePluginBase();
 
 		UE_API explicit operator bool() const;
 
 #if USE_USD_SDK
-		UE_API explicit FDefaultStoragePluginBase(const PREGEN_NS::DefaultStoragePluginRefPtr& InPtr);
-		UE_API explicit FDefaultStoragePluginBase(PREGEN_NS::DefaultStoragePluginRefPtr&& InPtr);
+		UE_API explicit FJsonStoragePluginBase(const PREGEN_NS::JsonStoragePluginRefPtr& InPtr);
+		UE_API explicit FJsonStoragePluginBase(PREGEN_NS::JsonStoragePluginRefPtr&& InPtr);
 
 		UE_API operator PtrType& ();
 		UE_API operator const PtrType& () const;
 
-		UE_API operator PREGEN_NS::DefaultStoragePluginRefPtr() const;
+		UE_API operator PREGEN_NS::JsonStoragePluginRefPtr() const;
 #endif	  // #if USE_USD_SDK
 
 	public:
@@ -97,7 +97,7 @@ namespace UE::UsdPregen
 		) const;
 
 	private:
-		TUniquePtr<Internal::FDefaultStoragePluginImpl<PtrType>> Impl;
+		TUniquePtr<Internal::FJsonStoragePluginImpl<PtrType>> Impl;
 	};
 }	 // namespace UE::UsdPregen
 

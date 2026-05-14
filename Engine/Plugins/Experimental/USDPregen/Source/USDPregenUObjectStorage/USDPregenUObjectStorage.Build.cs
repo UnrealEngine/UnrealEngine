@@ -6,9 +6,9 @@ using System.Linq;
 
 namespace UnrealBuildTool.Rules
 {
-	public class USDPregenUStorage : ModuleRules
+	public class USDPregenUObjectStorage : ModuleRules
 	{
-		public USDPregenUStorage(ReadOnlyTargetRules Target) : base(Target)
+		public USDPregenUObjectStorage(ReadOnlyTargetRules Target) : base(Target)
 		{            
 			bUseRTTI = false;
 			bLegalToDistributeObjectCode = true;

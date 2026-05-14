@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "USDPregenUStoragePlugin.h"
+#include "USDPregenUObjectStoragePlugin.h"
 
 #include "USDPregenManifestAsset.h"
 #include "USDPregenSettings.h"
@@ -49,12 +49,12 @@ namespace UE::UsdPregen
 		}
 	}	 // namespace
 
-	FUsdPregenUStoragePlugin::FUsdPregenUStoragePlugin()
-		: FUsdPregenUStoragePlugin(FPregenStoragePluginOptions{})
+	FUsdPregenUObjectStoragePlugin::FUsdPregenUObjectStoragePlugin()
+		: FUsdPregenUObjectStoragePlugin(FPregenStorageOptions{})
 	{
 	}
 
-	FUsdPregenUStoragePlugin::FUsdPregenUStoragePlugin(const FPregenStoragePluginOptions& Options)
+	FUsdPregenUObjectStoragePlugin::FUsdPregenUObjectStoragePlugin(const FPregenStorageOptions& Options)
 		: ContentBasePath(GetDefault<UUSDPregenSettings>()->ImportContentPath.Path)
 	{
 		ContentBasePath.TrimStartAndEndInline();
@@ -76,7 +76,7 @@ namespace UE::UsdPregen
 		}
 	}
 
-	FManifestLoadResult FUsdPregenUStoragePlugin::LoadManifestPayload(const FTargetUid& TargetUid)
+	FManifestLoadResult FUsdPregenUObjectStoragePlugin::LoadManifestPayload(const FTargetUid& TargetUid)
 	{
 		FManifestLoadResult Result;
 		Result.Status = EManifestLoadStatus::Error;
@@ -112,7 +112,7 @@ namespace UE::UsdPregen
 		return Result;
 	}
 
-	FManifestSaveResult FUsdPregenUStoragePlugin::StoreManifestPayload(
+	FManifestSaveResult FUsdPregenUObjectStoragePlugin::StoreManifestPayload(
 		const FTargetUid& TargetUid,
 		const FManifestPayload& Payload
 	)
@@ -202,7 +202,7 @@ namespace UE::UsdPregen
 #endif
 	}
 
-	FManifestSaveResult FUsdPregenUStoragePlugin::PersistManifestPayload(const FTargetUid& TargetUid)
+	FManifestSaveResult FUsdPregenUObjectStoragePlugin::PersistManifestPayload(const FTargetUid& TargetUid)
 	{
 		FManifestSaveResult Result;
 		Result.Status = EManifestSaveStatus::NotSaved;
@@ -277,7 +277,7 @@ namespace UE::UsdPregen
 		return Result;
 	}
 
-	FManifestPayload FUsdPregenUStoragePlugin::SerializeManifest(const FManifest& Manifest)
+	FManifestPayload FUsdPregenUObjectStoragePlugin::SerializeManifest(const FManifest& Manifest)
 	{
 		FManifestPayload Result;
 
@@ -305,7 +305,7 @@ namespace UE::UsdPregen
 		return Result;
 	}
 
-	FManifest FUsdPregenUStoragePlugin::DeserializeManifestPayload(const FManifestPayload& Payload)
+	FManifest FUsdPregenUObjectStoragePlugin::DeserializeManifestPayload(const FManifestPayload& Payload)
 	{
 		if (Payload.Encoding != GetPayloadEncoding() || Payload.Data.IsEmpty())
 		{
@@ -322,7 +322,7 @@ namespace UE::UsdPregen
 		return TempAsset->ToWrapper();
 	}
 
-	FString FUsdPregenUStoragePlugin::GetNameForUAsset(
+	FString FUsdPregenUObjectStoragePlugin::GetNameForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
@@ -332,7 +332,7 @@ namespace UE::UsdPregen
 		return {};
 	}
 
-	FString FUsdPregenUStoragePlugin::GetPackageSubPathForUAsset(
+	FString FUsdPregenUObjectStoragePlugin::GetPackageSubPathForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
@@ -360,7 +360,7 @@ namespace UE::UsdPregen
 		);
 	}
 
-	FString FUsdPregenUStoragePlugin::GetPathForManifest(const FTargetUid& TargetUid)
+	FString FUsdPregenUObjectStoragePlugin::GetPathForManifest(const FTargetUid& TargetUid)
 	{
 		if (!TargetUid
 			|| ContentBasePath.IsEmpty()
@@ -384,12 +384,12 @@ namespace UE::UsdPregen
 		return ContentBasePath / SubPath / MakeManifestAssetName(TargetUid);
 	}
 
-	FString FUsdPregenUStoragePlugin::GetPayloadEncoding()
+	FString FUsdPregenUObjectStoragePlugin::GetPayloadEncoding()
 	{
 		return TEXT("application/x-ue-usdpregen-uobject");
 	}
 
-	FString FUsdPregenUStoragePlugin::MakeManifestAssetName(const FTargetUid& TargetUid) const
+	FString FUsdPregenUObjectStoragePlugin::MakeManifestAssetName(const FTargetUid& TargetUid) const
 	{
 		FString Result = SanitizePackageSegment(TargetUid.GetDefinitionUid());
 
@@ -403,7 +403,7 @@ namespace UE::UsdPregen
 		return Result;
 	}
 
-	FString FUsdPregenUStoragePlugin::MakeManifestObjectPath(const FTargetUid& TargetUid)
+	FString FUsdPregenUObjectStoragePlugin::MakeManifestObjectPath(const FTargetUid& TargetUid)
 	{
 		const FString PackageName = GetPathForManifest(TargetUid);
 		if (PackageName.IsEmpty())
@@ -414,7 +414,7 @@ namespace UE::UsdPregen
 		return PackageName + TEXT(".") + AssetName;
 	}
 
-	UUsdPregenManifestAsset* FUsdPregenUStoragePlugin::LoadManifestAsset(const FTargetUid& TargetUid)
+	UUsdPregenManifestAsset* FUsdPregenUObjectStoragePlugin::LoadManifestAsset(const FTargetUid& TargetUid)
 	{
 		if (!TargetUid)
 		{

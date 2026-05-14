@@ -15,7 +15,7 @@
 // Forward-compatible with worker-driven imports that need to filter to a single target,
 // apply permutation overlays, override plugins, etc.
 USTRUCT(BlueprintType)
-struct FPregenImportTask
+struct FPregenImportOptions
 {
 	GENERATED_BODY()
 
@@ -45,7 +45,7 @@ struct FPregenImportTask
 	// Options for the storage plugin, including the name of the
 	// plugin to use. Empty values fall back to defaults
 	UPROPERTY(BlueprintReadWrite, Category = "USD Pregen")
-	FPregenStoragePluginOptions StorageOptions;
+	FPregenStorageOptions StorageOptions;
 
 	// When true, ImportFile runs the underlying Interchange import in
 	// automated mode (FImportAssetParameters::bIsAutomated = true), which
@@ -67,15 +67,15 @@ public:
 	virtual void ShutdownModule() override;
 
 	// Callback fired on the game thread when an async pregen import completes.
-	// Receives the originating Task so callers can correlate to their submission,
+	// Receives the originating ImportOptions so callers can correlate to their submission,
 	// a success bool, and the on-disk file paths for any UAssets that were saved
-	// (only populated when Task.bAutoSavePackages was true).
+	// (only populated when ImportOptions.bAutoSavePackages was true).
 	using FOnImportDone = TFunction<void(
-		const FPregenImportTask& Task,
+		const FPregenImportOptions& ImportOptions,
 		bool bSuccess,
 		const TArray<FString>& SavedPackageFilePaths)>;
 
-	// Runs a full pregen import described by Task via Interchange.
-	// Optionally fires OnImportDone when the async import completes. 
-	static void ImportFile(const FPregenImportTask& Task, FOnImportDone OnImportDone = nullptr);
+	// Runs a full pregen import described by ImportOptions via Interchange.
+	// Optionally fires OnImportDone when the async import completes.
+	static void ImportFile(const FPregenImportOptions& ImportOptions, FOnImportDone OnImportDone = nullptr);
 };

@@ -2,13 +2,13 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/defaultStoragePlugin.h"
+#include "UsdPregen/jsonStoragePlugin.h"
 
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/jsonManifestSerializer.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
-#include "UsdPregen/storagePluginOptions.h"
+#include "UsdPregen/storageOptions.h"
 #include "UsdPregen/target.h"
 
 #include "UsdIncludesStart.h"
@@ -37,9 +37,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-const pxr::TfToken DefaultStoragePluginTokens::manifestDirEnvvar{"USDPREGEN_DEFAULT_STORAGE_DIR"};
+const pxr::TfToken JsonStoragePluginTokens::manifestDirEnvvar{"USDPREGEN_DEFAULT_STORAGE_DIR"};
 
-DefaultStoragePlugin::DefaultStoragePlugin(const StoragePluginOptions& options)
+JsonStoragePlugin::JsonStoragePlugin(const StorageOptions& options)
 	: _packageSubPathTemplate(options.packageSubPathTemplate)
 {
 	_CheckOrCreateManifestDir(options.manifestDir);
@@ -47,7 +47,7 @@ DefaultStoragePlugin::DefaultStoragePlugin(const StoragePluginOptions& options)
 
 // virtual
 ManifestLoadResult
-DefaultStoragePlugin::LoadManifestPayload(const TargetUid& targetUid)
+JsonStoragePlugin::LoadManifestPayload(const TargetUid& targetUid)
 {
 	using Result = ManifestLoadResult;
 	using Status = ManifestLoadStatus;
@@ -167,7 +167,7 @@ DefaultStoragePlugin::LoadManifestPayload(const TargetUid& targetUid)
 
 // virtual
 ManifestSaveResult
-DefaultStoragePlugin::StoreManifestPayload(const TargetUid& targetUid,
+JsonStoragePlugin::StoreManifestPayload(const TargetUid& targetUid,
 										   const ManifestPayload& payload)
 {
 	using Result = ManifestSaveResult;
@@ -272,7 +272,7 @@ DefaultStoragePlugin::StoreManifestPayload(const TargetUid& targetUid,
 	safeFile.Close();
 
 	DEBUG_MANIFEST(
-		"Saved manifest to file (%s) (default storage plugin)"
+		"Saved manifest to file (%s) (JSON storage plugin)"
 		, absPath.c_str()
 	);
 
@@ -282,7 +282,7 @@ DefaultStoragePlugin::StoreManifestPayload(const TargetUid& targetUid,
 
 // virtual
 ManifestSaveResult
-DefaultStoragePlugin::PersistManifestPayload(const TargetUid& /*targetUid*/)
+JsonStoragePlugin::PersistManifestPayload(const TargetUid& /*targetUid*/)
 {
 	// Filesystem-backed: StoreManifestPayload already wrote the JSON to disk,
 	// so there is nothing to do at the persist phase. We override only to
@@ -294,7 +294,7 @@ DefaultStoragePlugin::PersistManifestPayload(const TargetUid& /*targetUid*/)
 
 // virtual
 ManifestPayload
-DefaultStoragePlugin::SerializeManifest(const Manifest& manifest)
+JsonStoragePlugin::SerializeManifest(const Manifest& manifest)
 {
 	ManifestPayload payload;
 
@@ -311,7 +311,7 @@ DefaultStoragePlugin::SerializeManifest(const Manifest& manifest)
 
 // virtual
 Manifest
-DefaultStoragePlugin::DeserializeManifestPayload(const ManifestPayload& payload)
+JsonStoragePlugin::DeserializeManifestPayload(const ManifestPayload& payload)
 {
 	JsonManifestSerializer serializer;
 
@@ -328,7 +328,7 @@ DefaultStoragePlugin::DeserializeManifestPayload(const ManifestPayload& payload)
 
 // virtual
 std::string
-DefaultStoragePlugin::GetNameForUAsset(
+JsonStoragePlugin::GetNameForUAsset(
 	const TargetUid& targetUid,
 	const std::vector<const ExtAssetDefinition*>& definitions,
 	const std::string& assetType)
@@ -339,7 +339,7 @@ DefaultStoragePlugin::GetNameForUAsset(
 
 // virtual
 std::string
-DefaultStoragePlugin::GetPackageSubPathForUAsset(
+JsonStoragePlugin::GetPackageSubPathForUAsset(
 	const TargetUid& targetUid,
 	const std::vector<const ExtAssetDefinition*>& definitions,
 	const std::string& assetType)
@@ -363,14 +363,14 @@ DefaultStoragePlugin::GetPackageSubPathForUAsset(
 }
 
 void
-DefaultStoragePlugin::_CheckOrCreateManifestDir(const std::string& inDir)
+JsonStoragePlugin::_CheckOrCreateManifestDir(const std::string& inDir)
 {
 	const std::string manifestDirEnvvar
-		= DefaultStoragePluginTokens::manifestDirEnvvar.GetString();
+		= JsonStoragePluginTokens::manifestDirEnvvar.GetString();
 
 	// Resolution order:
 	//   1. USDPREGEN_DEFAULT_STORAGE_DIR environment variable
-	//   2. inDir (typically from StoragePluginOptions::manifestDir)
+	//   2. inDir (typically from StorageOptions::manifestDir)
 	//   3. "<HOME>/UE_UsdPregen_Manifests" (built-in fallback)
 	const std::string manifestDir = [&]()
 	{
@@ -442,7 +442,7 @@ DefaultStoragePlugin::_CheckOrCreateManifestDir(const std::string& inDir)
 
 // virtual
 std::string
-DefaultStoragePlugin::GetPathForManifest(const TargetUid& targetUid)
+JsonStoragePlugin::GetPathForManifest(const TargetUid& targetUid)
 {
 	if (!_manifestDirReady || !targetUid)
 	{

@@ -125,14 +125,14 @@ namespace UE::USDPregenHttpWorker::Private
 		}
 	}
 
-	void ParseStorageOptions(const TSharedPtr<FJsonObject>& InObj, FPregenStoragePluginOptions& OutOptions)
+	void ParseStorageOptions(const TSharedPtr<FJsonObject>& InObj, FPregenStorageOptions& OutOptions)
 	{
 		if (!InObj.IsValid())
 		{
 			return;
 		}
 
-		InObj->TryGetStringField(TEXT("plugin_name"), OutOptions.PluginName);
+		InObj->TryGetStringField(TEXT("storage_plugin_name"), OutOptions.StoragePluginName);
 		InObj->TryGetStringField(TEXT("manifest_dir"), OutOptions.ManifestDir);
 		InObj->TryGetStringField(TEXT("package_sub_path_template"), OutOptions.PackageSubPathTemplate);
 	}
@@ -205,7 +205,7 @@ struct FUSDPregenWorkerState final
 	// Optional pregen task fields surfaced by the controller
 	FString CurrentPermutationLayerPath;
 	FPregenDiscoveryOptions CurrentDiscoveryOptions;
-	FPregenStoragePluginOptions CurrentStorageOptions;
+	FPregenStorageOptions CurrentStorageOptions;
 
 	// Heartbeat
 	FTSTicker::FDelegateHandle HeartbeatHandle;
@@ -592,24 +592,24 @@ namespace UE::USDPregenHttpWorker::Private
 			return;
 		}
 
-		// Build the pregen import task from the controller-provided fields.
+		// Build the pregen import options from the controller-provided fields.
 		// node_id is the TargetUid string. The optional fields default to empty
 		// when the controller doesn't supply them.
-		FPregenImportTask Task;
-		Task.SourceFilePath = Filename;
-		Task.TargetUid = State->CurrentNodeId;
-		Task.Title = State->CurrentTitle;
-		Task.PermutationLayerPath = State->CurrentPermutationLayerPath;
-		Task.DiscoveryOptions = State->CurrentDiscoveryOptions;
-		Task.StorageOptions = State->CurrentStorageOptions;
-		Task.bAutomated = true;
-		Task.bAutoSavePackages = true;
+		FPregenImportOptions ImportOptions;
+		ImportOptions.SourceFilePath = Filename;
+		ImportOptions.TargetUid = State->CurrentNodeId;
+		ImportOptions.Title = State->CurrentTitle;
+		ImportOptions.PermutationLayerPath = State->CurrentPermutationLayerPath;
+		ImportOptions.DiscoveryOptions = State->CurrentDiscoveryOptions;
+		ImportOptions.StorageOptions = State->CurrentStorageOptions;
+		ImportOptions.bAutomated = true;
+		ImportOptions.bAutoSavePackages = true;
 
 		FWeakStatePtr WeakState = State;
 		FUSDPregenInterchangeModule::ImportFile(
-			Task,
+			ImportOptions,
 			[WeakState](
-				const FPregenImportTask& CompletedTask,
+				const FPregenImportOptions& CompletedOptions,
 				bool bSuccess,
 				const TArray<FString>& PackageFilePaths)
 			{
@@ -623,7 +623,7 @@ namespace UE::USDPregenHttpWorker::Private
 					LogUSDPregen,
 					Log,
 					"Import for target '%ls' finished with (%d) packages (success=%ls)",
-					*CompletedTask.TargetUid,
+					*CompletedOptions.TargetUid,
 					PackageFilePaths.Num(),
 					bSuccess ? TEXT("true") : TEXT("false")
 				);
@@ -835,7 +835,7 @@ namespace UE::USDPregenHttpWorker::Private
 		State->CurrentFile1.Reset();
 		State->CurrentPermutationLayerPath.Reset();
 		State->CurrentDiscoveryOptions = FPregenDiscoveryOptions{};
-		State->CurrentStorageOptions = FPregenStoragePluginOptions{};
+		State->CurrentStorageOptions = FPregenStorageOptions{};
 	}
 }
 

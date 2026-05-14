@@ -235,8 +235,7 @@ namespace internal
 
 /// \class TargetDataBuilder
 ///
-/// Helper used by manifest deserializers (the JSON serializer in Core and
-/// the UObject-backed storage plugin in USDPregenUStorage) to construct a
+/// Helper used by manifest deserializers to construct a
 /// populated TargetData from serialized fields. Friended by TargetData so
 /// it can write to the otherwise private member fields without exposing
 /// setters on the public TargetData API surface.
