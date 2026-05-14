@@ -55,6 +55,12 @@ const FName NAME_Evaluate("Evaluate");
 const FName NAME_Update("Update");
 const FName NAME_AnimGraph("AnimGraph");
 
+bool GWarnOnDuplicateSlotNode = true;
+static FAutoConsoleVariableRef CVarWarnOnDuplicateSlotNode(
+	TEXT("a.WarnOnDuplicateSlotNode"),
+	GWarnOnDuplicateSlotNode,
+	TEXT("1 = Warn when duplicate slot nodes exist in the anim graph. 0 = off"));
+
 FAnimInstanceProxy::FAnimInstanceProxy()
 	: AnimInstanceObject(nullptr)
 	, AnimClassInterface(nullptr)
@@ -987,16 +993,19 @@ void FAnimInstanceProxy::RegisterSlotNodeWithAnimInstance(const FName& SlotNodeN
 	// then warn users, this is invalid
 	if (SlotNameToTrackerIndex.Contains(SlotNodeName))
 	{
-		UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(GetAnimClassInterface());
-		FString ClassNameString = ActualAnimClass ? ActualAnimClass->GetName() : FString("Unavailable");
-		if (IsInGameThread())
+		if (GWarnOnDuplicateSlotNode)
 		{
-			// message log access means we need to run this in the game thread
-		FMessageLog("AnimBlueprintLog").Warning(FText::Format(LOCTEXT("AnimInstance_SlotNode", "SLOTNODE: '{0}' in animation instance class {1} already exists. Remove duplicates from the animation graph for this class."), FText::FromString(SlotNodeName.ToString()), FText::FromString(ClassNameString)));
-		}
-		else
-		{
-			UE_LOGF(LogAnimation, Warning, "SLOTNODE: '%ls' in animation instance class %ls already exists. Remove duplicates from the animation graph for this class.", *SlotNodeName.ToString(), *ClassNameString);
+			UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(GetAnimClassInterface());
+			FString ClassNameString = ActualAnimClass ? ActualAnimClass->GetName() : FString("Unavailable");
+			if (IsInGameThread())
+			{
+				// message log access means we need to run this in the game thread
+				FMessageLog("AnimBlueprintLog").Warning(FText::Format(LOCTEXT("AnimInstance_SlotNode", "SLOTNODE: '{0}' in animation instance class {1} already exists. Remove duplicates from the animation graph for this class."), FText::FromString(SlotNodeName.ToString()), FText::FromString(ClassNameString)));
+			}
+			else
+			{
+				UE_LOGF(LogAnimation, Warning, "SLOTNODE: '%ls' in animation instance class %ls already exists. Remove duplicates from the animation graph for this class.", *SlotNodeName.ToString(), *ClassNameString);
+			}
 		}
 		return;
 	}
