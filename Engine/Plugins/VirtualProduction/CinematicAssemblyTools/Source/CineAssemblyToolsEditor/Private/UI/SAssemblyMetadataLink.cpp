@@ -182,7 +182,6 @@ TSharedRef<SWidget> SAssemblyMetadataLink::BuildMenuContent()
 		BuildMetadataModeMenu(MenuBuilder);
 	}
 
-	// Actions section: "Unlink All" — clears every link relevant to this widget's mode
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ActionsSection", "Actions"));
 
 	const FText UnlinkAllTooltip = bIsAssetMode

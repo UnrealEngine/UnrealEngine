@@ -126,7 +126,7 @@ void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 								[
-									SNew(STextBlock).Text(LOCTEXT("FolderHierarchyInfoText1", "Set up the folders you want to use for your production’s assets.\n"
+									SNew(STextBlock).Text(LOCTEXT("FolderHierarchyInfoText1", "Set up the folders you want to use for your production's assets.\n"
 											"(Folders that already contain assets can only be deleted in the Content Browser.)"))
 								]
 
