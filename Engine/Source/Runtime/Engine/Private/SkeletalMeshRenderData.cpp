@@ -921,9 +921,6 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 			&bReferencedByStaticSkeletalMeshObjects_RenderThread = LODData.bReferencedByStaticSkeletalMeshObjects_RenderThread](FRHICommandList& RHICmdList)
 			{
 				FRayTracingGeometryInitializer Initializer;
-				static const FName DebugName("FSkeletalMeshLODRenderData_Static");
-				static int32 DebugNumber = 0;
-				Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 				Initializer.IndexBuffer = IndexBufferPtr->IndexBufferRHI;
 				Initializer.TotalPrimitiveCount = TrianglesCount;
 				Initializer.GeometryType = RTGT_Triangles;
@@ -957,7 +954,16 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 				RayTracingGeometry.GroupHandle = SkelMeshRenderData->RayTracingGeometryGroupHandle;
 				RayTracingGeometry.LODIndex = LODIndex;
 
+				static const FName StaticRayTracingGeometryName("FSkeletalMeshLODRenderData.StaticRayTracingGeometry");
+				static int32 DebugNumber = 0;
+				Initializer.DebugName = FDebugName(StaticRayTracingGeometryName, DebugNumber++);
+				Initializer.OwnerName = SkelMeshRenderData->OwnerName;
+
 				RayTracingGeometry.SetInitializer(Initializer);
+
+				RayTracingGeometry.SetResourceName(StaticRayTracingGeometryName);
+				RayTracingGeometry.SetOwnerName(SkelMeshRenderData->OwnerName);
+
 				RayTracingGeometry.InitResource(RHICmdList);
 
 				bReferencedByStaticSkeletalMeshObjects_RenderThread = true;

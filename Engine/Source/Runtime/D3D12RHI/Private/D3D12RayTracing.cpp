@@ -4369,7 +4369,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 
 	// Make sure we have the right amount of space reserved
 	check(OutGeometryDescs.Num() == Initializer.Segments.Num());
-	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure"));
+	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure '%s' (owner '%s')"),
+		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
+		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
@@ -4500,7 +4502,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 
 	// Make sure we've reserved the right amount of space
 	check(OutGeometryDescsEx.Num() == Initializer.Segments.Num());
-	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure"));
+	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure '%s' (owner '%s')"),
+		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
+		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
