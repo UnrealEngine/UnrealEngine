@@ -17,8 +17,10 @@
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/NamePatternFilter.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibraryImpl.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
@@ -105,6 +107,35 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	}
 
 	const UClass* ObjectClass = Object->GetClass();
+
+	// Block list: consult UToolsetRegistrySettings before any write. Compile
+	// the configured patterns once per call; on an empty list this is a no-op.
+	const UToolsetRegistrySettings* BlockListSettings = GetDefault<UToolsetRegistrySettings>();
+	const TArray<FRegexPattern> ClassBlockPatterns =
+		CompilePatterns(BlockListSettings->SetObjectPropertiesBlockedClasses);
+	const TArray<FRegexPattern> PropertyBlockPatterns =
+		CompilePatterns(BlockListSettings->SetObjectPropertiesBlockedProperties);
+
+	if (!ClassBlockPatterns.IsEmpty())
+	{
+		for (const UClass* Class = ObjectClass; Class; Class = Class->GetSuperClass())
+		{
+			const FString ClassName = Class->GetName();
+			for (const FRegexPattern& Pattern : ClassBlockPatterns)
+			{
+				FRegexMatcher Matcher(Pattern, ClassName);
+				if (Matcher.FindNext())
+				{
+					UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+						TEXT("SetObjectProperties on '%s' (%s): class '%s' is on the list "
+							"UToolsetRegistrySettings::SetObjectPropertiesBlockedClasses and cannot be set"),
+						*Object->GetPathName(), *ObjectClass->GetName(), *ClassName));
+					return false;
+				}
+			}
+		}
+	}
+
 	const bool bObjectIsTemplate = PropertyAccessUtil::IsObjectTemplate(Object);
 	TArray<UE::FSharedString> InaccessibleProperties;
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
@@ -122,6 +153,31 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		{
 			InaccessibleProperties.Add(Key);
 			continue;
+		}
+
+		// Block list: test "ClassName.PropertyName" against the configured
+		// property block patterns for every class in the inheritance chain.
+		if (!PropertyBlockPatterns.IsEmpty())
+		{
+			bool bBlockedThisKey = false;
+			for (const UClass* Class = ObjectClass; Class && !bBlockedThisKey; Class = Class->GetSuperClass())
+			{
+				const FString Composed = FString::Printf(TEXT("%s.%s"), *Class->GetName(), *Key);
+				for (const FRegexPattern& Pattern : PropertyBlockPatterns)
+				{
+					FRegexMatcher Matcher(Pattern, Composed);
+					if (Matcher.FindNext())
+					{
+						bBlockedThisKey = true;
+						break;
+					}
+				}
+			}
+			if (bBlockedThisKey)
+			{
+				InaccessibleProperties.Add(Key);
+				continue;
+			}
 		}
 
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);

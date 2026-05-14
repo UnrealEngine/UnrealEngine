@@ -51,6 +51,21 @@ public:
 	// over this list.
 	UPROPERTY(config, EditAnywhere, Category="Agent Skills")
 	TArray<FString> AgentSkillAllowedNames;
+
+	// Classes whose instances must be rejected by UToolsetLibrary::SetObjectProperties.
+	// Matched against the object's class and every parent class. Pattern syntax matches
+	// ToolsetBlockedNames (forward-slash-wrapped patterns are regex; others are
+	// case-insensitive substring).
+	UPROPERTY(config, EditAnywhere, Category="SetObjectProperties Block List")
+	TArray<FString> SetObjectPropertiesBlockedClasses;
+
+	// Class/property pairs that must be rejected by UToolsetLibrary::SetObjectProperties.
+	// Each pattern is matched against "ClassName.PropertyName" for every class in the
+	// target object's inheritance chain. Use a bare property name with a regex
+	// (e.g., /\.RootComponent$/) to match the property on every class. Same pattern
+	// syntax as SetObjectPropertiesBlockedClasses.
+	UPROPERTY(config, EditAnywhere, Category="SetObjectProperties Block List")
+	TArray<FString> SetObjectPropertiesBlockedProperties;
 };
 
 UCLASS(BlueprintType, MinimalAPI)
