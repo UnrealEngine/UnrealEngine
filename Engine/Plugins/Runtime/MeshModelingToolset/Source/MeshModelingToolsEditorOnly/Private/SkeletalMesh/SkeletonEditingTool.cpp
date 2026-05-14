@@ -9,6 +9,7 @@
 #include "SkeletalDebugRendering.h"
 #include "ToolTargetManager.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "UnrealClient.h"
@@ -102,6 +103,11 @@ void FSkeletonEditingToolCommands::RegisterCommands()
 	UI_COMMAND(PasteBoneTransformsGlobal, "Paste Bone Transform(s) Global", "Paste global bone transfrom(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt));
 
 	UI_COMMAND(DuplicateBones, "Duplicate Bone(s)", "Duplicate selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::D, EModifierKey::Control));
+
+	UI_COMMAND(ImportBonesFromAssignedSkeleton, "Import Bones from Assigned Skeleton",
+		"Adds bones present in the assigned Skeleton asset but missing in this mesh's skeleton, "
+		"merging hierarchies with the assigned skeleton's root taking precedence.",
+		EUserInterfaceActionType::Button, FInputChord());
 
 	// DEPRECATED 5.8
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1684,6 +1690,10 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 			InOutCommandList->MapAction(Commands.PasteBoneTransformsGlobal,
 				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandlePasteBoneTransforms, bPasteUsingGlobalTransforms),
 				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanPasteBoneTransforms));
+
+			InOutCommandList->MapAction(Commands.ImportBonesFromAssignedSkeleton,
+				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandleImportBonesFromAssignedSkeleton),
+				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanImportBonesFromAssignedSkeleton));
 		});
 		
 	SkeletonTreeDelegates.OnExtendContextMenu.BindLambda([](FMenuBuilder& MenuBuilder)
@@ -1696,6 +1706,12 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 				MenuBuilder.AddMenuEntry(Commands.CopyBoneTransforms);
 				MenuBuilder.AddMenuEntry(Commands.PasteBoneTransformsLocal);
 				MenuBuilder.AddMenuEntry(Commands.PasteBoneTransformsGlobal);
+			}
+			MenuBuilder.EndSection();
+
+			MenuBuilder.BeginSection("ImportSkeleton", LOCTEXT("ImportSkeletonSection", "Import"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.ImportBonesFromAssignedSkeleton);
 			}
 			MenuBuilder.EndSection();
 
@@ -2350,6 +2366,152 @@ bool USkeletonEditingTool::CanPasteBoneTransforms() const
 	}
 	
 	return SkeletonClipboard::IsBoneTransformClipboardValid();
+}
+
+bool USkeletonEditingTool::CanImportBonesFromAssignedSkeleton() const
+{
+	if (!Modifier ||
+		Modifier->IsReadOnly())
+	{
+		return false;
+	}
+
+	const USkeletalMesh* Mesh = WeakMesh.Get();
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	const USkeleton* AssignedSkeleton = Mesh->GetSkeleton();
+	return AssignedSkeleton != nullptr && AssignedSkeleton->GetReferenceSkeleton().GetRawBoneNum() > 0;
+}
+
+void USkeletonEditingTool::HandleImportBonesFromAssignedSkeleton()
+{
+	if (!ensure(Modifier && WeakMesh.IsValid()))
+	{
+		return;
+	}
+
+	const USkeleton* AssignedSkeleton = WeakMesh->GetSkeleton();
+	if (!AssignedSkeleton)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& SourceReferenceSkeleton = AssignedSkeleton->GetReferenceSkeleton();
+	const TArray<FMeshBoneInfo>& SourceBoneInfos = SourceReferenceSkeleton.GetRawRefBoneInfo();
+	const TArray<FTransform>& SourceBonePose = SourceReferenceSkeleton.GetRawRefBonePose();
+	if (SourceBoneInfos.IsEmpty())
+	{
+		return;
+	}
+
+	BeginChange();
+
+	// Pass 1: root reconciliation. If the source root is missing from the mesh, insert it as a new
+	// top-level bone and re-parent the existing mesh root underneath it, forcing the merged tree's
+	// root to be the source skeleton's root.
+	const FName SourceRootName = SourceBoneInfos[0].Name;
+	{
+		const FReferenceSkeleton& MeshReferenceSkeleton = Modifier->GetReferenceSkeleton();
+		const FName MeshRootBefore = MeshReferenceSkeleton.GetRawBoneNum() > 0
+			? MeshReferenceSkeleton.GetRawRefBoneInfo()[0].Name
+			: NAME_None;
+		const bool bMeshHasSourceRoot = MeshReferenceSkeleton.FindRawBoneIndex(SourceRootName) != INDEX_NONE;
+
+		if (!bMeshHasSourceRoot)
+		{
+			Modifier->AddBone(SourceRootName, NAME_None, SourceBonePose[0]);
+			if (MeshRootBefore != NAME_None && MeshRootBefore != SourceRootName)
+			{
+				Modifier->ParentBone(MeshRootBefore, SourceRootName);
+			}
+		}
+	}
+
+	// Pass 2: add bones missing in the mesh, in source hierarchy order (parent-before-child is an
+	// invariant of FReferenceSkeleton, which is what guarantees each parent name resolves).
+	TArray<FName> NamesToAdd;
+	TArray<FName> ParentsToAdd;
+	TArray<FTransform> LocalsToAdd;
+	NamesToAdd.Reserve(SourceBoneInfos.Num());
+	ParentsToAdd.Reserve(SourceBoneInfos.Num());
+	LocalsToAdd.Reserve(SourceBoneInfos.Num());
+
+	for (int32 SourceIndex = 0; SourceIndex < SourceBoneInfos.Num(); ++SourceIndex)
+	{
+		const FName BoneName = SourceBoneInfos[SourceIndex].Name;
+		if (Modifier->GetReferenceSkeleton().FindRawBoneIndex(BoneName) != INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 SourceParentIndex = SourceReferenceSkeleton.GetRawParentIndex(SourceIndex);
+		const FName SourceParentName = SourceParentIndex == INDEX_NONE
+			? NAME_None
+			: SourceBoneInfos[SourceParentIndex].Name;
+
+		NamesToAdd.Add(BoneName);
+		ParentsToAdd.Add(SourceParentName);
+		LocalsToAdd.Add(SourceBonePose[SourceIndex]);
+	}
+	if (!NamesToAdd.IsEmpty())
+	{
+		Modifier->AddBones(NamesToAdd, ParentsToAdd, LocalsToAdd);
+	}
+
+	// Pass 3: re-parent bones that exist in both skeletons but have a different parent in source.
+	TArray<FName> ReparentNames;
+	TArray<FName> ReparentParents;
+	ReparentNames.Reserve(SourceBoneInfos.Num());
+	ReparentParents.Reserve(SourceBoneInfos.Num());
+
+	const FReferenceSkeleton& MeshReferenceSkeletonAfter = Modifier->GetReferenceSkeleton();
+	for (int32 SourceIndex = 0; SourceIndex < SourceBoneInfos.Num(); ++SourceIndex)
+	{
+		const FName BoneName = SourceBoneInfos[SourceIndex].Name;
+		const int32 MeshIndex = MeshReferenceSkeletonAfter.FindRawBoneIndex(BoneName);
+		if (MeshIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 SourceParentIndex = SourceReferenceSkeleton.GetRawParentIndex(SourceIndex);
+		const FName SourceParentName = SourceParentIndex == INDEX_NONE
+			? NAME_None
+			: SourceBoneInfos[SourceParentIndex].Name;
+
+		const int32 MeshParentIndex = MeshReferenceSkeletonAfter.GetRawParentIndex(MeshIndex);
+		const FName MeshParentName = MeshParentIndex == INDEX_NONE
+			? NAME_None
+			: MeshReferenceSkeletonAfter.GetRawRefBoneInfo()[MeshParentIndex].Name;
+
+		if (SourceParentName != MeshParentName)
+		{
+			ReparentNames.Add(BoneName);
+			ReparentParents.Add(SourceParentName);
+		}
+	}
+	if (!ReparentNames.IsEmpty())
+	{
+		Modifier->ParentBones(ReparentNames, ReparentParents);
+	}
+
+	if (NamesToAdd.IsEmpty() && ReparentNames.IsEmpty())
+	{
+		CancelChange();
+		return;
+	}
+
+	if (const TSharedPtr<ISkeletalMeshNotifier> MeshNotifier = GetNotifier())
+	{
+		TArray<FName> AffectedBones = NamesToAdd;
+		AffectedBones.Append(ReparentNames);
+		MeshNotifier->Notify(AffectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
+	}
+
+	EndChange();
 }
 
 TArray<int32> USkeletonEditingTool::GetSelectedBoneIndexes() const

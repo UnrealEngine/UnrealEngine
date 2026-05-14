@@ -88,6 +88,8 @@ public:
 	TSharedPtr<FUICommandInfo> PasteBoneTransformsGlobal;
 	
 	TSharedPtr<FUICommandInfo> DuplicateBones;
+
+	TSharedPtr<FUICommandInfo> ImportBonesFromAssignedSkeleton;
 	
 	UE_DEPRECATED(5.8, "Instead use PasteBonesLocal")
 	TSharedPtr<FUICommandInfo> PasteBones;
@@ -296,6 +298,12 @@ private:
 	
 	/** Returns true if bone transforms can be pasted from the clipboard to selected bones */
 	bool CanPasteBoneTransforms() const;
+
+	/** Merges bones from the assigned USkeleton asset into the mesh skeleton currently being edited. */
+	void HandleImportBonesFromAssignedSkeleton();
+
+	/** Returns true if the target has an assigned USkeleton asset that can be merged in. */
+	bool CanImportBonesFromAssignedSkeleton() const;
 
 	UE_API TArray<int32> GetSelectedBoneIndexes() const;
 	
