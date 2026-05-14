@@ -655,9 +655,9 @@ namespace uba
 					m_logger.Info(TC("Waiting for %llu client(s) to disconnect before starting maintenance"), m_connections.size());
 				firstLoop = false;
 				lock2.Leave();
+				m_server.ShutdownActiveConnections();
 				Sleep(200);
 				lock2.Enter();
-				// m_server.DisconnectClients(); // TODO, if we've waited enough we want to kick all clients
 			}
 
 			lock2.Leave();

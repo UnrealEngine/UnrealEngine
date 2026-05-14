@@ -335,12 +335,10 @@ namespace uba
 	{
 		auto& conn = *(Connection*)connection;
 		SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock);
-		if (conn.socket == InvalidSocket)
-			return;
-		if (conn.shutdownCalled)
-			return;
+		bool shutdownCalled = conn.shutdownCalled;
 		conn.shutdownCalled = true;
-		ShutdownSocket(conn.logger, conn.socket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("Shutdown"));
+		if (conn.socket != InvalidSocket && !shutdownCalled)
+			ShutdownSocket(conn.logger, conn.socket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("Shutdown"));
 	}
 
 	bool NetworkBackendTcp::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)

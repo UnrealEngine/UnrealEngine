@@ -941,6 +941,14 @@ namespace uba
 		m_workersEnabled = true;
 	}
 
+	void NetworkServer::ShutdownActiveConnections()
+	{
+		SCOPED_READ_LOCK(m_connectionsLock, lock);
+		for (auto& c : m_connections)
+			if (!c.m_disconnected)
+				c.m_backend.Shutdown(c.m_backendConnection);
+	}
+
 	bool NetworkServer::RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime, u64 cryptoUserData)
 	{
 		CryptoKey key = Crypto::CreateKey(m_logger, cryptoKey128);
