@@ -78,8 +78,16 @@ namespace EpicGames.Analytics.Generators
 
 			context.AddSource(AnalyticsSourceGenHelper.AnalyticsTableGenPrefix + ".g.cs", SourceText.From(AnalyticsSourceGenHelper.GenerateAnalyticsTableGenVersionFile(), Encoding.UTF8));
 
-			// Search all named types in the compilation; we currently must do this becuase of an indirection in dependencies. Ideally this analyzer is applied to a EpicGames.Analytics.Telemetry project, which contains the neccesssary references.
+			// Search all named types in the compilation; we currently must do this because of an indirection in dependencies. Ideally this analyzer is applied to a EpicGames.Analytics.Telemetry project, which contains the neccesssary references.
 			IEnumerable<INamedTypeSymbol> allTypes = GetAllNamedTypes(context.Compilation.GlobalNamespace);
+
+			// Hint names become on-disk filenames (obj/.../generated/<asm>/<gen-fqn>/<hint>). We use
+			// the simple type name only — not attg.Value.Name, which carries the namespace path —
+			// to keep the full path under Windows MAX_PATH (260). The generated class identifier
+			// still uses the namespaced name, so consumers (EpicGames_Analytics_*Gen references)
+			// are unaffected. emittedHintNames disambiguates simple-name collisions across
+			// namespaces with a deterministic counter suffix.
+			HashSet<string> emittedHintNames = [];
 
 			foreach (INamedTypeSymbol typeSymbol in allTypes)
 			{
@@ -103,7 +111,17 @@ namespace EpicGames.Analytics.Generators
 				}
 
 				string result = AnalyticsSourceGenHelper.GenerateAnalyticsTable(attg.Value);
-				context.AddSource(AnalyticsSourceGenHelper.AnalyticsTableGenPrefix + "." + attg.Value.Name + ".g.cs", SourceText.From(result, Encoding.UTF8));
+
+				string hintBase = AnalyticsSourceGenHelper.AnalyticsTableGenSourcePrefix + "." + typeSymbol.Name;
+				string hintName = hintBase + ".g.cs";
+				int dedupeSuffix = 2;
+				while (!emittedHintNames.Add(hintName))
+				{
+					hintName = $"{hintBase}_{dedupeSuffix}.g.cs";
+					dedupeSuffix++;
+				}
+
+				context.AddSource(hintName, SourceText.From(result, Encoding.UTF8));
 			}
 		}
 
