@@ -118,9 +118,10 @@ const FPathHandle FPathHandle::Null = { 0, 0 };
 
 const TCHAR* LexToString(EVerseAccessSpecifier Access)
 {
-	static_assert((int32)EVerseAccessSpecifier::Count == 6, "Missing handling of an EVerseAccessSpecifier value");
+	static_assert((int32)EVerseAccessSpecifier::Count == 7, "Missing handling of an EVerseAccessSpecifier value");
 	switch (Access)
 	{
+		case EVerseAccessSpecifier::Unspecified: return TEXT("Unspecified");
 		case EVerseAccessSpecifier::EpicInternal: return TEXT("EpicInternal");
 		case EVerseAccessSpecifier::Scoped: return TEXT("Scoped");
 		case EVerseAccessSpecifier::Private: return TEXT("Private");

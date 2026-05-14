@@ -12,13 +12,14 @@
 UENUM()
 enum class EVerseAccessSpecifier
 {
-	Public,
-	Protected,
-	Internal,
-	Scoped,
-	Private,
-	EpicInternal,
-	Count
+	Unspecified UMETA(Hidden),
+	Public UMETA(DisplayName = "public"),
+	Protected UMETA(DisplayName = "protected"),
+	Internal UMETA(DisplayName = "internal"),
+	Scoped UMETA(DisplayName = "scoped"),
+	Private UMETA(DisplayName = "private"),
+	EpicInternal UMETA(DisplayName = "epic_internal"),
+	Count UMETA(Hidden)
 };
 
 /**
@@ -43,7 +44,7 @@ struct FVerseAccessSpecifier
 
 private:
 	UPROPERTY()
-	EVerseAccessSpecifier Access = EVerseAccessSpecifier::Private;
+	EVerseAccessSpecifier Access = EVerseAccessSpecifier::Unspecified;
 
 	UPROPERTY()
 	TArray<FString> AccessScopes;
