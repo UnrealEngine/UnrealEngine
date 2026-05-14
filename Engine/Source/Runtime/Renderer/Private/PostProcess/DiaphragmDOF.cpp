@@ -182,6 +182,13 @@ TAutoConsoleVariable<float> CVarSOFHistoryRejectionBoost(
 	TEXT(" (Default: 0)."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarPreferLowerBitDepth(
+	TEXT("r.DOF.PreferLowerBitDepth"),
+	0,
+	TEXT("When enabled, prefers intermediate textures with lower bit depth.\n")
+	TEXT("This improves memory usage and bandwidth, at the cost of quality."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 } // namespace
 
 
@@ -1581,18 +1588,18 @@ bool DiaphragmDOF::AddPasses(
 		? (CVarMinimalFullresBlurRadius.GetValueOnRenderThread() * 0.5f)
 		: kMinimalAbsGatherPassCocRadius;
 
-	// Whether to use R11G11B10 + separate C0C buffer.
+	// Whether to use R11G11B10 + separate CoC buffer.
+	const bool bPreferLowerBitDepth = CVarPreferLowerBitDepth.GetValueOnRenderThread() != 0;
 	const bool bRGBBufferSeparateCocBuffer = (
-		SceneColorFormat == PF_FloatR11G11B10 &&
-
 		// Can't use FloatR11G11B10 if also need to support alpha channel.
 		!bProcessSceneAlpha &&
-
+		// Platform must support it
+		SupportsRGBColorBuffer(ShaderPlatform) &&
 		// This is just to get the number of shader permutation down.
 		RecombineQuality == 0 &&
 		bUseLowAccumulatorQuality &&
-		SupportsRGBColorBuffer(ShaderPlatform));
-
+		// Maintain quality
+		(bPreferLowerBitDepth || SceneColorFormat == PF_FloatR11G11B10));
 
 	// Derives everything needed from the view.
 	FSceneViewState* const ViewState = View.ViewState;
