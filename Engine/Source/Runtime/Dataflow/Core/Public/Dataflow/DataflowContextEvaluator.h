@@ -209,7 +209,13 @@ namespace UE::Dataflow
 
 		FTSTicker::FDelegateHandle TickDelegateHandle;
 
-		int32 LastNodeIndex = INDEX_NONE;
+		/** Node indices (into CompiledGraph->Nodes) to evaluate this run, in topological order.
+		* When p.Dataflow.UseDemandPullTick != 0 this is the demand-pull slice; otherwise it is
+		* the full [0, NumNodes) sweep matching the legacy behaviour. */
+		TArray<int32> NodeIndicesToEvaluate;
+
+		/** Position within NodeIndicesToEvaluate of the next node to evaluate. */
+		int32 NextNodeCursor = 0;
 
 		std::atomic<bool> bIsCanceled = false;
 		std::atomic<bool> bIsRunning = false;

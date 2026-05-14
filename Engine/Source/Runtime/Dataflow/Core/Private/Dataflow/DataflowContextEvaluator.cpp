@@ -1,14 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowContextEvaluator.h"
+#include "Dataflow/DataflowCompiledGraph.h"
+#include "Dataflow/DataflowDemandPullSlice.h"
 #include "Dataflow/DataflowGraph.h"
 #include "Dataflow/DataflowNode.h"
-#include "Dataflow/DataflowCompiledGraph.h"
 #include "Dataflow/DataflowSystem.h"
+#include "HAL/IConsoleManager.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEvaluator"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowEvaluator, Log, All);
+
+static TAutoConsoleVariable<int32> CVarUseDemandPullDirect(
+	TEXT("p.Dataflow.UseDemandPullDirect"),
+	1,
+	TEXT("When non-zero, FDataflowDirectEvaluator uses the demand-pull (RTL slice-aware) path. ")
+	TEXT("When zero, it falls back to the legacy left-to-right walk. Default: 1."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarUseDemandPullTick(
+	TEXT("p.Dataflow.UseDemandPullTick"),
+	1,
+	TEXT("When non-zero, FDataflowTickEvaluator uses the demand-pull (RTL slice-aware) path. ")
+	TEXT("When zero, it falls back to the legacy left-to-right walk. Default: 1."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarUseDemandPullTaskGraph(
+	TEXT("p.Dataflow.UseDemandPullTaskGraph"),
+	1,
+	TEXT("When non-zero, FDataflowTaskGraphEvaluator filters per-task node lists by the demand-pull slice ")
+	TEXT("and skips launching tasks whose entire content is already cached. When zero, every compiled task ")
+	TEXT("is launched as before. Default: 1."),
+	ECVF_Default);
 
 namespace UE::Dataflow
 {
@@ -303,36 +327,58 @@ namespace UE::Dataflow
 		bIsCanceled = false;
 		bIsRunning = true;
 
-		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick -- START");
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Start -- START");
 
-		int32 LastNodeIndex = INDEX_NONE;
-		FGuid NodeId;
 		TSharedRef<const FGraph> DataflowGraph = InParams.CompiledGraph->GetSourceGraph();
-		do
+
+		// Decide which nodes to evaluate.
+		// - DemandPull path : cache-aware slice from the target (or every terminal when no target is set).
+		// - Legacy path     : every compiled node in topological order; per-output cache checks inside
+		//                     Node->EvaluateNode still no-op already-valid outputs but the per-node lookup
+		//                     and progress update cost remains.
+		TArray<int32> NodeIndicesToEvaluate;
+		if (CVarUseDemandPullDirect.GetValueOnGameThread() != 0)
 		{
-			NodeId = InParams.CompiledGraph->GetNextNodeId(LastNodeIndex++);
-			if (NodeId.IsValid())
+			FDemandPullSlice Slice;
+			const TConstArrayView<FGuid> TargetView = InParams.NodeId.IsValid()
+				? MakeArrayView(&InParams.NodeId, 1)
+				: TConstArrayView<FGuid>();
+			ComputeDemandPullSlice(*InParams.CompiledGraph, OwningContext, TargetView, Slice);
+			NodeIndicesToEvaluate = MoveTemp(Slice.OrderedNodeIndices);
+		}
+		else
+		{
+			const int32 NumNodes = InParams.CompiledGraph->GetNumNodes();
+			NodeIndicesToEvaluate.Reserve(NumNodes);
+			for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
 			{
-				if (TSharedPtr<const FDataflowNode> Node = DataflowGraph->FindBaseNode(NodeId))
-				{
-					ProgressTracker.SetProgress((float)LastNodeIndex, (float)InParams.CompiledGraph->GetNumNodes(), Node->GetName());
-
-					const double StartEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
-
-					if (Node->EvaluateNode(OwningContext))
-					{
-						if (Node->IsTerminal() && InParams.OnTerminalNodeEvaluated.IsSet())
-						{
-							InParams.OnTerminalNodeEvaluated(OwningContext, *Node);
-						}
-					}
-
-					const double EndEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
-
-					UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick --     Node [%ls] : [%.3f ms]", *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
-				}
+				NodeIndicesToEvaluate.Add(NodeIndex);
 			}
-		} while (NodeId.IsValid() && !bIsCanceled);
+		}
+
+		const int32 Total = NodeIndicesToEvaluate.Num();
+		for (int32 i = 0; i < Total && !bIsCanceled; ++i)
+		{
+			const FGuid NodeId = InParams.CompiledGraph->GetNodeId(NodeIndicesToEvaluate[i]);
+			if (TSharedPtr<const FDataflowNode> Node = DataflowGraph->FindBaseNode(NodeId))
+			{
+				ProgressTracker.SetProgress((float)(i + 1), (float)Total, Node->GetName());
+
+				const double StartEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+
+				if (Node->EvaluateNode(OwningContext))
+				{
+					if (Node->IsTerminal() && InParams.OnTerminalNodeEvaluated.IsSet())
+					{
+						InParams.OnTerminalNodeEvaluated(OwningContext, *Node);
+					}
+				}
+
+				const double EndEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Start --     Node [%ls] : [%.3f ms]", *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
+			}
+		}
 
 		bIsRunning = false;
 
@@ -342,7 +388,7 @@ namespace UE::Dataflow
 			InParams.OnPostEvaluation(OwningContext);
 		}
 
-		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick -- END");
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Start -- END");
 	}
 
 	void FDataflowDirectEvaluator::Cancel()
@@ -384,7 +430,8 @@ namespace UE::Dataflow
 
 		CompiledGraph.Reset();
 		DataflowGraph.Reset();
-		LastNodeIndex = INDEX_NONE;
+		NodeIndicesToEvaluate.Reset();
+		NextNodeCursor = 0;
 		NodeId = FGuid();
 		PostEvaluationFunction.Reset();
 		TerminalNodeEvaluatedFunction.Reset();
@@ -403,7 +450,28 @@ namespace UE::Dataflow
 		NodeId = InParams.NodeId;
 		PostEvaluationFunction = InParams.OnPostEvaluation;
 		TerminalNodeEvaluatedFunction = InParams.OnTerminalNodeEvaluated;
-		LastNodeIndex = INDEX_NONE;
+		NextNodeCursor = 0;
+
+		// Compute the list of node indices to walk once, up front. See FDataflowDirectEvaluator::Start
+		// for the rationale of the two code paths.
+		if (CVarUseDemandPullTick.GetValueOnGameThread() != 0)
+		{
+			FDemandPullSlice Slice;
+			const TConstArrayView<FGuid> TargetView = NodeId.IsValid()
+				? MakeArrayView(&NodeId, 1)
+				: TConstArrayView<FGuid>();
+			ComputeDemandPullSlice(*CompiledGraph, OwningContext, TargetView, Slice);
+			NodeIndicesToEvaluate = MoveTemp(Slice.OrderedNodeIndices);
+		}
+		else
+		{
+			const int32 NumNodes = CompiledGraph->GetNumNodes();
+			NodeIndicesToEvaluate.Reset(NumNodes);
+			for (int32 Index = 0; Index < NumNodes; ++Index)
+			{
+				NodeIndicesToEvaluate.Add(Index);
+			}
+		}
 
 		TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDataflowTickEvaluator::Tick));
 
@@ -457,18 +525,19 @@ namespace UE::Dataflow
 		const double StartTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 		double CurrentTimeMs = StartTimeMs;
 
+		const int32 Total = NodeIndicesToEvaluate.Num();
 		while (!bIsCanceled && CompiledGraph && DataflowGraph)
 		{
-			const FGuid NextNodeId = CompiledGraph->GetNextNodeId(LastNodeIndex);
-			if (!NextNodeId.IsValid())
+			if (NextNodeCursor >= Total)
 			{
 				OnEvaluationCompleted();
 				break;
 			}
 
+			const FGuid NextNodeId = CompiledGraph->GetNodeId(NodeIndicesToEvaluate[NextNodeCursor]);
 			if (TSharedPtr<const FDataflowNode> Node = DataflowGraph->FindBaseNode(NextNodeId))
 			{
-				ProgressTracker.SetProgress((float)LastNodeIndex, (float)CompiledGraph->GetNumNodes(), Node->GetName());
+				ProgressTracker.SetProgress((float)(NextNodeCursor + 1), (float)Total, Node->GetName());
 
 				const double StartEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
@@ -484,7 +553,7 @@ namespace UE::Dataflow
 
 				UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowTickEvaluator::Tick --     Node [%ls] : [%.3f ms]", *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
 			}
-			LastNodeIndex++;
+			NextNodeCursor++;
 
 			// timeout check
 			CurrentTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
@@ -523,29 +592,85 @@ namespace UE::Dataflow
 		TArray<FTask> AllTasks;
 		AllTasks.SetNum(NumTasks);
 
-		TArray<FGuid> NodeIds;
-		TArray<int32> ParentTaskIds;
-		TArray<TWeakPtr<const FDataflowNode>> NodeWeakPtrs;
-		TArray<FTask> PreRequisites;
-
 		TSharedRef<const FGraph> DataflowGraph = InParams.CompiledGraph->GetSourceGraph();
 
-		const float PerTaskProgress = (NumTasks > 0) ? (1.f / (float)NumTasks) : 0;
+		// Phase 1 (game-thread, sync): compute the demand-pull slice up front.
+		// The mask drives a per-node filter inside the task-building loop below; the slice itself
+		// never needs to survive into the launched task bodies (option (A) from the design review).
+		const bool bUseDemandPull = (CVarUseDemandPullTaskGraph.GetValueOnGameThread() != 0);
+		FDemandPullSlice Slice;
+		if (bUseDemandPull)
+		{
+			const TConstArrayView<FGuid> TargetView = InParams.NodeId.IsValid()
+				? MakeArrayView(&InParams.NodeId, 1)
+				: TConstArrayView<FGuid>();
+			ComputeDemandPullSlice(*InParams.CompiledGraph, OwningContext, TargetView, Slice);
+		}
+
+		// First pass: per compiled task, build the filtered NodeWeakPtrs list and remember its raw
+		// ParentTaskIds for the launch pass below. Tasks whose filtered node list is empty are
+		// skipped entirely (AllTasks[T] stays default-invalid). The existing prereq filter naturally
+		// drops unlaunched parents because FTask::IsValid() returns false on default-constructed entries.
+		struct FTaskBuild
+		{
+			int32 TaskIndex = INDEX_NONE;
+			TArray<TWeakPtr<const FDataflowNode>> NodeWeakPtrs;
+			TArray<int32> ParentTaskIds;
+		};
+		TArray<FTaskBuild> TasksToLaunch;
+		TasksToLaunch.Reserve(NumTasks);
+
+		TArray<FGuid> NodeIds;
+		TArray<int32> ParentTaskIds;
 		for (int32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 		{
 			InParams.CompiledGraph->GetTasksNodesAndDependencies(TaskIndex, NodeIds, ParentTaskIds);
 
-			NodeWeakPtrs.Reset();
+			TArray<TWeakPtr<const FDataflowNode>> NodeWeakPtrs;
+			NodeWeakPtrs.Reserve(NodeIds.Num());
 			for (const FGuid& NodeId : NodeIds)
 			{
+				if (bUseDemandPull)
+				{
+					const int32 NodeIdx = InParams.CompiledGraph->FindNodeIndex(NodeId);
+					if (NodeIdx == INDEX_NONE || !Slice.SliceMask[NodeIdx])
+					{
+						continue;
+					}
+				}
 				if (TSharedPtr<const FDataflowNode> Node = DataflowGraph->FindBaseNode(NodeId))
 				{
 					NodeWeakPtrs.Add(Node);
 				}
 			}
 
+			if (NodeWeakPtrs.IsEmpty())
+			{
+				continue;
+			}
+
+			TasksToLaunch.Add(FTaskBuild{
+				.TaskIndex = TaskIndex,
+				.NodeWeakPtrs = MoveTemp(NodeWeakPtrs),
+				.ParentTaskIds = ParentTaskIds,
+			});
+		}
+
+		// PerTaskProgress is computed against the count we'll actually launch so the progress bar
+		// reaches 1.0 even when most of the graph is cached.
+		const int32 NumTasksToLaunch = TasksToLaunch.Num();
+		const float PerTaskProgress = (NumTasksToLaunch > 0) ? (1.f / (float)NumTasksToLaunch) : 0.f;
+
+		UE_LOGF(LogDataflowEvaluator, Verbose,
+			"FDataflowTaskGraphEvaluator::Start -- launching [%d / %d] tasks (DemandPull=%d)",
+			NumTasksToLaunch, NumTasks, bUseDemandPull ? 1 : 0);
+
+		// Second pass: actually launch.
+		TArray<FTask> PreRequisites;
+		for (FTaskBuild& Work : TasksToLaunch)
+		{
 			PreRequisites.Reset();
-			for (const int32& ParentTaskId : ParentTaskIds)
+			for (int32 ParentTaskId : Work.ParentTaskIds)
 			{
 				if (AllTasks.IsValidIndex(ParentTaskId) && AllTasks[ParentTaskId].IsValid())
 				{
@@ -553,21 +678,21 @@ namespace UE::Dataflow
 				}
 			}
 			// TODO : maybe we should have the context as a shared Ptr
-			auto TaskBody = 
-				[NodeWeakPtrs = MoveTemp(NodeWeakPtrs), CancellationToken = CancellationToken, 
+			auto TaskBody =
+				[NodeWeakPtrs = MoveTemp(Work.NodeWeakPtrs), CancellationToken = CancellationToken,
 				PerTaskProgress, ProgressTracker = ProgressTracker, &OwningContext = OwningContext, OnTerminalNodeEvaluated = InParams.OnTerminalNodeEvaluated]()
 				{
 					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- START");
 
 					const int32 NumNodes = NodeWeakPtrs.Num();
-					const float PerNodeProgress = (NumNodes > 0) ? (PerTaskProgress / (float)NumNodes): 0;
+					const float PerNodeProgress = (NumNodes > 0) ? (PerTaskProgress / (float)NumNodes) : 0;
 					for (TWeakPtr<const FDataflowNode> NodeWeakPtr : NodeWeakPtrs)
 					{
 						if (TSharedPtr<const FDataflowNode> NodePtr = NodeWeakPtr.Pin())
 						{
 							UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- EVALNODE [%ls]", *NodePtr->GetName().ToString());
 							ProgressTracker->AddProgress(PerNodeProgress, NodePtr->GetName());
-							
+
 							if (NodePtr->EvaluateNode(OwningContext))
 							{
 								// todo : may need to ensure this is running on the game thread once we can execute on aritrary threads
@@ -585,7 +710,22 @@ namespace UE::Dataflow
 					}
 					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- END");
 				};
-			AllTasks[TaskIndex] = Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(TEXT("DataflowEvaluationTask"), MoveTemp(TaskBody), PreRequisites, CancellationToken);
+
+			AllTasks[Work.TaskIndex] = Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(
+				TEXT("DataflowEvaluationTask"), MoveTemp(TaskBody), PreRequisites, CancellationToken);
+		}
+
+		// Defensive: the completion task should only wait on actually-launched prereqs. The previous
+		// code passed the full AllTasks (with potentially-invalid entries); whether that worked was
+		// luck of taskgraph internals. With demand-pull slicing producing real invalid entries, filter.
+		TArray<FTask> CompletionPrereqs;
+		CompletionPrereqs.Reserve(NumTasksToLaunch);
+		for (const FTask& Task : AllTasks)
+		{
+			if (Task.IsValid())
+			{
+				CompletionPrereqs.Add(Task);
+			}
 		}
 
 		auto CompletionTaskBody = [OnPostEvaluation = InParams.OnPostEvaluation, &OwningContext = OwningContext]()
@@ -598,7 +738,8 @@ namespace UE::Dataflow
 				}
 				UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::PostEvalTask -- END");
 			};
-		CompletionTask = MakeShared<FTask>(Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(TEXT("DataflowCompletionTask"), MoveTemp(CompletionTaskBody), AllTasks));
+		CompletionTask = MakeShared<FTask>(Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(
+			TEXT("DataflowCompletionTask"), MoveTemp(CompletionTaskBody), CompletionPrereqs));
 	}
 
 	void FDataflowTaskGraphEvaluator::Cancel()
