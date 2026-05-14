@@ -4,9 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Utils/PVFloatRamp.h"
+#include "Nodes/PVObjectInteractionSettings.h"
 #include "PVGrowerParams.generated.h"
-
-struct FPVColliderParams;
 class UStaticMesh;
 
 USTRUCT()
@@ -224,10 +223,16 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
 	float Flatten = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY()
+	int32 ShowStagger = 1;
+
+	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(UIMin=0.0f, UIMax=1.0f, EditCondition="ShowStagger > 0", EditConditionHides))
 	float Stagger = 0.0f;
-	
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
+
+	UPROPERTY()
+	int32 ShowReset = 1;
+
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(EditCondition="ShowReset > 0", EditConditionHides))
 	bool bReset = false;
 };
 
@@ -565,6 +570,12 @@ USTRUCT()
 struct FPVGrowerParams
 {
 	GENERATED_BODY()
+
+	FPVGrowerParams()
+	{
+		Phyllotaxy.ShowReset = 0;
+		LeafPhyllotaxy.ShowStagger = 0;
+	}
 
 public:
 	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=1.0f, UIMax=45.0f, PCG_Overridable))
