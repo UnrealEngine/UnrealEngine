@@ -3968,55 +3968,30 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 
 	GetEvaluatingItemsFromLayer(AnimLayerItem, CurrentFrameTimes.NumFrames, EvaluatingActors, EvaluatingControlRigs);
 
-	//make copy and get times
-	TSet<FFrameNumber> Frames;
+	//set up Base to evaluate from current
 	for (const FActorAndWorldTransforms& ActorAndWorld : EvaluatingActors)
 	{
 		FActorAndWorldTransforms Copy;
 		ActorAndWorld.MakeCopy(Copy);
 		BaseEvaluatingActors.Add(ActorAndWorld);
-		if (UMovieSceneSection* Section = GetSectionFromAnimLayerItem(AnimLayerItem, nullptr))
-		{
-			TArrayView<FMovieSceneDoubleChannel*> LayerDoubleChannels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-			for (FMovieSceneDoubleChannel* Channel : LayerDoubleChannels)
-			{
-				GetFrames(Channel, Frames);
-			}
-		}
 	}
 	for (const TPair< UControlRig*, FControlRigAndWorldTransforms>& ControlRigAndWorld : EvaluatingControlRigs)
 	{
 		FControlRigAndWorldTransforms Copy;
 		ControlRigAndWorld.Value.MakeCopy(Copy);
 		BaseEvaluatingControlRigs.Add(ControlRigAndWorld.Key, Copy);
-
-		if (UMovieSceneSection* Section = GetSectionFromAnimLayerItem(AnimLayerItem, ControlRigAndWorld.Key))
-		{
-			TArrayView<FMovieSceneFloatChannel*> LayerFloatChannels = Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-			for (FMovieSceneFloatChannel* Channel : LayerFloatChannels)
-			{
-				GetFrames(Channel, Frames);
-			}
-		}
 	}
+	
 	//get base world space for every frame
 	AnimLayerItem.SetSectionsActive(false);
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(), BaseEvaluatingActors, BaseEvaluatingControlRigs);
 	//get the values from the additive, just from it's frames...
-	TArray<FFrameNumber> FrameArray = Frames.Array();
-	FrameArray.Sort([](const FFrameNumber& A, const FFrameNumber& B) {
-		return A < B;
-		});
 	TArray<int32> AdditiveKeyIndices;
-	for (int32 Index = 0; Index < FrameArray.Num(); ++Index)
-	{
-		int32 NewIndex = CurrentFrameTimes.CalculateIndex(FrameArray[Index]);
-		if (NewIndex != INDEX_NONE)
-		{
-			AdditiveKeyIndices.Add(NewIndex);
-		}
-	}
+	AdditiveKeyIndices.SetNum(2);
+	AdditiveKeyIndices[0] = 0;
+	AdditiveKeyIndices[1] = CurrentFrameTimes.NumFrames - 1;
+
 	AnimLayerItem.SetSectionsActive(true);
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(),
