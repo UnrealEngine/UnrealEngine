@@ -486,10 +486,12 @@ namespace GitDependencies
 					FileInfo CurrentFileInfo = new FileInfo(CurrentFilePath);
 					if (CurrentFileInfo.Exists)
 					{
-						WorkingFile CurrentFile = new WorkingFile();
-						CurrentFile.Name = TargetFile.Name;
-						CurrentFile.Hash = ComputeHashForFile(CurrentFilePath);
-						CurrentFile.Timestamp = CurrentFileInfo.LastWriteTimeUtc.Ticks;
+						WorkingFile CurrentFile = new WorkingFile
+						{
+							Name = TargetFile.Name,
+							Hash = ComputeHashForFile(CurrentFilePath),
+							Timestamp = CurrentFileInfo.LastWriteTimeUtc.Ticks
+						};
 						CurrentFileLookup.Add(CurrentFile.Name, CurrentFile);
 
 						if (CurrentFileInfo.IsReadOnly)
@@ -529,9 +531,11 @@ namespace GitDependencies
 				else
 				{
 					// Create a new working file
-					NewFile = new WorkingFile();
-					NewFile.Name = TargetFile.Name;
-					NewFile.ExpectedHash = TargetFile.Hash;
+					NewFile = new WorkingFile
+					{
+						Name = TargetFile.Name,
+						ExpectedHash = TargetFile.Hash
+					};
 
 					// Add it to the download list
 					FilesToDownload.Add(TargetFile);
@@ -996,8 +1000,6 @@ namespace GitDependencies
 
 		static bool DownloadDependencies(string RootPath, IEnumerable<DependencyFile> RequiredFiles, IEnumerable<DependencyBlob> Blobs, IEnumerable<DependencyPackInfo> Packs, int NumThreads, double HttpTimeoutMultiplier, int MaxRetries, Uri? Proxy, string? CachePath)
 		{
-			// Make sure we can actually open the right number of connections
-			ServicePointManager.DefaultConnectionLimit = NumThreads;
 
 			// Build a lookup for the files that need updating from each blob
 			Dictionary<string, List<DependencyFile>> BlobToFiles = new Dictionary<string,List<DependencyFile>>();
@@ -1033,22 +1035,26 @@ namespace GitDependencies
 			ConcurrentQueue<IncomingPack> DownloadQueue = new ConcurrentQueue<IncomingPack>();
 			foreach(DependencyPackInfo RequiredPack in RequiredPacks)
 			{
-				IncomingPack Pack = new IncomingPack();
-				Pack.Url = $"{RequiredPack.Manifest.BaseUrl}/{RequiredPack.Pack.RemotePath}/{RequiredPack.Pack.Hash}";
-				Pack.Hash = RequiredPack.Pack.Hash;
-				Pack.CacheFileName = (CachePath == null)? null : Path.Combine(CachePath, RequiredPack.GetCacheFileName());
-				Pack.Files = GetIncomingFilesForPack(RootPath, RequiredPack.Pack, PackToBlobs, BlobToFiles);
-				Pack.CompressedSize = RequiredPack.Pack.CompressedSize;
+				IncomingPack Pack = new IncomingPack
+				{
+					Url = $"{RequiredPack.Manifest.BaseUrl}/{RequiredPack.Pack.RemotePath}/{RequiredPack.Pack.Hash}",
+					Hash = RequiredPack.Pack.Hash,
+					CacheFileName = (CachePath == null) ? null : Path.Combine(CachePath, RequiredPack.GetCacheFileName()),
+					Files = GetIncomingFilesForPack(RootPath, RequiredPack.Pack, PackToBlobs, BlobToFiles),
+					CompressedSize = RequiredPack.Pack.CompressedSize
+				};
 				DownloadQueue.Enqueue(Pack);
 			}
 
 			// Setup the async state
-			AsyncDownloadState State = new AsyncDownloadState();
-			State.NumFiles = RequiredFiles.Count();
-			State.NumBytesTotal = RequiredPacks.Sum(x => x.Pack.CompressedSize);
+			AsyncDownloadState State = new AsyncDownloadState
+			{
+				NumFiles = RequiredFiles.Count(),
+				NumBytesTotal = RequiredPacks.Sum(x => x.Pack.CompressedSize)
+			};
 
 			// Setup the http connection object..
-			CreateHttpClient(Proxy, RequiredPacks.Max(x => x.Pack.CompressedSize), HttpTimeoutMultiplier);
+			CreateHttpClient(Proxy, RequiredPacks.Max(x => x.Pack.CompressedSize), HttpTimeoutMultiplier, NumThreads);
 
 			// Create all the worker threads
 			CancellationTokenSource CancellationToken = new CancellationTokenSource();
@@ -1127,11 +1133,13 @@ namespace GitDependencies
 			List<IncomingFile> Files = new List<IncomingFile>();
 			foreach(DependencyBlob RequiredBlob in PackToBlobs[RequiredPack.Hash])
 			{
-				IncomingFile File = new IncomingFile();
-				File.Names = BlobToFiles[RequiredBlob.Hash].Select(x => Path.Combine(RootPath, x.Name)).ToArray();
-				File.Hash = RequiredBlob.Hash;
-				File.MinPackOffset = RequiredBlob.PackOffset;
-				File.MaxPackOffset = RequiredBlob.PackOffset + RequiredBlob.Size;
+				IncomingFile File = new IncomingFile
+				{
+					Names = BlobToFiles[RequiredBlob.Hash].Select(x => Path.Combine(RootPath, x.Name)).ToArray(),
+					Hash = RequiredBlob.Hash,
+					MinPackOffset = RequiredBlob.PackOffset,
+					MaxPackOffset = RequiredBlob.PackOffset + RequiredBlob.Size
+				};
 				Files.Add(File);
 			}
 			return Files.OrderBy(x => x.MinPackOffset).ToArray();
@@ -1262,10 +1270,14 @@ namespace GitDependencies
 			}
 		}
 
-		static void CreateHttpClient(Uri? Proxy, long LargestPackSize, double HttpTimeoutMultiplier)
+		static void CreateHttpClient(Uri? Proxy, long LargestPackSize, double HttpTimeoutMultiplier, int NumThreads)
 		{
-			// Create the httpclient using a proxy if needed.
-			HttpClientHandler Handler = new HttpClientHandler();
+			// Create the httpclient using a proxy if needed, and setting connectiosn based on threads.
+			HttpClientHandler Handler = new HttpClientHandler
+			{
+				MaxConnectionsPerServer = NumThreads
+			};
+
 			if (Proxy != null)
 			{
 				Handler.Proxy = new WebProxy(Proxy, true, null, MakeCredentialsFromUri(Proxy));
@@ -1520,20 +1532,6 @@ namespace GitDependencies
 			catch(IOException)
 			{
 				Log.WriteError("Failed to set attributes for file '{0}'", FileName);
-				return false;
-			}
-		}
-
-		static bool SafeCreateDirectory(string DirectoryName)
-		{
-			try
-			{
-				Directory.CreateDirectory(DirectoryName);
-				return true;
-			}
-			catch(IOException)
-			{
-				Log.WriteError("Failed to create directory '{0}'", DirectoryName);
 				return false;
 			}
 		}
