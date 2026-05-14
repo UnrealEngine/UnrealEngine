@@ -27,12 +27,21 @@ struct FObjectProfilerExtenderTickParams
 	float DeltaTime = 0.0f;
 };
 
+struct FOnSnapshotTreeRebuiltParams
+{
+	uint32 SnapshotId = 0;
+	double RebuildDurationSeconds = 0.0;
+};
+
 class IObjectProfilerExtender : public IModularFeature
 {
 public:
 	virtual ~IObjectProfilerExtender() = default;
 
 	virtual void Tick(const FObjectProfilerExtenderTickParams& Params) {};
+
+	/** Called after SObjectTableTreeView finishes a RebuildTree pass. */
+	virtual void OnSnapshotTreeRebuilt(const FOnSnapshotTreeRebuiltParams& Params) {};
 };
 
 } // namespace UE::Insights::ObjectProfiler
