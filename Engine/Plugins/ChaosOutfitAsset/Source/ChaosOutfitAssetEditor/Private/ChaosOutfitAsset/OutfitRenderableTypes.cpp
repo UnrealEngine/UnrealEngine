@@ -174,27 +174,77 @@ namespace UE::Chaos::OutfitAsset
 		{
 			if (const TObjectPtr<UChaosOutfitAsset> OutfitAsset = GetOutfitAsset(Instance, nullptr))
 			{
-				static const FName CacheName(TEXT("OutfitAssetPreviewCopy"));
-				TObjectPtr<UChaosClothAssetBase> PreviewAsset;
-				if (Instance.HasUptoDateCachedValue(CacheName))
+				const FName ComponentName = Instance.GetComponentName(TEXT("Outfit_Surface"));
+				FSkeletalMeshRenderData* const SourceRenderData = OutfitAsset->GetResourceForRendering();
+				const bool bHasRenderData = SourceRenderData &&
+					SourceRenderData->LODRenderData.Num() > 0 &&
+					SourceRenderData->LODRenderData[0].GetTotalFaces() > 0;
+				if (bHasRenderData)
 				{
-					PreviewAsset = Instance.GetCachedValue<TObjectPtr<UChaosClothAssetBase>>(CacheName);
-				}
-				else
-				{
-					const UChaosClothAssetBase* const AssetBase = OutfitAsset.Get();
-					if (UChaosClothAssetBase* const PreviewCopy = AssetBase->CreatePreviewAssetCopy(
-						GetTransientPackage(), Private::TransientFlags))
+					static const FName CacheName(TEXT("OutfitAssetPreviewCopy"));
+					TObjectPtr<UChaosClothAssetBase> PreviewAsset;
+					if (Instance.HasUptoDateCachedValue(CacheName))
 					{
-						PreviewAsset = PreviewCopy;
-						Instance.CacheValue(TObjectPtr<UChaosClothAssetBase>(PreviewAsset), CacheName);
+						PreviewAsset = Instance.GetCachedValue<TObjectPtr<UChaosClothAssetBase>>(CacheName);
 					}
 					else
 					{
-						PreviewAsset = OutfitAsset.Get();
+						const UChaosClothAssetBase* const AssetBase = OutfitAsset.Get();
+						if (UChaosClothAssetBase* const PreviewCopy = AssetBase->CreatePreviewAssetCopy(
+							GetTransientPackage(), Private::TransientFlags))
+						{
+							PreviewAsset = PreviewCopy;
+							Instance.CacheValue(TObjectPtr<UChaosClothAssetBase>(PreviewAsset), CacheName);
+						}
+						else
+						{
+							PreviewAsset = OutfitAsset.Get();
+						}
 					}
+					Private::RenderAsClothComponent(PreviewAsset, ComponentName, OutComponents);
 				}
-				Private::RenderAsClothComponent(PreviewAsset, Instance.GetComponentName(TEXT("Outfit_Surface")), OutComponents);
+				else
+				{
+					UE::Geometry::FDynamicMesh3 SimModelDynamicMesh = Private::BuildSimModelDynamicMesh(*OutfitAsset);
+					Private::RenderAsDynamicMeshComponent(
+						MoveTemp(SimModelDynamicMesh),
+						ComponentName,
+						UE::Chaos::ClothAsset::FClothEngineTools::GetSimPreviewMaterial(),
+						OutComponents);
+				}
+			}
+		}
+	};
+
+	/** Renders a UChaosOutfitAsset as sim mesh in Cloth3DSim. */
+	class FOutfitAssetSimSurfaceRenderableType : public UE::Dataflow::IRenderableType
+	{
+		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(TObjectPtr<UChaosOutfitAsset>, OutfitAsset);
+		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(SimSurface);
+
+		virtual bool IsViewModeSupported(const UE::Dataflow::IDataflowConstructionViewMode& InViewMode) const override
+		{
+			return InViewMode.GetName() == Private::Cloth3DSimViewName;
+		}
+
+		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
+		{
+			const UChaosClothAssetBase* const AssetBase = GetOutfitAsset(Instance, nullptr);
+			return AssetBase && AssetBase->HasValidClothSimulationModels();
+		}
+
+		virtual void GetPrimitiveComponents(
+			const UE::Dataflow::FRenderableTypeInstance& Instance,
+			UE::Dataflow::FRenderableComponents& OutComponents) const override
+		{
+			if (const TObjectPtr<UChaosOutfitAsset> OutfitAsset = GetOutfitAsset(Instance, nullptr))
+			{
+				UE::Geometry::FDynamicMesh3 SimModelDynamicMesh = Private::BuildSimModelDynamicMesh(*OutfitAsset);
+				Private::RenderAsDynamicMeshComponent(
+					MoveTemp(SimModelDynamicMesh),
+					Instance.GetComponentName(TEXT("OutfitAsset_Sim3D")),
+					Private::GetSimViewMaterial(),
+					OutComponents);
 			}
 		}
 	};
@@ -486,6 +536,7 @@ namespace UE::Chaos::OutfitAsset
 	void RegisterOutfitRenderableTypes()
 	{
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FOutfitAssetSurfaceRenderableType);
+		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FOutfitAssetSimSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FOutfitAssetRenderSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FOutfitSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FOutfitSimSurfaceRenderableType);
