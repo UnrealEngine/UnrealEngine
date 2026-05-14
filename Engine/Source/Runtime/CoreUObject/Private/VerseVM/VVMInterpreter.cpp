@@ -4963,15 +4963,15 @@ class AUTORTFM_DISABLE FInterpreter
 	State.PC = NextPC;                 \
 	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
 
-#define BEGIN_OP_CASE(Name)                                                                     \
-	template <bool bPrintTrace>                                                                 \
+#define BEGIN_OP_CASE(Name)                                                                                   \
+	template <bool bPrintTrace>                                                                               \
 	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
-	{                                                                                           \
-		if constexpr (bPrintTrace)                                                              \
-		{                                                                                       \
-			BeginTrace();                                                                       \
-		}                                                                                       \
-		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                     \
+	{                                                                                                         \
+		if constexpr (bPrintTrace)                                                                            \
+		{                                                                                                     \
+			BeginTrace();                                                                                     \
+		}                                                                                                     \
+		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                                   \
 		FOp* NextPC = BitCast<FOp*>(&Op + 1);
 
 #define END_OP_CASE(Name)                                                                                     \
