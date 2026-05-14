@@ -253,29 +253,17 @@ namespace UE::Interchange::Private
 					return nullptr;
 				}
 
-				MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
+				const FString TextureMapInput = InputName.ToString() + TEXT("Map");
+				MaterialInstanceNode->AddTextureParameterValue(TextureMapInput, TextureNode->GetUniqueID());
 
 				// Using MapWeight=1.0 to have same behavior as FBX SDK/legacy parser
-				MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.0);
+				MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("Weight"), 1.0);
 
-				// #ufbx_todo: Handle texture transform
-				// Current material asset used as parent of the material instance does not handle UV transform yet.
-				// Note that handling of UV transform should also be added to FBX SDK based parser
-				// Begin of future handling of UV transform
-				//if (Texture->has_uv_transform)
-				//{
-				//	bHasUVTransform = true;
-				//	const ufbx_transform& UVTransform = Texture->uv_transform;
-				//	FVector4f OffsetScale(
-				//		UVTransform.translation.x, UVTransform.translation.y, 
-				//		UVTransform.scale.x, UVTransform.scale.y);
-				//	MaterialInstanceNode->AddVectorParameterValue(InputName.ToString() + TEXT("Map") + Inputs::PostFix::OffsetScale, OffsetScale);
-
-				//	FString RotationParameterName = InputName.ToString() + TEXT("Map") + Inputs::PostFix::Rotation;
-				//	Math::TVector<double> AttributeValue = Convert::ConvertQuat(UVTransform.rotation).Euler();
-				//	MaterialInstanceNode->AddScalarParameterValue(RotationParameterName, FMath::DegreesToRadians(AttributeValue.Z));
-				//}
-				// End of future handling of UV transform
+				if (Texture->has_uv_transform)
+				{
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), Texture->uv_transform.scale.x);
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), Texture->uv_transform.scale.y);
+				}
 
 				return TextureNode;
 			};

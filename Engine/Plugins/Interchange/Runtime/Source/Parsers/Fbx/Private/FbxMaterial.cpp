@@ -109,7 +109,6 @@ namespace UE
 					return nullptr;
 				}
 
-
 				const FString TextureFilename = FindTextureFilePath(Parser, *FbxTexture);
 
 				// Return incomplete texture sampler if texture file does not exist
@@ -163,8 +162,11 @@ namespace UE
 			{
 				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
 				{
-					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
-					MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.f);
+					const FString TextureMapInput = InputName.ToString() + TEXT("Map");
+					MaterialInstanceNode->AddTextureParameterValue(TextureMapInput, TextureNode->GetUniqueID());
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("Weight"), 1.f);
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), FbxTexture->GetScaleU());
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), FbxTexture->GetScaleV());
 					return TextureNode;
 				}
 
