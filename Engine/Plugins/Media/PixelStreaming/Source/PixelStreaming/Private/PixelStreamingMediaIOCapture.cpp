@@ -198,6 +198,13 @@ void UPixelStreamingMediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 
 	while (!Fence->Poll())
 	{
+		// Exit if capture has been stopped (e.g. during PIE teardown). Without this check the
+		// loop polls forever, blocking the SyncPointWatcher thread. Kill(bWaitForThread=true)
+		// in ~FSyncPointWatcher() then deadlocks the game thread in PostCaptureCleanup.
+		if (GetState() != EMediaCaptureState::Capturing)
+		{
+			break;
+		}
 		constexpr float SleepTimeSeconds = 50 * 1E-6f;
 		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 	}

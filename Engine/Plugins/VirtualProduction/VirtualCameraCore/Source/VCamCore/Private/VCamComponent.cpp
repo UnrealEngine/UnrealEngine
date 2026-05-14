@@ -1303,7 +1303,15 @@ void UVCamComponent::SetupVCamSystemsIfNeeded()
 		if (!InputComponent)
 		{
 			UClass* InputComponentClass = UInputSettings::GetDefaultInputComponentClass();
-			InputComponent = Cast<UInputComponent>(NewObject<UInputComponent>(this, InputComponentClass, TEXT("VCamInput0"), RF_Transient));
+			// During PIE world duplication (StaticDuplicateObjectEx), ConditionalPostLoad may run on
+			// this component before VCamInput0's ConditionalPostLoad has cleared RF_NeedPostLoad.
+			// NewObject with the same name would trigger StaticAllocateObject's replacement path,
+			// which asserts on RF_NeedPostLoad. Adopt the existing subobject instead.
+			InputComponent = FindObject<UInputComponent>(this, TEXT("VCamInput0"));
+			if (!InputComponent)
+			{
+				InputComponent = Cast<UInputComponent>(NewObject<UInputComponent>(this, InputComponentClass, TEXT("VCamInput0"), RF_Transient));
+			}
 		}
 		
 		// Hook into the Live Link Client for our Tick
