@@ -403,18 +403,29 @@ FText SNamingTokensEditableTextBox::GetUnresolvedTokenWarningTooltip() const
 	// Build one section per failure mode so the user sees exactly which tokens need attention and the specific reason each is unresolved.
 	TArray<FText> Sections;
 
+	auto WrapAndJoinKeys = [](const TArray<FString>& Keys)
+	{
+		TArray<FString> Wrapped;
+		Wrapped.Reserve(Keys.Num());
+		for (const FString& Key : Keys)
+		{
+			Wrapped.Add(FString::Printf(TEXT("{%s}"), *Key));
+		}
+		return FString::Join(Wrapped, TEXT(", "));
+	};
+
 	if (!UnknownTokenKeys.IsEmpty())
 	{
 		Sections.Add(FText::Format(
 			LOCTEXT("UnknownTokenKeysWarning", "The following tokens are not recognized. Check the spelling and/or namespace, or consider removing:\n    {0}"),
-			FText::FromString(FString::Join(UnknownTokenKeys, TEXT(", ")))));
+			FText::FromString(WrapAndJoinKeys(UnknownTokenKeys))));
 	}
 
 	if (!UnsetTokenKeys.IsEmpty())
 	{
 		Sections.Add(FText::Format(
 			LOCTEXT("UnsetTokenKeysWarning", "The following tokens are recognized but currently evaluate to an empty value. Set the value, or consider removing:\n    {0}"),
-			FText::FromString(FString::Join(UnsetTokenKeys, TEXT(", ")))));
+			FText::FromString(WrapAndJoinKeys(UnsetTokenKeys))));
 	}
 
 	return FText::Join(FText::FromString(TEXT("\n\n")), Sections);
