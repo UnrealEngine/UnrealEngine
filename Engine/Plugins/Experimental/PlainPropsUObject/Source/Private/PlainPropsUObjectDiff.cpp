@@ -233,6 +233,26 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 	return bDiff;
 }
 
+bool DiffConstStructView(const FConstStructView A, const FConstStructView B, FDiffObjectContext& Ctx)
+{
+	if (A == B)
+	{
+		return false;
+	}
+
+	if (A.GetScriptStruct() != B.GetScriptStruct())
+	{
+		return true;
+	}
+
+	if (!A.GetScriptStruct())
+	{
+		return false;
+	}
+
+	return DiffStructs(A.GetMemory(), B.GetMemory(), A.GetScriptStruct(), Ctx);
+}
+
 bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
 	if (A == B)
@@ -240,17 +260,19 @@ bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, 
 		return false;
 	}
 
-	if (!A || !B || A->GetScriptStruct() != B->GetScriptStruct())
+	if (!A || !B)
 	{
 		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
-	else if (!A->GetScriptStruct())
-	{
-		return false;
-	}
 
-	return DiffStructs(A->GetMemory(), B->GetMemory(), A->GetScriptStruct(), Ctx);
+	if (DiffConstStructView(FConstStructView(*A), FConstStructView(*B), Ctx))
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+	
+	return false;
 }
 
 bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FInstancedStructContainer* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
@@ -274,22 +296,9 @@ bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FIns
 
 	for (int32 Index = 0; Index < A->Num(); ++Index)
 	{
-		FConstStructView ItemA = (*A)[Index];
-		FConstStructView ItemB = (*B)[Index];
-
-		if (ItemA.GetScriptStruct() != ItemB.GetScriptStruct())
+		if (DiffConstStructView((*A)[Index], (*B)[Index], Ctx))
 		{
-			AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
-			return true;
-		}
-
-		if (!ItemA.GetScriptStruct())
-		{
-			continue;
-		}
-
-		if (DiffStructs(ItemA.GetMemory(), ItemB.GetMemory(), ItemA.GetScriptStruct(), Ctx))
-		{
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, static_cast<uint64>(Index) }, Ctx);
 			return true;
 		}
 	}
