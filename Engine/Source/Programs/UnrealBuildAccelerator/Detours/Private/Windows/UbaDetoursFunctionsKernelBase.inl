@@ -315,17 +315,20 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 		return false;
 	}
 
+	SCOPED_READ_LOCK(g_directoryTable.m_lookupLock, lookLock);
 	auto findIt = g_directoryTable.m_lookup.find(dirPathKey);
 	UBA_ASSERT(findIt != g_directoryTable.m_lookup.end());
 	auto& dir = findIt->second;
+	lookLock.Leave();
+
+	SCOPED_WRITE_LOCK(dir.lock, dirLock);
 	if (!g_directoryTable.IsDirectoryUpToDate(dir))
 	{
 		StringBuffer<> dirPathLower(dirPath);
 		dirPathLower.MakeLower();
 		DirHash hash(dirPathLower);
-		g_directoryTable.PopulateDirectory(hash.open, dir);
+		g_directoryTable.PopulateDirectoryNoLock(hash.open, dir);
 	}
-
 	for (auto& f : dir.files)
 	{
 		if (g_directoryTable.GetAttributes(f.second) == 0)
@@ -335,6 +338,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIR_NOT_EMPTY)", dirPath.data, ToString(false));
 		return false;
 	}
+	dirLock.Leave();
 
 	RPC_MESSAGE(RemoveDirectory, deleteFile)
 	writer.WriteStringKey(dirPathKey);
@@ -3375,7 +3379,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	u32 trueProcessId = lpProcessInformation->dwProcessId;
 	if (isChild)
 	{
-		RPC_MESSAGE(StartProcess, createProcess)
+		RPC_MESSAGE(StartProcess, startProcess)
 		--g_stats.createProcess.count; // Don't want double count for one process
 		writer.WriteU32(processId);
 		writer.WriteBool(res);
