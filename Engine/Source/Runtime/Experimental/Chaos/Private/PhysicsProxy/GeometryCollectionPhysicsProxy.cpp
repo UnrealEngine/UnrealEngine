@@ -3920,6 +3920,14 @@ void FGeometryCollectionPhysicsProxy::SetLinearDamping_Internal(float InDamping)
 		if (Handle)
 		{
 			Handle->SetLinearEtherDrag(Parameters.LinearDamping);
+			// make sure we update internal clusters parent
+			if (Chaos::FPBDRigidClusteredParticleHandle* ParentHandle = Handle->Parent())
+			{
+				if (ParentHandle->InternalCluster() && ParentHandle->PhysicsProxy() == Handle->PhysicsProxy())
+				{
+					ParentHandle->SetLinearEtherDrag(Parameters.LinearDamping);
+				}
+			}
 		}
 	}
 }
@@ -3966,6 +3974,14 @@ void FGeometryCollectionPhysicsProxy::SetAngularDamping_Internal(float InDamping
 		if (Handle)
 		{
 			Handle->SetAngularEtherDrag(Parameters.AngularDamping);
+			// make sure we update internal clusters parent
+			if (Chaos::FPBDRigidClusteredParticleHandle* ParentHandle = Handle->Parent())
+			{
+				if (ParentHandle->InternalCluster() && ParentHandle->PhysicsProxy() == Handle->PhysicsProxy())
+				{
+					ParentHandle->SetAngularEtherDrag(Parameters.AngularDamping);
+				}
+			}
 		}
 	}
 }
