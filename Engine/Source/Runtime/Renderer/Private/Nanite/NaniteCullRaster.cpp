@@ -4288,16 +4288,13 @@ void FRenderer::AddPass_PrimitiveFilter()
 		if (ShowOnlyPrimitiveCount > 0)
 		{
 			TArray<uint32, SceneRenderingAllocator> ShowOnlyPrimitiveIds;
-			ShowOnlyPrimitiveIds.Reserve(FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount));
+			ShowOnlyPrimitiveIds.Reserve(ShowOnlyPrimitiveCount);
 
 			const TSet<FPrimitiveComponentId>& ShowOnlyPrimitivesSet = SceneView.ShowOnlyPrimitives.GetValue();
 			for (TSet<FPrimitiveComponentId>::TConstIterator It(ShowOnlyPrimitivesSet); It; ++It)
 			{
 				ShowOnlyPrimitiveIds.Add(It->PrimIDValue);
 			}
-
-			// Add extra entries to ensure the buffer is valid pow2 in size
-			ShowOnlyPrimitiveIds.SetNumZeroed(FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount));
 
 			// Sort the buffer by ascending value so the GPU binary search works properly
 			Algo::Sort(ShowOnlyPrimitiveIds);
@@ -4316,7 +4313,7 @@ void FRenderer::AddPass_PrimitiveFilter()
 		if (HiddenPrimitiveCount > 0)
 		{
 			TArray<uint32, SceneRenderingAllocator> HiddenPrimitiveIds;
-			HiddenPrimitiveIds.Reserve(FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount));
+			HiddenPrimitiveIds.Reserve(HiddenPrimitiveCount);
 
 			for (TSet<FPrimitiveComponentId>::TConstIterator It(SceneView.HiddenPrimitives); It; ++It)
 			{
@@ -4333,9 +4330,6 @@ void FRenderer::AddPass_PrimitiveFilter()
 					HiddenPrimitiveIds.Add(PrimitiveComponentId.PrimIDValue);
 				}
 			}
-
-			// Add extra entries to ensure the buffer is valid pow2 in size
-			HiddenPrimitiveIds.SetNumZeroed(FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount));
 
 			// Sort the buffer by ascending value so the GPU binary search works properly
 			Algo::Sort(HiddenPrimitiveIds);
@@ -4354,8 +4348,8 @@ void FRenderer::AddPass_PrimitiveFilter()
 
 		PassParameters->NumPrimitives = PrimitiveCount;
 		PassParameters->HiddenFilterFlags = uint32(HiddenFilterFlags);
-		PassParameters->NumHiddenPrimitives = FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount);
-		PassParameters->NumShowOnlyPrimitives = FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount);
+		PassParameters->NumHiddenPrimitives = HiddenPrimitiveCount;
+		PassParameters->NumShowOnlyPrimitives = ShowOnlyPrimitiveCount;
 		PassParameters->Scene = SceneUniformBuffer;
 		PassParameters->PrimitiveFilterBuffer = GraphBuilder.CreateUAV(PrimitiveFilterBuffer);
 
