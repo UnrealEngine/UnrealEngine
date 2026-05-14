@@ -716,7 +716,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		FPCGAttributePropertySelector{},
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 
 	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
@@ -761,7 +760,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		OutAttrName,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 
 	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
@@ -792,7 +790,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 
 	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
@@ -824,7 +821,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 
@@ -857,7 +853,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		FPCGAttributePropertySelector{},
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 
@@ -892,7 +887,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		OutAttrName,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::NoExtract;
 
@@ -923,7 +917,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		OutAttrName,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 
 	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
@@ -956,7 +949,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		Selector,
 		OutAttrName,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.ContainerExtractorBehavior = EPCGContainerExtractorBehavior::NoFlattenLast;
 
@@ -983,7 +975,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
 		FPCGAttributePropertySelector{},
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 	Params.ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLast;
@@ -1012,7 +1003,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		UPCGPropertyHelpersTestsObject::StaticClass(),
 		FPCGAttributePropertySelector{},
 		/*OutputAttributeName=*/NAME_None,
-		/*bShouldExtract=*/false,
 		/*bPropertyNeedsToBeVisible=*/false);
 	Params.ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
 

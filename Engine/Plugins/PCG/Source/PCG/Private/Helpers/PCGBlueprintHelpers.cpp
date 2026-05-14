@@ -422,7 +422,13 @@ DEFINE_FUNCTION(UPCGBlueprintHelpers::execExtractStructureAsAttributeSet)
 
 	if (bHasValidStructProp)
 	{
-		PCGPropertyHelpers::FExtractorParameters Params(StructPtr, StructProp->Struct, InputSelector, OutputAttributeName, bExtract, /*bInPropertyNeedsToBeVisible=*/true);
+		PCGPropertyHelpers::FExtractorParameters Params(StructPtr, StructProp->Struct, InputSelector, OutputAttributeName, /*bInPropertyNeedsToBeVisible=*/true);
+		if (bExtract)
+		{
+			Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+			Params.ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+		}
+
 		Params.bStrictSanitizeOutputAttributeNames = bStrictlySanitizeNames;
 		Result = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params);
 		if (!Result)

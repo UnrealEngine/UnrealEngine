@@ -223,18 +223,18 @@ namespace PCGPropertyHelpers
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible)
-		: Container(InContainer), Class(InClass), OutputAttributeName(InOutputAttributeName), bShouldExtract(bInShouldExtract), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
+	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible)
+		: Container(InContainer), Class(InClass), OutputAttributeName(InOutputAttributeName), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
 	{
 		PropertySelectors.Add(InPropertySelector);
 	}
 
-	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const TArray<FPCGAttributePropertySelector>& InPropertySelectors, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible)
-		: Container(InContainer), Class(InClass), PropertySelectors(InPropertySelectors), OutputAttributeName(InOutputAttributeName), bShouldExtract(bInShouldExtract), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
+	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const TArray<FPCGAttributePropertySelector>& InPropertySelectors, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible)
+		: Container(InContainer), Class(InClass), PropertySelectors(InPropertySelectors), OutputAttributeName(InOutputAttributeName), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
 	{}
 
-	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const FString& InPropertySelectorString, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible)
-		: Container(InContainer), Class(InClass), OutputAttributeName(InOutputAttributeName), bShouldExtract(bInShouldExtract), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
+	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const FString& InPropertySelectorString, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible)
+		: Container(InContainer), Class(InClass), OutputAttributeName(InOutputAttributeName), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
 	{
 		const TArray<FString> PropertySelectorStrings = PCGHelpers::GetStringArrayFromCommaSeparatedList(InPropertySelectorString);
 
