@@ -15,6 +15,7 @@
 #include "MVVM/Extensions/IClockExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/SharedViewModelData.h"
+#include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/STrackAreaView.h"
@@ -1417,15 +1418,25 @@ void FToolableTimeSliderController::ReinitializeKeyRenderer(const TSet<TWeakView
 	TSet<FWeakViewModelPtr> ViewModels;
 	ViewModels.Reserve(InWeakViewModels.Num());
 
+	TMap<uint32, uint32> GroupIDsByModelID;
+	GroupIDsByModelID.Reserve(InWeakViewModels.Num());
+
+	// Simple view draws multiple full view rows with one key renderer. Preserve full view partial key
+	// semantics by evaluating each channel against its category row, or the channel row if uncategorized.
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InWeakViewModels)
 	{
 		if (const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin())
 		{
+			const TViewModelPtr<FCategoryModel> CategoryModel = ChannelModel->FindAncestorOfType<FCategoryModel>();
+			const uint32 FullViewPartialKeyGroupID = CategoryModel.IsValid()
+				? CategoryModel->GetModelID() : ChannelModel->GetModelID();
+
 			ViewModels.Add(ChannelModel.AsModel());
+			GroupIDsByModelID.Add(ChannelModel->GetModelID(), FullViewPartialKeyGroupID);
 		}
 	}
 
-	KeyRenderer.Initialize(ViewModels);
+	KeyRenderer.InitializeGrouped(ViewModels, MoveTemp(GroupIDsByModelID));
 
 	bInvalidateKeyCache = true;
 }
