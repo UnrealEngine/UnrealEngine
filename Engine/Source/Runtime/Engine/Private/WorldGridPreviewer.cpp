@@ -21,10 +21,15 @@ FWorldGridPreviewer::FWorldGridPreviewer(UWorld* InWorld, bool bInIs2D)
 {
 	World = InWorld;
 
+	if (!World)
+	{
+		return;
+	}
+
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.ObjectFlags |= RF_Transient;
 	SpawnParameters.ObjectFlags &= ~RF_Transactional;
-	
+
 	PostProcessVolume = World->SpawnActor<APostProcessVolume>(SpawnParameters);
 	Material = PostProcessVolume.IsValid() ? LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorMaterials/WorldGridPreviewMaterial")) : nullptr;
 	MaterialInstance = NewObject<UMaterialInstanceConstant>();

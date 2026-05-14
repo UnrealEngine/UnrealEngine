@@ -208,7 +208,10 @@ void UDataLayerInstanceWithAsset::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataLayerInstanceWithAsset, DataLayerAsset))
 	{
-		GetOuterWorldDataLayers()->ResolveActorDescContainers();
+		if (AWorldDataLayers* WorldDataLayers = GetOuterWorldDataLayers())
+		{
+			WorldDataLayers->ResolveActorDescContainers();
+		}
 	}
 }
 
