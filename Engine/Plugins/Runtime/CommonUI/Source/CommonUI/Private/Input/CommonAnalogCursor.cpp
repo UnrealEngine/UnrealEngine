@@ -43,6 +43,13 @@ static const TAutoConsoleVariable<bool> CVarShouldRouteOffscreenMouseButton(
 	false,
 	TEXT("Controls if we should directly route mouse events to offscreen widgets."));
 
+#if !UE_BUILD_SHIPPING
+static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress(
+	TEXT("CommonUI.ToggleAnalogMovementEnabledOnFourShoulderButtonPress"),
+	true,
+	TEXT("Controls if pressing all four shoulder buttons on a gamepad toggles AnalogMovement."));
+#endif
+
 bool IsEligibleFakeKeyPointerEvent(const FPointerEvent& PointerEvent)
 {
 	FKey EffectingButton = PointerEvent.GetEffectingButton();
@@ -373,17 +380,20 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		}
 
 #if !UE_BUILD_SHIPPING
-		const FKey& PressedKey = InKeyEvent.GetKey();
-		if (PressedKey == EKeys::Gamepad_LeftShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftShoulder; }
-		if (PressedKey == EKeys::Gamepad_RightShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::RightShoulder; }
-		if (PressedKey == EKeys::Gamepad_LeftTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftTrigger; }
-		if (PressedKey == EKeys::Gamepad_RightTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::RightTrigger; }
-
-		if (ShoulderButtonStatus == EShoulderButtonFlags::All)
+		if (CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress.GetValueOnGameThread())
 		{
-			ShoulderButtonStatus = EShoulderButtonFlags::None;
-			bIsAnalogMovementEnabled = !bIsAnalogMovementEnabled;
-			//RefreshCursorVisibility();
+			const FKey& PressedKey = InKeyEvent.GetKey();
+			if (PressedKey == EKeys::Gamepad_LeftShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftShoulder; }
+			if (PressedKey == EKeys::Gamepad_RightShoulder) { ShoulderButtonStatus |= EShoulderButtonFlags::RightShoulder; }
+			if (PressedKey == EKeys::Gamepad_LeftTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::LeftTrigger; }
+			if (PressedKey == EKeys::Gamepad_RightTrigger) { ShoulderButtonStatus |= EShoulderButtonFlags::RightTrigger; }
+
+			if (ShoulderButtonStatus == EShoulderButtonFlags::All)
+			{
+				ShoulderButtonStatus = EShoulderButtonFlags::None;
+				bIsAnalogMovementEnabled = !bIsAnalogMovementEnabled;
+				//RefreshCursorVisibility();
+			}
 		}
 #endif
 
