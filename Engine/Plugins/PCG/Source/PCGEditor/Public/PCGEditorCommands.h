@@ -47,7 +47,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteDeclaration;
 	TSharedPtr<FUICommandInfo> JumpToSource;
 	TSharedPtr<FUICommandInfo> AutoFocusViewport;
-	TSharedPtr<FUICommandInfo> ToggleViewportEditing;
+	TSharedPtr<FUICommandInfo> EditInViewport;
 	TSharedPtr<FUICommandInfo> MarkForViewportEditing;
 };
 
