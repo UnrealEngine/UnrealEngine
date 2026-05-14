@@ -88,10 +88,23 @@ enum class EPingAverageType : uint8
  */
 enum class ENetPingControlMessage : uint8
 {
-	SetPingAddress,		// Sent from the server to the client, to override the ICMP/UDP ping address
-	PingFailure,		// Sent from the client to the server, to report failure to ping an ICMP/UDP address
+	SetPingAddress,				// Sent from the server to the client, to override the ICMP/UDP ping address
+	SetAlternatePingAddress,	// Sent from the server to the client, to set an alternate ICMP/UDP ping address (not immediately activated)
+	PingFailure,				// Sent from the client to the server, to report failure to ping an ICMP/UDP address
 
 	Max = PingFailure
+};
+
+
+/**
+ * Which ping endpoint are we setting here? 
+ */
+enum class ENetPingTargetEndpoint : uint8
+{
+	DefaultEndpoint,				// Used when setting the primary ping endpoint
+	AlternateEndpoint,				// Used when setting an alternate ping endpoint, typically used to handle accelerated routing.
+
+	Max = AlternateEndpoint
 };
 
 
@@ -275,6 +288,26 @@ public:
 		return PingTypes;
 	}
 
+	/**
+	 * Activates a previously received alternate ping address for the specified ping type,
+	 * replacing the current active ping address override.
+	 *
+	 * @param PingType	The type of ping to activate the alternate address for.
+	 */
+	ENGINE_API void UseAlternatePingAddress(EPingType PingType);
+
+	/**
+	 * Returns whether an alternate ping address has been received for the specified ping type.
+	 *
+	 * @param PingType	The type of ping to check for an alternate address.
+	 * @return			True if an alternate address is available.
+	 */
+	ENGINE_API bool HasAlternatePingAddress(EPingType PingType) const;
+
+	/** Delegate broadcast when the client receives an alternate ping address from the server. */
+	using FOnAlternatePingAddressReceivedSignature = TMulticastDelegate<void(UNetConnection* /*Connection*/, EPingType /*PingType*/, const FString& /*Address*/)>;
+	static FOnAlternatePingAddressReceivedSignature::RegistrationType& GetOnAlternatePingAddressReceivedDelegate() { return OnAlternatePingAddressReceivedDelegate; }
+	
 private:
 	/**
 	 * Initialize the ping handler
@@ -369,11 +402,11 @@ private:
 	 * Clientside implementation of the 'ENetPingControlMessage::SetPingAddress' control channel message.
 	 * Allows the server to specify the ICMP/UDPQoS ping address/port.
 	 *
-	 * @param PingType		The type of ping having its address assigned.
-	 * @param PingAddress	The address being assigned to the specified ping type.
+	 * @param PingType				The type of ping having its address assigned.
+	 * @param PingAddress			The address being assigned to the specified ping type.
+	 * @param TargetEndpoint		The target endpoint that the ping address is being set for
 	 */
-	void ServerSetPingAddress(EPingType PingType, FString PingAddress);
-
+	void ServerSetPingAddress(EPingType PingType, FString PingAddress, ENetPingTargetEndpoint TargetEndpoint = ENetPingTargetEndpoint::DefaultEndpoint);
 
 private:
 	/** The NetConnection which owns this ping handler */
@@ -429,6 +462,15 @@ private:
 
 	/** The number of times a ping address was overridden. Used to limit the number of changes. */
 	int32 OverridePingAddressCount = 0;
+
+	/** Alternate address for UDPQoS pings, stored but not active until UseAlternatePingAddress is called */
+	FString AlternatePingUDPQoSAddress;
+
+	/** Alternate port for UDPQoS pings, stored but not active until UseAlternatePingAddress is called */
+	int32 AlternatePingUDPQoSPort = INDEX_NONE;
+
+	/** Delegate fired when an alternate Ping Address is received*/
+	ENGINE_API static FOnAlternatePingAddressReceivedSignature OnAlternatePingAddressReceivedDelegate;
 };
 
 }

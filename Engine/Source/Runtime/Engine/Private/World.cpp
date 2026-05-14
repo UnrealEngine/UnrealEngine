@@ -7187,6 +7187,7 @@ void UWorld::WelcomePlayer(UNetConnection* Connection)
 
 	FString ClientNetPingICMPAddress;
 	FString ClientNetPingUDPAddress;
+	FString ClientNetPingAccelUDPAddress;
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("ClientNetPingICMPAddress="), ClientNetPingICMPAddress) && ClientNetPingICMPAddress.Len() > 0)
 	{
@@ -7206,6 +7207,16 @@ void UWorld::WelcomePlayer(UNetConnection* Connection)
 		FNetControlMessage<NMT_NetPing>::Send(Connection, MessageType, MessageStr);
 	}
 
+	// Send the accelerated QoS ping endpoint as an alternate address. The client will activate it
+	// if it determines it connected via an accelerated route (e.g. AGA).
+	if (FParse::Value(FCommandLine::Get(), TEXT("ClientNetPingAccelUDPAddress="), ClientNetPingAccelUDPAddress) && ClientNetPingAccelUDPAddress.Len() > 0)
+	{
+		const uint32 PingType = static_cast<uint32>(EPingType::UDPQoS);
+		ENetPingControlMessage MessageType = ENetPingControlMessage::SetAlternatePingAddress;
+		FString MessageStr = FString::Printf(TEXT("%i=%s"), PingType, ToCStr(ClientNetPingAccelUDPAddress));
+
+		FNetControlMessage<NMT_NetPing>::Send(Connection, MessageType, MessageStr);
+	}
 
 	Connection->FlushNet();
 	// don't count initial join data for netspeed throttling
