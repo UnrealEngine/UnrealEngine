@@ -21,10 +21,10 @@ namespace UE
 	class FSdfPath;
 }
 
+struct FPregenDiscoveryOptions;
+
 namespace UE::UsdPregen
 {
-	struct FDiscoveryOptions;
-
 	namespace Internal
 	{
 		class FSceneDiscoveryImpl;
@@ -37,7 +37,7 @@ namespace UE::UsdPregen
 
 	public:
 		UE_API explicit FSceneDiscovery(const UE::FUsdStage& Stage);
-		UE_API FSceneDiscovery(const UE::FUsdStage& Stage, const FDiscoveryOptions& Options);
+		UE_API FSceneDiscovery(const UE::FUsdStage& Stage, const FPregenDiscoveryOptions& Options);
 
 		UE_API FSceneDiscovery(const FSceneDiscovery& Other);
 		UE_API FSceneDiscovery(FSceneDiscovery&& Other);

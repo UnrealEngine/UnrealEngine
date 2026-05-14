@@ -28,6 +28,8 @@ namespace UE::UsdPregen
 	public:
 		FUsdPregenUStoragePlugin();
 
+		explicit FUsdPregenUStoragePlugin(const FPregenStoragePluginOptions& Options);
+
 		virtual FManifestLoadResult LoadManifestPayload(const FTargetUid& TargetUid) override;
 
 		virtual FManifestSaveResult StoreManifestPayload(
@@ -65,5 +67,11 @@ namespace UE::UsdPregen
 
 	private:
 		FString ContentBasePath;
+
+		// ${PLACEHOLDER} template used to build the package sub-path for
+		// generated UAssets. See IStorageInterface::ResolvePackageSubPathTemplate.
+		// Falls back to UUSDPregenSettings::PackageSubPathTemplate, then to
+		// IStorageInterface::DefaultPackageSubPathTemplate().
+		FString PackageSubPathTemplate;
 	};
 }	 // namespace UE::UsdPregen

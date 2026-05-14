@@ -4,6 +4,7 @@
 
 #include "UsdPregen/discoveryPluginRegistry.h"
 
+#include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/discoveryPlugin.h"
 
 #include "UsdIncludesStart.h"
@@ -47,10 +48,11 @@ DiscoveryPluginRegistry::RegisterFactory(const std::string& pluginName, FactoryF
 }
 
 DiscoveryPluginRefPtr
-DiscoveryPluginRegistry::Create(const std::string& pluginName,
-	                            const DiscoveryOptions& options) const
+DiscoveryPluginRegistry::Create(const DiscoveryOptions& options) const
 {
 	pxr::TfRegistryManager::GetInstance().SubscribeTo<DiscoveryPluginRegistry>();
+
+	const std::string& pluginName = options.discoveryPluginName;
 
 	auto itr = _registry.find(pluginName);
 	if (itr == _registry.end() || itr->second == nullptr)

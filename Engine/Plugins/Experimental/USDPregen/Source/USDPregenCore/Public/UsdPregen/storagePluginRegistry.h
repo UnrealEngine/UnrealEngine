@@ -5,6 +5,7 @@
 #if USE_USD_SDK
 
 #include "UsdPregen/pregen.h"
+#include "UsdPregen/storagePluginOptions.h"
 
 #include "UsdIncludesStart.h"
 #include "pxr/base/tf/weakBase.h"
@@ -59,9 +60,14 @@ public:
 	/// plugin instance is created. Implementations should allocate
 	/// a new object on each invocation.
 	///
+	/// The `options` argument carries per-instance configuration
+	/// (manifest directory, sub-path template, etc.). Factories may
+	/// interpret only the fields they understand. Empty fields mean
+	/// "use the plugin's own default".
+	///
 	/// A raw pointer return type is required to support plugin
 	/// implementations authored in Python.
-	using FactoryFn = std::function<StorageInterface*()>;
+	using FactoryFn = std::function<StorageInterface*(const StoragePluginOptions& options)>;
 
 	/// Register a storage plugin factory under a given name.
 	///
@@ -72,13 +78,16 @@ public:
 
 	/// Create a storage plugin instance.
 	///
-	/// The registry will invoke the factory associated with the
-	/// specified plugin name and return the resulting instance
-	/// wrapped in a shared_ptr.
+	/// The registry will invoke the factory associated with
+	/// `options.pluginName`, forwarding `options`, and return the
+	/// resulting instance wrapped in a shared_ptr. An empty plugin
+	/// name resolves to the built-in JSON plugin ("builtin_json").
 	///
-	/// Returns nullptr if no plugin has been registered under
-	/// the requested name.
-	PREGEN_API StorageInterfaceRefPtr Create(const std::string& name) const;
+	/// Returns nullptr if no plugin has been registered under the
+	/// requested name.
+	PREGEN_API StorageInterfaceRefPtr Create(
+		const StoragePluginOptions& options
+	) const;
 
 	/// Returns the global StoragePluginRegistry instance.
 	PREGEN_API static StoragePluginRegistry& GetInstance();

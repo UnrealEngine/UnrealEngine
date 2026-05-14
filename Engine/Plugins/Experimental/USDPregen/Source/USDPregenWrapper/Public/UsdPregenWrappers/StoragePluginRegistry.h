@@ -19,7 +19,7 @@ namespace UE::UsdPregen
 	class IStorageInterface;
 
 	using FCreateStorageInterfaceFunction =
-		TFunction<TSharedRef<IStorageInterface, ESPMode::ThreadSafe>()>;
+		TFunction<TSharedRef<IStorageInterface, ESPMode::ThreadSafe>(const FPregenStoragePluginOptions& Options)>;
 
 	class FStoragePluginRegistry
 	{
@@ -41,7 +41,9 @@ namespace UE::UsdPregen
 			FCreateStorageInterfaceFunction Factory
 		);
 
-		UE_API FStorageInterface Create(const FString& Name) const;
+		UE_API FStorageInterface Create(
+			const FPregenStoragePluginOptions& Options
+		) const;
 
 #if USE_USD_SDK
 	private:

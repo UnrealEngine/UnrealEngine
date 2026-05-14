@@ -25,6 +25,7 @@ PXR_BOOST_PYTHON_MODULE(UsdPregen)
 	_WRAP(ManifestSerializer);
 
 	_WRAP(AssetDefinitionRegistry);
+	_WRAP(StoragePluginOptions);
 	_WRAP(DefaultStoragePlugin);
 	_WRAP(DiscoveryOptions);
 	_WRAP(DiscoveryPlugin);

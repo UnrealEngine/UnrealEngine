@@ -99,7 +99,7 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 
 	public:
-		UE_API FDiscoveryOptions GetOptions() const;
+		UE_API FPregenDiscoveryOptions GetOptions() const;
 
 		UE_API FTargetData GetTargetData(const FTargetUid& TargetId) const;
 

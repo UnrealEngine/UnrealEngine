@@ -14,6 +14,7 @@
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
+#include "UsdPregen/storagePluginOptions.h"
 #endif	  // #if USE_USD_SDK
 
 namespace UE::UsdPregen
@@ -59,17 +60,16 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(const FString& ManifestDir)
+	FDefaultStoragePluginBase<PtrType>::FDefaultStoragePluginBase(const FPregenStoragePluginOptions& Options)
 	{
 #if USE_USD_SDK
 		PtrType NativePlugin;
 		{
 			FScopedUsdAllocs UsdAllocs;
-			NativePlugin = PtrType{
-				new PREGEN_NS::DefaultStoragePlugin{
-					TCHAR_TO_UTF8(*ManifestDir)
-				}
-			};
+			PREGEN_NS::StoragePluginOptions NativeOptions;
+			NativeOptions.manifestDir = TCHAR_TO_UTF8(*Options.ManifestDir);
+			NativeOptions.packageSubPathTemplate = TCHAR_TO_UTF8(*Options.PackageSubPathTemplate);
+			NativePlugin = PtrType{ new PREGEN_NS::DefaultStoragePlugin{ NativeOptions } };
 		}
 
 		FScopedUnrealAllocs UnrealAllocs;

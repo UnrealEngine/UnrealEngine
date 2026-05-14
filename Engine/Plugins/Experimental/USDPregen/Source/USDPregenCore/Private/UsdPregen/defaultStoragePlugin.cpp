@@ -8,6 +8,7 @@
 #include "UsdPregen/jsonManifestSerializer.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
+#include "UsdPregen/storagePluginOptions.h"
 #include "UsdPregen/target.h"
 
 #include "UsdIncludesStart.h"
@@ -38,9 +39,10 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 
 const pxr::TfToken DefaultStoragePluginTokens::manifestDirEnvvar{"USDPREGEN_DEFAULT_STORAGE_DIR"};
 
-DefaultStoragePlugin::DefaultStoragePlugin(const std::string& manifestDir)
+DefaultStoragePlugin::DefaultStoragePlugin(const StoragePluginOptions& options)
+	: _packageSubPathTemplate(options.packageSubPathTemplate)
 {
-	_CheckOrCreateManifestDir(manifestDir);
+	_CheckOrCreateManifestDir(options.manifestDir);
 }
 
 // virtual
@@ -352,34 +354,12 @@ DefaultStoragePlugin::GetPackageSubPathForUAsset(
 		return {};
 	}
 
-	auto MakePathComponent = [](const std::string& value, const std::string& prefix = {})
-	{
-		const std::string cmp = value.empty() ? std::string{} : value + "/";
-		if (cmp.empty())
-		{
-			return cmp;
-		}
+	const std::string& effectiveTemplate = _packageSubPathTemplate.empty()
+		? StorageInterface::DefaultPackageSubPathTemplate()
+		: _packageSubPathTemplate;
 
-		return prefix.empty() ? cmp : prefix + cmp;
-	};
-
-	const ExtAssetDefinition& leafDefn = *definitions.back();
-
-	const std::string nameCmp = MakePathComponent(leafDefn.GetName());
-	if (!TF_VERIFY(!nameCmp.empty()))
-	{
-		return {};
-	}
-
-	const std::string versionCmp = MakePathComponent(leafDefn.GetVersion(), "versions/");
-
-	const std::string permCmp = MakePathComponent(targetUid.GetPermutationUid(), "permutations/");
-
-	const std::string subPath = TfStringPrintf("assets/%s%s%s",
-		                                       nameCmp.c_str(),
-			                                   versionCmp.c_str(),
-		                                       permCmp.c_str());
-	return subPath;
+	return StorageInterface::ResolvePackageSubPathTemplate(
+		effectiveTemplate, targetUid, definitions, assetType);
 }
 
 void
@@ -388,6 +368,10 @@ DefaultStoragePlugin::_CheckOrCreateManifestDir(const std::string& inDir)
 	const std::string manifestDirEnvvar
 		= DefaultStoragePluginTokens::manifestDirEnvvar.GetString();
 
+	// Resolution order:
+	//   1. USDPREGEN_DEFAULT_STORAGE_DIR environment variable
+	//   2. inDir (typically from StoragePluginOptions::manifestDir)
+	//   3. "<HOME>/UE_UsdPregen_Manifests" (built-in fallback)
 	const std::string manifestDir = [&]()
 	{
 		if (pxr::ArchHasEnv(manifestDirEnvvar))
@@ -402,7 +386,23 @@ DefaultStoragePlugin::_CheckOrCreateManifestDir(const std::string& inDir)
 			);
 			return path;
 		}
-		return inDir;
+
+		if (!inDir.empty())
+		{
+			return inDir;
+		}
+
+		// Final fallback: "<HOME>/UE_UsdPregen_Manifests".
+#if defined(ARCH_OS_WINDOWS)
+		const std::string homeDir = pxr::ArchGetEnv("USERPROFILE");
+#else
+		const std::string homeDir = pxr::ArchGetEnv("HOME");
+#endif
+		if (homeDir.empty())
+		{
+			return std::string{};
+		}
+		return pxr::TfNormPath(pxr::TfStringCatPaths(homeDir, "UE_UsdPregen_Manifests"));
 	}();
 
 	if (manifestDir.empty())

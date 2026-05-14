@@ -19,9 +19,9 @@ void FUSDPregenUStorageModule::StartupModule()
 
 	const bool bRegistered = Registry.RegisterFactory(
 		PluginName,
-		[]() -> TSharedRef<UE::UsdPregen::IStorageInterface, ESPMode::ThreadSafe>
+		[](const FPregenStoragePluginOptions& Options) -> TSharedRef<UE::UsdPregen::IStorageInterface, ESPMode::ThreadSafe>
 		{
-			return MakeShared<UE::UsdPregen::FUsdPregenUStoragePlugin, ESPMode::ThreadSafe>();
+			return MakeShared<UE::UsdPregen::FUsdPregenUStoragePlugin, ESPMode::ThreadSafe>(Options);
 		}
 	);
 

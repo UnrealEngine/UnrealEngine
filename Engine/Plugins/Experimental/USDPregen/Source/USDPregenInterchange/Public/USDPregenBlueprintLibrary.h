@@ -34,6 +34,14 @@ public:
 	//   task = unreal.PregenImportTask()
 	//   task.source_file_path = '/abs/path/to/scene.usda'
 	//
+	//   # Plugin choice and discovery/storage options all live on the
+	//   # nested option structs. Leave any field empty for the default.
+	//   task.discovery_options.discovery_plugin_name = 'my_studio_discovery'
+	//   task.discovery_options.definition_prefix = 'Shot_42_'
+	//   task.discovery_options.initial_path = '/Root/Hero'
+	//   task.storage_options.plugin_name = 'builtin_json'
+	//   task.storage_options.package_sub_path_template = 'assets/${DEFINITION_NAME}/${PERMUTATION_ID}'
+	//
 	//   # Without callback (fire-and-forget):
 	//   unreal.USDPregenBlueprintLibrary.import_file(task, unreal.USDPregenOnImportDoneDynamic())
 	//

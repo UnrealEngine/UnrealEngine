@@ -251,7 +251,7 @@ SceneTracker::Create(const pxr::UsdStageRefPtr& stage,
 	{
 		DiscoveryPluginRegistry& registry
 			= DiscoveryPluginRegistry::GetInstance();
-		discoveryPlugin = registry.Create(discoveryPluginName, options);
+		discoveryPlugin = registry.Create(options);
 		if (discoveryPlugin)
 		{
 			DEBUG_TRACKING(

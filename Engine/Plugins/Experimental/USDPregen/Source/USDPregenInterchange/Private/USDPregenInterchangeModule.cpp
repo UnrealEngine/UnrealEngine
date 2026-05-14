@@ -104,27 +104,37 @@ namespace UE::USDPregenInterchange::Private
 		return ShortestPrimPath;
 	}
 
-	// Builds the discovery options from the task (with CVar fallback for plugin names).
-	UE::UsdPregen::FDiscoveryOptions MakeDiscoveryOptions(const FPregenImportTask& Task)
+	FPregenDiscoveryOptions MakeDiscoveryOptions(const FPregenImportTask& Task)
 	{
-		UE::UsdPregen::FDiscoveryOptions Options;
-		Options.DiscoveryMode = UE::UsdPregen::EDiscoveryMode::ComposedPermutationOnly;
-		Options.DiscoveryPluginName = Task.DiscoveryPluginName.IsEmpty() ? GPregenDiscoveryPluginName : Task.DiscoveryPluginName;
-		Options.AssetIdentifierFallback = UE::UsdPregen::EIdentifierFallbackMode::FirstDirectReferenceOrPayload;
+		FPregenDiscoveryOptions Options = Task.DiscoveryOptions;
+		Options.DiscoveryMode = EPregenDiscoveryMode::ComposedPermutationOnly;
+		Options.AssetIdentifierFallback = EPregenIdentifierFallbackMode::FirstDirectReferenceOrPayload;
 
-		if (!Task.DefinitionPrefix.IsEmpty())
+		if (Options.DiscoveryPluginName.IsEmpty())
 		{
-			Options.DefinitionPrefix = Task.DefinitionPrefix;
+			Options.DiscoveryPluginName = GPregenDiscoveryPluginName;
 		}
 
-		if (!Task.InitialPrimPath.IsEmpty())
+		if (GPregenAutoGenerateVersions && Options.AssetVersionFallback == EPregenVersionFallbackMode::None)
 		{
-			Options.InitialPath = UE::FSdfPath{*Task.InitialPrimPath};
+			Options.AssetVersionFallback = EPregenVersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
 		}
 
-		if (GPregenAutoGenerateVersions)
+		return Options;
+	}
+
+	FPregenStoragePluginOptions MakeStorageOptions(const FPregenImportTask& Task)
+	{
+		FPregenStoragePluginOptions Options = Task.StorageOptions;
+
+		if (Options.PluginName.IsEmpty())
 		{
-			Options.AssetVersionFallback = UE::UsdPregen::EVersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
+			Options.PluginName = GPregenStoragePluginName;
+		}
+
+		if (Options.PackageSubPathTemplate.IsEmpty())
+		{
+			Options.PackageSubPathTemplate = GetDefault<UUSDPregenSettings>()->PackageSubPathTemplate;
 		}
 
 		return Options;
@@ -227,7 +237,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	}
 
 	// Discovery
-	UE::UsdPregen::FDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(Task);
+	FPregenDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(Task);
 	UE::UsdPregen::FSceneDiscovery SceneDiscovery{EntryStage, DiscoveryOptions};
 	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
 	if (!SceneDiscovery.TraverseAndFindTargets(SceneDiscoveryResults))
@@ -246,11 +256,11 @@ void FUSDPregenInterchangeModule::ImportFile(
 		SceneDiscoveryResults.Num()
 	);
 
-	const FString StoragePluginName = Task.StoragePluginName.IsEmpty() ? GPregenStoragePluginName : Task.StoragePluginName;
-	UE::UsdPregen::FStorageInterface Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StoragePluginName);
+	FPregenStoragePluginOptions StorageOptions = MakeStorageOptions(Task);
+	UE::UsdPregen::FStorageInterface Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StorageOptions);
 	if (!Storage.IsValid())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StoragePluginName);
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StorageOptions.PluginName);
 
 		NotifyFailedImport();
 
@@ -293,12 +303,13 @@ void FUSDPregenInterchangeModule::ImportFile(
 	// duplicates from it lazily on first read, and there's no per-import override channel
 	// otherwise. The previous value is restored in OnSceneImportDoneNative below.
 	UInterchangeUsdTranslatorSettings* TranslatorSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>();
-	const bool bOverrodePrimsToImport = !Task.InitialPrimPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
+	const FString& TaskInitialPath = Task.DiscoveryOptions.InitialPath;
+	const bool bOverrodePrimsToImport = !TaskInitialPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
 	TArray<FString> PreviousPrimsToImport;
 	if (bOverrodePrimsToImport)
 	{
 		PreviousPrimsToImport = TranslatorSettingsCDO->PrimsToImport;
-		TranslatorSettingsCDO->PrimsToImport = {Task.InitialPrimPath};
+		TranslatorSettingsCDO->PrimsToImport = {TaskInitialPath};
 	}
 
 	// Shared state for the callbacks (must outlive this function scope).

@@ -47,39 +47,32 @@ namespace UE::UsdPregen
 
 			return Result;
 		}
-
-		FString MakePackagePathComponent(
-			const FString& Value,
-			const FString& Prefix = FString{}
-		)
-		{
-			if (Value.IsEmpty())
-			{
-				return FString{};
-			}
-
-			const FString SanitizedValue = SanitizePackageSegment(Value);
-			if (SanitizedValue.IsEmpty())
-			{
-				return FString{};
-			}
-
-			if (Prefix.IsEmpty())
-			{
-				return SanitizedValue + TEXT("/");
-			}
-
-			return Prefix / SanitizedValue / TEXT("");
-		}
 	}	 // namespace
 
 	FUsdPregenUStoragePlugin::FUsdPregenUStoragePlugin()
+		: FUsdPregenUStoragePlugin(FPregenStoragePluginOptions{})
+	{
+	}
+
+	FUsdPregenUStoragePlugin::FUsdPregenUStoragePlugin(const FPregenStoragePluginOptions& Options)
 		: ContentBasePath(GetDefault<UUSDPregenSettings>()->ImportContentPath.Path)
 	{
 		ContentBasePath.TrimStartAndEndInline();
 		while (ContentBasePath.EndsWith(TEXT("/")))
 		{
 			ContentBasePath.LeftChopInline(1, EAllowShrinking::No);
+		}
+
+		// Template resolution order: per-instance options first, then the
+		// project setting, then the framework default.
+		PackageSubPathTemplate = Options.PackageSubPathTemplate;
+		if (PackageSubPathTemplate.IsEmpty())
+		{
+			PackageSubPathTemplate = GetDefault<UUSDPregenSettings>()->PackageSubPathTemplate;
+		}
+		if (PackageSubPathTemplate.IsEmpty())
+		{
+			PackageSubPathTemplate = IStorageInterface::DefaultPackageSubPathTemplate();
 		}
 	}
 
@@ -345,51 +338,26 @@ namespace UE::UsdPregen
 		const FString& AssetType
 	)
 	{
-		// For now this emulates the default/built-in storage plugin structure
+		// The path layout is driven by PackageSubPathTemplate (resolved in
+		// the constructor from the per-instance options, the project
+		// setting, and finally the framework default). The shared helper
+		// keeps substitution semantics consistent across every storage
+		// plugin.
 		//
-		// assets/{ASSET_NAME}/versions/{VERSION}/permutations/{PERMUTATION_UID}
-		//
-		// Eventually we'll probably need a config based template string with the
-		// above substitutions, so that users don't need to implement a new plugin
-		// just to slightly customize the folder structure.
-		//
-		// Note that the returned value is a sub-path, the parent of which is the
-		// folder the user selected during import.
-		
-		if (!TargetUid)
+		// Note that the returned value is a sub-path, the parent of which
+		// is the folder the user selected during import.
+
+		if (!TargetUid || Definitions.IsEmpty())
 		{
 			return {};
 		}
 
-		if (Definitions.IsEmpty())
-		{
-			return {};
-		}
-
-		const FExtAssetDefinition& LeafDefinition = Definitions.Last();
-		if (!LeafDefinition)
-		{
-			return {};
-		}
-
-		const FString NameComponent = MakePackagePathComponent(LeafDefinition.GetName());
-		if (NameComponent.IsEmpty())
-		{
-			return {};
-		}
-
-		const FString VersionComponent = MakePackagePathComponent(
-			LeafDefinition.GetVersion(),
-			TEXT("versions")
+		return IStorageInterface::ResolvePackageSubPathTemplate(
+			PackageSubPathTemplate,
+			TargetUid,
+			Definitions,
+			AssetType
 		);
-
-		const FString PermutationComponent = MakePackagePathComponent(
-			TargetUid.GetPermutationUid(),
-			TEXT("permutations")
-		);
-
-		const FString AssetsComponent = TEXT("assets/");
-		return AssetsComponent + NameComponent + VersionComponent + PermutationComponent;
 	}
 
 	FString FUsdPregenUStoragePlugin::GetPathForManifest(const FTargetUid& TargetUid)

@@ -4,6 +4,7 @@
 
 #if USE_USD_SDK
 
+#include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/pregen.h"
 
 #include <memory>
@@ -25,8 +26,6 @@ PXR_NAMESPACE_OPEN_SCOPE
 PXR_NAMESPACE_CLOSE_SCOPE
 
 PREGEN_NAMESPACE_OPEN_SCOPE
-
-struct DiscoveryOptions;
 
 using DiscoveryPluginRefPtr = std::shared_ptr<class DiscoveryPlugin>;
 
@@ -70,13 +69,14 @@ public:
 
 	/// Creates a discovery plugin instance.
 	///
-	/// \param name Name of the plugin implementation to instantiate.
+	/// \param options Discovery options. `options.discoveryPluginName`
+	/// selects the implementation; an empty name resolves to the
+	/// built-in default discovery plugin.
 	///
 	/// \return A shared pointer to the constructed plugin instance,
 	/// or nullptr if the plugin name is not registered.
 	PREGEN_API DiscoveryPluginRefPtr Create(
-			       const std::string& name,
-				   const DiscoveryOptions& options) const;
+		const DiscoveryOptions& options) const;
 
 	/// Returns the global DiscoveryPluginRegistry instance.
 	PREGEN_API static DiscoveryPluginRegistry& GetInstance();
