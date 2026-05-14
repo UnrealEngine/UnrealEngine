@@ -2507,6 +2507,15 @@ void USkinWeightsPaintTool::SetupBrushStampIndicator()
 		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
 		{
 			VolumetricBrushIndicator->MakeBrushIndicatorMesh(this, GetTargetWorld());
+
+			// Keep the volumetric brush rendered with its normal material when the viewport is in a
+			// wireframe view mode (Wireframe / LitWireframe / etc.) - otherwise the brush sphere
+			// renders as wireframe lines and obscures the brush footprint while painting.
+			if (UPreviewMesh* BrushIndicatorPreviewMesh = VolumetricBrushIndicator->GetPreviewMesh())
+			{
+				BrushIndicatorPreviewMesh->SetOverrideWireframeRenderMaterial(
+					ToolSetupUtil::GetDefaultBrushVolumeMaterial(GetToolManager()));
+			}
 		}
 	}
 }
