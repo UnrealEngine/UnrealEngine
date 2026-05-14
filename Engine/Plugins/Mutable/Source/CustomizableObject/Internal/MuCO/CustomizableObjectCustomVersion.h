@@ -277,6 +277,8 @@ struct FCustomizableObjectCustomVersion
 		UseLegacyLayouts,
 		
 		ModifierMorphMeshSection_CacheFactorPin,
+		
+		MorphStackDefinition_RemoveOrphanMeshPin,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
