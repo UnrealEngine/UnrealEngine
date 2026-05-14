@@ -20,6 +20,7 @@
 #include "MuR/MutableMath.h"
 #include "MuR/MutableString.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/GeometryUtils.h"
 #include "MuR/OpImageApplyComposite.h"
 #include "MuR/OpImageBinarise.h"
 #include "MuR/OpImageBlend.h"
@@ -223,6 +224,10 @@ namespace UE::Mutable::Private
 		return *LiveInstance->Cache;
 	}
 
+	FLiveInstanceLogger& CodeRunner::GetLog()
+    {
+		return *LiveInstance->UpdateLogger;
+	}
 
 	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>)>& ResultCallback)
     {
@@ -2118,28 +2123,33 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&ColorChannelUsages, &Args.ColorUsage, sizeof(ColorChannelUsages));
 					static_assert(sizeof(ColorChannelUsages) == sizeof(Args.ColorUsage));
 
-					TManagedPtr<FMesh> BindMeshResult = CreateMesh();
+					if (Shape)
+					{
+						TNotNull<const FMesh*> BaseShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+						GeometryUtils::FMeshGeometry BaseShapeGeometry;
 
-					bool bOutSuccess = false;
-					MeshBindShapeReshape(BindMeshResult.Get(), BaseMesh.Get(), Shape.Get(), BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
+						constexpr bool bNeedsNormals = true;
 
-					// not success indicates nothing has bond so the base mesh can be reused.
-					if (!bOutSuccess)
+						GeometryUtils::GetMergedGeometryFromMeshes(BaseShapeMesh, bNeedsNormals, BaseShapeGeometry);
+						GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+						constexpr bool bAutoBuild = false;
+						UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> BaseShapeAABBTree(&MeshAdapter, bAutoBuild);	
+						{
+							MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+							BaseShapeAABBTree.Build();
+						}
+
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+
+						bool bOutSuccess = false;
+						MeshBindShapeReshape(Result.Get(), BaseShapeAABBTree, BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
+
+						StoreMesh(Item, Result);
+					}
+					else 
 					{
 						StoreMesh(Item, BaseMesh);
-					}
-					else
-					{
-						if (!EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeVertices))
-						{
-							TManagedPtr<FMesh> BindMeshNoVertsResult = CloneOrTakeOver(MoveTemp(BaseMesh));
-							BindMeshNoVertsResult->AdditionalBuffers = MoveTemp(BindMeshResult->AdditionalBuffers);
-							StoreMesh(Item, BindMeshNoVertsResult);
-						}
-						else
-						{
-							StoreMesh(Item, BindMeshResult);
-						}
 					}
 				}	
 				else
@@ -2152,21 +2162,36 @@ namespace UE::Mutable::Private
 					else
 					{
 						TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+
 						TManagedPtr<const FMesh> Shape = 
 								LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
 
-						TManagedPtr<FMesh> Result = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshBindShapeClipDeform(Result.Get(), BaseMesh.Get(), Shape.Get(), BindingMethod, bOutSuccess);
-
-						if (!bOutSuccess)
+						if (Shape && BaseMesh)
 						{
-							StoreMesh(Item, BaseMesh);
+							TNotNull<const FMesh*> BaseShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+							GeometryUtils::FMeshGeometry BaseShapeGeometry;
+
+							constexpr bool bNeedsNormals = true;
+							GeometryUtils::GetMergedGeometryFromMeshes(BaseShapeMesh, bNeedsNormals, BaseShapeGeometry);
+							GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> ShapeAABBTree(&MeshAdapter, bAutoBuild);	
+							{
+								MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+								ShapeAABBTree.Build();
+							}
+
+							TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+
+							bool bOutSuccess = false;
+							MeshBindShapeClipDeform(Result.Get(), ShapeAABBTree, BindingMethod, bOutSuccess);
+
+							StoreMesh(Item, Result);
 						}
 						else
 						{
-							StoreMesh(Item, Result);
+							StoreMesh(Item, BaseMesh);
 						}
 					}
 				}
@@ -2241,42 +2266,27 @@ namespace UE::Mutable::Private
 
 				const bool bReshapeVertices = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeVertices);
 
-				TManagedPtr<FMesh> ReshapedMeshResult = CreateMesh(BaseMesh->GetDataSize());
 
-				bool bOutSuccess = false;
-				MeshApplyShape(ReshapedMeshResult.Get(), BaseMesh.Get(), Shape.Get(), ReshapeFlags, bOutSuccess, LiveInstance->UpdateLogger.ToSharedRef());
-
-				Shape = nullptr;
-
-				if (!bOutSuccess)
+				if (Shape)
 				{
-					StoreMesh(Item, BaseMesh);
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+
+					TNotNull<const FMesh*> ShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+					GeometryUtils::FMeshGeometry ShapeGeometry;
+
+					constexpr bool bNeedsNormals = true;
+					GeometryUtils::GetMergedGeometryFromMeshes(ShapeMesh, bNeedsNormals, ShapeGeometry);
+
+					bool bOutSuccess = false;
+					MeshApplyShape(Result.Get(), ShapeGeometry, ReshapeFlags, bOutSuccess, GetLog());
+					
+					StoreMesh(Item, Result);
 				}
 				else
 				{
-					if (!bReshapeVertices)
-					{
-						// Clone without Skeleton, Physics or Poses 
-						EMeshCopyFlags CopyFlags = ~(
-							EMeshCopyFlags::WithSkeleton |
-							EMeshCopyFlags::WithPhysicsBody |
-							EMeshCopyFlags::WithAdditionalPhysics |
-							EMeshCopyFlags::WithPoses);
-
-						TManagedPtr<FMesh> NoVerticesReshpedMesh = CloneOrTakeOver(MoveTemp(BaseMesh));
-
-						NoVerticesReshpedMesh->SetSkeleton(ReshapedMeshResult->GetSkeleton());
-						NoVerticesReshpedMesh->SetPhysicsBody(ReshapedMeshResult->GetPhysicsBody());
-						NoVerticesReshpedMesh->AdditionalPhysicsBodies = ReshapedMeshResult->AdditionalPhysicsBodies;
-						NoVerticesReshpedMesh->BonePoses = ReshapedMeshResult->BonePoses;
-
-						StoreMesh(Item, NoVerticesReshpedMesh);
-					}
-					else
-					{
-						StoreMesh(Item, ReshapedMeshResult);
-					}
+					StoreMesh(Item, BaseMesh);
 				}
+				
 				break;
 			}
 
@@ -7671,6 +7681,171 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::SK_RESHAPE:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(CodeRunner::SK_RESHAPE);
+			FOperation::FSkeletalMeshReshapeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshReshapeArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Base, Item),
+						FScheduledOp(Args.BaseShape, Item),
+						FScheduledOp(Args.TargetShape, Item));
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Base = LoadSkeletalMesh(FScheduledOp(Args.Base, Item));
+				TManagedPtr<const FSkeletalMesh> BaseShape = LoadSkeletalMesh(FScheduledOp(Args.BaseShape, Item));
+				TManagedPtr<const FSkeletalMesh> TargetShape = LoadSkeletalMesh(FScheduledOp(Args.TargetShape, Item));
+
+				if (!(BaseShape && TargetShape && Base))
+				{
+					StoreSkeletalMesh(Item, Base);
+				}
+				else
+				{
+
+					TArray<FName, TInlineAllocator<64>> BonesToDeform;
+					TArray<FName, TInlineAllocator<64>> PhysicsToDeform;
+					
+					BonesToDeform.Reserve(Args.NumBones);
+					PhysicsToDeform.Reserve(Args.NumPhysics);
+
+					// BonesPtr and PhysicsPtr may not be aligned to 4, read them using Memcpy to avoid possible UB.
+					const uint8* BonesPtr = Program.GetOpArgsPointer(Item.At) + sizeof(Args);
+					const uint8* PhysicsPtr = BonesPtr + Args.NumBones*sizeof(int32);
+
+					for (int32 BoneIndex = 0; BoneIndex < Args.NumBones; ++BoneIndex)
+					{
+						int32 Id;
+						FMemory::Memcpy(&Id, BonesPtr + BoneIndex*sizeof(int32), sizeof(int32)); 
+						BonesToDeform.Add(Program.ConstantNames[Id]);
+					}
+
+					for (int32 PhysIndex = 0; PhysIndex < Args.NumPhysics; ++PhysIndex)
+					{
+						int32 Id;
+						FMemory::Memcpy(&Id, PhysicsPtr + PhysIndex*sizeof(int32), sizeof(int32)); 
+						PhysicsToDeform.Add(Program.ConstantNames[Id]);
+					}
+
+					EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.Flags);
+					EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
+
+					FMeshBindColorChannelUsages ColorChannelUsages;
+					FMemory::Memcpy(&ColorChannelUsages, &Args.ColorUsage, sizeof(ColorChannelUsages));
+					static_assert(sizeof(ColorChannelUsages) == sizeof(Args.ColorUsage));
+
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Base));
+
+					bool bInitialGeneration;
+					uint8 ItemLODIndex;
+					uint8 ItemFirstLODResident;
+					uint8 ItemFirstLODAvailable;
+					uint8 ItemNumLODs;
+					SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+				
+					const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+					const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
+					for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
+					{
+						if (!(BaseShape->LODs.IsValidIndex(LODIndex) && TargetShape->LODs.IsValidIndex(LODIndex) && BaseShape->LODs[LODIndex] && TargetShape->LODs[LODIndex]))
+						{
+							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE with missing shape for requested LOD. Skipping operation for LOD %i.", LODIndex);
+							continue;
+						}
+
+						const TArray<TManagedPtr<const FMesh>>& BaseShapeMeshes = BaseShape->LODs[LODIndex]->Meshes;
+						const TArray<TManagedPtr<const FMesh>>& TargetShapeMeshes = TargetShape->LODs[LODIndex]->Meshes;
+
+						const int32 NumMeshes = BaseShapeMeshes.Num();
+
+						if (NumMeshes != TargetShape->LODs[LODIndex]->Meshes.Num())
+						{
+							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE with different base shape and target shape. Skipping operation for LOD %i.", LODIndex);
+							continue;
+						}
+
+						TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredBaseShapeMeshes;
+						TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredTargetShapeMeshes;
+
+						for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+						{
+							if (BaseShapeMeshes[MeshIndex] && TargetShapeMeshes[MeshIndex])
+							{
+								FilteredBaseShapeMeshes.Add(BaseShapeMeshes[MeshIndex].Get());	
+								FilteredTargetShapeMeshes.Add(TargetShapeMeshes[MeshIndex].Get());	
+							}
+						}
+
+						GeometryUtils::FMeshGeometry BaseShapeGeometry;
+						GeometryUtils::FMeshGeometry TargetShapeGeometry;
+
+						constexpr bool bNeedsNormals = true;
+						GeometryUtils::GetMergedGeometryFromMeshes(FilteredBaseShapeMeshes, bNeedsNormals, BaseShapeGeometry);
+						GeometryUtils::GetMergedGeometryFromMeshes(FilteredTargetShapeMeshes, bNeedsNormals, TargetShapeGeometry);
+
+						const bool bBaseShapeGeoemtryAddaptable = BaseShapeGeometry.Positions.Num() && BaseShapeGeometry.Triangles.Num();
+
+						if (bBaseShapeGeoemtryAddaptable)
+						{
+							GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> BaseShapeAABBTree(&MeshAdapter, bAutoBuild);	
+							{
+								MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+								BaseShapeAABBTree.Build();
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+
+								bool bOutSuccess = false;
+								MeshBindShapeReshape(MutableMesh.Get(), BaseShapeAABBTree, BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
+
+								if (bOutSuccess)
+								{
+									MeshApplyShape(MutableMesh.Get(), TargetShapeGeometry, BindFlags, bOutSuccess, GetLog());
+								}
+
+								Mesh = MutableMesh;
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+						else
+						{
+							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE error while creating the acceleration data structure, possible unsupported format. Skipping operation for LOD %i.", LODIndex);
+						}
+
+					}
+
+					StoreSkeletalMesh(Item, Result);
+
+				}
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(SK_MATERIALMODIFY);
@@ -7775,7 +7950,7 @@ namespace UE::Mutable::Private
 
 							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
 
-							TArray<TNotNull<const FMesh*>, TInlineAllocator<16>> FilteredMeshes;
+							TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredMeshes;
 
 							for (const TManagedPtr<const FMesh>& ClipMesh : Clip->LODs[LODIndex]->Meshes)
 							{
@@ -7786,7 +7961,11 @@ namespace UE::Mutable::Private
 								}
 							}
 
-							FVolumeMeshTreeAdapter ClipMeshAdapter = MakeClipVolumeMeshAdapter(FilteredMeshes);
+							GeometryUtils::FMeshGeometry ClipMeshGeometry;
+
+							constexpr bool bNeedsNormals = false;
+							GeometryUtils::GetMergedGeometryFromMeshes(FilteredMeshes, bNeedsNormals, ClipMeshGeometry);
+							GeometryUtils::FMeshAdapter ClipMeshAdapter(ClipMeshGeometry);
 
 							constexpr bool bAutoBuild = false;
 							UE::Geometry::TMeshAABBTree3 ClipAABBTree(&ClipMeshAdapter, bAutoBuild);

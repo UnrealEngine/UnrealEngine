@@ -6,6 +6,7 @@
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
+#include "MuT/ASTOpSkeletalMeshReshape.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
 #include "MuT/ASTOpSkeletalMeshClipWithMesh.h"
 #include "MuT/ASTOpSkeletalMeshConvert.h"
@@ -15,6 +16,7 @@
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
+#include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
@@ -90,6 +92,10 @@ namespace UE::Mutable::Private
 			GenerateSkeletalMesh_ClipWithSkeletalMesh(Result, Options, static_cast<const NodeSkeletalMeshClipWithSkeletalMesh*>(Node.get()));
 			break;
 			
+		case Node::EType::SkeletalMeshReshape:
+			GenerateSkeletalMesh_Reshape(Result, Options, static_cast<const NodeSkeletalMeshReshape*>(Node.get()));
+			break;
+
 		default:
 			unimplemented();
 		}
@@ -245,6 +251,40 @@ namespace UE::Mutable::Private
 		Result.SkeletalMeshOp = SkeletalMeshMorphOp;
 	}
 
+	void CodeGenerator::GenerateSkeletalMesh_Reshape(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshReshape* Node)
+	{
+		Ptr<ASTOpSkeletalMeshReshape> SkeletalMeshReshapeOp = new ASTOpSkeletalMeshReshape();
+
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResultBase;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResultBase, Options, Node->Base);
+		SkeletalMeshReshapeOp->Base = SkeletalMeshGenerationResultBase.SkeletalMeshOp;
+
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResultBaseShape;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResultBaseShape, Options, Node->BaseShape);
+		SkeletalMeshReshapeOp->BaseShape = SkeletalMeshGenerationResultBaseShape.SkeletalMeshOp;
+
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResultTargetShape;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResultTargetShape, Options, Node->TargetShape);
+		SkeletalMeshReshapeOp->TargetShape = SkeletalMeshGenerationResultTargetShape.SkeletalMeshOp;
+
+		SkeletalMeshReshapeOp->bReshapeVertices = Node->bReshapeVertices;
+		SkeletalMeshReshapeOp->bRecomputeNormals = Node->bRecomputeNormals;
+		SkeletalMeshReshapeOp->bApplyLaplacian = Node->bApplyLaplacian;
+		SkeletalMeshReshapeOp->bReshapeSkeleton = Node->bReshapeSkeleton;
+		SkeletalMeshReshapeOp->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+		SkeletalMeshReshapeOp->bReshapeSkeletonInvertSelection = Node->bReshapeSkeletonInvertSelection;
+		SkeletalMeshReshapeOp->bReshapePhysicsVolumesInvertSelection = Node->bReshapePhysicsVolumesInvertSelection;
+
+		SkeletalMeshReshapeOp->RChannelUsage = Node->ColorRChannelUsage;
+		SkeletalMeshReshapeOp->GChannelUsage = Node->ColorGChannelUsage;
+		SkeletalMeshReshapeOp->BChannelUsage = Node->ColorBChannelUsage;
+		SkeletalMeshReshapeOp->AChannelUsage = Node->ColorAChannelUsage;
+
+		SkeletalMeshReshapeOp->BonesToDeform = Node->BonesToDeform;
+		SkeletalMeshReshapeOp->PhysicsToDeform = Node->PhysicsToDeform;
+
+		Result.SkeletalMeshOp = SkeletalMeshReshapeOp;
+	}
 
 	void CodeGenerator::GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshModify* Node)
 	{

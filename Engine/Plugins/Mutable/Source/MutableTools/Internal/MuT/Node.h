@@ -144,6 +144,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshConvert,
 			SkeletalMeshModify,
 			SkeletalMeshMorph,
+			SkeletalMeshReshape,
 			SkeletalMeshSwitch,
 			SkeletalMeshVariation,
 			SkeletalMeshTransform,

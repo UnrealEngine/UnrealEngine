@@ -45,6 +45,7 @@ namespace UE::Mutable::Private
 	class FLayout;
 	class NodeSkeletalMeshMerge;
 	class NodeSkeletalMeshMorph;
+	class NodeSkeletalMeshReshape;
 	struct FObjectState;
 
 	/** */
@@ -164,6 +165,7 @@ namespace UE::Mutable::Private
 		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
 		void Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform*);
 		void Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph*);
+		void Generate_SkeletalMeshReshape(const NodeSkeletalMeshReshape*);
 		void Generate_SkeletalMeshModify(const NodeSkeletalMeshModify*);
 		void Generate_SkeletalMeshTransformWithBone(const NodeSkeletalMeshTransformWithBone*);
 		void Generate_LOD(const NodeLOD*);

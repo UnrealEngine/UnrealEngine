@@ -121,6 +121,7 @@
 #include "Nodes/CONodeSkeletalMeshMerge.h"
 #include "Nodes/CONodeSkeletalMeshModify.h"
 #include "Nodes/CONodeSkeletalMeshMorph.h"
+#include "Nodes/CONodeSkeletalMeshReshape.h"
 #include "Nodes/CONodeSkeletalMeshTransformWithBone.h"
 #include "Nodes/CONodeSkeletalMeshBreak_V2.h"
 #include "Nodes/CONodeTransformWithBone.h"
@@ -574,6 +575,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshModify>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMorph>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshReshape>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
