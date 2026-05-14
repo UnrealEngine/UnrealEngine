@@ -65,6 +65,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "BlueprintCompilationManager.h"
+#include "Kismet2/KismetReinstanceUtilities.h"
 #include "AssetToolsModule.h"
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
@@ -3043,8 +3044,12 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 	}
 
 	// Safety mechanism to prevent GC crashes when replacing existing actor blueprints.
+	UClass* OldGeneratedClass = nullptr;
 	if (GeneratedBP && bAssetAlreadyExisted)
 	{
+		// Keep track of the BP class to later update any BP instances
+		OldGeneratedClass = GeneratedBP->GeneratedClass;
+
 		// Rename the existing actor blueprint and move it to a transient package so that it will be garbage collected.
 		const FString TemporaryName = FString::Printf(TEXT("%s_TEMP_%s"), *GeneratedBP->GetFName().ToString(), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 		GeneratedBP->Rename(*TemporaryName, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
@@ -3077,6 +3082,13 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 		// Warn user but continue anyway
 		FMessageLog(UE::MetaHuman::MessageLogName).Warning(LOCTEXT("NewBlueprintCompileError", "Generated blueprint failed to compile"))
 			->AddToken(FUObjectToken::Create(GeneratedBP));
+	}
+
+	// Update any loaded BP instances with the newly generated BP class
+	if (OldGeneratedClass && GeneratedBP->GeneratedClass && OldGeneratedClass != GeneratedBP->GeneratedClass)
+	{
+		FReplaceInstancesOfClassParameters ReplaceParams;
+		FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldGeneratedClass, GeneratedBP->GeneratedClass, ReplaceParams);
 	}
 
 	// Notify the asset registry so that the asset appears in the Content Browser
