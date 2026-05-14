@@ -20,9 +20,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	TArray<TObjectPtr<UMetaHumanInstance>> CharacterInstances;
 
-	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides;
-
 	/**
 	 * Optional procedural appearance provider class.
 	 * 

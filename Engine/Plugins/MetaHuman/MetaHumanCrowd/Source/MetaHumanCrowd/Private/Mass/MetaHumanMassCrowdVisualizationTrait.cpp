@@ -87,7 +87,7 @@ void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBui
 		{
 			if (CharacterInstances.Num())
 			{
-				SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances, HeadMaterialOverrides);
+				SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances);
 			}
 
 			if (AppearanceProviderClass != nullptr)

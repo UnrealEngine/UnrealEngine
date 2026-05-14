@@ -92,7 +92,7 @@ public:
 	 */
 	UMetaHumanInstance* GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const;
 
-	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
+	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData);
 
 	/**
 	 * Per-mesh custom-data slices for the appearance, indexed in Desc.Meshes order.
@@ -192,7 +192,7 @@ private:
 	 * Append (or recycle) a registry entry for the given MHI. Returns the registry index, or
 	 * INDEX_NONE on failure (invalid MHI / no assembly output).
 	 */
-	int32 BuildAndAddInstanceRepresentation(UMetaHumanInstance* Instance, TConstArrayView<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
+	int32 BuildAndAddInstanceRepresentation(UMetaHumanInstance* Instance);
 
 	/** Locate an existing, non-free registry slot for the given MHI; INDEX_NONE if not found. */
 	int32 FindRegistryIndexForInstance(const UMetaHumanInstance* Instance) const;
