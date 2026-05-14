@@ -113,6 +113,7 @@ int32 FConnectionPool::CreateConnection()
 	FString Port;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Server, Port);
 	P4Client->SetPort(TCHAR_TO_ANSI(*Port));
+	P4Client->SetProg("SubmitTool");
 
 	Error P4Error;
 	P4Client->Init(&P4Error);
