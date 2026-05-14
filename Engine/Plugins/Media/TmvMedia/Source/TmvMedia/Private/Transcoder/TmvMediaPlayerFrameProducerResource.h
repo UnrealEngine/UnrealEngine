@@ -7,6 +7,7 @@
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaFrameInfo.h"
+#include "Misc/FrameRate.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -73,6 +74,14 @@ public:
 		return SubmittedCount.load(std::memory_order_relaxed);
 	}
 
+	/**
+	 * Set the media frame rate to use to compute the frame indices.  
+	 */
+	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate)
+	{
+		MediaFrameRate_RenderThread = InFrameRate;
+	}
+
 private:
 	/** Returns the texture resource from the associated media texture. */
 	const FTextureResource* GetMediaTextureResource() const;
@@ -101,6 +110,9 @@ private:
 
 	/** Intermediate render target to convert the media texture to desired format for conversion. */
 	FTextureRHIRef RenderTargetRhi;
+	
+	/** Media Frame rate from the player. Used to compute frame index. */
+	FFrameRate MediaFrameRate_RenderThread;
 
 	/** Keep track of the first rendered sample time to compute the frame index. */
 	FTimespan FirstRenderedSampleTime;

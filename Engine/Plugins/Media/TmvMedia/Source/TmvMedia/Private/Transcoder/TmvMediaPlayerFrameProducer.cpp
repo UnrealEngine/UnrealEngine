@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "IMediaEventSink.h"
 #include "MediaDelegates.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
@@ -18,6 +19,7 @@
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Utils/TmvMediaTimeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaPlayerFrameProducer)
 
@@ -128,6 +130,10 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	MediaPlayer->OnBufferingStart.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBuffering);
 	MediaPlayer->OnBufferingCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted);
 
+	// Low-level event multicast used to seek-on-open early enough that the seek lands before any
+	// first-frame sample is auto-emitted. Mirrors FMovieSceneMediaData::HandleMediaPlayerEvent.
+	MediaPlayer->OnMediaEvent().AddUObject(this, &UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent);
+
 	// Create texture.
 	MediaTexture = NewObject<UMediaTexture>(this, "MediaTexture", RF_Transient);
 	MediaTexture->SetMediaPlayer(MediaPlayer);
@@ -148,6 +154,8 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 
 	// Start playing.
 	MediaStartTime = CurrentTime = MediaFrameDuration = FTimespan::Zero();
+	MediaPlaybackRange = TRange<FTimespan>::Empty();
+	MediaFrameRate = FFrameRate(0, 0);
 	PreviousRenderedSampleTime = FTimespan::MinValue();
 
 	FMediaPlayerOptions Options;
@@ -214,10 +222,10 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 	// in the delta time.
 	float DeltaTime = FMath::Min(InTime.DeltaTime, 0.1f);
 	
-	// Note: using a weak ptr to the resource in case it gets cancelled before the render command runs.
+	// Note: using a weak ptr to the resource in case it gets canceled before the render command runs.
 	ENQUEUE_RENDER_COMMAND(ProcessPendingReadbackRequests)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), InTime](FRHICommandListImmediate& InRHICmdList)
 	{
-		if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
+		if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
 		{
 			ProducerResource->ProcessPendingReadbackRequests(InRHICmdList, InTime);
 		}
@@ -250,15 +258,7 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 				return;
 			}
 
-			if (MediaPlaybackRange.IsEmpty())
-			{
-				TryUpdatePlaybackRange();
-			}
-
-			if (MediaFrameDuration == FTimespan::Zero())
-			{
-				TryUpdateFrameDuration();
-			}
+			TryUpdateMediaInfo();
 
 			// Wait for the first frame to be rendered (while player is paused).
 			// WARNING: This may not happen for all players. Some players don't produce frames until SetRate(1).
@@ -299,6 +299,9 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 					
 					// Since we already rendered the first frame, we want to block on the next one.
 					CurrentTime += FrameDuration;
+					UE_LOGF(LogTmvMedia, Verbose,
+						"Transcode Frame Producer: Initial SetBlockOnTimeRange [%ls, %ls) (target frame after first).",
+						*ToString(CurrentTime), *ToString(CurrentTime + FrameDuration));
 					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
 				
 					MediaPlayer->Play();
@@ -355,34 +358,52 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 		if (ProducerResource)
 		{
 			const int32 CurrentSubmittedCount = ProducerResource->GetSubmittedCount();
+			
+			int32 RenderedFrameIndex = 0;
+			int32 TotalFrames = 0;
+			const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+			if (RenderedSampleTime != FTimespan::MinValue())
+			{
+				const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
+				const FFrameRate FrameRate = TimeUtils::GetOrComputeFrameRate(MediaFrameRate, ProducerResource->GetLastRenderedSampleDuration());
+				if (FrameRate.IsValid() && !MediaPlaybackRange.IsEmpty())
+				{
+					RenderedFrameIndex = TimeUtils::RoundToFrameIndex(FrameRate, RelativeTime.GetTotalSeconds());
+					const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
+					TotalFrames = TimeUtils::RoundToFrameIndex(FrameRate, SequenceDuration.GetTotalSeconds());
+				}
+			}
 
 			if (CurrentSubmittedCount != LastSubmittedCount)
 			{
 				LastSubmittedCount = CurrentSubmittedCount;
 
 				// Keep updating the stats
-				const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
-				if (RenderedSampleTime != FTimespan::MinValue())
-				{
-					const FTimespan RenderedSampleDuration = ProducerResource->GetLastRenderedSampleDuration();
-					const FTimespan FrameDuration = (RenderedSampleDuration > FTimespan::Zero()) ? RenderedSampleDuration : MediaFrameDuration;
-					const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
-					if (FrameDuration != FTimespan::Zero() && !MediaPlaybackRange.IsEmpty())
-					{
-						const int32 RenderedFrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeTime.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
-						const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
-						const int32 TotalFrames = static_cast<int32>(FMath::RoundHalfToEven(SequenceDuration.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
-						UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(RenderedFrameIndex+1, TotalFrames), TotalFrames);
-					}
-				}
+				UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(RenderedFrameIndex + 1, TotalFrames), TotalFrames);
 
-				WatchdogTimeRemaining = 10.0f; // Reset watchdog. Waiting for encoding (slow).
+				// Reset watchdog. Waiting for encoding (slow).
+				WatchdogTimeRemaining = 10.0f;
 			}
 
 			// Wait for final captures to process.
 			ensure(CurrentSubmittedCount >= 0);
 			if (CurrentSubmittedCount == 0)
 			{
+				int32 FramesProduced = RenderedFrameIndex + 1;
+				
+				if ((TotalFrames > 0) && (FramesProduced < TotalFrames))
+				{
+					UE_LOGF(LogTmvMedia, Warning,
+						"Transcode Frame Producer: Completed SHORT. FramesProduced=%d TotalFrames=%d LastRendered=%ls.",
+						FramesProduced, TotalFrames, *ToString(RenderedSampleTime));
+				}
+				else
+				{
+					UE_LOGF(LogTmvMedia, Verbose,
+						"Transcode Frame Producer: Completed. FramesProduced=%d TotalFrames=%d LastRendered=%ls.",
+						FramesProduced, TotalFrames, *ToString(RenderedSampleTime));
+				}
+
 				RequestStop(InParentJob);
 			}
 		}
@@ -471,21 +492,22 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	// Render time caught up with play time?
 	if (EndRenderedSampleTime >= CurrentTime)
 	{
+		const FFrameRate FrameRate = TimeUtils::GetOrComputeFrameRate(MediaFrameRate, FrameDuration);
 		int32 RenderedFrameIndex = 0;
 		int32 TotalFrames = 0;
-		
-		if (FrameDuration.GetTotalSeconds() > 0.0f)
+
+		if (FrameRate.IsValid())
 		{
-			const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
-			RenderedFrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeTime.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+			const FTimespan RelativeFrameTime = RenderedSampleTime - MediaStartTime;
+			RenderedFrameIndex = TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
 
 			if (!MediaPlaybackRange.IsEmpty())
 			{
 				const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
-				TotalFrames = static_cast<int32>(FMath::RoundHalfToEven(SequenceDuration.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+				TotalFrames = TimeUtils::RoundToFrameIndex(FrameRate, SequenceDuration.GetTotalSeconds());
 			}
 		}
-		
+
 		// Throttle the number of frames we send to avoid flooding encoding.
 		if (ProducerResource->GetSubmittedCount() < MaxProcessingFrames)
 		{
@@ -506,18 +528,43 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 				const FTimespan UpperBoundTolerance = FMath::Max(FrameDuration * 0.1, FTimespan(2));
 				if (CurrentTime < MediaPlaybackRange.GetUpperBoundValue() - UpperBoundTolerance)
 				{
-					TRange<FTimespan> NextBlockOnRange = TRange<FTimespan>(CurrentTime + FTimespan(1), CurrentTime + FrameDuration);
+					const TRange<FTimespan> NextBlockOnRange = TRange<FTimespan>(CurrentTime + FTimespan(1), CurrentTime + FrameDuration);
 					MediaPlayer->SetBlockOnTimeRange(NextBlockOnRange);
 				}
 				else
 				{
-					UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media completed: Time: %ls Range: [%ls, %ls]",
-						*ToString(CurrentTime), *ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
+					// Warn if the last expected frame may not have been rendered yet.
+					// CurrentTime here is the *next* frame's expected start time; the player should already
+					// have produced frame (RenderedFrameIndex) but the final one may still be in flight.
+					const int32 LastSubmittedSoFar = ProducerResource->GetSubmittedCount();
+					
+					if ((RenderedFrameIndex + 1) < TotalFrames)
+					{
+						UE_LOGF(LogTmvMedia, Warning,
+							"Transcode Frame Producer: Media completed but only %d/%d frames rendered. NextTime=%ls Range=[%ls, %ls] Tolerance=%ls LastRendered=%ls Submitted=%d.",
+							RenderedFrameIndex + 1, TotalFrames,
+							*ToString(CurrentTime),
+							*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
+							*ToString(UpperBoundTolerance),
+							*ToString(RenderedSampleTime),
+							LastSubmittedSoFar);
+					}
+					else
+					{
+						UE_LOGF(LogTmvMedia, Verbose,
+							"Transcode Frame Producer: Media completed: NextTime=%ls Range=[%ls, %ls] Tolerance=%ls LastRendered=%ls RenderedFrame=%d/%d Submitted=%d.",
+							*ToString(CurrentTime),
+							*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
+							*ToString(UpperBoundTolerance),
+							*ToString(RenderedSampleTime),
+							RenderedFrameIndex + 1, TotalFrames,
+							LastSubmittedSoFar);
+					}
 
 					// Frame production is completed on the player side, need to wait for the rest of the stages to finish.
 					CurrentState = EState::MediaCompleted;
 					WatchdogTimeRemaining = 10.0f;
-					LastSubmittedCount = ProducerResource->GetSubmittedCount();
+					LastSubmittedCount = LastSubmittedSoFar;
 					// removing the block on range ensures the player can complete without blocking.
 					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
 				}
@@ -568,6 +615,7 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 		MediaPlayer->OnTracksChanged.RemoveAll(this);
 		MediaPlayer->OnBufferingStart.RemoveAll(this);
 		MediaPlayer->OnBufferingCompleted.RemoveAll(this);
+		MediaPlayer->OnMediaEvent().RemoveAll(this);
 
 		MediaPlayer->Close();
 		MediaPlayer = nullptr;
@@ -577,8 +625,22 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 	WatchdogTimeRemaining = 0.0f;
 }
 
+void UTmvMediaPlayerFrameProducer::TryUpdateMediaInfo()
+{
+	if (MediaPlaybackRange.IsEmpty())
+	{
+		TryUpdatePlaybackRange();
+	}
+
+	if (MediaFrameDuration == FTimespan::Zero())
+	{
+		TryUpdateFrameDuration();
+	}
+}
+
 void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 {
+	using namespace UE::TmvMedia;
 	// Check that we have a media duration. When we have that we can assume
 	// that we also know which tracks are present.
 	const FTimespan MediaDuration = MediaPlayer->GetDuration();
@@ -596,7 +658,9 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 		{
 			// Fallback to GetPlaybackTimeRange api.
 			MediaPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Absolute);
-			if (MediaPlaybackRange.IsEmpty())
+
+			// Note: also fallback if bounds are open. IsEmpty() returns fall in that case, but it is still an invalid case.
+			if (MediaPlaybackRange.IsEmpty() || !MediaPlaybackRange.HasLowerBound() || !MediaPlaybackRange.HasUpperBound())
 			{
 				// Fallback to GetDuration api (older api).
 				MediaPlaybackRange = TRange<FTimespan>(FTimespan::Zero(), MediaDuration);
@@ -604,7 +668,7 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 		}
 
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Playback Range [%ls, %ls].",
-			*MediaPlaybackRange.GetLowerBoundValue().ToString(), *MediaPlaybackRange.GetUpperBoundValue().ToString());
+			*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
 
 		// Make sure the media has a video track.
 		if (MediaPlayer->GetNumTracks(EMediaPlayerTrack::Video) <= 0 || MediaPlayer->GetTrackFormat(EMediaPlayerTrack::Video, 0) < 0)
@@ -663,21 +727,23 @@ void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
 	{
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Frame Rate is %f.", FrameRate);
 		MediaFrameDuration = FTimespan::FromSeconds(1.0f / FrameRate);
-		
-        // Update the track info
-        FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
-        
-        // Fractional frame rates are considered "drop frame"
-        if (FMath::Fractional(FrameRate) > UE_KINDA_SMALL_NUMBER)
-        {
-        	LocalVideoTrackInfo.FrameRate = FFrameRate(FMath::CeilToInt(FrameRate) * 1000, 1001);
-        }
-        else
-        {
-        	LocalVideoTrackInfo.FrameRate = FFrameRate(FrameRate, 1);
-        }
+        MediaFrameRate = UE::TmvMedia::TimeUtils::GetFrameRate(FrameRate);
 
-        SetVideoTrackInfo(LocalVideoTrackInfo);
+		// Propagate to the render thread resource to compute frame indices accurately.
+		ENQUEUE_RENDER_COMMAND(SetMediaFrameRate)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), FrameRate = MediaFrameRate](FRHICommandListImmediate& InRHICmdList)
+		{
+			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
+			{
+				ProducerResource->SetMediaFrameRate_RenderThread(FrameRate);
+			}
+		});
+		
+		// Update the track info
+		{
+			FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
+			LocalVideoTrackInfo.FrameRate = MediaFrameRate;
+			SetVideoTrackInfo(LocalVideoTrackInfo);
+		}
 	}
 }
 
@@ -689,14 +755,13 @@ void UTmvMediaPlayerFrameProducer::OnMediaClosed()
 void UTmvMediaPlayerFrameProducer::OnMediaOpened(FString InUrl)
 {
 	UE_LOGF(LogTmvMedia, Verbose, "MediaPlayerFrameProducer Media \"%ls\" Opened", *InUrl);
-	
+
 	// Give it a moment in case the metadata is not immediately available.
 	WatchdogTimeRemaining = 5.0f;	// Todo: tune/expose this for slower computers.
 	CurrentState = EState::Open;
 	MediaPlayer->SetRate(0.0f);
 
-	TryUpdateFrameDuration();
-	TryUpdatePlaybackRange();
+	TryUpdateMediaInfo();
 }
 
 void UTmvMediaPlayerFrameProducer::OnMediaOpenFailed(FString InUrl)
@@ -738,8 +803,7 @@ void UTmvMediaPlayerFrameProducer::OnMediaSeekCompleted()
 void UTmvMediaPlayerFrameProducer::OnMediaTrackChanged()
 {
 	UE_LOGF(LogTmvMedia, Verbose, "MediaPlayerFrameProducer Media Track Changed");
-	TryUpdateFrameDuration();
-	TryUpdatePlaybackRange();
+	TryUpdateMediaInfo();
 }
 
 void UTmvMediaPlayerFrameProducer::OnMediaBuffering()
@@ -750,6 +814,43 @@ void UTmvMediaPlayerFrameProducer::OnMediaBuffering()
 void UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted()
 {
 	UE_LOGF(LogTmvMedia, Verbose, "MediaPlayerFrameProducer Media Buffering Completed");
+}
+
+void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
+{
+	if (Event != EMediaEvent::MediaOpened || MediaPlayer == nullptr)
+	{
+		return;
+	}
+
+	if (!MediaPlayer->SupportsSeeking())
+	{
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media does not support seeking; skipping seek-on-open.");
+		return;
+	}
+
+	// Ensure FrameDuration and playback range are queried before we use them below.
+	TryUpdateMediaInfo();
+
+	// Anchor the seek/block-on at the start of the playback range.
+	const FTimespan StartTime = MediaPlaybackRange.IsEmpty()
+		? FTimespan::Zero()
+		: MediaPlaybackRange.GetLowerBoundValue();
+
+	UE_LOGF(LogTmvMedia, Verbose,
+		"Transcode Frame Producer: HandleMediaPlayerEvent(MediaOpened) -> SetRate(0) + SetBlockOnTimeRange [%ls, %ls) + Seek(%ls).",
+		*UE::TmvMedia::ToString(StartTime),
+		*UE::TmvMedia::ToString(StartTime + MediaFrameDuration),
+		*UE::TmvMedia::ToString(StartTime));
+
+	// Seek-on-open + block-on-first-frame pattern.
+	// Specifying BlockOnTimeRange prior to seek ensures the correct first frame is presented.
+	MediaPlayer->SetRate(0.0f);
+	if (MediaFrameDuration > FTimespan::Zero())
+	{
+		MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(StartTime, StartTime + MediaFrameDuration));
+	}
+	MediaPlayer->Seek(StartTime);
 }
 
 #undef LOCTEXT_NAMESPACE

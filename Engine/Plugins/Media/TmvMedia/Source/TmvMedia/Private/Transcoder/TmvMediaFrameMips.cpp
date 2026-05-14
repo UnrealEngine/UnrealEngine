@@ -5,28 +5,6 @@
 #include "ImageCore.h"
 #include "SampleConverter/TmvMediaFrameMipImageBuffer.h"
 
-namespace UE::TmvMedia
-{
-	namespace TimeUtils
-	{
-		/** Convert a frame duration to a frame rate. */
-		FFrameRate GetFrameRate(const FTimespan& InFrameDuration, const FFrameRate& InDefault)
-		{
-			if (InFrameDuration > FTimespan::Zero())
-			{
-				const double Framerate = 1.0 / InFrameDuration.GetTotalSeconds();
-				// Fractional frame rates are considered "drop frame"
-				if (FMath::Fractional(Framerate) > UE_KINDA_SMALL_NUMBER)
-				{
-					return FFrameRate(FMath::CeilToInt(Framerate) * 1000, 1001);
-				}
-				return FFrameRate(FMath::CeilToInt(Framerate), 1);
-			}
-			return InDefault;
-		}
-	}
-}
-
 bool FTmvMediaFrameMips::Init(const TSharedPtr<FImage>& InMip0, bool bInGenerateMips)
 {
 	if (!InMip0)

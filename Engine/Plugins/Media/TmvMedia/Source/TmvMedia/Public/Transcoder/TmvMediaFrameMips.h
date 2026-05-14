@@ -28,19 +28,6 @@ struct FTmvMediaFrameTimeInfo
 	FTimespan FrameDuration;
 };
 
-namespace UE::TmvMedia::TimeUtils
-{
-	/**
-	 * Calculate the frame rate (num, den) for the given frame duration.
-	 * This function will consider the fractional frame rate as "drop frame".
-	 * 
-	 * @param InFrameDuration frame duration
-	 * @param InDefault Default frame rate returns in case duration is invalid.
-	 * @return Calculated frame rate.
-	 */
-	UE_API FFrameRate GetFrameRate(const FTimespan& InFrameDuration, const FFrameRate& InDefault = FFrameRate());
-}
-
 /**
  * Container of an array of frame mip buffers with time info for the transcoder pipeline.
  */

@@ -12,6 +12,7 @@ class IMediaTextureSample;
 class UMediaPlayer;
 class UMediaSource;
 class UMediaTexture;
+enum class EMediaEvent;
 struct FRHITextureDesc;
 struct FTmvMediaFrameTimeInfo;
 
@@ -45,6 +46,9 @@ protected:
 
 	/** CLose the player and associated resources. */
 	void Close(const UTmvMediaTranscodeJob* InParentJob);
+
+	/** Queries playback range, frame rate, frame duration, from the player if available. */
+	void TryUpdateMediaInfo();
 
 	/** Queries the player for the playback range, if it is available, will update local value. */
 	void TryUpdatePlaybackRange();
@@ -91,7 +95,15 @@ protected:
 	/** Internal MediaPlayer's OnBufferingCompleted callback function. */
 	UFUNCTION()
 	void OnMediaBufferingCompleted();
-	
+
+	/**
+	 * Handler for the player's low-level event multicast (FOnMediaEvent). Unlike the UFUNCTION
+	 * OnMediaOpened, this fires early enough during media open processing that a Seek issued
+	 * here lands before any auto-emitted first sample. Mirrors the seek-on-open pattern used by
+	 * FMovieSceneMediaData::HandleMediaPlayerEvent.
+	 */
+	void HandleMediaPlayerEvent(EMediaEvent Event);
+
 	/** Used to read in media. */
 	UPROPERTY()
 	TObjectPtr<UMediaPlayer> MediaPlayer;
@@ -110,6 +122,9 @@ protected:
 	/** How long a frame is. */
 	FTimespan MediaFrameDuration;
 
+	/** Media Frame Rate */
+	FFrameRate MediaFrameRate;
+
 	/** Playback range of the media. */
 	TRange<FTimespan> MediaPlaybackRange;
 
@@ -127,7 +142,7 @@ protected:
 
 	/**
 	 * Once the media is completed (MediaCompleted state), this counter keeps track of how many frames still in flight
-	 * we are waiting on before the job is completed (other stages). 
+	 * we are waiting on before the job is completed (other stages).
 	 */
 	int32 LastSubmittedCount = 0;
 
