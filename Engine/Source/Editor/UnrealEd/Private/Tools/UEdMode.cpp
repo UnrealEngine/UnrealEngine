@@ -282,7 +282,7 @@ void UEdMode::DestroyInteractiveToolsContexts()
 
 bool UEdMode::IsSnapRotationEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled;
+	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled();
 }
 
 void UEdMode::BindCommands()

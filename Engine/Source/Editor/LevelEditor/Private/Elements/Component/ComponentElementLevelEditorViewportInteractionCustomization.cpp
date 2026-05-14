@@ -227,7 +227,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 		FVector::FReal MaxComponentSum = -1.0f;
 		int32 MaxAxisIndex = -1;
 		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-		bool SnapScaleAfter = ViewportSettings->SnapScaleEnabled;
+		bool SnapScaleAfter = ViewportSettings->IsScaleSnappingEnabled();
 
 		//Found the number of active axis
 		//Found if we have to swap some sign
@@ -289,7 +289,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 			check(MaxAxisIndex != -1);
 
 			FVector::FReal AbsoluteScaleValue = InCurrentScale[MaxAxisIndex] + InOutScaleDelta[MaxAxisIndex];
-			if (ViewportSettings->SnapScaleEnabled)
+			if (ViewportSettings->IsScaleSnappingEnabled())
 			{
 				AbsoluteScaleValue = FMath::GridSnap(AbsoluteScaleValue, (FVector::FReal)GEditor->GetScaleGridSize());
 				SnapScaleAfter = false;

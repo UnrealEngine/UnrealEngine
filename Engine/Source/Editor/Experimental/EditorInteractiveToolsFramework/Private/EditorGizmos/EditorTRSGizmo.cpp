@@ -5797,11 +5797,12 @@ void UEditorTRSGizmo::CacheSnappingStates()
 {
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		bCachedTranslationSnap = Settings->GridEnabled;
-		bCachedRotationSnap = Settings->RotGridEnabled;
-		bCachedScaleSnap = Settings->SnapScaleEnabled;
+		const bool bSnappingActive = Settings->IsSnappingActive();
+		bCachedTranslationSnap = bSnappingActive && Settings->IsGridSnappingEnabled();
+		bCachedRotationSnap = bSnappingActive && Settings->IsRotGridSnappingEnabled();
+		bCachedScaleSnap = bSnappingActive && Settings->IsScaleSnappingEnabled();
 
-		bCachedSurfaceSnap = Settings->SnapToSurface.bEnabled;
+		bCachedSurfaceSnap = bSnappingActive && Settings->IsSurfaceSnappingEnabled();
 	}
 }
 
@@ -5810,16 +5811,17 @@ bool UEditorTRSGizmo::HasCurrentTRSSnappingChanged() const
 	bool bChanged = false;
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
+		const bool bSnappingActive = Settings->IsSnappingActive();
 		switch (CurrentMode)
 		{
 		case EGizmoTransformMode::Translate:
-			bChanged = bCachedTranslationSnap != Settings->GridEnabled;
+			bChanged = bCachedTranslationSnap != (bSnappingActive && Settings->IsGridSnappingEnabled());
 			break;
 		case EGizmoTransformMode::Rotate:
-			bChanged = bCachedRotationSnap != Settings->RotGridEnabled;
+			bChanged = bCachedRotationSnap != (bSnappingActive && Settings->IsRotGridSnappingEnabled());
 			break;
 		case EGizmoTransformMode::Scale:
-			bChanged = bCachedScaleSnap != Settings->SnapScaleEnabled;
+			bChanged = bCachedScaleSnap != (bSnappingActive && Settings->IsScaleSnappingEnabled());
 			break;
 		default:;
 		}
@@ -5832,7 +5834,7 @@ bool UEditorTRSGizmo::HasSurfaceSnappingChanged() const
 {
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		return bCachedSurfaceSnap != Settings->SnapToSurface.bEnabled;
+		return bCachedSurfaceSnap != (Settings->IsSnappingActive() && Settings->SnapToSurface.bEnabled);
 	}
 
 	return false;

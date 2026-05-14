@@ -25,6 +25,7 @@
 #include "UnrealEdGlobals.h"
 #include "SEditorViewport.h"
 #include "EditorViewportCommands.h"
+#include "LevelEditorActions.h"
 #include "SViewportToolBarIconMenu.h"
 #include "SViewportToolBarComboMenu.h"
 #include "ISettingsModule.h"
@@ -681,9 +682,18 @@ void STransformViewportToolBar::SetScaleGridSize( int32 InIndex )
 void STransformViewportToolBar::SetLayer2D( int32 Layer2DIndex )
 {
 	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-	ViewportSettings->bEnableLayerSnap = true;
+	const bool bWasLayerSnapEnabled = ViewportSettings->IsLayerSnappingEnabled();
 	ViewportSettings->ActiveSnapLayerIndex = Layer2DIndex;
-	ViewportSettings->PostEditChange();
+	if (bWasLayerSnapEnabled)
+	{
+		// SetLayerSnappingEnabled below would be idempotent — drive a single PostEditChange for the index field.
+		ViewportSettings->PostEditChange();
+	}
+	else
+	{
+		// SetLayerSnappingEnabled fires PostEditChange internally and broadcasts OnSnapTypeToggled.
+		ViewportSettings->SetLayerSnappingEnabled(true);
+	}
 }
 
 		
@@ -889,19 +899,19 @@ TSharedRef<SWidget> STransformViewportToolBar::FillScaleGridSnapMenu()
 
 ECheckBoxState STransformViewportToolBar::IsLocationGridSnapChecked() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->GridEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 ECheckBoxState STransformViewportToolBar::IsRotationGridSnapChecked() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 ECheckBoxState STransformViewportToolBar::IsLayer2DSnapChecked() const
 {
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 	const ULevelEditor2DSettings* Settings2D = GetDefault<ULevelEditor2DSettings>();
-	const bool bChecked = ViewportSettings->bEnableLayerSnap && Settings2D->SnapLayers.IsValidIndex(ViewportSettings->ActiveSnapLayerIndex);
+	const bool bChecked = ViewportSettings->IsLayerSnappingEnabled() && Settings2D->SnapLayers.IsValidIndex(ViewportSettings->ActiveSnapLayerIndex);
 	return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
@@ -913,38 +923,42 @@ EVisibility STransformViewportToolBar::IsLayer2DSnapVisible() const
 
 ECheckBoxState STransformViewportToolBar::IsScaleGridSnapChecked() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return GetDefault<ULevelEditorViewportSettings>()->IsScaleSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void STransformViewportToolBar::HandleToggleLocationGridSnap( ECheckBoxState InState )
 {
-	GUnrealEd->Exec( GEditor->GetEditorWorldContext().World(), *FString::Printf( TEXT("MODE GRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->GridEnabled ? 1 : 0 ) );
+	FLevelEditorActionCallbacks::HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::TranslateGridSnapTypeName);
 }
 
 void STransformViewportToolBar::HandleToggleRotationGridSnap(ECheckBoxState InState)
 {
-	GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? 1 : 0));
+	FLevelEditorActionCallbacks::HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::RotateGridSnapTypeName);
 }
 
 void STransformViewportToolBar::HandleToggleLayer2DSnap(ECheckBoxState InState)
 {
 	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
 	const ULevelEditor2DSettings* Settings2D = GetDefault<ULevelEditor2DSettings>();
-	if (!ViewportSettings->bEnableLayerSnap && (Settings2D->SnapLayers.Num() > 0))
+
+	const FName LayerSnapTypeName = LevelEditorViewportSettingsSnapNames::LayerSnapTypeName;
+	const bool bCurrentlyEnabled = ViewportSettings->IsSnapTypeEnabled(LayerSnapTypeName);
+
+	// Can't enable 2D layer snap without any configured layers. Matches the previous guard.
+	if (bCurrentlyEnabled || Settings2D->SnapLayers.Num() > 0)
 	{
-		ViewportSettings->bEnableLayerSnap = true;
-		ViewportSettings->ActiveSnapLayerIndex = FMath::Clamp(ViewportSettings->ActiveSnapLayerIndex, 0, Settings2D->SnapLayers.Num() - 1);
+		FLevelEditorActionCallbacks::HandleSnapTypeToggle(LayerSnapTypeName);
+		if (ViewportSettings->IsSnapTypeEnabled(LayerSnapTypeName))
+		{
+			ViewportSettings->ActiveSnapLayerIndex = FMath::Clamp(ViewportSettings->ActiveSnapLayerIndex, 0, Settings2D->SnapLayers.Num() - 1);
+			ViewportSettings->PostEditChange();
+		}
 	}
-	else
-	{
-		ViewportSettings->bEnableLayerSnap = false;
-	}
-	ViewportSettings->PostEditChange();
 }
 
 void STransformViewportToolBar::HandleToggleScaleGridSnap(ECheckBoxState InState)
 {
-	GUnrealEd->Exec( GEditor->GetEditorWorldContext().World(), *FString::Printf( TEXT("MODE SCALEGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled ? 1 : 0 ) );
+	FLevelEditorActionCallbacks::HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::ScaleGridSnapTypeName);
 }
 
 #undef LOCTEXT_NAMESPACE 
