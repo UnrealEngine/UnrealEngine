@@ -40,6 +40,8 @@
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
+#include "MVVM/SectionModelStorageExtension.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/Views/SOutlinerItemViewBase.h"
@@ -1062,17 +1064,56 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		MenuBuilder.EndSection();
 	}
 
-	if (TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakViewModel.ImplicitPin())
-	{ 
-		TViewModelSubListIterator<FSectionModel> Sections = SectionOwner->GetSectionModels().IterateSubList<FSectionModel>();
+	// Time Warp entry — anchored on any time-warp-capable section in the layer. For layers that
+	// wrap a child track (e.g. Control Rig), the sections live on the child track, and the
+	// section owner MakeTimeWarpMenuEntry needs is the child track model rather than the layer.
+	if (LayerExtension)
+	{
+		auto FindTimeWarpSection = [](auto&& Sections) -> UMovieSceneSection*
+		{
+			for (UMovieSceneSection* Section : Sections)
+			{
+				if (Section && Section->GetTimeWarp())
+				{
+					return Section;
+				}
+			}
+			return nullptr;
+		};
 
-		// Time warp entry (if applicable)
-		if (Sections && Cast<UMovieSceneSkeletalAnimationSection>(Sections->GetSection()))
+		UMovieSceneSection* TimeWarpAnchor = nullptr;
+		if (UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerExtension->GetRowIndex()))
+		{
+			if (Layer->HasChildTrack())
+			{
+				if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
+				{
+					TimeWarpAnchor = FindTimeWarpSection(ChildTrack->GetAllSections());
+				}
+			}
+			else
+			{
+				TimeWarpAnchor = FindTimeWarpSection(Layer->GetSections());
+			}
+		}
+
+		TViewModelPtr<ISectionOwnerExtension> SectionOwner;
+		if (TimeWarpAnchor)
+		{
+			TSharedPtr<FSequencerEditorViewModel> EditorVM       = WeakEditor.Pin();
+			FViewModelPtr                         RootModel      = EditorVM ? EditorVM->GetRootModel() : nullptr;
+			FSectionModelStorageExtension*        SectionStorage = RootModel ? RootModel->CastDynamic<FSectionModelStorageExtension>() : nullptr;
+			TSharedPtr<FSectionModel>             AnchorModel    = SectionStorage ? SectionStorage->FindModelForSection(TimeWarpAnchor) : nullptr;
+			if (AnchorModel)
+			{
+				SectionOwner = AnchorModel->GetParentSectionOwnerModel();
+			}
+		}
+
+		if (SectionOwner)
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
-			{
-				FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, Track);
-			}
+			FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, SectionOwner);
 			MenuBuilder.EndSection();
 		}
 	}
