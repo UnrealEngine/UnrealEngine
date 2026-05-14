@@ -26,7 +26,7 @@ namespace UE::GeometryCacheSchemaHandler::Private
 	using namespace UE::Interchange::USD;
 
 	void ConvertGeometryCacheNode(
-		const UE::FUsdPrim& InstanceProxyPrim,
+		const UE::FUsdPrim& Prim,
 		UInterchangeGeometryCacheNode* GeometryCacheNode,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
@@ -34,15 +34,14 @@ namespace UE::GeometryCacheSchemaHandler::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ConvertGeometryCacheNode)
 
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(InstanceProxyPrim);
-		const UE::FUsdStage Stage = PrototypePrim.GetStage();
-		const FString PrototypePrimPath = PrototypePrim.GetPrimPath().GetString();
+		const UE::FUsdStage Stage = Prim.GetStage();
+		const FString PrimPath = Prim.GetPrimPath().GetString();
 
-		GeometryCacheNode->SetPayLoadKey(PrototypePrimPath, EInterchangeMeshPayLoadType::ANIMATED);
+		GeometryCacheNode->SetPayLoadKey(PrimPath, EInterchangeMeshPayLoadType::ANIMATED);
 
 		int32 StartFrame = FMath::FloorToInt(Stage.GetStartTimeCode());
 		int32 EndFrame = FMath::CeilToInt(Stage.GetEndTimeCode());
-		UsdUtils::GetAnimatedMeshTimeCodes(Stage, PrototypePrimPath, StartFrame, EndFrame);
+		UsdUtils::GetAnimatedMeshTimeCodes(Stage, PrimPath, StartFrame, EndFrame);
 
 		double TimeCodesPerSecond = Stage.GetTimeCodesPerSecond();
 		if (TimeCodesPerSecond <= 0)
@@ -65,7 +64,7 @@ namespace UE::GeometryCacheSchemaHandler::Private
 		GeometryCacheNode->SetCustomEndFrame(EndFrame);
 		GeometryCacheNode->SetCustomFrameRate(TimeCodesPerSecond);
 
-		const bool bConstantTopology = UsdUtils::GetMeshTopologyVariance(PrototypePrim) != UsdUtils::EMeshTopologyVariance::Heterogenous;
+		const bool bConstantTopology = UsdUtils::GetMeshTopologyVariance(Prim) != UsdUtils::EMeshTopologyVariance::Heterogenous;
 		GeometryCacheNode->SetCustomHasConstantTopology(bConstantTopology);
 
 		// Note: Material assignments and some other attributes are handled by the GeomGprimSchemaHandler
@@ -173,11 +172,8 @@ namespace UE::Interchange::USD
 			}
 		}
 
-		// Go through the prototype (if any) so that we try reusing the same mesh asset node for different USD instances
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		const FString PrototypePrimPath = PrototypePrim.GetPrimPath().GetString();
-		const FString NewNodeUid = MeshPrefix + PrototypePrimPath;
-		const FString NewNodeName{PrototypePrim.GetName().ToString()};
+		const FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
+		const FString NewNodeName{Prim.GetName().ToString()};
 		UInterchangeGeometryCacheNode* GeometryCacheNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeGeometryCacheNode>(
 			*UsdContext.GetNodeContainer(),
 			NewNodeUid,

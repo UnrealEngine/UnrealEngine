@@ -65,9 +65,8 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
-
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
+		
+		UE::FUsdStage Stage = Prim.GetStage();
 
 		FString GroomPrimPath;
 		if (FUsdRelationship Relationship = Prim.GetRelationship(*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealGroomToBind)))
@@ -79,7 +78,7 @@ namespace UE::Interchange::USD
 			{
 				// Validate that the target prim is in fact a groom prim
 				const FSdfPath& TargetPrimPath = Targets[0];
-				FUsdPrim TargetPrim = Prim.GetStage().GetPrimAtPath(TargetPrimPath);
+				FUsdPrim TargetPrim = Stage.GetPrimAtPath(TargetPrimPath);
 				if (TargetPrim && UsdUtils::PrimHasSchema(TargetPrim, UnrealIdentifiers::GroomAPI))
 				{
 					GroomPrimPath = TargetPrimPath.GetString();
@@ -87,27 +86,26 @@ namespace UE::Interchange::USD
 			}
 		}
 
-		if (GroomPrimPath.IsEmpty())
+		UE::FUsdPrim GroomPrim = Stage.GetPrimAtPath(UE::FSdfPath{*GroomPrimPath});
+		if (!GroomPrim)
 		{
 			return false;
 		}
 
-		const FString PrototypePrimPath = PrototypePrim.GetPrimPath().GetString();
-		const FString NodeUid = MakeNodeUid(GroomBindingPrefix + PrototypePrimPath);
-		const FString NodeName{ PrototypePrim.GetName().ToString() + TEXT("_GroomBinding") }; // #ueent_todo: Groom + mesh + _Binding
+		const FString NodeUid = UsdContext.MakeAssetNodeUid(Prim, GroomBindingPrefix);
+		const FString NodeName = FString::Printf(TEXT("%s_%s_Binding"), *GroomPrim.GetName().ToString(), *Prim.GetName().ToString());
 		bool bCreated = false;
-		UInterchangeGroomBindingNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeGroomBindingNode>(*UsdContext.GetNodeContainer(), NodeUid, NodeName, &bCreated);
-		if (!AssetNode)
+		UInterchangeGroomBindingNode* GroomBindingAssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeGroomBindingNode>(*UsdContext.GetNodeContainer(), NodeUid, NodeName, &bCreated);
+		if (!GroomBindingAssetNode)
 		{
 			return false;
 		}
-
-		FString GroomUid = MakeNodeUid(GroomPrefix + GroomPrimPath);
+		UE::Interchange::USD::SetPrimPath(*GroomBindingAssetNode, Prim.GetPrimPath().GetString());		
 
 		if (bIsMesh)
 		{
-			const FString MeshNodeUid = MakeNodeUid(PrototypePrimPath);
-			AssetNode->SetTargetMeshDependencyUid(MeshNodeUid);
+			const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
+			GroomBindingAssetNode->SetTargetMeshDependencyUid(MeshNodeUid);
 		}
 		else
 		{
@@ -115,17 +113,18 @@ namespace UE::Interchange::USD
 			TArray<FUsdPrim> Children = Prim.GetChildren();
 			for (const FUsdPrim& Child : Children)
 			{
-				if (Child.GetTypeName() == TEXT("Mesh"))
+				if (Child.IsA(TEXT("Mesh")))
 				{
-					const FString MeshNodeUid = MakeNodeUid(Child.GetPrimPath().GetString());
-					AssetNode->SetTargetMeshDependencyUid(MeshNodeUid);
+					const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Child, MeshPrefix);
+					GroomBindingAssetNode->SetTargetMeshDependencyUid(MeshNodeUid);
 					break;
 				}
 			}
 
 		}
 
-		AssetNode->SetGroomDependencyUid(GroomUid);
+		FString GroomUid = UsdContext.MakeAssetNodeUid(GroomPrim, GroomPrefix);
+		GroomBindingAssetNode->SetGroomDependencyUid(GroomUid);
 
 		return true;
 	}

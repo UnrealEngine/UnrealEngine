@@ -87,7 +87,14 @@ namespace UE::Interchange::USD
 	 */
 	UE_API FString MakeRootBoneNodeUid(const FString& SkeletonPrimPath);
 
-	/** Produces a node UID meant to be used by mesh nodes that represent USD blend shapes. Internally calls MakeNodeUid(). */
+	/** Produces a node UID meant to be used by mesh nodes that represent USD blend shapes. Internally calls UsdContext.MakeAssetNodeUid(). */
+	UE_API FString GetMorphTargetMeshNodeUid(
+		const UInterchangeUsdContext& UsdContext,
+		const UE::FUsdPrim& MeshPrim,
+		int32 MeshBlendShapeIndex,
+		const FString& InbetweenName = FString{}
+	);
+	UE_DEPRECATED(5.8, "Use the other signature that receives the UsdContext")
 	UE_API FString GetMorphTargetMeshNodeUid(const FString& MeshPrimPath, int32 MeshBlendShapeIndex, const FString& InbetweenName = FString{});
 
 	/**
@@ -265,6 +272,12 @@ namespace UE::Interchange::USD
 	 *
 	 * Note: These names must also match what is set via MeshNode->SetSlotMaterialDependencyUid(SlotName, MaterialUid)
 	 */
+	 UE_API void FixMaterialSlotNames(
+		 FMeshDescription& MeshDescription,
+		 const TArray<UsdUtils::FUsdPrimMaterialSlot>& MeshAssingmentSlots,
+		 UInterchangeUsdContext& UsdContext
+	);
+	UE_DEPRECATED(5.8, "Use the other overload that receives a UsdContext");
 	UE_API void FixMaterialSlotNames(FMeshDescription& MeshDescription, const TArray<UsdUtils::FUsdPrimMaterialSlot>& MeshAssingmentSlots);
 
 	/**

@@ -97,6 +97,10 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 		{
 			if (IsCachableSkeletalMeshPrim(Prim, Category))
 			{
+				// Note: By manually fetching the prototype prim for deduplication this will not work with Pregen, where
+				// instancing-aware translation is disabled and we're supposed to go through UsdContext.MakeAssetNodeUid()
+				// to produce a deduplicated translated node uid. It's probably fine for now as we're still working on
+				// skeletal mesh instancing anyway
 				UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
 				if (const FString* CachedMeshUid = ImplicitPrototypePrimPathToCachedMeshUid.Find(PrototypePrim.GetPrimPath()))
 				{
@@ -726,6 +730,8 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 				MeshNode->SetAssetName(NodeName);
 				MeshNode->SetPayLoadKey(AssemblyRootPrim.GetPrimPath().GetString(), EInterchangeMeshPayLoadType::STATIC);
 				AccumulatedInfo.PrimAssetNodes.Add(MeshNode);
+				
+				UE::Interchange::USD::SetPrimPath(*MeshNode, AssemblyRootPrim.GetPrimPath().GetString());
 
 				for (const FString& PartUid : Result->GetMeshUidsForCategory(EMeshCategory::Part))
 				{
