@@ -30,6 +30,8 @@ DECLARE_CYCLE_STAT(TEXT("UpdatePing Time"), STAT_Ping_UpdatePingTime, STATGROUP_
 namespace UE::Net
 {
 
+FNetPing::FOnAlternatePingAddressReceivedSignature FNetPing::OnAlternatePingAddressReceivedDelegate;
+
 // CVars
 
 static TAutoConsoleVariable<int32> CVarNetPingEnabled(
@@ -63,6 +65,12 @@ static FAutoConsoleVariableRef CVarNetPingUDPPort(
 static TAutoConsoleVariable<int32> CVarNetPingTimeoutDisableThreshold(
 	TEXT("net.NetPingTimeoutDisableThreshold"), 15,
 	TEXT("The number of times to send an ICMP/UDP ping when at a failure/timeout rate of 100%, before giving up and disabling pings."));
+
+static int32 GNetPingMaxOverrideCount = 8;
+
+static FAutoConsoleVariableRef CVarNetPingMaxOverrideCount(
+	TEXT("net.NetPingMaxOverrideCount"), GNetPingMaxOverrideCount,
+	TEXT("Specifies the maximum number of times the ping address may be overridden before being ignored"));
 
 #if !UE_BUILD_SHIPPING
 static int32 GNetPingDebugDump = 0;
@@ -925,15 +933,38 @@ void FNetPing::HandleNetPingControlMessage(UNetConnection* Connection, ENetPingC
 					if (FNetPing* NetPing = Driver->ServerConnection->GetNetPing())
 					{
 						TArray<FString> Args;
-	
+
 						if (MessageStr.ParseIntoArray(Args, TEXT("=")) == 2 && Args[0].IsNumeric())
 						{
 							const EPingType PingType = static_cast<EPingType>(FCString::Atoi(*Args[0]));
 							FString& PingAddress = Args[1];
-	
+
 							if (IsValidPingType(PingType) && IsAddrValid(PingAddress))
 							{
-								NetPing->ServerSetPingAddress(PingType, PingAddress);
+								NetPing->ServerSetPingAddress(PingType, PingAddress, ENetPingTargetEndpoint::DefaultEndpoint);
+							}
+						}
+					}
+				}
+				else if (MessageType == ENetPingControlMessage::SetAlternatePingAddress)
+				{
+					if (FNetPing* NetPing = Driver->ServerConnection->GetNetPing())
+					{
+						TArray<FString> Args;
+
+						if (MessageStr.ParseIntoArray(Args, TEXT("=")) == 2 && Args[0].IsNumeric())
+						{
+							const EPingType PingType = static_cast<EPingType>(FCString::Atoi(*Args[0]));
+							FString& PingAddress = Args[1];
+
+							if (IsValidPingType(PingType) && IsAddrValid(PingAddress))
+							{
+								NetPing->ServerSetPingAddress(PingType, PingAddress, ENetPingTargetEndpoint::AlternateEndpoint);
+
+								if (NetPing->HasAlternatePingAddress(PingType))
+								{
+									OnAlternatePingAddressReceivedDelegate.Broadcast(Connection, PingType, PingAddress);
+								}
 							}
 						}
 					}
@@ -968,9 +999,15 @@ void FNetPing::HandleNetPingControlMessage(UNetConnection* Connection, ENetPingC
 	}
 }
 
-void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress)
+void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress, ENetPingTargetEndpoint TargetEndpoint /*= ENetPingTargetEndpoint::DefaultEndpoint*/)
 {
-	if (EnumHasAnyFlags(PingTypes, PingType) && OverridePingAddressCount < 8)
+	if (OverridePingAddressCount >= GNetPingMaxOverrideCount)
+	{
+		UE_LOGF(LogNet, Warning, "ServerSetPingAddress: OverridePingAddressCount %d exceeds GNetPingMaxOverrideCount: %d", OverridePingAddressCount, GNetPingMaxOverrideCount);
+		return;
+	}
+
+	if (EnumHasAnyFlags(PingTypes, PingType))
 	{
 		OverridePingAddressCount++;
 
@@ -978,11 +1015,19 @@ void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress)
 		{
 			if (PingAddress.Find(TEXT(":")) == INDEX_NONE)
 			{
-				UE_LOGF(LogNet, Log, "ServerSetPingAddress: EPingType::ICMP PingAddress: %ls", ToCStr(PingAddress));
+				if (TargetEndpoint != ENetPingTargetEndpoint::DefaultEndpoint)
+				{
+					UE_LOGF(LogNet, Log, "ServerSetPingAddress: EPingType::ICMP PingAddress: %ls", ToCStr(PingAddress));
 
-				OverridePingICMPAddress = PingAddress;
 
-				ResetPingValues(EPingType::ICMP);
+					OverridePingICMPAddress = PingAddress;
+
+					ResetPingValues(EPingType::ICMP);
+				}
+				else
+				{
+					UE_LOGF(LogNet, Warning, "ServerSetPingAddress: EPingType::ICMP does not currently support alternate ping endpoints");
+				}
 			}
 			else
 			{
@@ -996,21 +1041,25 @@ void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress)
 			if (PingAddress.Len() > 0)
 			{
 				TArray<FString> IPPort;
+				bool bUseAlternateAddress = (TargetEndpoint == ENetPingTargetEndpoint::AlternateEndpoint);
+
+				FString & OverridePingAddress = bUseAlternateAddress ? AlternatePingUDPQoSAddress : OverridePingUDPQoSAddress;
+				int32 & OverridePingPort = bUseAlternateAddress ? AlternatePingUDPQoSPort : OverridePingUDPQosPort;
 
 				if (PingAddress.ParseIntoArray(IPPort, TEXT(":")) <= 2)
 				{
 					if (IPPort[0].Len() > 0)
 					{
-						OverridePingUDPQoSAddress = IPPort[0];
+						OverridePingAddress = IPPort[0];
 					}
 
 					if (IPPort.Num() == 2 && IPPort[1].IsNumeric())
 					{
-						OverridePingUDPQosPort = FCString::Atoi(ToCStr(IPPort[1]));
+						OverridePingPort = FCString::Atoi(ToCStr(IPPort[1]));
 					}
 
 					UE_LOGF(LogNet, Log, "ServerSetPingAddress: EPingType::UDPQoS PingAddress: %ls, PingPort: %i",
-							ToCStr(OverridePingUDPQoSAddress), OverridePingUDPQosPort);
+							ToCStr(OverridePingAddress), OverridePingPort);
 
 					ResetPingValues(EPingType::UDPQoS);
 				}
@@ -1022,6 +1071,35 @@ void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress)
 			}
 		}
 	}
+}
+
+void FNetPing::UseAlternatePingAddress(EPingType PingType)
+{
+	if (PingType == EPingType::UDPQoS && !AlternatePingUDPQoSAddress.IsEmpty() &&
+		EnumHasAnyFlags(PingTypes, PingType))
+	{
+		OverridePingUDPQoSAddress = AlternatePingUDPQoSAddress;
+
+		if (AlternatePingUDPQoSPort != INDEX_NONE)
+		{
+			OverridePingUDPQosPort = AlternatePingUDPQoSPort;
+		}
+
+		UE_LOGF(LogNet, Log, "UseAlternatePingAddress: EPingType::UDPQoS PingAddress: %ls, PingPort: %i",
+				ToCStr(OverridePingUDPQoSAddress), OverridePingUDPQosPort);
+
+		ResetPingValues(EPingType::UDPQoS);
+	}
+}
+
+bool FNetPing::HasAlternatePingAddress(EPingType PingType) const
+{
+	if (PingType == EPingType::UDPQoS)
+	{
+		return !AlternatePingUDPQoSAddress.IsEmpty();
+	}
+
+	return false;
 }
 
 namespace Private
