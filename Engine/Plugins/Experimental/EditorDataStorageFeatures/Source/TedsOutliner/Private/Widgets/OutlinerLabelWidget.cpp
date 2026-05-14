@@ -94,6 +94,10 @@ void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataSto
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelHeaderConstructor>(
 		DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>());
+	
+	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelHeaderConstructor>(
+		DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
     	
 	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(
