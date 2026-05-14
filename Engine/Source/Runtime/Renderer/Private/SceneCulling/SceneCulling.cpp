@@ -171,7 +171,7 @@ static TAutoConsoleVariable<bool> CVarSceneCullingUseForceRebuildExplicitChunkBo
 
 static TAutoConsoleVariable<bool> CVarSceneCullingHierarchicalCPUCulling(
 	TEXT("r.SceneCulling.HierarchicalCPUCulling"), 
-	false, 
+	true, 
 	TEXT("Use to enable hierarchical CPU culling, which works for instanced things that have pre computed instance bounds."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
