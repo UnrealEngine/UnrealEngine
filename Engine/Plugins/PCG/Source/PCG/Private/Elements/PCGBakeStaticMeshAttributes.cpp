@@ -42,7 +42,7 @@ FString UPCGBakeStaticMeshAttributesSettings::GetAdditionalTitleInformation() co
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGMeshAttribute>())
 	{
-		return EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(Attribute)).ToString();
+		return EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(BakeParams.Attribute)).ToString();
 	}
 
 	return FString();
@@ -145,9 +145,9 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 			return true;
 		}
 
-		if (static_cast<uint32>(Settings->UVChannelIndex) >= NumTexCoords)
+		if (static_cast<uint32>(Settings->BakeParams.UVChannelIndex) >= NumTexCoords)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Context->LoadedMesh->GetFName()), NumTexCoords, Settings->UVChannelIndex), Context);
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Context->LoadedMesh->GetFName()), NumTexCoords, Settings->BakeParams.UVChannelIndex), Context);
 			return true;
 		}
 	}
@@ -155,13 +155,13 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 	if (!Context->RenderTarget)
 	{
 		UTextureRenderTarget2D* RenderTarget = FPCGContext::NewObject_AnyThread<UTextureRenderTarget2D>(Context);
-		RenderTarget->RenderTargetFormat = Settings->Format.GetValue();
+		RenderTarget->RenderTargetFormat = Settings->BakeParams.Format.GetValue();
 		RenderTarget->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		RenderTarget->bAutoGenerateMips = false;
 		RenderTarget->bCanCreateUAV = false;
 		// We write raw numeric attribute data (e.g. local positions), never a color. Force linear to avoid surprise if the user picks an 8-bit format.
 		RenderTarget->TargetGamma = 1.0f;
-		RenderTarget->InitAutoFormat(Settings->Resolution.X, Settings->Resolution.Y);
+		RenderTarget->InitAutoFormat(Settings->BakeParams.Resolution.X, Settings->BakeParams.Resolution.Y);
 		// The raster pass clears on bind via ERenderTargetLoadAction::EClear, so no init-time clear needed.
 		RenderTarget->UpdateResourceImmediate(false);
 
@@ -188,13 +188,13 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 		UnwrapParams.NumVerts = LOD.GetNumVertices();
 		UnwrapParams.NumTris = LOD.GetNumTriangles();
 		UnwrapParams.NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		UnwrapParams.UVChannelIndex = Settings->UVChannelIndex;
+		UnwrapParams.UVChannelIndex = Settings->BakeParams.UVChannelIndex;
 		UnwrapParams.bFullPrecisionUVs = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
-		UnwrapParams.Attribute = static_cast<PCGUnwrapMesh::EMeshAttribute>(Settings->Attribute);
-		UnwrapParams.Resolution = Settings->Resolution;
+		UnwrapParams.Attribute = static_cast<PCGUnwrapMesh::EMeshAttribute>(Settings->BakeParams.Attribute);
+		UnwrapParams.Resolution = Settings->BakeParams.Resolution;
 
 		// The coverage mask must remain crisp so it can be used as a sample-acceptance signal, other attributes can apply padding.
-		const int32 PaddingIterations = (Settings->Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->Padding;
+		const int32 PaddingIterations = (Settings->BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->BakeParams.Padding;
 
 		if (!UnwrapParams.PositionBufferRHI || !UnwrapParams.TexCoordBufferRHI || !UnwrapParams.IndexBufferRHI)
 		{

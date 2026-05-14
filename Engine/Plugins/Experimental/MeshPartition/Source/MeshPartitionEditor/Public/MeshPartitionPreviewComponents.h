@@ -15,6 +15,8 @@
 
 namespace UE::MeshPartition
 {
+class FMegaMeshCustomPreviewSceneProxy;
+
 /**
 * Subclass of static mesh component in order to customize the hit proxy, which needs to be custom to allow
 *  our visualizer to customize click handling for preview components (to route selection to base sections).
@@ -46,7 +48,10 @@ public:
 	void SetMeshData(MeshPartition::FMeshData&& InMeshData);
 
 	TSharedPtr<const FMeshData> GetMeshData() { return MeshData; }
-	
+
+	/** Returns the custom preview scene proxy if one has been created, otherwise nullptr. */
+	UE_API FMegaMeshCustomPreviewSceneProxy* GetCustomSceneProxy() const;
+
 	virtual int32 GetNumMaterials() const override { return 1; }
 	virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override;

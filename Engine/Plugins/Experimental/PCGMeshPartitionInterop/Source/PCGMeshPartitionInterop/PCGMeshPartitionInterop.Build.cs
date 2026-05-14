@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Landscape",
 					"PCG",
+					"PCGCompute",
 					"MeshPartition",
 					"GeometryCore",
 					"GeometryFramework",
