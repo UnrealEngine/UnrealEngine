@@ -78,7 +78,6 @@ enum class EWeightColorMode : uint8
 	Ramp,
 	BoneColors,
 	FullMaterial,
-	Polygroup,
 };
 
 // brush falloff mode
@@ -884,7 +883,6 @@ public:
 
 	// toggle the display of weights on the preview mesh (if false, uses the normal skeletal mesh material)
 	UE_API void SetDisplayVertexColors(bool bShowVertexColors=true);
-	UE_API void SetPolygroupDisplayMode(bool bEnable);
 	// set focus back to viewport so that hotkeys are immediately detected while hovering
 	UE_API void SetFocusInViewport() const;
 

@@ -2905,20 +2905,11 @@ void UMeshVertexAttributePaintToolBase::SetColorMode(EMeshVertexAttributePaintTo
 		ToolProperties->DisplayProperties.ColorMode = NewColorMode;
 		ToolProperties->SaveConfig();
 
-		const bool bIsPolygroup    = NewColorMode == EMeshVertexAttributePaintToolColorMode::Polygroup;
-		const bool bIsFullMaterial = NewColorMode == EMeshVertexAttributePaintToolColorMode::FullMaterial;
-		// Polygroup matches FullMaterial at the tool layer; the SceneProxy forces the
-		// vertex-color material via ColorOverrideMode == Polygroups.
-		UpdateMaterialMode((bIsFullMaterial || bIsPolygroup)
+		// FullMaterial shows the asset's real materials with no weight visualisation.
+		// Greyscale and Ramp swap to the vertex-color override material so the painted weights render.
+		UpdateMaterialMode(NewColorMode == EMeshVertexAttributePaintToolColorMode::FullMaterial
 			? EMeshEditingMaterialModes::ExistingMaterial
 			: EMeshEditingMaterialModes::VertexColor);
-
-		if (UDynamicMeshComponent* MeshComponent = Cast<UDynamicMeshComponent>(GetSculptMeshComponent()))
-		{
-			MeshComponent->SetColorOverrideMode(bIsPolygroup
-				? EDynamicMeshComponentColorOverrideMode::Polygroups
-				: EDynamicMeshComponentColorOverrideMode::None);
-		}
 
 		UpdatePreview();
 
@@ -2945,8 +2936,6 @@ void UMeshVertexAttributePaintToolBase::UpdateVertexColorOverlay(const TSet<int3
 			case EMeshVertexAttributePaintToolColorMode::Ramp:
 				return ToolProperties->DisplayProperties.ColorRamp.GetLinearColorValue(Value);
 			case EMeshVertexAttributePaintToolColorMode::FullMaterial:
-				return FLinearColor::White;
-			case EMeshVertexAttributePaintToolColorMode::Polygroup:
 				return FLinearColor::White;
 			}
 			return FLinearColor::White;
