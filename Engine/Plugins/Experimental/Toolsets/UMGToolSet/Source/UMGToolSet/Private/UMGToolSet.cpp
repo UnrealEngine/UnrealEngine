@@ -33,6 +33,7 @@
 #include "WidgetBlueprintExtension.h"
 #include "UMGEditorProjectSettings.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "UIComponentWidgetBlueprintExtension.h"
@@ -163,6 +164,107 @@ FUMGWidgetClassEntry MakeWidgetClassEntry(UClass* Class)
 	return Entry;
 }
 
+/** Returns true if the property should appear in the full widget description — edit-visible, non-transient. */
+bool ShouldEmitProperty(const FProperty* InProperty)
+{
+	if (!InProperty ||
+		!InProperty->HasAnyPropertyFlags(CPF_Edit) ||
+		InProperty->HasAnyPropertyFlags(CPF_Transient) ||
+		InProperty->HasAnyPropertyFlags(CPF_DisableEditOnTemplate))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+/** Serializes a single property value to string; returns empty if export fails. */
+FString ExportPropertyValue(const FProperty* InProperty, const UObject* Container, const UObject* CDO)
+{
+	if (!InProperty || !IsValid(Container))
+		return FString();
+
+	FString ValueStr;
+
+	const bool bExported = InProperty->ExportText_InContainer(0, ValueStr, Container, CDO,
+		const_cast<UObject*>(Container), PPF_None);
+
+	if (!bExported)
+	{
+		UE_LOG(LogUMGToolSet, Verbose, TEXT("GetWidgetDescription: ExportText returned false for %s on %s"),
+			*InProperty->GetName(), *Container->GetPathName());
+
+		return FString();
+	}
+	return ValueStr;
+}
+
+/** Renders one widget line (class, name, ref, properties, slot) into the full description output. */
+void RenderFullWidget(FStringBuilderBase& OutString, const UWidget* Widget, const int32 Depth, const FName SlotName, const int32 Index)
+{
+	if (!Widget)
+		return;
+
+	OutString.Append(FString::ChrN(Depth * 2, TEXT(' ')));
+
+	OutString.Appendf(TEXT("[%d] %s %s"),
+		Index,
+		*Widget->GetClass()->GetName(),
+		*Widget->GetFName().ToString());
+
+	const UClass* WidgetClass = Widget->GetClass();
+	const UObject* CDO = WidgetClass ? WidgetClass->GetDefaultObject(true) : nullptr;
+
+	for (TFieldIterator<FProperty> It(WidgetClass); It; ++It)
+	{
+		const FProperty* Prop = *It;
+
+		if (!ShouldEmitProperty(Prop))
+			continue;
+
+		const FString ValueStr = ExportPropertyValue(Prop, Widget, CDO);
+
+		if (ValueStr.IsEmpty())
+			continue;
+
+		OutString.Appendf(TEXT("  %s:%s"), *Prop->GetName(), *ValueStr);
+	}
+
+	if (IsValid(Widget->Slot))
+	{
+		if (const UClass* SlotClass = Widget->Slot->GetClass())
+		{
+			const UObject* SlotCDO = SlotClass->GetDefaultObject(true);
+
+			FString SlotInner;
+			for (TFieldIterator<FProperty> It(SlotClass); It; ++It)
+			{
+				const FProperty* SlotProp = *It;
+
+				if (!ShouldEmitProperty(SlotProp))
+					continue;
+
+				const FString ValueStr = ExportPropertyValue(SlotProp, Widget->Slot, SlotCDO);
+
+				if (ValueStr.IsEmpty())
+					continue;
+
+				if (!SlotInner.IsEmpty())
+					SlotInner.Append(TEXT(", "));
+
+				SlotInner.Appendf(TEXT("%s:%s"), *SlotProp->GetName(), *ValueStr);
+			}
+
+			if (!SlotInner.IsEmpty())
+				OutString.Appendf(TEXT("  slot:(%s)"), *SlotInner);
+		}
+	}
+
+	if (SlotName != NAME_None)
+		OutString.Appendf(TEXT("  # named-slot:%s"), *SlotName.ToString());
+
+	OutString.AppendChar(TEXT('\n'));
+}
 
 /**
  * Walks the blueprint-visible members declared on OldClass above UWidget/UUserWidget and
@@ -1258,4 +1360,78 @@ bool UUMGToolSet::CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint)
 	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 		TEXT("CompileWidgetBlueprint: Compilation failed. %s"), *Errors));
 	return false;
+}
+
+// ============================================================================
+// Widget Description
+// ============================================================================
+
+FUMGWidgetDescriptionResult UUMGToolSet::GetWidgetDescription(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget, int32 MaxDepth)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetDescription: WidgetBlueprint is null."));
+		return {};
+	}
+
+	if (!WidgetBlueprint->WidgetTree)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetDescription: WidgetBlueprint has no widget tree."));
+		return {};
+	}
+
+	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetDescription: StartWidget does not belong to the given WidgetBlueprint."));
+		return {};
+	}
+
+	if (MaxDepth < -1)
+	{
+		UE_LOG(LogUMGToolSet, Warning, TEXT("GetWidgetDescription: MaxDepth %d clamped to -1 (no limit)."), MaxDepth);
+		MaxDepth = -1;
+	}
+
+	FUMGWidgetDescriptionResult Result;
+	TStringBuilder<4096> Out;
+
+	FWidgetBlueprintOperationUtils::WalkWidgetTree(
+		WidgetBlueprint, StartWidget, MaxDepth,
+		[&](const UWidget* Widget, const int32 Depth, const FName SlotName)
+		{
+			UPanelWidget* Parent = Widget ? Widget->GetParent() : nullptr;
+			Result.Widgets.Add(Private::MakeWidgetInfo(
+				const_cast<UWidget*>(Widget),
+				Parent,
+				const_cast<UWidgetBlueprint*>(WidgetBlueprint)));
+
+			const int32 Index = Result.Widgets.Num() - 1;
+			Private::RenderFullWidget(Out, Widget, Depth, SlotName, Index);
+		});
+
+	Result.Description = FString(Out);
+	return Result;
+}
+
+int32 UUMGToolSet::GetWidgetTreeDepth(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: WidgetBlueprint is null."));
+		return -1;
+	}
+
+	if (!WidgetBlueprint->WidgetTree)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: WidgetBlueprint has no widget tree."));
+		return -1;
+	}
+
+	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: StartWidget does not belong to the given WidgetBlueprint."));
+		return -1;
+	}
+
+	return FWidgetBlueprintOperationUtils::ComputeWidgetTreeDepth(WidgetBlueprint, StartWidget);
 }
