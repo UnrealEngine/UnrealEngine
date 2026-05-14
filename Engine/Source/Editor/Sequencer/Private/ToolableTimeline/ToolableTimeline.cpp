@@ -873,15 +873,43 @@ bool FToolableTimeline::CanDeleteSelectedKeys() const
 
 void FToolableTimeline::SelectAllKeys()
 {
-	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
+	TSet<FSequencerSelectedKey> AllKeys;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : GetChannelModels())
 	{
-		return;
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		UMovieSceneSection* const Section = ChannelModel->GetSection();
+		if (!Section)
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle> KeyHandles;
+		KeyArea->GetKeyHandles(KeyHandles);
+
+		for (const FKeyHandle KeyHandle : KeyHandles)
+		{
+			AllKeys.Add(FSequencerSelectedKey(*Section, ChannelModel, KeyHandle));
+		}
 	}
 
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
+	const bool bSelectionChanged = KeySelection.SetSelectedKeys(AllKeys, /*bInSync=*/false);
+	const bool bSelectionStateChanged = KeySelection.ResetHoveredKeysAndSelectionPreview();
+
+	if (bSelectionChanged || bSelectionStateChanged)
 	{
-		CurveEditor->SelectAllKeys();
+		SyncSelectionToSequencerAndCurveEditor();
 	}
 }
 
