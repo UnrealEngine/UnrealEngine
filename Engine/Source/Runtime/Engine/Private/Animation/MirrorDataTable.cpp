@@ -129,45 +129,58 @@ FName UMirrorDataTable::GetMirrorName(FName InName, const TArray<FMirrorFindRepl
 {
 	FName ReplacedName = NAME_None;
 	FString InNameString = InName.ToString();
+	bool bFound = false;
+	
 	for (const FMirrorFindReplaceExpression& regExStr : MirrorFindReplaceExpressions)
 	{
 		FString FindString = regExStr.FindExpression.ToString();
 		FString ReplaceString = regExStr.ReplaceExpression.ToString();
-		if (regExStr.FindReplaceMethod == EMirrorFindReplaceMethod::Prefix)
-		{
-			// convert prefix expression to regex that matches start of string, prefix, and any number of characters
-			FindString = FindString + TEXT("([^}]*)");
-			FindString = TEXT("^") + FindString;
-			ReplaceString = ReplaceString + TEXT("$1");
 
-		}
-		else if (regExStr.FindReplaceMethod == EMirrorFindReplaceMethod::Suffix)
+		switch (regExStr.FindReplaceMethod)
 		{
-			// convert suffix expression to regex that matches any number of characters start, the suffix, and end of string
-			FindString = TEXT("([^}]*)") + FindString + TEXT("$");
-			ReplaceString = TEXT("$1") + ReplaceString;
-		}
+			case EMirrorFindReplaceMethod::Prefix:
 
-		FRegexPattern MatherPatter(FindString);
-		FRegexMatcher Matcher(MatherPatter, InNameString);
-		bool bFound = false;
-		while (Matcher.FindNext())
-		{
-			for (int32 CaptureIndex = 1; CaptureIndex < 10; CaptureIndex++)
-			{
-				FString CaptureResult = Matcher.GetCaptureGroup(CaptureIndex);
-				int32 CaptureBegin = Matcher.GetCaptureGroupBeginning(CaptureIndex);
-				int32 CaptureEnd = Matcher.GetCaptureGroupEnding(CaptureIndex);
-				FString CaptureRegion = CaptureResult.Mid(CaptureBegin, CaptureEnd - CaptureBegin);
-				if (CaptureResult.IsEmpty())
+				if (InNameString.StartsWith(FindString, ESearchCase::CaseSensitive))
 				{
-					break;
+					ReplaceString = ReplaceString + InNameString.Mid(FindString.Len());
+					bFound = true;
 				}
-				FString MatchString = FString::Printf(TEXT("$%i"), CaptureIndex);
-				ReplaceString = ReplaceString.Replace(*MatchString, *CaptureResult);
-			}
-			bFound = true;
+				break;
+			
+			case EMirrorFindReplaceMethod::Suffix:
+
+				if (InNameString.EndsWith(FindString, ESearchCase::CaseSensitive))
+				{
+					ReplaceString = InNameString.LeftChop(FindString.Len()) + ReplaceString;
+					bFound = true;
+				}
+				break;
+			
+			case EMirrorFindReplaceMethod::RegularExpression:
+
+				FRegexPattern MatherPatter(FindString);
+				FRegexMatcher Matcher(MatherPatter, InNameString);
+				while (Matcher.FindNext())
+				{
+					for (int32 CaptureIndex = 1; CaptureIndex < 10; CaptureIndex++)
+					{
+						FString CaptureResult = Matcher.GetCaptureGroup(CaptureIndex);
+						int32 CaptureBegin = Matcher.GetCaptureGroupBeginning(CaptureIndex);
+						int32 CaptureEnd = Matcher.GetCaptureGroupEnding(CaptureIndex);
+						FString CaptureRegion = CaptureResult.Mid(CaptureBegin, CaptureEnd - CaptureBegin);
+						if (CaptureResult.IsEmpty())
+						{
+							break;
+						}
+						FString MatchString = FString::Printf(TEXT("$%i"), CaptureIndex);
+						ReplaceString = ReplaceString.Replace(*MatchString, *CaptureResult);
+					}
+					bFound = true;
+				}
+				break;
 		}
+
+		// We found a match. Stop pattern matching.
 		if (bFound)
 		{
 			ReplacedName = *ReplaceString;
