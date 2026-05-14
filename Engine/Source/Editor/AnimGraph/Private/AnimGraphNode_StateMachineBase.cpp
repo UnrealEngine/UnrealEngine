@@ -773,6 +773,7 @@ void UAnimGraphNode_StateMachineBase::OnProcessDuringCompilation(IAnimBlueprintC
 			Rule.bAutomaticRemainingTimeRule = TransitionNode->bAutomaticRuleBasedOnSequencePlayerInState;
 			Rule.AutomaticRuleTriggerTime = TransitionNode->AutomaticRuleTriggerTime;
 			Rule.SyncGroupNameToRequireValidMarkersRule = TransitionNode->SyncGroupNameToRequireValidMarkersRule;
+			Rule.bOnlyEvaluateWhenActive = TransitionNode->bOnlyEvaluateWhenActive;
 
 			// Handle custom transition graphs
 			Rule.CustomResultNodeIndex = INDEX_NONE;
