@@ -88,6 +88,13 @@ namespace PCGComponent
 		true,
 		TEXT("Delete generated preview resources (actors) when PCG Component gets unloaded."));
 
+#if WITH_EDITOR
+	static TAutoConsoleVariable<bool> CVarEnableLocalRefreshForPCGComponentDependencies(
+		TEXT("pcg.EnableLocalRefreshForPCGComponentDependencies"),
+		true,
+		TEXT("When a partitioned component depends on another partitioned component, only react to local changes. Can be disabled if it has unwanted side effects."));
+#endif // WITH_EDITOR
+
 	[[nodiscard]] double RoundTrackingPriority(double InTrackingPriority)
 	{
 		// Round to 4 decimals (10^4)
@@ -542,6 +549,10 @@ FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGCompone
 
 	Modify(!IsInPreviewMode());
 
+#if WITH_EDITOR
+	LocalChangedBounds = FBox(EForceInit::ForceInit);
+#endif // WITH_EDITOR
+
 	// Clear prior to generation.
 	bProceduralInstancesInUse = false;
 
@@ -752,10 +763,38 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 
 		bDirtyGenerated = false;
 
+		bool bEnableLocalRefreshForPCGComponentDependencies = PCGComponent::CVarEnableLocalRefreshForPCGComponentDependencies.GetValueOnAnyThread();
+
+		if (bEnableLocalRefreshForPCGComponentDependencies)
+		{
+			// We want to use only the local bounds if the original component was not executed.
+			const UPCGGraph* Graph = GraphInstance ? GraphInstance->GetGraph() : nullptr;
+			
+			if (!ensure(Graph))
+			{
+				// Should never happen, but previous behavior if we were in this state would be to go through with the total bounds.
+				bEnableLocalRefreshForPCGComponentDependencies = false;
+			}
+			else
+			{
+				const bool bOriginalExecuted = !IsPartitioned() || !Graph || (Graph->IsHierarchicalGenerationEnabled() && Graph->GetDefaultGridSize() == PCGHiGenGrid::UnboundedGridSize());
+				if (IsLocalComponent() || bOriginalExecuted)
+				{
+					LocalChangedBounds = GetTotalBounds();
+				}
+
+				if (UPCGComponent* OriginalComponent = GetOriginalComponent(); OriginalComponent != this)
+				{
+					PCG::TScopeLock Lock(OriginalComponent->LocalChangedBoundsLock);
+					OriginalComponent->LocalChangedBounds += LocalChangedBounds;
+				}
+			}
+		}
+
 		// Notify Subsystem first, if it exists
 		if (Subsystem)
 		{
-			Subsystem->OnPCGGraphGenerated(this);
+			Subsystem->OnPCGGraphGenerated(this, bEnableLocalRefreshForPCGComponentDependencies ? LocalChangedBounds : TOptional<FBox>{});
 		}
 #endif
 
@@ -799,6 +838,10 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 	}
 #endif
+
+#if WITH_EDITOR
+	LocalChangedBounds = FBox(EForceInit::ForceInit);
+#endif // WITH_EDITOR
 }
 
 void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
@@ -908,6 +951,8 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 #if WITH_EDITOR
 	// On abort, there may be ignores still registered, silently remove these.
 	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/false);
+
+	LocalChangedBounds = FBox(EForceInit::ForceInit);
 #endif
 
 	if (bCleanupUnusedResources)

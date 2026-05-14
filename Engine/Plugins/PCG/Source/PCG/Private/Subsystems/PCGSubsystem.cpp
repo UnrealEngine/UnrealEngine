@@ -2082,9 +2082,9 @@ void UPCGSubsystem::OnPCGGraphStartGenerating(IPCGGraphExecutionSource* InExecut
 	TrackingManager->OnPCGGraphStartsGenerating(InExecutionSource);
 }
 
-void UPCGSubsystem::OnPCGGraphGenerated(IPCGGraphExecutionSource* InExecutionSource)
+void UPCGSubsystem::OnPCGGraphGenerated(IPCGGraphExecutionSource* InExecutionSource, TOptional<FBox> OptionalExecutionBounds)
 {
-	TrackingManager->OnPCGGraphGeneratedOrCleaned(InExecutionSource);
+	TrackingManager->OnPCGGraphGeneratedOrCleaned(InExecutionSource, MoveTemp(OptionalExecutionBounds));
 }
 
 void UPCGSubsystem::OnPCGGraphCleaned(IPCGGraphExecutionSource* InExecutionSource)
