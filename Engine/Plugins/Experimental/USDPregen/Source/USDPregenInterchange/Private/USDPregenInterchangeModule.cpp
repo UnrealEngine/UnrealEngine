@@ -25,17 +25,15 @@
 #include "InterchangeUsdTranslator.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
-#include "HAL/IConsoleManager.h"
-#include "Modules/ModuleManager.h"
-
-#include "UObject/SavePackage.h"
-#include "Misc/PackageName.h"
-#include "ObjectTools.h"
-
+#include "AssetCompilingManager.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
-
-#include "AssetCompilingManager.h"
+#include "FileHelpers.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUSDPregenInterchange, Log, All);
 
@@ -450,66 +448,88 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 	// Save packages, if requested.
 	const bool bAutoSavePackages = Task.bAutoSavePackages;
-	ImportAssetParameters.OnAssetsImportDoneNative.BindLambda([bAutoSavePackages, SavedPackageFilePaths, bSuccess, FilePath]
+	const bool bAutomated = Task.bAutomated;
+	ImportAssetParameters.OnAssetsImportDoneNative.BindLambda([bAutoSavePackages, bAutomated, SavedPackageFilePaths, bSuccess, FilePath]
 	(const TArray<UObject*>& ImportedAssets)
 		{
-			if (!bAutoSavePackages)
+			if (!bAutoSavePackages || !bAutomated)
 			{
 				return;
 			}
 
-			FAssetCompilingManager::Get().FinishCompilationForObjects(ImportedAssets);
-
-			TSet<UPackage*> Packages;
-
-			for (UObject* Obj : ImportedAssets)
+			// Scope saving to the configured import content directory so we never touch random
+			// unsaved assets that happen to be dirty in the worker's project. If the setting is
+			// empty we cannot safely scope, so skip saving entirely rather than saving everything.
+			FString ImportContentPath = GetDefault<UUSDPregenSettings>()->ImportContentPath.Path;
+			if (ImportContentPath.IsEmpty())
 			{
-				if (Obj)
-				{
-					if (UTexture* Texture = Cast<UTexture>(Obj))
-					{
-						Texture->UpdateResource();
-					}
+				*bSuccess = false;
+				UE_LOG(LogUSDPregenInterchange, Warning, TEXT("Pregen ImportContentPath is empty; skipping auto-save of packages for %s"), *FilePath);
+				return;
+			}
+			if (!ImportContentPath.EndsWith(TEXT("/")))
+			{
+				ImportContentPath += TEXT("/");
+			}
 
-					ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(Obj);
-					Packages.Add(Obj->GetOutermost());
+			// Collect dirty packages under the import content path.
+			//
+			// Ideally we'd use the provided list of ImportedAssets, but we run into trouble with the
+			// VT/nonVT textures that are produced on-demand by InterchangeMaterialFactory's
+			// GetVirtualTextureStreamingMatchedTexture() function. Those UObjects are additional to the
+			// main UObject the factory produces, and don't get properly registered on the AsyncHelper
+			// like the main object does from FTaskImportObject_GameThread. This means those VT/nonVT
+			// textures will be missing from the ImportedAssets list, and we'd otherwise miss saving them.
+			//
+			// In the future we can hopefully register these ancillary objects properly so that they
+			// naturally show up on the ImportedAssets list.
+			TArray<UPackage*> DirtyPackages;
+			FEditorFileUtils::GetDirtyPackages(
+				DirtyPackages,
+				[&ImportContentPath](UPackage* Package) -> bool
+				{
+					// Return true to IGNORE the package (not inside the pregen content folder path)
+					return !Package || !Package->GetName().StartsWith(ImportContentPath);
 				}
+			);
+
+			TArray<UObject*> DirtyAssets;
+			DirtyAssets.Reserve(DirtyPackages.Num());
+			for (UPackage* Package : DirtyPackages)
+			{
+				if (UObject* Asset = Package->FindAssetInPackage(RF_Public | RF_Standalone))
+				{
+					DirtyAssets.Add(Asset);
+				}
+			}
+
+			FAssetCompilingManager::Get().FinishCompilationForObjects(DirtyAssets);
+
+			for (UObject* Asset : DirtyAssets)
+			{
+				if (UTexture* Texture = Cast<UTexture>(Asset))
+				{
+					Texture->UpdateResource();
+				}
+				ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(Asset);
+			}
+
+			const bool bOnlyDirty = true;
+			if (!UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, bOnlyDirty))
+			{
+				*bSuccess = false;
+				UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to save one or more packages while processing file %s"), *FilePath);
+				return;
 			}
 
 			TArray<FString> PackageFilePaths;
-			PackageFilePaths.Reserve(ImportedAssets.Num());
-
-			for (UPackage* Package : Packages)
+			PackageFilePaths.Reserve(DirtyPackages.Num());
+			for (UPackage* Package : DirtyPackages)
 			{
-				Package->MarkPackageDirty();
-
-				FString Filename =
-					FPackageName::LongPackageNameToFilename(
-						Package->GetName(),
-						FPackageName::GetAssetPackageExtension());
-
-				FSavePackageArgs Args;
-				Args.TopLevelFlags = RF_Public | RF_Standalone;
-				Args.SaveFlags = SAVE_None;
-				Args.Error = GError;
-
-				if (!UPackage::SavePackage(Package, nullptr, *Filename, Args))
-				{
-					*bSuccess = false;
-					break;
-				}
-
-				PackageFilePaths.Add(Filename);
+				PackageFilePaths.Add(FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension()));
 			}
 
-			if (*bSuccess)
-			{
-				*SavedPackageFilePaths = PackageFilePaths;
-			}
-			else
-			{
-				UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to save one or more packages while processing file %s"), *FilePath);
-			}
+			*SavedPackageFilePaths = PackageFilePaths;
 		});
 
 	// Completion callback: store all accumulated manifests, optionally persist them,
