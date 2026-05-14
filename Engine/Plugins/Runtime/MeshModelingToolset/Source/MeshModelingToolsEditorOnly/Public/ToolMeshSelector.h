@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "InputState.h"
 #include "MeshDescription.h"
 #include "GroupTopology.h"
+#include "Selection/PolygonSelectionMechanic.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectPtr.h"
 
@@ -19,6 +21,7 @@ class FCanvas;
 class FEditorViewportClient;
 class IToolsContextRenderAPI;
 class UInteractiveTool;
+class ULocalDoubleClickInputBehavior;
 class UPolygonSelectionMechanic;
 class UPreviewMesh;
 class UWorld;
@@ -110,8 +113,33 @@ private:
 
 	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> MeshSpatial = nullptr;
 	TUniquePtr<UE::Geometry::FTriangleGroupTopology> SelectionTopology = nullptr;
+	// Optional polygroup topology pushed to UToolMeshSelectorSelectionMechanic to enable
+	// the edge-loop gesture (the mechanic's primary FTriangleGroupTopology can't drive it).
+	TUniquePtr<UE::Geometry::FGroupTopology> PolygroupTopology = nullptr;
 
 	TArray<VertexIndex> SelectedVerticesInternal;
+};
+
+UCLASS(MinimalAPI)
+class UToolMeshSelectorSelectionMechanic : public UPolygonSelectionMechanic
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual void Setup(UInteractiveTool* ParentToolIn) override;
+
+	// Provide a polygroup topology for the shift+double-click edge-loop gesture. Pointer
+	// is borrowed; the caller (UToolMeshSelector) owns the lifetime. Pass nullptr to disable.
+	UE_API void SetPolygroupTopology(const UE::Geometry::FGroupTopology* InPolygroupTopology);
+
+private:
+	FInputRayHit OnEdgeLoopDoubleClickHit(const FInputDeviceRay& ClickPos);
+	void OnEdgeLoopDoubleClicked(const FInputDeviceRay& ClickPos);
+
+	UPROPERTY()
+	TObjectPtr<ULocalDoubleClickInputBehavior> EdgeLoopDoubleClickBehavior;
+
+	const UE::Geometry::FGroupTopology* LoopWalkTopology = nullptr;
 };
 
 #undef UE_API
