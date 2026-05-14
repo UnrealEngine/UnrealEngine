@@ -90,6 +90,76 @@ namespace Private
 		return nullptr;
 	}
 
+	void WalkImpl(
+		const UWidget* Widget, const int32 Depth, const FName SlotName,
+		const int32 MaxDepth, const TFunctionRef<void(const UWidget*, int32, FName)>& Visitor,
+		TSet<const UWidget*>& Visited)
+	{
+		if (!Widget || Visited.Contains(Widget))
+			return;
+
+		Visited.Add(Widget);
+
+		Visitor(Widget, Depth, SlotName);
+
+		if (MaxDepth >= 0 && Depth >= MaxDepth)
+			return;
+
+		if (const UPanelWidget* Panel = Cast<const UPanelWidget>(Widget))
+		{
+			for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
+			{
+				WalkImpl(Panel->GetChildAt(i), Depth + 1, NAME_None, MaxDepth, Visitor, Visited);
+			}
+		}
+
+		if (const INamedSlotInterface* NamedSlot = Cast<const INamedSlotInterface>(Widget))
+		{
+			TArray<FName> SlotNames;
+			NamedSlot->GetSlotNames(SlotNames);
+
+			for (const FName& ChildSlotName : SlotNames)
+			{
+				if (const UWidget* Content = NamedSlot->GetContentForSlot(ChildSlotName))
+				{
+					WalkImpl(Content, Depth + 1, ChildSlotName, MaxDepth, Visitor, Visited);
+				}
+			}
+		}
+	}
+
+	int32 ComputeDepthImpl(const UWidget* Widget, TSet<const UWidget*>& Visited)
+	{
+		if (!Widget || Visited.Contains(Widget))
+			return 0;
+
+		Visited.Add(Widget);
+
+		int32 MaxChild = -1;
+		if (const UPanelWidget* Panel = Cast<const UPanelWidget>(Widget))
+		{
+			for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
+			{
+				MaxChild = FMath::Max(MaxChild, ComputeDepthImpl(Panel->GetChildAt(i), Visited));
+			}
+		}
+
+		if (const INamedSlotInterface* NamedSlot = Cast<const INamedSlotInterface>(Widget))
+		{
+			TArray<FName> SlotNames;
+			NamedSlot->GetSlotNames(SlotNames);
+
+			for (const FName& ChildSlotName : SlotNames)
+			{
+				if (const UWidget* Content = NamedSlot->GetContentForSlot(ChildSlotName))
+				{
+					MaxChild = FMath::Max(MaxChild, ComputeDepthImpl(Content, Visited));
+				}
+			}
+		}
+
+		return MaxChild + 1;
+	}
 }
 
 bool FWidgetBlueprintOperationUtils::DoesPropertyExistInClass(UClass* Class, FProperty* Property, FText& OutError)
@@ -1627,6 +1697,34 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(UWidgetBlueprint
 
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	return true;
+}
+
+void FWidgetBlueprintOperationUtils::WalkWidgetTree(
+	const UWidgetBlueprint* WidgetBlueprint,
+	const UWidget* StartWidget,
+	int32 MaxDepth,
+	TFunctionRef<void(const UWidget* Widget, int32 Depth, FName SlotName)> Visitor)
+{
+	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree) return;
+
+	const UWidget* Root = StartWidget ? StartWidget : WidgetBlueprint->WidgetTree->RootWidget;
+	if (!Root) return;
+
+	TSet<const UWidget*> Visited;
+	Private::WalkImpl(Root, 0, NAME_None, MaxDepth, Visitor, Visited);
+}
+
+int32 FWidgetBlueprintOperationUtils::ComputeWidgetTreeDepth(
+	const UWidgetBlueprint* WidgetBlueprint,
+	const UWidget* StartWidget)
+{
+	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree) return -1;
+
+	const UWidget* Root = StartWidget ? StartWidget : WidgetBlueprint->WidgetTree->RootWidget;
+	if (!Root) return 0;
+
+	TSet<const UWidget*> Visited;
+	return Private::ComputeDepthImpl(Root, Visited);
 }
 
 #undef LOCTEXT_NAMESPACE

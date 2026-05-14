@@ -182,6 +182,34 @@ public:
 	 */
 	static UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType, FText& OutErrorMessage);
 
+	// ---- Widget Tree Traversal ----
+
+	/**
+	 * Depth-first walk of a widget tree. Calls Visitor once per widget in order.
+	 * Handles panel children and named slot content. Cycle-safe.
+	 *
+	 * @param WidgetBlueprint  Blueprint to traverse.
+	 * @param StartWidget      nullptr = walk from root widget.
+	 * @param MaxDepth         -1 = no limit; 0 = StartWidget only; N = N levels of descent.
+	 * @param Visitor          Called per widget: (Widget, Depth, SlotName).
+	 *                         Depth is 0 at StartWidget. SlotName is NAME_None for panel
+	 *                         children; the named slot name for named slot content.
+	 */
+	static UE_API void WalkWidgetTree(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget,
+		int32 MaxDepth,
+		TFunctionRef<void(const UWidget* Widget, int32 Depth, FName SlotName)> Visitor);
+
+	/**
+	 * Returns the maximum depth of the widget tree from StartWidget.
+	 * A leaf = 0; a node with one level of children = 1.
+	 * Returns -1 if WidgetBlueprint or its WidgetTree is null.
+	 */
+	static UE_API int32 ComputeWidgetTreeDepth(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget = nullptr);
+
 private:
 	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);
 

@@ -157,6 +157,21 @@ struct FUMGWidgetTreeInfo
 	TArray<FUMGWidgetInfo> Widgets;
 };
 
+/** Return value of GetWidgetDescription. */
+USTRUCT(BlueprintType)
+struct FUMGWidgetDescriptionResult
+{
+	GENERATED_BODY()
+
+	/** Human-readable tree. Each line is prefixed [N] where N is the 0-based index into Widgets. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString Description;
+
+	/** Flat walk-order list. result.Widgets[N] corresponds to line [N] in Description. Same entries as GetWidgets. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FUMGWidgetInfo> Widgets;
+};
+
 /** Widget class entry for ListWidgetClasses and GetWidgetClassInfo. */
 USTRUCT(BlueprintType)
 struct FUMGWidgetClassEntry
@@ -409,6 +424,33 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
+
+	// ---- Widget Description ----
+
+	/**
+	 * Full property dump of every widget in the tree.
+	 * Each line: [N] Type Name  Prop:Value ...  slot:(SlotProp:Value ...)
+	 * N is the 0-based index into result.Widgets -- use result.Widgets[N] to get the widget ref without text parsing.
+	 *
+	 * Same indentation format as GetTaggedWidgetDescription; richer per-widget detail.
+	 *
+	 * @param WidgetBlueprint  The WBP asset.
+	 * @param StartWidget      nullptr = full tree from root.
+	 * @param MaxDepth         -1 = no limit; 0 = StartWidget only; N = N levels.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMGToolSet|WidgetDescription")
+	static FUMGWidgetDescriptionResult GetWidgetDescription(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget = nullptr, int32 MaxDepth = -1);
+
+	/**
+	 * Returns the maximum depth of the widget tree. Depth: root with no children = 0; root + children = 1; etc.
+	 *
+	 * @return Depth as int32; -1 on error.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|WidgetDescription")
+	static int32 GetWidgetTreeDepth(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget = nullptr);
+
 
 	// ---- UI Components ----
 
