@@ -323,3 +323,41 @@ void UCineSplineMetadata::Fixup(int32 NumPoints, USplineComponent* SplineComp)
 	FixupCurve(PointRotation, Defaults.DefaultPointRotation, NumPoints);
 #endif
 }
+
+#if WITH_EDITOR
+void UCineSplineMetadata::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FProperty* TouchedProperty = PropertyChangedEvent.Property;
+	const FName TouchedName = TouchedProperty ? TouchedProperty->GetFName() : NAME_None;
+
+	static const FName AbsolutePositionName = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, AbsolutePosition);
+	static const FName FocalLengthName      = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocalLength);
+	static const FName ApertureName         = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, Aperture);
+	static const FName FocusDistanceName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocusDistance);
+	static const FName PointRotationName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, PointRotation);
+	static const FName SplineCurvesName     = GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves);
+
+	const bool bNeedsFixup =
+		TouchedProperty == nullptr ||
+		TouchedName == AbsolutePositionName ||
+		TouchedName == FocalLengthName ||
+		TouchedName == ApertureName ||
+		TouchedName == FocusDistanceName ||
+		TouchedName == PointRotationName ||
+		TouchedName == SplineCurvesName;
+
+	if (bNeedsFixup)
+	{
+		if (UCineSplineComponent* OwningSpline = GetTypedOuter<UCineSplineComponent>())
+		{
+			const int32 NumOfPoints = OwningSpline->GetNumberOfSplinePoints();
+			if (NumOfPoints > 0)
+			{
+				Fixup(NumOfPoints, OwningSpline);
+			}
+		}
+	}
+}
+#endif

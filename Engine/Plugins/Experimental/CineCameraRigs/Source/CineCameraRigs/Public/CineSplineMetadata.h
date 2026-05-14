@@ -73,6 +73,10 @@ public:
 	UE_API virtual void Reset(int32 NumPoints) override;
 	UE_API virtual void Fixup(int32 NumPoints, USplineComponent* SplineComp) override;
 
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	UPROPERTY(EditAnywhere, Category = "Point")
 	FInterpCurveFloat AbsolutePosition;
 
