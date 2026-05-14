@@ -1509,12 +1509,18 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 	int32 DenseUVIndex = 0;
 	for (int32 ElementID : UVOverlay->ElementIndicesItr())
 	{
+		const int32 ParentVertexID = UVOverlay->GetParentVertex(ElementID);
+		if (ParentVertexID == Geometry::FDynamicMesh3::InvalidID)
+		{
+			// Orphan element (live in the overlay pool but never bound to a triangle). Safe to skip:
+			// no triangle references it, so UVElementIDToDenseIndex[ElementID] won't be read below.
+			continue;
+		}
+
 		FVector2f UV = UVOverlay->GetElement(ElementID);
 		SectionUVs.Add(UV);
 
-		// Get parent vertex ID for this UV element, then convert to dense index
-		int32 ParentVertexID = UVOverlay->GetParentVertex(ElementID);
-		int32 DenseVertexIdx = VertexIDToIndex[ParentVertexID];
+		const int32 DenseVertexIdx = VertexIDToIndex[ParentVertexID];
 		UVElementToVertexID.Add(DenseVertexIdx);
 
 		UVElementIDToDenseIndex[ElementID] = DenseUVIndex++;
