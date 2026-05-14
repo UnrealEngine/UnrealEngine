@@ -1753,7 +1753,7 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetValueSorter(Sorter);
 		Column.SetInitialSortMode(EColumnSortMode::Descending);
 
-		Column.SetAggregation(ETableColumnAggregation::Sum);
+		Column.SetAggregation(ETableColumnAggregation::None);
 
 		AddColumn(ColumnRef);
 	}
