@@ -4,6 +4,7 @@
 
 #include "CompositeActor.h"
 #include "CompositeEditorStyle.h"
+#include "Components/CompositeViewProjectionComponent.h"
 #include "Customizations/CompositeCustomizationHelpers.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -14,6 +15,7 @@
 #include "SCompositePanelLayerTree.h"
 #include "SCompositePassTreePanel.h"
 #include "ScopedTransaction.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Customizations/CompositeLayerCustomization.h"
@@ -124,6 +126,92 @@ public:
 
 		TSharedPtr<IPropertyHandle> CameraActorHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor));
 		CompositeCustomizationHelpers::CustomizeCameraActorProperty(DetailBuilder, CameraActorHandle);
+
+		// Surface the view projection component's bIsEnabled at the top of the Composite advanced section
+		// so users can toggle it without drilling into the component.
+		CompositeCategory.AddCustomRow(LOCTEXT("EnableCameraProjectionFilterText", "Enable Camera Projection"), /*bForAdvanced=*/ true)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("EnableCameraProjectionLabel", "Enable Camera Projection"))
+				.ToolTipText(LOCTEXT("EnableCameraProjectionTooltip", "Convenience toggle that drives the enabled state of the Composite Actor's Camera View Projection component.\nDisabling it detaches the projection source from the camera, freezing the Material Parameter Collection at its last value."))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked(this, &FCompositeActorPanelDetailCustomization::GetCameraProjectionEnabledState)
+				.OnCheckStateChanged(this, &FCompositeActorPanelDetailCustomization::OnCameraProjectionEnabledChanged)
+			];
+	}
+
+private:
+	ECheckBoxState GetCameraProjectionEnabledState() const
+	{
+		TOptional<bool> Aggregate;
+		for (const TWeakObjectPtr<UObject>& WeakObject : ObjectsBeingCustomized)
+		{
+			ACompositeActor* Actor = Cast<ACompositeActor>(WeakObject.Get());
+			if (!Actor)
+			{
+				continue;
+			}
+
+			UCompositeViewProjectionComponent* Component = Actor->GetComponentByClass<UCompositeViewProjectionComponent>();
+			if (!Component)
+			{
+				continue;
+			}
+
+			if (!Aggregate.IsSet())
+			{
+				Aggregate = Component->bIsEnabled;
+			}
+			else if (Aggregate.GetValue() != Component->bIsEnabled)
+			{
+				return ECheckBoxState::Undetermined;
+			}
+		}
+
+		if (!Aggregate.IsSet())
+		{
+			return ECheckBoxState::Unchecked;
+		}
+		return Aggregate.GetValue() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void OnCameraProjectionEnabledChanged(ECheckBoxState NewState)
+	{
+		if (NewState == ECheckBoxState::Undetermined || GetCameraProjectionEnabledState() == NewState)
+		{
+			return;
+		}
+
+		const bool bNewValue = (NewState == ECheckBoxState::Checked);
+
+		FProperty* Property = FindFProperty<FProperty>(UCompositeViewProjectionComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeViewProjectionComponent, bIsEnabled));
+		FPropertyChangedEvent PropertyEvent(Property, EPropertyChangeType::ValueSet);
+
+		FScopedTransaction Transaction(LOCTEXT("SetEnableCameraProjection", "Set Enable Camera Projection"));
+
+		for (const TWeakObjectPtr<UObject>& WeakObject : ObjectsBeingCustomized)
+		{
+			ACompositeActor* Actor = Cast<ACompositeActor>(WeakObject.Get());
+			if (!Actor)
+			{
+				continue;
+			}
+
+			UCompositeViewProjectionComponent* Component = Actor->GetComponentByClass<UCompositeViewProjectionComponent>();
+			if (!Component || Component->bIsEnabled == bNewValue)
+			{
+				continue;
+			}
+
+			Component->PreEditChange(Property);
+			Component->bIsEnabled = bNewValue;
+			Component->PostEditChangeProperty(PropertyEvent);
+		}
 	}
 
 private:
