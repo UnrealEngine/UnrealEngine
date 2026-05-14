@@ -94,6 +94,27 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API TArray<UScriptStruct*> GetDerivedStructs(UScriptStruct* BaseStruct);
+
+	/*
+	 * Undo the most recent transaction on the global undo stack.
+	 *
+	 * Companion to UKismetSystemLibrary's BeginTransaction / EndTransaction /
+	 * CancelTransaction, which cover starting and finalizing transactions but
+	 * stop short of actually reverting them: CancelTransaction only discards
+	 * the undo-stack entry without applying the inverse, so any modifications
+	 * a partial transaction made to UObjects survive. Used by
+	 * programmatic.execute_tool_script to roll back scripts that error out
+	 * partway through.
+	 *
+	 * @param bCanRedo If true, the undone transaction stays on the redo stack.
+	 *        If false (default), it is removed entirely so a rolled-back
+	 *        script leaves no trace on the undo history.
+	 * @return True if a transaction was undone; false if there was nothing to
+	 *         undo or the editor is in a state that prevents undo (e.g. saving
+	 *         a package, GC running, or no GEditor).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool UndoTransaction(bool bCanRedo = false);
 };
 
 #undef UE_API

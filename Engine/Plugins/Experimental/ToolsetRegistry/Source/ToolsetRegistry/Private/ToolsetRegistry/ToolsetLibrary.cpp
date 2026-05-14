@@ -13,6 +13,8 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
 
+#include "Editor.h"
+
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetJson.h"
@@ -198,4 +200,13 @@ TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStr
 		}
 	}
 	return DerivedStructs;
+}
+
+bool UToolsetLibrary::UndoTransaction(bool bCanRedo)
+{
+	if (!GEditor)
+	{
+		return false;
+	}
+	return GEditor->UndoTransaction(bCanRedo);
 }

@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Dom/JsonValue.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 
@@ -981,6 +984,130 @@ void FToolsetLibrarySpec::Define()
 					TestTrue(TEXT("No structs"), DerivedStructs.IsEmpty());
 				});
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+	});
+}
+
+
+BEGIN_DEFINE_SPEC(
+	FToolsetLibraryUndoTransactionSpec,
+	"AI.ToolsetRegistry.ToolsetLibrary.UndoTransaction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	UToolsetJsonTestObject* TestObject = nullptr;
+
+	// Reset the global transaction buffer so each test starts without prior
+	// undo entries leaking in from other tests.
+	void ResetTransactions()
+	{
+		if (GEditor && GEditor->Trans)
+		{
+			GEditor->Trans->Reset(
+				NSLOCTEXT(
+					"FToolsetLibraryUndoTransactionSpec",
+					"ResetReason",
+					"Test setup"));
+		}
+	}
+
+	// Begin/end a single transaction that flips TestObject->VisibleProperty
+	// from false to true, committing it to the global undo stack.
+	void RecordToggleTransaction()
+	{
+		GEditor->BeginTransaction(
+			TEXT("FToolsetLibraryUndoTransactionSpec"),
+			NSLOCTEXT(
+				"FToolsetLibraryUndoTransactionSpec",
+				"ToggleTransactionTitle",
+				"Toggle VisibleProperty"),
+			TestObject);
+		TestObject->Modify();
+		TestObject->VisibleProperty = true;
+		GEditor->EndTransaction();
+	}
+
+END_DEFINE_SPEC(FToolsetLibraryUndoTransactionSpec)
+
+void FToolsetLibraryUndoTransactionSpec::Define()
+{
+	if (!GEditor)
+	{
+		AddInfo(TEXT("Test skipped: No GEditor available."));
+		return;
+	}
+
+	BeforeEach([this]
+	{
+		ResetTransactions();
+		TestObject = NewObject<UToolsetJsonTestObject>(
+			GetTransientPackage(),
+			NAME_None,
+			RF_Transient | RF_Transactional);
+		TestObject->AddToRoot();
+	});
+
+	AfterEach([this]
+	{
+		if (TestObject)
+		{
+			TestObject->RemoveFromRoot();
+			TestObject = nullptr;
+		}
+		ResetTransactions();
+	});
+
+	Describe("with no committed transaction on the stack", [this]
+	{
+		It("returns false and leaves the object unchanged", [this]
+		{
+			TestObject->VisibleProperty = true;
+			const bool bUndone = UToolsetLibrary::UndoTransaction();
+			TestFalse(TEXT("UndoTransaction return value"), bUndone);
+			TestTrue(TEXT("VisibleProperty unchanged"), TestObject->VisibleProperty);
+		});
+	});
+
+	Describe("with a committed transaction modifying an object", [this]
+	{
+		It("reverts the modification and returns true", [this]
+		{
+			RecordToggleTransaction();
+			TestTrue(TEXT("VisibleProperty after transaction"), TestObject->VisibleProperty);
+
+			const bool bUndone = UToolsetLibrary::UndoTransaction();
+
+			TestTrue(TEXT("UndoTransaction return value"), bUndone);
+			TestFalse(TEXT("VisibleProperty reverted"), TestObject->VisibleProperty);
+		});
+
+		It("with bCanRedo=false removes the transaction from the buffer", [this]
+		{
+			RecordToggleTransaction();
+			const int32 QueueLengthBefore = GEditor->Trans->GetQueueLength();
+			TestEqual(TEXT("Transaction is on the queue"), QueueLengthBefore, 1);
+
+			UToolsetLibrary::UndoTransaction(/*bCanRedo=*/false);
+
+			// With bCanRedo=false the transaction is popped off the queue
+			// entirely so the user has no zombie redo entry to deal with.
+			TestEqual(
+				TEXT("Queue length after rollback"),
+				GEditor->Trans->GetQueueLength(), 0);
+		});
+
+		It("with bCanRedo=true keeps the transaction available for redo", [this]
+		{
+			RecordToggleTransaction();
+
+			UToolsetLibrary::UndoTransaction(/*bCanRedo=*/true);
+
+			TestFalse(TEXT("VisibleProperty reverted"), TestObject->VisibleProperty);
+			TestEqual(
+				TEXT("Queue length unchanged"),
+				GEditor->Trans->GetQueueLength(), 1);
+			TestEqual(
+				TEXT("Undo count incremented"),
+				GEditor->Trans->GetUndoCount(), 1);
 		});
 	});
 }
