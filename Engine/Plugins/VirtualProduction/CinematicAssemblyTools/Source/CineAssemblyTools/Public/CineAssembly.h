@@ -10,8 +10,11 @@
 
 #include "CineAssembly.generated.h"
 
+class UCineAssembly;
 class UMovieSceneFolder;
 class UMovieSceneSubSection;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCineAssemblyMetadataChanged, UCineAssembly*, const FString&);
 
 /** 
  * Defines an additional asset that should be created alongside an assembly. These definitions are configured by the Schema.
@@ -328,6 +331,10 @@ public:
 	/** If this assembly is a duplicate of another, this represents the absolute path of the original asset */
 	FString SourceAssemblyPath;
 
+	/** If this assembly was duplicated from another, this holds a soft reference to the source. */
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
+	TSoftObjectPtr<UCineAssembly> SourceAssembly;
+
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))
 	FSoftObjectPath Level;
@@ -391,6 +398,9 @@ public:
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_SchemaGuid;
 
 	static CINEASSEMBLYTOOLS_API const FName AssemblyGuidPropertyName;
+
+	/** Native multicast event fired after a metadata field is added or updated on a CineAssembly. */
+	static CINEASSEMBLYTOOLS_API FOnCineAssemblyMetadataChanged& OnAssemblyMetadataChanged();
 
 private:
 	/** Unique ID for this assembly, assigned at object creation */

@@ -4,11 +4,14 @@
 
 #include "Algo/Find.h"
 #include "AssetDefinitionRegistry.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "CineAssembly.h"
+#include "CineAssemblyEditorSubsystem.h"
 #include "CineAssemblyFactory.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaFactory.h"
 #include "Editor.h"
@@ -18,6 +21,7 @@
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
@@ -277,6 +281,8 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssemblyToConfigure(
 		return nullptr;
 	}
 
+	DuplicatedAssembly->SourceAssembly = SourceAssembly;
+
 	DuplicatedAssembly->ApplyMetadata(Metadata);
 
 	if (bDuplicateSubsequences)
@@ -302,6 +308,12 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCi
 	if (ConfiguredDuplicateAssembly->GetPackage() != GetTransientPackage())
 	{
 		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly '%ls' because it is not a transient assembly", *ConfiguredDuplicateAssembly->GetName());
+		return nullptr;
+	}
+
+	if (ConfiguredDuplicateAssembly->SourceAssembly.IsNull())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly '%ls' as a duplicate because its SourceAssembly is not set. If this is a fresh assembly rather than a duplicate, call FinalizeConfiguredAssembly instead.", *ConfiguredDuplicateAssembly->GetName());
 		return nullptr;
 	}
 
@@ -336,6 +348,13 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCi
 	if (bDuplicateAssociatedAssets)
 	{
 		UCineAssemblyFactory::DuplicateAssociatedAssets(ConfiguredDuplicateAssembly, ExternalAssetPreference);
+	}
+
+	// Broadcast the duplication event.
+	if (UCineAssemblyEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UCineAssemblyEditorSubsystem>() : nullptr)
+	{
+		UCineAssembly* Source = ConfiguredDuplicateAssembly->SourceAssembly.LoadSynchronous();
+		EditorSubsystem->OnAssemblyDuplicated.Broadcast(ConfiguredDuplicateAssembly, Source);
 	}
 
 	return ConfiguredDuplicateAssembly;
@@ -706,4 +725,39 @@ void UCineAssemblyEditorFunctionLibrary::SetAssemblyAssociatedAssetShouldCreate(
 
 	Assembly->Modify();
 	AssetDesc->bShouldCreate = bShouldCreate;
+}
+
+FNamingTokenResultData UCineAssemblyEditorFunctionLibrary::EvaluateTokenString(const FString& TokenString, UCineAssembly* Assembly)
+{
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	if (!NamingTokensSubsystem)
+	{
+		return FNamingTokenResultData();
+	}
+
+	UCineAssemblyNamingTokensContext* Context = NewObject<UCineAssemblyNamingTokensContext>();
+	Context->Assembly = Assembly;
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+	return NamingTokensSubsystem->EvaluateTokenString(TokenString, FilterArgs, { Context });
+}
+
+TArray<FAssetData> UCineAssemblyEditorFunctionLibrary::FindAssembliesBySchema(const UCineAssemblySchema* Schema)
+{
+	TArray<FAssetData> Results;
+
+	FARFilter Filter;
+	Filter.ClassPaths.Add(UCineAssembly::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
+
+	// Assemblies with no schema still have a tag that equals an invalid FGuid, so passing FGuid() here filters for assemblies that have no schema set.
+	const FGuid SchemaGuid = Schema ? Schema->GetSchemaGuid() : FGuid();
+	Filter.TagsAndValues.Add(UCineAssembly::AssetRegistryTag_SchemaGuid, SchemaGuid.ToString());
+
+	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	AssetRegistry.GetAssets(Filter, Results);
+
+	return Results;
 }

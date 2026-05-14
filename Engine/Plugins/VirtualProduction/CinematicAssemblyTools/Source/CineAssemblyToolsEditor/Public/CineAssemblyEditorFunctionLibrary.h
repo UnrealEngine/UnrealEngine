@@ -4,7 +4,9 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "CineAssemblyFactory.h"
+#include "NamingTokenData.h"
 
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
@@ -307,6 +309,28 @@ public:
 
 	/** Get the default unique Label for a new Associated Asset of the given class on the given Schema */
 	static UE_API FName MakeDefaultAssociatedAssetLabel(const UCineAssemblySchema* Schema, const UClass* AssetClass);
+
+	/**
+	 * Evaluates a tokenized string using the input Assembly for context. Always considers tokens in the "cat" namespace.
+	 *
+	 * @param TokenString    The template string containing tokens to resolve
+	 * @param Assembly       The assembly context used to to evaluate the tokens
+	 *
+	 * @return The full FNamingTokenResultData results, including the evaluated text and per-token information
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static UE_API FNamingTokenResultData EvaluateTokenString(const FString& TokenString, UCineAssembly* Assembly);
+
+	/**
+	 * Returns asset data for every CineAssembly asset created from the input Schema.
+	 * If the input is null, this function returns all CineAssembly assets that have no schema set.
+	 *
+	 * @param Schema    The schema to search for, or null to find assemblies with no schema
+	 *
+	 * @return Asset data for every assembly whose schema matches the input
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static UE_API TArray<FAssetData> FindAssembliesBySchema(const UCineAssemblySchema* Schema);
 };
 
 #undef UE_API

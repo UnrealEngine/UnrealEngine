@@ -38,6 +38,12 @@ const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
 const FName UCineAssembly::AssetRegistryTag_SchemaGuid = "CineAssemblySchemaID";
 const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, AssemblyGuid);
 
+FOnCineAssemblyMetadataChanged& UCineAssembly::OnAssemblyMetadataChanged()
+{
+	static FOnCineAssemblyMetadataChanged Instance;
+	return Instance;
+}
+
 namespace UE::CineAssembly
 {
 	int32 GetLocalTimezone()
@@ -529,6 +535,7 @@ void UCineAssembly::DuplicateManagedSubAssemblies()
 		{
 			DuplicateSubAssembly->ParentAssembly = this;
 			DuplicateSubAssembly->SourceAssemblyPath = FPaths::GetPath(OriginalSubAssembly->GetPathName());
+			DuplicateSubAssembly->SourceAssembly = OriginalSubAssembly;
 
 			const bool bIsSectionLocked = SubSection->IsLocked();
 			SubSection->SetIsLocked(false);
@@ -951,6 +958,7 @@ void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
 	Modify();
 	MetadataJsonObject->SetStringField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsTokenString(FString InKey, FTemplateString InValue)
@@ -959,6 +967,7 @@ void UCineAssembly::SetMetadataAsTokenString(FString InKey, FTemplateString InVa
 	TSharedPtr<FJsonObject> TemplateStringObject = FJsonObjectConverter::UStructToJsonObject<FTemplateString>(InValue);
 	MetadataJsonObject->SetObjectField(InKey, TemplateStringObject);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
@@ -966,6 +975,7 @@ void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
 	Modify();
 	MetadataJsonObject->SetBoolField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsInteger(FString InKey, int32 InValue)
@@ -973,6 +983,7 @@ void UCineAssembly::SetMetadataAsInteger(FString InKey, int32 InValue)
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
@@ -980,6 +991,7 @@ void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue) const

@@ -6,10 +6,12 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyEditorSubsystem.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsAnalytics.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -527,6 +529,11 @@ bool UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 	ContentBrowser.SetSelectedPaths({ CreateAssetPath }, true);
+
+	if (UCineAssemblyEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UCineAssemblyEditorSubsystem>() : nullptr)
+	{
+		EditorSubsystem->OnAssemblyCreated.Broadcast(ConfiguredAssembly);
+	}
 
 	return true;
 }
