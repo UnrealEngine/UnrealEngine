@@ -67,6 +67,10 @@ public:
 		{
 			EdgeType |= (int32)EMeshEdgeType::MeshBoundary;
 		}
+		if (Mesh.HasTriangleGroups() && Mesh.IsGroupBoundaryEdge(EdgeIndex))
+		{
+			EdgeType |= (int32)EMeshEdgeType::GroupBoundary;
+		}
 		if (Mesh.HasAttributes())
 		{
 			bool bIsUVSeam = false, bIsNormalSeam = false, bIsColorSeam = false, bIsTangentSeam = false;
@@ -128,6 +132,7 @@ void UMeshElementsVisualizer::OnCreated()
 	Settings->WatchProperty(Settings->bShowNormalSeams, [this](bool) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->bShowTangentSeams, [this](bool) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->bShowColorSeams, [this](bool){ bSettingsModified = true; });
+	Settings->WatchProperty(Settings->bShowGroupBoundaries, [this](bool){ bSettingsModified = true; });
 	Settings->WatchProperty(Settings->ThicknessScale, [this](float) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->DepthBias, [this](float) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->bAdjustDepthBiasUsingMeshSize, [this](bool) {
@@ -139,6 +144,7 @@ void UMeshElementsVisualizer::OnCreated()
 	Settings->WatchProperty(Settings->NormalSeamColor, [this](FColor) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->TangentSeamColor, [this](FColor) { bSettingsModified = true; });
 	Settings->WatchProperty(Settings->ColorSeamColor, [this](FColor) { bSettingsModified = true; });
+	Settings->WatchProperty(Settings->GroupBoundaryColor, [this](FColor) { bSettingsModified = true; });
 	bSettingsModified = false;
 
 	WireframeComponent = NewObject<UMeshWireframeComponent>(GetActor());
@@ -203,6 +209,7 @@ void UMeshElementsVisualizer::UpdateVisibility()
 	WireframeComponent->bEnableNormalSeams = Settings->bShowNormalSeams;
 	WireframeComponent->bEnableTangentSeams = Settings->bShowTangentSeams;
 	WireframeComponent->bEnableColorSeams = Settings->bShowColorSeams;
+	WireframeComponent->bEnableGroupBoundaries = Settings->bShowGroupBoundaries;
 
 	WireframeComponent->WireframeColor = Settings->WireframeColor;
 	WireframeComponent->BoundaryEdgeColor = Settings->BoundaryEdgeColor;
@@ -210,6 +217,7 @@ void UMeshElementsVisualizer::UpdateVisibility()
 	WireframeComponent->NormalSeamColor = Settings->NormalSeamColor;
 	WireframeComponent->TangentSeamColor = Settings->TangentSeamColor;
 	WireframeComponent->ColorSeamColor = Settings->ColorSeamColor;
+	WireframeComponent->GroupBoundaryColor = Settings->GroupBoundaryColor;
 
 	WireframeComponent->UpdateWireframe();
 }
@@ -228,4 +236,5 @@ void UMeshElementsVisualizerProperties::ShowAllElements(bool bShow)
 	bShowNormalSeams = bShow;
 	bShowTangentSeams = bShow;
 	bShowColorSeams = bShow;
+	bShowGroupBoundaries = bShow;
 }

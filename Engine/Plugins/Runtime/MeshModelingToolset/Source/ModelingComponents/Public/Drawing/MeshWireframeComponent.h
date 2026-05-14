@@ -199,6 +199,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = MeshWireframe)
 	float ColorSeamThickness = 2.0f;
 
+
+	// group boundary properties
+
+	UPROPERTY(EditAnywhere, Category = MeshWireframe)
+	bool bEnableGroupBoundaries = false;
+
+	UPROPERTY(EditAnywhere, Category = MeshWireframe)
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
+	UPROPERTY(EditAnywhere, Category = MeshWireframe)
+	float GroupBoundaryThickness = 3.0f;
+
 private:
 
 	//~ Begin UPrimitiveComponent Interface.
