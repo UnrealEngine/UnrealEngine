@@ -40,14 +40,20 @@ struct MOVEREXAMPLES_API FMoverExampleAbilityInputs : public FMoverDataStructBas
 
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float LerpFactor) override
 	{
-		// Since we're just copying bool properties, we simply copy them from From if LerpFactor is less than 0.5, otherwise from To
-		const FMoverExampleAbilityInputs& SourceAbilityInputs = static_cast<const FMoverExampleAbilityInputs&>((LerpFactor < 0.5f) ? From : To);
+		const FMoverExampleAbilityInputs& FromInputs = static_cast<const FMoverExampleAbilityInputs&>(From);
+		const FMoverExampleAbilityInputs& ToInputs   = static_cast<const FMoverExampleAbilityInputs&>(To);
 
-		bIsDashJustPressed = SourceAbilityInputs.bIsDashJustPressed;
-		bIsAimPressed = SourceAbilityInputs.bIsAimPressed;
-		bIsVaultJustPressed = SourceAbilityInputs.bIsVaultJustPressed;
-		bWantsToStartZiplining = SourceAbilityInputs.bWantsToStartZiplining;
-		bWantsToBeCrouched = SourceAbilityInputs.bWantsToBeCrouched;
+		// "Just pressed" one-shot bools: OR across both frames so a press is never lost
+		// to the interpolation cutoff. A synthesized input covering a frame where the press
+		// occurred must preserve it regardless of which side of 0.5 the lerp factor lands on.
+		bIsDashJustPressed     = FromInputs.bIsDashJustPressed     | ToInputs.bIsDashJustPressed;
+		bIsVaultJustPressed    = FromInputs.bIsVaultJustPressed    | ToInputs.bIsVaultJustPressed;
+		bWantsToStartZiplining = FromInputs.bWantsToStartZiplining | ToInputs.bWantsToStartZiplining;
+
+		// Held/sustained bools: stable across frames, threshold selection is fine.
+		const FMoverExampleAbilityInputs& SourceInputs = (LerpFactor < 0.5f) ? FromInputs : ToInputs;
+		bIsAimPressed      = SourceInputs.bIsAimPressed;
+		bWantsToBeCrouched = SourceInputs.bWantsToBeCrouched;
 	}
 
 	virtual void Merge(const FMoverDataStructBase& From) override
