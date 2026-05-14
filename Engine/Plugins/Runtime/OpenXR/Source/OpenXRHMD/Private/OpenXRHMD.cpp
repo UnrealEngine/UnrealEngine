@@ -2185,6 +2185,16 @@ bool FOpenXRHMD::AcquireSystemIdAndProperties()
 	return true;
 }
 
+int32 FOpenXRHMD::GetNumHeaders() const
+{
+	int32 NumHeaders = 0;
+	for (const FOpenXRLayer& Layer : NativeLayers)
+	{
+		NumHeaders += Layer.GetNumHeaders();
+	}
+	return NumHeaders;
+}
+
 bool FOpenXRHMD::OnStereoStartup()
 {
 	FWriteScopeLock Lock(SessionHandleMutex);
@@ -3499,10 +3509,11 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
 	const FTransform InvTrackingToWorld = GetTrackingToWorldTransform().Inverse();
 	const float WorldToMeters = GetWorldToMetersScale();
 
-	PipelinedLayerStateRendering.NativeOverlays.Reset(NativeLayers.Num());
-	PipelinedLayerStateRendering.NativeUnderlays.Reset(NativeLayers.Num());
-	PipelinedLayerStateRendering.NativeLayerSwapchains.Reset(NativeLayers.Num());
-	PipelinedLayerStateRendering.CompositionDepthTestLayers.Reset(NativeLayers.Num());
+	const int32 NumHeaders = GetNumHeaders();
+	PipelinedLayerStateRendering.NativeOverlays.Reset(NumHeaders);
+	PipelinedLayerStateRendering.NativeUnderlays.Reset(NumHeaders);
+	PipelinedLayerStateRendering.NativeLayerSwapchains.Reset(NumHeaders);
+	PipelinedLayerStateRendering.CompositionDepthTestLayers.Reset(NumHeaders);
 
 	const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
 	const int32 ProjectionLayerPriority = CVarOpenXRProjectionLayerPriority.GetValueOnAnyThread();

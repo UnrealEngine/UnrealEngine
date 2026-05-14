@@ -368,6 +368,8 @@ protected:
 
 	/** Populates System, SystemProperties and related fields. Can get called before OnStereoStartup. */
 	bool AcquireSystemIdAndProperties();
+	
+	[[nodiscard]] int32 GetNumHeaders() const;
 
 public:
 	/** IXRTrackingSystem interface */
