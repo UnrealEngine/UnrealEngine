@@ -224,7 +224,7 @@ namespace UE::Mutable::Private
 		return *LiveInstance->Cache;
 	}
 
-	FLiveInstanceLogger& CodeRunner::GetLog()
+	FLiveInstanceLogger& CodeRunner::GetLogger()
     {
 		return *LiveInstance->UpdateLogger;
 	}
@@ -2278,7 +2278,7 @@ namespace UE::Mutable::Private
 					GeometryUtils::GetMergedGeometryFromMeshes(ShapeMesh, bNeedsNormals, ShapeGeometry);
 
 					bool bOutSuccess = false;
-					MeshApplyShape(Result.Get(), ShapeGeometry, ReshapeFlags, bOutSuccess, GetLog());
+					MeshApplyShape(Result.Get(), ShapeGeometry, ReshapeFlags, bOutSuccess, GetLogger());
 					
 					StoreMesh(Item, Result);
 				}
@@ -5363,8 +5363,7 @@ namespace UE::Mutable::Private
 				
 				if (!bParameterFound)
 				{
-					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
-
+					GetLogger().LogError(TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					GetMemory().SetAborted(FCacheAddress(Item));
 				}
 
@@ -5878,7 +5877,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
+					GetLogger().LogError(TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					GetMemory().SetAborted(FCacheAddress(Item));
 				}
 
@@ -6216,7 +6215,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
+					GetLogger().LogError(TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					GetMemory().SetAborted(FCacheAddress(Item));
 				}
 
@@ -6933,7 +6932,7 @@ namespace UE::Mutable::Private
 				const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
 				if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
 				{
-					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Trying to evaluate an External Operation which has not been loaded.")));
+					GetLogger().LogError(TEXT("Trying to evaluate an External Operation which has not been loaded."));
 					GetMemory().SetAborted(FCacheAddress(Item));
 
 					break;
@@ -6944,7 +6943,7 @@ namespace UE::Mutable::Private
 				const TArray<TPair<FText, const UScriptStruct*>>& Inputs = Operation->GetInputs();
 				if (Inputs.Num() != Args.NumOperants)
 				{
-					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName()));
+					GetLogger().LogError(TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
 					GetMemory().SetAborted(FCacheAddress(Item));
 
 					return;
@@ -7069,7 +7068,7 @@ namespace UE::Mutable::Private
 
 						if (!Context.Output.Ptr)
 						{
-							LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName()));
+							GetLogger().LogError(TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
 							GetMemory().SetAborted(FCacheAddress(Item));
 							return;
 						}
@@ -7467,14 +7466,14 @@ namespace UE::Mutable::Private
 							{
 								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
 								{
-									UE_LOGF(LogMutableCore, Error, "Skeletal Mesh %ls does not contain LOD %i.", *Name.ToString(), LocalLODIndex);
+									GetLogger().LogError(TEXT("Skeletal Mesh %s does not contain LOD %i."), *Name.ToString(), LocalLODIndex);
 									bValid = false;
 									break;
 								}
 								
 								if (!SkeletalMesh->LODs[LocalLODIndex] || SkeletalMesh->LODs[LocalLODIndex]->Meshes.IsEmpty())
 								{
-									UE_LOGF(LogMutableCore, Error, "Skeletal Mesh %ls LOD %i does not contain data.", *Name.ToString(), LocalLODIndex);
+									GetLogger().LogError(TEXT("Skeletal Mesh %s LOD %i does not contain data."), *Name.ToString(), LocalLODIndex);
 									bValid = false;
 									break;
 								}
@@ -7634,9 +7633,11 @@ namespace UE::Mutable::Private
 					MUTABLE_CPUPROFILER_SCOPE(CodeRunner::SK_MORPH)
 
 					TManagedPtr<FSkeletalMesh> Result;
-
+	
 					if (Base && Program.ConstantStrings.IsValidIndex(Args.MorphName))
 					{
+						int32 NumMeshesMorphed = 0;
+
 						FName MorphName(Program.ConstantStrings[Args.MorphName]);
 
 						Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Base));
@@ -7661,10 +7662,17 @@ namespace UE::Mutable::Private
 									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
 									MeshMorph(MutableMesh.Get(), MorphName, Factor);
 									Mesh = MutableMesh;
+
+									++NumMeshesMorphed;
 								}
 							}
 
 							LOD = MutableLOD;
+						}
+
+						if (NumMeshesMorphed == 0)
+						{
+							GetLogger().LogInfo(TEXT("Morph: SkeletalMesh - SkeletalMesh does not contain morph named [%s]."), *MorphName.ToString());
 						}
 					}
 
@@ -7755,7 +7763,8 @@ namespace UE::Mutable::Private
 					{
 						if (!(BaseShape->LODs.IsValidIndex(LODIndex) && TargetShape->LODs.IsValidIndex(LODIndex) && BaseShape->LODs[LODIndex] && TargetShape->LODs[LODIndex]))
 						{
-							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE with missing shape for requested LOD. Skipping operation for LOD %i.", LODIndex);
+							GetLogger().LogInfo(TEXT("Reshape: SkeletalMesh LOD [%i] - Missing shape mesh."), LODIndex);
+
 							continue;
 						}
 
@@ -7766,7 +7775,8 @@ namespace UE::Mutable::Private
 
 						if (NumMeshes != TargetShape->LODs[LODIndex]->Meshes.Num())
 						{
-							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE with different base shape and target shape. Skipping operation for LOD %i.", LODIndex);
+							GetLogger().LogError(TEXT("Reshape: SkeletalMesh LOD [%i] - Base shape and target shape have different topology."), LODIndex);
+
 							continue;
 						}
 
@@ -7817,7 +7827,7 @@ namespace UE::Mutable::Private
 
 								if (bOutSuccess)
 								{
-									MeshApplyShape(MutableMesh.Get(), TargetShapeGeometry, BindFlags, bOutSuccess, GetLog());
+									MeshApplyShape(MutableMesh.Get(), TargetShapeGeometry, BindFlags, bOutSuccess, GetLogger());
 								}
 
 								Mesh = MutableMesh;
@@ -7827,7 +7837,7 @@ namespace UE::Mutable::Private
 						}
 						else
 						{
-							UE_LOGF(LogMutableCore, Error, "SK_RESHAPE error while creating the acceleration data structure, possible unsupported format. Skipping operation for LOD %i.", LODIndex);
+							GetLogger().LogError(TEXT("Reshape: SkeletalMesh LOD [%i] - Shape mesh not compatible."), LODIndex);
 						}
 
 					}
@@ -7879,6 +7889,12 @@ namespace UE::Mutable::Private
 					{
 						return MaterialSlotName == Name;
 					});
+
+					if (FoundMaterialSlotIndex == INDEX_NONE)
+					{
+						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+					}
+
 				}
 
 				if (FoundMaterialSlotIndex != INDEX_NONE)
@@ -7943,8 +7959,15 @@ namespace UE::Mutable::Private
 
 						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
 						{
-							if (!(Result->LODs[LODIndex] && Clip->LODs.IsValidIndex(LODIndex) && Clip->LODs[LODIndex]))
+							if (!Result->LODs[LODIndex])
 							{
+								continue;
+							}
+
+							if (!(Clip->LODs.IsValidIndex(LODIndex) && Clip->LODs[LODIndex]))
+							{
+								GetLogger().LogInfo(TEXT("Clip Mesh With Mesh: SkeletalMesh LOD [%i] - Missing clip mesh."), LODIndex);
+
 								continue;
 							}
 

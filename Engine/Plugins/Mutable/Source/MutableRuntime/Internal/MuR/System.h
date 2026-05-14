@@ -145,6 +145,25 @@ namespace UE::Mutable::Private
 		*/
 		void LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity = ELogVerbosity::Error);
 
+		// TODO: Use UTF8CHAR or ANSICHAR to save program space.
+		template<typename... Types>
+		UE_REWRITE void LogInfo(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
+		{
+			LogUpdateMessage(FString::Printf(Fmt, Args...), ELogVerbosity::Verbose);
+		}
+
+		template<typename... Types>
+		UE_REWRITE void LogWarn(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
+		{
+			LogUpdateMessage(FString::Printf(Fmt, Args...), ELogVerbosity::Warning);
+		}
+
+		template<typename... Types>
+		UE_REWRITE void LogError(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
+		{
+			LogUpdateMessage(FString::Printf(Fmt, Args...), ELogVerbosity::Error);
+		}
+
 	private:
 
 		/** Pointer to the editor log list to print all the messages related to the instance update. */
