@@ -9,3 +9,7 @@ UScriptViewportClient::UScriptViewportClient(const FObjectInitializer& ObjectIni
 {
 }
 
+UWorld* UScriptViewportClient::GetWorld() const
+{
+	return Super::GetWorld();
+}
