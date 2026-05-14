@@ -410,18 +410,9 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	bool bConformedFaceStateFromBody = false;
 	if (!ImportOptions.bIsolateHeadFromBody)
 	{
-		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead && !BodyParams.bTargetIsInMetaHumanAPose)
+		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
 		{
 			constexpr bool bUpdateFaceStateFromBody = true;
-			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
-			if (bConformCompleted)
-			{
-				bConformedFaceStateFromBody = true;
-			}
-		}
-		else if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
-		{
-			constexpr bool bUpdateFaceStateFromBody = false;
 			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
 			if (bConformCompleted)
 			{
