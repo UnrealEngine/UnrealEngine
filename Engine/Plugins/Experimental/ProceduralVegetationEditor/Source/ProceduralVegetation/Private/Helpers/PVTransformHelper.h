@@ -134,8 +134,8 @@ inline bool RecursiveRotateBranchPoints(
 
 	const FPointState DefaultPointState = {
 		FVector3f::ZeroVector,
-		FVector3f::ZeroVector,
-		FMatrix44f::Identity,
+		TrunkPivot,
+		FTranslationMatrix44f(TrunkPivot),
 		RootPointState
 	};
 
@@ -155,9 +155,7 @@ inline bool RecursiveRotateBranchPoints(
 			RotatePointsBody(InParams, Result, PointState.UserState);
 
 			const FVector3f& PointPosition = Attributes.PointPosition[InParams.PointIndex];
-			const FVector3f RelativePosition = InParams.ParentPointIndex == INDEX_NONE
-				? TrunkPivot
-				: PointPosition - PointState.ParentIdentityPosition;
+			const FVector3f RelativePosition = PointPosition - PointState.ParentIdentityPosition;
 
 			const FMatrix44f LocalRotationMatrix = Result.Rotation.ToMatrix();
 			const FMatrix44f LocalTranslationMatrix = FTranslationMatrix44f(RelativePosition);
