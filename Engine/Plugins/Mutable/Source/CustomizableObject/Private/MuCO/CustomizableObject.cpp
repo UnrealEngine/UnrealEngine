@@ -1054,10 +1054,7 @@ bool UCustomizableObjectPrivate::IsPhysicsAssetMergeEnabled() const
 
 bool UCustomizableObjectPrivate::ShouldUseLegacyLayouts() const
 {
-	UCustomizableObject* RootObject = ICustomizableObjectEditorModule::GetChecked().GetRootObject(GetPublic());
-	check(RootObject);
-	
-	return RootObject->bUseLegacyLayouts;
+	return GetPublic()->bUseLegacyLayouts;
 }
 
 
@@ -2240,25 +2237,6 @@ TMap<FString, FParameterTags>& UCustomizableObjectPrivate::GetCustomizableObject
 TObjectPtr<UEdGraph>& UCustomizableObjectPrivate::GetSource() const
 {
 	return GetPublic()->Source;
-}
-
-
-FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
-{
-	FCompilationOptions Options;
-	Options.TextureCompression = TextureCompression;
-	Options.OptimizationLevel = OptimizationLevel;
-	Options.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	Options.EmbeddedDataBytesLimit = EmbeddedDataBytesLimit;
-	Options.CustomizableObjectNumBoneInfluences = ICustomizableObjectModule::Get().GetNumBoneInfluences();
-	Options.bRealTimeMorphTargetsEnabled = IsRealTimeMorphTargetsEnabled();
-	Options.b16BitBoneWeightsEnabled = Is16BitBoneWeightsEnabled();
-	Options.bSkinWeightProfilesEnabled = IsAltSkinWeightProfilesEnabled();
-	Options.bPhysicsAssetMergeEnabled = IsPhysicsAssetMergeEnabled();
-	Options.bAnimBpPhysicsManipulationEnabled = IsEnabledAnimBpPhysicsAssetsManipulation();
-	Options.bUseLegacyLayouts = ShouldUseLegacyLayouts();
-
-	return Options;
 }
 #endif
 

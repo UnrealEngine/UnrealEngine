@@ -17,6 +17,7 @@
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LogBenchmarkUtil.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -607,12 +608,9 @@ void SCustomizableObjectEditorPerformanceAnalyzer::CacheCustomizableObjectModelD
 		return;
 	}
 	
-	UCustomizableObjectPrivate* CustomizableObjectPrivate = CustomizableObject->GetPrivate();
-	check(CustomizableObjectPrivate);
-	
 	// Store the compilation options once the compilation has been performed. This way we should be able to compare the options
 	// with what we know are the CIS ones
-	LastCompilationOptions = MakeShared<FCompilationOptions>(CustomizableObjectPrivate->GetCompileOptions());
+	LastCompilationOptions = MakeShared<FCompilationOptions>(GetCompilationOptions(*CustomizableObject));
 }
 
 

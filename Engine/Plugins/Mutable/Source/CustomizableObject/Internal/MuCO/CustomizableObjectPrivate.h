@@ -15,6 +15,8 @@
 #if WITH_EDITOR
 #include "Misc/Guid.h"
 #include "Engine/DataTable.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
 #endif
 
 #include "CustomizableObjectPrivate.generated.h"
@@ -1486,8 +1488,6 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API TObjectPtr<UEdGraph>& GetSource() const;
-
-	CUSTOMIZABLEOBJECT_API FCompilationOptions GetCompileOptions() const;
 #endif
 
 	CUSTOMIZABLEOBJECT_API void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);

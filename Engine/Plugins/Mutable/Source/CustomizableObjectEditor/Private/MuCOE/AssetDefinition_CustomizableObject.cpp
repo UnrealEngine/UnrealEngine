@@ -10,7 +10,7 @@
 #include "CustomizableObjectEditor.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "Misc/MessageDialog.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"

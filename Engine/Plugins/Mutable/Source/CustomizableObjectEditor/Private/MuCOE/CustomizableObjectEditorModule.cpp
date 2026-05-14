@@ -103,9 +103,9 @@
 #include "Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "Nodes/CONodeSkeletalMeshModify.h"
 #include "Engine/CompositeDataTable.h"
+#include "MuCOE/CompilationOptions.h"
 #include "Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
-#include "Nodes/CONodeMaterialModifyDetails.h"
 #include "Nodes/CustomizableObjectNodeColorParameter.h"
 #include "Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "Nodes/CustomizableObjectNodeFloatParameter.h"
@@ -271,7 +271,6 @@ void FCustomizableObjectEditorModule::StartupModule()
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMacroInstance::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMacroInstanceDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMaterialBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeExternalOperation::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeExternalOperationDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCONodeMaterialModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeMaterialModifyDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshBreak_V2::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeComponentSkeletalMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
@@ -893,7 +892,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 {
 	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
 
-	FCompilationOptions Options = InOptions ? *InOptions : Object->GetPrivate()->GetCompileOptions();
+	FCompilationOptions Options = InOptions ? *InOptions : GetCompilationOptions(*Object);
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, nullptr, Options);
 	FMutableGraphGenerationContext Context(CompilationContext);
 

@@ -4,7 +4,7 @@
 
 #include "DataValidationModule.h"
 #include "Editor.h"
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "MutableValidationSettings.h"
 #include "AssetRegistry/AssetData.h"
 #include "Delegates/DelegateSignatureImpl.inl"
@@ -16,6 +16,7 @@
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CompileRequest.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -118,7 +119,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 	TArray<FCompilationOptions> CompilationOptionsToTest;
 
 	// Current configuration
-	CompilationOptionsToTest.Add(InCustomizableObject->GetPrivate()->GetCompileOptions());
+	CompilationOptionsToTest.Add(GetCompilationOptions(*InCustomizableObject));
 
 	// Configuration with LOD bias applied
 	// constexpr int32 MaxBias = 15;	
