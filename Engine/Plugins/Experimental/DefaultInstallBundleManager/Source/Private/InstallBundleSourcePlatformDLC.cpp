@@ -376,7 +376,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s install already in progress (DLC: %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
-	else if (PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted)
+	else if (IPlatformDLC::EState State = PlatformDLC->GetState(BundleInfo->DLCName); State == IPlatformDLC::EState::Mounted)
 	{
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle request %s finished. (DLC %s already installed)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString() );
 
@@ -396,6 +396,13 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 		}
 
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
+	}
+	else if (State == IPlatformDLC::EState::Downloading || State == IPlatformDLC::EState::Mounting)
+	{
+		FDLCContentRequestRef& NewRequest = ContentRequests.Emplace_GetRef(MakeShared<FDLCContentRequest, ESPMode::ThreadSafe>());
+		NewRequest->BundleName = Context.BundleName;
+		NewRequest->LogVerbosityOverride = Context.LogVerbosityOverride;
+		NewRequest->CompleteCallback = MoveTemp(Context.CompleteCallback);
 	}
 	else
 	{
@@ -469,7 +476,7 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 		ResultInfo.bContentWasRemoved = true;
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
-	else if (PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted)
+	else if (IPlatformDLC::EState State = PlatformDLC->GetState(BundleInfo->DLCName); State == IPlatformDLC::EState::Mounted)
 	{
 		bool bIsUnmounting = PlatformDLC->Unmount(BundleInfo->DLCName);
 		if (bIsUnmounting)
@@ -486,9 +493,17 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle remove %s failed (cannot unmount DLC %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		}
 	}
+	else if (State == IPlatformDLC::EState::Unmounting)
+	{
+		FDLCContentReleaseRequestRef& NewRequest = ContentReleaseRequests.Emplace_GetRef(MakeShared<FDLCContentReleaseRequest, ESPMode::ThreadSafe>());
+		NewRequest->BundleName = Context.BundleName;
+		NewRequest->LogVerbosityOverride = Context.LogVerbosityOverride;
+		NewRequest->CompleteCallback = MoveTemp(Context.CompleteCallback);
+		NewRequest->bUninstallRequested = bUninstallRequested; // whether to follow this up with an uninstall
+	}
 	else if (bUninstallRequested)
 	{
-		bool bIsUninstalling = PlatformDLC->Uninstall(BundleInfo->DLCName);
+		bool bIsUninstalling = State == IPlatformDLC::EState::Uninstalling || PlatformDLC->Uninstall(BundleInfo->DLCName);
 		if (bIsUninstalling)
 		{
 			FDLCContentReleaseRequestRef& NewRequest = ContentReleaseRequests.Emplace_GetRef(MakeShared<FDLCContentReleaseRequest, ESPMode::ThreadSafe>());
