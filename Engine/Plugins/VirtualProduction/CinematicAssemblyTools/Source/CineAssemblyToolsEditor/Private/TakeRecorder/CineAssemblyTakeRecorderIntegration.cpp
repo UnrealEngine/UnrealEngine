@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CineAssemblyTakeRecorderIntegration.h"
 
@@ -22,7 +22,7 @@
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
+#include "Sequencer/CineAssemblySequencerUtilities.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "TakeMetaData.h"
 #include "TakePreset.h"
@@ -284,7 +284,7 @@ namespace UE::CineAssemblyTools::Private
 		TagFullRangeSubSections(PreparedTemplate);
 
 		// Copy the prepared template's tracks and bindings into the target assembly's MovieScene.
-		FCineAssemblySchemaSequencerUtilities::DuplicateMovieSceneContents(PreparedTemplate, InTargetAssembly);
+		FCineAssemblySequencerUtilities::DuplicateMovieSceneContents(PreparedTemplate, InTargetAssembly);
 
 		// Normally, an Assembly's managed SubAssembly list is populated during ConvertSubAssemblyTracks. However, this step is performed on the intermediate
 		// assembly, and then duplicated into the target assembly. So we have to manually reconstruct that list using the SchemaContent tagged SubSections
@@ -424,13 +424,9 @@ FCineAssemblyTakeRecorderIntegration::FCineAssemblyTakeRecorderIntegration()
 
 FCineAssemblyTakeRecorderIntegration::~FCineAssemblyTakeRecorderIntegration()
 {
-	// Static delegates on UTakeRecorder / UTakePreset are always safe to clear, even at engine exit — their storage
-	// is a static FMulticastDelegate that lives for the program lifetime. Doing this unconditionally closes the
-	// use-after-free window where a delegate could fire on a partially-destroyed `this` during shutdown.
 	UTakeRecorder::OnRecordingInitialized().RemoveAll(this);
 	UTakePreset::OnTakePresetAllocated().RemoveAll(this);
 
-	// Settings is a CDO whose UClass may already be GC'd at engine exit; touching it then crashes. Skip on exit.
 	if (!IsEngineExitRequested())
 	{
 		if (UCineAssemblyTakeRecorderSettings* Settings = GetMutableDefault<UCineAssemblyTakeRecorderSettings>())
@@ -439,7 +435,6 @@ FCineAssemblyTakeRecorderIntegration::~FCineAssemblyTakeRecorderIntegration()
 		}
 	}
 
-	// Engine subsystem may be gone at shutdown — guard via GEngine check.
 	if (GEngine)
 	{
 		if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
@@ -448,7 +443,6 @@ FCineAssemblyTakeRecorderIntegration::~FCineAssemblyTakeRecorderIntegration()
 		}
 	}
 
-	// Per-instance handle on the pending take — guard against the take being gone at shutdown.
 	if (PendingTakeLevelSequenceChangedHandle.IsValid())
 	{
 		if (UTakePreset* PendingTake = ITakeRecorderModule::Get().GetPendingTake())

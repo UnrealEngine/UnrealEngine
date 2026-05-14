@@ -35,7 +35,7 @@
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
+#include "Sequencer/CineAssemblySequencerUtilities.h"
 #include "Sequencer/CineAssemblySchemaSpawnRegister.h"
 #include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
@@ -1178,7 +1178,7 @@ void SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands(FToolBarBuild
 	Builder.AddToolBarButton(
 		FUIAction(FExecuteAction::CreateLambda([this]() 
 			{
-				FCineAssemblySchemaSequencerUtilities::CreateCamera(Sequencer.ToSharedRef());
+				FCineAssemblySequencerUtilities::CreateCamera(Sequencer.ToSharedRef());
 			})),
 		"CreateCamera",
 		FText::GetEmpty(),

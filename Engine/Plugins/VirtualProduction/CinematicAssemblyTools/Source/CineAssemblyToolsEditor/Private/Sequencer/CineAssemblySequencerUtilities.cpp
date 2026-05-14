@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CineAssemblySchemaSequencerUtilities.h"
+#include "CineAssemblySequencerUtilities.h"
 
 #include "Bindings/MovieSceneCustomBinding.h"
 #include "Channels/MovieSceneActorReferenceChannel.h"
@@ -24,7 +24,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "SequencerUtilities.h"
 
-#define LOCTEXT_NAMESPACE "CineAssemblySchemaSequencerUtilities"
+#define LOCTEXT_NAMESPACE "CineAssemblySequencerUtilities"
 
 namespace UE::CineAssemblyTools::Private
 {
@@ -279,7 +279,7 @@ namespace UE::CineAssemblyTools::Private
 	}
 }
 
-void FCineAssemblySchemaSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer)
+void FCineAssemblySequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer)
 {
 	const FScopedTransaction Transaction(LOCTEXT("CreateCameraTransaction", "Create Camera"));
 
@@ -327,7 +327,7 @@ void FCineAssemblySchemaSequencerUtilities::CreateCamera(TSharedRef<ISequencer> 
 	}
 }
 
-void FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(UMovieSceneSubSection* InSubSection, UMovieSceneSequence* InSequence)
+void FCineAssemblySequencerUtilities::ReplaceSubSequence(UMovieSceneSubSection* InSubSection, UMovieSceneSequence* InSequence)
 {
 	if (InSubSection)
 	{
@@ -338,7 +338,7 @@ void FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(UMovieSceneSubSec
 	}
 }
 
-void FCineAssemblySchemaSequencerUtilities::DuplicateMovieSceneContents(UMovieSceneSequence* InSrcSequence, UMovieSceneSequence* InDstSequence)
+void FCineAssemblySequencerUtilities::DuplicateMovieSceneContents(UMovieSceneSequence* InSrcSequence, UMovieSceneSequence* InDstSequence)
 {
 	using namespace UE::CineAssemblyTools::Private;
 

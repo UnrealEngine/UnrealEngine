@@ -8,8 +8,8 @@ class ISequencer;
 class UMovieSceneSequence;
 class UMovieSceneSubSection;
 
-/** Utility functions for the custom Sequencer used by the Cine Assembly Schema */
-struct FCineAssemblySchemaSequencerUtilities
+/** Utility functions for Sequencer and MovieScene operations used by the Cine Assembly Tools */
+struct FCineAssemblySequencerUtilities
 {
 public:
 	/** Create a new spawnable camera binding without actually spawning a camera */
