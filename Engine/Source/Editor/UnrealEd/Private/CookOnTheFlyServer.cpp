@@ -6597,6 +6597,18 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// It would be better to always calculate it, but we want to avoid the performance cost until it becomes more widely used
 	bLegacyIterativeCalculateExe = !bLegacyIterativeIgnoreIni || !bConfigSettingSetLegacyIterativeIgnoreExe;
 
+	UE::Cook::ProjectCookIncrementalVersion = FGuid(0, 0, 0, 0);
+	FString GuidText;
+	if (GConfig->GetString(TEXT("CookSettings"), TEXT("ProjectCookIncrementalVersion"), GuidText, GEditorIni))
+	{
+		if (!FGuid::Parse(GuidText, UE::Cook::ProjectCookIncrementalVersion))
+		{
+			UE_LOGF(LogCook, Error,
+				"Invalid config setting Editor.ini:[CookSettings]:ProjectCookIncrementalVersion=%ls. Expected a hexadecimal guid string: ProjectCookIncrementalVersion=A0C50A4C-3305-4AB1-A401-66635AEFDD7F. FGuid(0,0,0,0) will be used instead.",
+				*GuidText);
+		}
+	}
+
 	bRunningAsShaderServer = FParse::Param(CommandLine, TEXT("odsc"));
     ODSCClientData = nullptr;
 	if (bRunningAsShaderServer)
