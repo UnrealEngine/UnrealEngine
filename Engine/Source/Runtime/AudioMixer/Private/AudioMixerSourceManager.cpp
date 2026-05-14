@@ -2886,8 +2886,14 @@ namespace Audio
 			TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusKey, NumChannels, bIsAutomatic, &bAlreadyExisted);
 			if (bAlreadyExisted)
 			{
-				// If this audio bus already existed, make sure the num channels lines up
-				ensure(AudioBusPtr->GetNumChannels() == NumChannels);
+				if (!ensure(AudioBusPtr->GetNumChannels() == NumChannels))
+				{
+					// Refuse the connection if the patch's channel count disagrees with the bus. The patch carries interleaved samples sized for NumChannels, so attaching it
+					//  to a bus with a different channel count would corrupt the bus output.
+					UE_LOGF(LogAudioMixer, Error, "Audio bus patch channel count mismatch for bus id %u: bus has %d channels, patch has %d. Refusing connection to avoid distorted audio.",
+						AudioBusKey.ObjectId, AudioBusPtr->GetNumChannels(), NumChannels);
+					continue;
+				}
 				AudioBusPtr->SetAutomatic(bIsAutomatic);
 			}
 
