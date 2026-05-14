@@ -10,6 +10,7 @@
 #include "Topo/Linkable.h"
 #include "Topo/TopologicalVertex.h"
 #include "Utils/Cache.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -974,7 +975,7 @@ struct CADKERNEL_API FCuttingPoint
 		: Coordinate(0)
 		, Type(ECoordinateType::OtherCoordinate)
 		, OppositNodeIndices(FPairOfIndex::Undefined)
-		, IsoDeltaU(HUGE_VAL)
+		, IsoDeltaU(std::numeric_limits<double>::infinity())
 	{
 	}
 
@@ -982,7 +983,7 @@ struct CADKERNEL_API FCuttingPoint
 		: Coordinate(InCoordinate)
 		, Type(InType)
 		, OppositNodeIndices(FPairOfIndex::Undefined)
-		, IsoDeltaU(HUGE_VAL)
+		, IsoDeltaU(std::numeric_limits<double>::infinity())
 	{
 	}
 

@@ -12,6 +12,7 @@
 
 #include "Algo/ForEach.h"
 #include "Algo/Reverse.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -270,7 +271,7 @@ protected:
 	 */
 	double ProjectPointToPolyline(int32 BoundaryIndices[2], const PointType& InPointToProject, PointType& OutProjectedPoint) const
 	{
-		double MinDistance = HUGE_VAL;
+		double MinDistance = std::numeric_limits<double>::infinity();
 		double UForMinDistance = 0;
 
 		double ParamU = 0.;
@@ -606,7 +607,7 @@ public:
 			PointType ClosePoint;
 #endif
 
-			double MinDistance = HUGE_VAL;
+			double MinDistance = std::numeric_limits<double>::infinity();
 			double UForMinDistance = 0;
 
 			double ParamU = 0.;

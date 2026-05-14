@@ -10998,7 +10998,7 @@ private:
             if (errno==ERANGE)
             {
                 // Ignore underflow.
-                if (ValueF64 == HUGE_VAL || ValueF64 == -HUGE_VAL)
+                if (ValueF64 == std::numeric_limits<double>::infinity() || ValueF64 == -std::numeric_limits<double>::infinity())
                 {
                     AppendGlitch(
                         VstNode,

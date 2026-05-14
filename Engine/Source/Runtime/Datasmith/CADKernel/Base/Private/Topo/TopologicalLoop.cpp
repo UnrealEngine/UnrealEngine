@@ -11,6 +11,7 @@
 #include "Topo/TopologicalFace.h"
 #include "UI/Message.h"
 #include "Utils/Util.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -281,17 +282,17 @@ bool FTopologicalLoop::Orient()
 
 	int32 PointCount = LoopSampling.Num();
 
-	double UMin = HUGE_VAL;
-	double UMax = -HUGE_VAL;
-	double VMin = HUGE_VAL;
-	double VMax = -HUGE_VAL;
+	double UMin = std::numeric_limits<double>::infinity();
+	double UMax = -std::numeric_limits<double>::infinity();
+	double VMin = std::numeric_limits<double>::infinity();
+	double VMax = -std::numeric_limits<double>::infinity();
 
 	TFunction<void(const int32, const int32, const int32)> FindExtremity = [&](const int32 StartIndex, const int32 EndIndex, const int32 Increment)
 	{
-		UMin = HUGE_VAL;
-		UMax = -HUGE_VAL;
-		VMin = HUGE_VAL;
-		VMax = -HUGE_VAL;
+		UMin = std::numeric_limits<double>::infinity();
+		UMax = -std::numeric_limits<double>::infinity();
+		VMin = std::numeric_limits<double>::infinity();
+		VMax = -std::numeric_limits<double>::infinity();
 
 		int32 IndexUMin = 0;
 		int32 IndexUMax = 0;

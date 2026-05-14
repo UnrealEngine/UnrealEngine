@@ -9,6 +9,7 @@
 #include "Mesh/Meshers/IsoTriangulator/IsoSegment.h"
 #include "Mesh/Structure/FaceMesh.h"
 #include "Topo/TopologicalFace.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -131,7 +132,7 @@ bool FCycleTriangulator::FindTheCycleToMesh(FIsoSegment* Segment, bool bOrientat
 	F3DDebugSession W(Grid.bDisplay, TEXT("Points"));
 #endif
 
-	double MinLength = HUGE_VAL;
+	double MinLength = std::numeric_limits<double>::infinity();
 	int32 Index = 0;
 	double SquareLengthSum = 0;
 	for (FIsoSegment* NextSegment = FindNextSegment(Segment, Node, GetSlopeAtEndNode);; NextSegment = FindNextSegment(NextSegment, Node, GetSlopeAtEndNode))

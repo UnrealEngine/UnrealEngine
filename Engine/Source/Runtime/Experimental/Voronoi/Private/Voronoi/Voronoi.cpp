@@ -2,6 +2,7 @@
 #include "Voronoi/Voronoi.h"
 
 #include "Async/ParallelFor.h"
+#include <limits>
 
 THIRD_PARTY_INCLUDES_START
 #include "voro++/voro++.hh"
@@ -85,7 +86,7 @@ namespace {
 
 		// If points are too far apart, voro++ will ask for unbounded memory to build its grid over space
 		// TODO: Figure out reasonable bounds / behavior for this case
-		ensure(BoundingBoxSize.GetMax() < HUGE_VALF);
+		ensure(BoundingBoxSize.GetMax() < std::numeric_limits<float>::infinity());
 
 		int GridCellsX, GridCellsY, GridCellsZ;
 		voro::guess_optimal(ExpectedNumSites, BoundingBoxSize.X, BoundingBoxSize.Y, BoundingBoxSize.Z, GridCellsX, GridCellsY, GridCellsZ);

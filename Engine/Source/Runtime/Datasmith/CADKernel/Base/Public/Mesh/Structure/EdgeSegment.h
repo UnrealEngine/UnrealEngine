@@ -8,6 +8,7 @@
 #include "Math/Boundary.h"
 #include "Math/Point.h"
 #include "Math/SlopeUtils.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -75,7 +76,7 @@ public:
 		PreviousSegment = nullptr;
 		ClosedSegment = nullptr;
 
-		SquareDistanceToClosedSegment = HUGE_VAL;
+		SquareDistanceToClosedSegment = std::numeric_limits<double>::infinity();
 		Length = FVector2d::Distance(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 
 		Id = ++LastId;
@@ -242,7 +243,7 @@ public:
 			ClosedSegment->ClosedSegment = nullptr;
 		}
 		ClosedSegment = nullptr;
-		SquareDistanceToClosedSegment = HUGE_VAL;
+		SquareDistanceToClosedSegment = std::numeric_limits<double>::infinity();
 	}
 
 	void SetCloseSegment(FEdgeSegment* InSegmentA, double InDistance)
