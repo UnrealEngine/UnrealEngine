@@ -2489,12 +2489,8 @@ void USkeletalMeshModelingToolsEditorMode::HandlePreSaveAsset()
 		return;
 	}
 
-	UInteractiveToolManager* ToolManager = GetInteractiveToolsContext()
-		? GetInteractiveToolsContext()->ToolManager
-		: nullptr;
-	const bool bToolActive = ToolManager && ToolManager->HasActiveTool(EToolSide::Left);
-
-	if (!bToolActive && !HasUnappliedChanges())
+	UInteractiveToolManager* ToolManager = GetInteractiveToolsContext()->ToolManager;
+	if (!ToolManager->HasActiveTool(EToolSide::Left) && !HasUnappliedChanges())
 	{
 		return;
 	}
