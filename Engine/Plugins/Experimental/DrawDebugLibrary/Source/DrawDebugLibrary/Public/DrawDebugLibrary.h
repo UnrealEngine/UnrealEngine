@@ -593,7 +593,7 @@ public: // Constructors
 	UE_API FDebugDrawer(FPrimitiveDrawInterface* InPrimitiveDrawInterface);
 
 	/** Make a debug drawer for a FRigVMDrawInterface */
-	UE_API FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
+	UE_API FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent = nullptr);
 
 	/** Make a debug drawer for a FCanvas */
 	UE_API FDebugDrawer(FCanvas* InCanvas);
@@ -626,7 +626,7 @@ public: // Constructors
 	static UE_API FDebugDrawer MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
 
 	/** Make a debug drawer for a FRigVMDrawInterface */
-	static UE_API FDebugDrawer MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
+	static UE_API FDebugDrawer MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent = nullptr);
 
 	/** Make a debug drawer for a FCanvas */
 	static UE_API FDebugDrawer MakeDebugDrawer(FCanvas* InCanvas, const float InCanvasScale = 1.0f);
@@ -678,6 +678,10 @@ private:
 
 	/** RigVM Draw Interface - used for drawing in a RigVM context. */
 	FRigVMDrawInterface* RigVM = nullptr;
+
+	/** Component which the RigVM context is attached to */
+	UPROPERTY()
+	TObjectPtr<const USceneComponent> RigVMComponent = nullptr;
 
 private:
 
@@ -765,7 +769,7 @@ public: // Drawers
 	static UE_API FDebugDrawer MakePDIDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
 
 	/** Make a debug drawer for a FRigVMDrawInterface */
-	static UE_API FDebugDrawer MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
+	static UE_API FDebugDrawer MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent = nullptr);
 
 	/** Make a debug drawer for a FCanvas */
 	static UE_API FDebugDrawer MakeCanvasStructDebugDrawer(FCanvas* InCanvas, const float InScale = 1.0f);

@@ -80,14 +80,6 @@ struct FRigVMFunction_MakeVisualLoggerDebugDrawer : public FRigVMFunction_DrawDe
 	// Log Verbosity
 	UPROPERTY(meta = (Input))
 	EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display;
-
-	// If to draw to the scene also
-	UPROPERTY(meta = (Input))
-	bool bDrawToScene = true;
-
-	// If to draw to the scene while recording
-	UPROPERTY(meta = (Input))
-	bool bDrawToSceneWhileRecording = true;
 };
 
 // Makes a merged debug drawer
@@ -609,7 +601,7 @@ struct FRigUnit_DrawDebugConeLookAt : public FRigUnit_DrawDebugLibraryBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-		UE_API virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// Debug Drawer
 	UPROPERTY(meta = (Input))

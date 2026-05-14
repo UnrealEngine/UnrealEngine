@@ -47,6 +47,14 @@ IMPLEMENT_MODULE(FDrawDebugLibraryModule, DrawDebugLibrary)
 
 namespace UE::DrawDebugLibrary::Private
 {
+	static bool bRigVMComponentSpace = false;
+
+	FAutoConsoleVariableRef CVarRigVMComponentSpace(
+		TEXT("r.DrawDebugLibrary.RigVMComponentSpace"),
+		bRigVMComponentSpace,
+		TEXT("When enabled, the RigVM Drawer draws in Component Space where possible rather than World Space by default."),
+		ECVF_Default);
+
 	static FQuat FindOrientation(const FVector Start, const FVector End)
 	{
 		return (End - Start).GetSafeNormal(UE_KINDA_SMALL_NUMBER, FVector::ForwardVector).Rotation().Quaternion();
@@ -581,9 +589,10 @@ FDebugDrawer::FDebugDrawer(FPrimitiveDrawInterface* InPrimitiveDrawInterface) : 
 	PDI = InPrimitiveDrawInterface;
 }
 
-FDebugDrawer::FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface) : FDebugDrawer()
+FDebugDrawer::FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent) : FDebugDrawer()
 {
 	RigVM = InRigVMDrawInterface;
+	RigVMComponent = InRigVMComponent;
 }
 
 FDebugDrawer::FDebugDrawer(FCanvas* InCanvas) : FDebugDrawer()
@@ -631,9 +640,9 @@ FDebugDrawer FDebugDrawer::MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDra
 	return FDebugDrawer(PrimitiveDrawInterface);
 }
 
-FDebugDrawer FDebugDrawer::MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface)
+FDebugDrawer FDebugDrawer::MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent)
 {
-	return FDebugDrawer(InRigVMDrawInterface);
+	return FDebugDrawer(InRigVMDrawInterface, InRigVMComponent);
 }
 
 FDebugDrawer FDebugDrawer::MakeDebugDrawer(FCanvas* InCanvas, const float InCanvasScale)
@@ -728,7 +737,7 @@ FDebugDrawer FDebugDrawer::MakeMergedDebugDrawer(const TArrayView<const FDebugDr
 	for (const FDebugDrawer& SubDrawer : DebugDrawers)
 	{
 		if (SubDrawer.PDI) { Drawer.PDI = SubDrawer.PDI; }
-		if (SubDrawer.RigVM) { Drawer.RigVM = SubDrawer.RigVM; }
+		if (SubDrawer.RigVM) { Drawer.RigVM = SubDrawer.RigVM; Drawer.RigVMComponent = SubDrawer.RigVMComponent; }
 		if (SubDrawer.World) { Drawer.World = SubDrawer.World; }
 		if (SubDrawer.AnimInstance) { Drawer.AnimInstance = SubDrawer.AnimInstance; }
 		if (SubDrawer.AnimInstanceProxy) { Drawer.AnimInstanceProxy = SubDrawer.AnimInstanceProxy; }
@@ -761,7 +770,12 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 
 	if (RigVM)
 	{
-		RigVM->DrawPoints(FTransform::Identity, Locations, Thickness, Color, bDepthTest ? SDPG_World : SDPG_Foreground);
+		const FTransform ComponentToWorld = (RigVMComponent && !UE::DrawDebugLibrary::Private::CVarRigVMComponentSpace->GetBool()) ? RigVMComponent->GetComponentTransform() : FTransform::Identity;
+
+		for (int32 Idx = 0; Idx < Num; Idx++)
+		{
+			RigVM->DrawPoint(FTransform::Identity, ComponentToWorld.InverseTransformPosition(Locations[Idx]), Thickness, Color, bDepthTest ? SDPG_World : SDPG_Foreground);
+		}
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -895,9 +909,13 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 
 	if (RigVM)
 	{
+		const FTransform ComponentToWorld = (RigVMComponent && !UE::DrawDebugLibrary::Private::CVarRigVMComponentSpace->GetBool()) ? RigVMComponent->GetComponentToWorld() : FTransform::Identity;
+
 		for (int32 Idx = 0; Idx < Num; Idx++)
 		{
-			RigVM->DrawLine(FTransform::Identity, Segments[Idx].Key, Segments[Idx].Value, Color, FMath::Max(Thickness, 0.0f), bDepthTest ? SDPG_World : SDPG_Foreground);
+			RigVM->DrawLine(FTransform::Identity, 
+				ComponentToWorld.InverseTransformPosition(Segments[Idx].Key),
+				ComponentToWorld.InverseTransformPosition(Segments[Idx].Value), Color, FMath::Max(Thickness, 0.0f), bDepthTest ? SDPG_World : SDPG_Foreground);
 		}
 	}
 
@@ -1058,9 +1076,9 @@ FDebugDrawer UDrawDebugLibrary::MakePDIDebugDrawer(FPrimitiveDrawInterface* Prim
 	return FDebugDrawer::MakeDebugDrawer(PrimitiveDrawInterface);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface)
+FDebugDrawer UDrawDebugLibrary::MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface, const USceneComponent* InRigVMComponent)
 {
-	return FDebugDrawer::MakeDebugDrawer(InRigVMDrawInterface);
+	return FDebugDrawer::MakeDebugDrawer(InRigVMDrawInterface, InRigVMComponent);
 }
 
 FDebugDrawer UDrawDebugLibrary::MakeCanvasStructDebugDrawer(FCanvas* InCanvas, const float InCanvasScale)
