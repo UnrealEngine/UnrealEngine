@@ -383,7 +383,7 @@ public:
 	float FocalLength = -1;
 
 	/* Reduces noise in head position and orientation. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage && bFaceTracking", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bHeadStabilization = true;
 
 	/* Allowed yaw (left/right) head rotation in degrees.
