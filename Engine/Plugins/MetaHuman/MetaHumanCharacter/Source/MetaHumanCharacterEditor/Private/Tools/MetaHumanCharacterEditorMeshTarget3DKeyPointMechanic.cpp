@@ -953,20 +953,31 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
     }
 
     // If it's a preset keypoint, only allow selection (no dragging/removal)
-    if (bIsPresetMHKeyPoint)
+	if (bIsPresetMHKeyPoint)
     {
+		// RMB on character preset keypoint - ignore it completely (RMB is for target mesh only)
+		if (bRightClickModifier)
+		{
+            bCtrlToggledOnBeginDrag = false;
+            bIsRightClick = false;
+            bShiftToggledOnBeginDrag = false;
+            SetDraggingManipulator(INDEX_NONE);
+            bWasPresetKeyPointClick = false;
+            return;
+		}
+
 		if (bCtrlModifier)
 		{
-			// Ctrl+LMB on preset sphere: Deselect preset, don't add keypoint (hovering over sphere, not mesh)
-			SelectedManipulator = INDEX_NONE;
-			bWasPresetKeyPointClick = false;
-			return;
+            // Ctrl+LMB on preset sphere: Deselect preset, don't add keypoint (hovering over sphere, not mesh)
+            SelectedManipulator = INDEX_NONE;
+            bWasPresetKeyPointClick = false;
+            return;
 		}
 		else
 		{
-			// Plain LMB on preset: Select for visual reference
-			SelectManipulator(HoveredManipulator);
-			bWasPresetKeyPointClick = true;
+            // Plain LMB on preset: Select for visual reference
+            SelectManipulator(HoveredManipulator);
+            bWasPresetKeyPointClick = true;
 			return;
 		}
     }
@@ -1002,11 +1013,6 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
 
         if (!bButtonMatchesSide)
         {
-            if (!bCtrlModifier)
-            {
-                SelectManipulator(HoveredManipulator);
-            }
-
             // Reset drag state so OnEndDrag sees no pending drag and no Ctrl action.
             bCtrlToggledOnBeginDrag = false;
             bIsRightClick = false;
