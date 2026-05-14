@@ -4,6 +4,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "BuildMacros.h"
 #include "ContextInlines.h"
 #include "ExternAPI.h"
@@ -414,6 +415,11 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_fail(const char*
 	{
 		AUTORTFM_REPORT_ERROR("AutoRTFM LLVM Failure");
 	}
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_atomic_hazard(const char*) noexcept
+{
+	ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::Atomic);
 }
 
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_missing_function() noexcept

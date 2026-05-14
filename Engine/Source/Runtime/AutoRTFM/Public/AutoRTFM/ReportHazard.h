@@ -20,6 +20,7 @@ enum class EHazardType
 	OpenFree,
 	SpscQueue,
 	MpscQueue,
+	Atomic,
 };
 
 /**

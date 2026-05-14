@@ -103,6 +103,18 @@ and replace it with TTransactionallySafeMpscQueue.
 )";
 			break;
 
+		case EHazardType::Atomic:
+			Message = R"(
+An atomic memory operation was attempted while inside an AutoRTFM transaction. AutoRTFM doesn't
+support atomic writes from the closed, because their effects will be immediately visible to other
+threads, which makes rollback impossible.
+
+Use the call stack below to find the atomic operation. The code may need to be restructured to
+use an AutoRTFM-compatible thread safety primitive, or the atomic logic can moved outside of the
+transaction.
+)";
+			break;
+
 		default:
 			AUTORTFM_ENSURE_MSG(false, "Unrecognized hazard type %d", (int)HazardType);
 			break;

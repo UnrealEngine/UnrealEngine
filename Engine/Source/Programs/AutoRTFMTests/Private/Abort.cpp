@@ -14,6 +14,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
+#include <atomic>
 #include <map>
 #include <vector>
 
@@ -1388,6 +1389,52 @@ TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 
 	// Did we print our message?
 	REQUIRE(WarningContext.HasWarningSubstring("A recursive mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.Atomic")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	std::atomic<int> Counter{0};
+
+	SECTION("FetchAdd")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			Counter.fetch_add(1, std::memory_order_seq_cst);
+		});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("CompareExchange")
+	{
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			int Expected = 0;
+			Counter.compare_exchange_strong(Expected, 1, std::memory_order_seq_cst);
+		});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
+
+	SECTION("FetchAddInOpen")
+	{
+		// Atomics are allowed from the open, so this should commit cleanly with no hazard report.
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				Counter.fetch_add(1, std::memory_order_seq_cst);
+			});
+		});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+	}
 }
 
 #if 0
