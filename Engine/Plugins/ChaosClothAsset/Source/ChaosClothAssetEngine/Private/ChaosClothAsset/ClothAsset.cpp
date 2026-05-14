@@ -245,8 +245,32 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 			if (Ar.IsLoading())
 			{
 				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+				GetResourceForRendering()->Serialize(Ar, this);
+#if WITH_EDITOR
+				EstablishCookedHeadKey();
+#else
+				UE_LOGF(LogChaosClothAsset, Display, "[%ls] Serialize: cooked load.", *GetName());
+#endif
 			}
-			GetResourceForRendering()->Serialize(Ar, this);
+			else if (Ar.IsSaving())
+			{
+#if WITH_EDITOR
+				if (FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar))
+				{
+					LocalRenderData->Serialize(Ar, this);
+				}
+				else
+				{
+					return;  // SetError already called inside GetSerializeRenderData
+				}
+#else
+				GetResourceForRendering()->Serialize(Ar, this);
+#endif
+			}
+			else
+			{
+				GetResourceForRendering()->Serialize(Ar, this);
+			}
 		}
 
 		if (!ClothSimulationModel.IsValid())
@@ -614,28 +638,6 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	OnAssetChanged(bReregisterComponents);
 }
 
-#if WITH_EDITOR
-void UChaosClothAsset::PrepareMeshModel()
-{
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 NumLods = ClothCollections.Num();
-
-	// Reset current LOD models
-	MeshModel = MakeShareable(new FSkeletalMeshModel());
-	MeshModel->LODModels.Reset(NumLods);
-
-	// Rebuild each LOD models
-	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
-	{
-		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-#endif  // #if WITH_EDITOR
-
 void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
 {
 	ClothSimulationModel = MakeShared<FChaosClothSimulationModel>(const_cast<const UChaosClothAsset*>(this)->GetClothCollections(), 
@@ -670,23 +672,50 @@ FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 }
 
 #if WITH_EDITOR
+const TCHAR* UChaosClothAsset::GetDerivedDataVersion() const
+{
+	return CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION;
+}
+
 void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::CacheDerivedData);
 	check(Context);
 
 	// Cache derived data for the running platform.
-	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	check(RunningPlatform);
+	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!RunningPlatform)
+	{
+		UE_LOGF(LogChaosClothAsset, Warning, "[%ls] DDC cache skipped: no running target platform.", *GetName());
+		return;
+	}
 
-	// Create the render data
+	// FSkeletalMeshRenderData::Cache writes a richer blob than the base's bare Serialize.
+	// Use it for both fetch and store so the cloth DDC format stays consistent.
 	SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-
-	// Prepare the LOD Model array with the number of LODs for when the cache DDC function regenerates the models
 	PrepareMeshModel();
-
-	// Load render data from DDC, or generate it and save to DDC
 	GetResourceForRendering()->Cache(RunningPlatform, this, Context);
+}
+
+void UChaosClothAsset::PrepareMeshModel()
+{
+	// Size from the cloth-collection LOD count; the head render data is empty here.
+	// ReadOnly wait on ClothCollection because BeginPostLoadAssetImpl already released the WriteOnly half.
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 NumLods = FMath::Max(ClothCollections.Num(), 1);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	MeshModel = MakeShared<FSkeletalMeshModel>();
+	MeshModel->LODModels.Reset(NumLods);
+	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+	{
+		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
+	}
+
+	UE_LOGF(LogChaosClothAsset, Verbose, "[%ls] PrepareMeshModel: NumLODs=%d.", *GetName(), NumLods);
 }
 
 void UChaosClothAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
@@ -697,56 +726,18 @@ void UChaosClothAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const 
 
 FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
-	FString KeySuffix(TEXT(""));
+	FString KeySuffix;
 	KeySuffix += AssetGuid.ToString();
 
-	FString TmpPartialKeySuffix;
-	//Synchronize the user data that are part of the key
-	GetImportedModel()->SyncronizeLODUserSectionsData();
+	// AssetGuid is regenerated on every Build, so it covers source cloth-collection changes.
+	// The imported model's IdString is transient and unavailable at every lifted entry point.
 
-	// Model GUID is not generated so exclude GetImportedModel()->GetIdString() from DDC key.
-
-	// Add the hashed string generated from the model data 
-	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
-	KeySuffix += TmpPartialKeySuffix;
-
-	// Build settings (GPU bone limits, bone influences, LODInfo GUIDs)
 	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
-	//KeySuffix += GetHasVertexColors() ? "1" : "0";
-	//KeySuffix += GetVertexColorGuid().ToString(EGuidFormats::Digits);
-
-	//if (GetEnableLODStreaming(TargetPlatform))
-	//{
-	//	const int32 MaxNumStreamedLODs = GetMaxNumStreamedLODs(TargetPlatform);
-	//	const int32 MaxNumOptionalLODs = GetMaxNumOptionalLODs(TargetPlatform);
-	//	KeySuffix += *FString::Printf(TEXT("1%08x%08x"), MaxNumStreamedLODs, MaxNumOptionalLODs);
-	//}
-	//else
-	//{
-	//	KeySuffix += TEXT("0zzzzzzzzzzzzzzzz");
-	//}
-
-	//if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
-	//	&& GStripSkeletalMeshLodsDuringCooking != 0
-	//	&& GSkeletalMeshKeepMobileMinLODSettingOnDesktop != 0)
-	//{
-	//	KeySuffix += TEXT("_MinMLOD");
-	//}
-
 	return FDerivedDataCacheInterface::BuildCacheKey(
-		TEXT("CHAOSCLOTH"),
-		CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION,
-		*KeySuffix
-	);
-}
-
-bool UChaosClothAsset::IsInitialBuildDone() const
-{
-	//We are consider built if we have a valid lod model
-	return GetImportedModel() != nullptr &&
-		GetImportedModel()->LODModels.Num() > 0 &&
-		GetImportedModel()->LODModels[0].Sections.Num() > 0;
+		GetDerivedDataPrefix(),
+		GetDerivedDataVersion(),
+		*KeySuffix);
 }
 #endif // WITH_EDITOR
 

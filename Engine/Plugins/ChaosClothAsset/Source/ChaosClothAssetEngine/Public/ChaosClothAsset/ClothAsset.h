@@ -64,15 +64,18 @@ public:
 	/* Build a LOD model for the targeted platform. */
 	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	UE_API virtual bool IsInitialBuildDone() const override;
+	virtual const TCHAR* GetDerivedDataPrefix() const override
+	{
+		return TEXT("CHAOSCLOTH");
+	}
+	UE_API virtual const TCHAR* GetDerivedDataVersion() const override;
+	UE_API virtual void PrepareMeshModel() override;
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override
 	{
 		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return MeshModel.Get();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 	//~ End USkinnedAsset interface
@@ -211,11 +214,6 @@ private:
 	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
 
-#if WITH_EDITOR
-	/** Prepare the SkeletalMeshLODModel for the CacheDerivedData call. */
-	UE_API void PrepareMeshModel();
-#endif
-
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	UE_API void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
@@ -272,12 +270,6 @@ private:
 	/** Cloth Collection containing this asset data. One per LOD. */
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections;
-
-#if WITH_EDITORONLY_DATA
-	/** Source mesh geometry information (not used at runtime). */
-	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
-	TSharedPtr<FSkeletalMeshModel> MeshModel;
-#endif
 
 	/** Simulation mesh Lods as fed to the solver for constraints creation. Ownership gets transferred to the proxy when it is changed during a simulation. */
 	TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel;

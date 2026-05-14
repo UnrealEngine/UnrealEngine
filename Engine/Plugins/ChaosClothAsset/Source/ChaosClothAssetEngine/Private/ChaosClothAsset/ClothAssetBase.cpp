@@ -20,9 +20,17 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #if WITH_EDITOR
+#include "DerivedDataCacheInterface.h"
 #include "Engine/RendererSettings.h"
 #include "Features/IModularFeatures.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Serialization/LargeMemoryReader.h"
+#include "Serialization/LargeMemoryWriter.h"
 #endif
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/ResourceSize.h"
@@ -760,6 +768,26 @@ void UChaosClothAssetBase::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& 
 }
 
 #if WITH_EDITOR
+namespace UE::Chaos::ClothAssetBase::Private
+{
+	// Show the piece-GUID portion of the suffix (between "<Prefix>_<version>_" and the "_<NumLODs>" separator)
+	static FString FormatDDCKeyTail(const FString& Key)
+	{
+		const int32 FirstUnderscore = Key.Find(TEXT("_"));
+		const int32 SecondUnderscore = FirstUnderscore != INDEX_NONE ?
+			Key.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FirstUnderscore + 1) :
+			INDEX_NONE;
+		if (SecondUnderscore == INDEX_NONE)
+		{
+			return Key;
+		}
+		const int32 ThirdUnderscore = Key.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, SecondUnderscore + 1);
+		return ThirdUnderscore == INDEX_NONE ?
+			Key.Mid(SecondUnderscore + 1) :
+			Key.Mid(SecondUnderscore + 1, ThirdUnderscore - SecondUnderscore - 1);
+	}
+}
+
 void UChaosClothAssetBase::AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform)
 {
 	// Max GPU skin bones (deprecated, kept for DDC key backward compatibility)
@@ -789,6 +817,305 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		LOD.BuildGUID = LOD.ComputeDeriveDataCacheKey(nullptr);
 		InOutKeySuffix += LOD.BuildGUID.ToString(EGuidFormats::Digits);
 	}
+}
+
+void UChaosClothAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext* Context)
+{
+	using namespace UE::Chaos::ClothAssetBase::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetBase::CacheDerivedData);
+
+	// Try DDC fetch for the running platform. On hit, sets render data.
+	// On miss, render data is not set, caller should do full Build + StoreDerivedData.
+	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!RunningPlatform)
+	{
+		UE_LOGF(LogChaosClothAsset, Warning, "[%ls] DDC fetch skipped: no running target platform.", *GetName());
+		return;
+	}
+
+	const FString Key = BuildDerivedDataKey(RunningPlatform);
+	TArray64<uint8> DerivedData;
+	double FetchSeconds = 0.0;
+	bool bHit = false;
+	{
+		FScopedDurationTimer Timer(FetchSeconds);
+		bHit = GetDerivedDataCacheRef().GetSynchronous(*Key, DerivedData, GetPathName());
+	}
+
+	if (bHit)
+	{
+		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+		FLargeMemoryReader Ar(DerivedData.GetData(), DerivedData.Num(), ELargeMemoryReaderFlags::Persistent);
+		GetResourceForRendering()->Serialize(Ar, this);
+		GetResourceForRendering()->DerivedDataKey = Key;
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] DDC hit: loaded %" INT64_FMT " bytes for [%ls] in %.1f ms (key=%ls).",
+			*GetName(),
+			DerivedData.Num(),
+			*RunningPlatform->PlatformName(),
+			FetchSeconds * 1000.0,
+			*FormatDDCKeyTail(Key));
+	}
+	else
+	{
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] DDC miss for [%ls] in %.1f ms (key=%ls).",
+			*GetName(),
+			*RunningPlatform->PlatformName(),
+			FetchSeconds * 1000.0,
+			*FormatDDCKeyTail(Key));
+	}
+}
+
+void UChaosClothAssetBase::StoreDerivedData()
+{
+	using namespace UE::Chaos::ClothAssetBase::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetBase::StoreDerivedData);
+
+	if (!GetResourceForRendering() || GetResourceForRendering()->LODRenderData.Num() == 0)
+	{
+		UE_LOGF(LogChaosClothAsset, Warning, "[%ls] DDC store skipped: no render data.", *GetName());
+		return;
+	}
+
+	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!RunningPlatform)
+	{
+		UE_LOGF(LogChaosClothAsset, Warning, "[%ls] DDC store skipped: no running target platform.", *GetName());
+		return;
+	}
+
+	const FString Key = BuildDerivedDataKey(RunningPlatform);
+
+	// Skip DDC store for transient/preview assets but still set the head key so IsInitialBuildDone() reports true
+	if (GetOutermost() == GetTransientPackage())
+	{
+		GetResourceForRendering()->DerivedDataKey = Key;
+		UE_LOGF(LogChaosClothAsset, Verbose, "[%ls] DDC store skipped: transient asset.", *GetName());
+		return;
+	}
+
+	int64 DerivedDataSize = 0;
+	double StoreSeconds = 0.0;
+	{
+		FScopedDurationTimer Timer(StoreSeconds);
+		// FLargeMemoryWriter matches FSkeletalMeshRenderData::Cache's archive choice, which is the
+		// engine's standard pattern for routing FSkeletalMeshRenderData::Serialize bytes through DDC.
+		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/true);
+		GetResourceForRendering()->Serialize(Ar, this);
+		DerivedDataSize = Ar.TotalSize();
+		TArrayView64<const uint8> ArView(Ar.GetData(), DerivedDataSize);
+		GetDerivedDataCacheRef().Put(*Key, ArView, GetPathName());
+	}
+	GetResourceForRendering()->DerivedDataKey = Key;
+
+	UE_LOGF(LogChaosClothAsset, Display,
+		"[%ls] DDC store: %" INT64_FMT " bytes for [%ls] in %.1f ms (key=%ls).",
+		*GetName(), DerivedDataSize, *RunningPlatform->PlatformName(),
+		StoreSeconds * 1000.0, *FormatDDCKeyTail(Key));
+}
+
+void UChaosClothAssetBase::PrepareMeshModel()
+{
+	const FSkeletalMeshRenderData* const SourceRenderData = GetResourceForRendering();
+	const int32 NumLods = (SourceRenderData && SourceRenderData->LODRenderData.Num() > 0) ?
+		SourceRenderData->LODRenderData.Num() : 1;
+
+	MeshModel = MakeShared<FSkeletalMeshModel>();
+	MeshModel->LODModels.Reset(NumLods);
+	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+	{
+		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
+	}
+
+	UE_LOGF(LogChaosClothAsset, Verbose, "[%ls] PrepareMeshModel: NumLODs=%d.", *GetName(), NumLods);
+}
+
+bool UChaosClothAssetBase::IsInitialBuildDone() const
+{
+	// The DerivedDataKey is set only after Build->StoreDerivedData, CacheDerivedData (DDC hit), or Serialize cooked-load
+	const FSkeletalMeshRenderData* const RenderData = GetResourceForRendering();
+	return RenderData && !RenderData->DerivedDataKey.IsEmpty();
+}
+
+FSkeletalMeshRenderData& UChaosClothAssetBase::GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving)
+{
+	using namespace UE::Chaos::ClothAssetBase::Private;
+	check(TargetPlatform);
+
+	FSkeletalMeshRenderData* const HeadRenderData = GetResourceForRendering();
+	check(HeadRenderData);
+
+	if (GetOutermost()->bIsCookedForEditor)
+	{
+		// Cooked-for-editor packages can't rebuild for other platforms - the head is the only data we have.
+		UE_LOGF(LogChaosClothAsset, Verbose,
+			"[%ls] GetPlatformRenderData: cooked-for-editor, returning head for [%ls].",
+			*GetName(),
+			*TargetPlatform->PlatformName());
+		return *HeadRenderData;
+	}
+
+	// Unbuilt asset: no source, no DDC entry, no key on the head. Avoid running Cache() against the empty
+	// placeholder for non-host platforms, which would silently produce empty per-platform render data
+	if (HeadRenderData->DerivedDataKey.IsEmpty())
+	{
+		UE_LOGF(LogChaosClothAsset, Error,
+			"[%ls] GetPlatformRenderData: asset is unbuilt; returning empty head render data for [%ls] (no per-platform Cache).",
+			*GetName(), *TargetPlatform->PlatformName());
+		return *HeadRenderData;
+	}
+
+	// Linked-list invariant: the head's DerivedDataKey is the running platform's key.
+	// CacheDerivedData (DDC hit), StoreDerivedData (DDC miss), and Serialize() cooked-load all establish this.
+	const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	check(RunningPlatform);
+	const FString RunningPlatformDerivedDataKey = BuildDerivedDataKey(RunningPlatform);
+	checkf(HeadRenderData->DerivedDataKey == RunningPlatformDerivedDataKey,
+		TEXT("Head linked-list render data must hold the running platform's data."));
+
+	const FString PlatformDerivedDataKey = BuildDerivedDataKey(TargetPlatform);
+	FSkeletalMeshRenderData* PlatformRenderData = HeadRenderData;
+	while (PlatformRenderData && PlatformRenderData->DerivedDataKey != PlatformDerivedDataKey)
+	{
+		PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
+	}
+
+	if (!PlatformRenderData)
+	{
+		// Prepare the mesh model for BuildLODModel (only needed on cache miss)
+		PrepareMeshModel();
+
+		PlatformRenderData = new FSkeletalMeshRenderData();
+
+		FSkinnedAssetBuildContext Context;
+		Context.bIsSerializeSaving = bIsSerializeSaving;
+		double CacheSeconds = 0.0;
+		{
+			FScopedDurationTimer Timer(CacheSeconds);
+			PlatformRenderData->Cache(TargetPlatform, this, &Context);
+		}
+
+		check(PlatformRenderData->DerivedDataKey == PlatformDerivedDataKey);
+		// Insert the new platform render data after the head, preserving the head invariant.
+		Swap(PlatformRenderData->NextCachedRenderData, HeadRenderData->NextCachedRenderData);
+		HeadRenderData->NextCachedRenderData = TUniquePtr<FSkeletalMeshRenderData>(PlatformRenderData);
+
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] GetPlatformRenderData: built new for [%ls] in %.1f ms (key=%ls).",
+			*GetName(),
+			*TargetPlatform->PlatformName(),
+			CacheSeconds * 1000.0,
+			*FormatDDCKeyTail(PlatformDerivedDataKey));
+	}
+	else if (PlatformRenderData == HeadRenderData)
+	{
+		// Verbose: this is the no-op fast path that fires for every running-platform cook save; logging at Display would spam the cook log.
+		UE_LOGF(LogChaosClothAsset, Verbose,
+			"[%ls] GetPlatformRenderData: reusing running-platform head for [%ls].",
+			*GetName(),
+			*TargetPlatform->PlatformName());
+	}
+	else
+	{
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] GetPlatformRenderData: cached hit for [%ls] (key=%ls).",
+			*GetName(),
+			*TargetPlatform->PlatformName(),
+			*FormatDDCKeyTail(PlatformDerivedDataKey));
+	}
+
+	// Free the temporary mesh model, only needed during Cache()
+	MeshModel.Reset();
+
+	return *PlatformRenderData;
+}
+
+void UChaosClothAssetBase::EstablishCookedHeadKey()
+{
+	using namespace UE::Chaos::ClothAssetBase::Private;
+	check(GetResourceForRendering());
+	// Maintain the linked-list head invariant: head holds the running-platform render data,
+	// keyed so that GetPlatformSkeletalMeshRenderData()'s walk finds it for the running platform.
+	if (ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+	{
+		const FString Key = BuildDerivedDataKey(RunningPlatform);
+		GetResourceForRendering()->DerivedDataKey = Key;
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] Serialize: cooked load for [%ls] (key=%ls).",
+			*GetName(), *RunningPlatform->PlatformName(),
+			*FormatDDCKeyTail(Key));
+	}
+	else
+	{
+		UE_LOGF(LogChaosClothAsset, Display,
+			"[%ls] Serialize: cooked load (no running platform).", *GetName());
+	}
+}
+
+FSkeletalMeshRenderData* UChaosClothAssetBase::GetSerializeRenderData(FArchive& Ar)
+{
+	using namespace UE::Chaos::ClothAssetBase::Private;
+	// Refuse to cook an unbuilt asset; fail the archive instead of silently writing empty render data
+	if (!IsInitialBuildDone())
+	{
+		UE_LOGF(LogChaosClothAsset, Error,
+			"[%ls] Serialize: refusing cooked save of unbuilt asset (no DDC entry, no source). The cook will fail for this asset.",
+			*GetName());
+		Ar.SetError();
+		return nullptr;
+	}
+
+	// Use platform-specific render data when cooking
+	constexpr bool bIsSerializeSaving = true;
+	const ITargetPlatform* const ArchiveCookingTarget = Ar.CookingTarget();
+	FSkeletalMeshRenderData* LocalRenderData;
+	if (ArchiveCookingTarget)
+	{
+		LocalRenderData = &GetPlatformSkeletalMeshRenderData(ArchiveCookingTarget, bIsSerializeSaving);
+	}
+	else
+	{
+		const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		check(RunningPlatform);
+		LocalRenderData = &GetPlatformSkeletalMeshRenderData(RunningPlatform, bIsSerializeSaving);
+	}
+
+	UE_LOGF(LogChaosClothAsset, Display,
+		"[%ls] Serialize: cooked save for [%ls] (key=%ls).",
+		*GetName(),
+		ArchiveCookingTarget ? *ArchiveCookingTarget->PlatformName() : TEXT("(running)"),
+		*FormatDDCKeyTail(LocalRenderData->DerivedDataKey));
+
+	return LocalRenderData;
+}
+
+void UChaosClothAssetBase::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	// Intentionally empty, caching is done lazily in IsCachedCookedPlatformDataLoaded
+}
+
+bool UChaosClothAssetBase::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+{
+	// Don't touch platform render data while an async build is in flight (mirror USkeletalMesh)
+	if (IsCompiling())
+	{
+		UE_LOGF(LogChaosClothAsset, Verbose, "[%ls] IsCachedCookedPlatformDataLoaded: waiting on async build.", *GetName());
+		return false;
+	}
+	constexpr bool bIsSerializeSaving = false;
+	GetPlatformSkeletalMeshRenderData(TargetPlatform, bIsSerializeSaving);
+	return true;
+}
+
+void UChaosClothAssetBase::ClearAllCachedCookedPlatformData()
+{
+	if (GetResourceForRendering())
+	{
+		GetResourceForRendering()->NextCachedRenderData.Reset();
+	}
+	MeshModel.Reset();
+	UE_LOGF(LogChaosClothAsset, Display, "[%ls] Cleared cached cooked platform data.", *GetName());
 }
 
 bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const
@@ -924,6 +1251,10 @@ void UChaosClothAssetBase::OnAssetChanged(const bool bReregisterComponents) cons
 			}
 		}
 	}
+
+	// Notify listeners (e.g. UThumbnailManager) that the asset has changed so cached thumbnails get regenerated
+	FPropertyChangedEvent EmptyEvent(nullptr);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(const_cast<UChaosClothAssetBase*>(this), EmptyEvent);
 #endif
 }
 

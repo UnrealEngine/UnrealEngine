@@ -9,8 +9,10 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
+class FSkeletalMeshModel;
 class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
+class ITargetPlatform;
 class UDataflow;
 class UActorComponent;
 class UMaterialInterface;
@@ -82,8 +84,8 @@ public:
 	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
 
 #if WITH_EDITOR
-	/** Load the platform render data from the DDC if cached, otherwise generate the data and cache it. */
-	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* /*Context*/) {}
+	/** Load the running-platform render data from the DDC if cached, otherwise leave the render data untouched for the caller to rebuild. */
+	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context);
 
 	/**
 	 * Create a simplified copy of this asset suitable for preview rendering (thumbnails, etc.).
@@ -134,6 +136,9 @@ public:
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 #endif
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
@@ -272,6 +277,13 @@ public:
 		return 0;
 	}
 #endif
+#if WITH_EDITORONLY_DATA
+	/** Default GetImportedModel returns the inherited MeshModel; derived classes override to add async-property waits. */
+	virtual FSkeletalMeshModel* GetImportedModel() const override
+	{
+		return MeshModel.Get();
+	}
+#endif
 	//~ End USkinnedAsset interface
 
 	const FPerQualityLevelInt& GetQualityLevelMinLod() const
@@ -349,8 +361,31 @@ public:
 
 protected:
 #if WITH_EDITOR
-	/** Append build settings to a DDC key suffix (GPU bone limits, bone influences, LODInfo GUIDs). */
+	/** DDC key prefix that distinguishes this asset type's cache entries, e.g. "CHAOSOUTFIT", "CHAOSCLOTH". */
+	virtual const TCHAR* GetDerivedDataPrefix() const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetDerivedDataPrefix, return TEXT(""););
+
+	/** DDC key version GUID; bump to invalidate cached entries when the on-disk layout changes. */
+	virtual const TCHAR* GetDerivedDataVersion() const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetDerivedDataVersion, return TEXT(""););
+
+	/** Append build settings to a DDC key suffix: GPU bone limits, bone influences, LODInfo GUIDs. */
 	UE_API void AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform);
+
+	/** Store the current running-platform render data to DDC and set the head DerivedDataKey. */
+	UE_API void StoreDerivedData();
+
+	/** True once the head render data carries a DerivedDataKey: set by Build->Store, DDC hit, or cooked-load. */
+	UE_API virtual bool IsInitialBuildDone() const override;
+
+	/** Prepare an empty FSkeletalMeshModel sized to the current head render data, used by BuildLODModel on a Cache miss. */
+	UE_API virtual void PrepareMeshModel();
+
+	/** Maintain the cooked-load head invariant: head holds running-platform render data with matching DerivedDataKey. */
+	UE_API void EstablishCookedHeadKey();
+
+	/** Cooked-save render data switch on Ar.CookingTarget(); builds the per-platform variant on miss. */
+	UE_API FSkeletalMeshRenderData* GetSerializeRenderData(FArchive& Ar);
 
 	/** Asset-specific BeginPostLoadInternal work, called on the game thread. */
 	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
@@ -477,6 +512,9 @@ protected:
 	UE_DEPRECATED(5.8, "Use HasDataflow instead.")
 	UPROPERTY()
 	bool bHasDataflowAsset = false;
+
+	/** Transient source mesh model used to feed BuildLODModel during Cache(); built in PrepareMeshModel() and reset once GetPlatformSkeletalMeshRenderData() finishes caching. */
+	TSharedPtr<FSkeletalMeshModel> MeshModel;
 #endif
 
 	/** Bounds for this asset. */
@@ -523,6 +561,9 @@ private:
 	void RegisterOnPackageReloadedDelegate();
 	/** Unregister the OnPackageReloaded delegate. */
 	void UnregisterOnPackageReloadedDelegate();
+
+	/** Get or build platform-specific render data for cooking via the linked-list pattern. */
+	UE_API FSkeletalMeshRenderData& GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving);
 #endif
 
 #if WITH_EDITORONLY_DATA

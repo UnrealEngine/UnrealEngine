@@ -17,7 +17,6 @@
 #include "ChaosOutfitAsset/OutfitAssetBuilder.h"
 #include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #endif
@@ -27,28 +26,6 @@
 // If Chaos outfit asset derived data needs to be rebuilt (new format, serialization differences, etc.) replace the version GUID below with a new one.
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
 #define UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION TEXT("38712B21FA2B4B3EBC580C4542AC8AC0")
-
-#if WITH_EDITOR
-namespace UE::Chaos::OutfitAsset::Private
-{
-	// Show the piece-GUID portion of the suffix (between "CHAOSOUTFIT_<version>_" and the "_<NumLODs>" separator)
-	static FString FormatDDCKeyTail(const FString& Key)
-	{
-		const int32 FirstUnderscore = Key.Find(TEXT("_"));
-		const int32 SecondUnderscore = FirstUnderscore != INDEX_NONE
-			? Key.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FirstUnderscore + 1)
-			: INDEX_NONE;
-		if (SecondUnderscore == INDEX_NONE)
-		{
-			return Key;
-		}
-		const int32 ThirdUnderscore = Key.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, SecondUnderscore + 1);
-		return ThirdUnderscore == INDEX_NONE
-			? Key.Mid(SecondUnderscore + 1)
-			: Key.Mid(SecondUnderscore + 1, ThirdUnderscore - SecondUnderscore - 1);
-	}
-}
-#endif
 
 UChaosOutfitAsset::UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -322,22 +299,7 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
 				GetResourceForRendering()->Serialize(Ar, this);
 #if WITH_EDITOR
-				// Maintain the linked-list head invariant: head holds the running-platform render data,
-				// keyed so that GetPlatformSkeletalMeshRenderData()'s walk finds it for the running platform.
-				if (ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
-				{
-					const FString Key = BuildDerivedDataKey(RunningPlatform);
-					GetResourceForRendering()->DerivedDataKey = Key;
-					UE_LOGF(LogChaosOutfitAsset, Display,
-						"[%ls] Serialize: cooked load for [%ls] (key=%ls).",
-						*GetName(), *RunningPlatform->PlatformName(),
-						*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(Key));
-				}
-				else
-				{
-					UE_LOGF(LogChaosOutfitAsset, Display,
-						"[%ls] Serialize: cooked load (no running platform).", *GetName());
-				}
+				EstablishCookedHeadKey();
 #else
 				UE_LOGF(LogChaosOutfitAsset, Display, "[%ls] Serialize: cooked load.", *GetName());
 #endif
@@ -345,36 +307,14 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 			else if (Ar.IsSaving())
 			{
 #if WITH_EDITOR
-				// Refuse to cook an unbuilt asset; fail the archive instead of silently writing empty render data
-				if (!IsInitialBuildDone())
+				if (FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar))
 				{
-					UE_LOGF(LogChaosOutfitAsset, Error,
-						"[%ls] Serialize: refusing cooked save of unbuilt asset (no DDC entry, no source). The cook will fail for this asset.",
-						*GetName());
-					Ar.SetError();
-					return;
-				}
-
-				// Use platform-specific render data when cooking
-				constexpr bool bIsSerializeSaving = true;
-				const ITargetPlatform* const ArchiveCookingTarget = Ar.CookingTarget();
-				FSkeletalMeshRenderData* LocalRenderData;
-				if (ArchiveCookingTarget)
-				{
-					LocalRenderData = &GetPlatformSkeletalMeshRenderData(ArchiveCookingTarget, bIsSerializeSaving);
+					LocalRenderData->Serialize(Ar, this);
 				}
 				else
 				{
-					const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-					check(RunningPlatform);
-					LocalRenderData = &GetPlatformSkeletalMeshRenderData(RunningPlatform, bIsSerializeSaving);
+					return;  // SetError already called inside GetSerializeRenderData
 				}
-				LocalRenderData->Serialize(Ar, this);
-				UE_LOGF(LogChaosOutfitAsset, Display,
-					"[%ls] Serialize: cooked save for [%ls] (key=%ls).",
-					*GetName(),
-					ArchiveCookingTarget ? *ArchiveCookingTarget->PlatformName() : TEXT("(running)"),
-					*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(LocalRenderData->DerivedDataKey));
 #else
 				GetResourceForRendering()->Serialize(Ar, this);
 #endif
@@ -396,110 +336,9 @@ void UChaosOutfitAsset::PostLoad()
 }
 
 #if WITH_EDITOR
-void UChaosOutfitAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context)
+const TCHAR* UChaosOutfitAsset::GetDerivedDataVersion() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosOutfitAsset::CacheDerivedData);
-
-	// Try DDC fetch for the running platform. On hit, sets render data.
-	// On miss, render data is not set, caller should do full Build + StoreDerivedData.
-	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	if (!RunningPlatform)
-	{
-		UE_LOGF(LogChaosOutfitAsset, Warning, "[%ls] DDC fetch skipped: no running target platform.", *GetName());
-		return;
-	}
-
-	const FString Key = BuildDerivedDataKey(RunningPlatform);
-	TArray<uint8> DerivedData;
-	double FetchSeconds = 0.0;
-	bool bHit = false;
-	{
-		FScopedDurationTimer Timer(FetchSeconds);
-		bHit = GetDerivedDataCacheRef().GetSynchronous(*Key, DerivedData, GetPathName());
-	}
-
-	if (bHit)
-	{
-		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-		FMemoryReader Ar(DerivedData, /*bIsPersistent=*/true);
-		GetResourceForRendering()->Serialize(Ar, this);
-		GetResourceForRendering()->DerivedDataKey = Key;
-		UE_LOGF(LogChaosOutfitAsset, Display,
-			"[%ls] DDC hit: loaded %d bytes for [%ls] in %.1f ms (key=%ls).",
-			*GetName(),
-			DerivedData.Num(),
-			*RunningPlatform->PlatformName(),
-			FetchSeconds * 1000.0,
-			*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(Key));
-	}
-	else
-	{
-		UE_LOGF(LogChaosOutfitAsset, Display,
-			"[%ls] DDC miss for [%ls] in %.1f ms (key=%ls).",
-			*GetName(),
-			*RunningPlatform->PlatformName(),
-			FetchSeconds * 1000.0,
-			*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(Key));
-	}
-}
-
-void UChaosOutfitAsset::StoreDerivedData()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosOutfitAsset::StoreDerivedData);
-
-	if (!GetResourceForRendering() || GetResourceForRendering()->LODRenderData.Num() == 0)
-	{
-		UE_LOGF(LogChaosOutfitAsset, Warning, "[%ls] DDC store skipped: no render data.", *GetName());
-		return;
-	}
-
-	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	if (!RunningPlatform)
-	{
-		UE_LOGF(LogChaosOutfitAsset, Warning, "[%ls] DDC store skipped: no running target platform.", *GetName());
-		return;
-	}
-
-	const FString Key = BuildDerivedDataKey(RunningPlatform);
-
-	// Skip DDC store for transient/preview assets but still set the head key so IsInitialBuildDone() reports true
-	if (GetOutermost() == GetTransientPackage())
-	{
-		GetResourceForRendering()->DerivedDataKey = Key;
-		UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] DDC store skipped: transient asset.", *GetName());
-		return;
-	}
-
-	TArray<uint8> DerivedData;
-	double StoreSeconds = 0.0;
-	{
-		FScopedDurationTimer Timer(StoreSeconds);
-		FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/true);
-		GetResourceForRendering()->Serialize(Ar, this);
-		GetDerivedDataCacheRef().Put(*Key, DerivedData, GetPathName());
-	}
-	GetResourceForRendering()->DerivedDataKey = Key;
-
-	UE_LOGF(LogChaosOutfitAsset, Display,
-		"[%ls] DDC store: %d bytes for [%ls] in %.1f ms (key=%ls).",
-		*GetName(), DerivedData.Num(), *RunningPlatform->PlatformName(),
-		StoreSeconds * 1000.0, *UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(Key));
-}
-
-void UChaosOutfitAsset::PrepareMeshModel()
-{
-	const FSkeletalMeshRenderData* const SourceRenderData = GetResourceForRendering();
-	const int32 NumLods = (SourceRenderData && SourceRenderData->LODRenderData.Num() > 0) ?
-		SourceRenderData->LODRenderData.Num() : 1;
-
-	MeshModel = MakeShared<FSkeletalMeshModel>();
-	MeshModel->LODModels.Reset(NumLods);
-	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
-	{
-		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
-	}
-
-	UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] PrepareMeshModel: NumLODs=%d.", *GetName(), NumLods);
+	return UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION;
 }
 
 void UChaosOutfitAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
@@ -539,136 +378,9 @@ FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlat
 	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
 	return FDerivedDataCacheInterface::BuildCacheKey(
-		TEXT("CHAOSOUTFIT"),
-		UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION,
+		GetDerivedDataPrefix(),
+		GetDerivedDataVersion(),
 		*KeySuffix);
-}
-
-bool UChaosOutfitAsset::IsInitialBuildDone() const
-{
-	// The DerivedDataKey is set only after Build->StoreDerivedData, CacheDerivedData (DDC hit), or Serialize cooked-load
-	const FSkeletalMeshRenderData* const RenderData = GetResourceForRendering();
-	return RenderData && !RenderData->DerivedDataKey.IsEmpty();
-}
-
-FSkeletalMeshRenderData& UChaosOutfitAsset::GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving)
-{
-	check(TargetPlatform);
-
-	FSkeletalMeshRenderData* const HeadRenderData = GetResourceForRendering();
-	check(HeadRenderData);
-
-	if (GetOutermost()->bIsCookedForEditor)
-	{
-		// Cooked-for-editor packages can't rebuild for other platforms - the head is the only data we have.
-		UE_LOGF(LogChaosOutfitAsset, Verbose,
-			"[%ls] GetPlatformRenderData: cooked-for-editor, returning head for [%ls].",
-			*GetName(),
-			*TargetPlatform->PlatformName());
-		return *HeadRenderData;
-	}
-
-	// Unbuilt asset: no source, no DDC entry, no key on the head. Avoid running Cache() against the empty
-	// placeholder for non-host platforms, which would silently produce empty per-platform render data
-	if (HeadRenderData->DerivedDataKey.IsEmpty())
-	{
-		UE_LOGF(LogChaosOutfitAsset, Error,
-			"[%ls] GetPlatformRenderData: asset is unbuilt; returning empty head render data for [%ls] (no per-platform Cache).",
-			*GetName(), *TargetPlatform->PlatformName());
-		return *HeadRenderData;
-	}
-
-	// Linked-list invariant: the head's DerivedDataKey is the running platform's key.
-	// CacheDerivedData (DDC hit), StoreDerivedData (DDC miss), and Serialize() cooked-load all establish this.
-	const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	check(RunningPlatform);
-	const FString RunningPlatformDerivedDataKey = BuildDerivedDataKey(RunningPlatform);
-	checkf(HeadRenderData->DerivedDataKey == RunningPlatformDerivedDataKey,
-		TEXT("Head linked-list render data must hold the running platform's data."));
-
-	const FString PlatformDerivedDataKey = BuildDerivedDataKey(TargetPlatform);
-	FSkeletalMeshRenderData* PlatformRenderData = HeadRenderData;
-	while (PlatformRenderData && PlatformRenderData->DerivedDataKey != PlatformDerivedDataKey)
-	{
-		PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
-	}
-
-	if (!PlatformRenderData)
-	{
-		// Prepare the mesh model for BuildLODModel (only needed on cache miss)
-		PrepareMeshModel();
-
-		PlatformRenderData = new FSkeletalMeshRenderData();
-
-		FSkinnedAssetBuildContext Context;
-		Context.bIsSerializeSaving = bIsSerializeSaving;
-		double CacheSeconds = 0.0;
-		{
-			FScopedDurationTimer Timer(CacheSeconds);
-			PlatformRenderData->Cache(TargetPlatform, this, &Context);
-		}
-
-		check(PlatformRenderData->DerivedDataKey == PlatformDerivedDataKey);
-		// Insert the new platform render data after the head, preserving the head invariant.
-		Swap(PlatformRenderData->NextCachedRenderData, HeadRenderData->NextCachedRenderData);
-		HeadRenderData->NextCachedRenderData = TUniquePtr<FSkeletalMeshRenderData>(PlatformRenderData);
-
-		UE_LOGF(LogChaosOutfitAsset, Display,
-			"[%ls] GetPlatformRenderData: built new for [%ls] in %.1f ms (key=%ls).",
-			*GetName(),
-			*TargetPlatform->PlatformName(),
-			CacheSeconds * 1000.0,
-			*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(PlatformDerivedDataKey));
-	}
-	else if (PlatformRenderData == HeadRenderData)
-	{
-		// Verbose: this is the no-op fast path that fires for every running-platform cook save; logging at Display would spam the cook log.
-		UE_LOGF(LogChaosOutfitAsset, Verbose,
-			"[%ls] GetPlatformRenderData: reusing running-platform head for [%ls].",
-			*GetName(),
-			*TargetPlatform->PlatformName());
-	}
-	else
-	{
-		UE_LOGF(LogChaosOutfitAsset, Display,
-			"[%ls] GetPlatformRenderData: cached hit for [%ls] (key=%ls).",
-			*GetName(),
-			*TargetPlatform->PlatformName(),
-			*UE::Chaos::OutfitAsset::Private::FormatDDCKeyTail(PlatformDerivedDataKey));
-	}
-
-	// Free the temporary mesh model, only needed during Cache()
-	MeshModel.Reset();
-
-	return *PlatformRenderData;
-}
-
-void UChaosOutfitAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
-{
-	// Intentionally empty, caching is done lazily in IsCachedCookedPlatformDataLoaded
-}
-
-bool UChaosOutfitAsset::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
-{
-	// Don't touch platform render data while an async build is in flight (mirror USkeletalMesh)
-	if (IsCompiling())
-	{
-		UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] IsCachedCookedPlatformDataLoaded: waiting on async build.", *GetName());
-		return false;
-	}
-	constexpr bool bIsSerializeSaving = false;
-	GetPlatformSkeletalMeshRenderData(TargetPlatform, bIsSerializeSaving);
-	return true;
-}
-
-void UChaosOutfitAsset::ClearAllCachedCookedPlatformData()
-{
-	if (GetResourceForRendering())
-	{
-		GetResourceForRendering()->NextCachedRenderData.Reset();
-	}
-	MeshModel.Reset();
-	UE_LOGF(LogChaosOutfitAsset, Display, "[%ls] Cleared cached cooked platform data.", *GetName());
 }
 
 void UChaosOutfitAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
