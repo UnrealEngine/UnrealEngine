@@ -282,7 +282,7 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()
 		.AutoHeight()
 		[
 			SNew(STextBlock)
-				.Text(LOCTEXT("HierarchyInstructions", "The following content will be created as defined by the selected Schema."))
+				.Text(LOCTEXT("HierarchyInstructions", "The following content will be created when this assembly is finalized."))
 				.AutoWrapText(true)
 		]
 

@@ -1194,7 +1194,7 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("AddChildFolderAction", "Add Child Folder"),
-				LOCTEXT("AddChildFolderTooltip", "Add Child Folder"),
+				FText::GetEmpty(),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
 				FUIAction(FExecuteAction::CreateLambda([this]() { AddFolder(); })),
 				NAME_None,
@@ -1206,7 +1206,7 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RenameAction", "Rename"),
-				LOCTEXT("RenameActionToolTip", "Rename"),
+				FText::GetEmpty(),
 				FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 				FUIAction(FExecuteAction::CreateLambda([SelectedTreeItem]() { SelectedTreeItem->NameWidget->EnterEditingMode(); })),
 				NAME_None,
@@ -1215,7 +1215,7 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DeleteAction", "Delete"),
-				LOCTEXT("DeleteActionToolTip", "Delete"),
+				FText::GetEmpty(),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 				FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblyAssetTreeView::DeleteTreeItem, SelectedTreeItem)),
 				NAME_None,

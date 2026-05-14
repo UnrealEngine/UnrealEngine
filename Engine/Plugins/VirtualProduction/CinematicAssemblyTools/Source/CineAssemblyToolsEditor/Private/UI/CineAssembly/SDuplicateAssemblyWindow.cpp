@@ -174,7 +174,7 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
 					SNew(STextBlock)
-						.Text(LOCTEXT("DuplicateAssemblyTitle", "Subsequences"))
+						.Text(LOCTEXT("DuplicateAssemblyTitle", "Subassemblies and Associated Assets"))
 						.Font(FCoreStyle::GetDefaultFontStyle("Normal", 14))
 				]
 
@@ -183,8 +183,9 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 				.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 				[
 					SNew(STextBlock)
-						.Text(LOCTEXT("DuplicateAssemblyInstructions", "Choose how subsequences will be duplicated."))
+						.Text(LOCTEXT("DuplicateAssemblyInstructions", "Choose how each Subassembly and Associated Asset will be duplicated. The path for the top-level duplicate assembly can be set below, and the properties and metadata of the duplicate assembly can be set in the panel on the right."))
 						.Font(FCoreStyle::GetDefaultFontStyle("Normal", 10))
+						.AutoWrapText(true)
 				]
 
 			+ SVerticalBox::Slot()
@@ -213,6 +214,7 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 						.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 						[
 							SNew(SEditableTextBox)
+								.ToolTipText(LOCTEXT("DuplicationPathTooltip", "Destination folder for the top-level duplicate assembly. Duplicated subassemblies and associated assets are placed relative to this folder using their existing relative paths."))
 								.Text_Lambda([this]() { return FText::FromString(DuplicationPath); })
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType) { DuplicationPath = InText.ToString(); })
 						]
@@ -795,11 +797,11 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicationModeWidget()
 {
 	FMenuBuilder DuplicationModeMenu(true, nullptr);
 	{
-		auto AddEntryForDuplicationMode = [this, &DuplicationModeMenu](ECineAssemblyDuplicationMode DuplicationMode)
+		auto AddEntryForDuplicationMode = [this, &DuplicationModeMenu](ECineAssemblyDuplicationMode DuplicationMode, const FText& Tooltip)
 			{
 				DuplicationModeMenu.AddMenuEntry(
 					GetDuplicationModeDisplayName(DuplicationMode),
-					FText::GetEmpty(),
+					Tooltip,
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateSP(this, &SSubsequenceDuplicationRow::SetDuplicationModeRecursive, TreeItem, DuplicationMode)),
 					NAME_None,
@@ -807,9 +809,12 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicationModeWidget()
 				);
 			};
 
-		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::DuplicateOriginal);
-		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::MaintainReference);
-		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::Remove);
+		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::DuplicateOriginal,
+			LOCTEXT("DuplicateOriginalTooltip", "Create a new asset duplicated from the original."));
+		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::MaintainReference,
+			LOCTEXT("MaintainReferenceTooltip", "Reference the original asset (no new asset is created)."));
+		AddEntryForDuplicationMode(ECineAssemblyDuplicationMode::Remove,
+			LOCTEXT("RemoveTooltip", "Do not include this item in the duplicated assembly."));
 	}
 
 	return SNew(SHorizontalBox)
@@ -835,6 +840,17 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicationModeWidget()
 							return ParentPinned->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal;
 						}
 						return true;
+					})
+				.ToolTipText_Lambda([this]()
+					{
+						if (TSharedPtr<FSequenceTreeItem> ParentPinned = TreeItem->Parent.Pin())
+						{
+							if (ParentPinned->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal)
+							{
+								return LOCTEXT("DuplicationModeLockedTooltip", "Locked to match parent's duplication mode.");
+							}
+						}
+						return FText::GetEmpty();
 					})
 		];
 }
