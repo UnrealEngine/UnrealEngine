@@ -247,14 +247,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 			}
 
-			// @todo_pcg: for 5.7 move lock inside UPCGFunctionPrototypes::GetPrototypeWithNoParams().
-			// for 5.6.1 keeping fix in cpp to preserve abi.
-			// This can run off the GameThread and UPCGFunctionPrototypes::GetPrototypeWithNoParams() does a FindObject which can't run while GC is running
-			UFunction* FunctionPrototype = nullptr;
-			{
-				FGCScopeGuard Guard;
-				FunctionPrototype = UPCGFunctionPrototypes::GetPrototypeWithNoParams();
-			}
+			UFunction* FunctionPrototype = UPCGFunctionPrototypes::GetPrototypeWithNoParams();
 
 			// Execute PostProcess Functions
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(SplineActor->GetClass(), Settings->PostProcessFunctionNames, { FunctionPrototype }, Context))

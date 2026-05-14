@@ -207,8 +207,8 @@ class UPCGFunctionPrototypes : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	static UFunction* GetPrototypeWithNoParams() { return FindObject<UFunction>(StaticClass(), TEXT("PrototypeWithNoParams")); }
-	static UFunction* GetPrototypeWithPointAndMetadata() { return FindObject<UFunction>(StaticClass(), TEXT("PrototypeWithPointAndMetadata")); }
+	static UFunction* GetPrototypeWithNoParams() { FGCScopeGuard Guard; return FindObject<UFunction>(StaticClass(), TEXT("PrototypeWithNoParams")); }
+	static UFunction* GetPrototypeWithPointAndMetadata() { FGCScopeGuard Guard; return FindObject<UFunction>(StaticClass(), TEXT("PrototypeWithPointAndMetadata")); }
 
 private:
 	UFUNCTION()
