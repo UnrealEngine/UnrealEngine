@@ -408,6 +408,16 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			{
 				continue;
 			}
+
+			// When the sample lands exactly on the branch's root point we intentionally
+			// skip emitting a bud — but advance the phyllotaxy rotation phase so the
+			// remaining buds on this branch keep their intended whorl/spiral pattern.
+			const bool bSampleIsOnBranchRoot = PreviousBranchPointIndex == 0 && FMath::IsNearlyZero(PointAlpha);
+			if (bSampleIsOnBranchRoot)
+			{
+				++AxillaryRotationIteration;
+				continue;
+			}
 			
 			PointIndexA = BranchPoints[PreviousBranchPointIndex];
 			PointIndexB = BranchPoints[NextBranchPointIndex];
@@ -421,7 +431,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			float BranchGradient = FMath::Lerp(BranchGradient0, BranchGradient1, PointAlpha);
 
 			const float PreviousDistance = FVector3f::Distance(Pos, PreviousAcceptedPosition);
-			if (PreviousDistance < 0.001f)
+			if (PreviousDistance < 0.001f) // Prevent placement too close together
 			{
 				continue;
 			}
@@ -440,7 +450,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
 				(BranchGradientRemapped >= 0.999f || FMath::IsNearlyEqual(BranchGradientRemapped, SpacingSettings.RelativeEnd, 0.001f));
 			
-			if (j == 0 || (bIsTipInstance && PhyllotaxySettings.bSingleBudTip))
+			if (bIsTipInstance && PhyllotaxySettings.bSingleBudTip)
 			{
 				NumBuds = 1;
 			}
@@ -453,11 +463,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			const FVector3f BudLightOptimalVector = FMath::Lerp(BudDirA.LightOptimal, BudDirB.LightOptimal, PointAlpha);
 			const FVector3f BudLightSubOptimalVector = FMath::Lerp(BudDirA.LightSubOptimal, BudDirB.LightSubOptimal, PointAlpha);
 			
-			float SitePhaseDegrees = 0.0f;
-			if (j > 0)
-			{
-				SitePhaseDegrees = PhyllotaxyFormationLeaf * static_cast<float>(AxillaryRotationIteration);
-			}
+			const float SitePhaseDegrees = PhyllotaxyFormationLeaf * static_cast<float>(AxillaryRotationIteration);
 
 			const FQuat4f SitePhaseQuat(InitialApicalDirection, FMath::DegreesToRadians(SitePhaseDegrees));
 			FVector3f SiteAxillaryDirection = SitePhaseQuat.RotateVector(InitialAxillaryDirection).GetSafeNormal();
@@ -552,10 +558,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				++GlobalBudIndex;
 			}
 
-			if (j > 0)
-			{
-				++AxillaryRotationIteration;
-			}
+			++AxillaryRotationIteration;
 		}
 	}
 }
