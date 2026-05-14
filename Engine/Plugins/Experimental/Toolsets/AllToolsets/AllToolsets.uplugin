@@ -59,6 +59,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MVVMToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "NiagaraToolsets",
 			"Enabled": true
 		},
