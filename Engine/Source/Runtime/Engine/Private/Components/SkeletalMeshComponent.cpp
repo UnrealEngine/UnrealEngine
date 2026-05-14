@@ -1310,6 +1310,16 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 			}
 		}
 
+		if (AnimScriptInstance && !bInitializedMainInstance && bForceReinit)
+		{
+			// It is important to make sure that all post-process related stuff happens after a call to this
+			// function, otherwise it may reset linked anim instances that the post-process anim instance creates.
+			ResetLinkedAnimInstances();
+
+			AnimScriptInstance->InitializeAnimation(bInDeferRootNodeInitialization);
+			bInitializedMainInstance = true;
+		}
+
 		// May need to clear out the post physics instance
 		UClass* NewMeshInstanceClass = *GetPostProcessAnimBPClassToBeUsed();
 		if(!NewMeshInstanceClass || NewMeshInstanceClass == *AnimClass || (PostProcessAnimInstance && PostProcessAnimInstance->CurrentSkeleton != GetSkeletalMeshAsset()->GetSkeleton()) || !GetSkeletalMeshAsset()->GetSkeleton())
@@ -1350,14 +1360,6 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 		else if (!GetPostProcessAnimBPClassToBeUsed())
 		{
 			PostProcessAnimInstance = nullptr;
-		}
-
-		if (AnimScriptInstance && !bInitializedMainInstance && bForceReinit)
-		{
-			ResetLinkedAnimInstances();
-		
-			AnimScriptInstance->InitializeAnimation(bInDeferRootNodeInitialization);
-			bInitializedMainInstance = true;
 		}
 
 		if(PostProcessAnimInstance && !bInitializedPostInstance && bForceReinit)
