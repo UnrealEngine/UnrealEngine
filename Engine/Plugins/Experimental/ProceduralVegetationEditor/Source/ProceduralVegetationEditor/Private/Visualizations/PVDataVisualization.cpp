@@ -120,9 +120,24 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		// Reapply view mode settings as for some reason SetFloorVisibility changes EngineFlags
 		InOutParams.EditorViewportClient->SetViewMode(InOutParams.EditorViewportClient->GetViewMode());
 		InOutParams.EditorViewportClient->SetRealtime(true);
-		
-		InOutParams.PreferredViewportType = RenderSettings->GetPreferredViewportType();
 
+		if (const auto ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget()))
+		{
+			const ELevelViewportType PreferredViewportType = RenderSettings->GetPreferredViewportType();
+			InOutParams.PreferredViewportType = PreferredViewportType != ELevelViewportType::LVT_None
+				? TOptional<ELevelViewportType>(PreferredViewportType)
+				: ViewportWidget->OverriddenViewportType;
+
+			if (PreferredViewportType != ELevelViewportType::LVT_None && !ViewportWidget->OverriddenViewportType.IsSet())
+			{
+				ViewportWidget->OverriddenViewportType = InOutParams.EditorViewportClient->ViewportType;
+			}
+			else if (PreferredViewportType == ELevelViewportType::LVT_None)
+			{
+				ViewportWidget->OverriddenViewportType.Reset();
+			}
+		}
+		
 		if (InOutParams.Scene->IsEnvironmentEnabled())
 		{
 			InOutParams.Scene->HandleToggleEnvironment();

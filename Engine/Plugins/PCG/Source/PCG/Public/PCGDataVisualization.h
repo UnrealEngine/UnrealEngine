@@ -10,6 +10,10 @@
 #include "EngineDefines.h"
 
 #if WITH_EDITOR
+	#include "Editor/UnrealEdTypes.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 class AActor;
 class FPCGMetadataAttributeBase;
 class UPCGData;
@@ -40,7 +44,7 @@ struct FPCGSceneSetupParams
 	TOptional<float> FocusOrthoZoom;
 
 	/** Preferred viewport type for this data (e.g. orthographic for 2D data). Applied on first inspection of a node. */
-	TOptional<ELevelViewportType> PreferredViewportType;
+	TOptional<ELevelViewportType> PreferredViewportType = ELevelViewportType::LVT_Perspective;
 
 	/** Optional widget placed in the viewport toolbar for the duration of this scene. The visualization owns any state the widget needs to update its scene resources. Cleared by the viewport on the next scene reset. */
 	TSharedPtr<SWidget> ViewportToolbarWidget;
