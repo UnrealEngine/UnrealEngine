@@ -381,7 +381,7 @@ TSharedPtr<SWidget> SFolderHierarchyPanel::OnContextMenuOpening()
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("MarkAsCreate", "Mark as Create"),
-				LOCTEXT("MarkAsCreateToolTip", "Mark this folder so that it will not be created when clicking Create Template Folders"),
+				LOCTEXT("MarkAsCreateToolTip", "Mark this folder so that it will be created when clicking Create Template Folders"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.AddCircle"),
 				FUIAction(FExecuteAction::CreateSP(this, &SFolderHierarchyPanel::SetTemplateFolderStatusRecursive, SelectedTreeItem, ETemplateFolderStatus::MissingCreate)),
 				NAME_None,
