@@ -94,7 +94,11 @@ FString FTedsOutlinerTreeItem::GetDisplayString() const
 
 bool FTedsOutlinerTreeItem::CanInteract() const
 {
-	return Flags.bInteractive;
+	if(!Flags.bInteractive)
+	{
+		return false;
+	}
+	return WeakSceneOutliner.Pin()->GetMode()->CanInteract(*this);
 }
 
 TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner,

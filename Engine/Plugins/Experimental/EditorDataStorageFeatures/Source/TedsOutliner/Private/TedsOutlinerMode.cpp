@@ -131,6 +131,10 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
 
+	CanInteractSelectionOptions = FTypedElementSelectionOptions();
+	CanInteractSelectionOptions.SetAllowHidden(true);
+	CanInteractSelectionOptions.SetWarnIfLocked(false);
+
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
 		return Item.IsA<FTedsOutlinerTreeItem>();
@@ -345,6 +349,27 @@ void FTedsOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, E
 
 	TedsOutlinerImpl->SetPendingSelectionType(SelectionType);
 	TedsOutlinerImpl->SetSelection(RowHandles);
+}
+
+bool FTedsOutlinerMode::CanInteract(const ISceneOutlinerTreeItem& Item) const
+{
+	const TWeakObjectPtr<UTypedElementSelectionSet> WeakSelectionSet = TedsOutlinerImpl->GetSelectionSet();
+	const ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
+	
+	if (const UTypedElementSelectionSet* SelectionSet = WeakSelectionSet.Get(); SelectionSet && Storage)
+	{
+		if(const FTedsOutlinerTreeItem* TedsItem = Item.CastTo<FTedsOutlinerTreeItem>())
+		{
+			const RowHandle RowHandle = TedsItem->GetRowHandle();
+	
+			if (const Compatibility::FTypedElementColumn* Column = TedsOutlinerImpl->GetStorage()->GetColumn<Compatibility::FTypedElementColumn>(RowHandle))
+			{
+				return WeakSelectionSet.Get()->CanSelectElement(Column->Handle, CanInteractSelectionOptions);
+			}
+			
+		}
+	}
+	return true;
 }
 
 TSharedPtr<FDragDropOperation> FTedsOutlinerMode::CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const
