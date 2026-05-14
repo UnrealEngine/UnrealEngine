@@ -114,28 +114,32 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
 
 		// Find reference mesh used to generate the surface metadata for this fragment.
-		FMutableSourceMeshData MeshData;
 		if (ConnectedMaterialPin)
 		{
 			//NOTE: This is the same is done in GenerateMutableSourceSurface. 
 			if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, GenerationContext.MacroNodesStack))
 			{
+				TSoftObjectPtr<UStreamableRenderAsset> Mesh;
+				
 				int32 MetadataLODIndex, MetadataSectionIndex;
 				MetadataLODIndex = MetadataSectionIndex = INDEX_NONE;
 
 				if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SkeletalMeshPin->GetOwningNode()))
 				{
-					MeshData.Metadata.Mesh = SkeletalMeshNode->GetMesh().ToSoftObjectPath();
+					Mesh = SkeletalMeshNode->GetMesh().ToSoftObjectPath();
 					SkeletalMeshNode->GetPinSection(*SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
 				}
 				else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshPin->GetOwningNode()))
 				{
-					MeshData.Metadata.Mesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(SkeletalMeshPin);
+					Mesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(SkeletalMeshPin);
 					TableNode->GetPinLODAndSection(SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
 				}
-
-				MeshData.Metadata.LODIndex = MetadataLODIndex;
-				MeshData.Metadata.SectionIndex = MetadataSectionIndex;
+				
+				USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(Mesh));
+				if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterial(MetadataBaseMesh, MetadataLODIndex, MetadataSectionIndex))
+				{
+					SurfNode->Name =  SkeletalMaterial->MaterialSlotName;
+				}
 			}
 		}
 
@@ -175,6 +179,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 
 				GenerationContext.LayoutGenerationFlags.Push(LayoutGenerationFlags);
 
+				FMutableSourceMeshData MeshData;
 				MeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, MeshData, false, false);
 
 				GenerationContext.LayoutGenerationFlags.Pop();
@@ -194,12 +199,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		FGenerationMaterialOptions Options;
 		Options.SurfaceNode = SurfNode;
 		SurfNode->Material = GenerateMutableSourceMaterial(Pin, GenerationContext, Options);
-
-		USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(MeshData.Metadata.Mesh));
-		if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterial(MetadataBaseMesh, MeshData.Metadata.LODIndex, MeshData.Metadata.SectionIndex))
-		{
-			SurfNode->Name =  SkeletalMaterial->MaterialSlotName;
-		}
 		
 		// Add the tags that this mesh section enables.
 		for (const FString& Tag : TypedNodeMat->GetEnableTags(&GenerationContext.MacroNodesStack))

@@ -3163,8 +3163,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
 				Arch << ModelResources->SkinWeightProfilesInfo;
-				Arch << ModelResources->MeshMetadata;
-				Arch << ModelResources->SurfaceMetadata;
 				Arch << ModelResources->ParameterUIDataMap;
 				Arch << ModelResources->StateUIDataMap;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;

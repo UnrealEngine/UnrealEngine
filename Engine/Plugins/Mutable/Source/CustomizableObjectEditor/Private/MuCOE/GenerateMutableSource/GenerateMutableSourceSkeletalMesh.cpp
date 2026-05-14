@@ -381,8 +381,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+				
 			GenerationContext.MeshGenerationFlags.Push(ClipMeshFlags);
 			
 			Ptr<NodeSkeletalMesh> ClipMesh = GenerateMutableSourceSkeletalMesh(ConnectedSkeletalMeshPin, GenerationContext, Options);

@@ -115,8 +115,8 @@ namespace UE::Mutable::Private
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
 			EMutableMeshConversionFlags::IgnoreTexCoords |
-			EMutableMeshConversionFlags::IgnoreAUD |
-			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+			EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		// This modifier can be connected to multiple nodes at the same time and, when that happens and if the cache is being used, only the first node to be processed does work. 
@@ -153,8 +153,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierMeshClipDeform> ClipNode = new NodeSurfaceModifierMeshClipDeform();
@@ -214,8 +214,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 		
 		Ptr<NodeSurfaceModifierMeshClipWithMesh> ClipNode = new NodeSurfaceModifierMeshClipWithMesh();
@@ -264,8 +264,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+				
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierMeshClipWithUVMask> ClipNode = new NodeSurfaceModifierMeshClipWithUVMask();
@@ -332,34 +332,8 @@ namespace UE::Mutable::Private
 				LayoutGenerationFlags.TexturePinModes.Init(EPinMode::Mutable, TEXSTREAM_MAX_NUM_UVCHANNELS);
 
 				GenerationContext.LayoutGenerationFlags.Push(LayoutGenerationFlags);
-
-				FMutableSourceMeshData MeshData;
-
-				// Find reference mesh used to generate the surface metadata for this fragment.
-				if(ConnectedPin)
-				{
-					//NOTE: This is the same is done in GenerateMutableSourceSurface. 
-					if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedPin, false, GenerationContext.MacroNodesStack))
-					{
-						int32 MetadataLODIndex, MetadataSectionIndex;
-						MetadataLODIndex = MetadataSectionIndex = INDEX_NONE;
-
-						if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SkeletalMeshPin->GetOwningNode()))
-						{
-							MeshData.Metadata.Mesh = SkeletalMeshNode->GetMesh().ToSoftObjectPath();
-							SkeletalMeshNode->GetPinSection(*SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
-						}
-						else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshPin->GetOwningNode()))
-						{
-							MeshData.Metadata.Mesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(SkeletalMeshPin);
-							TableNode->GetPinLODAndSection(SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
-						}
-
-						MeshData.Metadata.LODIndex = MetadataLODIndex;
-						MeshData.Metadata.SectionIndex = MetadataSectionIndex;
-					}
-				}
 			
+				FMutableSourceMeshData MeshData;
 				AddMeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, MeshData, true, false);
 
 				GenerationContext.LayoutGenerationFlags.Pop();
@@ -436,8 +410,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierSurfaceEdit> SurfNode = new NodeSurfaceModifierSurfaceEdit();
@@ -501,8 +475,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierSurfaceEdit> SurfNode = new NodeSurfaceModifierSurfaceEdit();
@@ -590,8 +564,8 @@ namespace UE::Mutable::Private
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
 				EMutableMeshConversionFlags::IgnoreTexCoords |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierSurfaceEdit> SurfNode = new NodeSurfaceModifierSurfaceEdit();
@@ -689,8 +663,8 @@ namespace UE::Mutable::Private
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
 			EMutableMeshConversionFlags::IgnoreTexCoords |
-			EMutableMeshConversionFlags::IgnoreAUD |
-			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+			EMutableMeshConversionFlags::IgnoreAUD;
+		
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 		Ptr<NodeSurfaceModifierMeshTransformInMesh> TransformNode = new NodeSurfaceModifierMeshTransformInMesh();

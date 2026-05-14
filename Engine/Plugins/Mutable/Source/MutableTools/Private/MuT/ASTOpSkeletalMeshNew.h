@@ -24,9 +24,6 @@ namespace UE::Mutable::Private
 		/** Key is the Material Slot. */
 		TArray<uint32> MaterialSlotIds;
 		
-		/** Key is the Material Slot. */
-		TArray<uint32> MaterialSlotExternalIds;
-
 		/** Key is the LOD Index. */
 		TArray<ASTChild> LODs;
 		

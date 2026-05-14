@@ -464,40 +464,6 @@ struct FMutableStreamableBlock
 static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
 
-USTRUCT()
-struct FMutableMeshMetadata
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	uint32 SurfaceMetadataId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FMutableMeshMetadata& Elem)
-	{
-		Ar << Elem.SurfaceMetadataId;
-
-		return Ar;
-	}
-};
-
-
-USTRUCT()
-struct FMutableSurfaceMetadata
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	bool bCastShadow = true;
-
-	friend FArchive& operator<<(FArchive& Ar, FMutableSurfaceMetadata& Elem)
-	{
-		Ar << Elem.bCastShadow;
-
-		return Ar;
-	}
-};
-
-
 struct FMutableParameterIndex
 {
 
@@ -950,13 +916,7 @@ public:
 
 	UPROPERTY()
 	TArray<FMutableModelImageProperties> ImageProperties;
-
-	UPROPERTY()
-	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
-
-	UPROPERTY()
-	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
-
+	
 	/** Parameter UI metadata information for all the dependencies of this Customizable Object. */
 	UPROPERTY()
 	TMap<FString, FMutableParameterData> ParameterUIDataMap;
@@ -1408,6 +1368,8 @@ enum class ECustomizableObjectVersions : int32
 
 	RemovedMorphReshapeOp,
 
+	RemoveSurfaceMetadata,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

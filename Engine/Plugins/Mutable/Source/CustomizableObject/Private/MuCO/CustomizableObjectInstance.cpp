@@ -3745,61 +3745,14 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 			LODResource.RequiredBones = LODResource.ActiveBoneIndices;
 			LODResource.RequiredBones.Sort();
 		}
-
-		// Find referenced surface metadata.
-		const int32 MeshNumSurfaces = LOD->Mesh->Surfaces.Num();
-		TArray<const FMutableSurfaceMetadata*> MeshSurfacesMetadata;
-		MeshSurfacesMetadata.Init(nullptr, MeshNumSurfaces);
-
-		for (int32 MeshSectionIndex = 0; MeshSectionIndex < MeshNumSurfaces; ++MeshSectionIndex)
-		{
-			uint32 MeshSurfaceId = LOD->Mesh->GetSurfaceId(MeshSectionIndex);
-			int32 MaterialSlotIndex = Component->SkeletalMesh->MaterialSlotIds.IndexOfByKey(MeshSurfaceId);
-			
-			if (MaterialSlotIndex < 0)
-			{
-				continue;
-			}
-			
-			uint32 SurfaceMetadataId = Component->SkeletalMesh->MaterialSlotExternalIds[MaterialSlotIndex];
-			
-			uint32 UsedSurfaceMetadataId = 0;
-			if (SurfaceMetadataId != 0)
-			{
-				UsedSurfaceMetadataId = SurfaceMetadataId;
-			}
-			else
-			{
-				// In case the surface does not have metadata, check if any submesh has surface metadata.
-				for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD->Mesh->Surfaces[MeshSectionIndex].SubMeshes)	
-				{
-					const FMutableMeshMetadata* FoundMeshMetadata = ModelResources.MeshMetadata.Find(SubMesh.ExternalId);
-
-					if (!FoundMeshMetadata)
-					{
-						continue;
-					}
-
-					UsedSurfaceMetadataId = FoundMeshMetadata->SurfaceMetadataId; 
-
-					if (UsedSurfaceMetadataId != 0)
-					{
-						break;
-					}
-				}
-			}	
-			
-			MeshSurfacesMetadata[MeshSectionIndex] = ModelResources.SurfaceMetadata.Find(UsedSurfaceMetadataId);
-		}
-
+		
 		// Set RenderSections
 		const bool bWasRenderSectionsSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
 			LODResource,
 			LOD->Mesh.Get(),
 			SkeletalMesh->GetRefSkeleton(),
 			Context->InstanceUpdateData.BoneMaps,
-			LOD->FirstBoneMap,
-			MeshSurfacesMetadata);
+			LOD->FirstBoneMap);
 
 		if (!bWasRenderSectionsSetupSuccessful)
 		{
@@ -4566,39 +4519,6 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				// Add and set up the material data for this slot
 				const int32 MaterialSlotIndex = SkeletalMaterials.Num();
 				FSkeletalMaterial& MaterialSlot = SkeletalMaterials.AddDefaulted_GetRef();
-
-				uint32 UsedSurfaceMetadataId = Surface->SurfaceMetadataId;
-				
-				// If the surface metadata is invalid, check if any of the mesh fragments has metadata. 
-				// For now use the first found, an aggregate may be needed. 
-				if (Surface->SurfaceMetadataId == 0 && LOD->Mesh)
-				{
-					const int32 MeshSurfaceIndex = LOD->Mesh->Surfaces.IndexOfByPredicate([SurfaceId = Surface->SurfaceId](const UE::Mutable::Private::FMeshSurface& Surface)
-					{
-						return SurfaceId == Surface.Id;
-					});
-
-					if (MeshSurfaceIndex != INDEX_NONE)
-					{
-						for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD->Mesh->Surfaces[SurfaceIndex].SubMeshes)	
-						{
-							const FMutableMeshMetadata* FoundMeshMetadata = ModelResources.MeshMetadata.Find(SubMesh.ExternalId);
-
-							if (!FoundMeshMetadata)
-							{
-								continue;
-							}
-
-							UsedSurfaceMetadataId = FoundMeshMetadata->SurfaceMetadataId; 
-
-							if (UsedSurfaceMetadataId != 0)
-							{
-								break;
-							}
-						}
-					}
-				}
-
 				
 				MaterialSlot.MaterialSlotName = Surface->MaterialSlotName;
 
@@ -5343,6 +5263,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 
 				FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindOrAdd(ImportedSection.OriginalDataSectionIndex);
 				SectionUserData.bCastShadow = RenderSection.bCastShadow;
+				SectionUserData.bRecomputeTangent = RenderSection.bRecomputeTangent;
 				SectionUserData.bDisabled = RenderSection.bDisabled;
 
 				SectionUserData.CorrespondClothAssetIndex = RenderSection.CorrespondClothAssetIndex;

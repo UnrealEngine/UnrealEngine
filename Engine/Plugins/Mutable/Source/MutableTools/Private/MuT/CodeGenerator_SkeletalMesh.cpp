@@ -169,7 +169,6 @@ namespace UE::Mutable::Private
 					SkeletalMeshNewOp->MaterialSlotIds.Add(MaterialSlot.Id);
 					SkeletalMeshNewOp->MaterialSlotMaterials.Add(ASTChild(SkeletalMeshNewOp, MaterialSlot.Material));
 					SkeletalMeshNewOp->MaterialSlotNames.Add(MaterialSlot.SlotName);
-					SkeletalMeshNewOp->MaterialSlotExternalIds.Add(MaterialSlot.ExternalId);
 				}
 
 				// Hack. Due to current surface generation flow, surface switch cases are split in multiple entries with the same

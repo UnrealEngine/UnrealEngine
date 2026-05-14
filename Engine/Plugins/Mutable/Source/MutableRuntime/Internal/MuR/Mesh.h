@@ -49,9 +49,7 @@ namespace UE::Mutable::Private
 		int32 VertexEnd = 0;
 		int32 IndexBegin = 0;
 		int32 IndexEnd = 0;
-
-		uint32 ExternalId = 0;
-
+		
 		friend bool operator==(const FSurfaceSubMesh& Lhs, const FSurfaceSubMesh& Rhs)
 		{
 			return FMemory::Memcmp(&Lhs, &Rhs, sizeof(FSurfaceSubMesh)) == 0;
@@ -86,6 +84,9 @@ namespace UE::Mutable::Private
 		uint32 BoneMapIndex = 0;
 		uint32 BoneMapCount = 0;
 		uint32 Id = 0;
+		bool bCastShadow = false;
+		bool bRecomputeTangent = false;
+
 
 		friend bool operator==(const FMeshSurface& Lhs, const FMeshSurface& Rhs)
 		{
@@ -93,7 +94,9 @@ namespace UE::Mutable::Private
 				Lhs.Id == Rhs.Id &&
 				Lhs.BoneMapIndex == Rhs.BoneMapIndex &&
 				Lhs.BoneMapCount == Rhs.BoneMapCount &&
-				Lhs.SubMeshes == Rhs.SubMeshes;
+				Lhs.SubMeshes == Rhs.SubMeshes &&
+				Lhs.bCastShadow == Rhs.bCastShadow &&
+				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent;
 		}
 
 		inline void Serialise(FOutputArchive& Arch) const;

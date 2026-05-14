@@ -786,65 +786,6 @@ const FSkeletalMaterial* GetSkeletalMaterial(const USkeletalMesh* SkeletalMesh, 
 }
 
 
-uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetadata, FMutableCompilationContext& CompilationContext)
-{
-	auto GetMeshSectionFunc = [](const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex) -> const FSkelMeshSection*
-	{
-		if (!SkeletalMesh)
-		{
-			return nullptr;
-		}
-
-		const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
-		if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex) && ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
-		{
-			return &ImportedModel->LODModels[LODIndex].Sections[SectionIndex];
-		}
-
-		return nullptr;
-	};
-
-	auto HashSurfaceMetadataFunc = [](const FMutableSurfaceMetadata& Data) -> uint32
-	{
-		return GetTypeHash(Data.bCastShadow);
-	};
-
-	auto CompareSurfaceMetadataFunc = [](const FMutableSurfaceMetadata& A, const FMutableSurfaceMetadata& B)
-	{
-		return A.bCastShadow == B.bCastShadow;
-	};
-
-	if (uint32* Found = CompilationContext.CachedSurfaceMetadataIds.Find(SourceMetadata))
-	{
-		return *Found;
-	}
-	
-	USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMetadata.Mesh));
-	
-	FMutableSurfaceMetadata SurfaceMetadata;
-
-	if (const FSkelMeshSection* MeshSection = GetMeshSectionFunc(MetadataBaseMesh, SourceMetadata.LODIndex, SourceMetadata.SectionIndex))
-	{
-		SurfaceMetadata.bCastShadow = MeshSection->bCastShadow;
-	}
-
-	uint32 SurfaceMetadataUniqueHash = GenerateMutableSourcePrivate::GenerateUniquePersistentHash(
-			SurfaceMetadata, CompilationContext.SurfaceMetadata, HashSurfaceMetadataFunc, CompareSurfaceMetadataFunc);
-
-	if (SurfaceMetadataUniqueHash != 0)
-	{
-		CompilationContext.SurfaceMetadata.FindOrAdd(SurfaceMetadataUniqueHash, SurfaceMetadata);
-		CompilationContext.CachedSurfaceMetadataIds.FindOrAdd(SourceMetadata, SurfaceMetadataUniqueHash);
-	}
-	else
-	{
-		UE_LOGF(LogMutable, Error, "Maximum number of surfaces reached.");
-	}
-
-	return SurfaceMetadataUniqueHash;
-}
-
-
 bool DoOptionsMatchEnum(const UCONodeSwitch& InEditorSwitchNode,
 	const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter)
 {

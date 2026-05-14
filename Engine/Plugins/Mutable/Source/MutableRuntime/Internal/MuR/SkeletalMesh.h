@@ -33,7 +33,6 @@ namespace UE::Mutable::Private
 
 			New->MaterialSlotNames = MaterialSlotNames;
 			New->MaterialSlotIds = MaterialSlotIds;
-			New->MaterialSlotExternalIds = MaterialSlotExternalIds;
 			
 			New->FirstLODAvailable = FirstLODAvailable;
 			New->FirstLODResident = FirstLODResident;
@@ -58,7 +57,6 @@ namespace UE::Mutable::Private
 		TArray<TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
 		TArray<FName> MaterialSlotNames;
 		TArray<uint32> MaterialSlotIds;
-		TArray<uint32> MaterialSlotExternalIds;
 		
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only

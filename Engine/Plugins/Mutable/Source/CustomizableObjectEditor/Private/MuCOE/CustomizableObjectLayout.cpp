@@ -164,8 +164,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 

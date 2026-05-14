@@ -71,7 +71,6 @@ struct FMutableParameterData;
 struct FMutableRefSkeletalMeshData;
 struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
-struct FMutableSourceSurfaceMetadata;
 enum class EPinMode;
 enum class ETableCompilationFilterOperationType : uint8;
 
@@ -551,14 +550,7 @@ struct FMutableCompilationContext
 
 	/** Data used for SkinWeightProfiles reconstruction. */
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
-
-	/** */
-	TMap<FMutableSourceSurfaceMetadata, uint32> CachedSurfaceMetadataIds;
-	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
-
-	/** */
-	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
-
+	
 	/** Only Mesh Components (no passthrough). */
 	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
 
@@ -1032,13 +1024,6 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMeshConst
 
 /** Generates a mutable image descriptor from an unreal engine texture */
 UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture);
-
-/** 
- * Add SurfaceMetadata gathered form Material and MeshSection to HashSurfaceMetadataSet.
- * 
- * return the unique id for the SurfaceMetadata in HashSurfaceMetadataSet.
- **/
-uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, FMutableCompilationContext& CompilationContext);
 
 /** Convert a mesh to Mutable format.
 */
