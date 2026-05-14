@@ -2445,10 +2445,12 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 
 	CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
-	
+	OnMorphTargetDataChangedDelegate.Broadcast();
 	
 	
 	SelectionManager->AddActiveTarget(FGeometryIdentifier::PrimitiveComponent(CurrentEditingCache->GetEditingMeshComponent(), FGeometryIdentifier::EObjectType::DynamicMeshComponent));
+
+
 }
 
 
