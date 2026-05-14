@@ -44,6 +44,7 @@ public class RemoteSession : ModuleRules
 				"EngineSettings",
 				"HeadMountedDisplay",
 				"AugmentedReality",
+				"AnalyticsET",
 				// iOS uses the Apple Image Utils plugin for GPU accellerated JPEG compression
 				"AppleImageUtils"
 			}

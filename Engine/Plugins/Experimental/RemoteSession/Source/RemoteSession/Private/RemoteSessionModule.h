@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RemoteSession.h"
+#include "Interfaces/IAnalyticsProvider.h"
 #include "Stats/Stats.h"
 #include "Tickable.h"
 
@@ -35,8 +36,10 @@ private:
 	FDelegateHandle GameStartDelegate;
 	FDelegateHandle ConnectionChangeDelegateHandle;
 
-	static constexpr const TCHAR* DefaultHostAnalyticsContext = TEXT("default");
-	FString HostAnalyticsContext = DefaultHostAnalyticsContext;
+	static constexpr const TCHAR* DefaultHostAnalyticsEventName = TEXT("Usage.RemoteSession.Connected");
+	static constexpr EAnalyticsRecordEventMode DefaultHostAnalyticsEventMode = EAnalyticsRecordEventMode::Cached;
+	FString HostAnalyticsEventName = DefaultHostAnalyticsEventName;
+	EAnalyticsRecordEventMode HostAnalyticsEventMode = DefaultHostAnalyticsEventMode;
 
 public:
 
@@ -56,7 +59,8 @@ public:
 	virtual void StopHost(const FString& InReason) override;
 	virtual TSharedPtr<IRemoteSessionRole> GetHost() const override;
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const override;
-	virtual void SetHostAnalyticsContext(const FString& Context) override { HostAnalyticsContext = Context; }
+	virtual void SetHostAnalyticsEventName(const FString& EventName) override { HostAnalyticsEventName = EventName; }
+	virtual void SetHostAnalyticsEventMode(EAnalyticsRecordEventMode Mode) override { HostAnalyticsEventMode = Mode; }
 	//~ End IRemoteSessionModule interface
 
 	//~ Begin FTickableGameObject interface

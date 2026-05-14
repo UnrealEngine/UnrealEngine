@@ -12,6 +12,7 @@
 #include "EngineAnalytics.h"
 #include "AnalyticsEventAttribute.h"
 #include "Interfaces/IAnalyticsProvider.h"
+#include "IAnalyticsProviderET.h"
 
 #if WITH_NETWORK_SERVICE_DISCOVERY
 #include "INetworkServiceDiscovery.h"
@@ -45,6 +46,7 @@ FString IRemoteSessionModule::GetLastSupportedVersion()
 namespace UE::RemoteSession::Private
 {
 	static FString GClientBuildInfo;
+	static TSharedPtr<IAnalyticsProviderET> GAnalyticsProvider;
 }
 
 void IRemoteSessionModule::SetClientBuildInfo(const FString& BuildInfo)
@@ -55,6 +57,11 @@ void IRemoteSessionModule::SetClientBuildInfo(const FString& BuildInfo)
 FString IRemoteSessionModule::GetClientBuildInfo()
 {
 	return UE::RemoteSession::Private::GClientBuildInfo;
+}
+
+void IRemoteSessionModule::SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> Provider)
+{
+	UE::RemoteSession::Private::GAnalyticsProvider = MoveTemp(Provider);
 }
 
 void FRemoteSessionModule::SetAutoStartWithPIE(bool bEnable)
@@ -251,12 +258,15 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	if (Host.IsValid())
 	{
 		// Route through StopHost so the previous host's delegate, mDNS advertisement,
-		// and connection are torn down correctly. Preserve HostAnalyticsContext across
-		// this implicit teardown: a caller may have just set it expecting the tag to
-		// apply to the new host being initialised here.
-		const FString PreservedContext = HostAnalyticsContext;
+		// and connection are torn down correctly. Preserve HostAnalyticsEventName /
+		// HostAnalyticsEventMode across this implicit teardown: a caller may have
+		// just set them expecting the values to apply to the new host being
+		// initialised here.
+		const FString PreservedEventName = HostAnalyticsEventName;
+		const EAnalyticsRecordEventMode PreservedEventMode = HostAnalyticsEventMode;
 		StopHost(TEXT("InitHost replacing existing host"));
-		HostAnalyticsContext = PreservedContext;
+		HostAnalyticsEventName = PreservedEventName;
+		HostAnalyticsEventMode = PreservedEventMode;
 	}
 
 	TArray<FRemoteSessionChannelInfo> SupportedChannels;
@@ -324,7 +334,8 @@ void FRemoteSessionModule::StopHost(const FString& InReason)
 		Host->RemoveAllDelegates(this);
 	}
 	ConnectionChangeDelegateHandle.Reset();
-	HostAnalyticsContext = DefaultHostAnalyticsContext;
+	HostAnalyticsEventName = DefaultHostAnalyticsEventName;
+	HostAnalyticsEventMode = DefaultHostAnalyticsEventMode;
 
 	if (IsHostConnected())
 	{
@@ -335,12 +346,17 @@ void FRemoteSessionModule::StopHost(const FString& InReason)
 
 void FRemoteSessionModule::OnHostConnectionChanged(IRemoteSessionRole* Role, ERemoteSessionConnectionChange Change)
 {
-	if (Change != ERemoteSessionConnectionChange::Connected)
+	if (Change != ERemoteSessionConnectionChange::Connected || Role == nullptr)
 	{
 		return;
 	}
 
-	if (!FEngineAnalytics::IsAvailable() || Role == nullptr)
+	IAnalyticsProviderET* Provider = UE::RemoteSession::Private::GAnalyticsProvider.Get();
+	if (Provider == nullptr && FEngineAnalytics::IsAvailable())
+	{
+		Provider = &FEngineAnalytics::GetProvider();
+	}
+	if (Provider == nullptr)
 	{
 		return;
 	}
@@ -354,9 +370,8 @@ void FRemoteSessionModule::OnHostConnectionChanged(IRemoteSessionRole* Role, ERe
 	Attrs.Emplace(TEXT("UsingPixelStreaming"), Role->IsUsingPixelStreaming());
 	Attrs.Emplace(TEXT("RemotePixelStreamingVersion"), OrNone(Role->GetRemotePixelStreamingVersion()));
 	Attrs.Emplace(TEXT("RemoteBuildInfo"), OrNone(Role->GetRemoteBuildInfo()));
-	Attrs.Emplace(TEXT("Context"), HostAnalyticsContext);
 
-	FEngineAnalytics::GetProvider().RecordEvent(TEXT("Usage.RemoteSession.Connected"), Attrs);
+	Provider->RecordEvent(FString(HostAnalyticsEventName), Attrs, HostAnalyticsEventMode);
 }
 
 bool FRemoteSessionModule::IsHostConnected() const

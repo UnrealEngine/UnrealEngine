@@ -9,7 +9,9 @@
 
 class IRemoteSessionRole;
 class IRemoteSessionUnmanagedRole;
+class IAnalyticsProviderET;
 enum class ERemoteSessionChannelMode : int32;
+enum class EAnalyticsRecordEventMode : uint8;
 struct FRemoteSessionChannelInfo;
 
 
@@ -55,15 +57,13 @@ public:
 
 	static UE_API FString		GetLastSupportedVersion();
 
-	/**
-	 * Optional caller-supplied build identifier sent in the Hello handshake
-	 * and surfaced to the peer as the "BuildInfo" field. Format is opaque to
-	 * the engine — callers may use any platform-specific build number
-	 * representation. Setting this once at app startup is sufficient.
-	 */
+	/** Opaque build identifier sent in the Hello handshake; surfaced to the peer as "BuildInfo". */
 	static UE_API void			SetClientBuildInfo(const FString& BuildInfo);
 
 	static UE_API FString		GetClientBuildInfo();
+
+	/** Analytics provider for RemoteSession events; falls back to FEngineAnalytics when unset. */
+	static UE_API void			SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> Provider);
     
 public:
 	/** Server implementation */
@@ -86,14 +86,11 @@ public:
 	/** Returns host that is not controlled by the module */
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const = 0;
 
-	/**
-	 * Caller-supplied context tag included as the "Context" attribute on
-	 * connection-established analytics for the module-managed host. The tag
-	 * defaults to "default" and is reset to "default" on StopHost, so a
-	 * stale tag cannot leak into a later session. Set this immediately
-	 * before InitHost when a caller wants to distinguish its sessions.
-	 */
-	virtual void SetHostAnalyticsContext(const FString& Context) = 0;
+	/** Event name for the host connection-established analytics event. Resets on StopHost. */
+	virtual void SetHostAnalyticsEventName(const FString& EventName) = 0;
+
+	/** Record mode for the host connection-established analytics event. Resets to Cached on StopHost. */
+	virtual void SetHostAnalyticsEventMode(EAnalyticsRecordEventMode Mode) = 0;
 };
 
 #undef UE_API
