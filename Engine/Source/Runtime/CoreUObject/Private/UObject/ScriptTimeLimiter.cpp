@@ -18,6 +18,18 @@ void UE::FScriptTimeLimiter::StartTimer()
 	if (NestingDepth == 0)
 	{
 		StartingTime = FPlatformTime::Seconds();
+		TotalOverheadTime = 0.0;
+
+#if WITH_VERSE_BPVM
+		VerseHangDetection::InstallOverheadTracking(
+			/* OnOverheadBegin */ nullptr,
+			/* OnOverheadEnd   */ [this](double Duration)
+			{
+				// Adjust overhead time based on time spent in this overhead scope.
+				AddOverheadTime(Duration);
+			}
+		);
+#endif // WITH_VERSE_BPVM
 	}
 
 	NestingDepth++;
@@ -32,8 +44,18 @@ void UE::FScriptTimeLimiter::StopTimer()
 
 	if (NestingDepth == 0)
 	{
+#if WITH_VERSE_BPVM
+		VerseHangDetection::UninstallOverheadTracking();
+#endif // WITH_VERSE_BPVM
+
 		StartingTime = 0.0;
+		TotalOverheadTime = 0.0;
 	}
+}
+
+void UE::FScriptTimeLimiter::AddOverheadTime(double Duration)
+{
+	TotalOverheadTime += Duration;
 }
 
 bool UE::FScriptTimeLimiter::HasExceededTimeLimit()
@@ -44,6 +66,9 @@ bool UE::FScriptTimeLimiter::HasExceededTimeLimit()
 
 bool UE::FScriptTimeLimiter::HasExceededTimeLimit(double TimeLimit)
 {
+	// Account for overhead time by adjusting the time limit accordingly.
+	const double AdjustedTimeLimit = VerseHangDetection::ShouldExcludeOverhead() ? TimeLimit + TotalOverheadTime : TimeLimit;
+
 	// Note that `IsComputationLimitExceeded` with a StartingTime of 0.0 will always return false.
-	return VerseHangDetection::IsComputationLimitExceeded(StartingTime, TimeLimit);
+	return VerseHangDetection::IsComputationLimitExceeded(StartingTime, AdjustedTimeLimit);
 }

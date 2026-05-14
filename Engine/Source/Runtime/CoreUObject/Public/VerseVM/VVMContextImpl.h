@@ -488,7 +488,9 @@ struct FContextImpl
 		const TFunctor&);
 
 	COREUOBJECT_API void StartComputationWatchdog();
+	void AddOverheadTime(double Duration);
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
+	void ResumeComputationWatchdog();
 	void StopComputationWatchdog();
 	COREUOBJECT_API static void AttachedDebugger();
 	COREUOBJECT_API static void DetachedDebugger();
@@ -726,6 +728,7 @@ private:
 	// A thread which is kicked off to check the computation time limit of executing Verse (mutator threads only)
 	FThread ComputationWatchdog;
 	std::atomic<double> StartTime = 0.0;
+	std::atomic<double> TotalOverheadTime = 0.0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;
 	UE::FEventCount WaitForVerseEvent;
