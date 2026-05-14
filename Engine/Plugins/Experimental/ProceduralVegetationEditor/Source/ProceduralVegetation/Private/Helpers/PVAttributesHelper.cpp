@@ -57,40 +57,42 @@ float PV::AttributesHelper::GetBranchPointScale(
 	}
 
 	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-	return GetBranchPointScale(PointScaleAttribute, BranchPoints, BranchParentNumberAttribute, BranchIndex, BranchPointIndex);
-}
-    
-float PV::AttributesHelper::GetBranchPointScale(
-    PV::FPointScaleAttributeConstView PointScaleAttribute,
-    const TArray<int32>& LocalBranchPoints,
-    PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-    int32 BranchIndex,
-    int32 BranchPointIndex
-)
-{
-    if (!LocalBranchPoints.IsValidIndex(BranchPointIndex))
-    {
-    	return 0.0f;
-    }
-	
-    const int32 PointIndex = LocalBranchPoints[BranchPointIndex];
-    const bool bIsRootFusedPoint = !PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex) && BranchPointIndex == 0;
-	
-    if (bIsRootFusedPoint && LocalBranchPoints.IsValidIndex(1))
-    {
-    	const float S1 = PointScaleAttribute[LocalBranchPoints[1]];
-    	const float ParentScale = PointScaleAttribute[PointIndex];
-    	const float Elongation = LocalBranchPoints.IsValidIndex(2) ? S1 - PointScaleAttribute[LocalBranchPoints[2]] : 0.0f;
-    	const float NewScale = S1 + Elongation / UE_PI;
-    	
-    	if (NewScale <= 0.0f)
-    	{
-    		return ParentScale * 0.8f;
-    	}
-    	
-    	return NewScale;
-    }
-    return PointScaleAttribute[PointIndex];
+	const int32 PointIndex = BranchPoints[BranchPointIndex];
+	const bool bIsRootFusedPoint = BranchPointIndex == 0
+		&& !PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+
+	if (bIsRootFusedPoint && BranchPoints.IsValidIndex(1))
+	{
+		const float S1 = PointScaleAttribute[BranchPoints[1]];
+		const float ParentScale = PointScaleAttribute[PointIndex];
+		const float Elongation = BranchPoints.IsValidIndex(2) ? S1 - PointScaleAttribute[BranchPoints[2]] : 0.0f;
+		const float NewScale = S1 + Elongation / UE_PI;
+
+		if (NewScale <= 0.0f)
+		{
+			// Find the parent branch's scale at the point just before the junction so the
+			// fallback uses the parent's own taper step instead of an arbitrary 0.8 factor.
+			const int32 JunctionPointIdx = BranchPoints[0];
+			for (int32 i = 0; i < BranchPointsAttribute.Num(); ++i)
+			{
+				if (i == BranchIndex)
+				{
+					continue;
+				}
+				const TArray<int32>& OtherPts = BranchPointsAttribute[i];
+				const int32 JunctionPosInParent = OtherPts.Find(JunctionPointIdx);
+				if (JunctionPosInParent > 0)
+				{
+					return PointScaleAttribute[OtherPts[JunctionPosInParent - 1]] - ParentScale;
+				}
+			}
+			return ParentScale * 0.8f;
+		}
+
+		return NewScale;
+	}
+
+	return PointScaleAttribute[PointIndex];
 }
 
 TArray<FVector3f> PV::AttributesHelper::GetBudDirection(
