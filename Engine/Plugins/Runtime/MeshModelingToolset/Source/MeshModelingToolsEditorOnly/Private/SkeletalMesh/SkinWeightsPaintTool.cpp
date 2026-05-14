@@ -3099,7 +3099,10 @@ void USkinWeightsPaintTool::CalculateVertexROI(
 		SeedFrame.Origin = MeshWorldTransform.InverseTransformPosition(FVector3d(InStamp.WorldPosition));
 		
 		TMeshLocalParam<FDynamicMesh3> Param(Mesh);
-		Param.ParamMode = ELocalParamTypes::PlanarProjection;
+		// Planar projection collapses opposite sides of a sharp fold onto the same UV magnitude, which
+		// lets the brush pick up vertices on the far side of the fold (e.g. back of a tilted-up neck).
+		// ExponentialMapUpwindAvg propagates UVs along the surface so magnitude tracks geodesic distance.
+		Param.ParamMode = ELocalParamTypes::ExponentialMapUpwindAvg;
 		const FIndex3i TriVerts = Mesh->GetTriangle(TriangleUnderStamp);
 		Param.ComputeToMaxDistance(SeedFrame, TriVerts, InStamp.Radius * 1.5f);
 		// store vertices under the brush and their distances from the stamp
