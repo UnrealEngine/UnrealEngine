@@ -598,6 +598,13 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 		NormalOverlay->SetTriangle(TriangleIndex, ResultTriangle);
 	}
 	OutDynamicMesh.EndUnsafeTrianglesInsert();
+
+	// Clear out unreferenced elements (w/ no associated triangle, and thus no associated parent vertex)
+	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
+	{
+		UVOverlay->FreeUnusedElements(nullptr);
+	}
+	NormalOverlay->FreeUnusedElements(nullptr);
 }
 
 void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) const
