@@ -216,6 +216,10 @@ XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 Platfo
 	{
 		Usage |= XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT;
 	}
+	if (EnumHasAnyFlags(CreateFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable))
+	{
+		Usage |= XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
+	}
 
 	XrSwapchain Swapchain;
 	XrSwapchainCreateInfo info;
