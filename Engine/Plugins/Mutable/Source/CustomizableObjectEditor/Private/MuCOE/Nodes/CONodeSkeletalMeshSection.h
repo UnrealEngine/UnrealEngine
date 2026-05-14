@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
+#include "Containers/StaticArray.h"
 
 #include "CONodeSkeletalMeshSection.generated.h"
 
@@ -134,6 +136,7 @@ enum class EUVLayoutMode
 
 /** Enum to FText. */
 FText EPinModeToText(EPinMode PinMode);
+
 
 UCLASS(MinimalAPI)
 class UCONodeSkeletalMeshSection : public UCustomizableObjectNode
@@ -274,8 +277,17 @@ private:
 	/** Get the UV Layout Index defined in the Material. */
 	UE_API int32 GetImageUVLayoutFromMaterial(int32 ImageIndex) const;
 	
+public:
+	
+	/* Settings used to define the maximum number of blocks the Layouts will have.The number of blocks and the reference textures are used
+	 to define the final texture size of runtime generated textures. */
+	UPROPERTY(Category="Layout Settings", EditAnywhere, DisplayName="UV Packaging Settings")
+	FLayoutSettings UVPackagingSettings[4];
+
+private:
+	
 	// Deprecated properties
-	/** Set all pins to Mutable mode. Even so, each pin can override its behaviour. */
+	/** Set all pins to Mutable mode. Even so, each pin can override its behavior. */
 	UPROPERTY()
 	bool bDefaultPinModeMutable_DEPRECATED = false;
 	

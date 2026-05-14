@@ -274,6 +274,12 @@ void UCustomizableObject::PostLoad()
 	}
 	
 #if WITH_EDITOR
+
+	if (CustomVersion < FCustomizableObjectCustomVersion::UseLegacyLayouts)
+	{
+		bUseLegacyLayouts = true;
+	}
+
 	if (Source)
 	{
 		Source->ConditionalPostLoad();
@@ -1043,6 +1049,15 @@ bool UCustomizableObjectPrivate::IsPhysicsAssetMergeEnabled() const
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
 	return GetPublic()->bEnablePhysicsAssetMerge;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::ShouldUseLegacyLayouts() const
+{
+	UCustomizableObject* RootObject = ICustomizableObjectEditorModule::GetChecked().GetRootObject(GetPublic());
+	check(RootObject);
+	
+	return RootObject->bUseLegacyLayouts;
 }
 
 
@@ -2241,6 +2256,7 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 	Options.bSkinWeightProfilesEnabled = IsAltSkinWeightProfilesEnabled();
 	Options.bPhysicsAssetMergeEnabled = IsPhysicsAssetMergeEnabled();
 	Options.bAnimBpPhysicsManipulationEnabled = IsEnabledAnimBpPhysicsAssetsManipulation();
+	Options.bUseLegacyLayouts = ShouldUseLegacyLayouts();
 
 	return Options;
 }
@@ -2842,6 +2858,7 @@ void SerializeCompilationOptionsForDDC(FArchive& Ar, FCompilationOptions& Option
 	Ar << Options.bPhysicsAssetMergeEnabled;
 	Ar << Options.bAnimBpPhysicsManipulationEnabled;
 	Ar << Options.ParamNamesToSelectedOptions;
+	Ar << Options.bUseLegacyLayouts;
 }
 
 

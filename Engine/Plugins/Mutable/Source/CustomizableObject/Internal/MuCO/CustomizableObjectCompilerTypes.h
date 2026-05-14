@@ -60,6 +60,9 @@ struct FCompilationOptions
 	// Used to enable physics asset merge.
 	bool bPhysicsAssetMergeEnabled = false;
 
+	// Determines if the max grid size is determined solely by the Skeletal Mesh noded or if the Mesh Section and Material Modify nodes can alter it.
+	bool bUseLegacyLayouts = false;
+	
 	// Used to enable AnimBp override physics mainipualtion.  
 	bool bAnimBpPhysicsManipulationEnabled = false;
 	

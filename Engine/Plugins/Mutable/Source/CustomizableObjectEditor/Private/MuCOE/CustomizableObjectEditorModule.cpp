@@ -106,6 +106,7 @@
 #include "Engine/CompositeDataTable.h"
 #include "Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
+#include "Nodes/CONodeMaterialModifyDetails.h"
 #include "Nodes/CustomizableObjectNodeColorParameter.h"
 #include "Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "Nodes/CustomizableObjectNodeFloatParameter.h"
@@ -271,7 +272,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMacroInstance::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMacroInstanceDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMaterialBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeExternalOperation::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeExternalOperationDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCONodeMaterialModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeMaterialModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeMaterialModifyDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshBreak_V2::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeComponentSkeletalMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));

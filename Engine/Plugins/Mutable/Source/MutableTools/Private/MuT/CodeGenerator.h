@@ -1251,8 +1251,8 @@ namespace UE::Mutable::Private
 		struct FLayoutBlockDesc
 		{
 			EImageFormat FinalFormat = EImageFormat::None;
-			int32 BlockPixelsX = 0;
-			int32 BlockPixelsY = 0;
+			uint16 BlockPixelsX = 0;
+			uint16 BlockPixelsY = 0;
 			bool bBlocksHaveMips = false;
 		};
 

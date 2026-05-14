@@ -248,6 +248,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 					// Generate image properties
 					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, ReferenceTexture, ImageKey, false, GenerationContext);
+					GenerationContext.CurrentImageProperties = &Props;
 
 					// Generate the texture nodes
 					UE::Mutable::Private::NodeImagePtr ImageNode = [&]()
@@ -305,6 +306,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 							}
 						}();
 
+					GenerationContext.CurrentImageProperties = nullptr;
+
 					if (GroupProjectionImg.get())
 					{
 						ImageNode = GroupProjectionImg;
@@ -323,14 +326,21 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					}
 
 					// Generate image data
-					UE::Mutable::Private::FImageParameterData Image;
-					Image.ImageNode = ImageNode;
-					Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
-					Image.LayoutIndex = UVLayout;
-					Image.bIsPassthrough = false;
+					UE::Mutable::Private::FImageParameterData ImageData;
+					ImageData.ImageNode = ImageNode;
+					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
+					ImageData.LayoutIndex = UVLayout;
+					ImageData.bIsPassthrough = false;
+
+					if (ImageData.LayoutIndex != INDEX_NONE && GenerationContext.CompilationContext->Options.bUseLegacyLayouts == false)
+					{
+						int32 MaxBlocksX = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeX);
+						int32 MaxBlocksY = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeY);
+						GetLayoutBlockSizeInPixels(GenerationContext, ReferenceTexture, MaxBlocksX, MaxBlocksY, ImageData.BlockSizeX, ImageData.BlockSizeY);
+					}
 
 					//Store the image inside the current generated material
-					BaseMaterial->ImageParameters.Add(ImageKey, Image);
+					BaseMaterial->ImageParameters.Add(ImageKey, ImageData);
 				}
 			}
 		}
@@ -787,7 +797,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					}
 					
 					FGeneratedImageProperties Props = GenerateImageProperties(Node, ReferenceTexture, ParameterKey, false, GenerationContext);
+					GenerationContext.CurrentImageProperties = &Props;
+
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode = GenerateMutableSourceImage(FollowPin, GenerationContext, Props.TextureSize);
+
+					GenerationContext.CurrentImageProperties = nullptr;
 
 					// NOTE: Important step to generate a texture with the correct format and size
 					ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);
@@ -797,6 +811,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
 					ImageData.LayoutIndex = TypedNodeMaterialModify->GetImagePinParameterUVIndex(*InputPin);
 					ImageData.bIsPassthrough = false;
+
+					if (ImageData.LayoutIndex != INDEX_NONE && GenerationContext.CompilationContext->Options.bUseLegacyLayouts == false)
+					{
+						int32 NumBlocksX = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeX);
+						int32 NumBlocksY = static_cast<int32>(TypedNodeMaterialBase->UVPackagingSettings[ImageData.LayoutIndex].MaxGridSizeY);
+						GetLayoutBlockSizeInPixels(GenerationContext, ReferenceTexture, NumBlocksX, NumBlocksY, ImageData.BlockSizeX, ImageData.BlockSizeY);
+					}
 				}
 
 				// We do not check Null images since it is possible to not have anything linked
@@ -1040,7 +1061,7 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 		Props.CompressionSettings = ReferenceTexture->CompressionSettings;
 		Props.Filter = ReferenceTexture->Filter;
 		Props.SRGB = ReferenceTexture->SRGB;
-		Props.LODBias = 0;
+		Props.LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 		Props.MipGenSettings = ReferenceTexture->MipGenSettings;
 		Props.LODGroup = ReferenceTexture->LODGroup;
 		Props.AddressX = ReferenceTexture->AddressX;

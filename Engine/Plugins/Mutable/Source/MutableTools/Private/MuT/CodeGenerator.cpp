@@ -2550,15 +2550,18 @@ namespace UE::Mutable::Private
 
 	void CodeGenerator::UpdateLayoutBlockDesc(CodeGenerator::FLayoutBlockDesc& Out, FImageDesc BlockDesc, FIntVector2 LayoutCellSize)
 	{
-		if (Out.BlockPixelsX == 0 && LayoutCellSize.X > 0 && LayoutCellSize.Y > 0)
+		if (LayoutCellSize.X > 0 && LayoutCellSize.Y > 0)
 		{
-			Out.BlockPixelsX = FMath::Max(1, BlockDesc.m_size[0] / LayoutCellSize[0]);
-			Out.BlockPixelsY = FMath::Max(1, BlockDesc.m_size[1] / LayoutCellSize[1]);
-			Out.bBlocksHaveMips = BlockDesc.m_lods > 1;
+			if (Out.BlockPixelsX == 0)
+			{
+				Out.BlockPixelsX = FMath::Max(1, BlockDesc.m_size[0] / LayoutCellSize[0]);
+				Out.BlockPixelsY = FMath::Max(1, BlockDesc.m_size[1] / LayoutCellSize[1]);
+			}
 
-			if (Out.FinalFormat==EImageFormat::None)
+			if (Out.FinalFormat == EImageFormat::None)
 			{
 				Out.FinalFormat = BlockDesc.m_format;
+				Out.bBlocksHaveMips = BlockDesc.m_lods > 1;
 			}
 		}
 	};

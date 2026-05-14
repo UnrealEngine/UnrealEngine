@@ -20,7 +20,9 @@ namespace UE::Mutable::Private
 		int32 ImagePropertyIndex = 0;
 		int8 LayoutIndex = 0;
 		bool bIsPassthrough = false;
-
+		uint16 BlockSizeX = 0;
+		uint16 BlockSizeY = 0;
+		
 		bool operator==(const FImageParameterData& Other) const = default;
 	};
 
