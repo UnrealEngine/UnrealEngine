@@ -817,6 +817,8 @@ void FDisplayClusterLightCardEditorViewportClient::TrackingStopped()
 
 		if (SelectedActors.Num())
 		{
+			// Update pre-capture mouse pos to avoid it resetting back to the starting position
+			Viewport->SetPreCaptureMousePosFromSlateCursor();
 			GEditor->DisableDeltaModification(false);
 		}
 	}
