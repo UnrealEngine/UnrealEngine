@@ -305,14 +305,27 @@ bool UPhysicsControlBPLibrary::DisableCollisionBetweenBodies(
 		return false;
 	}
 
-	// The wrapper symmetrically applies the ignore (per FIgnoreCollisionManager docs), so a single
-	// A -> [B] entry is enough. The lock acquired for HandleA's scene covers HandleB too because
-	// ResolveCollisionPair has already verified both handles share the same solver.
-	TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> Map;
-	Map.Add(HandleA, { HandleB });
-	FPhysicsCommand::ExecuteWrite(HandleA, [&Map](const FPhysicsActorHandle&)
+	// Enqueue a physics-thread command that calls FIgnoreCollisionManager::AddIgnoreCollisions
+	// directly, mirroring the Enable path. We don't use FChaosEngineInterface::
+	// AddDisabledCollisionsFor_AssumesLocked because its pending-queue path destructively replaces
+	// any prior pending entry for the same key actor in the same frame, which silently wipes the
+	// asset-driven disables queued by USkeletalMeshComponent::InitCollisionRelationships.
+	// AddIgnoreCollisions is symmetric, so a single A->B call covers both directions.
+	Chaos::FPhysicsSolver* const Solver = HandleA->GetSolver<Chaos::FPhysicsSolver>();
+	// ResolveCollisionPair will have confirmed we have a valid solver here
+	Solver->EnqueueCommandImmediate([HandleA, HandleB]()
 	{
-		FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(Map);
+		Chaos::FGeometryParticleHandle* const HA = HandleA->GetHandle_LowLevel();
+		Chaos::FGeometryParticleHandle* const HB = HandleB->GetHandle_LowLevel();
+		if (!HA || !HB)
+		{
+			return;
+		}
+		if (Chaos::FPhysicsSolver* const PhysicsThreadSolver = HandleA->GetSolver<Chaos::FPhysicsSolver>())
+		{
+			PhysicsThreadSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().
+				AddIgnoreCollisions(HA, HB);
+		}
 	});
 	return true;
 }
@@ -355,17 +368,18 @@ bool UPhysicsControlBPLibrary::DisableCollisionBetweenBodyArrays(
 	UPrimitiveComponent* FirstComponent,  const TArray<FName>& FirstBoneNames,
 	UPrimitiveComponent* SecondComponent, const TArray<FName>& SecondBoneNames)
 {
-	// An empty bone array means "use the component's single body" - e.g. for a static-mesh
-	// component, which has no per-bone bodies. Substitute a single NAME_None so the
-	// loop can still work.
+	// An empty bone array (or a single entry with name None) means "use the component's single
+	// body" - e.g. for a static-mesh component, which has no per-bone bodies. Substitute a single
+	// NAME_None so the loop can still work.
 	const FName UnnamedFallback = NAME_None;
-	const TArrayView<const FName> FirstNames  = 
+	const TArrayView<const FName> FirstNames  =
 		FirstBoneNames.IsEmpty()  ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(FirstBoneNames);
-	const TArrayView<const FName> SecondNames = 
+	const TArrayView<const FName> SecondNames =
 		SecondBoneNames.IsEmpty() ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(SecondBoneNames);
 
 	bool bAllOk = true;
-	TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> Map;
+	TArray<TPair<FPhysicsActorHandle, FPhysicsActorHandle>> Pairs;
+	Pairs.Reserve(FirstNames.Num() * SecondNames.Num());
 	for (const FName& FirstBoneName : FirstNames)
 	{
 		for (const FName& SecondBoneName : SecondNames)
@@ -381,21 +395,35 @@ bool UPhysicsControlBPLibrary::DisableCollisionBetweenBodyArrays(
 			{
 				continue;
 			}
-			Map.FindOrAdd(HandleA).Add(HandleB);
+			Pairs.Emplace(HandleA, HandleB);
 		}
 	}
-	if (Map.IsEmpty())
+	if (Pairs.IsEmpty())
 	{
 		return bAllOk;
 	}
 
-	// One ExecuteWrite for the whole batch. All pairs in Map share a solver (ResolveCollisionPair
-	// verified per-pair solver match, and a single component lives in a single solver), so locking
-	// any one key's scene covers every entry.
-	const FPhysicsActorHandle AnyKey = Map.CreateConstIterator().Key();
-	FPhysicsCommand::ExecuteWrite(AnyKey, [&Map](const FPhysicsActorHandle&)
+	// One EnqueueCommandImmediate for the whole batch instead of multiple physics-thread hops.
+	// AddIgnoreCollisions is symmetric, so each pair only needs a single A->B call. See
+	// DisableCollisionBetweenBodies for why we bypass FChaosEngineInterface:: AddDisabledCollisionsFor_AssumesLocked.
+	Chaos::FPhysicsSolver* const Solver = Pairs[0].Key->GetSolver<Chaos::FPhysicsSolver>();
+	// ResolveCollisionPair confirmed a valid, matching solver for every pair we kept.
+	Solver->EnqueueCommandImmediate([Pairs = MoveTemp(Pairs)]()
 	{
-		FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(Map);
+		for (const TPair<FPhysicsActorHandle, FPhysicsActorHandle>& Pair : Pairs)
+		{
+			Chaos::FGeometryParticleHandle* const HA = Pair.Key->GetHandle_LowLevel();
+			Chaos::FGeometryParticleHandle* const HB = Pair.Value->GetHandle_LowLevel();
+			if (!HA || !HB)
+			{
+				continue;
+			}
+			if (Chaos::FPhysicsSolver* const PhysicsThreadSolver = Pair.Key->GetSolver<Chaos::FPhysicsSolver>())
+			{
+				PhysicsThreadSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().
+					AddIgnoreCollisions(HA, HB);
+			}
+		}
 	});
 	return bAllOk;
 }
@@ -405,9 +433,9 @@ bool UPhysicsControlBPLibrary::EnableCollisionBetweenBodyArrays(
 	UPrimitiveComponent* FirstComponent,  const TArray<FName>& FirstBoneNames,
 	UPrimitiveComponent* SecondComponent, const TArray<FName>& SecondBoneNames)
 {
-	// An empty bone array means "use the component's single body" - e.g. for a static-mesh
-	// component, which has no per-bone bodies. Substitute a single NAME_None so the loop can 
-	// still work.
+	// An empty bone array (or a single entry with name None) means "use the component's single
+	// body" - e.g. for a static-mesh component, which has no per-bone bodies. Substitute a single
+	// NAME_None if empty so the loop can still work.
 	const FName UnnamedFallback = NAME_None;
 	const TArrayView<const FName> FirstNames  = 
 		FirstBoneNames.IsEmpty()  ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(FirstBoneNames);
