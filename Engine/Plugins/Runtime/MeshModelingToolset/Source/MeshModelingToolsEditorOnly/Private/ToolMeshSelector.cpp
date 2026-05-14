@@ -2,13 +2,17 @@
 
 #include "ToolMeshSelector.h"
 
+#include "BaseBehaviors/DoubleClickBehavior.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "Engine/World.h"
+#include "InteractiveTool.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PreviewMesh.h"
+#include "Selection/GroupTopologySelector.h"
 #include "Selection/PolygonSelectionMechanic.h"
+#include "Selections/GeometrySelection.h"
 
 // thise method is deprecated - InViewportClient is no longer used 
 void UToolMeshSelector::InitialSetup(UWorld* InWorld, UInteractiveTool* InParentTool, FEditorViewportClient* InViewportClient, TFunction<void()> OnSelectionChangedFunc)
@@ -21,7 +25,7 @@ void UToolMeshSelector::InitialSetup(UWorld* InWorld, UInteractiveTool* InParent
 	World = InWorld;
 
 	// set up vertex selection mechanic
-	PolygonSelectionMechanic = NewObject<UPolygonSelectionMechanic>(this);
+	PolygonSelectionMechanic = NewObject<UToolMeshSelectorSelectionMechanic>(this);
 	PolygonSelectionMechanic->bAddSelectionFilterPropertiesToParentTool = false;
 	PolygonSelectionMechanic->Setup(InParentTool);
 	PolygonSelectionMechanic->SetIsEnabled(false, false);
@@ -67,6 +71,7 @@ void UToolMeshSelector::SetMesh(
 	static constexpr bool bAutoBuild = true;
 	const FDynamicMesh3* DynamicMesh = PreviewMesh->GetMesh();
 	SelectionTopology = MakeUnique<UE::Geometry::FTriangleGroupTopology>(DynamicMesh, bAutoBuild);
+	PolygroupTopology = MakeUnique<UE::Geometry::FGroupTopology>(DynamicMesh, bAutoBuild);
 	MeshSpatial = MakeUnique<FDynamicMeshAABBTree3>(DynamicMesh, bAutoBuild);
 
 	// initialize the selection mechanic
@@ -77,6 +82,10 @@ void UToolMeshSelector::SetMesh(
 		SelectionTopology.Get(),
 		[this]() { return MeshSpatial.Get(); }
 	);
+	if (UToolMeshSelectorSelectionMechanic* SelectorMechanic = Cast<UToolMeshSelectorSelectionMechanic>(PolygonSelectionMechanic))
+	{
+		SelectorMechanic->SetPolygroupTopology(PolygroupTopology.Get());
+	}
 
 	// clear the selection (old selection is invalid on new topo)
 	PolygonSelectionMechanic->ClearSelection();
@@ -384,4 +393,130 @@ void UToolMeshSelector::SelectBorder() const
 	}
 
 	PolygonSelectionMechanic->ConvertSelectionToBorderVertices(/*bAsTriangleTopology*/ true);
+}
+
+
+void UToolMeshSelectorSelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
+{
+	Super::Setup(ParentToolIn);
+
+	EdgeLoopDoubleClickBehavior = NewObject<ULocalDoubleClickInputBehavior>(this);
+	EdgeLoopDoubleClickBehavior->Initialize();
+	// Bumped to win the second-click capture race against the base mechanic's click-or-drag.
+	EdgeLoopDoubleClickBehavior->SetDefaultPriority(
+		BasePriority.MakeHigher(FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP * 3));
+	EdgeLoopDoubleClickBehavior->ModifierCheckFunc = [](const FInputDeviceState& Input)
+	{
+		return Input.bShiftKeyDown;
+	};
+	EdgeLoopDoubleClickBehavior->IsHitByClickFunc = [this](const FInputDeviceRay& Click)
+	{
+		return OnEdgeLoopDoubleClickHit(Click);
+	};
+	EdgeLoopDoubleClickBehavior->OnClickedFunc = [this](const FInputDeviceRay& Click)
+	{
+		OnEdgeLoopDoubleClicked(Click);
+	};
+	ParentToolIn->AddInputBehavior(EdgeLoopDoubleClickBehavior, this);
+}
+
+FInputRayHit UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClickHit(const FInputDeviceRay& ClickPos)
+{
+	if (!Properties || !Properties->bSelectVertices)
+	{
+		return FInputRayHit();
+	}
+	if (PersistentSelection.SelectedCornerIDs.IsEmpty())
+	{
+		return FInputRayHit();
+	}
+	FHitResult OutHit;
+	FGroupTopologySelection HitSelection;
+	if (!TopologyHitTest(ClickPos.WorldRay, OutHit, HitSelection) || HitSelection.SelectedCornerIDs.IsEmpty())
+	{
+		return FInputRayHit();
+	}
+	return FInputRayHit(0.f);
+}
+
+void UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClicked(const FInputDeviceRay& ClickPos)
+{
+	using namespace UE::Geometry;
+
+	if (!Mesh)
+	{
+		return;
+	}
+	FHitResult OutHit;
+	FGroupTopologySelection HitSelection;
+	if (!TopologyHitTest(ClickPos.WorldRay, OutHit, HitSelection) || HitSelection.SelectedCornerIDs.IsEmpty())
+	{
+		return;
+	}
+	const int32 ClickedVid = *HitSelection.SelectedCornerIDs.CreateConstIterator();
+
+	// Seed = edge from clicked vertex to an already-selected neighbor.
+	int32 SeedMeshEdgeID = INDEX_NONE;
+	for (int32 NeighborEdgeID : Mesh->VtxEdgesItr(ClickedVid))
+	{
+		const FIndex2i Verts = Mesh->GetEdgeV(NeighborEdgeID);
+		const int32 OtherVert = (Verts.A == ClickedVid) ? Verts.B : Verts.A;
+		if (PersistentSelection.SelectedCornerIDs.Contains(OtherVert))
+		{
+			SeedMeshEdgeID = NeighborEdgeID;
+			break;
+		}
+	}
+	if (SeedMeshEdgeID == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (!LoopWalkTopology)
+	{
+		return;
+	}
+	const int32 SeedGroupEdgeID = LoopWalkTopology->FindGroupEdgeID(SeedMeshEdgeID);
+	if (SeedGroupEdgeID == IndexConstants::InvalidID)
+	{
+		return;
+	}
+
+	FGroupTopologySelection ExpandedEdges;
+	ExpandedEdges.SelectedEdgeIDs.Add(SeedGroupEdgeID);
+	FGroupTopologySelector LoopSelector(Mesh, LoopWalkTopology);
+	LoopSelector.ExpandSelectionByEdgeLoops(ExpandedEdges);
+	LoopSelector.ExpandSelectionByBoundaryLoops(ExpandedEdges);
+
+	TSet<int32> NewVerts = PersistentSelection.SelectedCornerIDs;
+	NewVerts.Add(ClickedVid);
+	for (const int32 GroupEdgeID : ExpandedEdges.SelectedEdgeIDs)
+	{
+		for (int32 V : LoopWalkTopology->GetGroupEdgeVertices(GroupEdgeID))
+		{
+			NewVerts.Add(V);
+		}
+	}
+	if (NewVerts.Num() == PersistentSelection.SelectedCornerIDs.Num())
+	{
+		return;
+	}
+
+	FGeometrySelection NewSelection;
+	NewSelection.TopologyType = EGeometryTopologyType::Triangle;
+	NewSelection.ElementType = EGeometryElementType::Vertex;
+	for (int32 V : NewVerts)
+	{
+		NewSelection.Selection.Add(static_cast<uint64>(V));
+	}
+
+	BeginChange();
+	constexpr bool bBroadcast = true;
+	SetSelection_AsTriangleTopology(NewSelection, bBroadcast);
+	EndChangeAndEmitIfModified();
+}
+
+void UToolMeshSelectorSelectionMechanic::SetPolygroupTopology(const UE::Geometry::FGroupTopology* InPolygroupTopology)
+{
+	LoopWalkTopology = InPolygroupTopology;
 }
