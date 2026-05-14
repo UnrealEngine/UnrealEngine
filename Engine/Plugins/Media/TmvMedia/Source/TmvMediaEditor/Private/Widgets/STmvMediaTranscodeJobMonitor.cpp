@@ -7,6 +7,7 @@
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
+#include "Transcoder/ITmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
@@ -97,11 +98,21 @@ struct FTmvMediaTranscodeJobMonitorItem : public TSharedFromThis<FTmvMediaTransc
 		}
 	}
 
-	/** Called by the cancel button to know if an active job can be cancelled. */
+	/**
+	 * Called by the cancel button to know if a job can be cancelled.
+	 * A job is cancellable whenever the runner still has it (active or pending), so the user
+	 * can drop queued jobs and cancel jobs that have been told to stop but haven't drained yet.
+	 * Falls back to IsRunning() for any job that exists in the manager but not in the runner.
+	 */
 	bool CanCancel() const
 	{
 		if (UTmvMediaTranscodeJob* TranscodeJob = TranscodeJobWeak.Get())
 		{
+			const ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+			if (Runner && Runner->IsJobActiveOrPending(TranscodeJob->GetId()))
+			{
+				return true;
+			}
 			return TranscodeJob->IsRunning();
 		}
 		return false;
@@ -112,9 +123,17 @@ struct FTmvMediaTranscodeJobMonitorItem : public TSharedFromThis<FTmvMediaTransc
 	{
 		if (UTmvMediaTranscodeJob* TranscodeJob = TranscodeJobWeak.Get())
 		{
-			// Stop will return immediately, but the task is still stopping.
-			// todo: validate GetGameTime vs GetCurrentTime. We want "real elapsed time".	
-			TranscodeJob->RequestStop(FApp::GetCurrentTime(), ETmvMediaTranscodeJobStopReason::Cancelled);
+			const FGuid JobId = TranscodeJob->GetId();
+			ITmvMediaTranscodeJobRunner* Runner = ITmvMediaTranscodeJobRunner::Get();
+			if (Runner && Runner->IsJobActiveOrPending(JobId))
+			{
+				Runner->CancelJob(JobId);
+			}
+			else if (TranscodeJob->IsRunning())
+			{
+				// Fallback for jobs not managed by the runner.
+				TranscodeJob->RequestStop(FApp::GetCurrentTime(), ETmvMediaTranscodeJobStopReason::Cancelled);
+			}
 		}
 
 		return FReply::Handled();
