@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Templates/Function.h"
 
 #if PLATFORM_WINDOWS
 
