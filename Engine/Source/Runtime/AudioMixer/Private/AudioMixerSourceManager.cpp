@@ -807,7 +807,7 @@ namespace Audio
 		MixerSources.Init(nullptr, NumLegacySources);
 
 		// Populate output sources array with default data
-		SourceSubmixOutputBuffers.Reset();
+		SourceSubmixOutputBuffers.Reset(NumTotalSources);
 		for (int32 Index = 0; Index < NumTotalSources; Index++)
 		{
 			SourceSubmixOutputBuffers.Emplace(MixerDevice, 2, MixerDevice->GetNumDeviceChannels(), NumOutputFrames);

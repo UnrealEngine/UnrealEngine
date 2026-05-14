@@ -230,7 +230,7 @@ namespace Audio
 			const int32 MaxNumDelayFrames = FMath::Max(1, FMath::CeilToInt(MaxLookaheadMsec * SampleRate / 1000.0f));
 			const int32 NumDelayFrames = GetNumDelayFrames();
 
-			LookaheadDelay.Reset();
+			LookaheadDelay.Reset(InNumChannels);
 
 			for (int32 Channel = 0; Channel < InNumChannels; ++Channel)
 			{
