@@ -24,7 +24,8 @@ struct FPVFoliage
 		const FPVDistributionVectorParams& VectorSettings,
 		const FPVDistributionConditionParams& DistributionConditions,
 		const int32 RandomSeed,
-		float ChainMaskDistance
+		float ChainMaskDistance,
+		float TrunkOffset
 	);
 
 	static void DistributeFoliageWithParametricSettings(
@@ -37,6 +38,7 @@ struct FPVFoliage
 		const FPVDistributionVectorParams& VectorSettings,
 		const FPVDistributionConditionParams& DistributionConditions,
 		const int32 RandomSeed,
-		float ChainMaskDistance
+		float ChainMaskDistance,
+		float TrunkOffset
 	);
 };

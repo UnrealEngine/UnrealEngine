@@ -198,7 +198,8 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	const FPVDistributionVectorParams& VectorSettings,
 	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	float ChainMaskDistance
+	float ChainMaskDistance,
+	float TrunkOffset
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithHormoneBasedSettings);
@@ -242,6 +243,7 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		PhyllotaxySettings,
 		VectorSettings,
 		RandomStream,
+		TrunkOffset,
 		AttachmentPoints
 	);
 
@@ -265,7 +267,8 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	const FPVDistributionVectorParams& VectorSettings,
 	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	float ChainMaskDistance
+	float ChainMaskDistance,
+	float TrunkOffset
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithParametricSettings);
@@ -312,6 +315,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		ScaleSettings,
 		VectorSettings,
 		RandomSeed,
+		TrunkOffset,
 		AttachmentPoints
 	);
 

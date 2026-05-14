@@ -91,6 +91,7 @@ namespace PV::ParametricDistributionHelper
 		const FParametricSettings::FScaleSettings& ScaleSettings,
 		const FPVDistributionVectorParams& VectorSettings,
 		const int32 RandomSeed,
+		float TrunkOffset,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 
 	TArray<float> RemapPScalesToGradientRange(
