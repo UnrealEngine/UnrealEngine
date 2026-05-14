@@ -518,22 +518,27 @@ namespace PV::Facades
 				const PV::FBranchPointsAttributeConstView       BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
 				const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
 				const PV::FBranchNumberAttributeConstView       BranchNumberAttribute       = PV::FBranchNumberAttribute::FindAttribute(Collection);
-				const PV::FBranchParentsAttributeConstView      BranchParentsAttribute      = PV::FBranchParentsAttribute::FindAttribute(Collection);
-				if (PV::ValidateAttributeCollection(PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchParentsAttribute))
+				const PV::FBudDevelopmentAttributeConstView     BudDevelopmentAttribute     = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(
+					PointPositionAttribute, 
+					BranchPointsAttribute, 
+					BranchParentNumberAttribute, 
+					BranchNumberAttribute, 
+					BudDevelopmentAttribute
+				))
 				{
+					int32 MaxGeneration = 1;
+					for (int32 i = 0; i < BudDevelopmentAttribute.Num(); ++i)
+					{
+						MaxGeneration = FMath::Max(MaxGeneration, BudDevelopmentAttribute[i].Generation);
+					}
+
 					VisualizationValues.SetNum(PointPositionAttribute.Num());
 
-					for (int32 BranchIndex = 0; BranchIndex < BranchParentsAttribute.Num(); ++BranchIndex)
+					for (int32 PointIndex = 0; PointIndex < BudDevelopmentAttribute.Num(); ++PointIndex)
 					{
-						const int32 GenerationNumber = BranchParentsAttribute[BranchIndex].Num();
-						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bIsTrunk ? 0 : 1;
-
-						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
-						{
-							VisualizationValues[BranchPoints[BranchPointIndex]] = GenerationNumber;
-						}
+						const int32 GenerationNumber = BudDevelopmentAttribute[PointIndex].Generation;
+						VisualizationValues[PointIndex] = (float)GenerationNumber / MaxGeneration;
 					}
 				}
 				break;
