@@ -925,6 +925,7 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 	// Mark object as being torn-off and that we should no longer propagate state changes
 	ObjectData.bTearOff = 1U;
 	ObjectData.bShouldPropagateChangedStates = 0U;
+	ObjectData.InternalDetachReason = EInternalDetachReason::TornOff;
 
 	// Detach instance as we must assume that we should not access the object after this call.
 	ObjectData.bPendingEndReplication = 1U;
