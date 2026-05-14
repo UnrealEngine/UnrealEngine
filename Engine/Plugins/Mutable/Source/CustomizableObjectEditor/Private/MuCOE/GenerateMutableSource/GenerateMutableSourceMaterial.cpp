@@ -897,7 +897,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				{
 					UMaterialInterface* BaseMaterial = GenerationContext.CurrentReferencedMaterial.Get();
 
-					const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext->Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
+					const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext->RootObject->GetPrivate()->IsTableMaterialsParentCheckDisabled();
 					const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && BaseMaterial
 						&& TableMaterial->GetMaterial() != BaseMaterial->GetMaterial();
 

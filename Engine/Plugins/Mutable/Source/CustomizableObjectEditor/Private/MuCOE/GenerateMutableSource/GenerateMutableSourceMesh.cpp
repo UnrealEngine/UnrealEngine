@@ -143,7 +143,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 
 	if (MeshContext.NumBoneInfluences != MaxNumBonesPerVertex)
 	{
-		UE_LOGF(LogMutable, Verbose, "In object [%ls] Mesh bone number adjusted from %d to %d.", *Context.Object->GetFullName(), MaxNumBonesPerVertex, MeshContext.NumBoneInfluences);
+		UE_LOGF(LogMutable, Verbose, "In object [%ls] Mesh bone number adjusted from %d to %d.", *Context.RootObject->GetFullName(), MaxNumBonesPerVertex, MeshContext.NumBoneInfluences);
 	}
 	
 	const bool bHasTexCoords = !bIgnoreTexCoords;
@@ -894,7 +894,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	}
 
 	// Data tables may allow missing data. Don't throw warnings of missing LODs or sections.
-	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.Object->GetPrivate()->bDisableTableMissingDataWarning;
+	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.RootObject->GetPrivate()->bDisableTableMissingDataWarning;
 
 	// If we are using automatic LODs and not generating the base LOD generate a mesh even if empty.
 	const bool bMeshMustExist = Source.LODOffset == 0;

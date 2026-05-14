@@ -663,9 +663,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 		return nullptr;
 	}
 	
-	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
-	check(RootObject);
-
+	const UCustomizableObject* RootObject = GenerationContext.CompilationContext->RootObject.Get();
+	
 	GenerationContext.RootVersionBridge = RootObject->VersionBridge;
 
 	UCustomizableObjectNodeObject* RootNodeObject = GetRootNode(RootObject);
@@ -910,7 +909,10 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		return;
 	}
 
-	CompilationContext = MakeShared<FMutableCompilationContext>(CurrentObject, SharedThis(this), CurrentOptions);
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
+	check(RootObject);
+	
+	CompilationContext = MakeShared<FMutableCompilationContext>(RootObject, SharedThis(this), CurrentOptions);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
 	// Perform a first participating objects pass
