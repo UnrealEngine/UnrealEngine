@@ -240,7 +240,10 @@ void UNiagaraBakerSettings::PostEditChangeProperty(struct FPropertyChangedEvent&
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	for ( UNiagaraBakerOutput* Output : Outputs )
 	{
-		Output->PostEditChangeProperty(PropertyChangedEvent);
+		if (Output)
+		{
+			Output->PostEditChangeProperty(PropertyChangedEvent);
+		}
 	}
 }
 #endif
