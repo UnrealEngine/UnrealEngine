@@ -1,31 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVSimplySettings.h"
+#include "PVSimplifySettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSimplifyPlantSkeleton.h"
 #include "PVCommon.h"
 
-#define LOCTEXT_NAMESPACE "PVSimplySettings"
+#define LOCTEXT_NAMESPACE "PVSimplifySettings"
 
 #if WITH_EDITOR
-FLinearColor UPVSimplySettings::GetNodeTitleColor() const
+FLinearColor UPVSimplifySettings::GetNodeTitleColor() const
 {
 	return PV::NodeColors::PostGrowthModifiers;
 }
 
-FText UPVSimplySettings::GetCategoryOverride() const
+FText UPVSimplifySettings::GetCategoryOverride() const
 {
 	return PV::Categories::PostGrowthModifiers;
 }
 
 
-FText UPVSimplySettings::GetDefaultNodeTitle() const
+FText UPVSimplifySettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Simply");
+	return LOCTEXT("NodeTitle", "Simplify");
 }
 
-FText UPVSimplySettings::GetNodeTooltipText() const
+FText UPVSimplifySettings::GetNodeTooltipText() const
 { 
 	return LOCTEXT("NodeTooltip", 
 		"Simplifies the plant skeleton using the \"douglas peucker\" algorithm. Points with child branches will not be removed."
@@ -34,28 +34,28 @@ FText UPVSimplySettings::GetNodeTooltipText() const
 }
 #endif
 
-FPCGDataTypeIdentifier UPVSimplySettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSimplifySettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGDataTypeIdentifier UPVSimplySettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSimplifySettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVSimplySettings::CreateElement() const
+FPCGElementPtr UPVSimplifySettings::CreateElement() const
 {
-	return MakeShared<FPVSimplyElement>();
+	return MakeShared<FPVSimplifyElement>();
 }
 
-bool FPVSimplyElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVSimplifyElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVSimplyElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVSimplifyElement::Execute);
 
 	check(InContext);
 
-	const UPVSimplySettings* Settings = InContext->GetInputSettings<UPVSimplySettings>();
+	const UPVSimplifySettings* Settings = InContext->GetInputSettings<UPVSimplifySettings>();
 	check(Settings);
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))

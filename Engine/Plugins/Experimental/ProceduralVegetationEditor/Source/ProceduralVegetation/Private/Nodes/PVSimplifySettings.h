@@ -3,16 +3,16 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
-#include "PVSimplySettings.generated.h"
+#include "PVSimplifySettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVSimplySettings : public UPVBaseSettings
+class UPVSimplifySettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationSimply")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationSimplify")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
@@ -32,7 +32,7 @@ public:
 	float Amount = 0;
 };
 
-class FPVSimplyElement : public FPVBaseElement
+class FPVSimplifyElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
