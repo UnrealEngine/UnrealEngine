@@ -483,7 +483,7 @@ void SColorGradingPanel::OnColorGradingGroupDeleted(int32 GroupIndex)
 	// that the same group is selected even after the deletion, so preemptively adjust the
 	// currently selected group index
 	int32 SelectedGroupIndex = ColorGradingDataModel->GetSelectedColorGradingGroupIndex();
-	if (SelectedGroupIndex > GroupIndex)
+	if (SelectedGroupIndex >= GroupIndex)
 	{
 		ColorGradingDataModel->SetSelectedColorGradingGroup(SelectedGroupIndex - 1);
 	}
