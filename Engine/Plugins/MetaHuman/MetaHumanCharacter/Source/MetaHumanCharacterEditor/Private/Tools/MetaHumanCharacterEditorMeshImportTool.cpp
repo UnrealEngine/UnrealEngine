@@ -103,7 +103,7 @@ public:
 						if (TSharedPtr<FMetaHumanCharacterViewportClient> Client = Tool->ViewportClient.Pin())
 						{
 							Client->SetSelectedPoint(SelectedPos);
-							Client->FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame::SelectedPoint, /*bInRotate*/ false, /*bInInstant*/ true);
+							Client->GetViewTransform().SetLookAt(SelectedPos);
 						}
 					}
 				}
