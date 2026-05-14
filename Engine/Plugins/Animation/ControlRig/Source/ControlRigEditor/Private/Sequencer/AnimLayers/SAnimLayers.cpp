@@ -1717,10 +1717,6 @@ void FAnimLayerSourcesView::OnSourceListSelectionChanged(FAnimLayerSourceUIEntry
 	{
 		return;
 	}
-	if (!Entry.IsValid())
-	{
-		return;
-	}
 	using namespace UE::Sequencer;
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
