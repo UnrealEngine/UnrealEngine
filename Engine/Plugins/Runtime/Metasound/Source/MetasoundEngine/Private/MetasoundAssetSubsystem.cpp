@@ -1201,15 +1201,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		using namespace Frontend;
 
-		FScopeLock Lock(&TagDataMapCriticalSection);
+		TArray<TArray<FMetaSoundAssetClassInfo>> ClassesToResolve;
+		{
+			FScopeLock Lock(&TagDataMapCriticalSection);
+			ClassInfoMap.GenerateValueArray(ClassesToResolve);
+		}
 
 		IMetasoundUObjectRegistry& ObjectRegistry = IMetasoundUObjectRegistry::Get();
 		TSet<FMetasoundAssetBase*> ToReregister;
-		for (const TPair<FMetaSoundAssetKey, TArray<FMetaSoundAssetClassInfo>>& Pair : ClassInfoMap)
+		for (const TArray<FMetaSoundAssetClassInfo>& ClassInfoArray : ClassesToResolve)
 		{
-			if (!Pair.Value.IsEmpty())
+			if (!ClassInfoArray.IsEmpty())
 			{
-				const FMetaSoundAssetClassInfo& ClassInfo = Pair.Value.Last();
+				const FMetaSoundAssetClassInfo& ClassInfo = ClassInfoArray.Last();
 				if (UObject* Object = FSoftObjectPath(ClassInfo.AssetPath, { }).ResolveObject())
 				{
 					if (FMetasoundAssetBase* Asset = ObjectRegistry.GetObjectAsAssetBase(Object); Asset && Asset->IsRegistered())
