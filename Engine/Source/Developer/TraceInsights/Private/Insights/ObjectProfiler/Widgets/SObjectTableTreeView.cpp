@@ -3,6 +3,7 @@
 #include "SObjectTableTreeView.h"
 
 #include "DesktopPlatformModule.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
 #include "SlateOptMacros.h"
@@ -28,6 +29,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
+#include "Insights/ObjectProfiler/IObjectProfilerExtender.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
@@ -1447,6 +1449,18 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
 		UE_LOGF(LogObjectProfiler, Log, "[Obj] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d objects",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num());
+	}
+
+	TArray<IObjectProfilerExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IObjectProfilerExtender>(ObjectProfilerExtenderFeatureName);
+	for (IObjectProfilerExtender* Extender : Extenders)
+	{
+		if (Extender)
+		{
+			FOnSnapshotTreeRebuiltParams Params;
+			Params.SnapshotId = CurrentSnapshotId;
+			Params.RebuildDurationSeconds = TotalTime;
+			Extender->OnSnapshotTreeRebuilt(Params);
+		}
 	}
 }
 
