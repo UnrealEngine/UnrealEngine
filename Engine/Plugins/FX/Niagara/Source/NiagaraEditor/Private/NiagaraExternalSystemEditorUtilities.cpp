@@ -365,10 +365,11 @@ struct FForEachFunctionInputOptions
 
 // Walk every UNiagaraStackFunctionInput child of Entry, calling Func per input. The toolset
 // uses unfiltered children — every input the stack knows about, regardless of which UI filters
-// would drop it (static-switch–gated, VisibleCondition / EditCondition false, inline-edit-
-// condition toggles, advanced display). Per-input visibility and editability are reported via
-// FNiagaraExt_StackInputTopology::bIsVisible / bIsEditable; mutation endpoints enforce
-// !bIsEditable as an error.
+// would drop it (static-switch-gated, VisibleCondition / EditCondition false, advanced display).
+// Per-input visibility and editability are reported via FNiagaraExt_StackInputTopology::bIsVisible /
+// bIsEditable; mutation endpoints enforce !bIsEditable as an error. Inline edit conditions have no
+// UNiagaraStackFunctionInput of their own; the topology / value / schema endpoints synthesise them
+// via TryEmitInlineEditConditionBefore inside this walk.
 void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStackFunctionInput*)> Func, const FForEachFunctionInputOptions& Options = {})
 {
 	TArray<UNiagaraStackEntry*> Children;
@@ -439,6 +440,119 @@ namespace
 			},
 			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
 		return Found;
+	}
+
+	// An inline edit condition has no UNiagaraStackFunctionInput of its own. HostInput is any
+	// gated input that names this variable as its EditCondition; its public
+	// GetEditConditionEnabled / SetEditConditionEnabled go through the same binder the editor's
+	// inline checkbox uses.
+	struct FInlineEditConditionInfo
+	{
+		UNiagaraStackFunctionInput* HostInput = nullptr;
+		FName                       Name;
+		FNiagaraTypeDefinition      Type;
+	};
+
+	// Per-input check; the emit and resolve helpers below are thin wrappers around this.
+	bool TryGetInlineEditConditionInfo(UNiagaraStackFunctionInput* Input, FInlineEditConditionInfo& OutInfo)
+	{
+		if (!Input->GetShowEditConditionInline())
+		{
+			return false;
+		}
+
+		const TOptional<FNiagaraVariable> Var = Input->GetEditConditionVariable();
+		if (!Var.IsSet())
+		{
+			return false;
+		}
+
+		OutInfo.HostInput = Input;
+		OutInfo.Name      = Var->GetName();
+		OutInfo.Type      = Var->GetType();
+		return true;
+	}
+
+	// Dedup wrapper for the per-input walk: returns true the first time we see each distinct
+	// edit condition. One edit condition can gate several siblings, but the value lives on the
+	// script once, so emit a single entry.
+	bool TryEmitInlineEditConditionBefore(UNiagaraStackFunctionInput* Input, TSet<FName>& EmittedEditConditions, FInlineEditConditionInfo& OutInfo)
+	{
+		if (!TryGetInlineEditConditionInfo(Input, OutInfo))
+		{
+			return false;
+		}
+
+		bool bAlreadyEmitted = false;
+		EmittedEditConditions.Add(OutInfo.Name, &bAlreadyEmitted);
+		return !bAlreadyEmitted;
+	}
+
+	// The caller's leaf names the edit-condition variable, not any UNiagaraStackFunctionInput,
+	// so we scan inputs to find the host whose EditCondition matches. The engine has no reverse
+	// index (edit-condition-name → host). Single-leaf only; chain-nested paths fall through.
+	// Silent on miss so the standard GetInput "Input not found" error still fires.
+	bool TryResolveInlineEditCondition(const FNiagaraExt_StackItemReference& Ref, FNiagaraExternalEditContext& Context, FInlineEditConditionInfo& OutInfo)
+	{
+		if (Ref.InputNameStack.Num() != 1)
+		{
+			return false;
+		}
+
+		UNiagaraStackModuleItem* Module = Ref.GetModule(Context);
+		if (Module == nullptr)
+		{
+			return false;
+		}
+
+		const FName LeafName = Ref.InputNameStack[0];
+		bool bFound = false;
+		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
+			{
+				FInlineEditConditionInfo Info;
+				if (TryGetInlineEditConditionInfo(Input, Info) && Info.Name == LeafName)
+				{
+					OutInfo = Info;
+					bFound = true;
+					return false; // stop on match
+				}
+				return true;
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
+		return bFound;
+	}
+
+	// Visibility tracks the host (hidden / VisibleCondition). When the host isn't rendered,
+	// neither is its inline checkbox. Editability follows visibility: flipping a visible
+	// edit condition is how the user re-enables gated inputs, so it's always clickable.
+	void PopulateInlineEditConditionTopology(const FInlineEditConditionInfo& Info, FNiagaraExt_StackInputTopology& OutTopology)
+	{
+		OutTopology.Name = Info.Name;
+		OutTopology.Type = Info.Type;
+
+		const bool bHostHidden      = Info.HostInput->GetIsHidden();
+		const bool bHostVisCondPass = Info.HostInput->GetHasVisibleCondition() ? Info.HostInput->GetVisibleConditionEnabled() : true;
+		OutTopology.bIsVisible      = !bHostHidden && bHostVisCondPass;
+		OutTopology.bIsEditable     = OutTopology.bIsVisible;
+		OutTopology.bIsDynamic      = false;
+		OutTopology.bIsStaticSwitch = Info.Type.IsStatic();
+	}
+
+	void PopulateInlineEditConditionValue(const FInlineEditConditionInfo& Info, FNiagaraExt_StackInputValue& OutValue)
+	{
+		FNiagaraBool& BoolEntry = OutValue.InitializeAs<FNiagaraBool>();
+		BoolEntry.SetValue(Info.HostInput->GetEditConditionEnabled());
+	}
+
+	// Schema for the synthesised toggle. Name and type come from the host's
+	// GetEditConditionVariable(); the toggle has no stack input, so Category and MetaData are
+	// left at their struct defaults. Resolving the toggle's metadata via UNiagaraGraph::GetMetaData
+	// on the host's owning script graph would be a future improvement.
+	void PopulateInlineEditConditionSchema(const FInlineEditConditionInfo& Info, FNiagaraExt_StackInputSchema& OutSchema)
+	{
+		OutSchema.Name                 = Info.Name;
+		OutSchema.Type                 = Info.Type;
+		OutSchema.bSupportsExpressions = false;
 	}
 }
 
@@ -1007,6 +1121,14 @@ void UNiagaraExternalEditUtilities::GetDataInterfaceSchema(TSubclassOf<UNiagaraD
 
 void UNiagaraExternalEditUtilities::GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference, FNiagaraExt_StackInputSchema& OutSchema, FNiagaraExternalEditContext& Context)
 {
+	// Inline-edit-condition path: no stack-input object behind the name, synthesise from the host.
+	FInlineEditConditionInfo EditConditionInfo;
+	if (TryResolveInlineEditCondition(InputReference, Context, EditConditionInfo))
+	{
+		PopulateInlineEditConditionSchema(EditConditionInfo, OutSchema);
+		return;
+	}
+
 	if (UNiagaraStackFunctionInput* Input = InputReference.GetInput(Context))
 	{
 		OutSchema.bSupportsExpressions = Input->SupportsCustomExpressions();
@@ -1029,9 +1151,17 @@ void UNiagaraExternalEditUtilities::GetModuleSchema(const FNiagaraExt_StackItemR
 		OutSchema.Asset = Module->GetModuleNode().FunctionScript;
 
 		// Flatten static-switch / conditional sub-inputs into the schema; chain depth is
-		// accessed via GetDynamicInputSchema.
+		// accessed via GetDynamicInputSchema. Inline-edit-condition entries are interleaved
+		// just before the first input they gate, mirroring GetModuleTopology.
+		TSet<FName> EmittedEditConditions;
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
+				FInlineEditConditionInfo EditConditionInfo;
+				if (TryEmitInlineEditConditionBefore(Input, EmittedEditConditions, EditConditionInfo))
+				{
+					PopulateInlineEditConditionSchema(EditConditionInfo, OutSchema.Inputs.AddDefaulted_GetRef());
+				}
+
 				FNiagaraExt_StackItemReference InputRef = ModuleReference;
 				InputRef.SetInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
@@ -1075,9 +1205,17 @@ void UNiagaraExternalEditUtilities::GetDynamicInputSchema(const FNiagaraExt_Stac
 
 		// Flatten this chain level's static-switch / conditional sub-inputs into the schema.
 		// Stop at the next Dynamic-mode boundary; deeper chain levels are walked separately
-		// via GetDynamicInputChain.
+		// via GetDynamicInputChain. Inline-edit-condition entries are interleaved just before
+		// the first input they gate, mirroring GetModuleSchema.
+		TSet<FName> EmittedEditConditions;
 		ForEachFunctionInput(Input, [&](UNiagaraStackFunctionInput* Input)
 			{
+				FInlineEditConditionInfo EditConditionInfo;
+				if (TryEmitInlineEditConditionBefore(Input, EmittedEditConditions, EditConditionInfo))
+				{
+					PopulateInlineEditConditionSchema(EditConditionInfo, OutSchema.Inputs.AddDefaulted_GetRef());
+				}
+
 				FNiagaraExt_StackItemReference InputRef = DynamicInputReference;
 				InputRef.PushInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
@@ -1374,9 +1512,17 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 
 		// Flatten static-switch / conditional sub-inputs into the same Inputs array as their
 		// parent (script-level inputs share one flat namespace per module). Stop at Dynamic-
-		// mode boundaries; those chains are accessed via GetDynamicInputChain.
+		// mode boundaries; those chains are accessed via GetDynamicInputChain. Inline edit
+		// conditions are synthesised once, just before the first input they gate.
+		TSet<FName> EmittedEditConditions;
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
+				FInlineEditConditionInfo EditConditionInfo;
+				if (TryEmitInlineEditConditionBefore(Input, EmittedEditConditions, EditConditionInfo))
+				{
+					PopulateInlineEditConditionTopology(EditConditionInfo, OutTopology.Inputs.AddDefaulted_GetRef());
+				}
+
 				FNiagaraExt_StackInputTopology& NewInputTopology = OutTopology.Inputs.AddDefaulted_GetRef();
 				FNiagaraExt_StackItemReference InputRef(ModuleRef);
 				InputRef.SetInput(Input);
@@ -1389,6 +1535,15 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 
 void UNiagaraExternalEditUtilities::GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_StackInputTopology& OutTopology, FNiagaraExternalEditContext& Context)
 {
+	// Try inline-edit-condition resolution first; GetInput would log a misleading "Input not
+	// found" since the name has no UNiagaraStackFunctionInput. Falls through on miss.
+	FInlineEditConditionInfo EditConditionInfo;
+	if (TryResolveInlineEditCondition(StackInputRef, Context, EditConditionInfo))
+	{
+		PopulateInlineEditConditionTopology(EditConditionInfo, OutTopology);
+		return;
+	}
+
 	if (UNiagaraStackFunctionInput* Input = StackInputRef.GetInput(Context))
 	{
 		OutTopology.Name = Input->GetInputParameterHandle().GetName();
@@ -1455,9 +1610,19 @@ void UNiagaraExternalEditUtilities::GetModuleInputValues(const FNiagaraExt_Stack
 	{
 		OutValues.ModuleName = *Module->GetModuleNode().GetFunctionName();
 
-		// Mirror FNiagaraExt_ModuleTopology::Inputs one-to-one (same names, same walk order).
+		// Mirror FNiagaraExt_ModuleTopology::Inputs: same names, same order, same edit-
+		// condition interleaving (see GetModuleTopology).
+		TSet<FName> EmittedEditConditions;
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
+				FInlineEditConditionInfo EditConditionInfo;
+				if (TryEmitInlineEditConditionBefore(Input, EmittedEditConditions, EditConditionInfo))
+				{
+					FNiagaraExt_StackInputValueEntry& EditConditionEntry = OutValues.Inputs.AddDefaulted_GetRef();
+					EditConditionEntry.Name = EditConditionInfo.Name;
+					PopulateInlineEditConditionValue(EditConditionInfo, EditConditionEntry.Value);
+				}
+
 				FNiagaraExt_StackItemReference InputRef(ModuleRef);
 				InputRef.SetInput(Input);
 
@@ -1712,6 +1877,14 @@ void UNiagaraExternalEditUtilities::GetRendererDataInternal(FNiagaraEmitterHandl
 
 void UNiagaraExternalEditUtilities::GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_StackInputValue& OutData, FNiagaraExternalEditContext& Context)
 {
+	// Inline-edit-condition path: no stack-input object behind the name, read via the host.
+	FInlineEditConditionInfo EditConditionInfo;
+	if (TryResolveInlineEditCondition(StackInputRef, Context, EditConditionInfo))
+	{
+		PopulateInlineEditConditionValue(EditConditionInfo, OutData);
+		return;
+	}
+
 	OutData.InitFromStackInput(StackInputRef, Context);
 }
 
@@ -2427,6 +2600,39 @@ void UNiagaraExternalEditUtilities::SetRendererData(const FNiagaraExt_StackItemR
 
 void UNiagaraExternalEditUtilities::SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InData, FNiagaraExternalEditContext& Context)
 {
+	// Inline-edit-condition writes route through the host's SetEditConditionEnabled (same
+	// binder as the editor's inline checkbox). The 3-axis editability check below doesn't
+	// apply: these gate other inputs rather than being gated, so only host visibility
+	// matters; enforced inside the branch.
+	FInlineEditConditionInfo EditConditionInfo;
+	if (TryResolveInlineEditCondition(StackInputRef, Context, EditConditionInfo))
+	{
+		const bool bHostHidden      = EditConditionInfo.HostInput->GetIsHidden();
+		const bool bHostVisCondPass = EditConditionInfo.HostInput->GetHasVisibleCondition() ? EditConditionInfo.HostInput->GetVisibleConditionEnabled() : true;
+		if (bHostHidden || !bHostVisCondPass)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "SetStackInputData_InlineEditConditionHostHidden",
+				          "Refusing to set inline edit condition '{0}': the inputs it gates are not currently active (hidden by static-switch / conditional logic). Flip the upstream switch first."),
+				FText::FromName(EditConditionInfo.Name)));
+			return;
+		}
+
+		const FNiagaraBool* BoolPtr = InData.GetPtr<FNiagaraBool>();
+		if (BoolPtr == nullptr)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "SetStackInputData_InlineEditConditionNotBool",
+				          "Type mismatch for inline edit condition '{0}': value must be a NiagaraBool."),
+				FText::FromName(EditConditionInfo.Name)));
+			return;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("ExternalSetInlineEditCondition", "External System Set Inline Edit Condition"));
+		EditConditionInfo.HostInput->SetEditConditionEnabled(BoolPtr->GetValue());
+		return;
+	}
+
 	// Refuse to mutate non-editable inputs. The three gating axes mirror GetStackInputTopology's
 	// read path — keep in sync. Each rejection points the caller at the gating input to flip first.
 	UNiagaraStackFunctionInput* Input = StackInputRef.GetInput(Context);
