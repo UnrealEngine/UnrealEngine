@@ -1649,9 +1649,14 @@ void UMovieScene::RemoveBinding(const FGuid& Guid)
 	int32 Index = IndexOfBinding(Guid);
 	if (Index != INDEX_NONE)
 	{
-		for (UMovieSceneTrack* Track : ObjectBindings[Index].GetTracks())
+		// Copy because OnRemovedFromMovieScene may cascade and mutate this binding's tracks.
+		TArray<UMovieSceneTrack*> TracksToRemove(ObjectBindings[Index].GetTracks());
+		for (UMovieSceneTrack* Track : TracksToRemove)
 		{
-			Track->OnRemovedFromMovieScene();
+			if (Track && ObjectBindings[Index].GetTracks().Contains(Track))
+			{
+				Track->OnRemovedFromMovieScene();
+			}
 		}
 		ObjectBindings.RemoveAt(Index);
 	}
