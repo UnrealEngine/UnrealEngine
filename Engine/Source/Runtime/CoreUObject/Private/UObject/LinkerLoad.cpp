@@ -78,6 +78,7 @@
 #include "Async/MappedFileHandle.h"
 #include "Async/UniqueLock.h"
 #include "CoreGlobalsInternal.h"
+#include "UObject/ObjectHandleTracking.h"
 
 class FTexture2DResourceMem;
 
@@ -5912,6 +5913,20 @@ static FString GetPackageObjectFullName(FLinkerLoad* Linker, const FPackageIndex
 
 	return TEXT("none");
 }
+
+static FString GetPackageObjectPathName(FLinkerLoad* Linker, const FPackageIndex Index)
+{
+	if (Index.IsImport())
+	{
+		return Linker->GetImportPathName(Index);
+	}
+	else if (Index.IsExport())
+	{
+		return Linker->GetExportPathName(Index);
+	}
+
+	return TEXT("none");
+}
 }
 #endif
 
@@ -6052,6 +6067,11 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 					{
 						using namespace UE::Private;
 						UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("CreateExport: Failed to load %s as Parent for %s - both will fail to load"), *GetPackageObjectFullName(this, Export.SuperIndex), *GetExportFullName(Index));
+
+						// If we're tracking build dependencies for the package loading this class, but we failed to load it, we need to defensively add a build
+						// dependency on it - if we later are able to load it (if it's a class that was deleted and later re-added, for example), we need to
+						// attempt to re-cook anything that might potentially have accessed it.
+						UE::CoreUObject::Private::OnClassLoadFailed(FTopLevelAssetPath(GetPackageObjectPathName(this, Export.SuperIndex)));
 					}
 #endif
 					return nullptr;

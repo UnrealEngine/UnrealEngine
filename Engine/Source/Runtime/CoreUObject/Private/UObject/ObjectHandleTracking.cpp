@@ -153,6 +153,18 @@ namespace UE::CoreUObject
 				};
 			}
 
+			void OnClassLoadFailed(const FTopLevelAssetPath& ClassPath)
+			{
+				UE_AUTORTFM_OPEN
+				{
+					FLightweightReadScopeLock _(HandleLock);
+					for (auto&& Pair : HandleClassLoadFailedCallbacks)
+					{
+						Pair.Value(ClassPath);
+					}
+				};
+			}
+
 			FObjectHandleTrackingCallbackId AddObjectHandleReadCallback(FObjectHandleReadFunc Func)
 			{
 				FObjectHandleTrackingCallbackId Result;
@@ -271,12 +283,42 @@ namespace UE::CoreUObject
 				};
 			}
 
+			FObjectHandleTrackingCallbackId AddObjectHandleClassLoadFailedCallback(FObjectHandleClassLoadFailedFunc Func)
+			{
+				FObjectHandleTrackingCallbackId Result;
+				UE_AUTORTFM_OPEN
+				{
+					FLightweightWriteScopeLock _(HandleLock);
+					NextHandleId++;
+					HandleClassLoadFailedCallbacks.Add({ NextHandleId, Func });
+					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
+				};
+				return Result;
+			}
+
+			void RemoveObjectHandleClassLoadFailedCallback(FObjectHandleTrackingCallbackId Handle)
+			{
+				UE_AUTORTFM_OPEN
+				{
+					FLightweightWriteScopeLock _(HandleLock);
+					for (int32 i = HandleClassLoadFailedCallbacks.Num() - 1; i >= 0; --i)
+					{
+						auto& Pair = HandleClassLoadFailedCallbacks[i];
+						if (Pair.Key == Handle.Id)
+						{
+							HandleClassLoadFailedCallbacks.RemoveAt(i);
+						}
+					}
+				};
+			}
+
 		private:
 			int32 NextHandleId = 0;
 			TArray<TTuple<int32, FObjectHandleReadFunc>> ReadHandleCallbacks;
 			TArray<TTuple<int32, FObjectHandleClassResolvedFunc>> ClassResolvedCallbacks;
 			TArray<TTuple<int32, FObjectHandleReferenceResolvedFunc>> HandleResolvedCallbacks;
 			TArray<TTuple<int32, FObjectHandleReferenceLoadedFunc>> HandleLoadedCallbacks;
+			TArray<TTuple<int32, FObjectHandleClassLoadFailedFunc>> HandleClassLoadFailedCallbacks;
 
 			//using a single lock as currently there is not any contention. could add separate locks for each list. 
 			FLightweightRWLock HandleLock;
@@ -307,6 +349,10 @@ namespace UE::CoreUObject
 			FObjectHandleCallbacks::Get().OnReferenceLoaded(ObjectRef, Package, Object);
 		}
 
+		void OnClassLoadFailed(const FTopLevelAssetPath& ClassPath)
+		{
+			FObjectHandleCallbacks::Get().OnClassLoadFailed(ClassPath);
+		}
 	}
 
 	FObjectHandleTrackingCallbackId AddObjectHandleReadCallback(FObjectHandleReadFunc Func)
@@ -355,6 +401,18 @@ namespace UE::CoreUObject
 	{
 		using namespace UE::CoreUObject::Private;
 		FObjectHandleCallbacks::Get().RemoveObjectHandleReferenceLoadedCallback(Handle);
+	}
+
+	FObjectHandleTrackingCallbackId AddObjectHandleClassLoadFailedCallback(FObjectHandleClassLoadFailedFunc Func)
+	{
+		using namespace UE::CoreUObject::Private;
+		return FObjectHandleCallbacks::Get().AddObjectHandleClassLoadFailedCallback(Func);
+	}
+
+	void RemoveObjectHandleClassLoadFailedCallback(FObjectHandleTrackingCallbackId Handle)
+	{
+		using namespace UE::CoreUObject::Private;
+		FObjectHandleCallbacks::Get().RemoveObjectHandleClassLoadFailedCallback(Handle);
 	}
 }
 #endif // UE_WITH_OBJECT_HANDLE_TRACKING

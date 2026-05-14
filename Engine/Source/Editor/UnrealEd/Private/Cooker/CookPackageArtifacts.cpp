@@ -635,22 +635,32 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 			{
 				FResultProjectionList& ProjectionList = Pair.Value;
 				constexpr bool bAutoTransitiveDependenciesEnabled = false;
-				if (!bAutoTransitiveDependenciesEnabled)
+
+				if (ProjectionList.bHasAll)
 				{
-					// We have not yet enabled marking the auto-added dependencies from TObjectPtr resolve
-					// as transitive, because it causes a performance regression and we are still working on fixing the
-					// regression.
-					DefaultResultDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
-				}
-				else if (ProjectionList.bHasAll)
-				{
-					// TObjectPtr UE::BuildProjection::All dependencies are added as transitive build dependencies.
-					// We have to do this to be conservative, since we do not know which bytes from the target are
-					// dependended upon and which of the target's build dependencies influence those bytes.
-					DefaultResultDependencies.Add(FCookDependency::TransitiveBuild(AccessData.ReferencedPackage));
+					// A ProjectionList created by AddProjectionAll. It is empty other than the bHasAll flag.
+					// A caller has requested that we add all build dependencies of the referenced package
+					// as dependencies of this package.
+					if (!bAutoTransitiveDependenciesEnabled)
+					{
+						// We have not yet enabled marking the auto-added dependencies from TObjectPtr resolve
+						// as transitive, because it causes a performance regression and we are still working on fixing the
+						// regression.
+						DefaultResultDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
+					}
+					else
+					{
+						// TObjectPtr UE::BuildProjection::All dependencies are added as transitive build dependencies.
+						// We have to do this to be conservative, since we do not know which bytes from the target are
+						// dependended upon and which of the target's build dependencies influence those bytes.
+						DefaultResultDependencies.Add(FCookDependency::TransitiveBuild(AccessData.ReferencedPackage));
+					}
 				}
 				else
 				{
+					// A ProjectionList including a list of 1) native classes and 2) named subsets of the given package's
+					// build dependencies - we need to add the native classes and that subset as build dependencies of
+					// this package.
 					for (FTopLevelAssetPath ClassPath : ProjectionList.Classes)
 					{
 						DefaultResultDependencies.Add(FCookDependency::NativeClass(WriteToString<256>(ClassPath)));

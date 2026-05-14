@@ -23,12 +23,14 @@
 DEFINE_LOG_CATEGORY_STATIC(LogPackageBuildDependencyTracker, Log, All);
 
 FPackageBuildDependencyTracker FPackageBuildDependencyTracker::Singleton;
+static FName NAME_EngineTransient(TEXT("/Engine/Transient"));
 
 void FPackageBuildDependencyTracker::Disable()
 {
 	if (bEnabled)
 	{
 		UE::CoreUObject::RemoveObjectHandleReadCallback(ObjectHandleReadHandle);
+		UE::CoreUObject::RemoveObjectHandleClassLoadFailedCallback(ObjectHandleClassLoadFailedHandle);
 		ObjectHandleReadHandle = UE::CoreUObject::FObjectHandleTrackingCallbackId {};
 		FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 
@@ -87,9 +89,87 @@ TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> FPackageBuildDe
 	return ReferencerMap->Array();
 }
 
+void FPackageBuildDependencyTracker::AddAccessData(const PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData, const FName& ResultProjection, const FName& ReferencerPackage, const FName& ReferencedPackage, const FTopLevelAssetPath& ReferencedClassPath)
+{
+	LLM_SCOPE_BYNAME("PackageBuildDependencyTracker");
+
+	FBuildDependencyAccessData AccessData{ ReferencedPackage, AccumulatedScopeData->TargetPlatform };
+	UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
+
+	bool bNeedsAdd = true;
+	if (ReferencerPackage == Singleton.LastReferencer)
+	{
+		if (AccessData == Singleton.LastAccessData)
+		{
+			if (ResultProjection == UE::Cook::ResultProjection::All
+				&& Singleton.LastCookResultProjection == UE::Cook::ResultProjection::All)
+			{
+				bNeedsAdd = false;
+			}
+			else
+			{
+				Singleton.LastCookResultProjection = ResultProjection;
+			}
+		}
+		else
+		{
+			Singleton.LastCookResultProjection = ResultProjection;
+			Singleton.LastAccessData = AccessData;
+		}
+	}
+	else
+	{
+		Singleton.LastCookResultProjection = ResultProjection;
+		Singleton.LastAccessData = AccessData;
+		Singleton.LastReferencer = ReferencerPackage;
+		Singleton.LastReferencerMap = &Singleton.Records.FindOrAdd(ReferencerPackage);
+	}
+
+	if (bNeedsAdd)
+	{
+		if (ResultProjection == UE::Cook::ResultProjection::All)
+		{
+			Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjectionAll();
+		}
+		else
+		{
+			Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjection(ResultProjection, ReferencedClassPath);
+		}
+	}
+}
+
+void FPackageBuildDependencyTracker::StaticOnClassLoadFailed(FTopLevelAssetPath ClassPath)
+{
+	PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData = PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+	if (!AccumulatedScopeData)
+	{
+		return;
+	}
+
+	FName Referencer = AccumulatedScopeData->PackageName;
+	FName CookResultProjection = AccumulatedScopeData->CookResultProjection;
+	if (AccumulatedScopeData->BuildOpName.IsNone()
+		| CookResultProjection == UE::Cook::ResultProjection::None // -V792
+		| Referencer.IsNone() // -V792
+		| Referencer == NAME_EngineTransient) // -V792
+	{
+		return;
+	}
+
+	if (AccumulatedScopeData->OpName == PackageAccessTrackingOps::NAME_NoAccessExpected)
+	{
+		UE_LOG(LogPackageBuildDependencyTracker, Warning, TEXT("Object %s is referencing class %s inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference."),
+			*Referencer.ToString(), *ClassPath.GetPackageName().ToString());
+	}
+
+	// Override the current ResultProjection - we specifically are asking for a class dependency when this function gets called
+	AddAccessData(AccumulatedScopeData, UE::Cook::ResultProjection::PackageAndClass, Referencer, ClassPath.GetPackageName(), ClassPath);
+}
+
 FPackageBuildDependencyTracker::FPackageBuildDependencyTracker()
 {
 	ObjectHandleReadHandle = UE::CoreUObject::AddObjectHandleReadCallback(StaticOnObjectHandleRead);
+	ObjectHandleClassLoadFailedHandle = UE::CoreUObject::AddObjectHandleClassLoadFailedCallback(StaticOnClassLoadFailed);
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FPackageBuildDependencyTracker::PostGarbageCollect);
 
 	bEnabled = true;
@@ -126,8 +206,6 @@ static bool ShouldSkipDependency(const UObject* Object)
 	}
 	return false;
 }
-
-static FName NAME_EngineTransient(TEXT("/Engine/Transient"));
 
 void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects)
 {
@@ -175,50 +253,16 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 				*Referencer.ToString(), *Referenced.ToString());
 		}
 
-		LLM_SCOPE_BYNAME("PackageBuildDependencyTracker");
-
-		FBuildDependencyAccessData AccessData{ Referenced, AccumulatedScopeData->TargetPlatform };
-		UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
-
-		bool bNeedsAdd = true;
-		if (Referencer == Singleton.LastReferencer)
+		// This function is called very frequently, so small optimizations are important -
+		// we don't need the ClassPathName when CookResultProjection == ResultProjection::All,
+		// so avoid reading it here
+		if (CookResultProjection == UE::Cook::ResultProjection::All)
 		{
-			if (AccessData == Singleton.LastAccessData)
-			{
-				if (CookResultProjection == UE::Cook::ResultProjection::All
-					&& Singleton.LastCookResultProjection == UE::Cook::ResultProjection::All)
-				{
-					bNeedsAdd = false;
-				}
-				else
-				{
-					Singleton.LastCookResultProjection = CookResultProjection;
-				}
-			}
-			else
-			{
-				Singleton.LastCookResultProjection = CookResultProjection;
-				Singleton.LastAccessData = AccessData;
-			}
+			AddAccessData(AccumulatedScopeData, CookResultProjection, Referencer, Referenced);
 		}
 		else
 		{
-			Singleton.LastCookResultProjection = CookResultProjection;
-			Singleton.LastAccessData = AccessData;
-			Singleton.LastReferencer = Referencer;
-			Singleton.LastReferencerMap = &Singleton.Records.FindOrAdd(Referencer);
-		}
-		if (bNeedsAdd)
-		{
-			if (CookResultProjection == UE::Cook::ResultProjection::All)
-			{
-				Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjectionAll();
-			}
-			else
-			{
-				Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjection(CookResultProjection, ReadObject->GetClass()->GetClassPathName());
-			}
-
+			AddAccessData(AccumulatedScopeData, CookResultProjection, Referencer, Referenced, ReadObject->GetClass()->GetClassPathName());
 		}
 	}
 }

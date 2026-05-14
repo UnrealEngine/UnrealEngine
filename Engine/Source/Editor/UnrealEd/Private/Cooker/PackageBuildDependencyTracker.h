@@ -59,6 +59,11 @@ private:
 	/** Track object reference reads */
 	static void StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects);
 
+	/** Track failures to load classes which may have ended up being referenced */
+	static void StaticOnClassLoadFailed(FTopLevelAssetPath ClassPath);
+
+	static void AddAccessData(const PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData, const FName& ResultProjection, const FName& ReferencerPackage, const FName& ReferencedPackage, const FTopLevelAssetPath& ReferencedClassPath = FTopLevelAssetPath());
+
 	// Use a mutex rather than a critical section for synchronization.  Calls into system libraries, such as windows critical section
 	// functions, are 50 times more expensive on build farm VMs, radically affecting cook times, which this avoids.  Saves 5% of total
 	// cook time for shader invalidation on a large project.
@@ -70,6 +75,7 @@ private:
 	FName LastCookResultProjection = NAME_None;
 	TMap<FBuildDependencyAccessData, FResultProjectionList>* LastReferencerMap = nullptr;
 	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
+	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleClassLoadFailedHandle;
 	bool bEnabled = false;
 	static FPackageBuildDependencyTracker Singleton;
 };
