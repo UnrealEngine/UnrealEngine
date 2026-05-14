@@ -17,6 +17,7 @@ public class SemanticSearch : ModuleRules
 			{
 				"AnimGraph",
 				"AssetRegistry",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
@@ -27,26 +28,17 @@ public class SemanticSearch : ModuleRules
 				"ImageWrapper",
 				"Json",
 				"JsonUtilities",
+				"LevelEditor",
 				"PCG",
+				"PCGToolset",
 				"PhysicsCore",
 				"Projects",
 				"RHI",
 				"RenderCore",
 				"Slate",
 				"SlateCore",
+				"UnrealEd",
 			});
-
-		if (Target.bBuildEditor)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"ContentBrowser",
-					"LevelEditor",
-					"PCGToolset",
-					"UnrealEd",
-				});
-		}
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
