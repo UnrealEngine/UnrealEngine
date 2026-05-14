@@ -108,7 +108,7 @@ public:
 	UProceduralVegetationInterface* GetProceduralVegetationAsset() const { return GraphInstance ? GraphInstance->ProceduralVegetation : nullptr; }
 	void SetProceduralVegetationAsset(UProceduralVegetationInterface* InAsset) { if (ensure(GraphInstance)) { GraphInstance->ProceduralVegetation = InAsset; } }
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties, Instanced, Transient, meta = (NoResetToDefault))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties, Instanced, meta = (NoResetToDefault))
 	TObjectPtr<UProceduralVegetationGraphInstance> GraphInstance;
 
 public:
