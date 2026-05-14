@@ -83,6 +83,15 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::BackwardsCompatibleFixup(i
 			FixupReconstructPins(CreateRemapPinsByPosition(), RemappingFunctionForMorphTargetPins);
 		}
 	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackDefinition_RemoveOrphanMeshPin)
+	{
+		if (UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
+		{		
+			// At this point the pin should be safe to remove
+			Super::CustomRemovePin(*MeshPin);
+		}
+	}
 }
 
 
