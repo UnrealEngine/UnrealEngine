@@ -1336,7 +1336,7 @@ static FAutoConsoleCommand GRecreateVirtualTextureCollections(
 	{
 		UE_LOGF(LogVirtualTextureCollection, Display, "Recreating all virtual texture collections");
 		
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->UpdateResource();
 		}
@@ -1352,7 +1352,7 @@ static FAutoConsoleCommand GDumpVirtualTextureCollections(
 		const FColor EmptyColor(32, 32, 32);
 		const FColor GridColor(64, 64, 64);
 			
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UVirtualTextureCollection* Collection = *It;
 			if (!Collection->GetResource())
