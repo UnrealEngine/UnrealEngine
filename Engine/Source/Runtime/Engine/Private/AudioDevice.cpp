@@ -4331,7 +4331,7 @@ void FAudioDevice::UpdateActiveSoundPlaybackTime(bool bIsGameTicking)
 	{
 		const float DeltaTime = GetDeviceDeltaTime();
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
+#if UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
 		SoundIsAlivePingTimeSec += DeltaTime;
 
 		const bool bSendIsAlivePing = SoundIsAlivePingTimeSec >= SoundIsAlivePingWaitTimeSec;
@@ -4340,7 +4340,7 @@ void FAudioDevice::UpdateActiveSoundPlaybackTime(bool bIsGameTicking)
 		{
 			SoundIsAlivePingTimeSec = 0.0f;
 		}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
 
 		for (FActiveSound* ActiveSound : ActiveSounds)
 		{
@@ -4361,12 +4361,12 @@ void FAudioDevice::UpdateActiveSoundPlaybackTime(bool bIsGameTicking)
 			}
 			else
 			{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
+#if UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
 				if (bSendIsAlivePing && ActiveSound->IsPlayingAudio())
 				{
 					SendSoundIsAlivePingTraceMessage(*ActiveSound);
 				}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && WITH_EDITOR
 			}
 		}
 	}
