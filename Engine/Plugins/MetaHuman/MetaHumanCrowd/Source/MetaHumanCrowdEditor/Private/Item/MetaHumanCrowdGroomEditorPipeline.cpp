@@ -1542,6 +1542,7 @@ namespace UE::MetaHuman::Private
 		const FString& InGroomAssetName,
 		const FString& InHeadAssetName,
 		const FString& InVariantSuffix,
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>* InPerSlotParentOverrides,
 		TArray<FSkeletalMaterial>& OutMaterials,
 		TArray<TArray<int32>>& OutLODMaterialMaps)
 	{
@@ -1562,15 +1563,38 @@ namespace UE::MetaHuman::Private
 				continue;
 			}
 
-			const FString& GroomType = LODGroomMeshInfos[0].bIsHelmet ? TEXT("Helmet") : TEXT("Card");
+			const bool bIsHelmet = LODGroomMeshInfos[0].bIsHelmet;
+			const FString& GroomType = bIsHelmet ? TEXT("Helmet") : TEXT("Card");
 			const FString MICBaseName = FString::Format(
 				TEXT("MI_{0}_{1}_{2}_LOD{3}_{4}"),
 				{ InGroomAssetName, InHeadAssetName, GroomType, OutputLODIndex, InVariantSuffix });
 
+			UMaterialInterface* ResolvedCardsParent = InCardsParent;
+			UMaterialInterface* ResolvedHelmetsParent = InHelmetsParent;
+
+			if (InPerSlotParentOverrides)
+			{
+				const FName FirstSlotName = MakeCrowdGroomLODSlotName(bIsHelmet, OutputLODIndex, 0);
+				if (const FMetaHumanCrowdOutfitInstancedMaterial* OverrideEntry = InPerSlotParentOverrides->Find(FirstSlotName))
+				{
+					if (OverrideEntry->InstancedComponentMaterial)
+					{
+						if (bIsHelmet)
+						{
+							ResolvedHelmetsParent = OverrideEntry->InstancedComponentMaterial;
+						}
+						else
+						{
+							ResolvedCardsParent = OverrideEntry->InstancedComponentMaterial;
+						}
+					}
+				}
+			}
+
 			BuildLODMaterials(
 				LODGroomMeshInfos,
-				InCardsParent,
-				InHelmetsParent,
+				ResolvedCardsParent,
+				ResolvedHelmetsParent,
 				InOuter,
 				MICBaseName,
 				OutputLODIndex,
@@ -1790,6 +1814,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 					GroomBuildOutput.GroomAssetName,
 					HeadAssetName,
 					TEXT("Actor"),
+					nullptr,
 					GroomBundle.Materials,
 					GroomBundle.LODMaterialMaps);
 
@@ -1804,6 +1829,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 					GroomBuildOutput.GroomAssetName,
 					HeadAssetName,
 					TEXT("Inst"),
+					&RuntimePipeline->InstancedComponentOverrideMaterials,
 					InstancedOverride.Materials,
 					InstancedOverride.LODMaterialMaps);
 
@@ -2019,6 +2045,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			GroomBuildOutput.GroomAssetName,
 			HeadAssetName,
 			TEXT("Actor"),
+			nullptr,
 			ActorMaterials,
 			ActorLODMaterialMaps);
 
@@ -2033,6 +2060,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			GroomBuildOutput.GroomAssetName,
 			HeadAssetName,
 			TEXT("Inst"),
+			&RuntimePipeline->InstancedComponentOverrideMaterials,
 			InstancedMaterials,
 			InstancedLODMaterialMaps);
 

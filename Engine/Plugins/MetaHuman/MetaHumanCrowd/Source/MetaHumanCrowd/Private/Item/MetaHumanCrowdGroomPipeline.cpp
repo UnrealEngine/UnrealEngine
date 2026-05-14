@@ -214,9 +214,21 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	//
 	// Custom-data floats live on the assembly output as a single ISKM-wide flat buffer; per-slot
 	// CustomDataOffsets index into that buffer with non-overlapping ranges across slots.
+	const FMetaHumanCrowdGroomMaterialOverride* InstancedOverrideForLookup =
+		GroomBuildOutput.InstancedMaterialOverrides.Find(GroomAssemblyInput.TargetItem);
 	for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& Pair : InstancedComponentOverrideMaterials)
 	{
-		GroomAssemblyOutput.InstancedMaterialData.Add(Pair.Key, Pair.Value.InstancedComponentMaterial);
+		UMaterialInterface* MaterialToAssign = Pair.Value.InstancedComponentMaterial;
+		if (InstancedOverrideForLookup)
+		{
+			const FSkeletalMaterial* MatchingVariantMaterial = InstancedOverrideForLookup->Materials.FindByPredicate(
+				[&Pair](const FSkeletalMaterial& InMaterial) { return InMaterial.MaterialSlotName == Pair.Key; });
+			if (MatchingVariantMaterial && MatchingVariantMaterial->MaterialInterface)
+			{
+				MaterialToAssign = MatchingVariantMaterial->MaterialInterface;
+			}
+		}
+		GroomAssemblyOutput.InstancedMaterialData.Add(Pair.Key, MaterialToAssign);
 	}
 
 	// Size the ISKM-wide custom-data buffer once and validate that authored offsets across slots
