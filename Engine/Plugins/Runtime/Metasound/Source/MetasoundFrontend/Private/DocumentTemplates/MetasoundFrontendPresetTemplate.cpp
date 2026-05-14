@@ -2,6 +2,7 @@
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include "Algo/AnyOf.h"
+#include "HAL/IConsoleManager.h"
 
 #if WITH_EDITOR
 #include "MetasoundAssetManager.h"
@@ -17,56 +18,69 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
-namespace Metasound::Frontend::PresetDocTemplatePrivate
+namespace Metasound::Frontend
 {
-	// This likely should be deprecated in favor of using template data directly
-	void BroadcastInputInheritanceUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID)
+	bool bEnforcePresetParentReferenceable = false;
+	FAutoConsoleVariableRef CVarMetaSoundEnforcePresetParentReferenceable(
+		TEXT("au.MetaSound.EnforcePresetParentReferenceable"),
+		bEnforcePresetParentReferenceable,
+		TEXT("If 'true', FMetaSoundFrontendPresetTemplate ignorse reference when configuring document "
+		"(i.e. leaving graph implementation empty) and fails to pass data validation when the parent "
+		"class lacks the Referenceable access flag. Defaults to 'false' to preserve cook validity of "
+		"pre-existing assets."),
+		ECVF_Default);
+
+	namespace PresetDocTemplatePrivate
 	{
-		auto IsNode = [&InNodeID](const FMetasoundFrontendClassInput& Input) { return Input.NodeID == InNodeID; };
-		const int32 Index = Builder.GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.IndexOfByPredicate(IsNode);
-		const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder).GetDocumentDelegates()
-			.InterfaceDelegates.OnInputInheritsDefaultChanged.Broadcast(Index);
-	}
-
-	bool IsInheritableInputNode(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
-	{
-		const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID);
-		if (!Node)
+		// This likely should be deprecated in favor of using template data directly
+		void BroadcastInputInheritanceUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID)
 		{
-			return false;
+			auto IsNode = [&InNodeID](const FMetasoundFrontendClassInput& Input) { return Input.NodeID == InNodeID; };
+			const int32 Index = Builder.GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.IndexOfByPredicate(IsNode);
+			const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder).GetDocumentDelegates()
+				.InterfaceDelegates.OnInputInheritsDefaultChanged.Broadcast(Index);
 		}
 
-		const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID);
-		if (!Class)
+		bool IsInheritableInputNode(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
 		{
-			return false;
-		}
+			const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID);
+			if (!Node)
+			{
+				return false;
+			}
 
-		if (Class->Metadata.GetType() != EMetasoundFrontendClassType::Input)
-		{
-			return false;
-		}
+			const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID);
+			if (!Class)
+			{
+				return false;
+			}
 
-		const FMetasoundFrontendClassInput* Input = Builder.FindGraphInput(Node->Name);
-		if (!Input)
-		{
-			return false;
-		}
+			if (Class->Metadata.GetType() != EMetasoundFrontendClassType::Input)
+			{
+				return false;
+			}
 
-		auto IsDefaultConstructed = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.Literal.GetType() == EMetasoundFrontendLiteralType::None; };
-		if (Algo::AnyOf(Input->GetDefaults(), IsDefaultConstructed))
-		{
-			return false;
-		}
+			const FMetasoundFrontendClassInput* Input = Builder.FindGraphInput(Node->Name);
+			if (!Input)
+			{
+				return false;
+			}
 
-		if (Input->TypeName == GetMetasoundDataTypeName<FTrigger>())
-		{
-			return false;
-		}
+			auto IsDefaultConstructed = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.Literal.GetType() == EMetasoundFrontendLiteralType::None; };
+			if (Algo::AnyOf(Input->GetDefaults(), IsDefaultConstructed))
+			{
+				return false;
+			}
 
-		return true;
-	}
-} // namespace Metasound::Frontend::PresetDocTemplatePrivate
+			if (Input->TypeName == GetMetasoundDataTypeName<FTrigger>())
+			{
+				return false;
+			}
+
+			return true;
+		}
+	} // namespace PresetDocTemplatePrivate
+} // namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendPresetTemplate::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
@@ -78,6 +92,21 @@ bool FMetaSoundFrontendPresetTemplate::ConfigureDocument(FMetaSoundFrontendDocum
 		if (RefObject->IsA(&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass()))
 		{
 			const FMetaSoundFrontendDocumentBuilder& ParentBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Parent);
+
+			// Gated by CVar (off by default) to avoid invalidating existing project content that already references parents with the flag cleared.
+			if (bEnforcePresetParentReferenceable)
+			{
+				const EMetasoundFrontendClassAccessFlags ParentAccessFlags = ParentBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetAccessFlags();
+				if (!EnumHasAnyFlags(ParentAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+				{
+					UE_LOGF(LogMetaSound, Warning,
+						"Preset '%ls' configuration failed: parent class '%ls' lacks the '%ls' access flag.",
+						*OutBuilder.GetDebugName(),
+						*RefObject->GetName(),
+						*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+					return Super::ConfigureDocument(OutBuilder);
+				}
+			}
 
 			OutBuilder.SetIsGraphEditable(false);
 
@@ -107,6 +136,24 @@ EDataValidationResult FMetaSoundFrontendPresetTemplate::IsDataValid(const FMetaS
 				"builder '{0}' to a preset (ex. source preset must reference another source)"),
 				FText::FromString(Builder.GetDebugName())
 			));
+		}
+		// Gated by CVar (off by default) to avoid failing cook on pre-existing assets whose parent
+		// classes do not have the flag set.
+		else if (bEnforcePresetParentReferenceable)
+		{
+			if (const IMetaSoundDocumentInterface* ParentDocInterface = Cast<IMetaSoundDocumentInterface>(RefObject))
+			{
+				const EMetasoundFrontendClassAccessFlags ParentAccessFlags = ParentDocInterface->GetConstDocument().RootGraph.Metadata.GetAccessFlags();
+				if (!EnumHasAnyFlags(ParentAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+				{
+					Result = EDataValidationResult::Invalid;
+					InOutContext.AddError(FText::Format(
+						LOCTEXT("MetaSoundPreset_ParentNotReferenceableFormat",
+							"Preset '{0}' references parent '{1}' whose class lacks the Referenceable access flag."),
+						FText::FromString(Builder.GetDebugName()),
+						FText::FromString(RefObject->GetName())));
+				}
+			}
 		}
 	}
 	else

@@ -284,6 +284,30 @@ namespace Metasound::Editor
 			EditorSubsystem.SetSoundWaveSettingsFromTemplate(NewMetaSound, ParentMetaSound);
 		}
 
+		// Returns false when any selected asset's class lacks the Referenceable access flag, which
+		// disables the "Create Preset" entry for non-Referenceable parents. Uses FAssetData so the
+		// parent does not have to be loaded to make this decision.
+		bool CanCreateMetaSoundPreset(const FToolMenuContext& InContext)
+		{
+			using namespace Metasound::Frontend;
+
+			const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+			if (!CBContext)
+			{
+				return false;
+			}
+
+			for (const FAssetData& Asset : CBContext->SelectedAssets)
+			{
+				const FMetaSoundAssetClassInfo ClassInfo(Asset);
+				if (!EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		template <typename TClass, typename TFactoryClass>
 		void ExecuteCreateMetaSoundPreset(const FToolMenuContext& MenuContext)
 		{
@@ -1036,6 +1060,7 @@ namespace MenuExtension_MetaSoundTemplate
 
 				FToolUIAction PresetCreateAction;
 				PresetCreateAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&AssetDefinitionsPrivate::ExecuteCreateMetaSoundPreset<UMetaSoundSource, UMetaSoundSourceFactory>);
+				PresetCreateAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&AssetDefinitionsPrivate::CanCreateMetaSoundPreset);
 				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(PresetCreateAction), FPresetTemplate::StaticStruct()->GetDisplayNameText());
 
 				{
@@ -1145,6 +1170,7 @@ namespace MenuExtension_MetaSoundTemplate
 			{
 				FToolUIAction CreateAction;
 				CreateAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&AssetDefinitionsPrivate::ExecuteCreateMetaSoundPreset<UMetaSoundPatch, UMetaSoundFactory>);
+				CreateAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&AssetDefinitionsPrivate::CanCreateMetaSoundPreset);
 				const FSlateIcon AssetIcon = Metasound::Editor::Style::CreateSlateIcon("ClassIcon.MetasoundPatch");
 
 				RegisterTemplateActions<UMetaSoundPatch, UMetaSoundFactory>(AssetIcon);
