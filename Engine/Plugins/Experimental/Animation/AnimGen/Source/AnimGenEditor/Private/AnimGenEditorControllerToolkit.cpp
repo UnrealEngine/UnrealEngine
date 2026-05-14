@@ -1437,8 +1437,7 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("Seed"), Controller->TrainingSettings->RandomSeed);
 				ConfigObject->SetStringField(TEXT("Device"), Controller->TrainingSettings->Device == EAnimGenTrainingDevice::GPU ? TEXT("GPU") : TEXT("CPU"));
 
-				ConfigObject->SetNumberField(TEXT("MaxPoseNoiseScale"), Controller->TrainingSettings->MaxPoseNoiseScale);
-				ConfigObject->SetNumberField(TEXT("MinPoseNoiseScale"), Controller->TrainingSettings->MinPoseNoiseScale);
+				ConfigObject->SetNumberField(TEXT("PoseNoiseScale"), Controller->TrainingSettings->PoseNoiseScale);
 				ConfigObject->SetNumberField(TEXT("ControlNoiseScale"), Controller->TrainingSettings->ControlNoiseScale);
 				ConfigObject->SetNumberField(TEXT("RandomPoseSampleRate"), Controller->TrainingSettings->RandomPoseSampleRate);
 
