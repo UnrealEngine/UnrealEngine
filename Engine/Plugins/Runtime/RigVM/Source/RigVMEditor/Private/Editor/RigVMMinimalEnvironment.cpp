@@ -160,8 +160,12 @@ void FRigVMMinimalEnvironment::SynchronizeCollapseNode(URigVMCollapseNode* InSou
 	}
 
 	TArray<URigVMController::FRepopulatePinsNodeData> SourceNodesPinData, TargetNodesPinData;
-	SourceController->GenerateRepopulatePinsNodeData(SourceNodesPinData, InSource, false, false, false);
-	TargetController->GenerateRepopulatePinsNodeData(TargetNodesPinData, Target, false, false, false);
+	// Only the top-level node's pin info is consumed below (SetNum(1, ...)) — pass bInRecurseIntoCollapseNodes=false
+	// to skip the recursive walk into the collapse node's contained graph. The recursion would otherwise call
+	// GetControllerForGraph on the source's contained graph and create a cached controller in the asset's
+	// FRigVMClient::Controllers map as a side effect.
+	SourceController->GenerateRepopulatePinsNodeData(SourceNodesPinData, InSource, false, false, false, false);
+	TargetController->GenerateRepopulatePinsNodeData(TargetNodesPinData, Target, false, false, false, false);
 	if (SourceNodesPinData.IsEmpty() || TargetNodesPinData.IsEmpty())
 	{
 		return;

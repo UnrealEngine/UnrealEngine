@@ -1266,7 +1266,13 @@ public:
 		bool bRequireRecreateLinks = false;
 	};
 
-	UE_API void GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNodeData>& NodesPinData, URigVMNode* InNode, bool bInFollowCoreRedirectors = true, bool bInSetupOrphanedPins = false, bool bInRecreateLinks = false);
+	// bInRecurseIntoCollapseNodes: when true (default), if InNode is a collapse node the function recurses
+	// into its contained graph and resolves a controller for that sub-graph via GetControllerForGraph. Once
+	// the recursion starts, all nested collapse nodes are walked (the flag is not propagated as a per-level
+	// switch — it gates the top-level entry only). Callers that only need the node's own pin info should
+	// pass false to avoid the recursion (and the side-effect of creating a cached sub-graph controller in
+	// FRigVMClient::Controllers).
+	UE_API void GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNodeData>& NodesPinData, URigVMNode* InNode, bool bInFollowCoreRedirectors = true, bool bInSetupOrphanedPins = false, bool bInRecreateLinks = false, bool bInRecurseIntoCollapseNodes = true);
 	UE_API void OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPinData);
 	UE_API void RepopulatePins(const TArray<FRepopulatePinsNodeData>& NodesPinData);
 	UE_API bool CorrectExecutePinsOnNode(URigVMNode* InOutNode);

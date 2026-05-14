@@ -522,8 +522,16 @@ URigVMController* FRigVMClient::GetController(const URigVMGraph* InModel) const
 		{
 			if  (!URigVMHost::IsGarbageOrDestroyed(ExistingController->Get()))
 			{
-				checkf(ExistingController->Get()->GetGraph() == InModel, TEXT("Controller %s contains unexpected graph."), *ExistingController->GetPathName());
-				return ExistingController->Get();
+				URigVMController* Existing = ExistingController->Get();
+				// Identity compare, not path: the stale slot has the same FSoftObjectPath key but its
+				// controller's graph is a different UObject. This happens when undo of a creation rolls
+				// the original graph into the transient package and a fresh URigVMGraph is then allocated
+				// at the same asset path. Defensive cleanup at the read site — see PurgeStaleController.
+				if(Existing->GetGraph() == InModel)
+				{
+					return Existing;
+				}
+				PurgeStaleController(Key, Existing);
 			}
 		}
 	}
@@ -626,20 +634,34 @@ bool FRigVMClient::RemoveController(const URigVMGraph* InModel)
 	const FSoftObjectPath Key(InModel);
 	
 	URigVMController* Controller = nullptr;
+	bool bSuccess = false;
 	if(const TObjectPtr<URigVMController>* ExistingController = Controllers.Find(Key))
 	{
+		bSuccess = true;
 		Controller = ExistingController->Get();
 	}
 
-	const bool bSuccess = Controllers.Remove(Key) > 0;
-	if(Controller && !URigVMHost::IsGarbageOrDestroyed(Controller))
-	{
-		Controller->SetActionStack(nullptr);
-		Controller->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-		Controller->RemoveFromRoot();
-		Controller->MarkAsGarbage();
-	}
+	PurgeStaleController(Key, Controller);
 	return bSuccess;
+}
+
+void FRigVMClient::PurgeStaleController(const FSoftObjectPath& Key, URigVMController* StaleController) const
+{
+	// Caller owns ControllersLock. Evicts the slot from the map first so any reentrant lookup that fires
+	// from the teardown ops below misses cleanly (rather than seeing a controller in mid-destruction), then
+	// tears down the orphan if one was supplied. The garbage/null checks live here so callers can pass any
+	// controller pointer without thinking about it — this helper is the single source of truth for the
+	// "drop a slot and tear its controller down" sequence.
+	Controllers.Remove(Key);
+	if (StaleController && !URigVMHost::IsGarbageOrDestroyed(StaleController))
+	{
+		StaleController->OnModified().Clear();
+		StaleController->SetActionStack(nullptr);
+		StaleController->Rename(nullptr, GetTransientPackage(),
+			REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		StaleController->RemoveFromRoot();
+		StaleController->MarkAsGarbage();
+	}
 }
 
 URigVMGraph* FRigVMClient::AddModel(const FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -1352,8 +1374,13 @@ URigVMController* FRigVMClient::CreateController(const URigVMGraph* InModel)
 		{
 			if  (!URigVMHost::IsGarbageOrDestroyed(ExistingController->Get()))
 			{
-				checkf(ExistingController->Get()->GetGraph() == InModel, TEXT("Controller %s contains unexpected graph."), *ExistingController->GetPathName());
-				return ExistingController->Get();
+				URigVMController* Existing = ExistingController->Get();
+				if(Existing->GetGraph() == InModel)
+				{
+					return Existing;
+				}
+				// Stale slot — see PurgeStaleController. FindOrAdd below re-inserts under the same key.
+				PurgeStaleController(Key, Existing);
 			}
 		}
 
