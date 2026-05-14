@@ -1940,19 +1940,32 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 	auto PointScaleAttr = PV::FPointScaleAttribute::FindAttribute(OutCollection);
 	auto BudLateralMeristemAttr = PV::FBudLateralMeristemAttribute::FindAttribute(OutCollection);
 	auto SeedPScaleAttr = PV::FPointSeedPScaleAttribute::FindAttribute(OutCollection);
+	auto BranchHierarchyNumberAttr = PV::FBranchHierarchyNumberAttribute::FindAttribute(OutCollection);
 
-	if (!BranchPointsAttr.IsValid() || !BranchPlantNumberAttr.IsValid() || !PointScaleAttr.IsValid()
-	|| !BudLateralMeristemAttr.IsValid() || !SeedPScaleAttr.IsValid())
+	if (!PV::ValidateAttributeCollection(BranchPointsAttr,
+		BranchPlantNumberAttr,
+		PointScaleAttr,
+		BudLateralMeristemAttr,
+		SeedPScaleAttr,
+		BranchHierarchyNumberAttr))
 	{
 		return;
 	}
 
 	const int32 NumBranches = BranchPointsAttr.Num();
 
+	TArray<int32> SortedBranchIndices;
+	SortedBranchIndices.Reserve(NumBranches);
+	for (int32 i = 0; i < NumBranches; ++i) { SortedBranchIndices.Add(i); }
+	SortedBranchIndices.Sort([&BranchHierarchyNumberAttr](int32 A, int32 B)
+	{
+		return BranchHierarchyNumberAttr[A] < BranchHierarchyNumberAttr[B];
+	});
+
 	// Build per-plant branch lists and find the per-plant max Davinci pscale
 	TMap<int32, float> PlantMaxDavinci;
 	TMap<int32, TArray<int32>> PlantToBranches;
-	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	for (int32 BranchIndex : SortedBranchIndices)
 	{
 		const int32 PlantNumber = BranchPlantNumberAttr[BranchIndex];
 		PlantToBranches.FindOrAdd(PlantNumber).Add(BranchIndex);
@@ -1966,18 +1979,31 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 	const float Bias = MeshBuilderParams.BranchRadius.DaVinciRuleStrength;
 	for (auto& [PlantNumber, PlantBranches] : PlantToBranches)
 	{
-		const float MaxDavinciPscale = PlantMaxDavinci[PlantNumber];
+		float MaxDavinciPscale = PlantMaxDavinci[PlantNumber];
 		if (FMath::IsNearlyZero(MaxDavinciPscale))
 		{
 			continue;
 		}
+		TArray<int32> ExcludePoints;
+
+		float RootScale = 1.0f;
+		
 		for (const int32 BranchIndex : PlantBranches)
 		{
 			for (const int32 PointIndex : BranchPointsAttr[BranchIndex])
 			{
-				float DavinciPscale = FMath::GetRangePct(0.0f, MaxDavinciPscale,BudLateralMeristemAttr[PointIndex].Davinci);
-				DavinciPscale *= SeedPScaleAttr[PointIndex];
-				PointScaleAttr[PointIndex] = FMath::Lerp(PointScaleAttr[PointIndex], DavinciPscale * 100, Bias);
+				if(PointIndex == 0)
+				{
+					RootScale = PointScaleAttr[PointIndex];
+				}
+				
+				if (!ExcludePoints.Contains(PointIndex))
+				{
+					float DavinciPscale = FMath::GetMappedRangeValueClamped(FVector2f(0.0f, MaxDavinciPscale), FVector2f(0.0f, 1.0f), BudLateralMeristemAttr[PointIndex].Davinci);
+					DavinciPscale *= RootScale;
+					PointScaleAttr[PointIndex] = FMath::Lerp(PointScaleAttr[PointIndex], DavinciPscale, Bias);
+					ExcludePoints.Add(PointIndex);
+				}
 			}
 		}
 	}

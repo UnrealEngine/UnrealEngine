@@ -2138,8 +2138,14 @@ void FPVGrower::ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
 	TArray<int> RootBudNumbers;
 	TArray<float> RootBudDavinciMeristemArray;
 	int BudNumber = 0;
-	
-	for (auto Primitive : Skeleton->Primitives)
+
+	TArray<UPVGrowerPrimitive*> SortedPrimitives = Skeleton->Primitives;
+	SortedPrimitives.Sort([](const UPVGrowerPrimitive& A, const UPVGrowerPrimitive& B)
+	{
+		return A.BranchNumber > B.BranchNumber;
+	});
+
+	for (auto Primitive : SortedPrimitives)
 	{
 		TArray<int32> Points = Primitive->BranchBuds;
 		Algo::Reverse(Points);
@@ -2148,11 +2154,8 @@ void FPVGrower::ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
 		
 		for (auto BranchPoint : Points)
 		{
-			//int PointIndex = BranchPoint - 1;
-			//if (Skeleton->Points.IsValidIndex(PointIndex))
 			if (UPVGrowerPoint* Point = Skeleton->GetPoint(BranchPoint))
 			{
-				//UPVGrowerPoint* Point = Skeleton->Points[PointIndex];
 				FPVBud& Bud = Point->Bud;
 
 				float LateralElongation = InLateralParams.IncrementalRadius;
@@ -2176,6 +2179,8 @@ void FPVGrower::ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
         
 				// Set Meristem
 				Bud.LateralMeristem.Davinci = DavinciMeristem;
+
+				//UE_LOGF(LogProceduralVegetation, Log, "Prim Number %i Bud Number %i LateralMeristem %f Davinci %f", Primitive->BranchNumber, BudNumber, Bud.LateralMeristem.LateralMeristem, DavinciMeristem);
 			}
 		}
 
