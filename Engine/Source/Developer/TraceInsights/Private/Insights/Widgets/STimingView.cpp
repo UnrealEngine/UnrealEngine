@@ -3571,6 +3571,25 @@ void STimingView::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::ToggleFloatingAnnotations_IsChecked));
 
+	CommandList->MapAction(Commands.FindPreviousInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Previous),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindNextInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Next),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindMaxInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Max),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindPreviousInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Previous),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+	CommandList->MapAction(Commands.FindNextInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Next),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+	CommandList->MapAction(Commands.FindMaxInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Max),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+
 	FrameSharedState->BindCommands();
 	ThreadTimingSharedState->BindCommands();
 	LoadingSharedState->BindCommands();
@@ -6584,6 +6603,45 @@ ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 	}
 
 	return ETraceFrameType::TraceFrameType_Count; // no frame snap
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::FindEventInstance_CanExecute() const
+{
+	return SelectedEvent.IsValid() && SelectedEvent->Is<FThreadTrackEvent>();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindEventInstance_Execute(ESelectEventType EventType)
+{
+	if (!FindEventInstance_CanExecute())
+	{
+		return;
+	}
+	const FThreadTrackEvent ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
+	SelectEventInstance(ThreadTrackEvent.GetTimerId(), EventType, false);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::FindEventInstanceInSelection_CanExecute() const
+{
+	return FindEventInstance_CanExecute() && SelectionEndTime > SelectionStartTime;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindEventInstanceInSelection_Execute(ESelectEventType EventType)
+{
+	if (!FindEventInstanceInSelection_CanExecute())
+	{
+		return;
+	}
+
+	const FThreadTrackEvent ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
+	SelectEventInstance(ThreadTrackEvent.GetTimerId(), EventType, true);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
