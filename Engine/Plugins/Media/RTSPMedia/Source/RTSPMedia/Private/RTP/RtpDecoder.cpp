@@ -23,6 +23,7 @@
 #include "ElectraDecodersUtils.h"
 
 #include "RtpDecoderCpuBuffer.h"
+#include "RtpCpuBufferWorker.h"
 
 #include "Async/Async.h"
 #include "HAL/Event.h"
@@ -56,6 +57,10 @@ FRtpDecoder::~FRtpDecoder()
 		FPlatformProcess::ReturnSynchEventToPool(WaitEvent);
 		WaitEvent = nullptr;
 	}
+
+	// Stop the CPU buffer worker only after the decoder thread (its sole
+	// producer) has stopped, so no enqueues outlive the consumer.
+	CpuBufferWorker.Reset();
 
 	ResetPlatformVideoResource();
 	TextureSamplePool.Reset();
@@ -141,13 +146,26 @@ bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSess
 
 bool FRtpDecoder::Start()
 {
+	// Start the CpuBufferWorker consumer before the decoder producer so 
+	// any items the decoder thread enqueues immediately have a thread waiting to drain them.
+	if (bProvideCpuBuffer)
+	{
+		CpuBufferWorker = MakeUnique<FRtpCpuBufferWorker>();
+		if (!CpuBufferWorker->Start(Samples))
+		{
+			CpuBufferWorker.Reset();
+			return false;
+		}
+	}
+
 	bStopping.store(false);
-	
+
 	Thread.Reset(FRunnableThread::Create(this, TEXT("RtpDecoderThread"), 0, TPri_Normal));
 
 	if (!Thread.IsValid())
 	{
 		UE_LOGF(LogRtspMedia, Error, "Failed to create decoder thread");
+		CpuBufferWorker.Reset();
 		return false;
 	}
 
@@ -722,15 +740,18 @@ void FRtpDecoder::PollDecodedOutput()
 			continue;
 		}
 
-		if (bProvideCpuBuffer)
+		// When CPU-buffer output is requested, hand the sample off to the worker
+		// thread for the GPU->system staging copy. The worker forwards the sample
+		// to FMediaSamples after staging completes. The VideoOutput reference
+		// retained in the work item keeps the underlying platform sample alive
+		// past this PollDecodedOutput iteration.
+		if (CpuBufferWorker.IsValid())
 		{
-			RtspMedia::PopulateCpuBuffer(TextureSample.Get(), VideoOutput);
-			if (!TextureSample->Buffer.IsValid() && !bLoggedCpuBufferWarning)
-			{
-				UE_LOGF(LogRtspMedia, Warning, "bProvideCpuBuffer is enabled but the active decoder did not provide CPU-accessible data. "
-					"GetBuffer() will return nullptr. Ensure the selected H.264 decoder supports the force_cpu_output codec option.");
-				bLoggedCpuBufferWarning = true;
-			}
+			FCpuBufferWorkItem WorkItem;
+			WorkItem.TextureSample = TextureSample;
+			WorkItem.VideoOutput = VideoOutput;
+			CpuBufferWorker->Enqueue(MoveTemp(WorkItem));
+			continue;
 		}
 
 		if (UE_LOG_ACTIVE(LogRtspMedia, VeryVerbose))
@@ -746,7 +767,7 @@ void FRtpDecoder::PollDecodedOutput()
 				UE_LOGF(LogRtspMedia, VeryVerbose, "Adding video sample without timecode");
 			}
 		}
-		
+
 		Samples->AddVideo(TextureSample.ToSharedRef());
 	}
 }

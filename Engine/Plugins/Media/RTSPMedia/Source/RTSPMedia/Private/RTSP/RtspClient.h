@@ -78,12 +78,11 @@ public:
 
 	FOnRtpPacketReceived OnRtpPacketReceived;
 
-protected:
+private:
 	virtual bool Init() override;
 	virtual uint32 Run() override;
 	virtual void Stop() override;
 
-private:
 	static const TCHAR* StateToString(const ERtspClientState InState);
 
 	ERtspClientState GetState() const;
