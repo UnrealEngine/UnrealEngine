@@ -119,4 +119,7 @@ private:
 	 */
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanCharacter> Character;
+
+	/** Apply pending component render-state changes now instead of waiting for the next world tick. */
+	void FlushPendingRenderStateUpdates() const;
 };
