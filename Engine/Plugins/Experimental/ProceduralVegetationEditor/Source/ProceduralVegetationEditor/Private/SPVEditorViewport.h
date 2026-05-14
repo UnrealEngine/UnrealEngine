@@ -96,6 +96,8 @@ public:
 	{
 		return AdvancedPreviewScene.ToSharedRef();
 	}
+	
+	TOptional<ELevelViewportType> OverriddenViewportType;
 
 protected:
 	//~ Begin SEditorViewport Interface

@@ -231,14 +231,7 @@ void SPCGEditorViewport::ResetScene()
 	check(EditorViewportClient.IsValid());
 	check(AdvancedPreviewScene.IsValid());
 
-	if (bPendingViewportReset)
-	{
-		EditorViewportClient->Reset();
-	}
-	else
-	{
-		EditorViewportClient->Invalidate();
-	}
+	EditorViewportClient->Invalidate();
 
 	if (FPreviewSceneProfile* Profile = AdvancedPreviewScene->GetCurrentProfile())
 	{
