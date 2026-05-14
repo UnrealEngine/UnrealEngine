@@ -113,7 +113,7 @@ namespace PV::Export::Internal
 
 	void SetupPhysicAsset(const FManagedArrayCollection& Collection,const EPVCollisionGeneration& CollisionGeneration, UPhysicsAsset* PhysicsAsset, TArray<Facades::FBoneNode> InBones);
 
-	void ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh,
+	bool ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh,
 		FDynamicMesh3& Mesh,
 		const TArray<TObjectPtr<UMaterialInterface>>& Materials
 	);
