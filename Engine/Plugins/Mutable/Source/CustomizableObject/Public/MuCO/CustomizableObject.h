@@ -258,11 +258,7 @@ public:
 	  * If false, a null mesh will be used to replace the discarded mesh due to 'ReplaceDiscardedWithReferenceMesh' being enabled. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bEnableUseRefSkeletalMeshAsPlaceholder = true;
-
-	/** Use the Instance MinLOD, and RequestedLODs in the descriptor when performing the initial generation (ignore LOD Management). */
-	UPROPERTY(Category = "CustomizableObject", EditAnywhere, DisplayName = "Preserve User LODs On First Generation")
-	bool bPreserveUserLODsOnFirstGeneration = false;
-
+	
 	/** If true, reuse previously generated USkeletalMesh (if still valid and the the number of LOD have not changed)
 	 * USkeletalMeshes are only reused between the same CO. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
