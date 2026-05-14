@@ -32,24 +32,23 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 namespace
 {
 
-/// Converts a string identifier into the registry key.
+// Converts a string identifier into the registry key.
 pxr::TfToken
 _MakeRegistryKey(const std::string& baseKey)
 {
 	return pxr::TfToken(baseKey);
 }
 
-/// Compares two definitions with the same identifier.
-///
-/// Returns the definition that should be used by the registry.
-const ExtAssetDefinition*
-_ResolveDefinitionConflict(
+// Emits a warning detailing conflicting fields if the two 
+// definitions are not identical.
+void
+_CheckDefinitionConflicts(
 	const ExtAssetDefinition& newDefn,
 	const ExtAssetDefinition& existingDefn)
 {
 	if (ExtAssetDefinition::HasSameFields(newDefn, existingDefn))
 	{
-		return &existingDefn;
+		return;
 	}
 
 	std::ostringstream msg;
@@ -57,7 +56,7 @@ _ResolveDefinitionConflict(
 	msg <<
 		"New asset definition with (uid='" << newDefn.GetUniqueId() << "') has"
 		" one or more fields that conflict with an existing definition with the"
-		" same unique id. The new definition will not be added to the registry "
+		" same unique id. The new definition will not be added to the registry"
 		" and the existing will be used instead.\n"
 		" The conflicting fields are:\n";
 
@@ -74,6 +73,17 @@ _ResolveDefinitionConflict(
 		}
 	};
 
+	// When comparing the asset identifier we only check the authored path, not
+	// the resolved (absolute) file path. It's expected that asset resolvers
+	// might resolve the same authored identifier to different underlying file
+	// paths depending on the resolver context. So here we must assume that a
+	// resolved path mismatch is intentional.
+	//
+	// When an asset resolver is not in use, the authored path is typically an
+	// absolute path anyway. The default discovery plugin makes sure to convert
+	// anchored relative authored paths ("./" and "../") to absolute paths to
+	// ensure that the relative path that happened to be in use at the time the
+	// asset was first discovered does not get captured into the definition.
 	auto _CompareIdentifier = [&msg, &newDefn, &existingDefn]
 		(auto&& getter, const char* label)
 	{
@@ -107,11 +117,9 @@ _ResolveDefinitionConflict(
 	_CompareMetadata();
 
 	TF_WARN("%s", msg.str().c_str());
-
-	return nullptr;
 }
 
-} // anonymous namspace
+} // anonymous namespace
 
 // static
 AssetDefinitionRegistry& AssetDefinitionRegistry::GetInstance()
@@ -141,14 +149,19 @@ AssetDefinitionRegistry::AddDefinition(const ExtAssetDefinition& defn)
 	auto [itr, inserted] = _entries.try_emplace(
 		key, std::make_unique<ExtAssetDefinition>(defn));
 
-	if (inserted)
+	const ExtAssetDefinition* regDefn = itr->second.get();
+	if (!inserted)
 	{
-		return itr->second.get();
+		// An entry in the registry already exists, so check for conflicting
+		// fields and emit a warning if needed.
+		// Note that we currently return the definition in the registry even if it
+		// doesn't match the provided definition. In the future we may want to signal
+		// this more clearly to the user, so that they can make a choice of how to
+		// handle the situation.
+		_CheckDefinitionConflicts(defn, *regDefn);
 	}
-	else
-	{
-		return _ResolveDefinitionConflict(defn, *itr->second.get());
-	}
+
+	return regDefn;
 }
 
 const ExtAssetDefinition*
