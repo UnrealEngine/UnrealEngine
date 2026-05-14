@@ -800,10 +800,28 @@ SceneTracker::_PopAssetOrPermutation(const pxr::SdfPath& primPath)
 
 	// Lastly, pop the item or scope stack
 
-	// If we are in all-permutations mode, we must keep popping scopes while
-	// the item has more permutations to process.
-	if (DiscoveryMode::AllPermutations == _options.discoveryMode
-		&& curItem->ContainsPermutations())
+	auto _ShouldPopScope = [this, &curItem, &primPath]() -> bool
+	{
+		// If we are in all-permutations mode, we must keep popping scopes while
+		// the item has more permutations to process.
+		if (DiscoveryMode::AllPermutations == _options.discoveryMode
+			&& curItem->ContainsPermutations())
+		{
+			return true;
+		}
+
+		// Or, in composed-only mode, if the scope path matches the current prim path
+		if (DiscoveryMode::ComposedPermutationOnly == _options.discoveryMode
+			&& curItem->GetPath() != primPath)
+		{
+			return true;
+		}
+
+		// Otherwise we are done with the item and can remove it from the stack.
+		return false;
+	};
+
+	if (_ShouldPopScope())
 	{
 		DEBUG_TRACKING(
 			"Popping item-scope (%s) <%s>\n"
@@ -813,9 +831,6 @@ SceneTracker::_PopAssetOrPermutation(const pxr::SdfPath& primPath)
 
 		curItem->PopScope();
 	}
-	// Otherwise we are done with the item and can remove it from the stack.
-	// Note that the early-exit above (scopePath != primPath) is critical
-	// to ensure that we are not popping the item against the wrong prim.
 	else
 	{
 		DEBUG_TRACKING(
