@@ -8,6 +8,7 @@
 #include "Logs/Text3DLogs.h"
 #include "MeshDescription.h"
 #include "Renderers/Text3DRendererBase.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 
@@ -134,6 +135,20 @@ void UText3DDefaultGeometryExtension::SetBevelSegments(const int32 Value)
 	
 	BevelSegments = NewValue;
 	OnGeometryOptionsChanged();
+}
+
+void UText3DDefaultGeometryExtension::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UText3DProjectSettings* const Settings = UText3DProjectSettings::Get();
+		if (Settings && Settings->ShouldForceDisableTextCollision())
+		{
+			CollisionEnabled = ECollisionEnabled::NoCollision;
+		}
+	}
 }
 
 #if WITH_EDITOR

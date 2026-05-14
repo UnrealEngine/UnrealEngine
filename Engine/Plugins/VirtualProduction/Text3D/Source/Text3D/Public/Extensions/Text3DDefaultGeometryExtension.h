@@ -113,6 +113,7 @@ public:
 
 protected:
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;

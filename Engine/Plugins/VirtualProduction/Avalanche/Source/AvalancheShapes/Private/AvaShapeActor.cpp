@@ -2,6 +2,7 @@
 
 #include "AvaShapeActor.h"
 
+#include "AvaShapeSettings.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
@@ -83,6 +84,21 @@ void AAvaShapeActor::SetColorData(const FAvaColorChangeData& NewColorData)
 	}
 
 	DynamicMesh->OnColorPicked(NewColorData);
+}
+
+void AAvaShapeActor::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (ShapeMeshComponent && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UAvaShapeSettings* const Settings = GetDefault<UAvaShapeSettings>();
+		if (Settings && Settings->ShouldForceDisableShapeCollision())
+		{
+			ShapeMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			ShapeMeshComponent->bEnableComplexCollision = false;
+		}
+	}
 }
 
 TArray<FAvaSnapPoint> AAvaShapeActor::GetLocalSnapPoints() const

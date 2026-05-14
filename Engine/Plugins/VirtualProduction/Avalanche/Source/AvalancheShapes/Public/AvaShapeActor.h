@@ -37,6 +37,10 @@ public:
 	FAvaColorChangeData GetColorData() const;
 	void SetColorData(const FAvaColorChangeData& NewColorData);
 
+	//~ Begin UObject
+	virtual void PostInitProperties() override;
+	//~ End UObject
+
 	//~ Begin IAvaSnapPointGenerator
 	virtual TArray<FAvaSnapPoint> GetLocalSnapPoints() const override;
 	//~ End IAvaSnapPointGenerator
