@@ -56,7 +56,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoxToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshInfoDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode_v2);
@@ -78,6 +78,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode);
 
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UStaticMesh>, TObjectPtr<UDynamicMesh>, FStaticMeshToMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(FManagedArrayCollection, TObjectPtr<UDynamicMesh>, FCollectionToMeshDataflowNode);
@@ -161,6 +162,7 @@ void FMeshInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDat
 	}
 }
 
+// ------------------------------------------------------------------------------------------------------------------------
 
 FMeshToCollectionDataflowNode::FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -250,6 +252,104 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		}
 
 		SetValue(Context, FManagedArrayCollection(), &Collection);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FMeshToCollectionDataflowNode_v2::FMeshToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&bSplitIslands).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAddClusterRootForSingleMesh).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Collection);
+	RegisterOutputConnection(&Materials);
+}
+
+
+void FMeshToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+	if (Out->IsA(&Collection) || Out->IsA(&Materials))
+	{
+		if (const TObjectPtr<const UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			const FDynamicMesh3& DynMesh = InMesh->GetDynamicMeshRef();
+
+			bool bInSplitIslands = GetValue(Context, &bSplitIslands);
+			bool bInAlwaysAddRoot = GetValue(Context, &bAddClusterRootForSingleMesh);
+
+			if (DynMesh.VertexCount() > 0)
+			{
+				FGeometryCollection NewGeometryCollection = FGeometryCollection();
+				FGeometryCollectionToDynamicMeshes Convert;
+				FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options;
+
+				TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
+				if (bInSplitIslands)
+				{
+					FVertexConnectedComponents Components(DynMesh.MaxVertexID());
+					Components.ConnectTriangles(DynMesh);
+					if (bConnectIslandsByVertexOverlap)
+					{
+						Components.ConnectCloseVertices(DynMesh, ConnectVerticesThreshold, 2);
+					}
+					if (VertexToSurfaceBridgeDistance > 0)
+					{
+						TMeshAABBTree3<FDynamicMesh3> Spatial(&DynMesh);
+						Components.ConnectVerticesToNearestDifferentComponent(Spatial, (double)VertexToSurfaceBridgeDistance);
+					}
+					FDynamicMeshEditor::SplitMesh(&DynMesh, SplitMeshes, false, [&Components, &DynMesh](int32 TID)
+						{
+							return Components.GetComponent(DynMesh.GetTriangle(TID).A);
+						});
+				}
+
+				auto AddRoot = [](FGeometryCollection& ToCollection) -> int32
+					{
+						int32 Idx = ToCollection.AddElements(1, FGeometryCollection::TransformGroup);
+						ToCollection.Parent[Idx] = INDEX_NONE;
+						ToCollection.BoneColor[Idx] = FLinearColor::White;
+						return Idx;
+					};
+
+				if (SplitMeshes.Num() > 1)
+				{
+					Options.NewMeshParentIndex = AddRoot(NewGeometryCollection);
+					for (const TUniquePtr<FDynamicMesh3>& SplitMesh : SplitMeshes)
+					{
+						Convert.AppendMeshToCollection(NewGeometryCollection, *SplitMesh, FTransform::Identity, Options);
+					}
+				}
+				else
+				{
+					if (bInAlwaysAddRoot)
+					{
+						Options.NewMeshParentIndex = AddRoot(NewGeometryCollection);
+					}
+					else
+					{
+						Options.bAllowAppendAsRoot = true;
+					}
+					Convert.AppendMeshToCollection(NewGeometryCollection, DynMesh, FTransform::Identity, Options);
+				}
+
+				FManagedArrayCollection NewCollection = FManagedArrayCollection();
+				NewGeometryCollection.CopyTo(&NewCollection);
+
+				SetValue(Context, MoveTemp(NewCollection), &Collection);
+
+				TArray<TObjectPtr<UMaterialInterface>> OutMaterials = InMesh->GetMaterials();
+				SetValue(Context, OutMaterials, &Materials);
+
+				return;
+			}
+		}
+
+		SetValue(Context, FManagedArrayCollection(), &Collection);
+		SetValue(Context, TArray<TObjectPtr<UMaterialInterface>>(), &Materials);
 	}
 }
 
