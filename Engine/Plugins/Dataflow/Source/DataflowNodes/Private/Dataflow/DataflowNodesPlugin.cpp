@@ -26,6 +26,10 @@
 #include "Dataflow/SamplerNodes/DataflowTransformSamplerNode.h"
 #include "Dataflow/Customization/DataflowToolNodeSnapshotCustomization.h"
 #include "Dataflow/Transfer/DataflowMeshAttributesTransferNodes.h"
+#include "Dataflow/DataflowPointsNodes.h"
+#include "Dataflow/DataflowMeshNodes.h"
+#include "Dataflow/DataflowMeshMakeNodes.h"
+#include "Dataflow/DataflowMeshSelectionNodes.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -85,6 +89,12 @@ void IDataflowNodesPlugin::StartupModule()
 
 	UE::Dataflow::RegisterSamplerNodes();
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
+
+	UE::Dataflow::DataflowPointsNodes();
+	UE::Dataflow::DataflowMeshNodes();
+	UE::Dataflow::DataflowMeshMakeNodes();
+	UE::Dataflow::DataflowMeshSelectionNodes();
+
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkeletonBonesNode);
