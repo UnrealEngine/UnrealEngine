@@ -18,15 +18,42 @@ namespace UE::Dataflow
 		return Tasks.Emplace(FTask{ .CommandIndex = Commands.Num() });
 	}
 
-	void FCompiledGraph::AddNode(FGuid NodeId)
+	void FCompiledGraph::AddNode(FGuid NodeId, TConstArrayView<FGuid> UpstreamNodeIds, bool bIsTerminal)
 	{
 		if (ensure(Tasks.Num() > 0))
 		{
-			const FNode* ExistingNode = Nodes.FindByPredicate([&NodeId](const FNode& Node) { return Node.NodeId == NodeId; });
-			ensure(ExistingNode == nullptr);
+			ensure(!NodeIdToIndex.Contains(NodeId));
 			const int32 CurrentTaskIndex = Tasks.Num() - 1;
 			Tasks[CurrentTaskIndex].NumCommands++;
-			const int32 NodeIndex = Nodes.Emplace(FNode{ .NodeId = NodeId, .TaskIndex = CurrentTaskIndex });
+
+			// Resolve upstream guids to indices. Topological build order guarantees they're already present;
+			// any guid that doesn't resolve is dropped (defensive — would indicate compiler bug).
+			const int32 UpstreamEdgeStart = UpstreamEdgesFlat.Num();
+			int32 UpstreamEdgeCount = 0;
+			for (const FGuid& UpstreamNodeId : UpstreamNodeIds)
+			{
+				if (const int32* UpstreamIndex = NodeIdToIndex.Find(UpstreamNodeId))
+				{
+					UpstreamEdgesFlat.Add(*UpstreamIndex);
+					++UpstreamEdgeCount;
+				}
+				else
+				{
+					ensureMsgf(false, TEXT("FCompiledGraph::AddNode: upstream node not yet in graph (topological order violated?)"));
+				}
+			}
+
+			const int32 NodeIndex = Nodes.Emplace(FNode{
+				.NodeId = NodeId,
+				.TaskIndex = CurrentTaskIndex,
+				.UpstreamEdgeStart = UpstreamEdgeStart,
+				.UpstreamEdgeCount = UpstreamEdgeCount,
+			});
+			NodeIdToIndex.Add(NodeId, NodeIndex);
+			if (bIsTerminal)
+			{
+				TerminalNodeIndices.Add(NodeIndex);
+			}
 			Commands.Emplace(FCommand{ .Type = ECommandType::AddNode, .Parameter = NodeIndex });
 		}
 	}
@@ -66,6 +93,32 @@ namespace UE::Dataflow
 			}
 		}
 		return FGuid();
+	}
+
+	int32 FCompiledGraph::FindNodeIndex(const FGuid& NodeId) const
+	{
+		const int32* FoundIndex = NodeIdToIndex.Find(NodeId);
+		return FoundIndex ? *FoundIndex : INDEX_NONE;
+	}
+
+	FGuid FCompiledGraph::GetNodeId(int32 NodeIndex) const
+	{
+		return Nodes.IsValidIndex(NodeIndex) ? Nodes[NodeIndex].NodeId : FGuid();
+	}
+
+	TConstArrayView<int32> FCompiledGraph::GetUpstreamNodeIndices(int32 NodeIndex) const
+	{
+		if (!Nodes.IsValidIndex(NodeIndex))
+		{
+			return {};
+		}
+		const FNode& Node = Nodes[NodeIndex];
+		return MakeArrayView(UpstreamEdgesFlat.GetData() + Node.UpstreamEdgeStart, Node.UpstreamEdgeCount);
+	}
+
+	TConstArrayView<int32> FCompiledGraph::GetTerminalNodeIndices() const
+	{
+		return TerminalNodeIndices;
 	}
 
 	int32 FCompiledGraph::GetNumTasks() const

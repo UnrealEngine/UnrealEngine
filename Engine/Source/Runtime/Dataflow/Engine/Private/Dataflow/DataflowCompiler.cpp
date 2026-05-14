@@ -96,9 +96,17 @@ namespace UE::Dataflow
 				Log(TEXT("AddToCompiledGraph"));
 				const int32 NewTaskIndex = OutCompiledGraph.StartTask();
 				{
+					TArray<FConstNodeRef> UpstreamNodes;
+					TArray<FGuid> UpstreamNodeIds;
 					for (FConstNodeRef Node : Nodes)
 					{
-						OutCompiledGraph.AddNode(Node->GetGuid());
+						FCompiler::FindUpstreamNodes(Node, UpstreamNodes);
+						UpstreamNodeIds.Reset(UpstreamNodes.Num());
+						for (const FConstNodeRef& UpstreamNode : UpstreamNodes)
+						{
+							UpstreamNodeIds.Add(UpstreamNode->GetGuid());
+						}
+						OutCompiledGraph.AddNode(Node->GetGuid(), UpstreamNodeIds, Node->IsTerminal());
 					}
 
 					for (FNodeSequenceRef Dependency : UpstreamDependencies)
