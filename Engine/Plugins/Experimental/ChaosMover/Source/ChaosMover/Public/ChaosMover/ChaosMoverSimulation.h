@@ -67,21 +67,21 @@ public:
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
 
 	// Queue an Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
-	CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack = true);
+	CHAOSMOVER_API void QueueInstantMovementEffect_Internal(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack = true);
 	// Queue a scheduled instant movement effect
-	CHAOSMOVER_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack = true);
+	CHAOSMOVER_API void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack = true);
 
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "LayeredMoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Layered Move"))
 	void K2_QueueLayeredMove(UPARAM(DisplayName = "Layered Move") const int32& LayeredMoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueLayeredMove);
 
 	// Queue a Layered Move to take place at the end of this frame or start of the next subtick - whichever happens first
-	CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack = true);
+	CHAOSMOVER_API void QueueLayeredMove_Internal(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack = true);
 	// Queue a scheduled layered move
-	CHAOSMOVER_API void QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
+	CHAOSMOVER_API void QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
 
 	// Queue a FLayeredMoveInstance activation. Looks up the registered logic by class and constructs the instance.
-	CHAOSMOVER_API void QueueLayeredMoveInstance(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack = true);
+	CHAOSMOVER_API void QueueLayeredMoveInstance_Internal(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack = true);
 
 	// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
 	// before each simulation tick to keep the cache current with any dynamic re-registration.

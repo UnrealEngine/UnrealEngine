@@ -210,21 +210,22 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
-	// TODO: break this dependency where this state machine extracts and queues things from the MoverComp. It should be a job for the Simulation to manage this.
 	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
 	check(MoverComp->MovementMixer);
 
-	// Copy queued instant movement effects from the mover component to the state machine
-	// After this, the state machine works on its own queue, into which it can enqueue instant movement effects while stepping
-	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp->GetQueuedInstantMovementEffects();
-	QueueInstantMovementEffects(ScheduledInstantMovementEffects);
-	MoverComp->ClearQueuedInstantMovementEffects();
+	// Drain GT-staged queues from the simulation into the state machine.
+	// After this, the state machine works on its own internal queues.
+	if (SimContext.Simulation)
+	{
+		QueueInstantMovementEffects(SimContext.Simulation->ConsumeQueuedInstantMovementEffects());
 
-	// Copy queued layered moves from the mover component to the state machine
-	// After this, the state machine works on its own queue, into which it can enqueue layered moves while stepping
-	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp->GetQueuedLayeredMoves();
-	QueueLayeredMoves(ScheduledLayeredMoves);
-	MoverComp->ClearQueuedLayeredMoves();
+		QueueLayeredMoves(SimContext.Simulation->ConsumeQueuedLayeredMoves());
+
+		for (TSharedPtr<FLayeredMoveInstance>& MoveInstance : SimContext.Simulation->ConsumeQueuedLayeredMoveInstances())
+		{
+			QueueActiveLayeredMove(MoveInstance);
+		}
+	}
 
 	if (!QueuedModeTransition->IsSet())
 	{
@@ -327,10 +328,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			}
 		}
 
-		// Flush instant effects from mover component into mode state machine - note this won't be needed once queueing instant effects properly happens on the simulation object
-		const TArray<FScheduledInstantMovementEffect>& ModifierScheduledInstantMovementEffects = MoverComp->GetQueuedInstantMovementEffects();
-		QueueInstantMovementEffects(ModifierScheduledInstantMovementEffects);
-		MoverComp->ClearQueuedInstantMovementEffects();
+		// Flush instant effects queued during this substep from the simulation into the state machine.
+		if (SimContext.Simulation)
+		{
+			QueueInstantMovementEffects(SimContext.Simulation->ConsumeQueuedInstantMovementEffects());
+		}
 		
 		// Apply any instant effects that were queued from various movement effects - Modifiers, layered moves, etc.
 		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
@@ -469,10 +471,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("NextModeName: %s  Queued: %s"), *Output.MovementEndState.NextModeName.ToString(), *NextModeName.ToString()));
 		}
 
-		// Flush any queued moves that were queued up during the substep and apply them - note this won't be needed once queueing instant effects properly happens on the simulation object
-		const TArray<FScheduledInstantMovementEffect>& ScheduledInstantEffectsQueuedThisSimTick = MoverComp->GetQueuedInstantMovementEffects();
-		QueueInstantMovementEffects(ScheduledInstantEffectsQueuedThisSimTick);
-		MoverComp->ClearQueuedInstantMovementEffects();
+		// Flush any instant effects queued during the substep loop from the simulation into the state machine.
+		if (SimContext.Simulation)
+		{
+			QueueInstantMovementEffects(SimContext.Simulation->ConsumeQueuedInstantMovementEffects());
+		}
 	
 		if (HasAnyInstantEffectsQueued())
 		{

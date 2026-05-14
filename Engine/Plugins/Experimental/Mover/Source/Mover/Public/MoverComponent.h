@@ -333,11 +333,6 @@ public:
 	 */
 	MOVER_API void ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
-	// Get the queued layered moves. This is mostly for internal use, general users should abstain from calling it.
-	MOVER_API const TArray<FScheduledLayeredMove>& GetQueuedLayeredMoves() const;
-	// Clears the queued layered moves. This is mostly for internal use, general users should abstain from calling it.
-	MOVER_API void ClearQueuedLayeredMoves();
-
 protected:
 	// Queue a scheduled layered move. Thread safe, can be used outside the game thread.
 	void QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove);
@@ -406,10 +401,6 @@ public:
 	 */
 	MOVER_API void ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
 
-	// Get the queued instant movement effects. This is mostly for internal use, general users should abstain from calling it.
-	MOVER_API const TArray<FScheduledInstantMovementEffect>& GetQueuedInstantMovementEffects() const;
-	// Clears the queued instant movement effects. This is mostly for internal use, general users should abstain from calling it.
-	MOVER_API void ClearQueuedInstantMovementEffects();
 	// Queue an instant movement effect in async mode. Do not use on the game thread.
 	void QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
 
@@ -930,12 +921,6 @@ private:
 	/** Settings that can lock movement to a particular plane */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
 	FPlanarConstraint PlanarConstraint;
-
-	/** Effects queued to be applied to the simulation at a given frame/time. If the frame happens to be in the past, the effect will be applied at the earliest occasion */
-	TArray<FScheduledInstantMovementEffect> QueuedInstantMovementEffects;
-
-	/** Layered moves queued to be applied to the simulation at a given frame/time. If the frame happens to be in the past, the move will be applied at the earliest occasion */
-	TArray<FScheduledLayeredMove> QueuedLayeredMoves;
 
 public:
 

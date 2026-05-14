@@ -685,6 +685,27 @@ namespace UE::ChaosMover
 					MovementMixer->MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
 				}
 			}
+
+			// Tick and accumulate all active instanced layered moves
+			FLayeredMoveInstanceGroup& CurrentLayeredMoveInstances = OutputState.SyncState.LayeredMoveInstances;
+			TArray<TSharedPtr<FLayeredMoveInstance>> ActiveMoveInstances = CurrentLayeredMoveInstances.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard);
+			for (TSharedPtr<FLayeredMoveInstance>& ActiveMoveInstance : ActiveMoveInstances)
+			{
+				FProposedMove MoveStep;
+				MoveStep.MixMode = ActiveMoveInstance->GetMixMode();
+
+				if (ActiveMoveInstance->GenerateMove_Async(WorkingSubstepStartData, SubTimeStep, SimBlackboard, MoveStep))
+				{
+					// If this active move is already past its first tick we don't need to set the preferred mode again
+					if (ActiveMoveInstance->GetStartingTimeMs() < SubTimeStep.BaseSimTimeMs)
+					{
+						MoveStep.PreferredMode = NAME_None;
+					}
+
+					bHasLayeredMoveContributions = true;
+					MovementMixer->MixLayeredMove(*ActiveMoveInstance, MoveStep, CombinedLayeredMove);
+				}
+			}
 			
 			if (const FChaosNetInstantMovementEffectsQueue* LocalInstantMovementEffectsQueue = Simulation->GetLocalSimInput().FindDataByType<FChaosNetInstantMovementEffectsQueue>())
 			{

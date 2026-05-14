@@ -1286,17 +1286,17 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
 		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
 
-		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread emitted effects can be rolled back because we expect resim to rerun all Worker Thread logic
+		P_THIS->QueueInstantMovementEffect_Internal(TSharedPtr<FInstantMovementEffect>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread emitted effects can be rolled back because we expect resim to rerun all Worker Thread logic
 	}
 
 	P_NATIVE_END;
 }
 
-void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack)
+void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
     // (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect{
+	QueueInstantMovementEffect_Internal(FScheduledInstantMovementEffect{
 									FMoverSchedulingInfo{
 										/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
 										/* ServerExecutionTime = */ FMoverTime{InternalServerFrame, 0.0},
@@ -1305,7 +1305,7 @@ void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMoveme
 								bShouldRollBack);
 }
 
-void UChaosMoverSimulation::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack)
+void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack)
 {
 	StateMachine.QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ bShouldRollBack, ScheduledInstantMovementEffect });
 }
@@ -1335,17 +1335,17 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueLayeredMove)
 		FLayeredMoveBase* MoveAsBasePtr = reinterpret_cast<FLayeredMoveBase*>(MovePtr);
 		FLayeredMoveBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread moves can be rolled back because we expect resim to rerun all Worker Thread logic
+		P_THIS->QueueLayeredMove_Internal(TSharedPtr<FLayeredMoveBase>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread moves can be rolled back because we expect resim to rerun all Worker Thread logic
 	}
 
 	P_NATIVE_END;
 }
 
-void UChaosMoverSimulation::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack)
+void UChaosMoverSimulation::QueueLayeredMove_Internal(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
 	// (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
-	QueueLayeredMove(FScheduledLayeredMove{
+	QueueLayeredMove_Internal(FScheduledLayeredMove{
 						FMoverSchedulingInfo{
 							/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
 							/* ServerExecutionTime = */ FMoverTime{InternalServerFrame, 0.0},
@@ -1354,12 +1354,12 @@ void UChaosMoverSimulation::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Layere
 					 bShouldRollBack);
 }
 
-void UChaosMoverSimulation::QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack)
+void UChaosMoverSimulation::QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack)
 {
 	StateMachine.QueueLayeredMove(FChaosScheduledLayeredMove{ bShouldRollBack, ScheduledLayeredMove });
 }
 
-void UChaosMoverSimulation::QueueLayeredMoveInstance(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack)
+void UChaosMoverSimulation::QueueLayeredMoveInstance_Internal(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack)
 {
 	ULayeredMoveLogic* FoundLogic = nullptr;
 	for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMove : StateMachine.GetRegisteredMoves())
@@ -1529,7 +1529,7 @@ void UChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetwork
 		if (ensure(Action->Effect.IsValid()))
 		{
 			TSharedPtr<FInstantMovementEffect> Effect(Action->Effect.Get().Clone());
-			QueueInstantMovementEffect(MoveTemp(Effect), /* bShouldRollBack = */ true);
+			QueueInstantMovementEffect_Internal(MoveTemp(Effect), /* bShouldRollBack = */ true);
 		}
 		return;
 	}
@@ -1539,7 +1539,7 @@ void UChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetwork
 		if (ensure(Action->Move.IsValid()))
 		{
 			TSharedPtr<FLayeredMoveBase> Move(Action->Move.Get().Clone());
-			QueueLayeredMove(MoveTemp(Move), /* bShouldRollBack = */ true);
+			QueueLayeredMove_Internal(MoveTemp(Move), /* bShouldRollBack = */ true);
 		}
 		return;
 	}
@@ -1549,7 +1549,7 @@ void UChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetwork
 		if (ensure(Action->MoveLogicClass && Action->InstancedData.IsValid()))
 		{
 			TSharedRef<FLayeredMoveInstancedData> Data(Action->InstancedData.Get().Clone());
-			QueueLayeredMoveInstance(Action->MoveLogicClass, MoveTemp(Data), /* bShouldRollBack = */ true);
+			QueueLayeredMoveInstance_Internal(Action->MoveLogicClass, MoveTemp(Data), /* bShouldRollBack = */ true);
 		}
 		return;
 	}

@@ -48,7 +48,6 @@ public:
 
 	// UMoverSimulation overrides:  threadsafe functions for external systems or internal simulation mechanisms to influence the simulation
 	UE_API virtual void QueueNextMode(FModeChangeParams ModeChangeParams) override;
-	UE_API virtual void QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove) override;
 
 	UE_API virtual FName GetNextModeName() const override;
 
@@ -63,9 +62,6 @@ public:
 	UE_API virtual FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier) override;
 	UE_API virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override;
 
-	UE_API virtual void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect) override;
-
-	UE_API virtual void QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove) override;
 	// End UMoverSimulation overrides
 
 protected:

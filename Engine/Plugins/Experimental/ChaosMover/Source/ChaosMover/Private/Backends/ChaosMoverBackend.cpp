@@ -662,70 +662,57 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosM
 {
 	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 
-	UMoverComponent& MoverComp = GetMoverComponent();
-
-	// Add all queued instant effects to the input so it can be networked
-	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
-	if (!ScheduledInstantMovementEffects.IsEmpty())
+	TArray<FScheduledInstantMovementEffect> Effects = Simulation->ConsumeQueuedInstantMovementEffects();
+	if (!Effects.IsEmpty())
 	{
 		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions)
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
 			// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
-			InjectInstantMovementEffectsAsActions();
+			InjectInstantMovementEffectsAsActions(Effects);
 		}
 		else if (bIsGeneratingInputsLocally)
 		{
 			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection.
 			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
 			// and will also be networked via NetInputCmd.
-			InjectInstantMovementEffectsIntoInput(OutInputData);
+			InjectInstantMovementEffectsIntoInput(OutInputData, Effects);
 		}
 		else
 		{
 			// Transfer queued instant movement effects to the simulation.
 			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely
 			// (this is an approximation of "no other instance is input producing").
-			InjectInstantMovementEffectsIntoLocalSimInput();
+			InjectInstantMovementEffectsIntoLocalSimInput(Effects);
 		}
-		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded.
-		MoverComp.ClearQueuedInstantMovementEffects();
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledInstantMovementEffect>& Effects)
 {
-	UMoverComponent& MoverComp = GetMoverComponent();
-	// Add all queued instant effects to the input so it can be networked
-	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
 	FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
-	ConvertToSerializable(ScheduledInstantMovementEffects, NetInstantMovementEffectsQueue);
+	ConvertToSerializable(Effects, NetInstantMovementEffectsQueue);
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput()
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput(const TArray<FScheduledInstantMovementEffect>& Effects)
 {
-	UMoverComponent& MoverComp = GetMoverComponent();
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
 	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
 	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
 	{
-		const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
 		FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
-		ConvertToSerializable(ScheduledInstantMovementEffects, NetInstantMovementEffectsQueue);
+		ConvertToSerializable(Effects, NetInstantMovementEffectsQueue);
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsAsActions()
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsAsActions(const TArray<FScheduledInstantMovementEffect>& Effects)
 {
 	if (!NetworkPhysicsComponent)
 	{
 		return;
 	}
-
-	UMoverComponent& MoverComp = GetMoverComponent();
-	const TArray<FScheduledInstantMovementEffect>& Effects = MoverComp.GetQueuedInstantMovementEffects();
 
 	for (const FScheduledInstantMovementEffect& Scheduled : Effects)
 	{
@@ -781,73 +768,63 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSim
 {
 	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 
-	UMoverComponent& MoverComp = GetMoverComponent();
-
-	const TArray<FScheduledLayeredMove>& QueuedLayeredMoves = MoverComp.GetQueuedLayeredMoves();
-	if (!QueuedLayeredMoves.IsEmpty())
+	TArray<FScheduledLayeredMove> Moves = Simulation->ConsumeQueuedLayeredMoves();
+	if (!Moves.IsEmpty())
 	{
 		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
 			// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
-			InjectLayeredMovesAsActions();
+			InjectLayeredMovesAsActions(Moves);
 		}
 		else if (bIsGeneratingInputsLocally)
 		{
 			// Input generating simulations inject moves from the Game Thread into the simulation input collection.
 			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
 			// and will also be networked via NetInputCmd.
-			InjectLayeredMovesIntoInput(OutInputData);
+			InjectLayeredMovesIntoInput(OutInputData, Moves);
 		}
 		else
 		{
 			// Transfer queued moves to the simulation.
 			// Moves should still be consumed by a non input generating actor on a server if it is not controlled remotely
 			// (this is an approximation of "no other instance is input producing").
-			InjectLayeredMovesIntoLocalSimInput();
+			InjectLayeredMovesIntoLocalSimInput(Moves);
 		}
-		// We clear queued moves systematically to avoid accumulation, even if they ended up being discarded.
-		MoverComp.ClearQueuedLayeredMoves();
 	}
 }
 
-// Transfers queued layered moves from the mover component to the (networked) simulation input.
+// Transfers queued layered moves to the (networked) simulation input.
 // This is used in the input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackendComponent::InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledLayeredMove>& Moves)
 {
-	UMoverComponent& MoverComp = GetMoverComponent();
-	// Add all queued moves to the input so it can be networked
-	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
 	FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
-	ConvertToSerializable(ScheduledLayeredMoves, NetLayeredMovesQueue);
+	ConvertToSerializable(Moves, NetLayeredMovesQueue);
 }
 
-// Transfers queued layered moves from the mover component to the simulation directly, bypassing the networked input.
+// Transfers queued layered moves to the simulation directly, bypassing the networked input.
 // This is used in the non input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput()
+void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput(const TArray<FScheduledLayeredMove>& Moves)
 {
-	UMoverComponent& MoverComp = GetMoverComponent();
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
 	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
 	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
 	{
-		const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
 		FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
-		ConvertToSerializable(ScheduledLayeredMoves, NetLayeredMovesQueue);
+		ConvertToSerializable(Moves, NetLayeredMovesQueue);
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMovesAsActions()
+void UChaosMoverBackendComponent::InjectLayeredMovesAsActions(const TArray<FScheduledLayeredMove>& Moves)
 {
 	if (!NetworkPhysicsComponent)
 	{
 		return;
 	}
 
-	UMoverComponent& MoverComp = GetMoverComponent();
-	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
+	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = Moves;
 
 	for (const FScheduledLayeredMove& Scheduled : ScheduledLayeredMoves)
 	{
@@ -881,14 +858,14 @@ void UChaosMoverBackendComponent::InjectLayeredMovesAsActions()
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions()
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	if (!NetworkPhysicsComponent)
 	{
 		return;
 	}
 
-	for (const FChaosScheduledLayeredMoveInstance& Scheduled : LayeredMoveInstancesToInject)
+	for (const FChaosScheduledLayeredMoveInstance& Scheduled : ScheduledInstances)
 	{
 		if (!Scheduled.Move.IsValid() || !Scheduled.Move->HasLogic())
 		{
@@ -948,50 +925,62 @@ void UChaosMoverBackendComponent::CullPastDueLocalSimInputMoves()
 	}
 }
 
-void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move, bool bShouldRollBack)
+void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move)
 {
 	ensure(IsInGameThread());
-	const FMoverTime IssuanceTime = FMoverTime(GetCurrentSimFrame(), /* TimeMs = */ 0.0);
-	const FMoverTime ExecutionTime = GetScheduledNetworkTime(IssuanceTime);
-	FChaosScheduledLayeredMoveInstance Scheduled;
-	Scheduled.bShouldRollBack = bShouldRollBack;
-	Scheduled.SchedulingInfo  = FMoverSchedulingInfo(IssuanceTime, ExecutionTime, /* bIsFixedDt = */ true);
-	Scheduled.Move            = Move;
-	LayeredMoveInstancesToInject.Add(MoveTemp(Scheduled));
+	if (Simulation)
+	{
+		Simulation->QueueLayeredMoveInstance(Move);
+	}
 }
 
 void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
 {
-	if (LayeredMoveInstancesToInject.IsEmpty())
+	TArray<TSharedPtr<FLayeredMoveInstance>> RawInstances = Simulation->ConsumeQueuedLayeredMoveInstances();
+	if (RawInstances.IsEmpty())
 	{
 		return;
 	}
+
+	// Build scheduled wrappers with timing computed at inject time.
+	// GT-queued instances are never rolled back: the GT is not resimulated and cannot re-issue them.
+	const FMoverTime IssuanceTime = FMoverTime(GetCurrentSimFrame(), /* TimeMs = */ 0.0);
+	const FMoverTime ExecutionTime = GetScheduledNetworkTime(IssuanceTime);
+	TArray<FChaosScheduledLayeredMoveInstance> ScheduledInstances;
+	ScheduledInstances.Reserve(RawInstances.Num());
+	for (const TSharedPtr<FLayeredMoveInstance>& MoveInstance : RawInstances)
+	{
+		FChaosScheduledLayeredMoveInstance& Scheduled = ScheduledInstances.AddDefaulted_GetRef();
+		Scheduled.bShouldRollBack = false;
+		Scheduled.SchedulingInfo  = FMoverSchedulingInfo(IssuanceTime, ExecutionTime, /* bIsFixedDt = */ true);
+		Scheduled.Move            = MoveInstance;
+	}
+
 	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
 	{
 		// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 		// the same action with Proposed style. Server-authoritative and cheat-resistant.
 		// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
-		InjectLayeredMoveInstancesAsActions();
+		InjectLayeredMoveInstancesAsActions(ScheduledInstances);
 	}
 	else if (bIsGeneratingInputsLocally)
 	{
-		InjectLayeredMoveInstancesIntoInput(OutInputData);
+		InjectLayeredMoveInstancesIntoInput(OutInputData, ScheduledInstances);
 	}
 	else
 	{
-		InjectLayeredMoveInstancesIntoLocalSimInput();
+		InjectLayeredMoveInstancesIntoLocalSimInput(ScheduledInstances);
 	}
-	LayeredMoveInstancesToInject.Empty();
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	FChaosNetLayeredMoveInstancesQueue& NetQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
-	ConvertToSerializable(LayeredMoveInstancesToInject, NetQueue);
+	ConvertToSerializable(ScheduledInstances, NetQueue);
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput()
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -999,7 +988,7 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput()
 	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
 	{
 		FChaosNetLayeredMoveInstancesQueue& NetQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
-		ConvertToSerializable(LayeredMoveInstancesToInject, NetQueue);
+		ConvertToSerializable(ScheduledInstances, NetQueue);
 	}
 }
 

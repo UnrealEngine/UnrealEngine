@@ -1687,15 +1687,9 @@ void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
 
 void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
 {
-	// TODO Move QueueScheduledLayeredMove to UMoverSimulation and implement differently in sync or async mode
-	if (IsInGameThread())
+	if (Simulation)
 	{
-		QueuedLayeredMoves.Add(ScheduledLayeredMove);
-	}
-	else if (Simulation)
-	{
-		// Directly queuing is temporary until we can enforce any in-simulation call to use the Simulation directly
-		Simulation->QueueScheduledLayeredMove(ScheduledLayeredMove);
+		Simulation->QueueLayeredMove(ScheduledLayeredMove);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -1703,16 +1697,6 @@ void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& Sch
 	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledLayeredMove: %ls thread queueing a layered move scheduled at [%ls]: %ls.",
 		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *ScheduledLayeredMove.SchedulingInfo.ToString(), ScheduledLayeredMove.Move.IsValid() ? *ScheduledLayeredMove.Move->ToSimpleString() : TEXT("INVALID MOVE"));
 #endif // !UE_BUILD_SHIPPING
-}
-
-const TArray<FScheduledLayeredMove>& UMoverComponent::GetQueuedLayeredMoves() const
-{
-	return QueuedLayeredMoves;
-}
-
-void UMoverComponent::ClearQueuedLayeredMoves()
-{
-	QueuedLayeredMoves.Empty();
 }
 
 FMovementModifierHandle UMoverComponent::K2_QueueMovementModifier(const int32& MoveAsRawData)
@@ -1888,14 +1872,9 @@ void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffe
 
 void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
 {
-	// TODO Move QueueScheduledInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
-	if (IsInGameThread())
+	if (Simulation)
 	{
-		QueuedInstantMovementEffects.Add(InstantMovementEffect);
-	}
-	else if (Simulation)
-	{
-		Simulation->QueueInstantMovementEffect_Internal(InstantMovementEffect);
+		Simulation->QueueInstantMovementEffect(InstantMovementEffect);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -1903,16 +1882,6 @@ void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstan
 	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueScheduledInstantMovementEffect: %ls thread queueing an instant movement effect scheduled at [%ls]: %ls.",
 		*ToString(NetMode), IsInGameThread() ? TEXT("Game") : TEXT("Physics"), *InstantMovementEffect.SchedulingInfo.ToString(), InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 #endif // !UE_BUILD_SHIPPING
-}
-
-const TArray<FScheduledInstantMovementEffect>& UMoverComponent::GetQueuedInstantMovementEffects() const
-{
-	return QueuedInstantMovementEffects;
-}
-
-void UMoverComponent::ClearQueuedInstantMovementEffects()
-{
-	QueuedInstantMovementEffects.Empty();
 }
 
 UBaseMovementMode* UMoverComponent::FindMovementModeByName(FName MovementModeName) const
@@ -2746,7 +2715,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 
 	if (Simulation)
 	{
-		Simulation->QueueActiveLayeredMove(ActiveMoveToQueue);
+		Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
 	}
 	
 	return true;

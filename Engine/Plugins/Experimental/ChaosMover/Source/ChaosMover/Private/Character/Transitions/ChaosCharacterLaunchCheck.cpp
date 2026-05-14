@@ -56,6 +56,6 @@ void UChaosCharacterLaunchCheck::Trigger_Implementation(const FSimulationTickPar
 		LaunchMove->VelocityOrImpulseToApply = LaunchInputs->LaunchVelocityOrImpulse;
 		LaunchMove->Mode = LaunchInputs->Mode;
 
-		Simulation->QueueInstantMovementEffect(LaunchMove);
+		Simulation->QueueInstantMovementEffect_Internal(LaunchMove);
 	}
 }
