@@ -711,10 +711,6 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
 	bool bWorldCollisionIncludeProbe = false;
 
-	// Keeps world objects for a few frames even if they go out of bounds, to avoid rapid creation/destruction.
-	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
-	int32 WorldCollisionExpiryFrames = 3;
-
 	// Scales up the volume used to collect world objects for collision
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
 	float WorldCollisionBoundsExpansion = 1.1f;

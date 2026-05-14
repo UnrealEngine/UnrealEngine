@@ -569,7 +569,12 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigWorldCollision)
 	{
 		Ar << Data.WorldCollisionType;
-		Ar << Data.WorldCollisionExpiryFrames;
+		if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) < FRigPhysicsObjectVersion::WorldCollisionExpiryFramesRemoved)
+		{
+			// Legacy field: expiry now hardcoded to one frame past LastSeen in FWorldObject::GetExpired.
+			int32 LegacyWorldCollisionExpiryFrames = 0;
+			Ar << LegacyWorldCollisionExpiryFrames;
+		}
 		Ar << Data.WorldCollisionBoundsExpansion;
 	}
 

@@ -17,6 +17,7 @@ struct FRigPhysicsObjectVersion
 		WorldCollisionFilterFlags,    // bWorldCollisionInclude{Physics,Query,Probe} now serialized
 		EvaluationIntervalReset,      // bResetFromEvaluationInterval + EvaluationIntervalThresholdForReset
 		BodyDampingScaleByInverseMass,// bScaleDampingByInverseMass added to FRigPhysicsDynamics
+		WorldCollisionExpiryFramesRemoved, // FRigPhysicsSolverSettings::WorldCollisionExpiryFrames removed
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
