@@ -885,10 +885,33 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			int32 ClientScreenX = MaskAwayHigherBits(Event.window.data1);
 			int32 ClientScreenY = MaskAwayHigherBits(Event.window.data2);
 
+			// SDL3 reports parent-relative coordinates in WINDOW_MOVED for popup menus and
+			// tooltips. Walk the parent chain to convert back to screen-absolute for Slate.
+			const SDL_WindowFlags MovedFlags = SDL_GetWindowFlags(CurrentEventWindow->GetHWnd());
+			if (MovedFlags & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP))
+			{
+				SDL_HWindow Parent = SDL_GetWindowParent(CurrentEventWindow->GetHWnd());
+				if (Parent)
+				{
+					int32 ParentScreenX = 0;
+					int32 ParentScreenY = 0;
+					GetWindowScreenPosition(Parent, ParentScreenX, ParentScreenY);
+					ClientScreenX += ParentScreenX;
+					ClientScreenY += ParentScreenY;
+				}
+			}
+
 			int32 BorderSizeX, BorderSizeY;
 			CurrentEventWindow->GetNativeBordersSize(BorderSizeX, BorderSizeY);
 			ClientScreenX += BorderSizeX;
 			ClientScreenY += BorderSizeY;
+
+			UE_LOGF(LogLinuxWindow, VeryVerbose,
+				"WINDOW_MOVED wid=%u event_xy=(%d,%d) screen_xy=(%d,%d)",
+				SDL_GetWindowID(CurrentEventWindow->GetHWnd()),
+				MaskAwayHigherBits(Event.window.data1),
+				MaskAwayHigherBits(Event.window.data2),
+				ClientScreenX, ClientScreenY);
 
 			MessageHandler->OnMovedWindow(CurrentEventWindow.ToSharedRef(), ClientScreenX, ClientScreenY);
 
