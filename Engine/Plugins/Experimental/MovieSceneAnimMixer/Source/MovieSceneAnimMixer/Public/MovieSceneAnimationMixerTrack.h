@@ -29,8 +29,8 @@ class UMovieSceneAnimCrossfadeTransitionSection;
 UENUM()
 enum class EMovieSceneRootMotionKeepState : uint8
 {
-	DontKeep,
-	KeepState
+	DontKeep UMETA(ToolTip = "Root motion offsets are discarded when the section ends; the actor returns to its pre-section pose."),
+	KeepState UMETA(DisplayName = "Keep", ToolTip = "Root motion offsets accumulated during the section are preserved after it ends; the actor remains at the moved-to location.")
 };
 
 USTRUCT()
