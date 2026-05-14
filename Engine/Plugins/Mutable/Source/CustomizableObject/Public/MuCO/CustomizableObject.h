@@ -215,7 +215,7 @@ public:
 	
 	/** true to use the Reference Skeletal Mesh as a placeholder while the Generated Skeletal Mesh is not ready.
 	  * If false, a null mesh will be used to replace the discarded mesh due to 'ReplaceDiscardedWithReferenceMesh' being enabled. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, DisplayName = "Use Reference Skeletal Mesh As Placeholder")
 	bool bEnableUseRefSkeletalMeshAsPlaceholder = true;
 	
 	/** If true, reuse previously generated USkeletalMesh (if still valid and the the number of LOD have not changed)

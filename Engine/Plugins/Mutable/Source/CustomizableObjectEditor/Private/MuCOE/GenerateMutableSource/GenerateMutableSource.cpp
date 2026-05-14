@@ -150,8 +150,8 @@ void FMutableCompilationContext::Log(const FText& Message, const UObject* Contex
 }
 
 
-FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions)
-	: Object(InObject)
+FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InRootObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions)
+	: RootObject(InRootObject)
 	, Options(InOptions)
 	, WeakCompiler(InCompiler)
 {
@@ -178,7 +178,7 @@ FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(UE::Mut
 
 FString FMutableCompilationContext::GetObjectName() const
 {
-	return GetNameSafe(Object.Get());
+	return GetNameSafe(RootObject.Get());
 }
 
 
@@ -1298,7 +1298,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 
 		// Set the RefSkeletalMesh
 		if (!GenerationContext.CompilationContext->Options.TargetPlatform->IsClientOnly()
-			|| GenerationContext.CompilationContext->Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+			|| GenerationContext.CompilationContext->RootObject->bEnableUseRefSkeletalMeshAsPlaceholder)
 		{
 			Data.SkeletalMesh = RefSkeletalMesh;
 		}

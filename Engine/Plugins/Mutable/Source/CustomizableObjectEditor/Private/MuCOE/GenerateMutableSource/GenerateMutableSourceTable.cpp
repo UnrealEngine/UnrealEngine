@@ -37,7 +37,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 	
 	FString ColumnPropertyName = ColumnProperty->GetAuthoredName();
 
-	const bool bIgnoreMissingData = GenerationContext.CompilationContext->Object->GetPrivate()->bDisableTableMissingDataWarning;
+	const bool bIgnoreMissingData = GenerationContext.CompilationContext->RootObject->GetPrivate()->bDisableTableMissingDataWarning;
 
 	// Getting property type
 	if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
@@ -304,7 +304,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				return false;
 			}
 
-			const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext->Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
+			const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext->RootObject->GetPrivate()->IsTableMaterialsParentCheckDisabled();
 			const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && MaterialInstance
 												 && ReferenceMaterial->GetMaterial() != MaterialInstance->GetMaterial();
 

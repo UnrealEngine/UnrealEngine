@@ -534,7 +534,7 @@ uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key);
 struct FMutableCompilationContext
 {
 	/** */
-	TStrongObjectPtr<const UCustomizableObject> Object;
+	TStrongObjectPtr<const UCustomizableObject> RootObject;
 		
 	/** Compilation options, including target platform. */
 	FCompilationOptions Options;
@@ -560,7 +560,7 @@ private:
 
 public:
 
-	FMutableCompilationContext(const UCustomizableObject* InObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions);
+	FMutableCompilationContext(const UCustomizableObject* InRootObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions);
 
 	/** Return the name of the current customizable object, for logging purposes. */
 	FString GetObjectName() const;

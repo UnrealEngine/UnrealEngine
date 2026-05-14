@@ -31,12 +31,21 @@ void FCustomizableObjectDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 	{
 		CustomizableObject = Cast<UCustomizableObject>(DetailsView->GetSelectedObjects()[0].Get());
 	}
-
-	IDetailCategoryBuilder& CompileOptions = DetailBuilder.EditCategory("CompileOptions");
-
-	DetailBuilder.HideProperty("States");
+	
 	DetailBuilder.HideProperty("CustomizableObjectClassTags");
 	DetailBuilder.HideProperty("PopulationClassTags");
+
+	if (CustomizableObject && CustomizableObject->IsChildObject())
+	{
+		DetailBuilder.HideProperty("bEnableRealTimeMorphTargets");
+		DetailBuilder.HideProperty("bEnable16BitBoneWeights");
+		DetailBuilder.HideProperty("bEnableAltSkinWeightProfiles");
+		DetailBuilder.HideProperty("bEnablePhysicsAssetMerge");
+		DetailBuilder.HideProperty("bEnableAnimBpPhysicsAssetsManipulation");
+		DetailBuilder.HideProperty("bDisableTableMaterialsParentCheck");
+		DetailBuilder.HideProperty("bEnableMeshCache");
+		DetailBuilder.HideProperty("bEnableUseRefSkeletalMeshAsPlaceholder");
+	}
 
 	TSharedRef<IPropertyHandle> VersionBridgeProperty = DetailBuilder.GetProperty("VersionBridge");
 
