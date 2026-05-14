@@ -922,9 +922,12 @@ public:
 	bool IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
-	 * Update the currently active preview material for the character
+	 * Update the currently active preview material for the character.
+	 *
+	 * @param bWritePersistentState  When true (default), the new preview material is written to UMetaHumanCharacter::PreviewMaterialType and the asset package
+	 *                               is marked dirty. Pass false for transient/visualization-only.
 	 */
-	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const;
+	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial, bool bWritePersistentState = true) const;
 
 	/*
 	* Update translucency on matcap material used in Import Tool, this won't work if character doesn't have matcap material applied
