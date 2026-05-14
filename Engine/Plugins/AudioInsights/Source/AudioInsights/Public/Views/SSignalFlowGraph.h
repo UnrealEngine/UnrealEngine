@@ -253,7 +253,7 @@ namespace UE::Audio::Insights
 		TSet<FSignalFlowEntryKey> DirectlySoloedSubmixes;
 #endif // MUTE_SOLO_ENABLED
 
-		EOrientation Orientation = EOrientation::Orient_Vertical;
+		EOrientation Orientation = EOrientation::Orient_Horizontal;
 
 		FGraphLimits CachedGraphWidthLimits;
 		TArray<struct TreeDepthPair> CachedTreeDepthPairs;
