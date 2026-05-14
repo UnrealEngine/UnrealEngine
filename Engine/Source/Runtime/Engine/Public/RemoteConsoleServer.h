@@ -53,6 +53,9 @@ public:
 	 *  where it is sent as a single write(). Not robust against TCP fragmentation. */
 	static ENGINE_API bool IsHandshake(FAnsiStringView Data);
 
+	/** CVar toggable. */
+	static ENGINE_API bool IsEnabled();
+
 	/** Blocks calling thread for the connection lifetime. */
 	static ENGINE_API void HandleConnection(ITransport& Transport);
 
