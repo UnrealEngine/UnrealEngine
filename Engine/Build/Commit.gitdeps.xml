@@ -99573,6 +99573,7 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/RealtimeMono/GenericRigSolver.uasset" Hash="bf4555a14654a0a26b095e45ed3ea9d48cfcf67e" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/RealtimeMono/HeadPoseTracker.uasset" Hash="fefc93523a3340a3d1bb1e0d924ba416f3c06081" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/RealtimeMono/StereoHMCRigSolver.uasset" Hash="15cd9ea960ceb78419c511fcc64aa623ab14efe7" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Body.dna" Hash="ba32b5653ff4ad08b0ed69562ffc52158bb85aa2" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Face.dna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/body_head_combined.dna" Hash="5a3a99bcaf061089bc030c8979dc41df1ad35733" />
