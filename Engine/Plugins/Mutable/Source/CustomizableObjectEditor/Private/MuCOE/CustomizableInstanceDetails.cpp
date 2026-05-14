@@ -100,12 +100,7 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	check(EditorPtr.IsValid());
 
 	WeakEditor = EditorPtr.ToWeakPtr();
-
-	if (CustomInstance->GetPrivate()->IsSelectedParameterProfileDirty())
-	{
-		CustomInstance->GetPrivate()->SaveParametersToProfile(CustomInstance->GetPrivate()->SelectedProfileIndex);
-	}
-
+	
 	// Delegate to refresh the details when the instance has finished the Update
 	CustomInstance->UpdatedNativeDelegate.AddSP(this, &FCustomizableInstanceDetails::InstanceUpdated);
 	CustomInstance->GetPrivate()->OnInstanceTransactedDelegate.AddSP(this, &FCustomizableInstanceDetails::OnInstanceTransacted);
@@ -150,20 +145,6 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	.HAlign(EHorizontalAlignment::HAlign_Fill)
 	[
 		GenerateStateSelector()
-	];
-
-	// Profile Selector Widget
-	VisibilitySettingsCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_InstanceProfileSelector", "Preview Instance Parameter Profiles"))
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("ProfileSelector_Text","Parameter Profile"))
-		.ToolTipText(LOCTEXT("ProfileSelector_Tooltip", "Select a profile to save the parameter options selected."))
-	]
-	.ValueContent()
-	.HAlign(EHorizontalAlignment::HAlign_Fill)
-	[
-		GenerateInstanceProfileSelector()
 	];
 
 	// Only Runtime FParameters Option
@@ -395,198 +376,6 @@ void FCustomizableInstanceDetails::OnStateComboBoxSelectionChanged(TSharedPtr<FS
 		CustomInstance->Modify();
 		CustomInstance->SetCurrentState(*Selection);
 		UpdateInstance();
-
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
-	}
-}
-
-
-// INSTANCE PROFILE SELECTOR -----------------------------------------------------------------------------------------------------------------
-
-TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateInstanceProfileSelector()
-{
-	UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-	const int32 ProfileIdx = CustomInstance->GetPrivate()->SelectedProfileIndex;
-
-	ParameterProfileNames.Emplace(MakeShared<FString>("None"));
-	TSharedPtr<FString> CurrentProfileName = ParameterProfileNames.Last();
-
-	for (FProfileParameterDat& Profile : CustomInstance->GetCustomizableObject()->GetPrivate()->GetInstancePropertiesProfiles())
-	{
-		ParameterProfileNames.Emplace(MakeShared<FString>(Profile.ProfileName));
-
-		if (ProfileIdx != INDEX_NONE)
-		{
-			const FProfileParameterDat CurrentInstanceProfile = CustomizableObject->GetPrivate()->GetInstancePropertiesProfiles()[ProfileIdx];
-
-			if (Profile.ProfileName == CurrentInstanceProfile.ProfileName)
-			{
-				CurrentProfileName = ParameterProfileNames.Last();
-			}
-		}
-	}
-
-	ParameterProfileNames.Sort([](const TSharedPtr<FString>& LHS, const TSharedPtr<FString>& RHS)
-	{
-		return *LHS < *RHS;
-	});
-
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		[
-			SNew(STextComboBox)
-			.OptionsSource(&ParameterProfileNames)
-			.OnSelectionChanged(this, &FCustomizableInstanceDetails::OnProfileSelectedChanged)
-			.ToolTipText(FText::FromString(ParameterProfileNames.Num() > 1 ? FString("Select an existing profile") : FString("No profiles are available")))
-			.InitiallySelectedItem(CurrentProfileName)
-			.IsEnabled(ParameterProfileNames.Num() > 1)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("AddButtonLabel", " + "))
-			.ToolTipText(FText::FromString(CustomInstance->HasAnyParameters() ? FString("Add new profile") : FString("Create a profile functionality is not available, no parameters were found.")))
-			.IsEnabled(CustomInstance->HasAnyParameters())
-			.IsFocusable(false)
-			.OnClicked(this, &FCustomizableInstanceDetails::CreateParameterProfileWindow)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("RemoveButtonLabel", " - "))
-			.ToolTipText(FText::FromString(CustomInstance->HasAnyParameters() ? FString("Delete selected profile") : FString("Delete selected profile functionality is not available, no profile is selected.")))
-			.IsEnabled(CustomInstance->GetPrivate()->SelectedProfileIndex != INDEX_NONE)
-			.IsFocusable(false)
-			.OnClicked(this, &FCustomizableInstanceDetails::RemoveParameterProfile)
-		];
-}
-
-
-class SProfileParametersWindow : public SWindow
-{
-public:
-	SLATE_BEGIN_ARGS(SProfileParametersWindow) {}
-		SLATE_ARGUMENT(FText, DefaultAssetPath)
-		SLATE_ARGUMENT(FText, DefaultFileName)
-	SLATE_END_ARGS()
-
-	SProfileParametersWindow() : UserResponse(EAppReturnType::Cancel) {}
-	void Construct(const FArguments& InArgs);
-
-public:
-	/** Displays the dialog in a blocking fashion */
-	EAppReturnType::Type ShowModal();
-
-	/** FileName getter */
-	FString GetFileName() const { return FileName.ToString(); }
-
-protected:
-
-	//FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-	FReply OnButtonClick(EAppReturnType::Type ButtonID);
-	void OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo);
-	
-	EAppReturnType::Type UserResponse;
-	FText AssetPath;
-	FText FileName;
-
-public:
-	TWeakObjectPtr<UCustomizableObjectInstance> CustomInstance;
-
-	FCustomizableInstanceDetails* InstanceDetails = nullptr;
-};
-
-
-FReply FCustomizableInstanceDetails::CreateParameterProfileWindow()
-{
-	const TSharedRef<SProfileParametersWindow> FolderDlg =
-		SNew(SProfileParametersWindow)
-		.DefaultAssetPath(LOCTEXT("DefaultAssethPath", "/Game"))
-		.DefaultFileName(FText::FromString("ProfileParameterData"));
-
-	FolderDlg->CustomInstance = CustomInstance;
-	FolderDlg->InstanceDetails = this;
-	FolderDlg->Construct(SProfileParametersWindow::FArguments());
-	FolderDlg->ShowModal();
-
-	return FReply::Handled();
-}
-
-
-FReply FCustomizableInstanceDetails::RemoveParameterProfile()
-{
-	UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-
-	const int32 ProfileIdx = CustomInstance->GetPrivate()->SelectedProfileIndex;
-
-	if (ProfileIdx == INDEX_NONE)
-	{
-		return FReply::Handled();
-	}
-
-	//TODO(Max):UE-212345
-	//BeginTransaction(LOCTEXT("OnStateSelectionChanged", "Remove Profile"), true);
-
-	TArray<FProfileParameterDat>& Profiles = CustomizableObject->GetPrivate()->GetInstancePropertiesProfiles();
-
-	Profiles.RemoveAt(ProfileIdx);
-	CustomInstance->GetPrivate()->SelectedProfileIndex = INDEX_NONE;
-	CustomizableObject->Modify();
-
-	UpdateInstance();
-
-	//TODO(Max):UE-212345
-	//EndTransaction();
-
-	// Non-continuous change: collect garbage.
-	GEngine->ForceGarbageCollection();
-
-	return FReply::Handled();
-}
-
-
-void FCustomizableInstanceDetails::OnProfileSelectedChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	if (Selection.IsValid())
-	{
-		const int32 ProfileIdx = CustomInstance->GetPrivate()->SelectedProfileIndex;
-		if (CustomInstance->GetPrivate()->IsSelectedParameterProfileDirty())
-		{
-			CustomInstance->GetPrivate()->SaveParametersToProfile(ProfileIdx);
-		}
-
-		//TODO(Max):UE-212345
-		//BeginTransaction(LOCTEXT("OnStateSelectionChanged", "Select Profile"), true);
-
-		if (*Selection == "None")
-		{
-			CustomInstance->GetPrivate()->SelectedProfileIndex = INDEX_NONE;
-		}
-		else
-		{
-			//Set selected profile
-			TArray<FProfileParameterDat>& Profiles = CustomInstance->GetCustomizableObject()->GetPrivate()->GetInstancePropertiesProfiles();
-			for (int32 Idx = 0; Idx < Profiles.Num(); ++Idx)
-			{
-				if (Profiles[Idx].ProfileName == *Selection)
-				{
-					CustomInstance->GetPrivate()->SelectedProfileIndex = Idx;
-					break;
-				}
-			}
-		}
-
-		CustomInstance->GetPrivate()->LoadParametersFromProfile(CustomInstance->GetPrivate()->SelectedProfileIndex);
-		UpdateInstance();
-
-		//TODO(Max):UE-212345
-		//EndTransaction();
 
 		// Non-continuous change: collect garbage.
 		GEngine->ForceGarbageCollection();
@@ -2509,7 +2298,6 @@ FReply FCustomizableInstanceDetails::OnResetAllParameters()
 
 	CustomInstance->SetDefaultValues();
 
-	CustomInstance->GetPrivate()->SelectedProfileIndex = INDEX_NONE;
 	UpdateInstance();
 
 	// Non-continuous change: collect garbage.
@@ -2551,9 +2339,6 @@ void FCustomizableInstanceDetails::BeginTransaction(const FText& TransactionDesc
 void FCustomizableInstanceDetails::EndTransaction()
 {
 	Transaction.Reset();
-
-	//TODO(Max):UE-212345
-	CustomInstance->GetPrivate()->SetSelectedParameterProfileDirty();
 }
 
 
@@ -2567,158 +2352,6 @@ void FCustomizableInstanceDetails::OnInstanceTransacted(const FTransactionObject
 		// We want to make sure that the gizom is hidden when we do an undo/redo transaction
 		GetEditorChecked()->HideGizmo();
 	}
-}
-
-
-// PROFILES WINDOW -----------------------------------------------------------------------------------------------------------------
-
-void SProfileParametersWindow::Construct(const FArguments& InArgs)
-{
-	if (AssetPath.IsEmpty())
-	{
-		AssetPath = FText::FromString(TEXT("/Game/"));
-	}
-
-	FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-	SWindow::Construct(SWindow::FArguments()
-	.Title(LOCTEXT("SSelectFolderDlg_Title", "Add a name to the new profile"))
-	.SupportsMinimize(false)
-	.SupportsMaximize(false)
-	.ClientSize(FVector2D(450, 85))
-	[
-		SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot() // Add user input block
-		.Padding(2)
-		[
-			SNew(SBorder)
-			.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("CustomizableProfileName", "Customizable Profile Name"))
-					.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SEditableTextBox)
-					.Text(InArgs._DefaultFileName)
-					.OnTextCommitted(this, &SProfileParametersWindow::OnNameChange)
-					.MinDesiredWidth(250)
-				]
-			]
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Right)
-		.Padding(5)
-		[
-			SNew(SUniformGridPanel)
-			.SlotPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.SlotPadding"))
-			.MinDesiredSlotWidth(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotWidth"))
-			.MinDesiredSlotHeight(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotHeight"))
-			+ SUniformGridPanel::Slot(0, 0)
-			[
-				SNew(SButton)
-				.HAlign(HAlign_Center)
-				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("OK", "OK"))
-				.OnClicked(this, &SProfileParametersWindow::OnButtonClick, EAppReturnType::Ok)
-			]
-			+ SUniformGridPanel::Slot(1, 0)
-			[
-				SNew(SButton)
-				.HAlign(HAlign_Center)
-				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("Cancel", "Cancel"))
-				.OnClicked(this, &SProfileParametersWindow::OnButtonClick, EAppReturnType::Cancel)
-			]
-		]
-	]);
-}
-
-
-EAppReturnType::Type SProfileParametersWindow::ShowModal()
-{
-	GEditor->EditorAddModalWindow(SharedThis(this));
-
-	return UserResponse;
-}
-
-
-void SProfileParametersWindow::OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo)
-{
-	if (CommitInfo == ETextCommit::OnEnter)
-	{
-		FileName = NewName;
-		
-		RequestDestroyWindow();
-
-		//TODO(Max):UE-212345
-		//const FScopedTransaction Transaction(LOCTEXT("OnEnterAddProfile", "Add Profile"));
-		
-		UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-		//CustomizableObject->Modify();
-
-		CustomizableObject->GetPrivate()->AddNewParameterProfile(GetFileName(), *CustomInstance.Get());
-
-		if (CustomInstance->GetPrivate()->bSelectedProfileDirty && CustomInstance->GetPrivate()->SelectedProfileIndex != INDEX_NONE)
-		{
-			CustomInstance->GetPrivate()->SaveParametersToProfile(CustomInstance->GetPrivate()->SelectedProfileIndex);
-		}
-		CustomInstance->GetPrivate()->SelectedProfileIndex = CustomizableObject->GetPrivate()->GetInstancePropertiesProfiles().Num() - 1;
-
-		if (InstanceDetails)
-		{
-			InstanceDetails->Refresh();
-		}
-	}
-	else
-	{
-		FileName = NewName;
-	}
-}
-
-
-FReply SProfileParametersWindow::OnButtonClick(EAppReturnType::Type ButtonID)
-{
-	if (ButtonID == EAppReturnType::Ok)
-	{
-		UserResponse = ButtonID;
-
-		RequestDestroyWindow();
-
-		//TODO(Max):UE-212345
-		//const FScopedTransaction Transaction(LOCTEXT("OnOkAddProfile", "Add Profile"));
-		
-		UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-		CustomizableObject->GetPrivate()->AddNewParameterProfile(GetFileName(), *CustomInstance.Get());
-
-		if (CustomInstance->GetPrivate()->bSelectedProfileDirty && CustomInstance->GetPrivate()->SelectedProfileIndex != INDEX_NONE)
-		{
-			CustomInstance->GetPrivate()->SaveParametersToProfile(CustomInstance->GetPrivate()->SelectedProfileIndex);
-		}
-		CustomInstance->GetPrivate()->SelectedProfileIndex = CustomizableObject->GetPrivate()->GetInstancePropertiesProfiles().Num() - 1;
-
-		if (InstanceDetails)
-		{
-			InstanceDetails->Refresh();
-		}
-	}
-	else if (ButtonID == EAppReturnType::Cancel)
-	{
-		UserResponse = ButtonID;
-
-		RequestDestroyWindow();
-	}
-	return FReply::Handled();
 }
 
 

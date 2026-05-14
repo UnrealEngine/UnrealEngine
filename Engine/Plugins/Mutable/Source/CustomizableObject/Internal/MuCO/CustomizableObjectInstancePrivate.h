@@ -221,17 +221,7 @@ public:
 	UE_API FCustomizableInstanceComponentData& GetComponentData(UE::Mutable::Private::FComponentId ComponentId);
 	
 	UE_API void InvalidateGeneratedData();
-
-	UE_API bool LoadParametersFromProfile(int32 ProfileIndex);
 	
-	UE_API bool SaveParametersToProfile(int32 ProfileIndex);
-	
-	UE_API bool MigrateProfileParametersToCurrentInstance(int32 ProfileIndex);
-
-	UE_API void SetSelectedParameterProfileDirty();
-
-	UE_API bool IsSelectedParameterProfileDirty() const;
-
 	UE_API int32 GetState() const;
 
 	UE_API void SetState(int32 InState);
@@ -287,12 +277,6 @@ public:
 	bool bShowUISections = false;
 	bool bShowUIThumbnails = false;
 
-#if WITH_EDITOR
-	/** Profile index the instance parameters are in and if the profile needs to be refreshed */
-	int32 SelectedProfileIndex = INDEX_NONE;
-	bool bSelectedProfileDirty = false;
-#endif 
-	
 #if WITH_EDITORONLY_DATA
 	/** Preview Instance Properties search box filter. Saved here to avoid losing the text during UI refreshes. */
 	FText ParametersSearchFilter;
