@@ -7,6 +7,8 @@
 #include "IPropertyUtilities.h"
 #include "IDetailGroup.h"
 
+#define LOCTEXT_NAMESPACE "SMetaHumanPreviewSceneDetailCustomization"
+
 TSharedRef<IDetailCustomization> FMetaHumanPreviewSceneCustomization::MakeInstance()
 {
 	return MakeShareable(new FMetaHumanPreviewSceneCustomization());
@@ -29,8 +31,15 @@ void FMetaHumanPreviewSceneCustomization::CustomizeDetails(IDetailLayoutBuilder&
 				return false;
 			});
 
-		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Animation", FText::GetEmpty(), ECategoryPriority::Default);
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Animation", LOCTEXT("AnimationCategory", "Animation"), ECategoryPriority::Default);
 		TSharedPtr<IPropertyHandle> AnimationControllerHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, AnimationController));
 		Category.AddProperty(AnimationControllerHandle).IsEnabled(IsEnabled);
+
+		DetailBuilder.EditCategory("FaceAnimation", LOCTEXT("FaceAnimationCategory", "Face Animation"));
+		DetailBuilder.EditCategory("BodyAnimation", LOCTEXT("BodyAnimationCategory", "Body Animation"));
+		DetailBuilder.EditCategory("Grooms", LOCTEXT("GroomsCategory", "Grooms"));
+		DetailBuilder.EditCategory("Outfit Clothing", LOCTEXT("OutfitClothingCategory", "Outfit Clothing"));
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
