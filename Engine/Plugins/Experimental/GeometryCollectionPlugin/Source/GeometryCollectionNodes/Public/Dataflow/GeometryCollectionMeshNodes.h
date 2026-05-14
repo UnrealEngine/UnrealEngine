@@ -350,11 +350,13 @@ public:
 
 };
 
+
 /**
+ *
  * Converts a DynamicMesh to a Collection
- * DEPRECATED 5.8 - use FMeshToCollectionDataflowNode_v2 instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FMeshToCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -379,7 +381,7 @@ public:
 
 	/** Vertices closer than this distance are considered to be overlapping */
 	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
-	float ConnectVerticesThreshold = 0.001;
+	float ConnectVerticesThreshold = 0.001f;
 
 	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
 	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
@@ -392,55 +394,9 @@ public:
 	FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
 };
 
-/**
- * Converts a DynamicMesh to a Collection
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FMeshToCollectionDataflowNode_v2 : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshToCollectionDataflowNode_v2, "MeshToCollection", "Mesh|Utilities", "")
-
-private:
-	/** DynamicMesh to convert */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	TObjectPtr<UDataflowMesh> Mesh;
-
-	/** Output Collection */
-	UPROPERTY(meta = (DataflowOutput))
-	FManagedArrayCollection Collection;
-
-	/** Material array output */
-	UPROPERTY(meta = (DataflowOutput))
-	TArray<TObjectPtr<UMaterialInterface>> Materials;
-
-	/** Whether to split the mesh into multiple bones based on the mesh connectivity */
-	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (DataflowInput));
-	bool bSplitIslands = false;
-
-	/** Whether to consider coincident vertices as connected even if the topology does not connect them */
-	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands"));
-	bool bConnectIslandsByVertexOverlap = false;
-
-	/** Vertices closer than this distance are considered to be overlapping */
-	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
-	float ConnectVerticesThreshold = 0.001;
-
-	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
-	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
-	float VertexToSurfaceBridgeDistance = 0.f;
-
-	/** Whether to add a root cluster for the single mesh case. Note if the mesh is split, the root cluster will always be added. */
-	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
-	bool bAddClusterRootForSingleMesh = false;
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-public:
-	FMeshToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-};
 
 /**
  *
@@ -816,7 +772,7 @@ private:
 
 	/** Vertices closer than this distance are considered to be overlapping */
 	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0, EditCondition = "SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap"));
-	float ConnectVerticesThreshold = 0.001;
+	float ConnectVerticesThreshold = 0.001f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
