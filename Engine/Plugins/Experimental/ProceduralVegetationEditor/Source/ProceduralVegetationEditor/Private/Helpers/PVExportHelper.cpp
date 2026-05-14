@@ -253,10 +253,61 @@ namespace PV::Export::Internal
 		if (Package == nullptr)
 		{
 			Package = CreatePackage(*LongPackageName);
+		}
+
+		// LoadPackage can return an in-memory UPackage stub even when no file exists on disk
+		// (e.g. left behind by a prior failed LoadObject on the same path), so it isn't a
+		// reliable signal that the asset is already saved. DoesPackageExist consults disk truth.
+		if (!FPackageName::DoesPackageExist(LongPackageName))
+		{
 			Package->SetPackageFlags(PKG_NewlyCreated);
 		}
 		
 		return Package;
+	}
+
+	bool IsEngineContentPath(const FString& InPackageOrObjectPath)
+	{
+		return InPackageOrObjectPath.StartsWith(TEXT("/Engine/"));
+	}
+
+	// Resolves the parent package path under which a generated companion mesh
+	// for FoliageInstancePackagePath should live.
+	//   - Non-engine source: original long package path (sibling to the source asset).
+	//   - Engine source:     "<ExportMeshParent>/<ExportMeshShortName>_NaniteParts/Engine/<rest of source dir>".
+	//                        Engine content is read-only on disk under Perforce, so the companion
+	//                        mesh must be rebased into the user's project. The "Engine/" segment is
+	//                        preserved so the origin is visible in the Content Browser and so
+	//                        same-named assets in different engine folders do not collide.
+	FString ResolveGeneratedMeshParentPath(
+		const FString& FoliageInstancePackagePath,
+		const FString& ExportMeshPackageName)
+	{
+		const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
+
+		if (!IsEngineContentPath(FoliageInstancePackagePath))
+		{
+			return LongFoliagePackagePath;
+		}
+
+		const FString ExportParent    = FPackageName::GetLongPackagePath(ExportMeshPackageName);
+		const FString ExportShortName = FPackageName::GetShortName(ExportMeshPackageName);
+
+		FString RelativeEngineDir = LongFoliagePackagePath;
+		RelativeEngineDir.RemoveFromStart(TEXT("/"));
+
+		return FPaths::Combine(ExportParent, ExportShortName + TEXT("_NaniteParts"), RelativeEngineDir);
+	}
+
+	void DeletePackage(UPackage* InPackage)
+	{
+		TArray<UObject*> PackageObjects;
+		GetObjectsWithPackage(InPackage, PackageObjects, EGetObjectsFlags::None);
+		for (UObject* ExistingObject : PackageObjects)
+		{
+			ExistingObject->MarkAsGarbage();
+			IAssetRegistry::Get()->AssetDeleted(ExistingObject);
+		}
 	}
  
 	void ReplaceAssetInPackage(const TObjectPtr<UObject>& NewObject)
@@ -701,7 +752,8 @@ namespace PV::Export::Internal
 			}
  
 			const FString FoliageInstancePackagePath = FPackageName::ObjectPathToPackageName(FoliageInstanceObjectPath);
-			const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
+			const FString LongFoliagePackagePath = Internal::ResolveGeneratedMeshParentPath(
+				FoliageInstancePackagePath, StaticMesh->GetOutermost()->GetName());
 			const FString ShortFoliagePackageName = FPackageName::GetShortName(FoliageInstancePackagePath);
  
 			const FString StaticMeshName = "SKM_" + ShortFoliagePackageName;
@@ -757,13 +809,31 @@ namespace PV::Export::Internal
 				PartMaterials.Add(Material.MaterialInterface);
 			}
  
-			EGeometryScriptOutcomePins Output;
-			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(PartMaterials, PartStaticMesh->GetNaniteSettings(), NaniteVoxelsSupported() ? ENaniteShapePreservation::Voxelize : ENaniteShapePreservation::PreserveArea);
+			const FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(
+				PartMaterials, 
+				PartStaticMesh->GetNaniteSettings(), 
+				NaniteVoxelsSupported() ? ENaniteShapePreservation::Voxelize : ENaniteShapePreservation::PreserveArea
+			);
  
 			TObjectPtr<UDynamicMesh> DynamicMesh = NewObject<UDynamicMesh>();
 			DynamicMesh->SetMesh(MoveTemp(PartDynamicMesh));
  
-			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(DynamicMesh, PartStaticMesh, Options, {}, Output);
+			EGeometryScriptOutcomePins Output;
+			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
+				DynamicMesh, 
+				PartStaticMesh, 
+				Options, 
+				{}, 
+				Output
+			);
+
+			if (Output != EGeometryScriptOutcomePins::Success)
+			{
+				OutModifiedPackages.Remove(StaticMeshPackage);
+				PartStaticMesh->MarkAsGarbage();
+				StaticMeshPackage->MarkAsGarbage();
+				continue;
+			}
  
 			AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
 		}
@@ -822,7 +892,8 @@ namespace PV::Export::Internal
 			}
  
 			const FString FoliageInstancePackagePath = FPackageName::ObjectPathToPackageName(FoliageInstanceObjectPath);
-			const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
+			const FString LongFoliagePackagePath = Internal::ResolveGeneratedMeshParentPath(
+				FoliageInstancePackagePath, SkeletalMesh->GetOutermost()->GetName());
 			const FString ShortFoliagePackageName = FPackageName::GetShortName(FoliageInstancePackagePath);
  
 			const FString SkeletalMeshName = "SKM_" + ShortFoliagePackageName;
@@ -850,17 +921,20 @@ namespace PV::Export::Internal
 						PartSkeletalMesh = nullptr;
 					}
 				}
-
-				if (PartSkeletalMesh)
-				{
-					AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
-					continue;
-				}
 			}
+
+			const auto DeleteNewlyCreatedPackage = [&](UPackage* InPackage)
+			{
+				if (InPackage && OutModifiedPackages.Remove(InPackage) > 0)
+				{
+					DeletePackage(InPackage);
+				}
+			};
  
+			UPackage* SkeletonPackage = nullptr;
 			if (!Skeleton)
 			{
-				UPackage* SkeletonPackage = Internal::CreateAssetPackage(*SkeletonPackagePath);
+				SkeletonPackage = Internal::CreateAssetPackage(*SkeletonPackagePath);
 				OutModifiedPackages.Add(SkeletonPackage);
  
 				Skeleton = NewObject<USkeleton>(SkeletonPackage, FName(SkeletonName), RF_Standalone | RF_Public);
@@ -877,6 +951,7 @@ namespace PV::Export::Internal
 				const TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 				if (!PartStaticMesh)
 				{
+					DeleteNewlyCreatedPackage(SkeletonPackage);
 					UE_LOGF(LogProceduralVegetationEditor, Warning, "Could not find foliage instance %ls", *FoliageInstanceObjectPath);
 					continue;
 				}
@@ -886,20 +961,13 @@ namespace PV::Export::Internal
 				UE::Conversion::FStaticMeshConversionOptions Options;
 				if (!StaticMeshToDynamicMesh(PartStaticMesh, PartDynamicMesh, OutErrorMessage, Options))
 				{
+					DeleteNewlyCreatedPackage(SkeletonPackage);
 					UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to convert foliage instance \"%ls\" to dynamic mesh", *FoliageInstancePackagePath);
 					continue;
 				}
  
 				UPackage* SkeletalMeshPackage = Internal::CreateAssetPackage(*SkeletalMeshPackagePath);
 				OutModifiedPackages.Add(SkeletalMeshPackage);
- 
-				if (!Skeleton)
-				{
-					UPackage* SkeletonPackage = Internal::CreateAssetPackage(*SkeletonPackagePath);
-					OutModifiedPackages.Add(SkeletonPackage);
-					Skeleton = NewObject<USkeleton>(SkeletonPackage, FName(SkeletonName), RF_Standalone | RF_Public);
-				}
- 
 				PartSkeletalMesh = NewObject<USkeletalMesh>(SkeletalMeshPackage, FName(SkeletalMeshName), RF_Standalone | RF_Public);
 				PartSkeletalMesh->SetSkeleton(Skeleton);
  
@@ -909,7 +977,13 @@ namespace PV::Export::Internal
 					PartMaterials.Add(Material.MaterialInterface);
 				}
  
-				ConvertToDefaultSkeletalMesh(PartSkeletalMesh, PartDynamicMesh, PartMaterials);
+				if (!ConvertToDefaultSkeletalMesh(PartSkeletalMesh, PartDynamicMesh, PartMaterials))
+				{
+					UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to create part skeletal mesh %ls.", *PartSkeletalMesh->GetFullName());
+					DeleteNewlyCreatedPackage(SkeletalMeshPackage);
+					DeleteNewlyCreatedPackage(SkeletonPackage);
+					continue;
+				}
 			}
 			
 			AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
@@ -972,7 +1046,7 @@ namespace PV::Export::Internal
 		}
 	}
  
-	void ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh, FDynamicMesh3& Mesh, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
+	bool ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh, FDynamicMesh3& Mesh, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ConvertToDefaultSkeletalMesh);
  
@@ -1005,6 +1079,11 @@ namespace PV::Export::Internal
 			{},
 			Output
 		);
+
+		if (Output != EGeometryScriptOutcomePins::Success)
+		{
+			return false;
+		}
  
 		TObjectPtr<USkeleton> Skeleton = SkeletalMesh->GetSkeleton();
 		Skeleton->RecreateBoneTree(SkeletalMesh);
@@ -1031,6 +1110,13 @@ namespace PV::Export::Internal
 			{},
 			Output
 		);
+
+		if (Output != EGeometryScriptOutcomePins::Success)
+		{
+			return false;
+		}
+
+		return true;
 	}
  
 	void AddCollisionToStaticMesh(const FManagedArrayCollection& Collection, TObjectPtr<UStaticMesh> ExportMesh)
