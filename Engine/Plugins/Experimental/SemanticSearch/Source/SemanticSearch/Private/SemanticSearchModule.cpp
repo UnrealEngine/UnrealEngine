@@ -133,6 +133,11 @@ FString FSemanticSearchModule::GetPreProcessorFailedPath()
 	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("PreProcessorFailed.bin");
 }
 
+bool FSemanticSearchModule::IsIndexingInProgress() const
+{
+	return bIndexingInProgress.load(std::memory_order_acquire);
+}
+
 FSemanticSearchModule& FSemanticSearchModule::Get()
 {
 	static const FName ModuleName(TEXT("SemanticSearch"));
@@ -558,23 +563,27 @@ void FSemanticSearchModule::OnIndexingStarted()
 {
 	ClearIndexingPending();
 	++IndexingTotal;
+	bIndexingInProgress.store(true, std::memory_order_release);
 
-	if (!ProgressHandle.IsValid())
+	if (!IsRunningCommandlet())
 	{
-		ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
-			FText::FromString(FString::Printf(TEXT("Indexed 0/%d"), IndexingTotal)), IndexingTotal);
-
-		if (GEditor && !ProgressUpdateTimerHandle.IsValid())
+		if (!ProgressHandle.IsValid())
 		{
-			GEditor->GetTimerManager()->SetTimer(ProgressUpdateTimerHandle,
-				FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::UpdateProgressNotification),
-				0.1f, /*bLoop=*/true);
-		}
-	}
+			ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
+				FText::FromString(FString::Printf(TEXT("Processed 0/%d"), IndexingTotal)), IndexingTotal);
 
-	if (DismissTimerHandle.IsValid() && GEditor)
-	{
-		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
+			if (GEditor && !ProgressUpdateTimerHandle.IsValid())
+			{
+				GEditor->GetTimerManager()->SetTimer(ProgressUpdateTimerHandle,
+					FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::UpdateProgressNotification),
+					0.1f, /*bLoop=*/true);
+			}
+		}
+
+		if (DismissTimerHandle.IsValid() && GEditor)
+		{
+			GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
+		}
 	}
 }
 
@@ -582,32 +591,32 @@ void FSemanticSearchModule::OnBatchIndexingStarted(int32 Count)
 {
 	ClearIndexingPending();
 	IndexingTotal += Count;
+	bIndexingInProgress.store(true, std::memory_order_release);
 
-	if (!ProgressHandle.IsValid())
+	if (!IsRunningCommandlet())
 	{
-		ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
-			FText::FromString(FString::Printf(TEXT("Indexed 0/%d"), IndexingTotal)), IndexingTotal);
-
-		if (GEditor && !ProgressUpdateTimerHandle.IsValid())
+		if (!ProgressHandle.IsValid())
 		{
-			GEditor->GetTimerManager()->SetTimer(ProgressUpdateTimerHandle,
-				FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::UpdateProgressNotification),
-				0.1f, /*bLoop=*/true);
-		}
-	}
+			ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
+				FText::FromString(FString::Printf(TEXT("Processed 0/%d"), IndexingTotal)), IndexingTotal);
 
-	if (DismissTimerHandle.IsValid() && GEditor)
-	{
-		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
+			if (GEditor && !ProgressUpdateTimerHandle.IsValid())
+			{
+				GEditor->GetTimerManager()->SetTimer(ProgressUpdateTimerHandle,
+					FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::UpdateProgressNotification),
+					0.1f, /*bLoop=*/true);
+			}
+		}
+
+		if (DismissTimerHandle.IsValid() && GEditor)
+		{
+			GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
+		}
 	}
 }
 
 void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAssetIndexFailureReason Reason)
 {
-	if (!ProgressHandle.IsValid())
-	{
-		return;
-	}
 	AsyncTask(ENamedThreads::GameThread, [this, bSuccess, Epoch, Reason]()
 	{
 		if (Epoch != IndexingEpoch)
@@ -623,13 +632,14 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAss
 		{
 			++IndexingPreProcessorFailed;
 		}
+		else if (Reason == EAssetIndexFailureReason::Provider)
+		{
+			++IndexingFailed;
+		}
 		else
 		{
-			// Provider failures and the None-fallback outcomes (cancel, cache miss) both land here.
-			// Keeping None-reason outcomes out of the progress chip entirely would require propagating
-			// Reason through every OnIndexingFinished site; for now they count as "Failed" (matches
-			// historical behavior for the non-failure cases).
-			++IndexingFailed;
+			// Reason == None: cancellation or cache-miss-without-buildOnMiss.
+			--IndexingTotal;
 		}
 
 		const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
@@ -638,40 +648,30 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAss
 			FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 		}
 
-		if (DoneCount >= IndexingTotal && GEditor)
+		if (DoneCount >= IndexingTotal)
 		{
 			ResetHttpOverrides();
-			GEditor->GetTimerManager()->SetTimer(DismissTimerHandle,
-				FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::DismissProgressNotification),
-				5.0f, /*bLoop=*/false);
+			bIndexingInProgress.store(false, std::memory_order_release);
+			if (GEditor)
+			{
+				GEditor->GetTimerManager()->SetTimer(DismissTimerHandle,
+					FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::DismissProgressNotification),
+					5.0f, /*bLoop=*/false);
+			}
 		}
 	});
 }
 
 void FSemanticSearchModule::UpdateProgressNotification()
 {
-	if (!ProgressHandle.IsValid())
+	if (!ProgressHandle.IsValid() || IsRunningCommandlet())
 	{
 		return;
 	}
 
 	const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
-
-	// Keep the text short — the Slate progress notification has a narrow fixed width
-	// and longer formats (e.g. " | Failed N | Errors M") overflow the widget.
-	FString Text = FString::Printf(TEXT("Indexed %d/%d"), IndexingCompleted, IndexingTotal);
-	if (IndexingFailed > 0 && IndexingPreProcessorFailed > 0)
-	{
-		Text += FString::Printf(TEXT(" (%d failed, %d errors)"), IndexingFailed, IndexingPreProcessorFailed);
-	}
-	else if (IndexingFailed > 0)
-	{
-		Text += FString::Printf(TEXT(" (%d failed)"), IndexingFailed);
-	}
-	else if (IndexingPreProcessorFailed > 0)
-	{
-		Text += FString::Printf(TEXT(" (%d errors)"), IndexingPreProcessorFailed);
-	}
+	
+	FString Text = FString::Printf(TEXT("Processed %d/%d"), DoneCount, IndexingTotal);
 
 	FSlateNotificationManager::Get().UpdateProgressNotification(
 		ProgressHandle, DoneCount, IndexingTotal,
@@ -680,6 +680,16 @@ void FSemanticSearchModule::UpdateProgressNotification()
 
 void FSemanticSearchModule::DismissProgressNotification()
 {
+	if (IsRunningCommandlet())
+	{
+		IndexingTotal = 0;
+		IndexingCompleted = 0;
+		IndexingFailed = 0;
+		IndexingPreProcessorFailed = 0;
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
+		return;
+	}
+
 	if (ProgressUpdateTimerHandle.IsValid() && GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(ProgressUpdateTimerHandle);
@@ -690,8 +700,9 @@ void FSemanticSearchModule::DismissProgressNotification()
 		FSlateNotificationManager::Get().CancelProgressNotification(ProgressHandle);
 		ProgressHandle = FProgressNotificationHandle();
 	}
-
-	if (IndexingCompleted >= SaveIndexThreshold)
+	
+	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
+	if (PersistableOutcomes >= SaveIndexThreshold)
 	{
 		SaveIndex();
 	}
@@ -707,6 +718,7 @@ void FSemanticSearchModule::DismissProgressNotification()
 void FSemanticSearchModule::ResetProgressState()
 {
 	++IndexingEpoch;
+	bIndexingInProgress.store(false, std::memory_order_release);
 
 	if (GEditor)
 	{
@@ -844,6 +856,12 @@ void FSemanticSearchModule::CancelIndexing()
 		FSlateNotificationManager::Get().CancelProgressNotification(ProgressHandle);
 		ProgressHandle = FProgressNotificationHandle();
 	}
+	
+	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
+	if (PersistableOutcomes > 0 && !IsEngineExitRequested())
+	{
+		SaveIndex();
+	}
 
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
@@ -851,6 +869,8 @@ void FSemanticSearchModule::CancelIndexing()
 	ResetHttpOverrides();
 	IndexingPreProcessorFailed = 0;
 	ClearIndexingPending();
+
+	bIndexingInProgress.store(false, std::memory_order_release);
 
 	UE_LOG(LogSemanticSearch, Log, TEXT("CancelIndexing: Canceled all tasks (IndexId=%u)"),
 		FHybridSearchIndex::Get().GetIndexId());
@@ -1050,10 +1070,11 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 {
 	ResetProgressState();
-	FHybridSearchIndex::Get().ResetBM25AndFailedState();
-
+	
 	if (bForceBuild)
 	{
+		FHybridSearchIndex::Get().ResetBM25AndFailedState();
+		
 		// Clear cached build tasks so fresh DDC lookups are triggered
 		FAssetProcessorManager::Get().ClearBuildCache();
 
@@ -1198,9 +1219,18 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 					{
 						if (bBuildOnMiss)
 						{
-							UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
-								*Asset.GetObjectPathString(),
-								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+							if (IsPreProcessorFailure(Reason))
+							{
+								UE_LOG(LogSemanticSearch, Verbose, TEXT("Indexing failed for %s: %s"),
+									*Asset.GetObjectPathString(),
+									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+							}
+							else
+							{
+								UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+									*Asset.GetObjectPathString(),
+									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+							}
 						}
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}
@@ -1237,6 +1267,12 @@ void FSemanticSearchModule::RetrainIndex()
 
 void FSemanticSearchModule::SaveIndex()
 {
+	// Commandlet runs push to DDC only; no local .bin needed.
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	if (!Index.GetCachedIndexStats().bIsInitialized)
 	{
@@ -1300,6 +1336,7 @@ void FSemanticSearchModule::SearchAsync(
 	TConstArrayView<float> QueryEmbedding,
 	int32 K,
 	TConstArrayView<int64> IDFilter,
+	float DistanceCutoff,
 	TFunction<void(TArray<FHybridSearchResult>&&)> Callback)
 {
 	FHybridSearchIndex::Get().SearchAsync(
@@ -1307,6 +1344,7 @@ void FSemanticSearchModule::SearchAsync(
 		TArray<float>(QueryEmbedding),
 		K,
 		TArray<int64>(IDFilter),
+		DistanceCutoff,
 		MoveTemp(Callback));
 }
 

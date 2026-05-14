@@ -15,9 +15,11 @@ public class SemanticSearchEditorIntegrations : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Analytics",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"CoreUObject",
+				"Engine",
 				"SemanticSearch",
 				"Slate",
 				"SlateCore",

@@ -13,6 +13,8 @@
 #include "IO/IoHash.h"
 #include "TimerManager.h"
 
+#include <atomic>
+
 class UPackage;
 class FObjectPostSaveContext;
 
@@ -39,8 +41,9 @@ public:
 	virtual void RetrainIndex() override;
 	virtual void CancelIndexing() override;
 	virtual void SetIndexingPending() override;
+	virtual bool IsIndexingInProgress() const override;
 	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
-		int32 K, TConstArrayView<int64> IDFilter,
+		int32 K, TConstArrayView<int64> IDFilter, float DistanceCutoff,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
 
 private:
@@ -112,5 +115,8 @@ private:
 	TMap<int64, FIoHash> LoadedPackageHashes;
 	TMap<FName, FTimerHandle> PendingPackageSavedTimers;
 	bool bFilesLoaded = false;
+
+	/** Tracks whether a batch indexing operation is in flight (thread-safe, Slate-independent). */
+	std::atomic<bool> bIndexingInProgress{false};
 };
 }

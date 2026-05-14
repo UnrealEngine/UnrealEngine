@@ -38,8 +38,7 @@ public:
 	bool bAutoIndexCachedOnStartup = false;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
-		meta = (EditCondition = "bAutoIndexCachedOnStartup", EditConditionHides,
-			ToolTip = "When true, assets without cached embeddings are sent to the backend during auto-indexing on startup. When false, only DDC-cached assets are loaded. Ignored if Auto Index Cached On Startup is disabled. WARNING: This can be slow for large projects with many uncached assets."))
+		meta = (ToolTip = "When true, assets without cached embeddings are sent to the backend during auto-indexing on startup. When false, only DDC-cached assets are loaded. Ignored if Auto Index Cached On Startup is disabled. WARNING: This can be slow for large projects with many uncached assets."))
 	bool bAutoIndexUncachedOnStartup = false;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
@@ -78,12 +77,18 @@ public:
 	int32 RRFOversample = 3;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (EditCondition = "bEnableHybridSearch", EditConditionHides,
+			ClampMin = "0", ClampMax = "100",
+			ToolTip = "Minimum percentage of unique query terms a document must match to be returned by BM25. 0 = any term (pure OR), 100 = all terms (strict AND). Default 75 prevents single-term matches like 'green' from polluting results for queries like 'green chair'. Computed via ceiling, e.g. 75% of 4 terms requires 3."))
+	int32 BM25MinShouldMatchPercent = 75;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
 		meta = (ClampMin = "0.1", ClampMax = "3.0",
 			ToolTip = "Maximum L2 distance for a result to be considered a semantic match. Lower values are stricter. Results must pass this threshold OR have a BM25 keyword match to appear."))
-	float VectorDistanceCutoff = 1.2f;
+	float VectorDistanceCutoff = 1.0f;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Search",
 		meta = (ClampMin = "0.1", ClampMax = "3.0",
 			ToolTip = "Maximum L2 distance for 'Find Similar' results. Lower values are stricter."))
-	float SimilarityDistanceCutoff = 0.8f;
+	float SimilarityDistanceCutoff = 0.5f;
 };

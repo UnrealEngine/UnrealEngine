@@ -33,7 +33,14 @@ public:
 	virtual bool IsTrained() const override { return true; }
 	virtual void Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors) override;
 	virtual void Remove(TConstArrayView<int64> IDs) override;
-	virtual TArray<FSearchResult> Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter = {}) const override;
+	virtual void Search(
+		TConstArrayView<float> QueryVector,
+		int32 K,
+		const TSharedRef<const TArray<int64>>& IDFilter,
+		float DistanceCutoff,
+		TArray<uint32>& Scratch,
+		FGraphEventRef IndexReadCompleteEvent,
+		TFunction<void(TArray<FSearchResult>&&)> Continuation) const override;
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
 	virtual TArray<uint8> Serialize() const override;

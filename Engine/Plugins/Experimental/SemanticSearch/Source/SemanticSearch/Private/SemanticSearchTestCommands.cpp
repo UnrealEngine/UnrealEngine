@@ -187,7 +187,7 @@ static FAutoConsoleCommand TestSearchCommand(
 				}
 
 				FHybridSearchIndex::Get().SearchAsync(
-					FString(QueryText), TArray<float>(Response.Embedding), K, {},
+					FString(QueryText), TArray<float>(Response.Embedding), K, {}, TNumericLimits<float>::Max(),
 					[IDToPath](TArray<FHybridSearchResult>&& Results)
 					{
 						UE_LOGF(LogSemanticSearch, Log, "Top %d results:", Results.Num());

@@ -135,6 +135,7 @@ namespace UE::SemanticSearch
 	{
 		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->KeepAlive(); });
 		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Cancel(); });
+		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Wait(); });
 		BuildsJobs.Empty();
 	}
 
@@ -161,14 +162,6 @@ namespace UE::SemanticSearch
 			InApply);
 
 		return true;
-	}
-
-	bool FAssetProcessorManager::StarCachingAsset(FAssetData&& InAssetData)
-	{
-		return GetOrCreateTask(InAssetData, [](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
-		{
-			Task->CacheData();
-		});
 	}
 
 	bool FAssetProcessorManager::GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)

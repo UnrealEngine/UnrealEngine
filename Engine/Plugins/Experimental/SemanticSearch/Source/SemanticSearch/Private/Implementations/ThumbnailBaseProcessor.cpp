@@ -47,6 +47,12 @@ bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FM
 
 void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const
 {
+	if (IsEngineExitRequested())
+	{
+		OnRequestComplete(false, FCaptionRequest(), FString(), EAssetIndexFailureReason::None);
+		return;
+	}
+
 	FString PackagePath;
 	if (FPackageName::DoesPackageExist(InAsset->PackageName.ToString(), &PackagePath))
 	{

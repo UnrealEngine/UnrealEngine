@@ -57,9 +57,27 @@ void FFlatVectorIndex::Remove(TConstArrayView<int64> IDs)
 	IndexWithIDs->remove_ids(Selector);
 }
 
-TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter) const
+void FFlatVectorIndex::Search(
+	TConstArrayView<float> QueryVector,
+	int32 K,
+	const TSharedRef<const TArray<int64>>& IDFilterRef,
+	float DistanceCutoff,
+	TArray<uint32>& /*Scratch*/,
+	FGraphEventRef IndexReadCompleteEvent,
+	TFunction<void(TArray<FSearchResult>&&)> Continuation) const
 {
+	const TArray<int64>& IDFilter = *IDFilterRef;
 	check(QueryVector.Num() == Dimension);
+
+	// Helper for the index-read-complete signal. The flat path is fully
+	// synchronous, so the event fires inline before the function returns.
+	auto SignalIndexReadComplete = [&IndexReadCompleteEvent]
+	{
+		if (IndexReadCompleteEvent.IsValid())
+		{
+			IndexReadCompleteEvent->DispatchSubsequents();
+		}
+	};
 
 	// Clamp K to avoid requesting more results than possible
 	int32 EffectiveK = K;
@@ -77,7 +95,9 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 	// Early out if no results are possible
 	if (EffectiveK <= 0)
 	{
-		return {};
+		SignalIndexReadComplete();
+		Continuation(TArray<FSearchResult>{});
+		return;
 	}
 
 	TArray<float> Distances;
@@ -98,19 +118,29 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 		IndexWithIDs->search(1, QueryVector.GetData(), EffectiveK, Distances.GetData(), Labels.GetData());
 	}
 
+	SignalIndexReadComplete();
+
+	// FAISS returns results sorted ascending by distance. Once we hit one above
+	// the cutoff, all subsequent ones are too — break out instead of continuing
+	// to scan and discard.
 	TArray<FSearchResult> Results;
 	Results.Reserve(EffectiveK);
 	for (int32 i = 0; i < EffectiveK; ++i)
 	{
-		if (Labels[i] >= 0)
+		if (Labels[i] < 0)
 		{
-			FSearchResult Result;
-			Result.ID = static_cast<int64>(Labels[i]);
-			Result.Distance = Distances[i];
-			Results.Add(Result);
+			continue;
 		}
+		if (Distances[i] >= DistanceCutoff)
+		{
+			break;
+		}
+		FSearchResult Result;
+		Result.ID = static_cast<int64>(Labels[i]);
+		Result.Distance = Distances[i];
+		Results.Add(Result);
 	}
-	return Results;
+	Continuation(MoveTemp(Results));
 }
 
 int64 FFlatVectorIndex::GetCount() const

@@ -14,6 +14,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
+	"EditorOnly": true,
 	"EnabledByDefault": false,
 	"Modules": [
 		{
