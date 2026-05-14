@@ -91,7 +91,7 @@ protected:
 
 	uint32 PresentID = 0;
 
-	int32 AcquireImageIndex(FVulkanSemaphore** OutSemaphore);
+	int32 AcquireImageIndex(TRefCountPtr<FVulkanSemaphore>* OutSemaphore);
 
 
 	friend class FVulkanViewport;

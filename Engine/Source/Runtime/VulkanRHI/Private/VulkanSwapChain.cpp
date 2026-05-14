@@ -700,7 +700,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	Surface = VK_NULL_HANDLE;
 }
 
-int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
+int32 FVulkanSwapChain::AcquireImageIndex(TRefCountPtr<FVulkanSemaphore>* OutSemaphore)
 {
 	check(CurrentImageIndex == -1);
 
@@ -747,7 +747,10 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 	}
 
 	++NumAcquireCalls;
-	*OutSemaphore = ImageAcquiredSemaphore[SemaphoreIndex];
+	if (OutSemaphore)
+	{
+		*OutSemaphore = ImageAcquiredSemaphore[SemaphoreIndex];
+	}
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	if (Result == VK_ERROR_VALIDATION_FAILED_EXT)

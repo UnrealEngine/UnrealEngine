@@ -142,9 +142,6 @@ protected:
 
 	int8 LockToVsync;
 
-	// Just a pointer, not owned by this class
-	FVulkanSemaphore* AcquiredSemaphore;
-
 	FCustomPresentRHIRef CustomPresent;
 
 	FVulkanSyncPointRef LastFrameSyncPoint;

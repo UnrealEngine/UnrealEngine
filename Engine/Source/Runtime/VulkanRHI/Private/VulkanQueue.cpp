@@ -173,8 +173,8 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 {
 	auto CanBeProcessed = [&SignaledSemas, &Device=Device](FVulkanPayload* Payload)
 	{
-		const TArray<FVulkanSemaphore*>& WaitSemas = Payload->WaitSemaphores;
-		for (FVulkanSemaphore* WaitSema : WaitSemas)
+		const TArray<TRefCountPtr<FVulkanSemaphore>>& WaitSemas = Payload->WaitSemaphores;
+		for (const TRefCountPtr<FVulkanSemaphore>& WaitSema : WaitSemas)
 		{
 			const VkSemaphore SemaphoreHandle = WaitSema->GetHandle();
 			if (!WaitSema->IsExternallySignaled() && !SignaledSemas.Contains(SemaphoreHandle))
@@ -211,7 +211,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 		}
 
 		// We can only remove them from the list if they are all present
-		for (FVulkanSemaphore* WaitSema : WaitSemas)
+		for (const TRefCountPtr<FVulkanSemaphore>& WaitSema : WaitSemas)
 		{
 			if (!WaitSema->IsExternallySignaled())
 			{

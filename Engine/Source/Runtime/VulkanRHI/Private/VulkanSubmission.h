@@ -168,9 +168,9 @@ protected:
 
 	FVulkanQueue& Queue;
 	TArray<VkPipelineStageFlags> WaitFlags;  // flags that match 1:1 with WaitSemaphores
-	TArray<FVulkanSemaphore*> WaitSemaphores; // wait before command buffers
+	TArray<TRefCountPtr<FVulkanSemaphore>> WaitSemaphores; // wait before command buffers
 	TArray<FVulkanCommandBuffer*> CommandBuffers;
-	TArray<FVulkanSemaphore*> SignalSemaphores; // signaled after command buffers
+	TArray<TRefCountPtr<FVulkanSemaphore>> SignalSemaphores; // signaled after command buffers
 
 	// Signaled when the payload has been submitted to the GPU queue
 	TArray<FGraphEventRef> SubmissionEvents;
