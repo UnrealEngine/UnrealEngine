@@ -150,6 +150,10 @@ SStaticMeshEditorViewport::~SStaticMeshEditorViewport()
 	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	if (EditorViewportClient.IsValid())
+	{
+		EditorViewportClient->Viewport = NULL;
+	}
 }
 
 void SStaticMeshEditorViewport::PopulateOverlayText(const TArrayView<FOverlayTextItem> TextItems)

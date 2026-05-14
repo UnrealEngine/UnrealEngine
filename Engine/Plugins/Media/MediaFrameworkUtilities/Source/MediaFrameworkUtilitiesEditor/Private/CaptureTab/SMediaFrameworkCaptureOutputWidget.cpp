@@ -305,7 +305,11 @@ void SMediaFrameworkCaptureCameraViewportWidget::Construct(const FArguments& InA
 		.EnableGammaCorrection(false)		// Scene rendering handles gamma correction
 		.EnableBlending(false);
 
-	SceneViewport = FSceneViewport::Create(LevelViewportClient, ViewportWidget);
+	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
+	{
+		LevelViewportClient->Viewport = SceneViewport.Get();
+		ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
+	}
 
 
 	TSharedPtr<SWidget> GridPanelWidget = SNullWidget::NullWidget;
@@ -398,6 +402,7 @@ void SMediaFrameworkCaptureCameraViewportWidget::StopOutput()
 
 	if (LevelViewportClient.IsValid())
 	{
+		LevelViewportClient->Viewport = nullptr;
 		LevelViewportClient.Reset();
 		ViewportWidget.Reset();
 		SceneViewport.Reset();

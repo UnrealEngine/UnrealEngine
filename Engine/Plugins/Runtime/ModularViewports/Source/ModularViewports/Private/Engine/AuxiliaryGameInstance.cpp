@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/AuxiliaryGameInstance.h"
-
-#include "GameMapsSettings.h"
-#include "Engine/AuxiliaryGameViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "GameMapsSettings.h"
+#include "Application/SlateApplicationBase.h"
 #include "GameFramework/Pawn.h"
-#include "ModularViewportsSettings.h"
+#include "Slate/SceneViewport.h"
+#include "Slate/SGameLayerManager.h"
+#include "ViewportFunctions.h"
+#include "Widgets/SViewport.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -100,6 +103,7 @@ FAuxiliaryGameInstance* FAuxiliaryGameInstance::Make(const TSoftObjectPtr<UWorld
 
 FAuxiliaryGameInstance::FAuxiliaryGameInstance(UGameInstance& InGameInstance)
 	: GameInstance(&InGameInstance)
+	, OverlayWidget(SNew(SOverlay))
 {
 #if WITH_EDITOR
 	if (GEditor)
@@ -112,12 +116,8 @@ FAuxiliaryGameInstance::FAuxiliaryGameInstance(UGameInstance& InGameInstance)
 #endif
 
 	// Client
-	UClass* ViewportClientClass = GetDefault<UModularViewportsSettings>()->AuxiliaryGameInstanceClass;
-	if (!ViewportClientClass)
-	{
-		ViewportClientClass = UAuxiliaryGameViewportClient::StaticClass();
-	}
-	UGameViewportClient& Client = *NewObject<UGameViewportClient>(GEngine, ViewportClientClass);
+	auto* const ClientPtr = NewObject<UGameViewportClient>(GEngine, GEngine->GameViewportClientClass);
+	UGameViewportClient& Client = *ClientPtr;
 	Client.Init(*InGameInstance.GetWorldContext(), &InGameInstance);
 
 #if WITH_EDITOR
@@ -146,6 +146,67 @@ FAuxiliaryGameInstance::~FAuxiliaryGameInstance()
 	EndPIEHandle.Reset();
 #endif
 	Teardown();
+}
+
+void FAuxiliaryGameInstance::Bind(FSceneViewport& Viewport)
+{
+	UGameViewportClient* ClientPtr = GameInstance->GetGameViewportClient();
+	if (!ClientPtr)
+	{
+		UE_LOGF(LogAuxiliaryGame, Error, "GameViewportClient was reset to null.");
+		return;
+	}
+	UGameViewportClient& Client = *ClientPtr;
+
+	Client.Viewport = &Viewport;
+	if (TSharedPtr<SViewport> ViewportWidget = Viewport.GetViewportWidget().Pin())
+	{
+		TSharedRef<FSceneViewport> SceneViewportRef = StaticCastSharedRef<FSceneViewport>(
+			ViewportWidget->GetViewportInterface().Pin().ToSharedRef());
+
+		TSharedRef GameLayerManager = SNew(SGameLayerManager)
+				.SceneViewport_Lambda([SceneViewportRef]()->FSceneViewport* { return &SceneViewportRef.Get(); })
+				[
+					OverlayWidget
+				];
+		ViewportWidget->SetContent(GameLayerManager);
+
+		Client.SetGameLayerManager(GameLayerManager);
+		Client.SetViewportOverlayWidget(FSlateApplicationBase::Get().FindWidgetWindow(ViewportWidget.ToSharedRef()), OverlayWidget);
+	}
+
+	// Spawn player actors
+	if (UGameInstance* const ClientGameInstance = Client.GetGameInstance())
+	{
+		FString Error;
+		ULocalPlayer* LocalPlayer = ClientGameInstance->GetFirstGamePlayer();
+		if (!LocalPlayer)
+		{
+			LocalPlayer = Client.SetupInitialLocalPlayer(Error);
+		}
+		if (LocalPlayer)
+		{
+			if (!LocalPlayer->SpawnPlayActor(ClientGameInstance->GetWorldContext()->LastURL.ToString(), Error, ClientGameInstance->GetWorld()))
+			{
+				UE_LOGF(LogAuxiliaryGame, Error, "Couldn't spawn player actors: %ls", *Error);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogAuxiliaryGame, Error, "Failed to create LocalPlayer for world: %ls", *Error);
+		}
+	}
+	else
+	{
+		UE_LOGF(LogAuxiliaryGame, Warning, "Game Viewport Client has no Game Instance.  The viewport will not be able to draw anything.");
+	}
+}
+
+TSharedRef<FSceneViewport> FAuxiliaryGameInstance::Bind(const TSharedRef<SViewport>& Viewport)
+{
+	TSharedRef<FSceneViewport> SceneViewport = ::MakeShared<FSceneViewport>(GameInstance->GetGameViewportClient(), Viewport);
+	Bind(*SceneViewport);
+	return SceneViewport;
 }
 
 void FAuxiliaryGameInstance::Teardown()

@@ -59,6 +59,12 @@ SEditorViewport::SEditorViewport()
 
 SEditorViewport::~SEditorViewport()
 {
+	// Close viewport
+	if( Client.IsValid() )
+	{
+		Client->Viewport = NULL;
+	}
+
 	// Release our reference to the viewport client
 	Client.Reset();
 
@@ -95,8 +101,9 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		Client->VisibilityDelegate.BindSP(this, &SEditorViewport::IsVisible);
 	}
 
-	ensure(Client->Viewport == nullptr);
-	SceneViewport = FSceneViewport::Create(Client, ViewportWidget);
+	SceneViewport = MakeShared<FSceneViewport>(Client, ViewportWidget);
+	Client->Viewport = SceneViewport.Get();
+	ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
 
 	if ( Client->IsRealtime() )
 	{

@@ -49,6 +49,7 @@ SChaosVDPlaybackViewport::~SChaosVDPlaybackViewport()
 
 	UnbindFromSceneUpdateEvents();
 
+	PlaybackViewportClient->Viewport = nullptr;
 	PlaybackViewportClient.Reset();
 }
 

@@ -3,6 +3,7 @@
 #include "Engine/AuxiliaryGameInstanceObject.h"
 
 #include "UObject/Package.h"
+#include "Slate/SceneViewport.h"
 
 UAuxiliaryGameInstance* UAuxiliaryGameInstance::Make(const TSoftObjectPtr<UWorld>& Asset)
 {
@@ -18,6 +19,14 @@ UAuxiliaryGameInstance* UAuxiliaryGameInstance::Make(const TSoftObjectPtr<UWorld
 UGameInstance* UAuxiliaryGameInstance::GetGameInstance() const
 {
 	return Inner ? Inner->GetGameInstance() : nullptr;
+}
+
+void UAuxiliaryGameInstance::Bind(FSceneViewport& Viewport)
+{
+	if (Inner)
+	{
+		Inner->Bind(Viewport);
+	}
 }
 
 UWorld* UAuxiliaryGameInstance::GetWorld() const

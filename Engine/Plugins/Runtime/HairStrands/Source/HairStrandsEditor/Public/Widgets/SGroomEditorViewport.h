@@ -27,6 +27,7 @@ class SGroomEditorViewport : public SEditorViewport, public FGCObject, public IC
 public:
 
 	void Construct(const FArguments& InArgs);
+	~SGroomEditorViewport();
 	
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override

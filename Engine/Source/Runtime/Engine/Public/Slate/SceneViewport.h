@@ -9,10 +9,9 @@
 #include "Input/CursorReply.h"
 #include "Input/Reply.h"
 #include "Input/PopupMethodReply.h"
-#include "Templates/SharedPointer.h"
 #include "Widgets/SWidget.h"
-#include "Widgets/SViewport.h"
 #include "Rendering/RenderingCommon.h"
+#include "Textures/SlateShaderResource.h"
 #include "UnrealClient.h"
 
 class FCanvas;
@@ -20,8 +19,8 @@ class FDebugCanvasDrawer;
 class FSlateRenderer;
 class FSlateRenderTargetRHI;
 class FSlateWindowElementList;
-class FViewportClient;
 class SDebugCanvas;
+class SViewport;
 class SWindow;
 
 /** Called in FSceneViewport::ResizeFrame after ResizeViewport*/
@@ -33,35 +32,18 @@ DECLARE_DELEGATE_OneParam( FOnSceneViewportResize, FVector2D );
 class FSceneViewport : public FViewport, public ISlateViewport
 {
 public:
-	ENGINE_API FSceneViewport(const TSharedPtr<SViewport>& Widget);
+	ENGINE_API FSceneViewport(const TStrongPtrVariant<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget);
 
-	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	UE_DEPRECATED(5.8, "Use FSceneViewport(TStrongPtrVariant<FViewportClient>, ...) instead")
 	ENGINE_API FSceneViewport(FViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
 
 	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient
-	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
 	ENGINE_API FSceneViewport(UScriptViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
 
-protected:
-	template<typename T>
-	requires std::is_base_of_v<FSceneViewport, T>
-	static TSharedRef<T> Create(const TStrongPtrVariant<FViewportClient>& InClient, const TSharedPtr<SViewport>& Widget)
-	{
-		TSharedRef<T> Self = MakeShared<T>(Widget);
-		if (Widget.IsValid())
-		{
-			Widget->SetViewportInterface(Self);
-		}
-		Self->SetViewportClient(InClient);
-		return Self;
-	}
+private:
+	ENGINE_API FSceneViewport(const TStrongPtrVariant<FViewportClient>& Client, FViewportClient* const RawClient, const TSharedPtr<SViewport>& Widget);
 
 public:
-	static TSharedRef<FSceneViewport> Create(const TStrongPtrVariant<FViewportClient>& InClient, const TSharedPtr<SViewport>& Widget)
-	{
-		return Create<FSceneViewport>(InClient, Widget);
-	}
-
 	ENGINE_API ~FSceneViewport();
 
 	virtual void* GetWindow() override { return NULL; }
@@ -87,7 +69,6 @@ public:
 	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) override;
 	ENGINE_API virtual int32 GetCurrentMonitorIndex() const override;
 	ENGINE_API virtual bool IsExclusiveFullscreenSupported() const override;
-	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient) override;
 
 	/** Gets the proper RenderTarget based on the current thread*/
 	ENGINE_API virtual const FTextureRHIRef& GetRenderTargetTexture() const;

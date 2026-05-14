@@ -17,6 +17,15 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"
 
+
+SCascadeEmitterCanvas::~SCascadeEmitterCanvas()
+{
+	if (ViewportClient.IsValid())
+	{
+		ViewportClient->Viewport = NULL;
+	}
+}
+
 void SCascadeEmitterCanvas::Construct(const FArguments& InArgs)
 {
 	CascadePtr = InArgs._Cascade;
@@ -65,7 +74,12 @@ void SCascadeEmitterCanvas::Construct(const FArguments& InArgs)
 
 	ViewportClient->VisibilityDelegate.BindSP(this, &SCascadeEmitterCanvas::IsVisible);
 
-	Viewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
+	Viewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
+	ViewportClient->Viewport = Viewport.Get();
+
+	// The viewport widget needs an interface so it knows what should render
+	ViewportWidget->SetViewportInterface( Viewport.ToSharedRef() );
+
 }
 
 void SCascadeEmitterCanvas::RefreshViewport()

@@ -555,6 +555,12 @@ SAnimationSegmentViewport::~SAnimationSegmentViewport()
 		}
 		check(PreviewComponent->GetAttachChildren().Num() == 0);
 	}
+
+	// Close viewport
+	if (LevelViewportClient.IsValid())
+	{
+		LevelViewportClient->Viewport = NULL;
+	}
 }
 
 void SAnimationSegmentViewport::CleanupComponent(USceneComponent* Component)
@@ -632,10 +638,13 @@ void SAnimationSegmentViewport::Construct(const FArguments& InArgs)
 	LevelViewportClient->SetViewLocation( EditorViewportDefs::DefaultPerspectiveViewLocation );
 	LevelViewportClient->SetViewRotation( EditorViewportDefs::DefaultPerspectiveViewRotation );	
 
-	SceneViewport = FSceneViewport::Create(LevelViewportClient, ViewportWidget);
+	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
+	LevelViewportClient->Viewport = SceneViewport.Get();
 	LevelViewportClient->SetRealtime( true );
 	LevelViewportClient->VisibilityDelegate.BindSP( this, &SAnimationSegmentViewport::IsVisible );
 	LevelViewportClient->SetViewMode( VMI_Lit );
+
+	ViewportWidget->SetViewportInterface( SceneViewport.ToSharedRef() );
 	
 	PreviewComponent = NewObject<UDebugSkelMeshComponent>();
 	PreviewComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

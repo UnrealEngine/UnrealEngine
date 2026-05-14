@@ -27,6 +27,9 @@ public:
 		SLATE_ARGUMENT(TWeakPtr<FCascade>, Cascade)
 	SLATE_END_ARGS()
 
+	/** Destructor */
+	~SCascadeEmitterCanvas();
+
 	/** SCompoundWidget interface */
 	void Construct(const FArguments& InArgs);
 	

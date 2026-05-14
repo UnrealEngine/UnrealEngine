@@ -53,8 +53,6 @@
 #include "Engine/UserInterfaceSettings.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SGameLayerManager.h"
-#include "Widgets/SViewport.h"
-#include "Widgets/SWindow.h"
 #include "ActorEditorUtils.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "DynamicResolutionState.h"
@@ -479,16 +477,9 @@ void UGameViewportClient::DetachViewportClient()
 	RemoveFromRoot();
 }
 
-TSharedRef<FSceneViewport> UGameViewportClient::CreateViewport(TSharedPtr<SViewport> InViewportWidget)
-{
-	return FSceneViewport::Create(this, InViewportWidget);
-}
-
 FSceneViewport* UGameViewportClient::CreateGameViewport(TSharedPtr<SViewport> InViewportWidget)
 {
-	FSceneViewport* Result = new FSceneViewport(InViewportWidget);
-	Result->SetViewportClient(this);
-	return Result;
+	return new FSceneViewport(this, InViewportWidget);
 }
 
 FSceneViewport* UGameViewportClient::GetGameViewport()
@@ -1004,7 +995,7 @@ void UGameViewportClient::SetIsSimulateInEditorViewport(bool bInIsSimulateInEdit
 
 float UGameViewportClient::UpdateViewportClientWindowDPIScale() const
 {
-	TSharedPtr<SWindow> PinnedWindow = GetWindow();
+	TSharedPtr<SWindow> PinnedWindow = Window.Pin();
 
 	float DPIScale = 1.0f;
 
@@ -1280,101 +1271,6 @@ void UGameViewportClient::SetViewport( FSceneViewport* InViewport )
 	}
 }
 
-void UGameViewportClient::AddAssociation(FViewport& InViewport)
-{
-	FSceneViewport* SceneViewport = InViewport.AsSceneViewport();
-	if (!SceneViewport || Viewport == SceneViewport)
-	{
-		return;
-	}
- 
-	if (Viewport)
-	{
-		// "Primary" viewport is first-come first-served
-		return;
-	}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SetViewport(SceneViewport); // To be inlined here after deprecation period
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (!GameLayerManager.IsValid())
-	{
-		SAssignNew(GameLayerManager, SGameLayerManager)
-			.SceneViewport(SceneViewport)
-			[
-				SAssignNew(ViewportOverlayWidget, SOverlay)
-			];
-	}
-	GameLayerManager->SetSceneViewport(SceneViewport);
-
-	if (TSharedPtr<SViewport> ViewportWidget = SceneViewport->GetViewportWidget().Pin())
-	{
-		// If the viewport we're drawing to has an overlay as its child, insert instead of replacing (licensee code should not assume this behavior)
-		if (TSharedPtr<SWidget> Child = ViewportWidget->GetContent())
-		{
-			if (Child->GetWidgetClass().GetWidgetType() == SOverlay::StaticWidgetClass().GetWidgetType())
-			{
-				StaticCastSharedPtr<SOverlay>(Child)->AddSlot(0)
-					[
-						GameLayerManager->AsWidget()
-					];
-				return;
-			}
-		}
-		ViewportWidget->SetContent(GameLayerManager->AsWidget());
-	}
-}
-
-void UGameViewportClient::RemoveAssociation(FViewport& InViewport)
-{
-	if (Viewport != &InViewport)
-	{
-		return;
-	}
-
-	FSceneViewport* SceneViewport = InViewport.AsSceneViewport();
-	if (SceneViewport && GameLayerManager.IsValid())
-	{
-		TSharedPtr<SViewport> SlateViewport = SceneViewport->GetViewportWidget().Pin();
-		if (SlateViewport.IsValid())
-		{
-			if (SlateViewport->GetContent() == GameLayerManager->AsWidget())
-			{
-				SlateViewport->SetContent(SNullWidget::NullWidget);
-			}
-			else if (SlateViewport->GetContent().IsValid() && SlateViewport->GetContent()->GetWidgetClass().GetWidgetType() == SOverlay::StaticWidgetClass().GetWidgetType())
-			{
-				TSharedPtr<SOverlay> Overlay = StaticCastSharedPtr<SOverlay>(SlateViewport->GetContent());
-				Overlay->RemoveSlot(GameLayerManager->AsWidget());
-			}
-		}
-
-		GameLayerManager->SetSceneViewport(nullptr);
-	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SetViewport(nullptr);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-TSharedPtr<SWindow> UGameViewportClient::GetWindow() const
-{
-	if (TSharedPtr<SWindow> Pinned = Window.Pin())
-	{
-		return Pinned;
-	}
-	if (Viewport)
-	{
-		if (TSharedPtr<SViewport> ViewportWidget = Viewport->GetViewportWidget().Pin())
-		{
-			TSharedPtr<SWindow> Found = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
-			Window = Found.ToWeakPtr();
-			return Found;
-		}
-	}
-	return nullptr;
-}
-
 void UGameViewportClient::SetViewportOverlayWidget(TSharedPtr< SWindow > InWindow, TSharedRef<SOverlay> InViewportOverlayWidget)
 {
 	Window = InWindow;
@@ -1383,7 +1279,7 @@ void UGameViewportClient::SetViewportOverlayWidget(TSharedPtr< SWindow > InWindo
 
 void UGameViewportClient::SetGameLayerManager(TSharedPtr< IGameLayerManager > LayerManager)
 {
-	GameLayerManager = LayerManager;
+	GameLayerManagerPtr = LayerManager;
 }
 
 void UGameViewportClient::GetViewportSize( FVector2D& out_ViewportSize ) const
@@ -1491,14 +1387,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	//Valid SceneCanvas is required.  Make this explicit.
 	check(SceneCanvas);
 	check(GEngine);
-
-	if (Viewport)
-	{
-		if (TSharedPtr<SViewport> ViewportWidget = Viewport->GetViewportWidget().Pin())
-		{
-			Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
-		}
-	}
 
 	BeginDrawDelegate.Broadcast();
 
@@ -2697,6 +2585,14 @@ void UGameViewportClient::CloseRequested(FViewport* InViewport)
 	// broadcast close request to anyone that registered an interest
 	CloseRequestedDelegate.Broadcast(InViewport);
 
+	SetViewport(nullptr);
+
+	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
+	if (GameLayerManager.IsValid())
+	{
+		GameLayerManager->SetSceneViewport(nullptr);
+	}
+
 	// If this viewport has a high res screenshot window attached to it, close it
 	if (HighResScreenshotDialog.IsValid())
 	{
@@ -3331,6 +3227,7 @@ void UGameViewportClient::NotifyPlayerAdded( int32 PlayerIndex, ULocalPlayer* Ad
 
 	FSlateApplication::Get().SetUserFocusToGameViewport(PlayerIndex);
 
+	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->NotifyPlayerAdded(PlayerIndex, AddedPlayer);
@@ -3343,6 +3240,7 @@ void UGameViewportClient::NotifyPlayerRemoved( int32 PlayerIndex, ULocalPlayer* 
 {
 	LayoutPlayers();
 
+	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->NotifyPlayerRemoved(PlayerIndex, RemovedPlayer);
@@ -3353,9 +3251,10 @@ void UGameViewportClient::NotifyPlayerRemoved( int32 PlayerIndex, ULocalPlayer* 
 
 void UGameViewportClient::AddViewportWidgetContent( TSharedRef<SWidget> ViewportContent, const int32 ZOrder )
 {
-	if (ensure(ViewportOverlayWidget.IsValid()))
+	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
+	if( ensure( PinnedViewportOverlayWidget.IsValid() ) )
 	{
-		ViewportOverlayWidget->AddSlot( ZOrder )
+		PinnedViewportOverlayWidget->AddSlot( ZOrder )
 			[
 				ViewportContent
 			];
@@ -3364,9 +3263,10 @@ void UGameViewportClient::AddViewportWidgetContent( TSharedRef<SWidget> Viewport
 
 void UGameViewportClient::RemoveViewportWidgetContent( TSharedRef<SWidget> ViewportContent )
 {
-	if (ViewportOverlayWidget.IsValid())
+	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
+	if( PinnedViewportOverlayWidget.IsValid() )
 	{
-		ViewportOverlayWidget->RemoveSlot(ViewportContent);
+		PinnedViewportOverlayWidget->RemoveSlot( ViewportContent );
 	}
 }
 
@@ -3374,6 +3274,7 @@ void UGameViewportClient::AddViewportWidgetForPlayer(ULocalPlayer* Player, TShar
 {
 	if (ensure(Player))
 	{
+		TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 		if (GameLayerManager.IsValid())
 		{
 			GameLayerManager->AddWidgetForPlayer(Player, ViewportContent, ZOrder);
@@ -3384,6 +3285,7 @@ void UGameViewportClient::AddViewportWidgetForPlayer(ULocalPlayer* Player, TShar
 
 void UGameViewportClient::RemoveViewportWidgetForPlayer(ULocalPlayer* Player, TSharedRef<SWidget> ViewportContent)
 {
+	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->RemoveWidgetForPlayer(Player, ViewportContent);
@@ -3394,11 +3296,13 @@ void UGameViewportClient::RemoveAllViewportWidgets()
 {
 	CursorWidgets.Empty();
 
-	if (ViewportOverlayWidget.IsValid())
+	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
+	if( PinnedViewportOverlayWidget.IsValid() )
 	{
-		ViewportOverlayWidget->ClearChildren();
+		PinnedViewportOverlayWidget->ClearChildren();
 	}
 
+	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->ClearWidgets();
@@ -3407,7 +3311,7 @@ void UGameViewportClient::RemoveAllViewportWidgets()
 
 void UGameViewportClient::AddGameLayerWidget(TSharedRef<SWidget> ViewportContent, const int32 ZOrder)
 {
-	if (GameLayerManager.IsValid())
+	if (const TSharedPtr<IGameLayerManager> GameLayerManager = GameLayerManagerPtr.Pin())
 	{
 		GameLayerManager->AddGameLayer(ViewportContent, ZOrder);
 	}
@@ -3415,7 +3319,7 @@ void UGameViewportClient::AddGameLayerWidget(TSharedRef<SWidget> ViewportContent
 
 void UGameViewportClient::RemoveGameLayerWidget(TSharedRef<SWidget> ViewportContent)
 {
-	if (GameLayerManager.IsValid())
+	if (const TSharedPtr<IGameLayerManager> GameLayerManager = GameLayerManagerPtr.Pin())
 	{
 		GameLayerManager->RemoveGameLayer(ViewportContent);
 	}
@@ -4646,7 +4550,7 @@ void UGameViewportClient::HandleViewportStatDisableAll(const bool bInAnyViewport
 
 void UGameViewportClient::HandleRegularWindowMovedOrResized(TSharedRef<SWindow> InWindow)
 {
-	if ((InWindow == GetWindow()) && Viewport)
+	if ((InWindow == Window) && Viewport)
 	{
 		UGameEngine* const GameEngine = Cast<UGameEngine>(GEngine);
 		if (GameEngine)
@@ -4674,7 +4578,7 @@ void UGameViewportClient::HandleRegularWindowMovedOrResized(TSharedRef<SWindow> 
 void UGameViewportClient::HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWindow)
 {
 #if WITH_EDITOR
-	if (InWindow == GetWindow())
+	if (InWindow == Window)
 	{
 		RequestUpdateDPIScale();
 	}

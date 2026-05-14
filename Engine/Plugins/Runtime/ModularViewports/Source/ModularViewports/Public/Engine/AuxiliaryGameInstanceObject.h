@@ -9,6 +9,7 @@
 
 #define UE_API MODULARVIEWPORTS_API
 
+class FSceneViewport;
 class UGameInstance;
 class UWorld;
 
@@ -36,6 +37,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AuxiliaryGameInstance")
 	UE_API UGameInstance* GetGameInstance() const;
+
+	UE_API void Bind(FSceneViewport& Viewport);
 
 	UE_API virtual UWorld* GetWorld() const override;
 	UE_API virtual void BeginDestroy() override;
