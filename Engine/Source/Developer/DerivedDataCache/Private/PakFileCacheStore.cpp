@@ -170,6 +170,30 @@ public:
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
+protected:
+	void PutInternal(
+		TConstArrayView<FCachePutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutComplete&& OnComplete);
+	void PutValueInternal(
+		TConstArrayView<FCachePutValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutValueComplete&& OnComplete);
+
+private:
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
+
 private:
 	[[nodiscard]] bool PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
 
@@ -664,6 +688,18 @@ void FPakFileCacheStore::Put(
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
+		{
+			PutInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::PutInternal(
+	const TConstArrayView<FCachePutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutComplete&& OnComplete)
+{
 	for (const FCachePutRequest& Request : Requests)
 	{
 		bool bOk;
@@ -693,6 +729,18 @@ void FPakFileCacheStore::Put(
 }
 
 void FPakFileCacheStore::Get(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetInternal(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
@@ -734,6 +782,18 @@ void FPakFileCacheStore::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
+		{
+			PutValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::PutValueInternal(
+	const TConstArrayView<FCachePutValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutValueComplete&& OnComplete)
+{
 	for (const FCachePutValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -762,6 +822,18 @@ void FPakFileCacheStore::PutValue(
 }
 
 void FPakFileCacheStore::GetValue(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetValueInternal(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
@@ -796,6 +868,18 @@ void FPakFileCacheStore::GetValue(
 }
 
 void FPakFileCacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
@@ -1597,11 +1681,7 @@ void FCompressedPakFileCacheStore::Put(
 				}
 				Request.Record = Builder.Build();
 			}
-			Private::LaunchTaskInCacheThreadPool(Owner,
-				[this, &Owner, Requests = MoveTemp(Requests), OnComplete = MoveTemp(OnComplete)]() mutable
-				{
-					FPakFileCacheStore::Put(Requests, Owner, MoveTemp(OnComplete));
-				});
+			FPakFileCacheStore::Put(Requests, Owner, MoveTemp(OnComplete));
 		});
 }
 
@@ -1617,11 +1697,7 @@ void FCompressedPakFileCacheStore::PutValue(
 			{
 				Request.Value = Compress(Request.Value);
 			}
-			Private::LaunchTaskInCacheThreadPool(Owner,
-				[this, &Owner, Requests = MoveTemp(Requests), OnComplete = MoveTemp(OnComplete)]() mutable
-				{
-					FPakFileCacheStore::PutValue(Requests, Owner, MoveTemp(OnComplete));
-				});
+			FPakFileCacheStore::PutValue(Requests, Owner, MoveTemp(OnComplete));
 		});
 }
 

@@ -192,9 +192,6 @@ enum class ECacheStoreFlags : uint32
 	StopGetStore    = 1 << 5,
 	/** A record or value contained by this cache store will not store to later cache stores. */
 	StopStore       = StopPutStore | StopGetStore,
-
-	/** Async operation is natively provided by this cache store for requests of non-blocking priority. */
-	NativeAsync     = 1 << 6,
 };
 
 ENUM_CLASS_FLAGS(ECacheStoreFlags);

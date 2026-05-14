@@ -38,8 +38,6 @@ void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& 
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner, public ICacheStoreMaintainer
@@ -160,7 +158,6 @@ private:
 		ILegacyCacheStore* Cache{};
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
-		ILegacyCacheStore* AsyncCache{};
 		TArray<FCacheStoreStats*> CacheStats;
 	};
 
@@ -307,10 +304,6 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 		const int32 NodeIndex = Nodes.Num() - 1;
 		FCacheStoreNode& Node = Nodes[NodeIndex];
 
-		if (Node.AsyncCache != Node.Cache)
-		{
-			delete Node.AsyncCache;
-		}
 		delete Node.Cache;
 
 		if (Nodes.Num() <= NodeIndex)
@@ -336,10 +329,8 @@ FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCac
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
-	ILegacyCacheStore* AsyncCacheStore = EnumHasAnyFlags(Flags, ECacheStoreFlags::NativeAsync) ? CacheStore
-		: CreateCacheStoreAsync(*this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false);
 	ON_SCOPE_EXIT { UpdateNodeFlags(); };
-	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{})};
+	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, TArray<FCacheStoreStats*>{})};
 }
 
 void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
@@ -852,7 +843,7 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 	if (!AsyncNodeRequests.IsEmpty())
 	{
 		FRequestBarrier Barrier(AsyncOwner);
-		Invoke(Put(), Node.AsyncCache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
+		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
 	}
 
 	if (const int32 NodeRequestsCount = NodeRequests.Num())
@@ -1067,7 +1058,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 		if (!AsyncNodeRequests.IsEmpty())
 		{
 			FRequestBarrier AsyncBarrier(AsyncOwner);
-			Invoke(Put(), Node.AsyncCache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
+			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
 			AsyncNodeRequests.Reset();
 		}
 
@@ -1137,7 +1128,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 			if (CanStore(GetCombinedPolicy(State.Request.Policy), PutNode.GetCacheFlags()))
 			{
 				FRequestBarrier AsyncBarrier(AsyncOwner);
-				Invoke(Put(), PutNode.AsyncCache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&){});
+				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&){});
 			}
 		}
 	}

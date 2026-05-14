@@ -903,6 +903,27 @@ private:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	void PutInternal(
+		TConstArrayView<FCachePutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutComplete&& OnComplete);
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void PutValueInternal(
+		TConstArrayView<FCachePutValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutValueComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
+
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
@@ -1544,6 +1565,18 @@ void FFileSystemCacheStore::Put(
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
+		{
+			PutInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::PutInternal(
+	const TConstArrayView<FCachePutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutComplete&& OnComplete)
+{
 	for (const FCachePutRequest& Request : Requests)
 	{
 		FOptionalCacheRecord Record;
@@ -1581,6 +1614,18 @@ void FFileSystemCacheStore::Put(
 }
 
 void FFileSystemCacheStore::Get(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetInternal(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
@@ -1623,6 +1668,18 @@ void FFileSystemCacheStore::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
+		{
+			PutValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::PutValueInternal(
+	const TConstArrayView<FCachePutValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutValueComplete&& OnComplete)
+{
 	for (const FCachePutValueRequest& Request : Requests)
 	{
 		TOptional<FValue> Value;
@@ -1658,6 +1715,18 @@ void FFileSystemCacheStore::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetValueInternal(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
 	for (const FCacheGetValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -1689,6 +1758,18 @@ void FFileSystemCacheStore::GetValue(
 }
 
 void FFileSystemCacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)

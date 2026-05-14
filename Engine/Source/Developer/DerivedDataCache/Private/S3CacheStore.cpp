@@ -242,6 +242,19 @@ public:
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 private:
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
+
 	struct FBundle;
 	struct FBundleEntry;
 	struct FBundleDownload;
@@ -1674,6 +1687,18 @@ void FS3CacheStore::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetInternal(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
 	for (const FCacheGetRequest& Request : Requests)
 	{
 		EStatus Status = EStatus::Error;
@@ -1718,6 +1743,18 @@ void FS3CacheStore::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetValueInternal(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
 	for (const FCacheGetValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -1747,6 +1784,18 @@ void FS3CacheStore::GetValue(
 }
 
 void FS3CacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)

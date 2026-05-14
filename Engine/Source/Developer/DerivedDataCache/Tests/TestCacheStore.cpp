@@ -141,7 +141,7 @@ private:
 
 FTestCacheStore::FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, const ECacheStoreFlags Flags, const ETestCacheStoreFlags InTestFlags)
 	: CacheStorePolicy(ECachePolicy::None)
-	, CacheStoreFlags(Flags | ECacheStoreFlags::NativeAsync)
+	, CacheStoreFlags(Flags)
 	, TestFlags(InTestFlags)
 	, StoreOwner(Owner)
 {
