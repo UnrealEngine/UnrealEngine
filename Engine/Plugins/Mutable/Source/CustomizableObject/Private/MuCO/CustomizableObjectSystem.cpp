@@ -89,12 +89,6 @@ TAutoConsoleVariable<bool> CVarReuseImagesBetweenInstances(
 	TEXT("Enables or disables the reuse of images between instances."),
 	ECVF_Scalability);
 
-TAutoConsoleVariable<bool> CVarPreserveUserLODsOnFirstGeneration(
-	TEXT("mutable.PreserveUserLODsOnFirstGeneration"),
-	true,
-	TEXT("If false, force disable UCustomizableObject::bPreserveUserLODsOnFirstGeneration."),
-	ECVF_Scalability);
-
 TAutoConsoleVariable<bool> CVarEnableMeshCache(
 	TEXT("mutable.EnableMeshCache"),
 	true,

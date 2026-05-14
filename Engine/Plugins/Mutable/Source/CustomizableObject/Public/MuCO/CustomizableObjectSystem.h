@@ -30,8 +30,6 @@ extern TAutoConsoleVariable<bool> CVarClearWorkingMemoryOnUpdateEnd;
 
 extern TAutoConsoleVariable<bool> CVarReuseImagesBetweenInstances;
 
-extern TAutoConsoleVariable<bool> CVarPreserveUserLODsOnFirstGeneration;
-
 extern TAutoConsoleVariable<bool> CVarEnableMeshCache;
 
 extern TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets;
