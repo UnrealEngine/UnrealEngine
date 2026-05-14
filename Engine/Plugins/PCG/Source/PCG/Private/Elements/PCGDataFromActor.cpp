@@ -516,65 +516,65 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->FoundActors = PCGActorSelector::FindActors(&Settings->ActorSelector, &Context->ComponentSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck, ActorsFromInput);
 			Context->bPerformedQuery = true;
+		}
 
 #if WITH_EDITOR
-			// Setup dynamic tracking if needed
-			if (Settings->ActorSelector.ActorFilter == EPCGActorFilter::FromInput)
+		// Setup dynamic tracking if needed
+		if (Settings->ActorSelector.ActorFilter == EPCGActorFilter::FromInput)
+		{
+			FPCGDynamicTrackingHelper DynamicTracking;
+			DynamicTracking.EnableAndInitialize(Context, Context->PathsToObjectsAndDataIndex.Num());
+			for (const TTuple<FSoftObjectPath, int32, int32>& Path : Context->PathsToObjectsAndDataIndex)
 			{
-				FPCGDynamicTrackingHelper DynamicTracking;
-				DynamicTracking.EnableAndInitialize(Context, Context->PathsToObjectsAndDataIndex.Num());
-				for (const TTuple<FSoftObjectPath, int32, int32>& Path : Context->PathsToObjectsAndDataIndex)
+				// Skip dependency tracking on actors that couldn't be loaded
+				if (!Path.Get<0>().ResolveObject())
 				{
-					// Skip dependency tracking on actors that couldn't be loaded
-					if (!Path.Get<0>().ResolveObject())
-					{
-						continue;
-					}
-
-					FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Path.Get<0>());
-					if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
-					{
-						Key.SetExtraDependency(UPCGComponent::StaticClass());
-					}
-					
-					DynamicTracking.AddToTracking(std::move(Key), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
+					continue;
 				}
 
-				DynamicTracking.Finalize(Context);
-			}
-			else if (BoundingShape || Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector)))
-			{
-				FPCGSelectionKey Key(Settings->ActorSelector);
+				FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Path.Get<0>());
 				if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 				{
 					Key.SetExtraDependency(UPCGComponent::StaticClass());
 				}
-
-				// If we were using a custom bounding shape for retrieval, pass it to the selection key so it's properly preserved and tested against.
-				if (BoundingShape)
-				{
-					Key.OptionalBounds.Add(Bounds);
-				}
-
-				//@todo_pcg: if the bounding shape bounds are strictly smaller than the execution source bounds, then we technically could cull them.
-				// however this wouldn't be super robust to the execution source moving either.
-				const bool bIsCulled = !BoundingShape && Settings->ActorSelector.bMustOverlapSelf;
-				FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, std::move(Key), bIsCulled);
+				
+				DynamicTracking.AddToTracking(MoveTemp(Key), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 			}
 
-			// Any isolated actors should also be dynamically tracked.
-			if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
-			{
-				for (AActor* FoundActor : Context->FoundActors)
-				{
-					if (APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(FoundActor))
-					{
-						FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromObjectPtr(IsolatedActor), /*bIsCulled=*/false);
-					}
-				}
-			}
-#endif // WITH_EDITOR
+			DynamicTracking.Finalize(Context);
 		}
+		else if (BoundingShape || Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector)))
+		{
+			FPCGSelectionKey Key(Settings->ActorSelector);
+			if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
+			{
+				Key.SetExtraDependency(UPCGComponent::StaticClass());
+			}
+
+			// If we were using a custom bounding shape for retrieval, pass it to the selection key so it's properly preserved and tested against.
+			if (BoundingShape)
+			{
+				Key.OptionalBounds.Add(Bounds);
+			}
+
+			//@todo_pcg: if the bounding shape bounds are strictly smaller than the execution source bounds, then we technically could cull them.
+			// however this wouldn't be super robust to the execution source moving either.
+			const bool bIsCulled = !BoundingShape && Settings->ActorSelector.bMustOverlapSelf;
+			FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), bIsCulled);
+		}
+
+		// Any isolated actors should also be dynamically tracked.
+		if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
+		{
+			for (AActor* FoundActor : Context->FoundActors)
+			{
+				if (APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(FoundActor))
+				{
+					FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromObjectPtr(IsolatedActor), /*bIsCulled=*/false);
+				}
+			}
+		}
+#endif // WITH_EDITOR
 
 		if (Context->FoundActors.IsEmpty())
 		{
