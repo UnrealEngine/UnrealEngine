@@ -601,7 +601,9 @@ CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDefragCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteMiB) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount)
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadMiB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadCount)
 
 ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CAS_STATS_FOR_CSV)
 #undef DEFINE_CAS_STATS_FOR_CSV
@@ -611,6 +613,9 @@ CSV_DEFINE_STAT(Iax, StreamingCacheWriteMiB);
 CSV_DEFINE_STAT(Iax, StreamingCacheDecodeErrorCount);
 
 CSV_DEFINE_STAT(Iax, DiskWriteRateMBps);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadDiskMiB);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadMemoryMiB);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadMiB);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FHttpCounters
@@ -885,6 +890,9 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteCount, int32(GCacheWriteCount.Get()), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteMiB, BytesToApproxMB(GCacheWrittenBytes.Get()), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(StreamingCacheDecodeErrorCount, int32(GCacheDecodeErrorCount.Get()), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMiB, BytesToApproxMB(GCacheReadBytes.Get()), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMemoryMiB, BytesToApproxMB(GCacheReadMemory.Get()), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadDiskMiB, BytesToApproxMB(GCacheReadDisk.Get()), ECsvCustomStatOp::Set);
 	}
 
 	// Install cache stats
@@ -899,6 +907,8 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, int32(InstallCacheCounters.FlushCount.Get()), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteMiB, BytesToApproxMB(InstallCacheCounters.FlushedBytes.Get()), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, int32(InstallCacheCounters.ReadDecodeErrorCount.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadMiB, BytesToApproxMB(InstallCacheCounters.ReadBytes.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, int32(InstallCacheCounters.ReadCount.Get()), ECsvCustomStatOp::Set) \
 				} \
 			}
 
