@@ -1488,7 +1488,7 @@ bool UMetaSoundBuilderSubsystem::SetTargetPage(FName PageName)
 		const bool bTargetChanged = Settings->SetTargetPage(PageName);
 		if (bTargetChanged)
 		{
-			IMetaSoundAssetManager::GetChecked().ReloadMetaSoundAssets();
+			IMetaSoundAssetManager::GetChecked().ReregisterLoadedAssets();
 		}
 		return bTargetChanged;
 	}

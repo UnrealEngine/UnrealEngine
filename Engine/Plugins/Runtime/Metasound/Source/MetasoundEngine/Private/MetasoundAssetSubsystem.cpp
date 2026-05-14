@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Engine/AssetManager.h"
 #include "HAL/CriticalSection.h"
 #include "Metasound.h"
@@ -22,7 +23,6 @@
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
-#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/NoExportTypes.h"
 
 
@@ -1197,40 +1197,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	void FMetaSoundAssetManager::ReloadMetaSoundAssets() const
+	void FMetaSoundAssetManager::ReregisterLoadedAssets() const
 	{
 		using namespace Frontend;
 
-		TArray<TArray<FMetaSoundAssetClassInfo>> ClassesToResolve;
-		{
-			FScopeLock Lock(&TagDataMapCriticalSection);
-			ClassInfoMap.GenerateValueArray(ClassesToResolve);
-		}
-
 		IMetasoundUObjectRegistry& ObjectRegistry = IMetasoundUObjectRegistry::Get();
 		TSet<FMetasoundAssetBase*> ToReregister;
-		for (const TArray<FMetaSoundAssetClassInfo>& ClassInfoArray : ClassesToResolve)
+
 		{
-			if (!ClassInfoArray.IsEmpty())
+			FScopeLock Lock(&TagDataMapCriticalSection);
 			{
-				const FMetaSoundAssetClassInfo& ClassInfo = ClassInfoArray.Last();
-				if (UObject* Object = FSoftObjectPath(ClassInfo.AssetPath, { }).ResolveObject())
+				for (const TPair<FMetaSoundAssetKey, TArray<FMetaSoundAssetClassInfo>>& KeyInfoPair : ClassInfoMap)
 				{
-					if (FMetasoundAssetBase* Asset = ObjectRegistry.GetObjectAsAssetBase(Object); Asset && Asset->IsRegistered())
+					if (!KeyInfoPair.Value.IsEmpty())
 					{
-						ToReregister.Add(Asset);
-						Asset->UnregisterGraphWithFrontend();
+						const FMetaSoundAssetClassInfo& ClassInfo = KeyInfoPair.Value.Last();
+						if (UObject* Object = FSoftObjectPath(ClassInfo.AssetPath, { }).ResolveObject())
+						{
+							if (FMetasoundAssetBase* Asset = ObjectRegistry.GetObjectAsAssetBase(Object); Asset && Asset->IsRegistered())
+							{
+								ToReregister.Add(Asset);
+							}
+						}
 					}
 				}
 			}
 		}
 
-		Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetRegistrationOptions();
-
-		// Handled in second loop to avoid re-registering referenced graphs more than once
+		const Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetRegistrationOptions();
 		for (FMetasoundAssetBase* AssetToReregister : ToReregister)
 		{
 			check(AssetToReregister);
+			AssetToReregister->UnregisterGraphWithFrontend();
 			AssetToReregister->UpdateAndRegisterForExecution(RegOptions);
 		}
 	}
