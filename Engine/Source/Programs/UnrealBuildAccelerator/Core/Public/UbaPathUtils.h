@@ -41,15 +41,6 @@ namespace uba
 			--fileNameLen;
 		}
 
-		// Strip leading '@' if it's followed by a drive specifier (e.g. "@C:")
-		// This is technically an invalid path but we can handle it for the applications
-		// that seem to be passing the entire response file path including the leading @
-		if (fileNameLen >= 3 && read[0] == '@' && read[2] == ':')
-		{
-			++read;
-			--fileNameLen;
-		}
-
 		StringBuffer<1024> fullName;
 		while (true)
 		{

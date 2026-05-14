@@ -1557,7 +1557,11 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	}
 
 	StringBuffer<> lowerName;
-	FixPath(lowerName, lpFileName);
+	if (!FixPath(lowerName, lpFileName))
+	{
+		SetLastError(ERROR_INVALID_NAME);
+		return INVALID_HANDLE_VALUE;
+	}
 	DevirtualizePath(lowerName);
 
 	//if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
