@@ -30,24 +30,23 @@ uint2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights, in
 {
 	int2 StochasticBilinearOffset = 0;
 
-	// Renormalize while guaranteeing RandomScaler = 1 is handled
 	float4 PreSum;
 	PreSum.x = UpsampleWeights.x;
 	PreSum.y = PreSum.x + UpsampleWeights.y;
 	PreSum.z = PreSum.y + UpsampleWeights.z;
 	PreSum.w = PreSum.z + UpsampleWeights.w;
-	float Epsilon = 0.00001f;
-	PreSum /= max(PreSum.w, Epsilon);
 
-	if (RandomScalar <= PreSum.x)
+	RandomScalar *= PreSum.w;
+
+	if (RandomScalar <= PreSum.x && UpsampleWeights.x > 0.0)
 	{
 		StochasticBilinearOffset = SampleOffsets[0];
 	}
-	else if (RandomScalar <= PreSum.y)
+	else if (RandomScalar <= PreSum.y && UpsampleWeights.y > 0.0)
 	{
 		StochasticBilinearOffset = SampleOffsets[1];
 	}
-	else if (RandomScalar <= PreSum.z)
+	else if (RandomScalar <= PreSum.z && UpsampleWeights.z > 0.0)
 	{
 		StochasticBilinearOffset = SampleOffsets[2];
 	}
@@ -74,7 +73,6 @@ int2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights)
 // Stochastic trilinear 2x2x2 filter
 uint3 GetStochasticTrilinearOffset(float RandomScalar, float4 InterpolationWeights0, float4 InterpolationWeights1)
 {
-	// Renormalize while guaranteeing RandomScaler = 1 is handled
 	float4 PreSum0;
 	float4 PreSum1;
 	PreSum0.x = InterpolationWeights0.x;
@@ -86,36 +84,35 @@ uint3 GetStochasticTrilinearOffset(float RandomScalar, float4 InterpolationWeigh
 	PreSum1.z = PreSum1.y + InterpolationWeights1.z;
 	PreSum1.w = PreSum1.z + InterpolationWeights1.w;
 
-	float Epsilon = 0.00001f;
-	PreSum0 /= max(PreSum1.w, Epsilon);
-	PreSum1 /= max(PreSum1.w, Epsilon);
+	RandomScalar *= PreSum1.w;
 
 	uint3 StochasticTrilinearOffset = 0;
-	if (RandomScalar <= PreSum0.x)
+
+	if (RandomScalar <= PreSum0.x && InterpolationWeights0.x > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(0, 0, 0);
 	}
-	else if (RandomScalar <= PreSum0.y)
+	else if (RandomScalar <= PreSum0.y && InterpolationWeights0.y > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(1, 0, 0);
 	}
-	else if (RandomScalar <= PreSum0.z)
+	else if (RandomScalar <= PreSum0.z && InterpolationWeights0.z > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(0, 1, 0);
 	}
-	else if (RandomScalar <= PreSum0.w)
+	else if (RandomScalar <= PreSum0.w && InterpolationWeights0.w > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(1, 1, 0);
 	}
-	else if (RandomScalar <= PreSum1.x)
+	else if (RandomScalar <= PreSum1.x && InterpolationWeights1.x > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(0, 0, 1);
 	}
-	else if (RandomScalar <= PreSum1.y)
+	else if (RandomScalar <= PreSum1.y && InterpolationWeights1.y > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(1, 0, 1);
 	}
-	else if (RandomScalar <= PreSum1.z)
+	else if (RandomScalar <= PreSum1.z && InterpolationWeights1.z > 0.0)
 	{
 		StochasticTrilinearOffset = uint3(0, 1, 1);
 	}
@@ -123,5 +120,6 @@ uint3 GetStochasticTrilinearOffset(float RandomScalar, float4 InterpolationWeigh
 	{
 		StochasticTrilinearOffset = uint3(1, 1, 1);
 	}
+
 	return StochasticTrilinearOffset;
 }
