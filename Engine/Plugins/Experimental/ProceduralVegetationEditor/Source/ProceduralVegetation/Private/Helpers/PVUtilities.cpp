@@ -372,7 +372,7 @@ namespace PV::Utilities
 
 		if (CalculatePixelIndex)
 		{
-			auto NjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::GetAttribute(OutCollection);
+			auto NjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::FindAttribute(OutCollection);
 			
 			if (NjordPixelIndexAttribute.IsValid())
 			{

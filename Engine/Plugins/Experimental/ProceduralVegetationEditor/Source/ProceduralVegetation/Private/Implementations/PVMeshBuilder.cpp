@@ -65,16 +65,6 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 		return;
 	}
 
-	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(OutGeometryCollection))
-	{
-		PV::FPointNjordPixelIndexAttribute::AddAttribute(OutGeometryCollection);
-	}
-	
-	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
-
-	const PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(OutGeometryCollection);
-	RemoveNonBudPoints(BranchFacade, PointFacade, NjordPixelIndexAttribute);
-
 	BranchFacade.RecomputeBranchChildren();
 
 	ApplyDaVinciRule(OutGeometryCollection, MeshBuilderParams);
@@ -85,6 +75,12 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.MeshDetails.SkeletonResolution);
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
+	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(OutGeometryCollection))
+	{
+		PV::FPointNjordPixelIndexAttribute::AddAttribute(OutGeometryCollection);
+	}
+	
+	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
 	PV::AttributesHelper::ComputeLengthFromRoot(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointPlantGradient(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointGroundGradient(OutGeometryCollection);
@@ -324,8 +320,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection,
 					CurrentPointIndex,
 					NextPointIndex,
 					Alpha,
-					CurrentPointBudNumber,
-					true);
+					CurrentPointBudNumber);
 				
 				BranchPointsUpdated.Add(NewPointIndex);
 			}
@@ -681,52 +676,6 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 		{
 			PointPositionsAttr[BranchPoints[i]] = BranchPositions[i];
 		}
-	}
-}
-
-void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute)
-{
-	// Note that we only remove points and do not care about removing branches or
-	// Foliage instances since we assume that each branch will contain at least
-	// two bud points
-	const int32 NumOfPoints = PointFacade.GetElementCount();
-	const int32 NumOfBranches = BranchFacade.GetElementCount();
-	
-	if (NumOfPoints == 0 || NumOfBranches == 0)
-	{
-		return;
-	}
-	
-	TArray<bool> PointsToRemove;
-	PointsToRemove.Init(false, NumOfPoints);
-	
-	for (int32 PointIndex = 0; PointIndex < NumOfPoints; PointIndex++)
-	{
-		const float NjordPixelIndex = NjordPixelIndexAttribute[PointIndex];
-		if (NjordPixelIndex != FMath::FloorToFloat(NjordPixelIndex))
-		{
-			PointsToRemove[PointIndex] = true;
-		}
-	}
-
-	TMap<int32, int32> PointsOldIDsToNewIDs = PV::Facades::IShrinkable::RemoveEntries(PointFacade, PointsToRemove);
-	
-	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; ++BranchIndex)
-	{
-		TArray<int32> UpdatedPoints;
-		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		for (const int32& PointIndex : BranchPoints)
-		{
-			if (PointsOldIDsToNewIDs.Contains(PointIndex))
-			{
-				UpdatedPoints.Add(PointsOldIDsToNewIDs[PointIndex]);
-			}
-			else if (!PointsToRemove[PointIndex])
-			{
-				UpdatedPoints.Add(PointIndex);
-			}
-		}
-		BranchFacade.SetPoints(BranchIndex, UpdatedPoints);
 	}
 }
 
