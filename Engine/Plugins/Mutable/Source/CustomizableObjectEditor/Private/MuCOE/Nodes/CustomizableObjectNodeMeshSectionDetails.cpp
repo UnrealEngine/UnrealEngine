@@ -2,20 +2,21 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSectionDetails.h"
 
+#include "CONodeMaterialModify.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
-#include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/STextComboBox.h"
-#include "Widgets/Input/SSearchBox.h"
-#include "Widgets/Input/SButton.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailsView.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/Attribute.h"
+#include "MuCOE/CustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectGraph.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectDetails"

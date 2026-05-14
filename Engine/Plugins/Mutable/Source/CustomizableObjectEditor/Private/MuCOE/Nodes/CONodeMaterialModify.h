@@ -166,6 +166,11 @@ public:
 	int32 GetImagePinParameterUVIndex(const UEdGraphPin& Pin) const;
 	void GetMaterialTextureParameterPins(TArray<FEdGraphPinReference>& OutTextureParameterPins) const;
 	
+	/* Settings used to define the maximum number of blocks the Layouts will have.The number of blocks and the reference textures are used
+	 to define the final texture size of runtime generated textures. */
+	UPROPERTY(Category="Layout Settings", EditAnywhere, DisplayName="UV Packaging Settings")
+	FLayoutSettings UVPackagingSettings[4];
+	
 	UPROPERTY()
 	FEdGraphPinReference MaterialPinRef;
 };

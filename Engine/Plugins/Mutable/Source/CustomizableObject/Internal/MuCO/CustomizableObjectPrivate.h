@@ -1509,6 +1509,8 @@ public:
 	
 	CUSTOMIZABLEOBJECT_API bool IsPhysicsAssetMergeEnabled() const;
 	
+	CUSTOMIZABLEOBJECT_API bool ShouldUseLegacyLayouts() const;
+	
 	CUSTOMIZABLEOBJECT_API bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
 #endif
 	

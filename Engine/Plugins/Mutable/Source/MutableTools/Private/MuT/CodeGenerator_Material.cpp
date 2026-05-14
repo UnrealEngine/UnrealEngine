@@ -653,8 +653,10 @@ namespace UE::Mutable::Private
 						}
 					}
 
-					bool bImageSizeWarning = false;
-
+					// Init with the block size added outside core. If BlockSize == 0 the block size will be extracted from the generated image descriptor.
+					LayoutBlockDesc.BlockPixelsX = ImageData.Value.BlockSizeX;
+					LayoutBlockDesc.BlockPixelsY = ImageData.Value.BlockSizeY;
+					
 					// Start with a blank image. It will be completed later with the blockSize, format and mips information
 					Ptr<ASTOpImageBlankLayout> BlankImageOp;
 					Ptr<ASTOp> imageAd;
@@ -692,16 +694,22 @@ namespace UE::Mutable::Private
 							// Calculate the desc of the generated block.
 							constexpr bool bReturnBestOption = true;
 							FImageDesc BlockDesc = blockAd->GetImageDesc(bReturnBestOption, nullptr);
-
+							
 							// Block in layout grid units (cells)
 							box< FIntVector2 > RectInCells;
 							RectInCells.min = pLayout->Blocks[BlockIndex].Min;
 							RectInCells.size = pLayout->Blocks[BlockIndex].Size;
-
+							
 							// Try to update the layout block desc if we don't know it yet.
 							UpdateLayoutBlockDesc(LayoutBlockDesc, BlockDesc, RectInCells.size);
 
-							// TODO: Allow using multicompose on images with image block modifiers
+							if (LayoutBlockDesc.BlockPixelsX > 0 && LayoutBlockDesc.BlockPixelsY > 0)
+							{
+								BlockDesc.m_size[0] = LayoutBlockDesc.BlockPixelsX * RectInCells.size[0];
+								BlockDesc.m_size[1] = LayoutBlockDesc.BlockPixelsY * RectInCells.size[1];
+							}
+							
+							// TODO: Allow using multi-compose on images with image block modifiers
 							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex))
 							{
 								// Replace IM_COMPOSE with a IM_MULTICOMPOSE operation.

@@ -1491,6 +1491,24 @@ int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings&
 }
 
 
+void GetLayoutBlockSizeInPixels(const FMutableGraphGenerationContext& GenerationContext, const UTexture2D* ReferenceTexture, const int32 NumBlocksX, const int32 NumBlocksY, uint16& BlockSizeX, uint16& BlockSizeY)
+{
+	BlockSizeX = 0;
+	BlockSizeY = 0;
+
+	if (ReferenceTexture && NumBlocksX > 0 && NumBlocksY > 0)
+	{
+		const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+
+		int32 TextureSizeX = FMath::Max(ReferenceTexture->GetSizeX() >> LODBias, 1);
+		int32 TextureSizeY = FMath::Max(ReferenceTexture->GetSizeY() >> LODBias, 1);
+
+		BlockSizeX = FMath::DivideAndRoundUp(TextureSizeX, NumBlocksX);
+		BlockSizeY = FMath::DivideAndRoundUp(TextureSizeY, NumBlocksY);
+	}
+}
+
+
 UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 {
 	check(Texture);

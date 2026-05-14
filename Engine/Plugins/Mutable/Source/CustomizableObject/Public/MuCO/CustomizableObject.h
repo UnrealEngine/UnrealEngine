@@ -239,6 +239,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnablePhysicsAssetMerge = false;
+	
+	UPROPERTY(EditAnywhere, Category = CompileOptions)
+	bool bUseLegacyLayouts = false;
 
 	/** Experimental */
 	UPROPERTY(EditAnywhere, Category = CompileOptions)

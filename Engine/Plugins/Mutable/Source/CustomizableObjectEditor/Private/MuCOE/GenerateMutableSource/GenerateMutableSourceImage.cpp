@@ -214,7 +214,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 			if (const UTexture2D* ReferenceTexture = TypedNodeParam->ReferenceValue)
 			{
-				const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *TypedNodeParam->ReferenceValue, ReferenceTexture, ReferenceTextureSize);
+				int32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+
+				if (GenerationContext.CurrentImageProperties)
+				{
+					// Remove the Base LOD Bias
+					LODBias = FMath::Max(LODBias - GenerationContext.CurrentImageProperties->LODBias, 0);
+				}
+
 				TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
 				TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
 			}

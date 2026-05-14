@@ -53,6 +53,33 @@ enum class EEditablePinNameBoxVisibilityPolicy : uint8
 };
 
 
+
+UENUM()
+enum class ESizeOptions : uint8
+{
+	Value_2		= 2		UMETA(DisplayName="2"),
+	Value_4		= 4		UMETA(DisplayName="4"),
+	Value_8		= 8		UMETA(DisplayName="8"),
+	Value_16	= 16	UMETA(DisplayName="16"),
+	Value_32	= 32	UMETA(DisplayName="32"),
+	Value_64	= 64	UMETA(DisplayName="64"),
+	Value_128	= 128	UMETA(DisplayName="128")
+};
+
+
+USTRUCT()
+struct FLayoutSettings 
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category= NoCategory)
+	ESizeOptions MaxGridSizeX = ESizeOptions::Value_4;
+	
+	UPROPERTY(EditAnywhere, Category= NoCategory)
+	ESizeOptions MaxGridSizeY = ESizeOptions::Value_4;
+};
+
+
 /** Abstract base class for all pin data. */
 UCLASS(Abstract)
 class UCustomizableObjectNodePinData : public UObject
