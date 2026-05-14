@@ -18,9 +18,6 @@
 
 #include "MoverSimulationTypes.generated.h"
 
-class UBaseMovementMode;
-
-
 // Names for our default modes
 namespace DefaultModeNames
 {
@@ -938,36 +935,3 @@ namespace UE::Mover
 	};
 
 } // namespace UE::Mover
-
-
-// Params used when initiating a change in movement mode
-USTRUCT(BlueprintType)
-struct FModeChangeParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FName DesiredModeName = NAME_None;
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	bool bShouldReenter = false;
-};
-
-
-
-// Params used when initiating a change in movement mode registration
-USTRUCT(BlueprintType)
-struct FModeRegistrationParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FName ModeName = NAME_None;
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	TObjectPtr<UBaseMovementMode> ModeObject = nullptr;
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	bool bIsTheDefaultMode = false;
-
-};

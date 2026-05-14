@@ -30,13 +30,6 @@ UMovementModeStateMachine::UMovementModeStateMachine(const FObjectInitializer& O
 {
 }
 
-void UMovementModeStateMachine::BeginDestroy()
-{
-	QueuedModeTransition = nullptr;
-	Simulation = nullptr;
-
-	Super::BeginDestroy();
-}
 
 void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
 {
@@ -78,27 +71,18 @@ void UMovementModeStateMachine::ClearAllMovementModes()
 {
 	if (Modes.Contains(CurrentModeName))
 	{
-		if (TObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName])
-		{
-			if (IsValid(CurrentMode))
-			{
-				FMoverEventContext MoverEventContext;
-				MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
-				MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
-				MoverEventContext.bIsDuringResimulation = false;
-				MoverEventContext.bIsCausedByRollback = false;
+		FMoverEventContext MoverEventContext;
+		MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+		MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
+		MoverEventContext.bIsDuringResimulation = false;
+		MoverEventContext.bIsCausedByRollback = false;
 
-				CurrentMode->Deactivate(MoverEventContext, NAME_None, GetSimContext());
-			}
-		}
+		Modes[CurrentModeName]->Deactivate(MoverEventContext, NAME_None, GetSimContext());
 	}
 
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)
 	{
-		if (IsValid(Element.Value))
-		{
-			Element.Value->OnUnregistered(GetSimContext());
-		}
+		Element.Value->OnUnregistered(GetSimContext());
 	}
 
 	Modes.Empty();
@@ -131,10 +115,7 @@ void UMovementModeStateMachine::ClearAllGlobalTransitions()
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : GlobalTransitions)
 	{
-		if (IsValid(Transition))
-		{
-			Transition->OnUnregistered();
-		}
+		Transition->OnUnregistered();
 	}
 
 	GlobalTransitions.Empty();
@@ -160,7 +141,7 @@ void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName,
 		if ((NextModeName != NAME_None) &&
 		    (NextModeName != DesiredNextModeName || bShouldReenter != bShouldNextModeReenter))
 		{
-			UE_LOGF(LogMover, Log, "%ls Overwriting of queued mode change (%ls, reenter: %i) with (%ls, reenter: %i)", *GetNameSafe(GetTypedOuter<AActor>()), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
+			UE_LOGF(LogMover, Log, "%ls (%ls) Overwriting of queued mode change (%ls, reenter: %i) with (%ls, reenter: %i)", *GetNameSafe(GetOwnerActor()), *UEnum::GetValueAsString(GetOwnerActor()->GetLocalRole()), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
 		}
 
 		if (Modes.Contains(DesiredNextModeName))
@@ -169,7 +150,7 @@ void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName,
 		}
 		else
 		{
-			UE_LOGF(LogMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *GetNameSafe(GetTypedOuter<AActor>()));
+			UE_LOGF(LogMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *GetNameSafe(GetOwnerActor()));
 		}
 	}
 	else
@@ -210,8 +191,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
-	// TODO: break this dependency where this state machine extracts and queues things from the MoverComp. It should be a job for the Simulation to manage this.
-	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
+	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 	check(MoverComp->MovementMixer);
 
 	// Copy queued instant movement effects from the mover component to the state machine
@@ -826,8 +806,9 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 	if ((NextModeName != NAME_None && Modes.Contains(NextModeName)) &&
 		(CurrentModeName != NextModeName || bShouldNextModeReenter))
 	{
-		UE_LOGF(LogMover, Verbose, "AdvanceToNextMode: %ls from %ls to %ls", 
-			*GetNameSafe(GetTypedOuter<AActor>()), *CurrentModeName.ToString(), *NextModeName.ToString());
+		const AActor* OwnerActor = GetOwnerActor();
+		UE_LOGF(LogMover, Verbose, "AdvanceToNextMode: %ls (%ls) from %ls to %ls", 
+			*GetNameSafe(OwnerActor), *UEnum::GetValueAsString(OwnerActor->GetLocalRole()), *CurrentModeName.ToString(), *NextModeName.ToString());
 
 		const FName PreviousModeName = CurrentModeName;
 		CurrentModeName = NextModeName;
@@ -846,8 +827,7 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		}
 
 		// signal movement mode change event
-		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
-		
+		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 
 		if (Simulation)
 		{
@@ -1084,9 +1064,7 @@ bool UMovementModeStateMachine::UpdateWorkingStateFromSyncState(FMoverSyncState&
 
 void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents)
 {
-	FMoverSimContext SimContext = GetSimContext();
-	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
-	
+	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 	for (TSharedPtr<FMoverSimulationEventData> Event : InEvents)
 	{
 		if (const FMoverSimulationEventData* EventData = Event.Get())
@@ -1105,6 +1083,15 @@ void UMovementModeStateMachine::ProcessSimulationEvent(const FMoverSimulationEve
 {
 }
 
+AActor* UMovementModeStateMachine::GetOwnerActor() const
+{
+	if (const UActorComponent* OwnerMoverComp = Cast<UActorComponent>(GetOuter()))
+	{
+		return OwnerMoverComp->GetOwner();
+	}
+
+	return nullptr;
+}
 
 FMoverSimContext UMovementModeStateMachine::GetSimContext() const
 {
@@ -1114,8 +1101,9 @@ FMoverSimContext UMovementModeStateMachine::GetSimContext() const
 	{
 		SimContext.Simulation = Simulation;
 		SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
-		SimContext.SimulationOwner = CastChecked<UMoverComponent>(Simulation->GetOuter());
 	}
+
+	SimContext.SimulationOwner = Cast<UMoverComponent>(GetOuter());
 
 	return SimContext;
 }

@@ -360,10 +360,8 @@ void UChaosMoverBackendComponent::InitSimulation()
 #endif
 
 	UE::ChaosMover::FSimulationOutputData OutputData;
-	FMoverInputCmdContext UnusedInputCmd;
 	FMoverAuxStateContext UnusedAuxState;
-	MoverComp.GetDefaultInputAndState(OUT UnusedInputCmd, OUT OutputData.SyncState, OUT UnusedAuxState);
-	MoverComp.OnSimulationStateInitialized(OutputData.SyncState, UnusedAuxState);
+	MoverComp.InitializeSimulationState(&OutputData.SyncState, &UnusedAuxState);
 
 	FMoverTimeStep TimeStep;
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
