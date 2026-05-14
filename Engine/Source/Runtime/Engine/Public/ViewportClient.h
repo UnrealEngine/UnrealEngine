@@ -373,6 +373,19 @@ public:
 	 * @return The DPI Scale of this viewport
 	 */
 	virtual float GetDPIScale() const { return 1.0f; }
+
+	/**
+	 * Notifies this client that it has gained an association with a viewport.
+	 * Client-to-viewport is a one-to-many relationship; this is called once per associated viewport.
+	 * Override to install per-association resources (e.g. for slate-backed viewports, overlay widgets on the SViewport).
+	 */
+	virtual void AddAssociation(FViewport& InViewport) {}
+
+	/**
+	 * Notifies this client that an association established via AddAssociation is being torn down.
+	 * Override to undo any per-association setup performed in AddAssociation.
+	 */
+	virtual void RemoveAssociation(FViewport& InViewport) {}
 };
 
 /**

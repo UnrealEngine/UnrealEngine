@@ -653,6 +653,8 @@ protected:
 	UNREALED_API virtual bool Internal_InputAxis(FViewport* Viewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples=1, bool bGamepad=false);
 
 public:
+	UNREALED_API virtual void AddAssociation(FViewport& InViewport) override;
+	UNREALED_API virtual void RemoveAssociation(FViewport& InViewport) override;
 	
 	/** FGCObject interface */
 	UNREALED_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;

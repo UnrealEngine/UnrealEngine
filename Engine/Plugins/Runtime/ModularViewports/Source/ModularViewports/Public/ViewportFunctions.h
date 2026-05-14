@@ -52,7 +52,7 @@ namespace UE::Engine
 	 *   already set.
 	 * - Registers the FViewport with GEngine to be drawn every frame.
 	 */
-	UE_API TSharedRef<FSceneViewport> Bind(const TStrongPtrVariant<FViewportClient>& Client, const TSharedRef<SViewport>& ViewportWidget);
+	UE_API TSharedRef<FSceneViewport> SetupRendering(const TStrongPtrVariant<FViewportClient>& Client, const TSharedRef<SViewport>& ViewportWidget);
 }
 
 #undef UE_API

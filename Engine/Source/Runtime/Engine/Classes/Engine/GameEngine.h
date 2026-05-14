@@ -48,17 +48,16 @@ public:
 	
 	/**
 	 * Creates the viewport widget where the games Slate UI is added to.
-	 *
-	 * @param GameViewportClient	The viewport client to use in the game
-	 * @param MovieCapture			Optional Movie capture implementation for this viewport
 	 */
+	ENGINE_API virtual TSharedRef<SViewport> CreateGameViewportWidget();
+
+	UE_DEPRECATED(5.8, "Use parameterless overload instead")
 	ENGINE_API void CreateGameViewportWidget( UGameViewportClient* GameViewportClient );
 
 	/**
 	 * Creates the game viewport
 	 *
 	 * @param GameViewportClient	The viewport client to use in the game
-	 * @param MovieCapture			Optional Movie capture implementation for this viewport
 	 */
 	ENGINE_API void CreateGameViewport( UGameViewportClient* GameViewportClient );
 	

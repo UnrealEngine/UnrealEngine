@@ -41,7 +41,6 @@
 #include "EngineModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Components/LineBatchComponent.h"
 #include "SEditorViewport.h"
 #include "AssetEditorModeManager.h"
 #include "PixelInspectorModule.h"
@@ -53,10 +52,8 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "EditorBuildUtils.h"
 #include "AudioDevice.h"
-#include "Editor/EditorPerformanceSettings.h"
 #include "Elements/Framework/TypedElementViewportInteraction.h"
 #include "ImageWriteQueue.h"
-#include "DebugViewModeHelpers.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UnrealEngine.h"
 #include "BufferVisualizationData.h"
@@ -89,10 +86,9 @@
 #include "Engine/LevelBounds.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteraction.h"
-#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 #include "WorldPartition/WorldPartition.h"
 #include "RenderViewportFeedback.h"
-#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "Slate/SceneViewport.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -5389,6 +5385,22 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 	}
 
 	return true;
+}
+
+void FEditorViewportClient::AddAssociation(FViewport& InViewport)
+{
+	if (Viewport == nullptr)
+	{
+		Viewport = &InViewport;
+	}
+}
+
+void FEditorViewportClient::RemoveAssociation(FViewport& InViewport)
+{
+	if (Viewport == &InViewport)
+	{
+		Viewport = nullptr;
+	}
 }
 
 static float AdjustGestureCameraRotation(float Delta, float AdjustLimit, float DeltaCutoff)

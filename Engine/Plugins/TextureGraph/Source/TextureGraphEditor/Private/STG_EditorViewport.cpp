@@ -292,10 +292,6 @@ STG_EditorViewport::~STG_EditorViewport()
 		}
 	}
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = NULL;
-	}
 }
 
 void STG_EditorViewport::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent)
