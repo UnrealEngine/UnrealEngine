@@ -31,6 +31,17 @@ public:
 	/** Replace the current viewport state used by the next GatherVisibleTiles call. thread safe. */
 	void Update(const FUpdateInputs& InInputs);
 
+	/**
+	 * Returns the highest-resolution mip currently visible (floor of the LOD-derived mip,
+	 * matching what GatherVisibleTiles loads). Returns INDEX_NONE before the first Update
+	 * call or when the inputs are degenerate. MipOverride, when set, is returned directly.
+	 *
+	 * Used by the color picker to sample from the same mip the viewer is displaying -
+	 * visibility-provider-driven sources only refresh visible mips, so reading mip 0
+	 * would return stale or never-uploaded data.
+	 */
+	int32 GetDisplayedMipFloor() const;
+
 	//~ Begin IMediaTileVisibilityProvider
 	virtual void GatherVisibleTiles(const FMediaSequenceInfo& InSequenceInfo,
 		FMediaTileVisibilityRequest& OutRequest) const override;

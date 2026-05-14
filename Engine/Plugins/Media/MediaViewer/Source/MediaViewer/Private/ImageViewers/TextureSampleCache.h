@@ -52,16 +52,21 @@ public:
 	bool IsValid() const;
 
 	/**
-	 * Returns the last sampled color, kicking a new readback if coordinates or
-	 * media time differ from the cached sample. Non-blocking. Out-of-bounds
-	 * coordinates are clamped on the render thread.
+	 * Returns the last sampled color, kicking a new readback if coordinates,
+	 * mip level, or media time differ from the cached sample. Non-blocking.
+	 * Out-of-bounds coordinates are clamped on the render thread.
 	 *
-	 * @param InTime Optional media time; forces a new sample on frame changes at
-	 *               the same pixel for time-varying sources.
+	 * @param InPixelCoordinates Coordinates in mip 0 space. Internally shifted
+	 *                           to the target mip's dimensions before sampling.
+	 * @param InMipLevel         Mip to sample. Clamped to the source's mip range;
+	 *                           the picker tracks the viewer's displayed mip so
+	 *                           visibility-provider sources sample fresh data.
+	 * @param InTime             Optional media time; forces a new sample on frame
+	 *                           changes at the same pixel for time-varying sources.
 	 * @return Pointer to the last published color, or nullptr if no sample has
 	 *         completed yet. Valid until the next call on this cache.
 	 */
-	const FLinearColor* GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime = {});
+	const FLinearColor* GetPixelColor(const FIntPoint& InPixelCoordinates, uint8 InMipLevel = 0, const TOptional<FTimespan>& InTime = {});
 
 	/** Forces the next GetPixelColor to kick a fresh readback even if coords/time match. */
 	void MarkDirty();

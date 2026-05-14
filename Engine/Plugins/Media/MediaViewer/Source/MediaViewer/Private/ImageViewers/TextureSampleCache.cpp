@@ -44,16 +44,18 @@ public:
 	struct FPixelColorSample
 	{
 		FIntPoint Coordinates;
+		uint8 MipLevel = 0;
 		TOptional<FTimespan> Time;
 		FLinearColor Color;
 	};
 
 	// === Game-thread API ===
 
-	bool ShouldSample(const FIntPoint& InCoordinates, const TOptional<FTimespan>& InTime) const
+	bool ShouldSample(const FIntPoint& InCoordinates, uint8 InMipLevel, const TOptional<FTimespan>& InTime) const
 	{
 		FScopeLock Lock(&SampleCS);
 		return bDirty || !CachedSample.IsSet() || InCoordinates != CachedSample->Coordinates
+			|| InMipLevel != CachedSample->MipLevel
 			|| (InTime.IsSet() && (CachedSample->Time != InTime.GetValue()));
 	}
 
@@ -102,13 +104,13 @@ public:
 		bPumpQueued.store(false, std::memory_order_release);
 	}
 
-	void Pump_RenderThread(FRHICommandListImmediate& InRHICmdList, UTexture* InSource, UTextureRenderTarget2D* InIntermediate, const FIntPoint& InCoordinates, const TOptional<FTimespan>& InTime)
+	void Pump_RenderThread(FRHICommandListImmediate& InRHICmdList, UTexture* InSource, UTextureRenderTarget2D* InIntermediate, const FIntPoint& InCoordinates, uint8 InMipLevel, const TOptional<FTimespan>& InTime)
 	{
 		check(IsInRenderingThread());
 
 		// Using this to detect media texture.
 		const bool bIsMediaTexture = InSource->HasRuntimeVariableSRGB();
-		
+
 		// Drain any in-flight readback that the GPU has finished. The readback
 		// object's 1x1 staging texture and fence are kept alive across samples -
 		// EnqueueCopy reuses them on the next kick.
@@ -125,7 +127,7 @@ public:
 
 				{
 					FScopeLock Lock(&SampleCS);
-					CachedSample = { PendingCoordinates, PendingTime, Color };
+					CachedSample = { PendingCoordinates, PendingMipLevel, PendingTime, Color };
 					bDirty = false;
 				}
 
@@ -162,12 +164,26 @@ public:
 			return;
 		}
 
-		const FIntPoint ClampedCoords(
+		// Clamp the requested mip to what the RHI texture actually has. Sources backed
+		// by a visibility provider may stream mips in and out, so the viewer's reported
+		// mip can briefly exceed NumMips during a transition.
+		const uint32 NumMips = FMath::Max<uint32>(1, SourceResource->TextureRHI->GetNumMips());
+		const uint8 ClampedMipLevel = static_cast<uint8>(FMath::Min<uint32>(InMipLevel, NumMips - 1));
+
+		// Caller supplies mip 0 coordinates (status bar bounds-checks against
+		// ImageInfo.Size, which is mip 0). Clamp to mip 0 first so the cached
+		// sample key stays in mip 0 space, then shift down to the target mip.
+		const FIntPoint Mip0Coords(
 			FMath::Clamp(InCoordinates.X, 0, static_cast<int32>(SourceResource->GetSizeX()) - 1),
 			FMath::Clamp(InCoordinates.Y, 0, static_cast<int32>(SourceResource->GetSizeY()) - 1)
 		);
 
-		// 1x1 sub-region blit: source[ClampedCoords] -> intermediate[0,0].
+		const FIntPoint MipCoords(
+			Mip0Coords.X >> ClampedMipLevel,
+			Mip0Coords.Y >> ClampedMipLevel
+		);
+
+		// 1x1 sub-region blit: source[ClampedMipLevel][ClampedCoords] -> intermediate[0,0].
 		{
 			FRDGBuilder GraphBuilder(InRHICmdList);
 
@@ -176,8 +192,9 @@ public:
 
 			FRDGDrawTextureInfo DrawInfo;
 			DrawInfo.Size = FIntPoint(1, 1);
-			DrawInfo.SourcePosition = ClampedCoords;
+			DrawInfo.SourcePosition = MipCoords;
 			DrawInfo.DestPosition = FIntPoint(0, 0);
+			DrawInfo.SourceMipIndex = ClampedMipLevel;
 
 			const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			AddDrawTexturePass(GraphBuilder, GlobalShaderMap, InputTexture, OutputTexture, DrawInfo);
@@ -194,7 +211,10 @@ public:
 		);
 
 		bReadbackInFlight = true;
-		PendingCoordinates = ClampedCoords;
+		// PendingCoordinates is stored in mip 0 space (Mip0Coords) so the next
+		// ShouldSample() can compare against the GT-side coords without re-shifting.
+		PendingCoordinates = Mip0Coords;
+		PendingMipLevel = ClampedMipLevel;
 		PendingTime = InTime;
 	}
 
@@ -206,6 +226,7 @@ public:
 		// and reuses the staging texture, so the orphaned write is harmless.
 		bReadbackInFlight = false;
 		PendingCoordinates = FIntPoint::ZeroValue;
+		PendingMipLevel = 0;
 		PendingTime.Reset();
 
 		// A pump enqueued ahead of the cancel may have already drained an obsolete
@@ -221,6 +242,7 @@ private:
 	TUniquePtr<FRHIGPUTextureReadback> Readback;
 	bool bReadbackInFlight = false;
 	FIntPoint PendingCoordinates = FIntPoint::ZeroValue;
+	uint8 PendingMipLevel = 0;
 	TOptional<FTimespan> PendingTime;
 
 	// Cross-thread enqueue gate. Set by GT in TryReservePump before each
@@ -276,7 +298,7 @@ bool FTextureSampleCache::IsValid() const
 	return TextureWeak.IsValid();
 }
 
-const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
+const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelCoordinates, uint8 InMipLevel, const TOptional<FTimespan>& InTime)
 {
 	if (!CVarMediaViewerEnableColorPicker.GetValueOnAnyThread())
 	{
@@ -294,7 +316,7 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 	// UTexture::GetSurfaceWidth/Height returns 0 for not-yet-initialized media textures
 	// while the render-side FTextureResource is already valid, so a GT-side check would
 	// drop legitimate first-frame samples.
-	if (SampleResource->ShouldSample(InPixelCoordinates, InTime))
+	if (SampleResource->ShouldSample(InPixelCoordinates, InMipLevel, InTime))
 	{
 		// Lazy-create the 1x1 intermediate render target. UObject construction must happen on the game thread.
 		if (!RenderTarget)
@@ -318,7 +340,7 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 				[ResourceWeak = SampleResource.ToWeakPtr(),
 				 SourceWeak = TWeakObjectPtr<UTexture>(Texture),
 				 IntermediateWeak = TWeakObjectPtr<UTextureRenderTarget2D>(RenderTarget),
-				 InPixelCoordinates, InTime]
+				 InPixelCoordinates, InMipLevel, InTime]
 				(FRHICommandListImmediate& RHICmdList)
 				{
 					TSharedPtr<FMediaViewerTextureSampleResource> Resource = ResourceWeak.Pin();
@@ -338,7 +360,7 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 						return;
 					}
 
-					Resource->Pump_RenderThread(RHICmdList, Source, Intermediate, InPixelCoordinates, InTime);
+					Resource->Pump_RenderThread(RHICmdList, Source, Intermediate, InPixelCoordinates, InMipLevel, InTime);
 				}
 			);
 		}
