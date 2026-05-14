@@ -84,7 +84,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	{
 		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initializing Camera Cut [%d/%d] OuterName: [%ls] InnerName: %ls.",
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
-		
+
 		// We need some evaluation context to be able to properly set up this shot, but we
 		// re-evaluate before actually doing anything.
 		FMovieGraphTraversalContext Context = GetOwningGraph()->GetCurrentTraversalContext();
@@ -102,15 +102,39 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		
 		// Get ready to begin tracking relative shot frame count
 		CurrentTimeStepData.ShotOutputFrameNumber = -1;
+
+		// Prepare the shot hierarchy and cvars before the first shot evaluation. The initial eval may be
+		// back-tracked into warmup, so the incoming shot needs to be expanded and soloed before jumping there.
+		GetOwningGraph()->BeginShotSetup(CurrentCameraCut);
+
+		// Shot setup can apply cvars and game overrides that affect time dilation, so pick them up before
+		// calculating the warmup back-track used for the initial data source evaluation.
+		CurrentFrameData.TemporalSampleCount = GetTemporalSampleCount();
+		UpdateFrameMetrics();
 		
 		FFrameTime EvalTime = CurrentCameraCut->ShotInfo.CurrentTimeInRoot;
 
-		// Seeks the external data source to match. This is done before setting up for renders
-		// so that Spawnables, etc. will be spawned.
+		// Fold the warmup back-track into the FIRST eval. Otherwise InitializeShot's JumpDataSource
+		// triggers a sequence evaluation at the shot's actual start, which caches MovieSceneAudioSystem
+		// lifespan state under the new shot's range. When warmup then back-tracks the sequence into
+		// the previous shot, the entities created by that initial eval are torn down and their cached
+		// pre-animated state is restored - destroying any audio component whose section ends within
+		// the new shot. The result is a fresh audio component started at the back-tracked time, which
+		// re-records audio that the previous shot's segment already captured (audible as a duplicated
+		// word at the cut).
+		const bool bWillBackTrack = CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining > 0
+			&& !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur;
+		if (bWillBackTrack)
+		{
+			EvalTime = EvalTime - (CurrentFrameMetrics.FrameTimePerOutputFrame * CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining);
+		}
+
+		// Seeks the external data source to match. This is done before setting up render resources
+		// so that Spawnables, cameras, etc. will be spawned.
 		GetOwningGraph()->GetDataSourceInstance()->InitializeShot(CurrentCameraCut, EvalTime);
 		
-		// Sets up the render state, etc.
-		GetOwningGraph()->SetupShot(CurrentCameraCut);
+		// Sets up render resources that depend on the data source having evaluated at least once.
+		GetOwningGraph()->FinishShotSetup(CurrentCameraCut);
 
 		// Generate render layers from the evaluated graph
 		GetOwningGraph()->CreateLayersInRenderLayerSubsystem(CurrentTimeStepData.EvaluatedConfig);
@@ -153,7 +177,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 				// If they have warm up frames and are not emulating motion blur, we need to actually move their start range back in the sequence.
 				int32 NumFramesToGoBack = bEmulateMotionBlur ? 0 : CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining;
-				
+
 				FFrameTime UpperBound = CurrentCameraCut->ShotInfo.CurrentTimeInRoot;
 				FFrameTime NewStartTime = UpperBound - (CurrentFrameMetrics.FrameTimePerOutputFrame * NumFramesToGoBack);
 				CurrentFrameData.LastOutputFrameRange = TRange<FFrameTime>(NewStartTime - CurrentFrameMetrics.FrameTimePerOutputFrame, NewStartTime);
@@ -344,9 +368,9 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			// if this would put us beyond our range of time this shot is supposed to represent.
 			if (CurrentFrameData.CurrentOutputFrameRange.GetUpperBoundValue() > CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue())
 			{
-				// We've reached the end of the sequence. We're going 
-				// to transition into the Cooling Down state (which we may 
-				// immediately leave if there are no cooling down frames 
+				// We've reached the end of the sequence. We're going
+				// to transition into the Cooling Down state (which we may
+				// immediately leave if there are no cooling down frames
 				// to actually render).
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::CoolingDown;
 			}

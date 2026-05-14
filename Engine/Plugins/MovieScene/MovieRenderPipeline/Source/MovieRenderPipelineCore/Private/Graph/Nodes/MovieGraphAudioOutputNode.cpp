@@ -285,8 +285,10 @@ bool UMovieGraphAudioOutputNode::NeedsPerShotFlushing() const
 	constexpr bool bExactMatch = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingNode =
 		EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
+	const UMovieGraphAudioOutputNode* AudioNode =
+		EvaluatedGraph->GetSettingForBranch<UMovieGraphAudioOutputNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
 	
-	const FString FullPath = OutputSettingNode->OutputDirectory.Path / FileNameFormat;
+	const FString FullPath = OutputSettingNode->OutputDirectory.Path / AudioNode->FileNameFormat;
 	
 	if (FullPath.Contains(TEXT("{shot_name}")) || FullPath.Contains(TEXT("{camera_name}")))
 	{
