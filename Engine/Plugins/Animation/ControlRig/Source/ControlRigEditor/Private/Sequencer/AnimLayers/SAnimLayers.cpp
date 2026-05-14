@@ -34,6 +34,7 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Sequencer/SaveScopedControlRigSelection.h"
 #include "Algo/IndexOf.h"
 #include "MVVM/Selection/SequencerSelectionEventSuppressor.h"
 #include "MVVM/Selection/SequencerCoreSelection.h"
@@ -2214,6 +2215,8 @@ FReply SAnimLayers::OnAddClicked()
 {
 	if (ISequencer* SequencerPtr = GetSequencer())
 	{
+		const UE::ControlRig::FSaveScopedControlRigSelection SaveScopedControlRigSelection(SequencerPtr->AsWeak());
+
 		if (UAnimLayers* AnimLayersPtr = UAnimLayers::GetAnimLayers(SequencerPtr, true/*bAddIfDoesNotExist */ ))
 		{
 			const FAnimLayersScopedSelection ScopedSelection(*AnimLayersPtr);

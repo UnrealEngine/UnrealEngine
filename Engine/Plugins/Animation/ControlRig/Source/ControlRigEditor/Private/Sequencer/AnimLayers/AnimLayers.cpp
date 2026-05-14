@@ -15,6 +15,7 @@
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/SaveScopedControlRigSelection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -2930,7 +2931,11 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	{
 		return false;
 	}
+
+	const UE::ControlRig::FSaveScopedControlRigSelection SaveScopedControlRigSelection(InSequencerPtr);
+
 	ISequencer* InSequencer = InSequencerPtr.Get();
+
 	TArray<UAnimLayer*> LayersToMerge;
 	const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
 	const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
