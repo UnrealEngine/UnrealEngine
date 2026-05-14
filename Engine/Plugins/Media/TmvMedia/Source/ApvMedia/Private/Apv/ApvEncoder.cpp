@@ -8,6 +8,7 @@
 #include "Encoder/ITmvMediaEncoder.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Utils/TmvMediaMessageContext.h"
+#include "Utils/TmvMediaTimeUtils.h"
 #include "Utils/TmvMediaUtils.h"
 
 #define LOCTEXT_NAMESPACE "ApvEncoderContext"
@@ -110,8 +111,8 @@ namespace UE::ApvMedia
 		PrimaryFrameParams.preset = GetPreset(InOptions.Preset);
 
 		// Note: frame rate is not stored by OpenApv frame header.
-		// todo: Could use meta data for this as an option (if no media container is used).
-		const FFrameRate FrameRate = UE::TmvMedia::TimeUtils::GetFrameRate(InTimeInfo.FrameDuration, FFrameRate(24, 1));
+		// todo: Could use metadata for this as an option (if no media container is used).
+		const FFrameRate FrameRate = UE::TmvMedia::TimeUtils::ComputeFrameRateFromDuration(InTimeInfo.FrameDuration, FFrameRate(24, 1));
 		PrimaryFrameParams.fps_den = FrameRate.Denominator;
 		PrimaryFrameParams.fps_num = FrameRate.Numerator;
 

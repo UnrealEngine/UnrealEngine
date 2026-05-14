@@ -17,6 +17,7 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Utils/TmvMediaFrameUtils.h"
 #include "Utils/TmvMediaGpuReadback.h"
+#include "Utils/TmvMediaTimeUtils.h"
 
 DECLARE_GPU_STAT_NAMED(TmvMediaFrameProducer_ConvertFrame, TEXT("TmvMediaFrameProducer.ConvertFrame"));
 DECLARE_GPU_STAT_NAMED(TmvMediaFrameProducer_ReadbackFrame, TEXT("TmvMediaFrameProducer.ReadbackFrame"));
@@ -248,6 +249,7 @@ namespace UE::TmvMedia
 FTmvMediaPlayerFrameProducerResource::FTmvMediaPlayerFrameProducerResource(UTmvMediaTranscodeJob* InParentJob, UMediaTexture* InMediaTexture)
 	: ParentJob_RenderThread(InParentJob)
 	, MediaTexture_RenderThread(InMediaTexture)
+	, MediaFrameRate_RenderThread(0, 0) // invalid
 {
 	LastRenderedSampleTime = FirstRenderedSampleTime = FTimespan::MinValue();	// Indicates nothing is rendered yet.
 }
@@ -341,8 +343,14 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		return;
 	}
 
+	UE_LOGF(LogTmvMedia, Verbose,
+		"Transcode Frame Producer: Render callback Time=%ls Duration=%ls (PrevLast=%ls).",
+		*InMediaTextureSample->GetTime().Time.ToString(),
+		*InMediaTextureSample->GetDuration().ToString(),
+		*LastRenderedSampleTime.load().ToString());
+
 	// Avoid re-encoding already rendered samples.
-	// Because of this, we only support going forward. Could use a Set instead. 
+	// Because of this, we only support going forward. Could use a Set instead.
 	if (InMediaTextureSample->GetTime().Time < LastRenderedSampleTime)
 	{
 		UE_LOGF(LogTmvMedia, Error,
@@ -363,11 +371,13 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	LastRenderedSampleTime = TimeInfo.FrameTime = InMediaTextureSample->GetTime().Time;
 	LastRenderedSampleDuration = TimeInfo.FrameDuration = InMediaTextureSample->GetDuration();
 
-	if (TimeInfo.FrameDuration > FTimespan::Zero())
+	const FFrameRate FrameRate = UE::TmvMedia::TimeUtils::GetOrComputeFrameRate(MediaFrameRate_RenderThread, TimeInfo.FrameDuration);
+	
+	if (FrameRate.IsValid())
 	{
 		const FTimespan RelativeFrameTime = TimeInfo.FrameTime - FirstRenderedSampleTime;
-		TimeInfo.FrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeFrameTime.GetTotalSeconds() / TimeInfo.FrameDuration.GetTotalSeconds()));
-		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based. 
+		TimeInfo.FrameIndex = UE::TmvMedia::TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
+		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based.
 	}
 
 	FRHICommandListImmediate& RhiCmdList = FRHICommandListImmediate::Get();
