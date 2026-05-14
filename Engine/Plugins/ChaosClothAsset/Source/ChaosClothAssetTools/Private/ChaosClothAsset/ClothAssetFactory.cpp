@@ -20,6 +20,12 @@ UChaosClothAssetFactory::UChaosClothAssetFactory(const FObjectInitializer& Objec
 	SupportedClass = UChaosClothAsset::StaticClass();
 }
 
+UObject* UChaosClothAssetFactory::CreateClothAssetFromTemplate(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags, const FString* TemplatePath, bool bEmbedDataflow)
+{
+	static const TCHAR* AssetPrefix = TEXT("CA_");
+	return UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(Class, Parent, Name, Flags, TemplatePath, bEmbedDataflow, AssetPrefix);
+}
+
 UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags, UObject* /*Context*/, FFeedbackContext* /*Warn*/)
 {
 	const bool bIsNotInteractive = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;

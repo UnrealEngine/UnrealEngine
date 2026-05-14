@@ -26,45 +26,52 @@ FChaosClothAssetSimulationAerodynamicsConfigNode::FChaosClothAssetSimulationAero
 
 void FChaosClothAssetSimulationAerodynamicsConfigNode::AddProperties(FPropertyHelper& PropertyHelper) const
 {
+	PropertyHelper.SetPropertyBool(this, &bUsePointBasedWindModel);
 	PropertyHelper.SetProperty(this, &FluidDensity);
 	PropertyHelper.SetPropertyEnum(this, &WindVelocitySpace);
 	PropertyHelper.SetProperty(this, &WindVelocity);
 	PropertyHelper.SetProperty(this, &TurbulenceRatio);
-	
-	PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("Drag")), Drag, [](
+
+	// Drag/Lift weighted values and water-body interaction are only meaningful for the accurate
+	// aerodynamic model. The legacy point-based wind model uses scalar drag/lift internally and
+	// does not interact with water bodies, so skip emitting these properties when it is enabled.
+	if (!bUsePointBasedWindModel)
+	{
+		PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("Drag")), Drag, [](
+					const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
+		{
+			return ClothFacade.GetSolverAirDamping();
+		},{});
+
+		if (bEnableOuterDrag)
+		{
+			PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("OuterDrag")), OuterDrag, [](
 				const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
-	{
-		return ClothFacade.GetSolverAirDamping();
-	},{});
+				{
+					return ClothFacade.GetSolverAirDamping();
+				}, {});
+		}
 
-	if (bEnableOuterDrag)
-	{
-		PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("OuterDrag")), OuterDrag, [](
-			const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
-			{
-				return ClothFacade.GetSolverAirDamping();
-			}, {});
-	}
+		PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("Lift")), Lift, [](
+					const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
+		{
+			return ClothFacade.GetSolverAirDamping();
+		},{});
 
-	PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("Lift")), Lift, [](
+		if (bEnableOuterLift)
+		{
+			PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("OuterLift")), OuterLift, [](
 				const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
-	{
-		return ClothFacade.GetSolverAirDamping();
-	},{});
+				{
+					return ClothFacade.GetSolverAirDamping();
+				}, {});
+		}
 
-	if (bEnableOuterLift)
-	{
-		PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("OuterLift")), OuterLift, [](
-			const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
-			{
-				return ClothFacade.GetSolverAirDamping();
-			}, {});
-	}
-		
-	if (bUseWithWaterBodies)
-	{
-		PropertyHelper.SetProperty(this, &ClothDensityInWater);
-		PropertyHelper.SetProperty(this, &WaterDensity);
-		PropertyHelper.SetProperty(this, &WaterTurbulenceRatio);
+		if (bUseWithWaterBodies)
+		{
+			PropertyHelper.SetProperty(this, &ClothDensityInWater);
+			PropertyHelper.SetProperty(this, &WaterDensity);
+			PropertyHelper.SetProperty(this, &WaterTurbulenceRatio);
+		}
 	}
 }

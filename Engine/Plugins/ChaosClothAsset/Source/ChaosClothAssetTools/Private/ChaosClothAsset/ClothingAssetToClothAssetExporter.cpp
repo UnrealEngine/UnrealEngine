@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
+#include "ChaosClothAsset/LegacyClothConversionHook.h"
 #include "Animation/Skeleton.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -20,6 +21,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAssetToClothAssetExporter)
 
 #define LOCTEXT_NAMESPACE "ClothingAssetToClothAssetExporter"
+
+namespace UE::Chaos::ClothAsset
+{
+	// Storage for the conversion hook declared in LegacyClothConversionHook.h. Registered by the
+	// ChaosClothAssetDataflowNodes module on startup; unregistered on shutdown.
+	FConvertLegacyClothingAssetIntoChaosClothAssetFn GConvertLegacyClothingAssetIntoChaosClothAsset;
+}
 
 namespace UE::Chaos::ClothAsset::Private
 {
@@ -96,6 +104,25 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 
 	UChaosClothAsset* const ClothAsset = CastChecked<UChaosClothAsset>(ExportedAsset);
 	check(ClothAsset);
+
+	// Prefer the new Dataflow-graph-based converter when ChaosClothAssetDataflowNodes is loaded.
+	// That path bakes the legacy config + weight maps into an editable Dataflow graph on the target
+	// asset, matching what the AICallable ConvertClothingAssetCommonToChaosClothAsset toolset method
+	// produces. Falls through to the legacy in-tree flat-mesh export below when the hook isn't
+	// registered (e.g. ChaosClothAssetDataflowNodes not loaded).
+	if (GConvertLegacyClothingAssetIntoChaosClothAsset)
+	{
+		if (GConvertLegacyClothingAssetIntoChaosClothAsset(ClothingAssetCommon, ClothAsset))
+		{
+			return;
+		}
+		// Hook ran but rejected the inputs — surface a generic error and bail rather than silently
+		// falling back to the legacy export (which would overwrite the asset with the flat-mesh path).
+		const FText TitleMessage = LOCTEXT("ClothingAssetExporterTitle", "Error Exporting Clothing Asset");
+		const FText ErrorMessage = LOCTEXT("ClothingAssetConverterFailed", "Legacy clothing asset conversion failed. See the Output Log for details.");
+		FMessageDialog::Open(EAppMsgType::Ok, EAppReturnType::Ok, ErrorMessage, TitleMessage);
+		return;
+	}
 
 	static const FString DefaultMaterialPathName = FString(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));
 	const FString PhysicsAssetPathName = ClothingAssetCommon->PhysicsAsset ? ClothingAssetCommon->PhysicsAsset->GetPathName() : FString();

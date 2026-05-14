@@ -16,6 +16,16 @@ struct FChaosClothAssetSimulationAerodynamicsConfigNode : public FChaosClothAsse
 
 public:
 	/**
+	 * Use the deprecated "Legacy" point-based wind model in order to preserve behavior of cloth assets
+	 * authored against the legacy UChaosClothConfig pipeline. The point-based model is not an accurate
+	 * aerodynamic model and as such should be avoided. Being point based, it doesn't take into account
+	 * the surface area that gets hit by the wind. Using this model disables the aerodynamically
+	 * accurate wind model (Drag / Lift weighted values, outer drag/lift) and water-body interaction.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InteractorName = "UsePointBasedWindModel"))
+	bool bUsePointBasedWindModel = false;
+
+	/**
 	 * The density of the medium in which the aerodynamic forces take place, usually air.
 	 * The fluid density is given in kg/m^3.
 	 * Air density is considered to be around 1.225 kg/m^3 in average atmospheric conditions.
@@ -52,7 +62,7 @@ public:
 	 * are interpolated with the per particle weight to make the final value used for the simulation.
 	 * Otherwise all particles are considered to have a zero weight, and only the Low value is meaningful.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", InteractorName = "Drag"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", EditCondition = "!bUsePointBasedWindModel", EditConditionHides, InteractorName = "Drag"))
 	FChaosClothAssetWeightedValue Drag = { true, 0.035f, 1.f, TEXT("Drag"), true };
 
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InlineEditConditionToggle))
@@ -77,7 +87,7 @@ public:
 	 * are interpolated with the per particle weight to make the final value used for the simulation.
 	 * Otherwise all particles are considered to have a zero weight, and only the Low value is meaningful.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", InteractorName = "Lift"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", EditCondition = "!bUsePointBasedWindModel", EditConditionHides, InteractorName = "Lift"))
 	FChaosClothAssetWeightedValue Lift = { true, 0.035f, 1.f, TEXT("Lift"), true };
 
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InlineEditConditionToggle))
@@ -92,11 +102,11 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", EditCondition = "bEnableOuterLift", InteractorName = "OuterLift"))
 	FChaosClothAssetWeightedValue OuterLift = { true, 0.035f, 1.f, TEXT("OuterLift"), true };
-	
+
 	/*
-	 * If true, drag and buoyancy will be used when cloth is submerged under water bodies  
+	 * If true, drag and buoyancy will be used when cloth is submerged under water bodies
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InteractorName = "UseWithWaterBodies"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (EditCondition = "!bUsePointBasedWindModel", EditConditionHides, InteractorName = "UseWithWaterBodies"))
 	bool bUseWithWaterBodies = false;
 	
 	/* 
@@ -105,15 +115,15 @@ public:
 	 * If you want bodies to be neutrally buoyancy, make this the water density.  Larger values make it sink, smaller values make it
 	 * rise to the surface.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10000", InteractorName = "ClothDensityInWater", EditCondition = "bUseWithWaterBodies"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10000", InteractorName = "ClothDensityInWater", EditCondition = "bUseWithWaterBodies && !bUsePointBasedWindModel", EditConditionHides))
 	float ClothDensityInWater = 1000.;
 
 	/**
 	 * The density of the water where buoyancy is taking effect
 	 * The fluid density is given in kg/m^3.
-	 * Water density is 1000 kg/m^3	 
+	 * Water density is 1000 kg/m^3
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "10000", InteractorName = "WaterDensity", EditCondition = "bUseWithWaterBodies"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "10000", InteractorName = "WaterDensity", EditCondition = "bUseWithWaterBodies && !bUsePointBasedWindModel", EditConditionHides))
 	float WaterDensity = 1000.;
 
 	/**
@@ -122,7 +132,7 @@ public:
 	 * Turbulent forces scale like velocity squared. Laminar forces scale like velocity.
 	 * A value of 0 is appropriate for water.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "WaterTurbulenceRatio", EditCondition = "bUseWithWaterBodies"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "WaterTurbulenceRatio", EditCondition = "bUseWithWaterBodies && !bUsePointBasedWindModel", EditConditionHides))
 	float WaterTurbulenceRatio = 0.f;
 
 	FChaosClothAssetSimulationAerodynamicsConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
