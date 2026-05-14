@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "EditorUndoClient.h"
 #include "HAL/Platform.h"
 #include "Rendering/RenderingCommon.h"
 #include "Templates/SharedPointer.h"
@@ -22,7 +23,7 @@ struct FGeometry;
 /**
  * A Normalized curve view supporting one or more curves with their own screen transform that normalizes the vertical curve range to [-1,1]
  */
-class SCurveEditorViewNormalized : public SInteractiveCurveEditorView
+class SCurveEditorViewNormalized : public SInteractiveCurveEditorView, public FSelfRegisteringEditorUndoClient
 {
 public:
 
@@ -38,6 +39,10 @@ public:
 	virtual void OnCurveListChanged() override;
 
 protected:
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
 
 	// SWidget Interface
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;

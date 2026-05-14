@@ -202,6 +202,16 @@ void SCurveEditorViewNormalized::OnCurveListChanged()
 	}
 }
 
+void SCurveEditorViewNormalized::PostUndo(bool bSuccess)
+{	
+	OnCurveListChanged();
+}
+
+void SCurveEditorViewNormalized::PostRedo(bool bSuccess)
+{
+	OnCurveListChanged();
+}
+
 void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, double InputMax)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
