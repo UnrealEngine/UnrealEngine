@@ -83,7 +83,7 @@ namespace UE::IoStore
 			TEXT("Enable canceling HTTP requests when an install request is canceled")
 			);
 
-		static bool bReleaseContentAsync = false;
+		static bool bReleaseContentAsync = true;
 		static FAutoConsoleVariableRef CVar_ReleaseContentAsync(
 			TEXT("iostore.ReleaseContentAsync"),
 			bReleaseContentAsync,
