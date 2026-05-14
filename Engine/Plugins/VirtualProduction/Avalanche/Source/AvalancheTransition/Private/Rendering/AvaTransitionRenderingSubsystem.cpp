@@ -8,7 +8,13 @@
 
 void UAvaTransitionRenderingSubsystem::ShowLevel(TObjectKey<ULevel> InLevel)
 {
-	HiddenLevels.RemoveSingle(InLevel);
+	// Defer showing to happen later in the frame or next frame (if past core ticker tick)
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+		[this, InLevel](float)->bool
+		{
+			HiddenLevels.RemoveSingle(InLevel);
+			return false;
+		}));
 }
 
 void UAvaTransitionRenderingSubsystem::HideLevel(TObjectKey<ULevel> InLevel)
