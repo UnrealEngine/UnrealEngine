@@ -18,5 +18,6 @@ class UScriptViewportClient : public UObject, public FGameplayViewportClient
 {
 	GENERATED_UCLASS_BODY()
 
+	virtual UWorld* GetWorld() const override;
 };
 
