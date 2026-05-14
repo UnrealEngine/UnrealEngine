@@ -1053,10 +1053,9 @@ void FPCGEditor::BindCommands()
 		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleDebug));
 
 	GraphEditorCommands->MapAction(
-		PCGEditorCommands.ToggleViewportEditing,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnToggleViewportEditing),
-		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleViewportEditing),
-		FGetActionCheckState::CreateSP(this, &FPCGEditor::GetViewportEditingCheckState));
+		PCGEditorCommands.EditInViewport,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnEditInViewport),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleViewportEditing));
 
 	GraphEditorCommands->MapAction(
 		PCGEditorCommands.MarkForViewportEditing,
@@ -2850,7 +2849,7 @@ ECheckBoxState FPCGEditor::GetDebugCheckState() const
 	return ECheckBoxState::Unchecked;
 }
 
-void FPCGEditor::OnToggleViewportEditing()
+void FPCGEditor::OnEditInViewport()
 {
 	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
 	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
@@ -2869,11 +2868,9 @@ void FPCGEditor::OnToggleViewportEditing()
 		return;
 	}
 
-	const bool bManualEditingPreviouslyEnabled = SelectedSettingsInterface->bTemporaryManualEditingEnabled;
-
-	// Only one node can have viewport editing active at a time; clear the flag on all others when enabling a new one.
-	if (!bManualEditingPreviouslyEnabled)
+	if (!SelectedSettingsInterface->bTemporaryManualEditingEnabled)
 	{
+		// Only one node can have the temporary viewport editing active at a time
 		for (UEdGraphNode* Node : FocusedEditorGraph->Nodes)
 		{
 			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
@@ -2885,14 +2882,27 @@ void FPCGEditor::OnToggleViewportEditing()
 				PCGEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
 			}
 		}
+
+		SelectedSettingsInterface->bTemporaryManualEditingEnabled = true;
+		SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
+
+		NotifyModuleManualEditStateChanged();
 	}
 
-	// Toggle the selected node
-	const bool bNewState = !bManualEditingPreviouslyEnabled;
-	SelectedSettingsInterface->bTemporaryManualEditingEnabled = bNewState;
-	SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
-
-	NotifyModuleManualEditStateChanged();
+	// Re-select the owning actor and frame the viewport on it
+	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(GetPCGSourceBeingInspected()))
+	{
+		// Taken largely from SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked
+		// @todo_pcg: In follow up CL, abstract this into PCGEditorUtils. There are multiple iterations in PCG.
+		AActor* Actor = PCGComponent->GetOwner();
+		if (Actor && GEditor && GUnrealEd && GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
+		{
+			GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true, /*WarnAboutManyActors=*/false);
+			GEditor->SelectActor(Actor, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+			GUnrealEd->Exec(Actor->GetWorld(), TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY"));
+			GEditor->SelectComponent(PCGComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+		}
+	}
 }
 
 bool FPCGEditor::CanToggleViewportEditing() const
@@ -2921,26 +2931,6 @@ bool FPCGEditor::CanToggleViewportEditing() const
 	}
 
 	return false;
-}
-
-ECheckBoxState FPCGEditor::GetViewportEditingCheckState() const
-{
-	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
-	if (!FocusedGraphWidget)
-	{
-		return ECheckBoxState::Unchecked;
-	}
-
-	const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(FocusedGraphWidget->GetSingleSelectedNode());
-	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-	const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-
-	if (PCGSettingsInterface && PCGSettingsInterface->bTemporaryManualEditingEnabled)
-	{
-		return ECheckBoxState::Checked;
-	}
-
-	return ECheckBoxState::Unchecked;
 }
 
 void FPCGEditor::OnMarkForViewportEditing()

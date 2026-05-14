@@ -402,6 +402,8 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 		Section.AddMenuEntry(FPCGEditorCommands::Get().DebugOnlySelected);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().DisableDebugOnAllNodes);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ToggleInspect, LOCTEXT("ToggleinspectionLabel", "Inspect"));
+		Section.AddMenuEntry(FPCGEditorCommands::Get().EditInViewport);
+		Section.AddMenuEntry(FPCGEditorCommands::Get().MarkForViewportEditing, LOCTEXT("MarkForViewportEditingLabel", "Mark for Edit"));
 		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ExportNodes, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "ClassIcon.PCGSettings"));
 		

@@ -436,12 +436,10 @@ private:
 	/** Disable node debug state for all nodes */
 	void OnDisableDebugOnAllNodes();
 
-	/** Toggle viewport editing for the selected node (one-at-a-time). */
-	void OnToggleViewportEditing();
+	/** Enable manual viewport editing for the selected node, then select its owning actor and frame the viewport on it. */
+	void OnEditInViewport();
 	/** Returns true if the selected node supports viewport editing. */
 	bool CanToggleViewportEditing() const;
-	/** Returns the check box state of viewport editing for the selected node. */
-	ECheckBoxState GetViewportEditingCheckState() const;
 
 	/** Mark/unmark a node for persistent viewport editing. */
 	void OnMarkForViewportEditing();
