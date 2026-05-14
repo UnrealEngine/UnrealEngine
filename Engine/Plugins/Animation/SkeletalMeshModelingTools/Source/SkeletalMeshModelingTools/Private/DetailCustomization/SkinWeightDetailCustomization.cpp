@@ -119,7 +119,8 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 					"Greyscale: Displays weights on the current bone by blending from black (0) to white (1).\n"
 					"Ramp: Displays weights on the current bone. Weights at 0 and 1 use the min and max colors. Weights inbetween 0 and 1 use the ramp colors.\n"
 					"Multi Color: Displays weights on ALL bones using the color of the bones.\n"
-					"Full Material: Displays normal mesh materials with textures.\n"))
+					"Full Material: Displays normal mesh materials with textures.\n"
+					"Polygroup: Tints the mesh by polygroup ID (uniform color when the mesh has no polygroup data).\n"))
 			.Value_Lambda([this]()
 			{
 				return ToolSettings.IsValid() ? ToolSettings->ColorMode : EWeightColorMode::Greyscale;
@@ -139,6 +140,8 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 			.Text(LOCTEXT("BoneColorsMode", "Bone Colors"))
 			+SSegmentedControl<EWeightColorMode>::Slot(EWeightColorMode::FullMaterial)
 			.Text(LOCTEXT("MaterialMode", "Full Material"))
+			+SSegmentedControl<EWeightColorMode>::Slot(EWeightColorMode::Polygroup)
+			.Text(LOCTEXT("PolygroupMode", "Polygroup"))
 		]
 	];
 
