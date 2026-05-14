@@ -26,7 +26,7 @@ namespace UE::ModelContextProtocol::Private
 		{
 			IModelContextProtocolModule::GetChecked().RefreshTools();
 		}),
-		ECVF_Cheat);
+		ECVF_Default);
 
 	FAutoConsoleCommand CommandStartServer = FAutoConsoleCommand(
 		TEXT("ModelContextProtocol.StartServer"),
@@ -53,7 +53,7 @@ namespace UE::ModelContextProtocol::Private
 				}
 			}
 		}),
-		ECVF_Cheat);
+		ECVF_Default);
 
 	FAutoConsoleCommand CommandStopServer = FAutoConsoleCommand(
 		TEXT("ModelContextProtocol.StopServer"),
@@ -65,7 +65,7 @@ namespace UE::ModelContextProtocol::Private
 				Module->StopServer();
 			}
 		}),
-		ECVF_Cheat);
+		ECVF_Default);
 }
 
 IModelContextProtocolModule* IModelContextProtocolModule::Get()
