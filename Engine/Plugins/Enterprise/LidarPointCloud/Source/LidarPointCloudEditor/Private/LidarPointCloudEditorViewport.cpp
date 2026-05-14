@@ -92,11 +92,6 @@ SLidarPointCloudEditorViewport::SLidarPointCloudEditorViewport()
 
 SLidarPointCloudEditorViewport::~SLidarPointCloudEditorViewport()
 {
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = nullptr;
-	}
-
 	if (PreviewCloudComponent)
 	{
 		PreviewScene.RemoveComponent(PreviewCloudComponent);

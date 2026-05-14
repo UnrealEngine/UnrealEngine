@@ -6,7 +6,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
-#include "DummyViewport.h"
+#include "Slate/SceneViewport.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SWindow.h"
 #include "Engine/GameEngine.h"
@@ -85,6 +85,8 @@ int32 UUnitTestCommandlet::Main(const FString& Params)
 	{
 		GIsRunning = true;
 
+		TSharedPtr<SViewport> SlateViewport;
+		TSharedPtr<FSceneViewport> SlateViewportInterface;
 		// Hack-set the engine GameViewport, so that setting GIsClient, doesn't cause an auto-exit
 		// @todo JohnB: If you later remove the GIsClient setting code below, remove this as well
 		if (GEngine->GameViewport == nullptr)
@@ -93,6 +95,7 @@ int32 UUnitTestCommandlet::Main(const FString& Params)
 
 			if (GameEngine != nullptr)
 			{
+				// Create viewport ecosystem so that unit tests which test these don't encounter nullptrs. 
 				// GameInstace = GameEngine->GameInstance;
 				UGameInstance* GameInstance = GET_PRIVATE(UGameEngine, GameEngine, GameInstance);
 				UGameViewportClient* NewViewport = NewObject<UGameViewportClient>(GameEngine);
@@ -101,13 +104,7 @@ int32 UUnitTestCommandlet::Main(const FString& Params)
 				GameEngine->GameViewport = NewViewport;
 				NewViewport->Init(*CurContext, GameInstance);
 
-				// Set the overlay widget, to avoid an ensure
-				TSharedRef<SOverlay> DudOverlay = SNew(SOverlay);
-
-				NewViewport->SetViewportOverlayWidget(nullptr, DudOverlay);
-
-				// Set the internal FViewport, for the new game viewport, to avoid another bit of auto-exit code
-				NewViewport->Viewport = new FSceneViewport(NewViewport, nullptr);
+				SlateViewportInterface = FSceneViewport::Create(NewViewport, SAssignNew(SlateViewport, SViewport));
 
 				// Set the main engine world context game viewport, to match the newly created viewport, in order to prevent crashes
 				CurContext->GameViewport = NewViewport;

@@ -41,11 +41,6 @@ void SDMMaterialPreview::PrivateRegisterAttributes(FSlateAttributeDescriptor::FI
 
 SDMMaterialPreview::~SDMMaterialPreview()
 {
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = nullptr;
-	}
-
 	if (!FDynamicMaterialModule::AreUObjectsSafe())
 	{
 		return;

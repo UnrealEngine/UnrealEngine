@@ -33,24 +33,33 @@ DEFINE_LOG_CATEGORY(LogViewport);
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
-FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClient, const TSharedPtr<SViewport>& Widget)
-	: FSceneViewport(InClient, InClient.Get(), Widget)
-{
-}
-
 FSceneViewport::FSceneViewport(FViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
-	: FSceneViewport(nullptr, InClient, Widget)
+	: FSceneViewport(Widget)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+	}
 }
 
 FSceneViewport::FSceneViewport(UScriptViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
-	: FSceneViewport(InClient, InClient, Widget)
+	: FSceneViewport(Widget)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Client = InClient;
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+	}
 }
 
-FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* const RawClient, const TSharedPtr<SViewport>& InViewportWidget)
-	: FViewport(InClient, RawClient)
-	, CurrentReplyState( FReply::Unhandled() )
+FSceneViewport::FSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
+	: CurrentReplyState( FReply::Unhandled() )
 	, CachedCursorPos(-1, -1)
 	, PreCaptureCursorPos(-1, -1)
 	, SoftwareCursorPosition( 0, 0 )
@@ -85,13 +94,6 @@ FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClien
 {
 	bIsSlateViewport = true;
 	RenderThreadSlateTexture = new FSlateRenderTargetRHI(nullptr, 0, 0);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (FViewportClient* ClientPtr = ViewportClient)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		bShouldCaptureMouseOnActivate = ClientPtr->CaptureMouseOnLaunch();
-	}
 }
 
 FSceneViewport::~FSceneViewport()
@@ -185,10 +187,9 @@ bool FSceneViewport::KeyState( FKey Key ) const
 
 void FSceneViewport::Destroy()
 {
-	Client.Reset();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ViewportClient = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(IsInGameThread());
+	// Clear the client while the FSceneViewport-specific state is still alive, so that RemoveAssociation has access to the widget etc.
+	SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
 
 	UpdateViewportRHI( true, 0, 0, EWindowMode::Windowed, PF_Unknown );	
 }
@@ -2072,6 +2073,20 @@ bool FSceneViewport::IsExclusiveFullscreenSupported() const
 	return bSupported;
 }
 
+void FSceneViewport::SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient)
+{
+	FViewport::SetViewportClient(InViewportClient);
+
+	if (FViewportClient* const ClientPtr = InViewportClient.Get())
+	{
+		bShouldCaptureMouseOnActivate = ClientPtr->CaptureMouseOnLaunch();
+	}
+	else
+	{
+		bShouldCaptureMouseOnActivate = true;
+	}
+}
+
 const FTextureRHIRef& FSceneViewport::GetRenderTargetTexture() const
 {
 	if (IsInRenderingThread())
@@ -2251,8 +2266,12 @@ void FSceneViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 		ViewportProvider = FSlateApplication::Get().GetRenderer()->GetViewportProvider(*Window);
 	}
 
-	FViewportClient& ViewportClientRef = GetClientChecked();
-	DebugCanvasDrawer->InitDebugCanvas(&ViewportClientRef, ViewportClientRef.GetWorld());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ViewportClient)
+	{
+		DebugCanvasDrawer->InitDebugCanvas(ViewportClient, ViewportClient->GetWorld());
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Set the render target visible to the render thread. Must come before any render thread frame handling.
 	ENQUEUE_RENDER_COMMAND(SetRenderThreadViewportTarget)([

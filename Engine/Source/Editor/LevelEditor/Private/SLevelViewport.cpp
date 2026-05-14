@@ -125,10 +125,6 @@ bool SLevelViewport::bInViewportMenuEnabled = false;
 
 #define LOCTEXT_NAMESPACE "LevelViewport"
 
-// @todo Slate Hack: Disallow game UI to be used in play in viewport until GWorld problem is fixed
-// Currently Slate has no knowledge of a world and cannot switch it before input events,etc
-#define ALLOW_PLAY_IN_VIEWPORT_GAMEUI 1
-
 namespace SLevelViewportPIEAnimation
 {
 	float const MouseControlLabelFadeout = 5.0f;
@@ -374,21 +370,8 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 
 void SLevelViewport::ConstructViewportOverlayContent()
 {
-	PIEViewportOverlayWidget = SNew( SOverlay );
-
-	int32 SlotIndex = 0;
-#if ALLOW_PLAY_IN_VIEWPORT_GAMEUI
-		ViewportOverlay->AddSlot( SlotIndex )
-		[
-			SAssignNew(GameLayerManager, SGameLayerManager)
-			.SceneViewport(this, &SLevelViewport::GetGameSceneViewport)
-			[
-				PIEViewportOverlayWidget.ToSharedRef()
-			]
-		];
-
-		++SlotIndex;
-#endif
+	// SlotIndex starts at 1 to reserve ZOrder 0 for the game layer manager, which is added dynamically when PIE-in-viewport begins (via Bind).
+	int32 SlotIndex = 1;
 
 	// Add widget to show viewport warnings from the ActionableMessageSubsystem.
 	{
@@ -4578,15 +4561,8 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 			if (bNeedsLevelViewport)
 			{
 				TSharedPtr<SViewport> ActorPreviewViewportWidget = ActorPreviewWidget->GetViewportWidget();
-
-				ActorPreviewSceneViewport = MakeShared<FSceneViewport>(ActorPreviewLevelViewportClient, ActorPreviewViewportWidget);
-				{
-					ActorPreviewLevelViewportClient->Viewport = ActorPreviewSceneViewport.Get();
-					if (ensure(ActorPreviewViewportWidget.IsValid()))
-					{
-						ActorPreviewViewportWidget->SetViewportInterface(ActorPreviewSceneViewport.ToSharedRef());
-					}
-				}
+				ensure(ActorPreviewViewportWidget.IsValid());
+				ActorPreviewSceneViewport = FSceneViewport::Create(ActorPreviewLevelViewportClient, ActorPreviewViewportWidget);
 			}
 
 			FViewportActorPreview& NewActorPreview = *new( ActorPreviews ) FViewportActorPreview;
@@ -5001,8 +4977,7 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	// Focus will be set when the game viewport is registered
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
 
-	// Attach global play world actions widget to view port
-	ActiveViewport = MakeShareable( new FSceneViewport( InPlayClient, ViewportWidget) );
+	ActiveViewport = FSceneViewport::Create(PlayClient.Get(), ViewportWidget.ToSharedRef());
 	ActiveViewport->SetPlayInEditorViewport( true );
 
 	// Whether to start with the game taking mouse control or leaving it shown in the editor
@@ -5012,22 +4987,6 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 	
 	LevelViewportClient->AddRealtimeOverride(false, LOCTEXT("LevelViewport_RealTimeDisableOnPie", "Disable LevelViewport Realtime for PIE"));
-
-	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
-	PlayClient->SetViewportOverlayWidget(ParentWindow, PIEViewportOverlayWidget.ToSharedRef());
-	PlayClient->SetGameLayerManager(GameLayerManager);
-
-	// Set the scene viewport on PIE
-	if (GameLayerManager.IsValid() && !bInSimulateInEditor)
-	{
-		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
-	}
-
-	// Our viewport widget should start rendering the new viewport for the play in editor scene
-	ViewportWidget->SetViewportInterface( ActiveViewport.ToSharedRef() );
-
-	// Let the viewport client know what viewport it is associated with
-	PlayClient->Viewport = ActiveViewport.Get();
 
 	// Register the new viewport widget with Slate for viewport specific message routing.
 	FSlateApplication::Get().RegisterGameViewport(ViewportWidget.ToSharedRef() );
@@ -5222,9 +5181,6 @@ void SLevelViewport::EndPlayInEditorSession()
 			ActiveViewport = InactiveViewport;
 			ActiveViewport->OnPlayWorldViewportSwapped( *GameViewport );
 
-			// Play in editor viewport was active, swap back to our level editor viewport
-			GameViewport->SetViewportClient( nullptr );
-
 			// We should be the only thing holding on to viewports
 			check( GameViewport.IsUnique() );
 		}
@@ -5247,14 +5203,12 @@ void SLevelViewport::EndPlayInEditorSession()
 			LevelViewportClient->RemoveCameraRoll();
 		}
 	}
-	else
+
+	if (ViewportOverlay->HasSlotWithZOrder(0))
 	{
-		InactiveViewport->SetViewportClient( nullptr );
+		ViewportOverlay->RemoveSlot(0);
 	}
 
-	// Reset our game layer manager's active to that of the active editor viewport
-	GameLayerManager->SetSceneViewport(ActiveViewport.Get());
-	
 	// Reset the inactive viewport
 	InactiveViewport.Reset();
 
@@ -5309,7 +5263,7 @@ void SLevelViewport::SwapViewportsForSimulateInEditor()
 	// When starting in immersive mode its possible that the viewport has not been resized yet
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 
-	if (GameLayerManager.IsValid())
+	if (TSharedPtr<IGameLayerManager> GameLayerManager = PlayClient.IsValid() ? PlayClient->GetGameLayerManager() : nullptr)
 	{
 		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
 	}
@@ -5345,7 +5299,7 @@ void SLevelViewport::SwapViewportsForPlayInEditor()
 	// When starting in immersive mode its possible that the viewport has not been resized yet
 	ActiveViewport->OnPlayWorldViewportSwapped( *InactiveViewport );
 
-	if (GameLayerManager.IsValid())
+	if (TSharedPtr<IGameLayerManager> GameLayerManager = PlayClient.IsValid() ? PlayClient->GetGameLayerManager() : nullptr)
 	{
 		GameLayerManager->SetSceneViewport(ActiveViewport.Get());
 	}
@@ -5552,12 +5506,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	if (ActorPreviews.IsValidIndex(PreviewIndex))
 	{
-		// Clean up our level viewport client
-		if (ActorPreviews[PreviewIndex].LevelViewportClient.IsValid())
-		{
-			ActorPreviews[PreviewIndex].LevelViewportClient->Viewport = nullptr;
-		}
-
 		// Remove from our list of actor previews.  This will destroy our level viewport client and viewport widget.
 		ActorPreviews.RemoveAt(PreviewIndex);
 	}

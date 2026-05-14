@@ -23,8 +23,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogComposureCompositingEditor, Log, All)
 /* FCompositingViewport
  *****************************************************************************/
 
-FCompositingViewport::FCompositingViewport(const TSharedRef<FCompositingViewportClient>& InViewportClient)
-	: FDummyViewport(InViewportClient)
+FCompositingViewport::FCompositingViewport()
+	: FDummyViewport()
 {
 	// Need a non-zero size to call into FEditorViewportClient::Draw()
 	SizeX = 1920;
@@ -34,7 +34,8 @@ FCompositingViewport::FCompositingViewport(const TSharedRef<FCompositingViewport
 TSharedRef<FCompositingViewport> FCompositingViewport::Create(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements)
 {
 	TSharedRef<FCompositingViewportClient> Client = MakeShared<FCompositingViewportClient>(MoveTemp(CompElements));
-	TSharedRef<FCompositingViewport> Result = MakeShareable(new FCompositingViewport(Client));
+	TSharedRef<FCompositingViewport> Result = MakeShareable(new FCompositingViewport());
+	Result->SetViewportClient(Client);
 	Client->Viewport = &Result.Get();
 	return Result;
 }

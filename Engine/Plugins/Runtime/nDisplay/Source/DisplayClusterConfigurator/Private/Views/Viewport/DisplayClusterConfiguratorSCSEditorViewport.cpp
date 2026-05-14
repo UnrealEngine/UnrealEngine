@@ -520,11 +520,6 @@ SDisplayClusterConfiguratorSCSEditorViewport::~SDisplayClusterConfiguratorSCSEdi
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
 	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
-	if (ViewportClient.IsValid())
-	{
-		// Reset this to ensure it's no longer in use after destruction
-		ViewportClient->Viewport = nullptr;
-	}
 	OwnerTab.Reset();
 }
 

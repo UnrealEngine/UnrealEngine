@@ -69,8 +69,6 @@ namespace MediaProfilePlaybackManager
 
 		virtual ~FMediaCaptureEditorViewportClient() override
 		{
-			Viewport = nullptr;
-			
 			if (GEditor)
 			{
 				FWorldContext* PIEWorldContext = GEditor->GetPIEWorldContext();
@@ -187,8 +185,7 @@ namespace MediaProfilePlaybackManager
 				.EnableGammaCorrection(false)
 				.EnableBlending(false);
 
-			ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, ManagedViewport->ViewportWidget);
-			ManagedViewport->ViewportWidget->SetViewportInterface(ManagedViewport->Viewport.ToSharedRef());
+			ManagedViewport->Viewport = FSceneViewport::Create(ViewportClient, ManagedViewport->ViewportWidget);
 
 			ViewportClient->Viewport = ManagedViewport->Viewport.Get();
 		}
@@ -198,7 +195,7 @@ namespace MediaProfilePlaybackManager
 			TSharedPtr<FMediaCaptureGameViewportClient> ViewportClient = MakeShared<FMediaCaptureGameViewportClient>();
 
 			ManagedViewport->ViewportClient = ViewportClient;
-			ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, nullptr);
+			ManagedViewport->Viewport = FSceneViewport::Create(ViewportClient, nullptr);
 		}
 
 		return ManagedViewport;
