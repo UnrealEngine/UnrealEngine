@@ -239,13 +239,15 @@ void UPCGUserParameterGetSettings::PostLoad()
 		// For all previous nodes, we'll force this option to false. for retro-compatibility
 		bSanitizeOutputAttributeName = false;
 	}
-	
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bForceObjectAndStructExtraction)
 	{
 		bForceObjectAndStructExtraction = false;
 		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -416,12 +418,14 @@ void UPCGGenericUserParameterGetSettings::PostLoad()
 		bSanitizeOutputAttributeName = false;
 	}
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bForceObjectAndStructExtraction)
 	{
 		bForceObjectAndStructExtraction = false;
 		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -636,7 +640,6 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				PropertyBag,
 				FPCGAttributePropertySelector::CreateAttributeSelector(Settings->PropertyName),
 				Settings->PropertyName,
-				Settings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
 			
 			ExtractorParameters.StructExtractorBehavior = Settings->StructExtractorBehavior;
@@ -651,7 +654,6 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				PropertyBag,
 				GenericSettings->PropertyPath,
 				GenericSettings->OutputAttributeName,
-				GenericSettings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
 			
 			ExtractorParameters.StructExtractorBehavior = GenericSettings->StructExtractorBehavior;

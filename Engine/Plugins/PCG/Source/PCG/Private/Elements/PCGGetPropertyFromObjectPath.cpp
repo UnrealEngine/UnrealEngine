@@ -99,12 +99,14 @@ void UPCGGetPropertyFromObjectPathSettings::PostLoad()
 		bSanitizeOutputAttributeName = false;
 	}
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bForceObjectAndStructExtraction)
 	{
 		bForceObjectAndStructExtraction = false;
 		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
 		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -244,7 +246,7 @@ bool FPCGGetPropertyFromObjectPathElement::ExecuteInternal(FPCGContext* Context)
 
 		const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
 
-		PCGPropertyHelpers::FExtractorParameters Parameters(Object, Object->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+		PCGPropertyHelpers::FExtractorParameters Parameters(Object, Object->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, /*bPropertyNeedsToBeVisible=*/true);
 		Parameters.StructExtractorBehavior = Settings->StructExtractorBehavior;
 		Parameters.ObjectExtractorBehavior = Settings->ObjectExtractorBehavior;
 		Parameters.ContainerExtractorBehavior = Settings->ContainerExtractorBehavior;
