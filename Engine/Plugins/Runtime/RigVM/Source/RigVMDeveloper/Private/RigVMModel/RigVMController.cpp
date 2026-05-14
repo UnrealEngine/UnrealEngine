@@ -19375,7 +19375,7 @@ bool URigVMController::ShouldRedirectPin(const FString& InOldPinPath, FString& I
 	return false;
 }
 
-void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNodeData>& NodesPinData, URigVMNode* InNode, bool bInFollowCoreRedirectors, bool bInSetupOrphanedPins, bool bInRecreateLinks)
+void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNodeData>& NodesPinData, URigVMNode* InNode, bool bInFollowCoreRedirectors, bool bInSetupOrphanedPins, bool bInRecreateLinks, bool bInRecurseIntoCollapseNodes)
 {
 	if (InNode == nullptr)
 	{
@@ -19417,8 +19417,11 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 
 	NodesPinData.Add(NodeData);
 
-	// Recurse if a collapse node
-	if (CollapseNode != nullptr)
+	// Recurse if a collapse node. Callers that only need the top-level node's pin info pass
+	// bInRecurseIntoCollapseNodes=false to skip this — recursing would otherwise call GetControllerForGraph
+	// on the contained graph, which routes through FRigVMClient::GetOrCreateController and creates a cached
+	// controller in the asset's Controllers map.
+	if (CollapseNode != nullptr && bInRecurseIntoCollapseNodes)
 	{
 		if (URigVMController* CollapseController = GetControllerForGraph(CollapseNode->GetContainedGraph()))
 		{
@@ -19428,7 +19431,7 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 			TArray<URigVMNode*> ContainedNodes = CollapseNode->GetContainedNodes();
 			for (URigVMNode* ContainedNode : ContainedNodes)
 			{
-				CollapseController->GenerateRepopulatePinsNodeData(NodesPinData, ContainedNode, bInFollowCoreRedirectors);
+				CollapseController->GenerateRepopulatePinsNodeData(NodesPinData, ContainedNode, bInFollowCoreRedirectors, false, false, bInRecurseIntoCollapseNodes);
 			}
 		}
 	}

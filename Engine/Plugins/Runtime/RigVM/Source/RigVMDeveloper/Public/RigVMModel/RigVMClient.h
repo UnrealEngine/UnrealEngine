@@ -380,8 +380,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<URigVMFunctionLibrary> FunctionLibrary;
 
+	// Self-healing cache: GetController() can evict stale entries (orphaned controllers whose graph was
+	// replaced by an undo/redo transaction); declared mutable so the const observer path can do that.
 	UPROPERTY(transient)
-	TMap<FSoftObjectPath, TObjectPtr<URigVMController>> Controllers;
+	mutable TMap<FSoftObjectPath, TObjectPtr<URigVMController>> Controllers;
+
+	// Evicts the slot at Key from Controllers and tears down the supplied controller if it is alive.
+	// Caller MUST hold ControllersLock. The slot is removed first so any reentrant lookup during teardown
+	// misses cleanly. StaleController may be nullptr or already-garbage — both are handled here so callers
+	// can pass any controller pointer without pre-checking. When non-null and not garbage, the controller's
+	// OnModified delegate is cleared, its action stack is detached, and it is renamed into the transient
+	// package, removed from root, and marked garbage (matching the teardown done by RemoveController).
+	void PurgeStaleController(const FSoftObjectPath& Key, URigVMController* StaleController) const;
 
 	UPROPERTY(transient)
 	TObjectPtr<URigVMActionStack> ActionStack;
