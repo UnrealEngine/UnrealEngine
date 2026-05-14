@@ -24,6 +24,28 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorSkinToolView"
 
+namespace UE::MetaHuman::Private
+{
+	// Skin texture attribute names come from texture_attributes.json (data-driven) and
+	// are not gatherable as LOCTEXT directly. Map the known attribute names to localized
+	// FText here so the Skin section labels appear translated in non-English locales.
+	// Unknown attributes fall back to their raw string so future additions still work.
+	static FText GetLocalizedSkinAttributeName(const FString& AttributeName)
+	{
+		static const TMap<FString, FText> LocalizedNames = {
+			{ TEXT("Face Wrinkles"), LOCTEXT("SkinAttr_FaceWrinkles", "Face Wrinkles") },
+			{ TEXT("Face Stubble"),  LOCTEXT("SkinAttr_FaceStubble",  "Face Stubble") },
+			{ TEXT("Face Marks"),    LOCTEXT("SkinAttr_FaceMarks",    "Face Marks") },
+		};
+
+		if (const FText* Found = LocalizedNames.Find(AttributeName))
+		{
+			return *Found;
+		}
+		return FText::FromString(AttributeName);
+	}
+}
+
 void SMetaHumanCharacterEditorSkinToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorSkinTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
@@ -196,7 +218,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 				.Padding(14.f, 0.f)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(MetaHumanCharacterSubsystem->GetFaceTextureAttributeMap().GetAttributeName(Idx)))
+					.Text(UE::MetaHuman::Private::GetLocalizedSkinAttributeName(MetaHumanCharacterSubsystem->GetFaceTextureAttributeMap().GetAttributeName(Idx)))
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				]
 
