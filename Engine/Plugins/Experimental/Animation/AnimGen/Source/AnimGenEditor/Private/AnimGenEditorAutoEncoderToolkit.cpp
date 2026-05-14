@@ -1170,7 +1170,7 @@ namespace UE::AnimGen::Editor
 
 				// Refresh UI
 
-				AutoEncoder->TrainingSettings->Update();
+				AutoEncoder->TrainingSettings->ForceRefresh();
 				ToolkitPtr->TrainingSettingsWidget->ForceRefresh();
 				ToolkitPtr->EditingAssetWidget->ForceRefresh();
 

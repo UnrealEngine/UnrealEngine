@@ -63,6 +63,7 @@ namespace UE::AnimGen::Editor
 		int32 CurrentContentHash = 0;
 
 		bool bAutoEncoderValid = false;
+		bool bFrameAttributesGenerated = false;
 		TArray<FAnimDatabaseFrameAttribute> FrameAttributeObjects;
 		TArray<EAnimDatabaseAttributeType> FrameAttributeTypes;
 		TArray<FName> FrameAttributeNames;
