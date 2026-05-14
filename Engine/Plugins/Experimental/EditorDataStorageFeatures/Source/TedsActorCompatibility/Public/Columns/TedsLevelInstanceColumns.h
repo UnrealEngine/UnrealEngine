@@ -16,3 +16,21 @@ struct FLevelInstanceEditingColumn final : public FEditorDataStorageColumn
 
 	ILevelInstanceEditorModule::ELevelInstanceEditMode EditMode;
 };
+
+/**
+ * Tag set on a row whose underlying object is an ILevelInstanceInterface
+ */
+USTRUCT(meta = (DisplayName = "Level Instance"))
+struct FLevelInstanceTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Tag set on a row that lives inside a level instance. 
+ */
+USTRUCT(meta = (DisplayName = "In Level Instance"))
+struct FInLevelInstanceTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
