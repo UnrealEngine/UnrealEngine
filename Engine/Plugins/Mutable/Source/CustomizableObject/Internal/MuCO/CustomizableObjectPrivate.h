@@ -1406,6 +1406,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ReshapeMorphInvertedSelection,
 
+	RemovedMorphReshapeOp,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

@@ -2287,64 +2287,6 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::ME_MORPHRESHAPE:
-		{
-			FOperation::MeshMorphReshapeArgs Args = Program.GetOpArgs<FOperation::MeshMorphReshapeArgs>(Item.At);
-			switch(Item.Stage)
-			{
-			case 0:
-			{
-				if (Args.Morph)
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Morph, Item),
-						FScheduledOp(Args.Reshape, Item));
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-				break;
-			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_MORPHRESHAPE_1)
-					
-				TManagedPtr<const FMesh> MorphedMesh = LoadMesh(FCacheAddress(Args.Morph, Item));
-				TManagedPtr<const FMesh> ReshapeMesh = LoadMesh(FCacheAddress(Args.Reshape, Item));
-
-				if (ReshapeMesh && MorphedMesh)
-				{
-					// Copy without Skeleton, Physics or Poses 
-					EMeshCopyFlags CopyFlags = ~(
-							EMeshCopyFlags::WithSkeleton    | 
-							EMeshCopyFlags::WithPhysicsBody | 
-							EMeshCopyFlags::WithPoses);
-
-					TManagedPtr<FMesh> Result = CreateMesh(MorphedMesh->GetDataSize());
-					Result->CopyFrom(*MorphedMesh, CopyFlags);
-
-					Result->SetSkeleton(ReshapeMesh->GetSkeleton());
-					Result->SetPhysicsBody(ReshapeMesh->GetPhysicsBody());
-					Result->BonePoses = ReshapeMesh->BonePoses;
-
-					StoreMesh(Item, Result);
-				}
-				else
-				{
-					StoreMesh(Item, MorphedMesh);
-				}
-
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
         case EOpType::ME_REMOVEMASK:
         {
        		MUTABLE_CPUPROFILER_SCOPE(ME_REMOVEMASK)

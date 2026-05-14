@@ -1903,18 +1903,6 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		Result->Base = NextMorph;
 	}
 
-	if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(MorphNode))
-	{
-		Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
-		Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
-
-		Result->bReshapeSkeletonInvertSelection = TypedMorphNode->SelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
-		Result->bReshapePhysicsVolumesInvertSelection = TypedMorphNode->PhysicsSelectionMethod == EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
-
-		Algo::Transform(TypedMorphNode->BonesToDeform, Result->BonesToDeform, [](const FMeshReshapeBoneReference& Elem){ return Elem.BoneName; });
-		Algo::Transform(TypedMorphNode->PhysicsBodiesToDeform, Result->PhysicsToDeform, [](const FMeshReshapeBoneReference& Elem){ return Elem.BoneName; });
-	}
-
 	Result->SetMessageContext(MorphNode);
 	
 	return Result;
