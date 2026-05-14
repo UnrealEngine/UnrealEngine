@@ -104,7 +104,6 @@ public:
 	MOVER_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	MOVER_API virtual void PostLoad() override;
 	MOVER_API virtual void BeginPlay() override;
-	MOVER_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	
 	// Broadcast before each simulation tick.
 	// Note - Guaranteed to run on the game thread (even in async simulation).
@@ -185,6 +184,9 @@ public:
 	// Get latest local input prior to simulation step. Called by backend system on owner's instance (autonomous or authority).
 	MOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
+	// Restore a previous frame prior to resimulating. Called by backend system. NewBaseTimeStep represents the current time and frame we'll simulate next.
+	MOVER_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
+
 	// Take output for simulation. Called by backend system.
 	MOVER_API void FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
@@ -198,8 +200,10 @@ public:
 	MOVER_API void TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, UMoverComponent* MoverComp, const FMoverSyncState& CachedSyncState, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
 	// Seed initial values based on component's state. Called by backend system.
-	MOVER_API void OnSimulationStateInitialized(const FMoverSyncState& InitialSyncState, const FMoverAuxStateContext& InitialAuxState);
+	MOVER_API void InitializeSimulationState(FMoverSyncState* OutSync, FMoverAuxStateContext* OutAux);
 
+	// Primary movement simulation update. Given an starting state and timestep, produce a new state. Called by backend system.
+	MOVER_API void SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput);
 
 	// Specifies which supporting back end class should drive this Mover actor
 	UPROPERTY(EditDefaultsOnly, Category = Mover, meta = (MustImplement = "/Script/Mover.MoverBackendLiaisonInterface"))
@@ -759,19 +763,11 @@ public:	// Queries
 	MOVER_API virtual FTransform GetTransform() const override;
 	MOVER_API virtual void RequestStopMovement() override;
 	
-public: 
-	// Functions that are driven by external systems as the movement simulation advances.
-	
-	// Called before each simulation tick. Broadcasts OnPreSimulationTick delegate.
-	MOVER_API virtual void OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData);
-	
-	// Called after each simulation tick. Broadcasts OnPostMovement and OnPostSimulationTick delegates.
-	MOVER_API virtual void OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData, OUT FMoverTickEndData& EndingData);
-
-	// Called when a rollback occurs, with the simulation state that is being restored. NewBaseTimeStep represents the new time and frame we'll be resimulating next.
-	MOVER_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
-
 protected:
+
+	// Called before each simulation tick. Broadcasts OnPreSimulationTick delegate.
+	void PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd);
+	
 	/** Makes this component and owner actor reflect the state of a particular frame snapshot. This occurs after simulation ticking, as well as during a rollback before we resimulate forward.
 	 * @param bDueToRollback	Signifies if this is a forward-advancing frame or rollback. Affects how transform changes are applied.
 	 */
@@ -781,8 +777,7 @@ protected:
 	MOVER_API void UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
 public:
-	// Author input and state based on the current location of the actor. Typically used at initialization time.
-	MOVER_API virtual void GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
+	MOVER_API virtual void CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
 
 	MOVER_API void SetSimulation(UMoverSimulation& Simulation);		// Temporary support function. Will be removed once simulations are used consistently.
 
@@ -796,6 +791,19 @@ protected:
 	MOVER_API void UpdateTickRegistration();
 
 	MOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false);
+
+	// Broadcast during the simulation tick after inputs have been processed, but before the actual move is performed.
+	// Note - When async simulating, the delegate would be called on the async thread, and might be broadcast multiple times.
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnPreMovement OnPreMovement;
+
+	/** Called when a rollback occurs, before the simulation state has been restored. NewBaseTimeStep represents the current time and frame we're about to simulate. */
+	MOVER_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
+	
+	/** Called when a rollback occurs, after the simulation state has been restored. NewBaseTimeStep represents the current time and frame we're about to simulate. */
+	MOVER_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
+
+	MOVER_API void ProcessFirstSimTickAfterRollback(const FMoverTimeStep& TimeStep);
 
 	#if WITH_EDITOR
 	MOVER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
@@ -873,6 +881,9 @@ protected:
 	/** Tick function that may be called anytime after this actor's movement step, useful as a way to support based movement on objects that are not */
 	FMoverDynamicBasedMovementTickFunction BasedMovementTickFunction;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMovementModeStateMachine> ModeFSM;	// JAH TODO: Also consider allowing a type property on the component to allow an alternative machine implementation to be allocated/used
+
 	/** Used to store cached data & computations between decoupled systems, that can be referenced by name */
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> SimBlackboard = nullptr;
@@ -885,6 +896,9 @@ protected:
 	UPROPERTY(Transient)
 	FRollbackBlackboardExternalWrapper RollbackBlackboardExternalWrapper;
 
+	/** Ref to the actual blackboard. This is temporary and will be removed once simulations are used consistently. */
+	UPROPERTY(Transient)
+	TObjectPtr<URollbackBlackboard> RollbackBlackboard = nullptr;
 
 	/**
 	 * Layered moves registered on this component that can be activated regardless of the current mode
@@ -964,6 +978,7 @@ protected:
 	MOVER_API virtual void DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData);
 	MOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
 	MOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data);
+	MOVER_API virtual void CheckForExternalMovement(const FMoverTickStartData& SimStartingData);
 
 	// Flush the simulation-authoritative montage state accumulated during SetAdditionalSimulationOutput
 	// calls for this frame. Drives GT montage lifecycle (position, blend-out, finish) from sim output.
@@ -1006,6 +1021,9 @@ private:
 
 	/** Transient flag indicating whether we are executing InitializeComponent(). */
 	bool bInInitializeComponent = false;
+
+	// Transient flag indicating we've had a rollback and haven't started simulating forward again yet
+	bool bHasJustRolledBack = false;
 
 	/**
 	 * A cached quaternion representing the rotation from world space to gravity relative space defined by GravityAccelOverride.

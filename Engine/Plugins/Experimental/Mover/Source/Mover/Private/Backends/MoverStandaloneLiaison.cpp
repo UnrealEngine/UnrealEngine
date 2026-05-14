@@ -5,7 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "MoverComponent.h"
-#include "KinematicActorSimulation.h"
+#include "MoverSimulation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverStandaloneLiaison)
 
@@ -85,7 +85,7 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	bAutoActivate = true;
 	SetIsReplicatedByDefault(false);
 
-	SimulationClass = UKinematicActorSimulation::StaticClass();
+	SimulationClass = UMoverSimulation::StaticClass();
 
 	CurrentSimTimeMs = 0.0;
 	CurrentSimFrame = 0;
@@ -132,56 +132,21 @@ bool UMoverStandaloneLiaisonComponent::WritePendingSyncState(const FMoverSyncSta
 
 void UMoverStandaloneLiaisonComponent::InitializeComponent()
 {
+	Super::InitializeComponent();
+
+	Simulation = NewObject<UMoverSimulation>(GetOwner(), SimulationClass, TEXT("MoverSimulation"), RF_Transient);
+
 	MoverComp = GetOwner()->FindComponentByClass<UMoverComponent>();
 
-	if (ensureMsgf(MoverComp, TEXT("Use of UMoverStandaloneLiaisonComponent requires a sibling UMoverComponent. No movement will occur.")))
+	if (MoverComp)
 	{
-		Simulation = NewObject<UKinematicActorSimulation>(MoverComp, SimulationClass, *SimulationClass->GetName(), RF_Transient);
-
-		UKinematicActorSimulation::FInitParams SimInitParams;
-
-		if (MoverComp)
-		{
-			MoverComp->SetSimulation(*Simulation);
-
-			SimInitParams.StartingMovementMode = MoverComp->StartingMovementMode;
-			SimInitParams.World = GetWorld();
-			SimInitParams.MoverComp = MoverComp;
-			SimInitParams.UpdatedComp = MoverComp->GetUpdatedComponent();
-
-			for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MoverComp->MovementModes)
-			{
-				if (Element.Key != NAME_None && Element.Value.Get() != nullptr)
-				{
-					SimInitParams.ModesToRegister.Add(Element.Key, TWeakObjectPtr<UBaseMovementMode>(Element.Value.Get()));
-				}
-			}
-
-			for (const TObjectPtr<UBaseMovementModeTransition>& Transition : MoverComp->Transitions)
-			{
-				if (Transition != nullptr)
-				{
-					SimInitParams.TransitionsToRegister.Add(TWeakObjectPtr<UBaseMovementModeTransition>(Transition.Get()));
-				}
-			}
-		}
-
-		Simulation->Init(SimInitParams);
+		MoverComp->SetSimulation(*Simulation);
 	}
-	
-	Super::InitializeComponent();
 }
 
 void UMoverStandaloneLiaisonComponent::UninitializeComponent()
 {
-	if (Simulation)
-	{
-		Simulation->Uninit();
-		Simulation = nullptr;
-	}
-	
-	MoverComp = nullptr;
-	
+	Simulation = nullptr;
 	Super::UninitializeComponent();
 }
 
@@ -201,11 +166,7 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 			MoverComp = FoundMoverComp;
 
 			FRWScopeLock Lock(StateDataLock, SLT_Write);
-			check(Simulation);
-			Simulation->InitializeSimulationState(OUT CachedLastSyncState, OUT CachedLastAuxState);
-
-			MoverComp->OnSimulationStateInitialized(CachedLastSyncState, CachedLastAuxState);
-
+			MoverComp->InitializeSimulationState(OUT &CachedLastSyncState, OUT &CachedLastAuxState);
 			bIsCachedStateDirty = true;
 		}
 		else
@@ -220,20 +181,6 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 		}
 	}
 }
-
-void UMoverStandaloneLiaisonComponent::EndPlay(const EEndPlayReason::Type Reason)
-{
-	if (Simulation)
-	{
-		Simulation->Uninit();
-		Simulation = nullptr;
-	}
-
-	MoverComp = nullptr;
-
-	Super::EndPlay(Reason);
-}
-
 
 FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
 {
@@ -409,7 +356,6 @@ void UMoverStandaloneLiaisonComponent::UpdateSimulationTime()
 
 void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 {
-	check(MoverComp);
 	UpdateSimulationTime();
 
 	const int32 DeltaTimeMs = DeltaSeconds * 1000.f;
@@ -423,9 +369,6 @@ void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 
 void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds)
 {
-	check(Simulation);
-	check(MoverComp);
-
 	SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_MovementSimulation, FColor::Blue);
 
 	if (!GetEnableProduceInput())
@@ -456,11 +399,7 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 
 	{
 		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
-		MoverComp->OnPreSimulate(TimeStep, WorkingStartData);
-
-		Simulation->DoSimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
-		
-		MoverComp->OnPostSimulate(TimeStep, WorkingStartData, WorkingEndData);
+		MoverComp->SimulationTick(SimContext, TimeStep, WorkingStartData, OUT WorkingEndData);
 	}
 
 	{
