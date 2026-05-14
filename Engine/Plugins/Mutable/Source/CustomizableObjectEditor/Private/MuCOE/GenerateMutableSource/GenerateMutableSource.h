@@ -14,7 +14,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/PassthroughObjectFactory.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuT/NodeComponentNew.h"
@@ -44,7 +44,7 @@
 
 class UCONodeComponentSkeletalMesh;
 class UCustomizableObjectNodeGroupProjectorParameter;
-class UCONodeSkeletalMeshSectionBase;
+class UCONodeSkeletalMeshSection;
 class UCONodeSwitch;
 class UCustomizableObjectNodeModifierClipWithMesh;
 
@@ -598,7 +598,7 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key);
 
 struct FSharedSurfaceKey
 {
-	FSharedSurfaceKey(const UCONodeSkeletalMeshSectionBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& CurrentMacroContext);
+	FSharedSurfaceKey(const UCONodeSkeletalMeshSection* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& CurrentMacroContext);
 
 	bool operator==(const FSharedSurfaceKey& o) const = default;
 
@@ -998,7 +998,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, UE::Mutable::Private::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
 
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSectionBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey);
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSection* MeshSectionNode, const UE::Mutable::Private::FParameterKey& ImageKey);
 
 // Computes the LOD bias for a texture given the current mesh LOD and automatic LOD settings, the reference texture settings
 // and whether it's being built for a server or not

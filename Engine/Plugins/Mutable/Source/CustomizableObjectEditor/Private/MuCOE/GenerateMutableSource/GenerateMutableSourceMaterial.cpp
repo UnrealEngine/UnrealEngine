@@ -130,7 +130,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> Result;
 	
-	if (UCONodeSkeletalMeshSectionBase* TypedNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(Node))
+	if (UCONodeSkeletalMeshSection* TypedNodeMaterialBase = Cast<UCONodeSkeletalMeshSection>(Node))
 	{
 		check(MaterialOptions.SurfaceNode.get());
 

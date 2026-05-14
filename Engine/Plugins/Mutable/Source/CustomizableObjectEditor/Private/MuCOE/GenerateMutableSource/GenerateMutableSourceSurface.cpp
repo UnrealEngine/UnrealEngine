@@ -69,9 +69,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		}
 	}
 
-	if (UCONodeSkeletalMeshSectionBase* TypedNodeMat = Cast<UCONodeSkeletalMeshSectionBase>(Node))
+	if (UCONodeSkeletalMeshSection* TypedNodeMat = Cast<UCONodeSkeletalMeshSection>(Node))
 	{
-		if (TypedNodeMat->GetMeshSectionMaxLOD() != INDEX_NONE && TypedNodeMat->GetMeshSectionMaxLOD() < GenerationContext.CurrentLOD)
+		if (TypedNodeMat->MaxLOD != INDEX_NONE && TypedNodeMat->MaxLOD < GenerationContext.CurrentLOD)
 		{
 			return Result;
 		}

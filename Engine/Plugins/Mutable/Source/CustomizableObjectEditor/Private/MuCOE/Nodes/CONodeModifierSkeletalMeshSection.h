@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 
 #include "CONodeModifierSkeletalMeshSection.generated.h"
 

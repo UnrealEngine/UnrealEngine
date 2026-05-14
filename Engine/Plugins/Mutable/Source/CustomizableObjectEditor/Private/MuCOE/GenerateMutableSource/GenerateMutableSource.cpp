@@ -1373,9 +1373,9 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 }
 
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSectionBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey)
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSection* MeshSectionNode, const UE::Mutable::Private::FParameterKey& ImageKey)
 {
-	const FGeneratedImageProperties* ImageProperties = GenerationContext.ImageProperties.Find({ Material, ImageKey });
+	const FGeneratedImageProperties* ImageProperties = GenerationContext.ImageProperties.Find({ MeshSectionNode, ImageKey });
 	return ImageProperties ? ImageProperties->TextureSize : 0;
 }
 
@@ -1652,7 +1652,7 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 }
 
 
-FSharedSurfaceKey::FSharedSurfaceKey(const UCONodeSkeletalMeshSectionBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
+FSharedSurfaceKey::FSharedSurfaceKey(const UCONodeSkeletalMeshSection* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
 {
 	check(NodeMaterial);
 

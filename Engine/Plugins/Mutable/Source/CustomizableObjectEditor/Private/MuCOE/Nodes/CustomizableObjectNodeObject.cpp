@@ -369,21 +369,18 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						{
 							if (UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMaterialSwitch->SwitchPins[ElementIndex].Get()))
 							{
-								if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(ConnectedPin->GetOwningNode()))
+								if (UCONodeSkeletalMeshSection* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSection>(ConnectedPin->GetOwningNode()))
 								{
-									if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
+									if (bFirst)
 									{
-										if (bFirst)
+										bFirst = false;
+										ComponentName = FirstNodeMaterialBase->MeshComponentName_DEPRECATED;
+									}
+									else
+									{
+										if (ComponentName != FirstNodeMaterialBase->MeshComponentName_DEPRECATED) // All components must match. If not, not supported.
 										{
-											bFirst = false;
-											ComponentName = FirstNodeMaterial->MeshComponentName_DEPRECATED;
-										}
-										else
-										{
-											if (ComponentName != FirstNodeMaterial->MeshComponentName_DEPRECATED) // All components must match. If not, not supported.
-											{
-												return;
-											}
+											return;
 										}
 									}
 								}
@@ -411,13 +408,10 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						if (ConnectedDefaultPins.Num() > 0)
 						{
 							UEdGraphPin* FirstDefaultPin = ConnectedDefaultPins[0];
-							if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(FirstDefaultPin->GetOwningNode()))
+							if (UCONodeSkeletalMeshSection* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSection>(FirstDefaultPin->GetOwningNode()))
 							{
-								if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
-								{
-									bFirst = false;
-									ComponentName = FirstNodeMaterial->MeshComponentName_DEPRECATED;
-								}
+								ComponentName = FirstNodeMaterialBase->MeshComponentName_DEPRECATED;
+
 							}
 						}
 						
@@ -430,21 +424,18 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 								if (ConnectedPins.Num() > 0)
 								{
 									UEdGraphPin* ConnectedPin = ConnectedPins[0];
-									if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(ConnectedPin->GetOwningNode()))
+									if (UCONodeSkeletalMeshSection* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSection>(ConnectedPin->GetOwningNode()))
 									{
-										if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
+										if (bFirst)
 										{
-											if (bFirst)
+											bFirst = false;
+											ComponentName = FirstNodeMaterialBase->MeshComponentName_DEPRECATED;
+										}
+										else
+										{
+											if (ComponentName != FirstNodeMaterialBase->MeshComponentName_DEPRECATED) // All components must match. If not, not supported.
 											{
-												bFirst = false;
-												ComponentName = FirstNodeMaterial->MeshComponentName_DEPRECATED;
-											}
-											else
-											{
-												if (ComponentName != FirstNodeMaterial->MeshComponentName_DEPRECATED) // All components must match. If not, not supported.
-												{
-													return;
-												}
+												return;
 											}
 										}
 									}

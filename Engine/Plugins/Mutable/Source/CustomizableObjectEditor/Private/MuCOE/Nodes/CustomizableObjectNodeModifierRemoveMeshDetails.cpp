@@ -7,7 +7,7 @@
 #include "IDetailGroup.h"
 #include "IDetailsView.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/STextComboBox.h"
