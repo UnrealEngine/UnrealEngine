@@ -381,10 +381,14 @@ private:
 	/** Time before deactivating the application if no FocusIn event happens on any of our Windows */
 	double FocusOutDeactivationTime;
 
-	/** Cached displays - to reduce costly communication with X server (may be better cached in SDL? avoids ugly 'mutable') */
-	mutable TArray<SDL_Rect>	CachedDisplays;
+	struct FCachedDisplay
+	{
+		SDL_DisplayID	Id;
+		SDL_Rect	UsableBounds;
+	};
 
-	/** Last time we asked about work area (this is a hack. What we need is a callback when screen config changes). */
+	// SDL caches full display bounds in-memory but re-fetches _NET_WORKAREA per call for usable bounds.
+	mutable TArray<FCachedDisplay>	CachedDisplays;
 	mutable double			LastTimeCachedDisplays;
 };
 

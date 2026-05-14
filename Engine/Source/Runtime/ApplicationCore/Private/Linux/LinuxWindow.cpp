@@ -128,6 +128,10 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 
 	SDL_SetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
 
+	// Slate computes popup/tooltip placement using the correct per-anchor work area; let it win.
+	// SDL's clamp picks the wrong monitor when the toplevel straddles two displays.
+	SDL_SetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_CONSTRAIN_POPUP_BOOLEAN, false);
+
 	UE_LOGF(LogLinuxWindowType, Verbose, "Linux Window: X=%d Y=%d, Width=%d, Height=%d", X, Y, ClientWidth, ClientHeight);
 	switch(FLinuxPlatformApplicationMisc::WindowStyle())
 	{
@@ -710,7 +714,16 @@ void FLinuxWindow::Maximize()
 /** Native window should implement this function by performing the equivalent of the Win32 maximize operation */
 void FLinuxWindow::Restore()
 {
-	SDL_RestoreWindow( HWnd );
+	// X11 WMs can auto-promote a borderless window that fills the monitor into _NET_WM_STATE_FULLSCREEN.
+	// SDL_RestoreWindow is a no-op in that state, so leave fullscreen explicitly.
+	if (SDL_GetWindowFlags(HWnd) & SDL_WINDOW_FULLSCREEN)
+	{
+		SDL_SetWindowFullscreen(HWnd, false);
+	}
+	else
+	{
+		SDL_RestoreWindow(HWnd);
+	}
 }
 
 /** Show the native window.
@@ -1033,7 +1046,9 @@ bool FLinuxWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& H
 /** @return true if the native window is maximized, false otherwise */
 bool FLinuxWindow::IsMaximized() const
 {
-	return SDL_GetWindowFlags(HWnd) & SDL_WINDOW_MAXIMIZED;
+	// Treat WM-promoted fullscreen as maximized so title-bar restore/maximize toggles work.
+	const SDL_WindowFlags Flags = SDL_GetWindowFlags(HWnd);
+	return (Flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) != 0;
 }
 
 /** @return true if the native window is minimized, false otherwise */

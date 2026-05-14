@@ -1089,14 +1089,13 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				// double clicked the title bar we need to maximize or restore the window
 				UE_LOGF(LogLinuxWindowEvent, Verbose, "MOUSE Double Click on Titlebar X:%f Y:%f", MouseX, MouseY);
-				uint32 flag = SDL_GetWindowFlags(CurrentEventWindow->GetHWnd());
-				if (flag & SDL_WINDOW_MAXIMIZED)
+				if (CurrentEventWindow->IsMaximized())
 				{
-					SDL_RestoreWindow(CurrentEventWindow->GetHWnd());
+					CurrentEventWindow->Restore();
 				}
 				else
 				{
-					SDL_MaximizeWindow(CurrentEventWindow->GetHWnd());
+					CurrentEventWindow->Maximize();
 				}
 				// reset the last click
 				LastTitleBarClickTimestampNS = 0;
@@ -1597,22 +1596,24 @@ void FLinuxApplication::SetHighPrecisionMouseMode( const bool Enable, const TSha
 
 void FLinuxApplication::RefreshDisplayCache()
 {
-	const double kCacheLifetime = 5.0;	// ask once in 5 seconds
+	const double kCacheLifetime = 5.0;
 
 	double CurrentTime = FPlatformTime::Seconds();
 	if (CurrentTime - LastTimeCachedDisplays > kCacheLifetime)
 	{
 		CachedDisplays.Empty();
 
-		int NumDisplays;
+		int NumDisplays = 0;
 		SDL_DisplayID* Displays = SDL_GetDisplays(&NumDisplays);
 
 		for (int DisplayIdx = 0; DisplayIdx < NumDisplays; ++DisplayIdx)
 		{
-			SDL_Rect UsableBounds;
-			SDL_GetDisplayUsableBounds(Displays[DisplayIdx], &UsableBounds);
-
-			CachedDisplays.Add(UsableBounds);
+			FCachedDisplay Entry;
+			Entry.Id = Displays[DisplayIdx];
+			if (SDL_GetDisplayUsableBounds(Entry.Id, &Entry.UsableBounds))
+			{
+				CachedDisplays.Add(Entry);
+			}
 		}
 		SDL_free(Displays);
 
@@ -1624,36 +1625,40 @@ FPlatformRect FLinuxApplication::GetWorkArea( const FPlatformRect& CurrentWindow
 {
 	(const_cast<FLinuxApplication *>(this))->RefreshDisplayCache();
 
-	// loop over all monitors to determine which one is the best
-	int NumDisplays = CachedDisplays.Num();
-	if (NumDisplays <= 0)
+	if (CachedDisplays.Num() <= 0)
 	{
-		// fake something
 		return CurrentWindow;
 	}
 
-	SDL_Rect BestDisplayBounds = CachedDisplays[0];
+	// Let SDL pick the display from full bounds. Usable bounds inherit the
+	// global _NET_WORKAREA panel offset and miscompare for rects above it.
+	SDL_Rect QueryRect;
+	QueryRect.x = CurrentWindow.Left;
+	QueryRect.y = CurrentWindow.Top;
+	QueryRect.w = FMath::Max(1, CurrentWindow.Right  - CurrentWindow.Left);
+	QueryRect.h = FMath::Max(1, CurrentWindow.Bottom - CurrentWindow.Top);
 
-	// see if any other are better (i.e. cover top left)
-	for (int DisplayIdx = 1; DisplayIdx < NumDisplays; ++DisplayIdx)
+	SDL_DisplayID PickedId = SDL_GetDisplayForRect(&QueryRect);
+
+	const SDL_Rect* PickedUsable = nullptr;
+	for (const FCachedDisplay& Cached : CachedDisplays)
 	{
-		const SDL_Rect & DisplayBounds = CachedDisplays[DisplayIdx];
-
-		// only check top left corner for "bestness"
-		if (DisplayBounds.x <= CurrentWindow.Left && DisplayBounds.x + DisplayBounds.w > CurrentWindow.Left &&
-			DisplayBounds.y <= CurrentWindow.Top && DisplayBounds.y + DisplayBounds.h > CurrentWindow.Bottom)
+		if (Cached.Id == PickedId)
 		{
-			BestDisplayBounds = DisplayBounds;
-			// there can be only one, as we don't expect overlapping displays
+			PickedUsable = &Cached.UsableBounds;
 			break;
 		}
 	}
+	if (PickedUsable == nullptr)
+	{
+		PickedUsable = &CachedDisplays[0].UsableBounds;
+	}
 
 	FPlatformRect WorkArea;
-	WorkArea.Left	= BestDisplayBounds.x;
-	WorkArea.Top	= BestDisplayBounds.y;
-	WorkArea.Right	= BestDisplayBounds.x + BestDisplayBounds.w;
-	WorkArea.Bottom	= BestDisplayBounds.y + BestDisplayBounds.h;
+	WorkArea.Left	= PickedUsable->x;
+	WorkArea.Top	= PickedUsable->y;
+	WorkArea.Right	= PickedUsable->x + PickedUsable->w;
+	WorkArea.Bottom	= PickedUsable->y + PickedUsable->h;
 
 	UE_LOGF(LogLinuxWindow, Verbose, "GetWorkArea: input=(L=%d,T=%d,R=%d,B=%d) -> WorkArea=(L=%d,T=%d,R=%d,B=%d)",
 		CurrentWindow.Left, CurrentWindow.Top, CurrentWindow.Right, CurrentWindow.Bottom,
