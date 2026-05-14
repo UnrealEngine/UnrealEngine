@@ -29,7 +29,7 @@ namespace uba
 	};
 	#else
 	template<typename Type>
-	using Allocator = std::allocator<Type>;
+	using StdAllocator = std::allocator<Type>;
 	#endif
 
 	template<typename Key, typename Value, typename Less = std::less<>>
