@@ -669,7 +669,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	check(MeshPartitionEditorComponent->GetWorld() == CompiledSectionWorld);
 
 	// --- Grid-split cache: check for an existing build before doing expensive work ---
-	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
+	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && BuildInfo.GridSettings.IsGridSplit())
 	{
 		if (!GroupBuildCache)
 		{
@@ -769,7 +769,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	check(TaskHandle.IsCompleted());
 
 	// --- Grid-split: split mesh, cache, and apply the requested cell ---
-	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
+	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && BuildInfo.GridSettings.IsGridSplit())
 	{
 		FCachedModifierGroupBuild* CachedBuild = MeshPartitionSeparateWorldBuilderLocals::SplitAndCacheGridBuild(BuildInfo, TaskHandle, MoveTemp(ModifierGroup), *GroupBuildCache);
 
@@ -780,7 +780,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		else
 		{
 			UE_LOGF(LogMegaMeshEditor, Warning, "Grid-split build failed for compiled section %ls — section left as placeholder.",
-				   *InCompiledSection->GetActorNameOrLabel());
+				    *InCompiledSection->GetActorNameOrLabel());
 		}
 
 		return;
