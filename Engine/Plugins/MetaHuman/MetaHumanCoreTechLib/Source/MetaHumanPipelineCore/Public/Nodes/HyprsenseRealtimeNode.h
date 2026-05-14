@@ -8,6 +8,7 @@
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 #include "HAL/ThreadSafeBool.h"
+#include "FrameAnimationData.h"
 #include "HyprsenseRealtimeNode.generated.h"
 
 #define UE_API METAHUMANPIPELINECORE_API
@@ -44,8 +45,6 @@ enum class EHyprsenseRealtimeNodeModelConfiguration : uint8
 	StereoHMC,
 	SmallFace
 };
-
-
 
 USTRUCT(BlueprintType)
 struct FMonocularAnimationPipelineModels
@@ -135,6 +134,9 @@ public:
 	UE_API void SetHeadStabilization(bool bInHeadStabilization);
 	UE_API bool GetHeadStabilization() const;
 
+	UE_API void SetHeadAllowedRotation(float InLeftRight, float InUpDown);
+	UE_API void SetHeadRotationErrorHandler(EUnsolvedFrameBehavior InHandler);
+
 	UE_API void SetNNEBackend(const FString& InNNEBackend);
 
 	UE_API FString GetNNEBackend() const;
@@ -193,6 +195,9 @@ private:
 	FVector HeadTranslation = FVector::ZeroVector;
 
 	const float FaceScoreThreshold = 0.5;
+	float LeftRightHeadRotationThreshold = 45;
+	float UpDownHeadRotationThreshold = 30;
+	EUnsolvedFrameBehavior HeadRotationErrorHandler = EUnsolvedFrameBehavior::LastValidFrame;
 
 	const float LandmarkAwareSmoothingThresholdInCm = 1.5f;
 	TArray<FVector2D> PreviousTrackingPoints;

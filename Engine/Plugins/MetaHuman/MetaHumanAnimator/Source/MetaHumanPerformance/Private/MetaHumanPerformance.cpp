@@ -1261,6 +1261,8 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		(void)RealtimeMonoSolver->LoadModels();
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 		RealtimeMonoSolver->SetFocalLength(FocalLength);
+		RealtimeMonoSolver->SetHeadAllowedRotation(HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
+		RealtimeMonoSolver->SetHeadRotationErrorHandler(HeadRotationHandler);
 	}
 
 	CurrentlyProcessedPerformance = this;
@@ -2956,6 +2958,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		{
 			ScaleEstimate = InPipelineData->MoveData<float>(ScaleDiagnosticsResultsPinName);
 		}
+
 	}
 
 	if (CVarEnableDebugAnimation.GetValueOnAnyThread())
