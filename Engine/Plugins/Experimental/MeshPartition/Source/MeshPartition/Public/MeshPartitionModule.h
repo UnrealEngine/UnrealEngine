@@ -39,6 +39,8 @@ struct FCustomVersion
 		ComponentToActorTransform = 8,
 		// Added bIs2D flag to FCompiledSectionBuildInfo::GridSettings so 2D-grid-aware splits round-trip through serialization.
 		Added2DFlagToBuildInfo = 9,
+		// Added FVector Origin to FCompiledSectionBuildInfo::GridSettings so WP-grid Origin offsets are honored during snap.
+		AddedGridOriginToBuildInfo = 10,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

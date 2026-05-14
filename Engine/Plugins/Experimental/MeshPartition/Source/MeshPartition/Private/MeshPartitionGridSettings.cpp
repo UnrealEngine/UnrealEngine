@@ -10,12 +10,16 @@ void FGridSettings::GatherDependencies(IDependencyInterface& InOutDependencies) 
 {
 	InOutDependencies += CellSize;
 	InOutDependencies += bIs2D;
+	InOutDependencies += WorldOriginOffset.X;
+	InOutDependencies += WorldOriginOffset.Y;
+	InOutDependencies += WorldOriginOffset.Z;
 }
 
 FArchive& operator<<(FArchive& Ar, FGridSettings& InOutSettings)
 {
 	Ar << InOutSettings.CellSize;
 	Ar << InOutSettings.bIs2D;
+	Ar << InOutSettings.WorldOriginOffset;
 	return Ar;
 }
 } // namespace UE::MeshPartition

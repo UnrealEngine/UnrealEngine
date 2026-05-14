@@ -499,7 +499,7 @@ namespace UE::MeshPartition
 					if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && GridSettings.IsGridSplit())
 					{
 						// Grid-split: create one placeholder per estimated grid cell
-						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBoundsLocal, GridSettings);
+						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBoundsLocal, GridSettings, MeshPartitionActor->GetActorTransform());
 					}
 					else
 					{

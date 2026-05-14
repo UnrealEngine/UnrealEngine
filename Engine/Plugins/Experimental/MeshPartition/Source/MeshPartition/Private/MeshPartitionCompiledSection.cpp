@@ -560,16 +560,26 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 		Ar << GridCellCoord.Y;
 		Ar << GridCellCoord.Z;
 
-		if (Version < MeshPartition::FCustomVersion::Added2DFlagToBuildInfo)
+		// FGridSettings fields are gated per custom-version here -- pre-version fields are reset
+		// explicitly so a reused FCompiledSectionBuildInfo can't leak stale values from an earlier read.
+		Ar << GridSettings.CellSize;
+		
+		if (Version >= MeshPartition::FCustomVersion::Added2DFlagToBuildInfo)
 		{
-			// Legacy CellSize-only path: pre-v9 archives have only CellSize at this position.
-			// bIs2D is reset explicitly so a reused FCompiledSectionBuildInfo can't leak a stale value.
-			Ar << GridSettings.CellSize;
-			GridSettings.bIs2D = false;
+			Ar << GridSettings.bIs2D;
 		}
 		else
 		{
-			Ar << GridSettings;
+			GridSettings.bIs2D = false;
+		}
+		
+		if (Version >= MeshPartition::FCustomVersion::AddedGridOriginToBuildInfo)
+		{
+			Ar << GridSettings.WorldOriginOffset;
+		}
+		else
+		{
+			GridSettings.WorldOriginOffset = FVector::ZeroVector;
 		}
 	}
 }

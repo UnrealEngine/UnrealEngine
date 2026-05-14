@@ -556,7 +556,7 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 
 	if (bIsGridSplitValid)
 	{
-		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridSettings);
+		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridSettings, MeshPartition->GetActorTransform());
 
 		Sections.Reserve(InOutParams.OutCellMeshes.Num());
 
@@ -878,7 +878,7 @@ void UMeshPartitionEditorComponent::OnModifierChanged(MeshPartition::UModifierCo
 	else
 	{
 		// #todo: Interactive sections are currently consuming all modifier change events without appropriately broadcasting them when you exit interactive mode.
-		// Interactive sections should remember the "strongest" change types that occured while interacting and they should then broadcast that type after the user exits interactive mode.
+		// Interactive sections should remember the "strongest" change types that occurred while interacting and they should then broadcast that type after the user exits interactive mode.
 		InteractiveSection->OnModifierChanged();
 	}
 }

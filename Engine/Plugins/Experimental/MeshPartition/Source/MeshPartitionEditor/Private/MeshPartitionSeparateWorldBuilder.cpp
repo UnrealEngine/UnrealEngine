@@ -183,7 +183,11 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 	// both derive cell coordinates from world position and cell size alone, independent of
 	// the bounding box used to enumerate cells. Extra cells (from modifiers growing the mesh
 	// beyond ComputeBaseBounds) simply won't match any placeholder and are harmlessly skipped.
-	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, GridSettings);
+	// The task's Transform was populated from BuilderSettings.Transform (= MeshPartition actor's LocalToWorld)
+	// when the build task was created -- see MeshPartitionMeshBuilder.cpp:1367. Forwarding it here aligns
+	// grid cells with the WP runtime grid when the actor is translated.
+	const FTransform& LocalToWorld = InTaskHandle.GetTask()->GetTransform();
+	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, GridSettings, LocalToWorld);
 
 	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split produced %d non-empty cells (GridCellCoord=(%d,%d,%d)).",
 		   RawCellMeshes.Num(), InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z);
