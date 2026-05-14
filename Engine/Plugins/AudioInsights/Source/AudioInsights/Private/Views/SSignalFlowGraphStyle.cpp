@@ -36,6 +36,16 @@ namespace UE::Audio::Insights
 			return BaseHeight + BorderInflationDelta;
 		}
 
+		float NormalizedToNodePadding(const float NormalizedValue)
+		{
+			return FMath::Lerp(MinNodePadding, MaxNodePadding, NormalizedValue);
+		}
+
+		float NodePaddingToNormalized(const float PixelPadding)
+		{
+			return FMath::GetRangePct(MinNodePadding, MaxNodePadding, PixelPadding);
+		}
+
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType)
 		{
 			switch (NodeType)

@@ -167,6 +167,14 @@ struct FSignalFlowSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (UIMin = "0.25", UIMax = "1.0", ClampMin = "0.25", ClampMax = "1.0"))
 	float GraphWidthRatio = 0.8f;
 
+	/** Padding applied between nodes along the flow direction of the Signal Flow graph. */
+	UPROPERTY(config, meta = (ClampMin = "0.25", ClampMax = "500.0"))
+	float LargeNodePadding = 128.0f;
+
+	/** Padding applied between nodes perpendicular to the flow direction of the Signal Flow graph. */
+	UPROPERTY(config, meta = (ClampMin = "0.25", ClampMax = "500.0"))
+	float SmallNodePadding = 8.0f;
+
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSignalFlowSettings, const FSignalFlowSettings&);
 	static AUDIOINSIGHTS_API FOnReadSignalFlowSettings OnReadSettings;

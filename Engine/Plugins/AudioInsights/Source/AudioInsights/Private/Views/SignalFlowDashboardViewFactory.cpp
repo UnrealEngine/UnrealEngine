@@ -20,6 +20,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -52,6 +53,9 @@ namespace UE::Audio::Insights
 		constexpr float ToolbarButtonHeight = 16.0f;
 		constexpr float ToolbarButtonPaddingX = 4.0f;
 		constexpr float ToolbarButtonPaddingY = 4.0f;
+
+		constexpr float NodePaddingLabelWidth = 130.0f;
+		constexpr float NodePaddingSpinBoxWidth = 150.0f;
 
 		// Maximum allowed gap between consecutive real-node X positions across the graph.
 		// Gaps exceeding this are compressed in the post-layout compaction step.
@@ -737,6 +741,12 @@ namespace UE::Audio::Insights
 
 		MenuBuilder.EndSection();
 
+		MenuBuilder.BeginSection("GraphPadding", LOCTEXT("AudioDashboard_SignalFlow_Settings_GraphPadding_HeaderText", "Graph Padding"));
+		{
+			CreateNodePaddingControls(MenuBuilder);
+		}
+		MenuBuilder.EndSection();
+
 		return MenuBuilder.MakeWidget();
 	}
 
@@ -820,7 +830,7 @@ namespace UE::Audio::Insights
 			.AutoWidth()
 			[
 				SNew(STextBlock)
-				.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+				.Margin(FMargin(0.0f, 4.0f, 5.0f, 0.0f))
 				.Text(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpPeakDisplayMode_Text", "Amp (Peak) Display Mode"))
 			]
 
@@ -855,6 +865,78 @@ namespace UE::Audio::Insights
 			LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."),
 			EUserInterfaceActionType::CollapsedButton
 		);
+	}
+
+	void FSignalFlowDashboardViewFactory::CreateNodePaddingSpinBox(FMenuBuilder& OutMenuBuilder, const FText& Label, const FText& Tooltip, float& OutValue)
+	{
+		using namespace SSignalFlowGraphStyle;
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		OutMenuBuilder.AddMenuEntry(
+			FUIAction(FExecuteAction()),
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.MinDesiredWidth(NodePaddingLabelWidth)
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+					.Text(Label)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.MinDesiredWidth(NodePaddingSpinBoxWidth)
+				[
+					SNew(SSpinBox<float>)
+					.MinValue(0.0f)
+					.MaxValue(1.0f)
+					.MinSliderValue(0.0f)
+					.MaxSliderValue(1.0f)
+					.SliderExponent(2.0f)
+					.MaxFractionalDigits(3)
+					.Value_Lambda([&OutValue]() { return NodePaddingToNormalized(OutValue); })
+					.OnValueChanged_Lambda([this, &OutValue](const float NewValue)
+					{
+						OutValue = NormalizedToNodePadding(NewValue);
+#if WITH_EDITOR
+						FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+					})
+				]
+			],
+			NAME_None /*InExtensionHook*/,
+			Tooltip,
+			EUserInterfaceActionType::CollapsedButton
+		);
+	}
+
+	void FSignalFlowDashboardViewFactory::CreateNodePaddingControls(FMenuBuilder& OutMenuBuilder)
+	{
+		const bool bIsHorizontal = GraphWidgetContents.IsValid()
+			&& GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal;
+
+		float& HorizontalValue = bIsHorizontal ? LargeNodePadding : SmallNodePadding;
+		float& VerticalValue = bIsHorizontal ? SmallNodePadding : LargeNodePadding;
+
+		CreateNodePaddingSpinBox(
+			OutMenuBuilder,
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_HorizontalNodePadding_Text", "Horizontal Padding"),
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_HorizontalNodePadding_Tooltip", "Padding between nodes along the horizontal axis."),
+			HorizontalValue);
+
+		CreateNodePaddingSpinBox(
+			OutMenuBuilder,
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_VerticalNodePadding_Text", "Vertical Padding"),
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_VerticalNodePadding_Tooltip", "Padding between nodes along the vertical axis."),
+			VerticalValue);
 	}
 
 	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode(const bool bResetZoom)
@@ -1127,6 +1209,8 @@ namespace UE::Audio::Insights
 						SAssignNew(GraphWidgetContents, SSignalFlowGraph)
 						.ListSource(&FilteredGraphNodes)
 						.NodeDetailFilterSettings(&NodeDetailFilters)
+						.LargeNodePadding_Lambda([this]() { return LargeNodePadding; })
+						.SmallNodePadding_Lambda([this]() { return SmallNodePadding; })
 						.SelectedItem_Lambda([this]()
 						{
 							return SelectedItem;
@@ -3237,6 +3321,7 @@ namespace UE::Audio::Insights
 	void FSignalFlowDashboardViewFactory::OnReadEditorSettings(const FSignalFlowSettings& InSettings)
 	{
 		using namespace FSignalFlowDashboardViewFactoryPrivate;
+		using namespace SSignalFlowGraphStyle;
 
 		if (GraphWidgetContents.IsValid())
 		{
@@ -3263,6 +3348,8 @@ namespace UE::Audio::Insights
 		NodeDetailFilters = InSettings.NodeDetailFilters;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
 		bAnimateWires = InSettings.bAnimateWires;
+		LargeNodePadding = FMath::Clamp(InSettings.LargeNodePadding, MinNodePadding, MaxNodePadding);
+		SmallNodePadding = FMath::Clamp(InSettings.SmallNodePadding, MinNodePadding, MaxNodePadding);
 
 		const TSharedPtr<FSignalFlowTraceProvider> Provider = FindProvider<FSignalFlowTraceProvider>();
 		if (Provider.IsValid())
@@ -3314,6 +3401,8 @@ namespace UE::Audio::Insights
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 		OutSettings.bAnimateWires = bAnimateWires;
 		OutSettings.GraphWidthRatio = GraphWidthRatio;
+		OutSettings.LargeNodePadding = LargeNodePadding;
+		OutSettings.SmallNodePadding = SmallNodePadding;
 
 		const TSharedPtr<FSignalFlowTraceProvider> Provider = FindProvider<FSignalFlowTraceProvider>();
 		if (Provider.IsValid())
