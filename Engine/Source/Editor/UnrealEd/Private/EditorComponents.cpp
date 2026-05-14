@@ -168,7 +168,7 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	float SnapGridSize = GEditor->GetGridSize();
 
 	// not used yet
-	const bool bSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->GridEnabled;
+	const bool bSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled();
 
 	float SnapAlphaMultiplier = 1.0f;
 

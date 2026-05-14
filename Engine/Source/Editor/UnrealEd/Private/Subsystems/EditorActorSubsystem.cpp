@@ -290,7 +290,7 @@ void UEditorActorSubsystem::DuplicateSelectedActors(UWorld* InWorld)
 
 	// duplicate selected
 	ABrush::SetSuppressBSPRegeneration(true);
-	GEditor->edactDuplicateSelected(InWorld->GetCurrentLevel(), GetDefault<ULevelEditorViewportSettings>()->GridEnabled);
+	GEditor->edactDuplicateSelected(InWorld->GetCurrentLevel(), GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled());
 	ABrush::SetSuppressBSPRegeneration(false);
 
 	// Find out if any of the selected actors will change the BSP.

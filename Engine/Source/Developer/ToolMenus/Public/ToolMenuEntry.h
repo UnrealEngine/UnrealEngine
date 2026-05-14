@@ -91,7 +91,7 @@ public:
 	FMenuEntryResizeParams ResizeParams;
 
 	/** Optional action override to use when the entry appears in a toolbar */
-	TOptional<FToolUIAction> ActionOverride;
+	TOptional<FToolUIActionChoice> ActionOverride;
 };
 
 

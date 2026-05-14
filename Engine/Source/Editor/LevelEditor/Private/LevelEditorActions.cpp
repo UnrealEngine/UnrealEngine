@@ -64,6 +64,7 @@
 
 #include "LevelEditor.h"
 #include "LevelEditorInternalTools.h"
+#include "SnappingUtils.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "LightingBuildOptions.h"
 #include "EditorSupportDelegates.h"
@@ -2611,38 +2612,65 @@ void FLevelEditorActionCallbacks::RemoveActorsFromGroup_Clicked()
 }
 
 
+void FLevelEditorActionCallbacks::HandleSnapTypeToggle(FName InSnapTypeName)
+{
+	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
+	if (!ViewportSettings)
+	{
+		return;
+	}
+
+	// Finish any in-flight snap drag before flipping state — mirrors the MODE GRID=/ROTGRID=/
+	// SCALEGRID= Exec handlers in UnrealEdSrv.cpp so behaviour is identical regardless of path.
+	if (GEditor)
+	{
+		GEditor->FinishAllSnaps();
+	}
+
+	// Simple toggle. The mutual-exclusion / global-reactivation policy is enforced centrally by
+	// the FSnappingUtils::OnSnapTypeToggled listener installed in FSnappingUtils::InitEditorSnappingTools.
+	ViewportSettings->SetSnapTypeEnabled(InSnapTypeName, !ViewportSettings->IsSnapTypeEnabled(InSnapTypeName));
+
+	// Preserve legacy broadcasts that the Exec handlers fire so external listeners don't desync.
+	if (InSnapTypeName == LevelEditorViewportSettingsSnapNames::TranslateGridSnapTypeName && GEditor)
+	{
+		FEditorDelegates::OnGridSnappingChanged.Broadcast(ViewportSettings->IsSnapTypeEnabled(InSnapTypeName), GEditor->GetGridSize());
+	}
+	FEditorSupportDelegates::UpdateUI.Broadcast();
+}
+
 void FLevelEditorActionCallbacks::LocationGridSnap_Clicked()
 {
-	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("MODE GRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->GridEnabled ? 1 : 0 ) );	
+	HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::TranslateGridSnapTypeName);
 }
 
 
 bool FLevelEditorActionCallbacks::LocationGridSnap_IsChecked()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->GridEnabled;
+	return GetDefault<ULevelEditorViewportSettings>()->IsGridSnappingEnabled();
 }
 
 
 void FLevelEditorActionCallbacks::RotationGridSnap_Clicked()
 {
-	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? 1 : 0 ) );
+	HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::RotateGridSnapTypeName);
 }
 
 
 bool FLevelEditorActionCallbacks::RotationGridSnap_IsChecked()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled;
+	return GetDefault<ULevelEditorViewportSettings>()->IsRotGridSnappingEnabled();
 }
 
 
 void FLevelEditorActionCallbacks::ScaleGridSnap_Clicked()
 {
-	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("MODE SCALEGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled ? 1 : 0 ) );
+	HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::ScaleGridSnapTypeName);
 }
 
 bool FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
+	return GetDefault<ULevelEditorViewportSettings>()->IsScaleSnappingEnabled();
 }
 
 bool FLevelEditorActionCallbacks::SaveAnimationFromSkeletalMeshComponent(AActor * EditorActor, AActor * SimActor, TArray<USkeletalMeshComponent*> & OutEditorComponents)
@@ -3237,13 +3265,22 @@ bool FLevelEditorActionCallbacks::OnIsOnlyLoadVisibleInPIEEnabled()
 
 void FLevelEditorActionCallbacks::OnToggleSocketSnapping()
 {
-	GEditor->bEnableSocketSnapping = !GEditor->bEnableSocketSnapping;
-	GEditor->RedrawLevelEditingViewports();
+	// Route through SetSnapTypeEnabled so the FSnappingUtils::OnSnapTypeToggled listener
+	// enforces the mutual-exclusion / global-reactivation policy uniformly for all snap types.
+	if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		const FName SocketName = LevelEditorViewportSettingsSnapNames::SocketSnapTypeName;
+		Settings->SetSnapTypeEnabled(SocketName, !Settings->IsSnapTypeEnabled(SocketName));
+	}
+	if (GEditor)
+	{
+		GEditor->RedrawLevelEditingViewports();
+	}
 }
 
 bool FLevelEditorActionCallbacks::OnIsSocketSnappingEnabled()
 {
-	return GEditor->bEnableSocketSnapping;
+	return GEditor && GEditor->bEnableSocketSnapping;
 }
 
 void FLevelEditorActionCallbacks::OnToggleParticleSystemLOD()
@@ -3568,14 +3605,12 @@ bool FLevelEditorActionCallbacks::OnIsActorSnapEnabled()
 
 void FLevelEditorActionCallbacks::OnEnableVertexSnap()
 {
-	ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>();
-	ViewportSettings->bSnapVertices = !ViewportSettings->bSnapVertices;
+	HandleSnapTypeToggle(LevelEditorViewportSettingsSnapNames::VertexSnapTypeName);
 }
 
 bool FLevelEditorActionCallbacks::OnIsVertexSnapEnabled()
 {
-	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-	return ViewportSettings->bSnappingActive && ViewportSettings->bSnapVertices;
+	return GetDefault<ULevelEditorViewportSettings>()->IsVertexSnappingEnabled();
 }
 
 FText FLevelEditorActionCallbacks::GetActorSnapTooltip()
@@ -4535,7 +4570,7 @@ void FLevelEditorCommands::RegisterCommands()
 
 	#undef UI_COMMAND_AXIS
 
-	UI_COMMAND( LockActorMovement, "Lock Item Movement", "Locks the item so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( DetachFromParent, "Detach", "Detach the actor from its parent", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AttachSelectedActors, "Attach Selected Actors", "Attach the selected actors to the last selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::B) );
 	UI_COMMAND( AttachActorIteractive, "Attach Actor Interactive", "Start an interactive actor picker to let you choose a parent for the currently selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::A) );
