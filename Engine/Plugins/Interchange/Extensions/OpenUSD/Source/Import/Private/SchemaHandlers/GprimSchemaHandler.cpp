@@ -85,7 +85,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		UInterchangeMeshNode& MeshNode,
 		const FTraversalInfo& TraversalInfo,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
-		UInterchangeBaseNodeContainer& NodeContainer
+		UInterchangeUsdContext& UsdContext
 	)
 	{
 		UE::FUsdSkelBlendShapeQuery Query{MeshPrim};
@@ -94,10 +94,25 @@ namespace UE::GeomGprimSchemaHandler::Private
 			return;
 		}
 
-		const FString MeshPrimPath = UsdUtils::GetPrototypePrimPath(MeshPrim).GetString();
+		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+		if (!NodeContainer)
+		{
+			return;
+		}
+
+		const FString MeshPrimPath = MeshPrim.GetPrimPath().GetString();
 
 		TFunction<void(const FString&, int32, const FString&)> AddMorphTargetNode =
-			[&MeshNode, &MeshPrimPath, &NodeContainer, &TraversalInfo, &AccumulatedInfo](const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
+			[
+				&MeshNode, 
+				&MeshPrim, 
+				&MeshPrimPath, 
+				&NodeContainer,
+				&UsdContext,
+				&TraversalInfo, 
+				&AccumulatedInfo
+			]
+			(const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
 		{
 			// Note: We identify a blend shape by its Mesh prim path and the blend shape index, even though
 			// the blend shape itself is a full standalone prim. This is for two reasons:
@@ -108,14 +123,14 @@ namespace UE::GeomGprimSchemaHandler::Private
 			// Despite of that though, we won't use the blendshape's full path as the morph target name, so that users can get different
 			// blendshapes across the model to combine into a single morph target. Interchange has an import option to let you control
 			// whether they become separate morph targets or not anyway ("Merge Morph Targets with Same Name")
-			const FString NodeUid = GetMorphTargetMeshNodeUid(MeshPrimPath, BlendShapeIndex, InbetweenName);
+			const FString NodeUid = GetMorphTargetMeshNodeUid(UsdContext, MeshPrim, BlendShapeIndex, InbetweenName);
 			const FString PayloadKey = GetMorphTargetMeshPayloadKey(TraversalInfo.bInsideLODVariant, MeshPrimPath, BlendShapeIndex, InbetweenName);
 
-			UInterchangeMeshNode* MorphTargetMeshNode = GetExistingNode<UInterchangeMeshNode>(NodeContainer, NodeUid);
+			UInterchangeMeshNode* MorphTargetMeshNode = GetExistingNode<UInterchangeMeshNode>(*NodeContainer, NodeUid);
 			if (!MorphTargetMeshNode)
 			{
-				MorphTargetMeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer);
-				NodeContainer.SetupNode(MorphTargetMeshNode, NodeUid, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
+				MorphTargetMeshNode = NewObject<UInterchangeMeshNode>(NodeContainer);
+				NodeContainer->SetupNode(MorphTargetMeshNode, NodeUid, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
 			}
 
 			MorphTargetMeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
@@ -161,12 +176,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ConvertMeshNode)
 
-		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
-		if (!NodeContainer)
-		{
-			return;
-		}
-
 		if (!MeshNode)
 		{
 			return;
@@ -203,7 +212,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 				MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
 			}
 
-			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, *NodeContainer);
+			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, UsdContext);
 
 			// When returning the payload data later, we'll need at the very least our SkeletonQuery,
 			// and possibly Nanite assembly info, so here we store the Info object into the Impl
@@ -361,11 +370,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 
-		// Note: skeletal mesh are currently always added with an instance proxy prim based node uid,
-		// not prototype prim based uid, because instanced skeletal meshes are not well supported. Once
-		// Interchange can instance skeletal meshes we should use the line below to obtain the node uid
-		//  (in the same way static mesh does already).
-		// const FString& MeshNodeUid = MeshPrefix + UsdUtils::GetPrototypePrimPath(Prim).GetString();
 		const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 
 		UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = Options;
@@ -498,7 +502,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 
-		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots);
+		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots, UsdContext);
 
 		OutJointNames = *JointNames;
 
@@ -693,23 +697,6 @@ namespace UE::Interchange::USD
 			}
 		}
 
-		UE::FUsdPrim PrototypePrim;
-		if (bIsSkinned || TraversalInfo.bInsideLODVariant)
-		{
-			// Don't try to reuse asset nodes across instances for variant-style LODs: USD generates the prototype
-			// paths on-demand, and as we flip through LODs one at a time, and later retrieve LOD mesh payload data
-			// by opening other stages with population masks, there's zero guarantee our prototype paths will match
-			//
-			// Also temporarily disable instancing for skinned meshes as Interchange doesn't support that very well
-			// yet (see UE-175330)
-			PrototypePrim = Prim;
-		}
-		else
-		{
-			// Go through the prototype (if any) so that we try reusing the same mesh asset node for different USD instances
-			PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		}
-
 		if (Prim.GetParent().IsA(TEXT("Gprim")))
 		{
 			USD_LOG_USERWARNING(FText::Format(
@@ -722,7 +709,7 @@ namespace UE::Interchange::USD
 		}
 
 		const FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
-		const FString NewNodeName{PrototypePrim.GetName().ToString()};
+		const FString NewNodeName{Prim.GetName().ToString()};
 		UInterchangeMeshNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshNode>(
 			*UsdContext.GetNodeContainer(),
 			NewNodeUid,
@@ -734,7 +721,7 @@ namespace UE::Interchange::USD
 		}
 		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
-		ConvertMeshNode(PrototypePrim, bIsSkinned, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		ConvertMeshNode(Prim, bIsSkinned, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))

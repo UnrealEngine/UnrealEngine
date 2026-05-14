@@ -382,6 +382,18 @@ namespace UE::Interchange::USD
 		return MakeBoneNodeUid(BonePrefix + SkeletonPrimPath, RootBoneUidSuffix);
 	}
 
+	FString GetMorphTargetMeshNodeUid(
+		const UInterchangeUsdContext& UsdContext,
+		const UE::FUsdPrim& MeshPrim,
+		int32 MeshBlendShapeIndex,
+		const FString& InbetweenName
+	)
+	{
+		const FString Suffix = FString::Printf(TEXT("\\%d\\%s"), MeshBlendShapeIndex, *InbetweenName);
+		return UsdContext.MakeAssetNodeUid(MeshPrim, MorphTargetPrefix, Suffix);
+	}
+
+	// Deprecated
 	FString GetMorphTargetMeshNodeUid(const FString& MeshPrimPath, int32 MeshBlendShapeIndex, const FString& InbetweenName)
 	{
 		return MakeNodeUid(FString::Printf(TEXT("%s%s\\%d\\%s"), *MorphTargetPrefix, *MeshPrimPath, MeshBlendShapeIndex, *InbetweenName));
@@ -1229,8 +1241,20 @@ namespace UE::Interchange::USD
 						SlotName = MaterialPrototypePrim.GetPrimPath().GetString();
 					}
 
-					if (UInterchangeBaseNode* MaterialNode = TranslateMaterialNode(MaterialPrototypePrim, UsdContext, AccumulatedInfo))
+					if (UInterchangeBaseNode* MaterialNode = TranslateMaterialNode(MaterialPrim, UsdContext, AccumulatedInfo))
 					{
+						// TODO: Revamp material slot name handling
+						//
+						// The main priority is to make sure the slot name we set on the mesh node slot dependency matches what we end up
+						// putting on the mesh description slot names when producing payload data (from FixMaterialSlotNames()).
+						// 
+						// When we're talking about instancing, we still need to make sure both use the same slot name, but now with Pregen 
+						// handling instancing deduplication (and turning off InstancingAwareTranslation) we have no choice
+						// but to "wash" the slot name through Pregen's as well. Otherwise, we may end up with broken slot dependencies for mesh 
+						// instances, as pregen will deduplicate the mesh and materials themselves, but the slot name on the node's slot 
+						// dependency may point at one of the instances, and the slot name on the mesh description may point at another... 
+						SlotName = UsdContext.MakeAssetNodeUid(MaterialPrim, MaterialPrefix);
+						
 						MaterialUid = MaterialNode->GetUniqueID();
 
 						if (Slot.bMeshIsDoubleSided)
@@ -1273,6 +1297,47 @@ namespace UE::Interchange::USD
 	template void SetSlotMaterialDependencies(UInterchangeMeshNode*, const UsdUtils::FUsdPrimMaterialAssignmentInfo&, FHandlerAccumulatedInfo&, UInterchangeUsdContext&);
 	template void SetSlotMaterialDependencies(UInterchangeSceneNode*, const UsdUtils::FUsdPrimMaterialAssignmentInfo&, FHandlerAccumulatedInfo&, UInterchangeUsdContext&);
 
+	void FixMaterialSlotNames(
+		FMeshDescription& MeshDescription,
+		const TArray<UsdUtils::FUsdPrimMaterialSlot>& MeshAssingmentSlots,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		UE::FUsdStage Stage = UsdContext.GetUsdStage();
+		if (!Stage)
+		{
+			return;
+		}
+
+		FStaticMeshAttributes StaticMeshAttributes(MeshDescription);
+		for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < StaticMeshAttributes.GetPolygonGroupMaterialSlotNames().GetNumElements();
+			 ++MaterialSlotIndex)
+		{
+			int32 MaterialIndex = 0;
+			LexFromString(MaterialIndex, *StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex].ToString());
+
+			if (MeshAssingmentSlots.IsValidIndex(MaterialIndex))
+			{
+				FString SlotName = MeshAssingmentSlots[MaterialIndex].MaterialSource;
+				
+				// The USDCore mesh conversion functions should have put the material prim path as the slot name for
+				// slots meant to be connected to the materials produced from prims (as opposed to e.g. displayColor
+				// or UnrealMaterials)
+				if (UE::FSdfPath::IsValidPathString(*SlotName))
+				{
+					if (UE::FUsdPrim MaterialPrim = Stage.GetPrimAtPath(UE::FSdfPath{*SlotName}))
+					{
+						// See the huge comment inside the MaterialPrim case in SetSlotMaterialDependencies()
+						SlotName = UsdContext.MakeAssetNodeUid(MaterialPrim, MaterialPrefix);
+					}
+				}
+
+				StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *SlotName;
+			}
+		}
+	}
+
+	// Deprecated
 	void FixMaterialSlotNames(FMeshDescription& MeshDescription, const TArray<UsdUtils::FUsdPrimMaterialSlot>& MeshAssingmentSlots)
 	{
 		FStaticMeshAttributes StaticMeshAttributes(MeshDescription);
@@ -1284,8 +1349,8 @@ namespace UE::Interchange::USD
 
 			if (MeshAssingmentSlots.IsValidIndex(MaterialIndex))
 			{
-				const FString Source = MeshAssingmentSlots[MaterialIndex].MaterialSource;
-				StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *Source;
+				const FString& SlotName = MeshAssingmentSlots[MaterialIndex].MaterialSource;
+				StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *SlotName;
 			}
 		}
 	}
@@ -1886,7 +1951,7 @@ namespace UE::Interchange::USD
 
 		OutMeshDescription = MoveTemp(TempMeshDescription);
 
-		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots);
+		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots, UsdContext);
 
 		return true;
 	}

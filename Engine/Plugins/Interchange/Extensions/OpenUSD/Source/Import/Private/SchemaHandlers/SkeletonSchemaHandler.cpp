@@ -75,17 +75,16 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		UE::FUsdStage Stage = SkeletonPrim.GetStage();
 
 		const FString SkelAnimationName = SkelAnimationPrim.GetName().ToString();
-		const FString SkelAnimationPrimPath = UsdUtils::GetPrototypePrimPath(SkelAnimationPrim).GetString();
-		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString();
-		const FString UniquePath = SkelAnimationPrimPath + TEXT("\\") + SkeletonPrimPath;
-		const FString NodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
-
-		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = GetExistingNode<UInterchangeSkeletalAnimationTrackNode>(*NodeContainer, NodeUid);
+		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString(); // TODO: This won't work with skeletal instancing
+		const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
+		const FString SkelAnimNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
+		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = GetExistingNode<UInterchangeSkeletalAnimationTrackNode>(*NodeContainer, SkelAnimNodeUid);
 		if (!SkelAnimNode)
 		{
 			SkelAnimNode = NewObject<UInterchangeSkeletalAnimationTrackNode>(NodeContainer);
-			NodeContainer->SetupNode(SkelAnimNode, NodeUid, SkelAnimationName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer->SetupNode(SkelAnimNode, SkelAnimNodeUid, SkelAnimationName, EInterchangeNodeContainerType::TranslatedAsset);
 		}
+		UE::Interchange::USD::SetPrimPath(*SkelAnimNode, SkelAnimationPrim.GetPrimPath().GetString());
 
 		SkelAnimNode->SetCustomSkeletonNodeUid(RootJointSceneNode.GetUniqueID());
 
@@ -183,12 +182,11 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			{
 				// USD lets you "skin" anything that can take the SkelBindingAPI, but we only care about Mesh here as
 				// those are the only ones that can have blendshapes
-				UE::FUsdPrim Prim = SkinningTarget.GetPrim();
-				if (!Prim.IsA(TEXT("Mesh")))
+				UE::FUsdPrim MeshPrim = SkinningTarget.GetPrim();
+				if (!MeshPrim.IsA(TEXT("Mesh")))
 				{
 					continue;
 				}
-				const FString MeshPrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();
 
 				TArray<FString> BlendShapeChannels;
 				bool bInnerSucces = SkinningTarget.GetBlendShapeOrder(BlendShapeChannels);
@@ -218,7 +216,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 							"SkippingMorphTargetCurves",
 							"Skipping morph target curves for animation of skinned mesh '{0}' because the number of entries in the 'skel:blendShapes' attribute ({1}) doesn't match the number of entries in the 'skel:blendShapeTargets' attribute ({2})"
 						),
-						FText::FromString(MeshPrimPath),
+						FText::FromString(MeshPrim.GetPrimPath().GetString()),
 						BlendShapeChannels.Num(),
 						Targets.Num()
 					));
@@ -240,7 +238,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 					// for the main shapes: We'll provide the inbetween "positions" when providing the curve and Interchange computes
 					// the inbetween curves automatically
 					const FString BlendShapePath = Targets[BlendShapeIndex].GetString();
-					const FString MorphTargetUid = GetMorphTargetMeshNodeUid(MeshPrimPath, BlendShapeIndex);
+					const FString MorphTargetUid = GetMorphTargetMeshNodeUid(UsdContext, MeshPrim, BlendShapeIndex);
 					const FString PayloadKey = GetMorphTargetCurvePayloadKey(SkeletonPrimPath, *FoundSkelAnimChannelIndex, BlendShapePath);
 
 					SkelAnimNode->SetAnimationPayloadKeyForMorphTargetNodeUid(	  //

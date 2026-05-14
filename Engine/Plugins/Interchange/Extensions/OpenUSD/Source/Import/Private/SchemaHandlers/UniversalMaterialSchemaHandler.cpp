@@ -417,11 +417,8 @@ namespace UE::Interchange::USD
 			}
 		}
 
-		const FString PrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();
-		FString MaterialPrimName = Prim.GetName().ToString();
-		FString NewNodeUid = MaterialPrefix + PrimPath;
-		FString NewNodeName = MaterialPrimName;
-
+		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MaterialPrefix);
+		FString NewNodeName{Prim.GetName().ToString()};
 		UInterchangeMaterialInstanceNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMaterialInstanceNode>(
 			*UsdContext.GetNodeContainer(),
 			NewNodeUid,

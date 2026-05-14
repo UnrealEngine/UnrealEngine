@@ -1170,10 +1170,6 @@ namespace UE::Interchange::USD
 		using namespace UE::ClothSchemaHandler::Private;
 		using namespace UE::Interchange::ChaosCloth;
 
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
-		UE::FUsdStage Stage = PrototypePrim.GetStage();
-
 		UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext));
 		if (!SceneNode)
 		{
@@ -1187,7 +1183,7 @@ namespace UE::Interchange::USD
 		TArray<FString> SimMeshNodeUids;
 		TArray<UE::FSdfPath> SimMeshPrimPaths;
 		TArray<FString> RenderMeshNodeUids;
-		for (const UE::FUsdPrim& ChildPrim : UsdUtils::GetAllPrimsOfType(PrototypePrim, TEXT("UsdGeomMesh")))
+		for (const UE::FUsdPrim& ChildPrim : UsdUtils::GetAllPrimsOfType(Prim, TEXT("UsdGeomMesh")))
 		{
 			// Here we create the mesh nodes we need, but we won't fill them with actual mesh data: The Gprim handler
 			// (and any others) will find the same nodes and do that instead. This will take care of also spawning
@@ -1197,36 +1193,37 @@ namespace UE::Interchange::USD
 			// TODO: Maybe we should wrap over code like this and have a common "GetOrCreateAssetNodeForPrim"? Because there's an
 			// assumption here about the schema handlers being able to "get the node made for this prim" and yet they all must
 			// construct the NodeUid in the same way to get that effect
-			const FString MeshPrimPath = ChildPrim.GetPrimPath().GetString();
-			const FString NewMeshNodeUid = MakeNodeUid(MeshPrefix + MeshPrimPath);
-			const FString NewMeshNodeName{ChildPrim.GetName().ToString()};
+			const FString NewNodeUid = UsdContext.MakeAssetNodeUid(ChildPrim, MeshPrefix);
+			const FString NewNodeName{Prim.GetName().ToString()};
 			UInterchangeMeshNode* MeshNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshNode>(
 				*UsdContext.GetNodeContainer(),
-				NewMeshNodeUid,
-				NewMeshNodeName
+				NewNodeUid,
+				NewNodeName
 			);
 			if (!MeshNode)
 			{
 				return false;
 			}
+			UE::Interchange::USD::SetPrimPath(*MeshNode, ChildPrim.GetPrimPath().GetString());
 
 			if (IsSimMesh(ChildPrim))
 			{
 				TranslateAPISchemaAttributes(ChildPrim, ChaosCloth::SimMeshDataAPI, MeshNode);
 				TranslateAPISchemaAttributes(ChildPrim, ChaosCloth::CloFabricAPI, MeshNode);
 
-				SimMeshNodeUids.Add(NewMeshNodeUid);
+				SimMeshNodeUids.Add(NewNodeUid);
 				SimMeshPrimPaths.Add(ChildPrim.GetPrimPath());
 			}
 			else
 			{
-				RenderMeshNodeUids.Add(NewMeshNodeUid);
+				RenderMeshNodeUids.Add(NewNodeUid);
 			}
 		}
 
 		// Convert solver properties
 		// USDImportNode_v3 also checked the sim mesh for these as a fallback, so we do this here too
-		if (!ConvertClothSolverAPISchema(PrototypePrim, SceneNode))
+		UE::FUsdStage Stage = Prim.GetStage();
+		if (!ConvertClothSolverAPISchema(Prim, SceneNode))
 		{
 			for (const UE::FSdfPath& SimMeshPrimPath : SimMeshPrimPaths)
 			{

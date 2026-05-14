@@ -64,6 +64,11 @@ namespace UE
 	public:
 		static UE_API const FSdfPath& AbsoluteRootPath();
 
+		// Returns true if PathString is a valid path string, meaning that passing the string
+		// to the FSdfPath constructor will result in a valid, non-empty FSdfPath.
+		// Otherwise, returns false and, if OutErrorMessage is not null, sets it to the parse error.
+		static UE_API bool IsValidPathString(const TCHAR* PathString, FString* OutErrorMessage = nullptr);
+
 		UE_API bool IsEmpty() const noexcept;
 
 		UE_API bool IsAbsoluteRootPath() const;

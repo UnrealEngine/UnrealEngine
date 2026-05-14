@@ -57,12 +57,6 @@ namespace UE::Interchange::USD
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FGroomSchemaHandler::OnTranslate)
 
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
-
-		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, GroomPrefix);
-		FString NewNodeName{PrototypePrim.GetName().ToString()};
-
 		// Check if there's any actual groom data
 		FGroomAnimationInfo AnimInfo;
 		FHairDescription HairDescription;
@@ -81,6 +75,9 @@ namespace UE::Interchange::USD
 
 		const bool bIsValidGroomCache = AnimInfo.IsValid();
 
+		FString PrimPath = Prim.GetPrimPath().GetString();
+		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, GroomPrefix);
+		FString NewNodeName{Prim.GetName().ToString()};
 		UInterchangeGroomNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeGroomNode>(
 			*UsdContext.GetNodeContainer(), 
 			NewNodeUid, 
