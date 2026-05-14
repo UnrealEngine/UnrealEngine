@@ -57,6 +57,7 @@ namespace UE::Audio::Insights
 		UE_API static const TMap<FString, TSet<FString>> GetInitEventTypeFilters();
 
 		UE_API void RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents);
+		UE_API void RegisterExternalDisplayNames(const TMap<FString, FText>& InDisplayNames);
 
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
@@ -101,6 +102,7 @@ namespace UE::Audio::Insights
 
 		void UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry);
 		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
+		const TSharedPtr<FFilterCategory>& FindOrAddFilterCategory(const FString& CategoryName);
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
@@ -148,6 +150,7 @@ namespace UE::Audio::Insights
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
 		TMap<FString, TSet<FString>> ExternalEventTypeFilters;
+		TMap<FString, FText> ExternalDisplayNames;
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;

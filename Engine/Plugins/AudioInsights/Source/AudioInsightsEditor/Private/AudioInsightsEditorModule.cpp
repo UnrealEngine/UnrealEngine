@@ -125,7 +125,15 @@ namespace UE::Audio::Insights
 			EventLogViewFactory->RegisterExternalEventTypes(InCategoriesToEvents);
 		}
 	}
-	
+
+	void FAudioInsightsEditorModule::RegisterEventLogDisplayNames(const TMap<FString, FText>& InDisplayNames)
+	{
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalDisplayNames(InDisplayNames);
+		}
+	}
+
 	::Audio::FDeviceId FAudioInsightsEditorModule::GetDeviceId() const
 	{
 		return DashboardFactory->GetDeviceId();

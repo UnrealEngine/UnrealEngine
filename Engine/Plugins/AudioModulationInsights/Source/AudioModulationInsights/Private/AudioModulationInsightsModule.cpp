@@ -7,6 +7,8 @@
 #include "IAudioInsightsEditorModule.h"
 #endif // WITH_EDITOR
 
+#define LOCTEXT_NAMESPACE "AudioModulationInsights"
+
 void FAudioModulationInsightsModule::StartupModule()
 {
 	// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio modulation insights is dormant.
@@ -30,6 +32,13 @@ void FAudioModulationInsightsModule::StartupModule()
 					"Modulator Deactivated"
 				}
 			}
+		});
+
+		AudioInsightsModule.RegisterEventLogDisplayNames(
+		{
+			{ TEXT("Modulation"),            LOCTEXT("EventLogCategory_Modulation", "Modulation") },
+			{ TEXT("Modulator Activated"),   LOCTEXT("EventLogTraceMessage_ModulatorActivated", "Modulator Activated") },
+			{ TEXT("Modulator Deactivated"), LOCTEXT("EventLogTraceMessage_ModulatorDeactivated", "Modulator Deactivated") },
 		});
 	}
 }
@@ -62,3 +71,5 @@ void FAudioModulationInsightsModule::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(FAudioModulationInsightsModule, AudioModulationInsights);
+
+#undef LOCTEXT_NAMESPACE
