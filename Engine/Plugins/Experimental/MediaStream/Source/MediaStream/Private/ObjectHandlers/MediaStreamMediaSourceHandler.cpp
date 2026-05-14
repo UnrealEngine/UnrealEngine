@@ -4,7 +4,6 @@
 
 #include "IMediaStreamPlayer.h"
 #include "MediaPlayer.h"
-#include "MediaPlayerFacade.h"
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
@@ -45,22 +44,12 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 		return nullptr;
 	}
 
-	const TSharedPtr<FMediaTextureSampleQueue> TextureSampleQueue = MediaStreamPlayer->GetTextureSampleQueue();
-
-	// Players don't initialize correctly if they don't have a video sink when they open the media source.
-	const auto PrimePlayerForOpen = [&TextureSampleQueue](const UMediaPlayer& InPlayer)
-	{
-		if (TextureSampleQueue)
-		{
-			InPlayer.GetPlayerFacade()->AddVideoSampleSink(TextureSampleQueue.ToSharedRef());
-		}
-	};
-
 	if (InParams.CurrentPlayer)
 	{
 		if (InParams.bCanOpenSource)
 		{
-			PrimePlayerForOpen(*InParams.CurrentPlayer);
+			// Bind the media texture to the player up-front so it has a video sink for proper track init.
+			UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, InParams.CurrentPlayer);
 		}
 
 		const bool bIsValidPlayer = InParams.bCanOpenSource
@@ -83,7 +72,8 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!IsRunningCommandlet())
 	{
-		PrimePlayerForOpen(*MediaPlayer);
+		// Bind the media texture to the player up-front so it has a video sink for proper track init.
+		UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, MediaPlayer);
 
 		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream)))
 		{

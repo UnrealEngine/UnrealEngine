@@ -2,9 +2,7 @@
 
 #include "ObjectHandlers/MediaStreamMediaPlaylistHandler.h"
 
-#include "IMediaStreamPlayer.h"
 #include "MediaPlayer.h"
-#include "MediaPlayerFacade.h"
 #include "MediaPlaylist.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
@@ -29,14 +27,6 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 		return nullptr;
 	}
 
-	IMediaStreamPlayer* MediaStreamPlayer = InParams.MediaStream->GetPlayer().GetInterface();
-
-	if (!MediaStreamPlayer)
-	{
-		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream Player in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer");
-		return nullptr;
-	}
-
 	UMediaPlaylist* MediaPlaylist = Cast<UMediaPlaylist>(InParams.Source);
 
 	if (!MediaPlaylist)
@@ -45,24 +35,15 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 		return nullptr;
 	}
 
-	const TSharedPtr<FMediaTextureSampleQueue> TextureSampleQueue = MediaStreamPlayer->GetTextureSampleQueue();
-
-	// Players don't initialize correctly if they don't have a video sink when they open the media source.
-	const auto PrimePlayerForOpen = [&TextureSampleQueue](const UMediaPlayer& InPlayer)
-	{
-		if (TextureSampleQueue)
-		{
-			InPlayer.GetPlayerFacade()->AddVideoSampleSink(TextureSampleQueue.ToSharedRef());
-		}
-	};
-
 	if (InParams.CurrentPlayer)
 	{
 		UMediaSource* FirstPlaylistEntry = MediaPlaylist->Get(0);
 
 		if (InParams.bCanOpenSource)
 		{
-			PrimePlayerForOpen(*InParams.CurrentPlayer);
+			// For OpenPlaylist, there is no variant of the function where we can give the player options,
+			// so we bind the texture to the player instead.
+			UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, InParams.CurrentPlayer);
 		}
 
 		const bool bIsValidPlayer = InParams.bCanOpenSource
@@ -85,7 +66,9 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 
 	if (!IsRunningCommandlet())
 	{
-		PrimePlayerForOpen(*MediaPlayer);
+		// For OpenPlaylist, there is no variant of the function where we can give the player options,
+		// so we bind the texture to the player instead.
+		UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, MediaPlayer);
 
 		if (!MediaPlayer->OpenPlaylist(MediaPlaylist))
 		{
