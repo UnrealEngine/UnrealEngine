@@ -39,6 +39,8 @@ struct FPCGPrimitiveInfo
 	TArray<FPCGInstanceRange> InstanceRanges;
 	float CullingCellExtent = 0.0f;
 	FIntVector NumCullingCells = FIntVector::ZeroValue;
+	/** Per-culling-cell world-space bounds from GPU readback, indexed by flat cell ID. Empty if no readback data is available. */
+	TArray<FBox> CullingCellWorldBounds;
 };
 
 class IPCGPrimitiveFactoryISMBase : public IPCGRuntimePrimitiveFactory
@@ -62,7 +64,7 @@ public:
 
 protected:
 	/** Produces spatial hash info which is an implicit cell in space plus instance counts. Also updates primitive bounds to tightly wrap populated cells. */
-	PCG_API virtual void PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const;
+	PCG_API virtual void PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const;
 };
 
 namespace PCGPrimitiveFactoryHelpers

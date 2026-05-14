@@ -27,7 +27,7 @@ namespace PCGPrimitiveFactoryHelpers
 	}
 }
 
-void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
+void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
 {
 	if (InPrimitiveInfo.InstanceRanges.IsEmpty() || InPrimitiveInfo.CullingCellExtent == 0.0)
 	{
@@ -39,7 +39,7 @@ void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrim
 	// Minus 1 because CalcLevel returns the level that fully contains this extent, and will return the next level up if a power of 2 cell size is given (which is always
 	// the case for us).
 	const int32 Level = RenderingSpatialHash::CalcLevel(InPrimitiveInfo.CullingCellExtent - 1.0f);
-	RenderingSpatialHash::FLocation64 BaseLocation = RenderingSpatialHash::ToCellLoc(Level, InPrimitiveInfo.Descriptor.WorldBounds.Min);
+	RenderingSpatialHash::FLocation64 BaseLocation = RenderingSpatialHash::ToCellLoc(Level, InExecutionBounds.Min);
 
 	for (int32 Index = 0; Index < InPrimitiveInfo.InstanceRanges.Num(); ++Index)
 	{
@@ -58,6 +58,17 @@ void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrim
 
 			const FVector3d CellBottomCorner = RenderingSpatialHash::CalcWorldPosition(Hash.Location);
 			OutBounds += FBox(CellBottomCorner, CellBottomCorner + FVector3d(InPrimitiveInfo.CullingCellExtent));
+
+			if (InPrimitiveInfo.CullingCellWorldBounds.IsValidIndex(SubdivIndex))
+			{
+				const FBox& WorldBounds = InPrimitiveInfo.CullingCellWorldBounds[SubdivIndex];
+				if (WorldBounds.IsValid)
+				{
+					// Renderer expects ExplicitBounds relative to the cell center (it does CullCenter += ExplicitBounds.GetCenter()).
+					const FVector3d CellCenter = RenderingSpatialHash::CalcWorldCellCenter(Hash.Location);
+					Hash.ExplicitBounds = FRenderBounds(FBox(WorldBounds.Min - CellCenter, WorldBounds.Max - CellCenter));
+				}
+			}
 		}
 	}
 }

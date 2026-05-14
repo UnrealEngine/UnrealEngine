@@ -313,6 +313,14 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
 			.AddParam(EShaderFundamentalType::Int) // AttributeId
 			.AddParam(EShaderFundamentalType::Int); // ValueToAdd
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("AtomicMaxUint"))
+			.AddReturnType(EShaderFundamentalType::Uint) // Value before max operation
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Int) // AttributeId
+			.AddParam(EShaderFundamentalType::Uint); // ValueToMax
 	}
 
 	// Point Attribute Getters

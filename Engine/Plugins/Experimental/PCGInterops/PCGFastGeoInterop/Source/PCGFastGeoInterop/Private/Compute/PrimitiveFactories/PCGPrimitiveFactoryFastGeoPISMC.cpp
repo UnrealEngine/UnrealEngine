@@ -114,10 +114,11 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();
 	const int32 NumToCreate = FMath::Min(PrimitiveInfos.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+	const FBox ExecutionBounds = ExecutionSource->GetExecutionState().GetBounds();
 
 	MeshBounds.SetNumUninitialized(NumToCreate);
 
-	FFastGeoCreateRuntimeResult Result = UFastGeoContainer::CreateRuntime(World, *FString::Printf(TEXT("PCG_%s"), *DebugName), [this, NumToCreate, HitProxyTargetActor](FFastGeoComponentCluster& InCluster)
+	FFastGeoCreateRuntimeResult Result = UFastGeoContainer::CreateRuntime(World, *FString::Printf(TEXT("PCG_%s"), *DebugName), [this, NumToCreate, HitProxyTargetActor, &ExecutionBounds](FFastGeoComponentCluster& InCluster)
 	{
 		for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
 		{
@@ -127,7 +128,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 			TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
 			FBox BoundsOfAllCells(EForceInit::ForceInit);
 
-			PopulateHashes(PrimitiveInfo, SpatialHashes, BoundsOfAllCells);
+			PopulateHashes(PrimitiveInfo, ExecutionBounds, SpatialHashes, BoundsOfAllCells);
 
 			if (BoundsOfAllCells.IsValid)
 			{

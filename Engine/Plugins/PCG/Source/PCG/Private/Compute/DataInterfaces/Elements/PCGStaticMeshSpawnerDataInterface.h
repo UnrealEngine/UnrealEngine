@@ -52,6 +52,15 @@ public:
 	/** Setup primitives. Returns true if at least one component was set up. */
 	virtual bool SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding);
 
+protected:
+	virtual bool ReadbackMeshSelectionData(UPCGDataBinding* InBinding);
+	virtual bool ReadbackPrimitiveData(UPCGDataBinding* InBinding);
+	virtual bool ReadbackCullingCellMinMaxPositionData(UPCGDataBinding* InBinding);
+
+	/** Expands WorldBounds of each primitive by its mesh's local extents from the pivot.
+	 *  Called before SetupPrimitives in weighted mode, which does not run analysis and has not expanded the primitive bounds. */
+	void ExpandPrimitiveBoundsByMeshBounds();
+
 public:
 	bool bSpawningByAttribute = false;
 	bool bSpawningByPrimitiveData = false;
@@ -81,9 +90,14 @@ public:
 	/** Ranges of instances for each primitive. */
 	TMap</*Primitive Id*/int32, TArray<FPCGInstanceRange>> PrimitiveIdToInstanceRanges;
 
-	int32 AnalysisDataIndex = INDEX_NONE;
+	TMap</*Primitive Id*/int32, FBox> PrimitiveIdToWorldBounds;
 
+	/** Per-culling-cell world bounds. Outer key is primitive ID; inner array is indexed by flat cell index (z * Ny*Nx + y * Nx + x). */
+	TMap</*Primitive Id*/int32, TArray<FBox>> PrimitiveIdToCullingCellWorldBounds;
+
+	int32 AnalysisDataIndex = INDEX_NONE;
 	int32 PrimitiveDataIndex = INDEX_NONE;
+	int32 CullingCellMinMaxPositionDataIndex = INDEX_NONE;
 
 	bool bPrimitiveDescriptorsCreated = false;
 

@@ -51,3 +51,12 @@ uint AtomicAdd_{DataInterfaceName}(uint InElementIndex, uint InValueToAdd)
 
 	return OriginalValue;
 }
+
+// Returns value of attribute before max operation.
+uint AtomicMax_{DataInterfaceName}(uint InElementIndex, uint InValueToMax)
+{
+	uint OriginalValue;
+	{DataInterfaceName}_Data.InterlockedMax(InElementIndex << 2, (uint)InValueToMax, OriginalValue);
+
+	return OriginalValue;
+}

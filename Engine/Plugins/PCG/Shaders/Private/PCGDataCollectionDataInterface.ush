@@ -580,6 +580,24 @@ int AtomicAddInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
+// Returns value of attribute before max operation.
+uint AtomicMaxUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint InValueToMax)
+{
+	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
+
+	if (ElementAddress > 0)
+	{
+		uint OriginalValue;
+		{DataInterfaceName}_DataCollectionBuffer.InterlockedMax(ElementAddress, InValueToMax, OriginalValue);
+
+		return OriginalValue;
+	}
+	else
+	{
+		return 0u;
+	}
+}
+
 // #################### POINT ATTRIBUTE GETTERS ##########################
 
 float3 GetPosition_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)

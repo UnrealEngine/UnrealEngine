@@ -8,10 +8,10 @@
 // Output (PCG_OUTPUT_TO_RAW_BUFFER): Uint array consisting of (string key value, value instance count) pairs. Number of pairs is the number of unique values (known CPU-side).
 // Output (!PCG_OUTPUT_TO_RAW_BUFFER): Attribute set with a ValueCount attribute which has the count of each value. Number of elements is the number of unique values (known CPU-side).
 
-void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InBucketIndex)
+void InitializeValueKey(uint InDataIndex, uint InValueKey)
 {
 #if PCG_OUTPUT_TO_RAW_BUFFER
-	const uint FirstElementIndex = (InValueKey * CountUniqueValues_GetNumBucketsTotal() + InBucketIndex) * 2u;
+	const uint FirstElementIndex = InValueKey * 2u;
 	if (FirstElementIndex < Out_GetNumElements())
 	{
 		// We currently have an output element per possible string key value. This may be compacted in the future.
@@ -19,9 +19,8 @@ void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InBucketIndex)
 	}
 #else
 	// Write value of attribute. We currently have an output element per possible string key value.
-	const uint ElementIndex = InValueKey * CountUniqueValues_GetNumBucketsTotal() + InBucketIndex;
  	const int OutputValueAttributeId = CountUniqueValues_GetOutputValueAttributeId();
- 	Out_SetInt(InDataIndex, ElementIndex, OutputValueAttributeId, InValueKey);
+ 	Out_SetInt(InDataIndex, InValueKey, OutputValueAttributeId, InValueKey);
 #endif
 }
 
@@ -29,20 +28,19 @@ void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InBucketIndex)
 void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
-	const int NumBucketsTotal = CountUniqueValues_GetNumBucketsTotal(); // Should always be greater than 0
 
 	// Pre-job - if this thread maps to any element in the output, initialize the value key. The dispatch thread count will be large enough to ensure
 	// all output elements are initialized.
 	{
 #if PCG_OUTPUT_TO_RAW_BUFFER
 		// If outputting to raw buffer, always single data.
-		InitializeValueKey(/*DataIndex=*/0, ThreadIndex / NumBucketsTotal, ThreadIndex % NumBucketsTotal);
+		InitializeValueKey(/*DataIndex=*/0, ThreadIndex);
 #else
 		uint Out_DataIndex;
 		uint Out_ElementIndex;
 		if (Out_GetThreadData(ThreadIndex, Out_DataIndex, Out_ElementIndex))
 		{
-			InitializeValueKey(Out_DataIndex, Out_ElementIndex / NumBucketsTotal, Out_ElementIndex % NumBucketsTotal);
+			InitializeValueKey(Out_DataIndex, Out_ElementIndex);
 		}
 #endif
 	}
@@ -74,30 +72,14 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 		// If not outputting per-data counts, then all counters are aggregated on a single data.
 		const uint Out_DataIndex = CountUniqueValues_GetEmitPerDataCounts() ? In_DataIndex : 0;
 
-		uint BucketIndex = 0;
-		if (NumBucketsTotal > 1)
-		{
-			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
-			const int3 BucketCoord = int3(floor(Pos / CountUniqueValues_GetBucketExtent()));
-			int3 LocalBucketCoord = BucketCoord - int3(floor(CountUniqueValues_GetBoundsMin() / CountUniqueValues_GetBucketExtent()));
-
-			const int3 NumBuckets = CountUniqueValues_GetNumBuckets();
-			LocalBucketCoord = clamp(LocalBucketCoord, 0, NumBuckets - 1);
-
-			BucketIndex = (NumBuckets.y * NumBuckets.x * LocalBucketCoord.z) + (NumBuckets.x * LocalBucketCoord.y) + LocalBucketCoord.x;
-		}
-
 #if PCG_OUTPUT_TO_RAW_BUFFER
-		const uint ElementIndex = (AttributeValue * NumBucketsTotal + BucketIndex) * 2u + 1;
+		const uint ElementIndex = AttributeValue * 2u + 1;
 		Out_AtomicAdd(ElementIndex, 1u);
 #else
-		// Always one bucket per attribute value.
-		const uint Out_ElementIndex = AttributeValue * NumBucketsTotal + BucketIndex;
-
 		const int OutputCountAttributeId = CountUniqueValues_GetOutputCountAttributeId();
 
 		// Increment count of this attribute.
-		Out_AtomicAddInt(Out_DataIndex, Out_ElementIndex, OutputCountAttributeId, 1);
+		Out_AtomicAddInt(Out_DataIndex, AttributeValue, OutputCountAttributeId, 1);
 #endif
 	}
 }
