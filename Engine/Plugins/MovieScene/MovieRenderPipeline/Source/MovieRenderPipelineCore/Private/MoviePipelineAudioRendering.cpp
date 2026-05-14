@@ -117,9 +117,9 @@ void UMoviePipeline::StartAudioRecording()
 		for (USoundSubmix* Mix : OutputSettings->AdditionalSubmixOutputs)
 		{
 			TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> Submix = MixerDevice->GetSubmixInstance(Mix);
-			if (Submix.Pin())
+			if (Submix.Pin() && Submix != MasterSubmix)
 			{
-				AudioState.ActiveSubmixes.Add(Submix);
+				AudioState.ActiveSubmixes.AddUnique(Submix);
 			}
 		}
 
