@@ -1047,13 +1047,13 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			AddObjectSoft(MaterialParamNode->ReferenceValue.ToSoftObjectPath());
 		}
 
-		else if (UCONodeSkeletalMeshSection* MatNode = Cast<UCONodeSkeletalMeshSection>(&Node))
+		else if (UCONodeSkeletalMeshSection* MeshSectionNode = Cast<UCONodeSkeletalMeshSection>(&Node))
 		{
-			AddObjectSoft(MatNode->GetMaterial());
-			int32 NumImages = MatNode->GetNumParameters(EMaterialParameterType::Texture);
+			AddObjectSoft(MeshSectionNode->GetMaterial());
+			int32 NumImages = MeshSectionNode->GetNumParameters(EMaterialParameterType::Texture);
 			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 			{
-				AddObject(MatNode->GetImageReferenceTexture(ImageIndex));
+				AddObject(MeshSectionNode->GetImageReferenceTexture(ImageIndex));
 			}
 		}
 			

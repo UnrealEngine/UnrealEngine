@@ -80,9 +80,9 @@ UCustomizableObjectLayout* UCustomizableObjectNodeModifierEditMeshSectionBase::G
 	{
 		TArray<UCustomizableObjectLayout*> AllLayouts;
 
-		if (UCONodeSkeletalMeshSectionBase* MaterialNode = Cast<UCONodeSkeletalMeshSectionBase>(Candidate))
+		if (UCONodeSkeletalMeshSection* MeshSectionNode = Cast<UCONodeSkeletalMeshSection>(Candidate))
 		{
-			AllLayouts = MaterialNode->GetLayouts();
+			AllLayouts = MeshSectionNode->GetLayouts();
 		}
 
 		else if (UCONodeModifierExtendSkeletalMeshSection* ExtendNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(Candidate))

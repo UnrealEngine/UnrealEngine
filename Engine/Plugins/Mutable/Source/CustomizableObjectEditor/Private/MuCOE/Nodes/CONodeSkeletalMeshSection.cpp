@@ -11,7 +11,6 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
@@ -128,9 +127,9 @@ void UCONodeSkeletalMeshSectionPinDataImage::SetPinMode(const EPinMode InPinMode
 }
 
 
-void UCONodeSkeletalMeshSectionPinDataImage::Init(UCONodeSkeletalMeshSection& InNodeMaterial)
+void UCONodeSkeletalMeshSectionPinDataImage::Init(UCONodeSkeletalMeshSection& InMeshSectionNode)
 {
-	NodeMaterial = &InNodeMaterial;
+	NodeMaterial = &InMeshSectionNode;
 }
 
 
@@ -950,12 +949,6 @@ UEdGraphPin* UCONodeSkeletalMeshSection::GetMaterialAssetPin() const
 UEdGraphPin* UCONodeSkeletalMeshSection::GetEnableTagsPin() const
 {
 	return EnableTagsPinRef.Get();
-}
-
-
-const UCONodeSkeletalMeshSection* UCONodeSkeletalMeshSection::GetMaterialNode() const
-{
-	return this;
 }
 
 

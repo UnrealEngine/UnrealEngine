@@ -8,7 +8,7 @@
 #include "IDetailsView.h"
 #include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 #include "MuCOE/PinViewer/SPinViewer.h"
 #include "MuR/MutableTrace.h"

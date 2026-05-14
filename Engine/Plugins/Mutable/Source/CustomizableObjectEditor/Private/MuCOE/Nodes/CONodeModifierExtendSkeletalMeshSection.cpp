@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 
+#include "CONodeSkeletalMeshSection.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -9,7 +10,6 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -30,7 +30,7 @@ void UCONodeModifierExtendSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cu
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ExtendMaterialRemoveImages)
 	{
-		const UCONodeSkeletalMeshSectionBase* ParentMaterial = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		const UCONodeSkeletalMeshSection* ParentMaterial = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSection>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 		if (ParentMaterial)
 		{
 			for (const FCustomizableObjectNodeExtendMaterialImage& Image : Images_DEPRECATED)
@@ -74,10 +74,10 @@ void UCONodeModifierExtendSkeletalMeshSection::BackwardsCompatibleFixup(int32 Cu
 			FString NewLegacyTag = MakeNodeAutoTag(ParentNode);
 			RequiredTags.Add(NewLegacyTag);
 
-			if (UCONodeSkeletalMeshSection* MaterialParentNode = Cast<UCONodeSkeletalMeshSection>(ParentNode))
+			if (UCONodeSkeletalMeshSection* MeshSectionNode = Cast<UCONodeSkeletalMeshSection>(ParentNode))
 			{
-				ReferenceMaterial = MaterialParentNode->GetMaterial();
-				MaterialParentNode->Tags.AddUnique(NewLegacyTag);
+				ReferenceMaterial = MeshSectionNode->GetMaterial();
+				MeshSectionNode->Tags.AddUnique(NewLegacyTag);
 			}
 			else if (UCONodeModifierExtendSkeletalMeshSection* ExtendParentNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(ParentNode))
 			{

@@ -28,7 +28,7 @@ void UCustomizableObjectNodeModifierRemoveMeshBlocks::BackwardsCompatibleFixup(i
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PostLoadToCustomVersion
 		&& BlockIds_DEPRECATED.Num() < Blocks_DEPRECATED.Num())
 	{
-		UCONodeSkeletalMeshSectionBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		UCONodeSkeletalMeshSection* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSection>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 		if (ParentMaterialNode)
 		{
 			TArray<UCustomizableObjectLayout*> Layouts = ParentMaterialNode->GetLayouts();
@@ -78,7 +78,7 @@ void UCustomizableObjectNodeModifierRemoveMeshBlocks::BackwardsCompatibleFixup(i
 		// If we are here, it means this node was loaded from a version that didn't have it's own layout.
 		check(Layout->Blocks.IsEmpty());
 
-		UCONodeSkeletalMeshSectionBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		UCONodeSkeletalMeshSection* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSection>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 
 		TArray<UCustomizableObjectLayout*> ParentLayouts;
 
@@ -92,13 +92,7 @@ void UCustomizableObjectNodeModifierRemoveMeshBlocks::BackwardsCompatibleFixup(i
 		{
 			[&]()
 				{
-					UCONodeSkeletalMeshSection* NodeMaterial = ParentMaterialNode->GetMaterialNode();
-					if (!NodeMaterial)
-					{
-						return;
-					}
-
-					UEdGraphPin* MeshPin = NodeMaterial->GetMeshPin();
+					UEdGraphPin* MeshPin = ParentMaterialNode->GetMeshPin();
 					if (!MeshPin)
 					{
 						return;

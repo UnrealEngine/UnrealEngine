@@ -2,7 +2,10 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
+#include "MuCOE/Nodes/CustomizableObjectNode.h"
+
+#include "EdGraph/EdGraphPin.h"
+#include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 
 #include "CONodeSkeletalMeshSection.generated.h"
@@ -27,6 +30,37 @@ struct FCustomizableObjectNodeMaterialVector;
 struct FEdGraphPinReference;
 struct FFrame;
 struct FPropertyChangedEvent;
+
+
+DECLARE_MULTICAST_DELEGATE(FPostImagePinModeChangedDelegate)
+
+
+/** This struct helps us to identify a material parameter using its id and layer index in case of multimaterials
+* When a multilayer material has the same material in multiple layer the parameter Id is not enough to identify a parameter
+* we also need the its layer index.
+*/
+USTRUCT()
+struct FNodeMaterialParameterId
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid ParameterId;
+
+	UPROPERTY()
+	int32 LayerIndex = INDEX_NONE;
+
+	bool operator==(const FNodeMaterialParameterId& Other) const = default;
+};
+
+
+inline uint32 GetTypeHash(const FNodeMaterialParameterId& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterId);
+	Hash = HashCombine(Hash, GetTypeHash(Key.LayerIndex));
+
+	return Hash;
+}
 
 
 /** Custom remap pins by name action.
@@ -102,7 +136,7 @@ enum class EUVLayoutMode
 FText EPinModeToText(EPinMode PinMode);
 
 UCLASS(MinimalAPI)
-class UCONodeSkeletalMeshSection : public UCONodeSkeletalMeshSectionBase
+class UCONodeSkeletalMeshSection : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -134,30 +168,27 @@ public:
 	UE_API virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
 	UE_API virtual TArray<FString>* GetEnableTagsArray() override;
 	UE_API virtual FString GetInternalTagDisplayName() override;
-	
-	// UCONodeSkeletalMeshSectionBase interface
-	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts() const override;
-	UE_API virtual UEdGraphPin* OutputPin() const override;
-	UE_API virtual UMaterialInterface* GetMaterial() const override;
-	UE_API virtual int32 GetNumParameters(EMaterialParameterType Type) const override;
-	UE_API virtual FNodeMaterialParameterId GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const override;
-	UE_API virtual FName GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const override;
-	UE_API virtual int32 GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const override;
-	UE_API virtual FText GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const override;
-	UE_API virtual bool HasParameter(const FNodeMaterialParameterId& ParameterId) const override;
-	UE_API virtual UEdGraphPin* GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const override;
-	UE_API virtual UEdGraphPin* GetParameterPin(const FNodeMaterialParameterId& ParameterId) const override;
-	UE_API virtual bool IsImageMutableMode(int32 ImageIndex) const override;
-	UE_API virtual bool IsImageMutableMode(const UEdGraphPin& Pin) const override;
-	UE_API virtual UTexture2D* GetImageReferenceTexture(int32 ImageIndex) const override;
-	UE_API virtual UTexture2D* GetImageValue(int32 ImageIndex) const override;
-	UE_API virtual int32 GetImageUVLayout(int32 ImageIndex) const override;
-	UE_API virtual UEdGraphPin* GetMeshPin() const override;
-	UE_API virtual UEdGraphPin* GetMaterialAssetPin() const override;
-	UE_API virtual UEdGraphPin* GetEnableTagsPin() const override;
-	UE_API virtual const UCONodeSkeletalMeshSection* GetMaterialNode() const override;
-	UE_API virtual bool RealMaterialDataHasChanged() const override;
-	UE_API virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() override;
+	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts() const;
+	UE_API virtual UEdGraphPin* OutputPin() const;
+	UE_API virtual UMaterialInterface* GetMaterial() const;
+	UE_API virtual int32 GetNumParameters(EMaterialParameterType Type) const;
+	UE_API virtual FNodeMaterialParameterId GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const;
+	UE_API virtual FName GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const;
+	UE_API virtual int32 GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const;
+	UE_API virtual FText GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const;
+	UE_API virtual bool HasParameter(const FNodeMaterialParameterId& ParameterId) const;
+	UE_API virtual UEdGraphPin* GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const;
+	UE_API virtual UEdGraphPin* GetParameterPin(const FNodeMaterialParameterId& ParameterId) const;
+	UE_API virtual bool IsImageMutableMode(int32 ImageIndex) const;
+	UE_API virtual bool IsImageMutableMode(const UEdGraphPin& Pin) const;
+	UE_API virtual UTexture2D* GetImageReferenceTexture(int32 ImageIndex) const;
+	UE_API virtual UTexture2D* GetImageValue(int32 ImageIndex) const;
+	UE_API virtual int32 GetImageUVLayout(int32 ImageIndex) const;
+	UE_API virtual UEdGraphPin* GetMeshPin() const;
+	UE_API virtual UEdGraphPin* GetMaterialAssetPin() const;
+	UE_API virtual UEdGraphPin* GetEnableTagsPin() const;
+	UE_API virtual bool RealMaterialDataHasChanged() const;
+	UE_API virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate();
 	
 	// Own Interface
 
@@ -165,7 +196,11 @@ public:
 
 	static UE_API bool HasParameter(const UMaterialInterface* InMaterial, const FNodeMaterialParameterId& ParameterId);
 	static UE_API int32 GetParameterLayerIndex(const UMaterialInterface* InMaterial, EMaterialParameterType Type, int32 ParameterIndex);
-
+	
+	/* Max LOD to propagate this section to, when using automatic LODs. */
+	UPROPERTY(EditAnywhere, Category = AdvancedSettings)
+	int32 MaxLOD = INDEX_NONE;
+	
 	UPROPERTY(EditAnywhere, Category = Tags)
 	TArray<FString> Tags;
 
@@ -283,7 +318,7 @@ public:
 
 	// Own interface
 	/** Constructor parameters. Should always be called after a NewObject. */
-	UE_API void Init(UCONodeSkeletalMeshSection& InNodeMaterial);
+	UE_API void Init(UCONodeSkeletalMeshSection& InMeshSectionNode);
 
 	UE_API EPinMode GetPinMode() const;
 
@@ -303,7 +338,7 @@ public:
 	/** Index of the UV channel that will be used with this image. It is necessary to apply the proper layout transformations to it. */
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (EditCondition = "UVLayoutMode == EUVLayoutMode::Index", EditConditionHides))
 	int32 UVLayout = -2;
-
+	
 	/** Reference Texture used to decide the texture properties of the mutable-generated textures
 	* connected to this material. If null, it will try to be guessed at compile time from
 	* the graph. */
