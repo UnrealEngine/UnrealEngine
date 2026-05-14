@@ -17,5 +17,13 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Serial">iOS device UDID</param>
 		Task<string?> GetDeviceLockdownKeyAsync(string Serial);
+
+		/// <summary>
+		/// Get the base64-encoded SystemConfiguration plist for the host that paired the iOS device.
+		/// Decoded contents are written to <c>/var/db/lockdown/SystemConfiguration.plist</c>.
+		/// Returns null if the device is not found or has no system_config recorded.
+		/// </summary>
+		/// <param name="Serial">iOS device UDID</param>
+		Task<string?> GetDeviceSystemConfigAsync(string Serial);
 	}
 }
