@@ -273,8 +273,10 @@ public:
 		FTextureStage& TextureState = ContextState.Textures[TextureIndex];
 		const bool bSameTarget = (TextureState.Target == Target);
 		const bool bSameResource = (TextureState.Resource == Resource);
+		const bool bSameMipLimits = TextureState.LimitMip == BaseMip && TextureState.NumMips == NumMips;
 
-		if (bSameTarget && bSameResource)
+		// if there's no currently bound texture target there can be no mip properties to change.
+		if (bSameTarget && bSameResource && (Target == GL_NONE || bSameMipLimits))
 		{
 			// Nothing changed, no need to update
 			return;
