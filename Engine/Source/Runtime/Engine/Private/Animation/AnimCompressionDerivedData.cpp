@@ -60,25 +60,31 @@ bool FDerivedDataAnimationCompression::Build( TArray<uint8>& OutDataArray )
 
 	bool bCompressionSuccessful = false;
 	{
-		DataToCompress.FetchData(DataToCompress.TargetPlatform);
-		DataToCompress.Update(OutData);
-
-		const bool bBoneCompressionOk = FAnimationUtils::CompressAnimBones(DataToCompress, CompressionResult);
-		if (DataToCompress.IsCancelled())
+		if (DataToCompress.FetchData(DataToCompress.TargetPlatform))
 		{
-			return false;
-		}
-		const bool bCurveCompressionOk = FAnimationUtils::CompressAnimCurves(DataToCompress, OutData);
+			DataToCompress.Update(OutData);
+
+			const bool bBoneCompressionOk = FAnimationUtils::CompressAnimBones(DataToCompress, CompressionResult);
+			if (DataToCompress.IsCancelled())
+			{
+				return false;
+			}
+			const bool bCurveCompressionOk = FAnimationUtils::CompressAnimCurves(DataToCompress, OutData);
 		
-		bCompressionSuccessful = bBoneCompressionOk && bCurveCompressionOk;
+			bCompressionSuccessful = bBoneCompressionOk && bCurveCompressionOk;
 
 #if DO_CHECK
-		FString CompressionName = DataToCompress.BoneCompressionSettings->GetFullName();
+			FString CompressionName = DataToCompress.BoneCompressionSettings->GetFullName();
 
-		ensureMsgf(bCompressionSuccessful, TEXT("Anim Compression failed for Sequence '%s' with compression scheme '%s': compressed data empty"),
-											*DataToCompress.FullName,
-											*CompressionName);
+			ensureMsgf(bCompressionSuccessful, TEXT("Anim Compression failed for Sequence '%s' with compression scheme '%s': compressed data empty"),
+												*DataToCompress.FullName,
+												*CompressionName);
 #endif
+		}
+		else
+		{
+			UE_LOGF(LogAnimationCompression, Log, "Failed to fetch FCompressibleAnimData data for %ls", *DataToCompress.FullName);
+		}
 	}
 
 	bCompressionSuccessful = bCompressionSuccessful && !DataToCompress.IsCancelled();

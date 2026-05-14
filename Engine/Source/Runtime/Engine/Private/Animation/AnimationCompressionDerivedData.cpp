@@ -209,51 +209,56 @@ bool FAnimationSequenceAsyncCacheTask::BuildData() const
 	}
 	
 	FCompressibleAnimDataResult CompressionResult;
-	DataToCompress.FetchData(TargetPlatform);
-		
-	if (Owner.IsCanceled())
+	if (DataToCompress.FetchData(TargetPlatform))
 	{
-		return false;
-	}
-	
-	const FString BoneCompressionName = DataToCompress.BoneCompressionSettings ? DataToCompress.BoneCompressionSettings->GetFullName() : TEXT("NONE");
-	const FString CurveCompressionName = DataToCompress.CurveCompressionSettings ? DataToCompress.CurveCompressionSettings->GetFullName() : TEXT("NONE");
-
-	const UAnimSequence* AnimSequence = WeakAnimSequence.Get();
-	if (!Owner.IsCanceled() && AnimSequence)
-	{
-		UE_COMPRESSED_DATA_WRITE_SCOPE(AnimSequence);
-
-		// All compression and OutData mutations happen under the write lock
-		// to prevent readers from seeing partial/intermediate state
-		const bool bBoneCompressionOk = FAnimationUtils::CompressAnimBones(DataToCompress, CompressionResult);
 		if (Owner.IsCanceled())
 		{
 			return false;
 		}
 
-		const bool bCurveCompressionOk = FAnimationUtils::CompressAnimCurves(DataToCompress, OutData);
-		if (bBoneCompressionOk && bCurveCompressionOk && !Owner.IsCanceled())
-		{
-			DataToCompress.Update(OutData);
-			OutData.CompressedByteStream = MoveTemp(CompressionResult.CompressedByteStream);
-			OutData.CompressedDataStructure = MoveTemp(CompressionResult.AnimData);
-			OutData.BoneCompressionCodec = CompressionResult.Codec;
-			OutData.CompressedRawData = DataToCompress.RawAnimationData;
-			OutData.OwnerName = DataToCompress.AnimFName;
+		const FString BoneCompressionName = DataToCompress.BoneCompressionSettings ? DataToCompress.BoneCompressionSettings->GetFullName() : TEXT("NONE");
+		const FString CurveCompressionName = DataToCompress.CurveCompressionSettings ? DataToCompress.CurveCompressionSettings->GetFullName() : TEXT("NONE");
 
-			return true;
-		}
-		else if (!bBoneCompressionOk || !bCurveCompressionOk)
+		const UAnimSequence* AnimSequence = WeakAnimSequence.Get();
+		if (!Owner.IsCanceled() && AnimSequence)
 		{
-			UE_LOGF(LogAnimationCompression, Error, "Failed to generate compressed animation data for %ls with bone compression scheme %ls [%i] and curve compression scheme %ls [%i] for target platform %ls", *CompressibleAnimPtr->FullName, *BoneCompressionName, bBoneCompressionOk ? 1 : 0, *CurveCompressionName, bCurveCompressionOk ? 1 : 0, *TargetPlatform->DisplayName().ToString());
+			UE_COMPRESSED_DATA_WRITE_SCOPE(AnimSequence);
+
+			// All compression and OutData mutations happen under the write lock
+			// to prevent readers from seeing partial/intermediate state
+			const bool bBoneCompressionOk = FAnimationUtils::CompressAnimBones(DataToCompress, CompressionResult);
+			if (Owner.IsCanceled())
+			{
+				return false;
+			}
+
+			const bool bCurveCompressionOk = FAnimationUtils::CompressAnimCurves(DataToCompress, OutData);
+			if (bBoneCompressionOk && bCurveCompressionOk && !Owner.IsCanceled())
+			{
+				DataToCompress.Update(OutData);
+				OutData.CompressedByteStream = MoveTemp(CompressionResult.CompressedByteStream);
+				OutData.CompressedDataStructure = MoveTemp(CompressionResult.AnimData);
+				OutData.BoneCompressionCodec = CompressionResult.Codec;
+				OutData.CompressedRawData = DataToCompress.RawAnimationData;
+				OutData.OwnerName = DataToCompress.AnimFName;
+
+				return true;
+			}
+			else if (!bBoneCompressionOk || !bCurveCompressionOk)
+			{
+				UE_LOGF(LogAnimationCompression, Error, "Failed to generate compressed animation data for %ls with bone compression scheme %ls [%i] and curve compression scheme %ls [%i] for target platform %ls", *CompressibleAnimPtr->FullName, *BoneCompressionName, bBoneCompressionOk ? 1 : 0, *CurveCompressionName, bCurveCompressionOk ? 1 : 0, *TargetPlatform->DisplayName().ToString());
+			}
+		}
+		else if (!AnimSequence)
+		{
+			UE_LOGF(LogAnimationCompression, Warning, "Failed to apply compressed animation data for %ls as it has previously been garbage collected", *CompressibleAnimPtr->FullName);
 		}
 	}
-	else if (!AnimSequence)
+	else
 	{
-		UE_LOGF(LogAnimationCompression, Warning, "Failed to apply compressed animation data for %ls as it has previously been garbage collected", *CompressibleAnimPtr->FullName);
+		UE_LOGF(LogAnimationCompression, Log, "Failed to fetch FCompressibleAnimData data for %ls", *CompressibleAnimPtr->FullName);
 	}
-	
+
 	return false;
 }
 
