@@ -97,6 +97,19 @@ struct FPendingRegistrantInfo
 };
 
 
+// When false, ProcessNewlyLoadedUObjects skips proactive CDO construction. UClasses are still
+// fully registered; CDOs get built lazily on first GetDefault<T>() call. Defaults to true to
+// preserve standard engine behavior.
+static bool GPreCreateCompiledInClassDefaultObjects = true;
+void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate)
+{
+	// not a supported mode, as it will need to be tested, if ever used
+#if UE_WITH_CONSTINIT_UOBJECT
+	checkf(bPreCreate == true, TEXT("Currently, disabling PreCreateCompiledInClassDefaultObjects is not supported when UE_WITH_CONSTINIT_UOBJECT is set. If this is needed, update CompiledInUObjectInit.cpp / ProcessNewlyLoadedUObjects() to skip over CDO creation, pass the SkippedCDO flag to CompiledInUObjectsRegisteredDelegate, and test. You could extern bool GPreCreateCompiledInClassDefaultObjects in that file (and remove static from it above)"));
+#endif
+	GPreCreateCompiledInClassDefaultObjects = bPreCreate;
+}
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /** Objects to automatically register once the object system is ready.					*/
 struct FPendingRegistrant
@@ -111,15 +124,6 @@ struct FPendingRegistrant
 static FPendingRegistrant* GFirstPendingRegistrant = NULL;
 static FPendingRegistrant* GLastPendingRegistrant = NULL;
 #endif // !UE_WITH_CONSTINIT_UOBJECT
-
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
-{
-	static TMap<FName, TArray<FPendingRegistrant*>> PendingRegistrantInfo;
-	return PendingRegistrantInfo;
-}
-
-#endif
 
 /** Must be called before modules will unload that contains UObject classes */
 static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames);
@@ -484,83 +488,6 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	return true;
 }
 
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-static void UObjectReleaseModuleRegistrants(FName Module)
-{
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-
-	FName Package = IPluginManager::Get().PackageNameFromModuleName(Module);
-
-	FName ScriptName = *(FString("/Script/") + Package.ToString());
-
-	TArray<FPendingRegistrant*>* Array = PerModuleMap.Find(ScriptName);
-	if (Array)
-	{
-		SCOPED_BOOT_TIMING("UObjectReleaseModuleRegistrants");
-		for (FPendingRegistrant* PendingRegistration : *Array)
-		{
-			if (GLastPendingRegistrant)
-			{
-				GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-			}
-			else
-			{
-				check(!GFirstPendingRegistrant);
-				GFirstPendingRegistrant = PendingRegistration;
-			}
-			GLastPendingRegistrant = PendingRegistration;
-		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants %d items in %ls", Array->Num(), *ScriptName.ToString());
-		PerModuleMap.Remove(ScriptName);
-	}
-	else
-	{
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants no items in %ls", *ScriptName.ToString());
-	}
-}
-
-void UObjectReleaseAllModuleRegistrants()
-{
-	SCOPED_BOOT_TIMING("UObjectReleaseAllModuleRegistrants");
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-	for (auto& Pair : PerModuleMap)
-	{
-		for (FPendingRegistrant* PendingRegistration : Pair.Value)
-		{
-			if (GLastPendingRegistrant)
-			{
-				GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-			}
-			else
-			{
-				check(!GFirstPendingRegistrant);
-				GFirstPendingRegistrant = PendingRegistration;
-			}
-			GLastPendingRegistrant = PendingRegistration;
-		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseAllModuleRegistrants %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
-	}
-	PerModuleMap.Empty();
-	ProcessNewlyLoadedUObjects();
-}
-
-static void DumpPendingUObjectModules(const TArray<FString>& Args)
-{
-	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-	for (auto& Pair : PerModuleMap)
-	{
-		UE_LOGF(LogUObjectBootstrap, Display, "Not yet loaded: %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
-	}
-}
-
-static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
-	TEXT("DumpPendingUObjectModules"),
-	TEXT("When doing per-module UObject bootstrapping, show the modules that are not yet loaded."),
-	FConsoleCommandWithArgsDelegate::CreateStatic(&DumpPendingUObjectModules)
-);
-
-#endif
-
 #if !UE_WITH_CONSTINIT_UOBJECT
 void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
@@ -575,27 +502,16 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 #endif
 	));
 
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	if (FName(PackageName) != FName("/Script/CoreUObject"))
+	if (GLastPendingRegistrant)
 	{
-		TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
-
-		PerModuleMap.FindOrAdd(FName(PackageName)).Add(PendingRegistration);
+		GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
 	}
 	else
-#endif
 	{
-		if (GLastPendingRegistrant)
-		{
-			GLastPendingRegistrant->NextAutoRegister = PendingRegistration;
-		}
-		else
-		{
-			check(!GFirstPendingRegistrant);
-			GFirstPendingRegistrant = PendingRegistration;
-		}
-		GLastPendingRegistrant = PendingRegistration;
+		check(!GFirstPendingRegistrant);
+		GFirstPendingRegistrant = PendingRegistration;
 	}
+	GLastPendingRegistrant = PendingRegistration;
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
@@ -685,12 +601,6 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 			return true;
 		}))
 	{
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-		if (bCheckForModuleRelease)
-		{
-			UObjectReleaseModuleRegistrants(FName(PackageName));
-		}
-#endif
 		Object->DeferredRegister(StaticClass, PackageName, Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			, RemoteId
@@ -978,40 +888,45 @@ static void UObjectLoadAllCompiledInDefaultProperties(FName InModuleName, TArray
 
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
+		// When pre-creation is disabled, skip the CDO creation for all new classes. UClasses are
+		// already fully registered above; CDOs will be created lazily on first GetDefault<>().
+		if (GPreCreateCompiledInClassDefaultObjects)
 		{
-			SCOPED_BOOT_TIMING("CoreUObject Classes");
-			for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("CoreUObject Classes");
+				for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
-		}
-		{
-			SCOPED_BOOT_TIMING("Engine Classes");
-			for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("Engine Classes");
+				for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
-		}
-		{
-			SCOPED_BOOT_TIMING("Other Classes");
-			for (UClass* Class : NewClasses)
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
-				Class->GetDefaultObject();
+				SCOPED_BOOT_TIMING("Other Classes");
+				for (UClass* Class : NewClasses)
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
-				Class->GetImmutableDefaultObject();
+					Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+					UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				}
 			}
 		}
 		FFeedbackContext& ErrorsFC = UClass::GetDefaultPropertiesFeedbackContext();
@@ -1074,12 +989,6 @@ void RegisterModularObjectsProcessing()
 void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
 {
 	SCOPED_BOOT_TIMING("ProcessNewlyLoadedUObjects");
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	if (InModuleName != NAME_None)
-	{
-		UObjectReleaseModuleRegistrants(InModuleName);
-	}
-#endif
 	if (!bCanProcessNewlyLoadedObjects)
 	{
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::Delayed);
@@ -1135,7 +1044,8 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		UObjectLoadAllCompiledInDefaultProperties(InModuleName, AllNewClasses);
 	}
 
-	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
+	ECompiledInUObjectsRegisteredStatus Status = GPreCreateCompiledInClassDefaultObjects ? ECompiledInUObjectsRegisteredStatus::PostCDO : ECompiledInUObjectsRegisteredStatus::SkippedCDO;
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, Status);
 
 #if WITH_RELOAD
 	IReload* Reload = GetActiveReloadInterface();

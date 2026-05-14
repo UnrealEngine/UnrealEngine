@@ -681,6 +681,21 @@ COREUOBJECT_API void RegisterModularObjectsProcessing();
 /** Must be called after a module has been loaded that contains UObject classes */
 COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
 
+/**
+ * Controls whether ProcessNewlyLoadedUObjects proactively constructs class default objects
+ * for newly registered UClasses. Defaults to true (engine standard behavior).
+ *
+ * When set to false, the three GetDefaultObject() loops in UObjectLoadAllCompiledInDefaultProperties
+ * become no-ops. UClass / UScriptStruct / UEnum / UPackage are still fully registered; only
+ * CDO construction is skipped. CDOs are created lazily on first GetDefault<T>() / Class->GetDefaultObject()
+ * call, so any class actually used by the program continues to work — you just don't pay the
+ * cost of constructing CDOs for classes nobody touches.
+ *
+ * Useful for narrow-purpose editor-based programs that don't want to deploy with a lot (or any) content, and 
+ * potentially for optimizing startup time
+ */
+COREUOBJECT_API void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate);
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Helper class to perform registration of object information.  It blindly forwards a call to RegisterCompiledInInfo

@@ -6577,16 +6577,6 @@ namespace UECodeGen_Private
 		}
 
 		UObject* FoundPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, FName(UTF8_TO_TCHAR(Params.NameUTF8)), EFindObjectFlags::None);
-
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-		if (!FoundPackage)
-		{
-			UE_LOGF(LogUObjectGlobals, Log, "Creating package on the fly %ls", UTF8_TO_TCHAR(Params.NameUTF8));
-			ProcessNewlyLoadedUObjects(FName(UTF8_TO_TCHAR(Params.NameUTF8)), false);
-			FoundPackage = CreatePackage(UTF8_TO_TCHAR(Params.NameUTF8));
-		}
-#endif
-
 		checkf(FoundPackage, TEXT("Code not found for generated code (package %s)."), UTF8_TO_TCHAR(Params.NameUTF8));
 
 		UPackage* NewPackage = CastChecked<UPackage>(FoundPackage);

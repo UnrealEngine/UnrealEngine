@@ -3280,6 +3280,10 @@ enum class ECompiledInUObjectsRegisteredStatus
 	// All pending registrations and CDO creation has been done.  Calls to FindObject<> for all pending registrations will return the UObject 
 	// in question.  The CDO will also be available for any registered UClasses.
 	PostCDO,
+
+	// All pending registrations are been done, but preemptive CDO creation was skipped.  Calls to FindObject<> for all pending registrations 
+	// will return the UObject in question.  The CDO will be lazily created on-demand.
+	SkippedCDO,
 };
 
 /**

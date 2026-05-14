@@ -38,7 +38,6 @@ static_assert(!WITH_LIVE_CODING, "UE_WITH_CONSTINIT_UOBJECT and WITH_LIVE_CODING
 static_assert(!WITH_HOT_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_HOT_RELOAD cannot currently be set simultaneously.");
 static_assert(!WITH_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_RELOAD cannot currently be set simultaneously.");
 static_assert(!UE_WITH_REMOTE_OBJECT_HANDLE, "UE_WITH_CONSTINIT_UOBJECT and UE_WITH_REMOTE_OBJECT_HANDLE cannot currently be set simultaneously.");
-static_assert(!USE_PER_MODULE_UOBJECT_BOOTSTRAP, "UE_WITH_CONSTINIT_UOBJECT and USE_PER_MODULE_UOBJECT_BOOTSTRAP cannot currently be set simultaneously.");
 
 
 
