@@ -192,11 +192,9 @@ namespace  UE::Mutable::Private
 		/** */
 		FExtendedImageDesc GetImageDescResult(FOperation::ADDRESS ResultAddres);
 
-		//!
 		FProgramCache& GetMemory();
 
-		FLiveInstanceLogger& GetLog();
-
+		FLiveInstanceLogger& GetLogger();
 
 		struct FTask
 		{

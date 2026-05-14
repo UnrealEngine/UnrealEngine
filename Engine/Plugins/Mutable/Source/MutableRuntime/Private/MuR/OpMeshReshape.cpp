@@ -372,7 +372,7 @@ namespace UE::Mutable::Private
 		OutL = FMath::Max(0.0f, (Centroids[0] - Centroids[1]).Length() - (OutR0 + OutR1));
 	}
 
-	void ApplyToVertices(FMesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const GeometryUtils::FMeshGeometry& Shape, bool bSkipNormalReshape, FLiveInstanceLogger& MessageLogger)
+	void ApplyToVertices(FMesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const GeometryUtils::FMeshGeometry& Shape, bool bSkipNormalReshape, FLiveInstanceLogger& Logger)
 	{
 		check(Mesh);
 		check(Mesh->GetVertexCount() == BindingData.Num());
@@ -402,7 +402,7 @@ namespace UE::Mutable::Private
 
 		if (bTriangleOutOfScopeFound)
 		{
-			MessageLogger.LogUpdateMessage("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles.", ELogVerbosity::Warning);
+			Logger.LogWarn(TEXT("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles."));
 		}	
 #endif
 
