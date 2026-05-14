@@ -20,7 +20,24 @@ enum class EStorageServerContentType : uint8
 class IStorageServerHttpClient
 {
 public:
-	using FResult = TTuple<TIoStatusOr<FIoBuffer>, EStorageServerContentType>;
+	// Result of an HTTP request.
+	struct FResult
+	{
+		// IO status (and on success the response body) for the request. Callers should
+		// inspect .IsOk() before dereferencing. Named IoStatus rather than Status to
+		// avoid confusion with the HTTP-level HttpStatusCode field below.
+		TIoStatusOr<FIoBuffer>    IoStatus;
+
+		// Content-Type reported by the server (Unknown when no response was received
+		// or the server omitted the header).
+		EStorageServerContentType ContentType    = EStorageServerContentType::Unknown;
+
+		// Raw HTTP response status code (e.g. 200, 404, 503). Zero when no HTTP
+		// response was actually received - e.g. the request failed before reaching
+		// the server, or the result was synthesized from a local cache hit.
+		int32                     HttpStatusCode = 0;
+	};
+
 	using FResultCallback = TFunction<void(FResult)>;
 
 	virtual ~IStorageServerHttpClient() = default;

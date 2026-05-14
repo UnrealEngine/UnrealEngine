@@ -166,6 +166,12 @@ private:
 		bool bUseSectionedJournal = false;		// use the sectioned journal instead of the simple TMap variant
 		bool bUseMemoryMappedStorage = false;	// use mmapped cache storage backend
 	};
+	// Returns true if the given request result represents a transient failure that is
+	// worth retrying. The intent is to retry transport-level failures and 5xx server
+	// responses while leaving 4xx alone (they encode deterministic client-side errors
+	// like "Not Found" or "Bad Request" that an identical retry would only repeat).
+	static bool ShouldRetryRequest(const IStorageServerHttpClient::FResult& Result);
+
 	void GetDefaultCacheConfiguration(FCacheConfiguration& OutConfiguration);
 	void SetupCacheStrategy();
 	bool FinalizeSetupCacheStrategy();
