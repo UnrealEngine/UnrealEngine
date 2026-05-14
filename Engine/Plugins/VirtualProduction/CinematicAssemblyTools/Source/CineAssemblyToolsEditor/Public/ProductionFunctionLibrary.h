@@ -78,6 +78,8 @@ public:
 	static UE_API bool SetProductionExtendedData(FGuid ProductionID, const FInstancedStruct& Data);
 
 	/**
+	 * Note: Prefer the CineAssembly Editor Function Library version of CreateAssembly. The Production Function Library version is kept for backwards compatibility.
+	 *
 	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
 	 * If bUseDefaultNameFromSchema is true, the default assembly name from the specified schema will be used as the new asset name.
 	 * It is important that any metadata required for resolving asset naming tokens is provided to this function so that the Assembly and SubAssemblies are all named correctly.

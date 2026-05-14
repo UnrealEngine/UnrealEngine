@@ -248,20 +248,20 @@ public:
 	static UE_API void RemoveAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
 
 	/** Returns a copy of the Associated Asset descriptor with the given AssetID on the Schema's template sequence. To mutate, call one of the appropriate setter functions with the descriptor's AssetID. */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
-	static UE_API FAssemblyAssociatedAssetDesc GetSchemaAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset Desc", meta = (ScriptMethod = "GetAssociatedAssetDesc"))
+	static UE_API FAssemblyAssociatedAssetDesc GetSchemaAssociatedAssetDesc(UCineAssemblySchema* Schema, FGuid AssetID);
 
 	/** Returns a copy of the Associated Asset descriptor with the given AssetID on the Assembly. To mutate, call one of the appropriate setter functions with the descriptor's AssetID. */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
-	static UE_API FAssemblyAssociatedAssetDesc GetAssemblyAssociatedAsset(UCineAssembly* Assembly, FGuid AssetID);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset Desc", meta = (ScriptMethod = "GetAssociatedAssetDesc"))
+	static UE_API FAssemblyAssociatedAssetDesc GetAssemblyAssociatedAssetDesc(UCineAssembly* Assembly, FGuid AssetID);
 
 	/** Returns copies of all Associated Asset descriptors on the Schema's template sequence. To mutate one, call one of the appropriate setter functions with the descriptor's AssetID. */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Assets", meta = (ScriptMethod = "GetAssociatedAssets"))
-	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetSchemaAssociatedAssets(UCineAssemblySchema* Schema);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset Descs", meta = (ScriptMethod = "GetAssociatedAssetDescs"))
+	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetSchemaAssociatedAssetDescs(UCineAssemblySchema* Schema);
 
 	/** Returns copies of all Associated Asset descriptors on the Assembly. To mutate one, call one of the appropriate setter functions with the descriptor's AssetID. */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Assets", meta = (ScriptMethod = "GetAssociatedAssets"))
-	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetAssemblyAssociatedAssets(UCineAssembly* Assembly);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset Descs", meta = (ScriptMethod = "GetAssociatedAssetDescs"))
+	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetAssemblyAssociatedAssetDescs(UCineAssembly* Assembly);
 
 	/** Sets the AssetClass of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. Schema-only because AssetClass is a structural property shared across all assemblies. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
@@ -314,12 +314,22 @@ public:
 	 * Evaluates a tokenized string using the input Assembly for context. Always considers tokens in the "cat" namespace.
 	 *
 	 * @param TokenString    The template string containing tokens to resolve
-	 * @param Assembly       The assembly context used to to evaluate the tokens
+	 * @param Assembly       The assembly context used to evaluate tokens
 	 *
 	 * @return The full FNamingTokenResultData results, including the evaluated text and per-token information
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	static UE_API FNamingTokenResultData EvaluateTokenString(const FString& TokenString, UCineAssembly* Assembly);
+
+	/**
+	 * Constructs a CineAssembly Naming Token context object for the input Assembly.
+	 *
+	 * @param Assembly    The assembly context used to evaluate tokens
+	 *
+	 * @return The new context object which can be passed to the NamingTokensEngineSubsystem's EvaluateTokenString function.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static UE_API UObject* BuildTokenContext(UCineAssembly* Assembly);
 
 	/**
 	 * Returns asset data for every CineAssembly asset created from the input Schema.

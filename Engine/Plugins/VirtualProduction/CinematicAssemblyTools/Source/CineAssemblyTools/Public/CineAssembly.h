@@ -179,6 +179,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API TArray<UCineAssembly*> GetSubAssemblies() const;
 
+	/** Get the list of Associated Assets configured on this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<TSoftObjectPtr<UObject>> GetAssociatedAssets() const;
+
+	/** Get the direct child SubAssemblies of this assembly whose Label matches the input */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<UCineAssembly*> FindSubAssembliesByLabel(FName InLabel) const;
+
+	/** Get the list of Associated Assets configured on this assembly whose Label matches the input */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<TSoftObjectPtr<UObject>> FindAssociatedAssetsByLabel(FName InLabel) const;
+
 #if WITH_EDITOR
 	/** Gets the author of this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
