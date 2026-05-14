@@ -1304,11 +1304,19 @@ void FAnimBlueprintCompilerContext::RecreateSparseClassData()
 		UAnimBlueprintGeneratedClass* ParentAnimClass = Cast<UAnimBlueprintGeneratedClass>(ParentAnimBP->GeneratedClass);
 		
 		check(ParentAnimClass);
-		check(ParentAnimClass->GetSparseClassDataStruct());
-		
-		// Derive sparse class data from parent class
+		if (ParentAnimClass->TargetSkeleton)
+		{
+			// If our parent has a skeleton it should compiled enough to where it has a sparse class data struct
+			check(ParentAnimClass->GetSparseClassDataStruct());
+		}
+
+		// Create new sparse class data struct
 		NewAnimBlueprintConstants = NewObject<UScriptStruct>(NewAnimBlueprintClass, UAnimBlueprintGeneratedClass::GetConstantsStructName(), RF_Public);
-		NewAnimBlueprintConstants->SetSuperStruct(ParentAnimClass->GetSparseClassDataStruct());
+
+		// Inherit from parent archetype struct if there is any (Just like below for non-derived, it may not exist. Ex: Deleted skeleton).
+		UScriptStruct* ParentStruct = ParentAnimClass->GetSparseClassDataStruct();
+		UScriptStruct* SuperStruct = ParentStruct ? ParentStruct : FAnimBlueprintConstantData::StaticStruct();
+		NewAnimBlueprintConstants->SetSuperStruct(SuperStruct);
 
 		// Just link & assign sparse class data struct here, no additional members are added
 		NewAnimBlueprintConstants->StaticLink(true);
