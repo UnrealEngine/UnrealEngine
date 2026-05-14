@@ -31,6 +31,7 @@ public:
 	UE_API virtual void Rebuild() override;
 	UE_API virtual void SynchronizeSelection() override;
 	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
+	UE_API virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const override;
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual bool CanSupportDragAndDrop() const override { return true; } // TODO: Can we check this from TEDS somehow (if the user requests a drag column?)
 	UE_API virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
@@ -125,6 +126,9 @@ protected:
 	FOnCustomAddToToolbar OnCustomAddToToolbarDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
+
+	// TypedElement Selection Options use during CanInteract
+	FTypedElementSelectionOptions CanInteractSelectionOptions;
 
 	// Number of items currently visible in the tree (reduced by text filter)
 	int32 TedsOutlinerItemCount = 0;
