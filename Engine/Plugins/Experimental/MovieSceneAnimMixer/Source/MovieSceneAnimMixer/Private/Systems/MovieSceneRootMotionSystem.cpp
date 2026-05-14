@@ -345,35 +345,53 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 
-	auto ApplyPerSectionOffsets = [&](FTransform& InOut)
+	// BoneMatchTransform lives in anim space, so it post-multiplies the
+	// rebased result rather than the section-local delta.
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
+	{
+		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
+
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset)
+			&& !EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+		{
+			Delta *= FTransform(-RootOffsetOrigin);
+			Delta = Delta * RootTransform;
+			Delta *= FTransform(RootOffsetOrigin);
+		}
+
+		RelativeTransform = Delta * AnimSpaceAccumulatedTransform;
+
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+		{
+			RelativeTransform = RelativeTransform * BoneMatchTransform;
+
+			if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+			{
+				const FVector Pivot = RelativeTransform.GetTranslation();
+				RelativeTransform *= FTransform(-Pivot);
+				RelativeTransform = RelativeTransform * RootTransform;
+				RelativeTransform *= FTransform(Pivot);
+			}
+		}
+	}
+	else
 	{
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
 		{
-			InOut = InOut * BoneMatchTransform;
+			RelativeTransform = RelativeTransform * BoneMatchTransform;
 		}
 
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
 		{
 			// Pivot around the bone-matched root position when active,
 			// otherwise around the configured RootOffsetOrigin.
-			FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
-				? InOut.GetTranslation()
+			const FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
+				? RelativeTransform.GetTranslation()
 				: RootOffsetOrigin;
-			InOut *= FTransform(-Pivot);
-			InOut = InOut * RootTransform;
-			InOut *= FTransform(Pivot);
+			RelativeTransform *= FTransform(-Pivot);
+			RelativeTransform = RelativeTransform * RootTransform;
+			RelativeTransform *= FTransform(Pivot);
 		}
-	};
-
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
-	{
-		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
-		ApplyPerSectionOffsets(Delta);
-		RelativeTransform = Delta * AnimSpaceAccumulatedTransform;
-	}
-	else
-	{
-		ApplyPerSectionOffsets(RelativeTransform);
 	}
 
 	if (CaptureAnimSpaceRoot)

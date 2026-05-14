@@ -78,6 +78,9 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 	KeepStateChannel.SetEnum(StaticEnum<EMovieSceneRootMotionKeepState>());
 	KeepStateChannel.SetDefault((uint8)EMovieSceneRootMotionKeepState::DontKeep);
 
+	LoopModeChannel.SetEnum(StaticEnum<EMovieSceneAnimLoopMode>());
+	LoopModeChannel.SetDefault((uint8)EMovieSceneAnimLoopMode::AccumulatedOffset);
+
 	// Invalidate root motion caches whenever this decoration is modified.
 	// This covers channel default edits (which only call Modify(), not
 	// PostEditChangeProperty) as well as property edits and undo.
@@ -213,6 +216,14 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(TransformMode, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
+	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Override)
+	{
+		FMovieSceneChannelMetaData ChannelMetaData;
+		ChannelMetaData.SetIdentifiers("LoopMode", LOCTEXT("LoopMode", "Loop Mode"));
+		ChannelMetaData.WeakOwningObject = this;
+		ChannelMetaData.SortOrder = SortOrder++;
+		OutProxyData.Add(LoopModeChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
+	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
 		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep Root Motion"));
@@ -306,6 +317,10 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		OutProxyData.Add(TransformMode);
 	}
 
+	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Override)
+	{
+		OutProxyData.Add(LoopModeChannel);
+	}
 	OutProxyData.Add(KeepStateChannel);
 
 	OutProxyData.Add(Location[0]);
@@ -333,6 +348,7 @@ void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntity
 		RootMotionSettings.RootMotionSpace  = (EMovieSceneRootMotionSpace)RootMotionSpace.GetDefault().Get((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
 		RootMotionSettings.RootMotionSource = GetRootMotionSource();
 		RootMotionSettings.TransformMode    = GetRootTransformMode();
+		RootMotionSettings.LoopMode         = GetLoopMode();
 
 		UMovieSceneSkeletalAnimationSection* AnimSection = GetTypedOuter<UMovieSceneSkeletalAnimationSection>();
 		if (AnimSection)
@@ -1693,10 +1709,8 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 
 			RootMotionSection->bAccumulatedOffsetCacheDirty = false;
 
-			// Compute initial root transforms for AccumulatedOffset sections.
-			// Each section is baked in isolation at its start time with
-			// bSkipRootMotionConversion to get the raw animation-space root
-			// transform. At runtime, the delta is re-based onto the accumulated position.
+			// Bake each qualifying section's raw anim-space root at its start;
+			// the runtime conversion rebases per-frame motion relative to it.
 			for (UMovieSceneSection* Section : GetAllSections())
 			{
 				if (!Section)
@@ -1705,9 +1719,26 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 				}
 
 				auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
-				if (!Settings
-					|| Settings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::AccumulatedOffset
-					|| !Section->HasStartFrame())
+				if (!Settings || !Section->HasStartFrame())
+				{
+					continue;
+				}
+
+				// Clear before the qualifying check so a mode change can't leave
+				// the previous run's values readable.
+				Settings->InitialRootTransform = FTransform::Identity;
+				Settings->LoopStartRootTransform = FTransform::Identity;
+				Settings->bInitialRootTransformValid = false;
+
+				const EMovieSceneRootMotionTransformMode Mode = Settings->GetRootTransformMode();
+				if (Mode == EMovieSceneRootMotionTransformMode::Override)
+				{
+					continue;
+				}
+				const bool bIsAccumulatedOffset = Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+				const bool bWantsLoopAccumulation =
+					Settings->GetLoopMode() == EMovieSceneAnimLoopMode::AccumulatedOffset;
+				if (!bIsAccumulatedOffset && !bWantsLoopAccumulation)
 				{
 					continue;
 				}

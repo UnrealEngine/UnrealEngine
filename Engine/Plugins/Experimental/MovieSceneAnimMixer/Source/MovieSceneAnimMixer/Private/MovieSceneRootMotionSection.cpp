@@ -18,6 +18,41 @@
 
 namespace
 {
+	// Loop-Mode opt-in: gates the section's own seed and loop-boundary entries.
+	bool SectionUsesAccumulatedLoopMode(const UMovieSceneRootMotionSettingsDecoration* Settings)
+	{
+		if (!Settings)
+		{
+			return false;
+		}
+		if (Settings->GetLoopMode() != EMovieSceneAnimLoopMode::AccumulatedOffset)
+		{
+			return false;
+		}
+		return Settings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::Override;
+	}
+
+	// Superset that also includes AccumulatedOffset transform mode regardless of
+	// Loop Mode, so its end-of-section entry stays in delta form for downstream
+	// chaining even when its own loops reset.
+	bool SectionUsesAccumulatedOffsetDeltaPath(const UMovieSceneRootMotionSettingsDecoration* Settings)
+	{
+		if (!Settings)
+		{
+			return false;
+		}
+		const EMovieSceneRootMotionTransformMode Mode = Settings->GetRootTransformMode();
+		if (Mode == EMovieSceneRootMotionTransformMode::Override)
+		{
+			return false;
+		}
+		if (Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset)
+		{
+			return true;
+		}
+		return Settings->GetLoopMode() == EMovieSceneAnimLoopMode::AccumulatedOffset;
+	}
+
 	// Computes the runtime's loop index at an outer tick by harvesting the
 	// breadcrumb the transform stack records at the loop sub-transform; that
 	// breadcrumb is exactly what the runtime feeds into LoopTime. Only the
@@ -40,7 +75,7 @@ namespace
 		const FFrameTime LoopInput = Crumbs[Crumbs.Num() - 1];
 		return FMath::FloorToInt(LoopInput.AsDecimal() / (double)Duration);
 	}
-}
+} // anonymous namespace
 
 FFrameNumber UMovieSceneRootMotionSection::ResolveLoopTransitionTick(
 	const FMovieSceneSequenceTransform& Transform,
@@ -182,22 +217,43 @@ FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetAt(FFrameTime Time)
 	return Result;
 }
 
-FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const
+FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const
 {
-	return FindAccumulatedOffsetForSection(Time, Section, false);
+	return FindAccumulatedOffsetForSection(Time, Section, false, bAllowCrossSection);
 }
 
 FTransform UMovieSceneRootMotionSection::GetAnimSpaceAccumulatedOffsetAt(FFrameTime Time) const
 {
-	return FindAccumulatedOffsetForSection(Time, nullptr, true);
+	return FindAccumulatedOffsetForSection(Time, nullptr, true, true);
 }
 
-FTransform UMovieSceneRootMotionSection::GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const
+FTransform UMovieSceneRootMotionSection::GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const
 {
-	return FindAccumulatedOffsetForSection(Time, Section, true);
+	return FindAccumulatedOffsetForSection(Time, Section, true, bAllowCrossSection);
 }
 
-FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace) const
+bool UMovieSceneRootMotionSection::HasApplicableAccumulatedEntry(FFrameTime Time, UMovieSceneSection* Section, bool bAllowCrossSection) const
+{
+	const FFrameTime SectionStart = Section && Section->HasStartFrame()
+		? FFrameTime(Section->GetInclusiveStartFrame()) : FFrameTime();
+
+	for (const FRootMotionAccumulatedOffset& Offset : AccumulatedOffsetCache)
+	{
+		if (Offset.StartFrame > Time)
+		{
+			break;
+		}
+		const bool bIsOwn = !Section || Offset.OwnerSection == Section || !Offset.OwnerSection;
+		const bool bIsCrossSection = bAllowCrossSection && Offset.StartFrame <= SectionStart;
+		if (bIsOwn || bIsCrossSection)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace, bool bAllowCrossSection) const
 {
 	FTransform Result = FTransform::Identity;
 
@@ -208,7 +264,9 @@ FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameT
 	{
 		if (Offset.StartFrame <= Time)
 		{
-			if (!Section || Offset.StartFrame <= SectionStart || Offset.OwnerSection == Section || !Offset.OwnerSection)
+			const bool bIsOwn = !Section || Offset.OwnerSection == Section || !Offset.OwnerSection;
+			const bool bIsCrossSection = bAllowCrossSection && Offset.StartFrame <= SectionStart;
+			if (bIsOwn || bIsCrossSection)
 			{
 				Result = bAnimSpace ? Offset.AnimSpaceAccumulatedOffset : Offset.AccumulatedOffset;
 			}
@@ -249,9 +307,58 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		AccumulatedOffsetCache.Insert(Entry, Idx);
 	};
 
-	// Collect KeepState sections and transitions
-	TSet<UMovieSceneSection*> KeepStateSectionSet;
+	// Pending entries are computed in sorted order so each entry's accumulated
+	// offset lookup finds correct values from previously computed entries.
+	struct FPendingEntry
+	{
+		FFrameTime EntryStartFrame;
+		UMovieSceneSection* Section;
+		FFrameTime EvalTime;
+		// If set, the cache entry's OwnerSection is this section; the bake
+		// still samples Section. Used to anchor a downstream section to an
+		// upstream section's accumulated position.
+		UMovieSceneSection* OwnerSectionOverride = nullptr;
+	};
+
+	TArray<FPendingEntry> PendingEntries;
 	TArray<UMovieSceneAnimTransitionSectionBase*> Transitions;
+
+	auto AddLoopBoundaryEntries = [](UMovieSceneSection* Section, TArray<FPendingEntry>& OutEntries)
+	{
+		UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+		if (!SkelAnimSection || !Section->HasStartFrame() || !Section->HasEndFrame())
+		{
+			return;
+		}
+		const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
+		if (!(SequenceLength > KINDA_SMALL_NUMBER))
+		{
+			return;
+		}
+		const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+		if (!MovieScene)
+		{
+			return;
+		}
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
+			TickResolution, Section->GetRange());
+
+		Transform.ExtractBoundariesWithinRange(
+			FFrameTime(Section->GetInclusiveStartFrame()),
+			FFrameTime(Section->GetExclusiveEndFrame()),
+			[&OutEntries, Section, &Transform, SequenceLength](FFrameTime Boundary) -> bool
+			{
+				const FFrameNumber TransitionTick = ResolveLoopTransitionTick(Transform, Boundary, SequenceLength);
+
+				FPendingEntry LoopEntry;
+				LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
+				LoopEntry.Section = Section;
+				LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
+				OutEntries.Add(LoopEntry);
+				return true; // continue to get all boundaries
+			});
+	};
 
 	for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
 	{
@@ -275,66 +382,19 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		}
 
 		auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+
 		if (Settings && Settings->GetKeepStateAfterSectionEnds())
 		{
-			KeepStateSectionSet.Add(Section);
+			FPendingEntry Entry;
+			Entry.EntryStartFrame = Section->GetExclusiveEndFrame();
+			Entry.Section = Section;
+			Entry.EvalTime = FFrameTime(Section->GetExclusiveEndFrame() - 1);
+			PendingEntries.Add(Entry);
 		}
-	}
 
-	// Build a unified list of all cache entries sorted by start frame.
-	// Processing left to right ensures each entry's accumulated offset
-	// lookup finds correct values from previously computed entries.
-	struct FPendingEntry
-	{
-		FFrameTime EntryStartFrame;
-		UMovieSceneSection* Section;
-		FFrameTime EvalTime;
-		// If set, the cache entry's OwnerSection is this section; the bake
-		// still samples Section. Used to anchor a downstream section to an
-		// upstream section's accumulated position.
-		UMovieSceneSection* OwnerSectionOverride = nullptr;
-	};
-
-	TArray<FPendingEntry> PendingEntries;
-
-	for (UMovieSceneSection* Section : KeepStateSectionSet)
-	{
-		FPendingEntry Entry;
-		Entry.EntryStartFrame = Section->GetExclusiveEndFrame();
-		Entry.Section = Section;
-		Entry.EvalTime = FFrameTime(Section->GetExclusiveEndFrame() - 1);
-		PendingEntries.Add(Entry);
-
-		// For looping animation sections, add bake points at each loop boundary.
-		if (UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section))
+		if (SectionUsesAccumulatedLoopMode(Settings))
 		{
-			const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
-			if (SequenceLength > KINDA_SMALL_NUMBER && Section->HasStartFrame() && Section->HasEndFrame())
-			{
-				const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-				if (MovieScene)
-				{
-					const FFrameRate TickResolution = MovieScene->GetTickResolution();
-
-					FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
-						TickResolution, Section->GetRange());
-
-					Transform.ExtractBoundariesWithinRange(
-						FFrameTime(Section->GetInclusiveStartFrame()),
-						FFrameTime(Section->GetExclusiveEndFrame()),
-						[&PendingEntries, Section, &Transform, SequenceLength](FFrameTime Boundary) -> bool
-						{
-							const FFrameNumber TransitionTick = ResolveLoopTransitionTick(Transform, Boundary, SequenceLength);
-
-							FPendingEntry LoopEntry;
-							LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
-							LoopEntry.Section = Section;
-							LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
-							PendingEntries.Add(LoopEntry);
-							return true; // continue to get all boundaries
-						});
-				}
-			}
+			AddLoopBoundaryEntries(Section, PendingEntries);
 		}
 	}
 
@@ -357,7 +417,15 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 		ExplicitTransitions.Add({FromSection, ToSection});
 
-		if (!KeepStateSectionSet.Contains(FromSection))
+		auto* FromSettings = FromSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+		if (!FromSettings || !FromSettings->GetKeepStateAfterSectionEnds())
+		{
+			continue;
+		}
+
+		// Only AccumulatedOffset consumers read this anchor.
+		auto* ToSettings = ToSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+		if (!ToSettings || ToSettings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::AccumulatedOffset)
 		{
 			continue;
 		}
@@ -433,9 +501,9 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		return A.EntryStartFrame < B.EntryStartFrame;
 	});
 
-	// For looping AccumulatedOffset sections, seed the cache with an entry at the
-	// section start whose AccumulatedOffset = InitialRootTransform.
-	for (UMovieSceneSection* Section : KeepStateSectionSet)
+	// Seed each section's start so its own loop boundary entries have a base
+	// to chain off of, and so the runtime conversion has an anchor on frame 0.
+	for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
 	{
 		auto* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
 		if (!SkelAnimSection || !Section->HasStartFrame())
@@ -443,9 +511,8 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			continue;
 		}
 		auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
-		if (!Settings
-			|| Settings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::AccumulatedOffset
-			|| !Settings->bInitialRootTransformValid)
+		if (!Settings || !Settings->bInitialRootTransformValid
+			|| !SectionUsesAccumulatedLoopMode(Settings))
 		{
 			continue;
 		}
@@ -471,8 +538,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 	for (const FPendingEntry& Pending : PendingEntries)
 	{
 		auto* Settings = Pending.Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
-		const bool bUsesAccumulatedOffset = Settings
-			&& Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+		const bool bUsesAccumulatedOffset = SectionUsesAccumulatedOffsetDeltaPath(Settings);
 
 		if (bUsesAccumulatedOffset && Settings->bInitialRootTransformValid)
 		{
@@ -526,17 +592,32 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 			if (Pending.Section->HasStartFrame())
 			{
-				// Use the section-filtered lookup so loop entries chain from
-				// this section's own prior entries, not from entries of other
-				// sections that happen to fall within this section's range.
-				CacheEntry.AccumulatedOffset = Delta * GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
-				CacheEntry.AnimSpaceAccumulatedOffset = Delta * GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
+				// Only AccumulatedOffset chains off a prior section's value.
+				const bool bAllowCrossSection =
+					Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+				CacheEntry.AccumulatedOffset = Delta * GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
+				CacheEntry.AnimSpaceAccumulatedOffset = Delta * GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
 			}
 			else
 			{
 				CacheEntry.AccumulatedOffset = Delta;
 				CacheEntry.AnimSpaceAccumulatedOffset = Delta;
 			}
+
+			// Downstream sections don't re-apply this section's BoneMatch, so
+			// bake it into anchor entries they will read.
+			if (bShouldBakeOffset
+				&& Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::BoneMatch
+				&& Settings->HasBoneMatch())
+			{
+				const FMovieSceneBoneMatchData BoneMatch = Settings->GetBoneMatchData();
+				if (BoneMatch.bIsValid)
+				{
+					CacheEntry.AccumulatedOffset = CacheEntry.AccumulatedOffset * BoneMatch.MatchTransform;
+					CacheEntry.AnimSpaceAccumulatedOffset = CacheEntry.AnimSpaceAccumulatedOffset * BoneMatch.MatchTransform;
+				}
+			}
+
 			InsertSortedByStartFrame(CacheEntry);
 		}
 		else
