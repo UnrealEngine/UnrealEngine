@@ -347,6 +347,12 @@ void FPVGrafter::RescaleBranchForGraftingOnTip(FManagedArrayCollection& OutColle
 			FVector2f(RootPointScale, NewTipPointScale),
 			PtScale);
 
+		TArray<float> BudLateralMeristem = PointFacade.GetBudLateralMeristem(PtIndex);
+		if (ensure(BudLateralMeristem.Num() > 0))
+		{
+			BudLateralMeristem[0] = NewPtScale * 0.01f; // Multiply with 0.01 to convert from cm -> m
+			PointFacade.SetBudLateralMeristem(PtIndex, BudLateralMeristem);
+		}
 		PointFacade.SetPointScale(PtIndex, NewPtScale);
 		i++;
 	}
