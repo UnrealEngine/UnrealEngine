@@ -64,6 +64,7 @@
 #include "IAssetTools.h"
 #include "IMorphTargetViewer.h"
 #include "SkeletalMeshEditorContextMenuContext.h"
+#include "SkeletalMeshClothingSystemUtilities.h"
 #include "Styling/AppStyle.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
@@ -1021,61 +1022,19 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 {
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if (Mesh == nullptr || Mesh->GetImportedModel() == nullptr || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
+	if (Mesh == nullptr)
 	{
 		return;
 	}
-
-	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
-	if (!LODModel.Sections.IsValidIndex(InSectionIndex))
-	{
-		return;
-	}
-	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-		FScopedTransaction Transaction(LOCTEXT("SkeletalMeshEditorApplyClothingTransaction", "Persona editor: Apply Section Cloth"));
-		Mesh->Modify();
-
-		FSkelMeshSourceSectionUserData& OriginalSectionData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
-		auto ClearOriginalSectionUserData = [&OriginalSectionData]()
-		{
-			OriginalSectionData.CorrespondClothAssetIndex = INDEX_NONE;
-			OriginalSectionData.ClothingData.AssetGuid = FGuid();
-			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
-		};
 		if (InAsset)
 		{
-			InAsset->Modify();
-
-			// Look for a currently bound asset an unbind it if necessary first
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-			{
-				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
-				ClearOriginalSectionUserData();
-			}
-
-			if (InAsset->BindToSkeletalMesh(Mesh, InLodIndex, InSectionIndex, InClothingLod))
-			{
-				//Successful bind so set the SectionUserData
-				int32 AssetIndex = INDEX_NONE;
-				verify(Mesh->GetMeshClothingAssets().Find(InAsset, AssetIndex));
-				OriginalSectionData.CorrespondClothAssetIndex = static_cast<int16>(AssetIndex);
-				OriginalSectionData.ClothingData.AssetGuid = InAsset->GetAssetGuid();
-				OriginalSectionData.ClothingData.AssetLodIndex = InClothingLod;
-			}
+			FSkeletalMeshClothingSystemUtilities::AssignClothingToSection(Mesh, InAsset, InLodIndex, InSectionIndex, InClothingLod, nullptr);
 		}
-		else if (Mesh)
+		else
 		{
-			//User set none, so unbind anything that is bind
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-			{
-				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
-				ClearOriginalSectionUserData();
-			}
+			FSkeletalMeshClothingSystemUtilities::RemoveClothingFromSection(Mesh, InLodIndex, InSectionIndex, nullptr);
 		}
 	}
 }
@@ -1084,38 +1043,13 @@ void FSkeletalMeshEditor::RemoveClothing(int32 InLodIndex, int32 InSectionIndex)
 {
 	USkeletalMesh* const Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if (!Mesh || !Mesh->GetImportedModel() || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
+	if (!Mesh)
 	{
 		return;
 	}
-
-	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
-	if (!LODModel.Sections.IsValidIndex(InSectionIndex))
-	{
-		return;
-	}
-
-	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-		FScopedTransaction Transaction(LOCTEXT("SkeletalMeshEditorRemoveClothingTransaction", "Persona editor: Remove Section Cloth"));
-		Mesh->Modify();
-
-		FSkelMeshSourceSectionUserData& OriginalSectionData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
-		auto ClearOriginalSectionUserData = [&OriginalSectionData]()
-		{
-			OriginalSectionData.CorrespondClothAssetIndex = INDEX_NONE;
-			OriginalSectionData.ClothingData.AssetGuid = FGuid();
-			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
-		};
-		// Look for a currently bound asset an unbind it if necessary first
-		if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-		{
-			CurrentAsset->Modify();
-			CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
-			ClearOriginalSectionUserData();
-		}
+		FSkeletalMeshClothingSystemUtilities::RemoveClothingFromSection(Mesh, InLodIndex, InSectionIndex, nullptr);
 	}
 }
 
