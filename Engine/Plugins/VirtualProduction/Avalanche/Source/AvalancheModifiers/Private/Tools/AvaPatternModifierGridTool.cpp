@@ -107,7 +107,7 @@ void UAvaPatternModifierGridTool::SetGridScale(const FVector& InGridScale)
 void UAvaPatternModifierGridTool::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);
-	
+
 	static const TSet<FName> GridPropertyNames
 	{
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierGridTool, GridPlane),
@@ -120,8 +120,20 @@ void UAvaPatternModifierGridTool::PostEditChangeProperty(FPropertyChangedEvent& 
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierGridTool, GridRotation),
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierGridTool, GridScale),
 	};
-	
-	if (GridPropertyNames.Contains(InEvent.GetMemberPropertyName()))
+
+	const FName MemberName = InEvent.GetMemberPropertyName();
+	const bool bAnyPropertyChanged = MemberName.IsNone();
+
+	if (bAnyPropertyChanged || MemberName == GET_MEMBER_NAME_CHECKED(UAvaPatternModifierGridTool, GridCountX))
+	{
+		SetGridCountX(GridCountX);
+	}
+	if (bAnyPropertyChanged || MemberName == GET_MEMBER_NAME_CHECKED(UAvaPatternModifierGridTool, GridCountY))
+	{
+		SetGridCountY(GridCountY);
+	}
+
+	if (bAnyPropertyChanged || GridPropertyNames.Contains(MemberName))
 	{
 		OnToolPropertiesChanged();
 	}

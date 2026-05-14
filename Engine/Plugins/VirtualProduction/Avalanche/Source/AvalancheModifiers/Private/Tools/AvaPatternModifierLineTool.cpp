@@ -84,7 +84,7 @@ void UAvaPatternModifierLineTool::SetLineScale(const FVector& InLineScale)
 void UAvaPatternModifierLineTool::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);
-	
+
 	static const TSet<FName> LinePropertyNames
 	{
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierLineTool, LineAxis),
@@ -96,7 +96,15 @@ void UAvaPatternModifierLineTool::PostEditChangeProperty(FPropertyChangedEvent& 
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierLineTool, LineScale),
 	};
 
-	if (LinePropertyNames.Contains(InEvent.GetMemberPropertyName()))
+	const FName MemberName = InEvent.GetMemberPropertyName();
+	const bool bAnyPropertyChanged = MemberName.IsNone();
+
+	if (bAnyPropertyChanged || MemberName == GET_MEMBER_NAME_CHECKED(UAvaPatternModifierLineTool, LineCount))
+	{
+		SetLineCount(LineCount);
+	}
+
+	if (bAnyPropertyChanged || LinePropertyNames.Contains(MemberName))
 	{
 		OnToolPropertiesChanged();
 	}
