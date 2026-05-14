@@ -2288,7 +2288,7 @@ void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
 	AdoptOrphans(Skeleton, Adopters);
 	
 	GroundHitBehaviour(Skeleton, InGravityParams);
-	DeactivateBrokenBuds(Skeleton);
+	DeactivateBrokenBuds(Skeleton, InAgeSenescence);
 }
 
 void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams)
@@ -2640,24 +2640,20 @@ void FPVGrower::RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>
 
 void FPVGrower::BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceParams& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams)
 {
-	TArray<int32> UnbrokenPoints;
-	TArray<int32> BrokenPoints;
 	TArray<UPVGrowerPrimitive*> RemoveBranches;
 	
 	for (auto Prim : Skeleton->Primitives)
 	{
-		auto Points = Prim->BranchBuds;
-		TArray<int32> PrimUnbrokenPoints = FindNonBrokenBuds(Skeleton,Points, InAgeSenescence, InGravityParams);
+		const auto& Points = Prim->BranchBuds;
+		const TArray<int32> PrimUnbrokenPoints = FindNonBrokenBuds(Skeleton, Points, InAgeSenescence, InGravityParams);
 
 		//if found some broken points
 		//Set the last unbroken bud as broken tip and remove the broken buds from branch
 		if (PrimUnbrokenPoints.Num() != Points.Num())
 		{
-			TArray<int32> PrimBrokenPoints = ExtractBroken(Points,PrimUnbrokenPoints);
-			UnbrokenPoints.Append(PrimUnbrokenPoints);
-			BrokenPoints.Append(PrimBrokenPoints);
+			const TArray<int32> PrimBrokenPoints = ExtractBroken(Points, PrimUnbrokenPoints);
 
-			SetBrokenTip(Skeleton, PrimUnbrokenPoints, InAgeSenescence);
+			SetBrokenTip(Skeleton, PrimUnbrokenPoints);
 			TArray<UPVGrowerPrimitive*> PrimRemoveBranches;
 			RemoveBuds(Skeleton, Prim, PrimBrokenPoints, PrimRemoveBranches);
 			RemoveBranches.Append(PrimRemoveBranches);
@@ -2732,44 +2728,15 @@ void FPVGrower::RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitiv
 //This function sets the last point of the input as broken tip
 //for all the other unbroken points it sets the Ethylene to 1 so it cannot grow further
 //also apical is set to zero for no further apical growth.
-void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceParams& InAgeSenescence)
+void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints)
 {
-	if(UnbrokenPoints.IsEmpty())
+	if (!UnbrokenPoints.IsEmpty())
 	{
-		return;
-	}
-	
-	UPVGrowerPoint* LastPoint = Skeleton->GetPoint(UnbrokenPoints[UnbrokenPoints.Num() -1]);
-
-	if (LastPoint)
-	{
-		FPVBud& LastBud = LastPoint->Bud;
-		LastBud.Status.BrokenTip = 1;
-		/*if (LastPoint->Neighbors.Num() >= 2)
+		if (UPVGrowerPoint* LastPoint = Skeleton->GetPoint(UnbrokenPoints.Last()))
 		{
-			Adopters.AddUnique(LastPoint->Primitive);
-			Bud.Status.BrokenTip = 0;
-		}*/
+			LastPoint->Bud.Status.BrokenTip = 1;
+		}
 	}
-	
-	if(InAgeSenescence.Mode != EPVAbscissionMode::Degrade)
-	{
-		return;
-	}
-	
-    for (int32 UnbrokenBudNumber : UnbrokenPoints)
-	{
-    	UPVGrowerPoint* UnbrokenPoint = Skeleton->GetPoint(UnbrokenBudNumber);
-    	
-    	if (UnbrokenPoint)
-    	{
-    		FPVBud& Bud = UnbrokenPoint->Bud;
-
-    		Bud.LateralMeristem.Degredation = 0;
-    		Bud.HormoneLevels.Apical = 0;
-    		Bud.HormoneLevels.Ethylene = 1;
-    	}
-    }
 }
 
 //if a point is not in unbroken points list it is broken
@@ -3030,9 +2997,9 @@ void FPVGrower::RemovePrimitiveFromParent(UPVGrowerData* Skeleton, TObjectPtr<UP
 }
 
 //The broken buds are deactivated so they do not become sprout candidates and to stop their growth.
-void FPVGrower::DeactivateBrokenBuds(UPVGrowerData* Skeleton)
+void FPVGrower::DeactivateBrokenBuds(UPVGrowerData* Skeleton, const FPVAgeSenescenceParams& InAgeSenescence)
 {
-	TArray<UPVGrowerPrimitive*> GenerationalSortedPrimitives = GetGenerationalSortedPrimitives(Skeleton);
+	const TArray<UPVGrowerPrimitive*> GenerationalSortedPrimitives = GetGenerationalSortedPrimitives(Skeleton);
 
 	//For every Primitive/Branch if it has a broken tip
 	//Loop through all the buds to find active interactions, means if a point is connected to another branch
@@ -3040,18 +3007,25 @@ void FPVGrower::DeactivateBrokenBuds(UPVGrowerData* Skeleton)
 	for (UPVGrowerPrimitive* Primitive :  GenerationalSortedPrimitives)
 	{
 		check(Primitive);
-		int LastBudNumber = Primitive->BranchBuds.Last();
-		UPVGrowerPoint* LastPoint = Skeleton->GetPoint(LastBudNumber);
-		if (LastPoint && LastPoint->Bud.Status.BrokenTip)
+
+		UPVGrowerPoint* LastPoint = Skeleton->GetPoint(Primitive->BranchBuds.Last());
+		if (!LastPoint || !LastPoint->Bud.Status.BrokenTip)
 		{
-			for (int BudNumber = Primitive->BranchBuds.Num() - 1; BudNumber > 0; --BudNumber)
+			continue;
+		}
+		
+		LastPoint->Bud.Status.Broken = true;
+
+		for (int32 i = Primitive->BranchBuds.Num() - 2; i > 0; --i)
+		{
+			if (UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[i]))
 			{
-				if (GetActiveInteractions(Skeleton, LastPoint))
+				if (GetActiveInteractions(Skeleton, Point))
 				{
 					break;
 				}
 
-				LastPoint->Bud.Status.Broken = true;
+				Point->Bud.Status.Broken = true;
 			}
 		}
 	}
@@ -3062,12 +3036,16 @@ void FPVGrower::DeactivateBrokenBuds(UPVGrowerData* Skeleton)
 		if (Point && Point->Bud.Status.Broken)
 		{
 			Point->Bud.Status.Inactive = 1;
-			Point->Bud.Status.Broken = 1;
 			Point->Bud.Status.Dormant = 0;
 			Point->Bud.LateralMeristem.Inactive = 1.0;
+
+			if (InAgeSenescence.Mode == EPVAbscissionMode::Degrade)
+			{
+				Point->Bud.LateralMeristem.Degredation = 0;
+				Point->Bud.HormoneLevels.Apical = 0;
+			}
 		}
 	}
-
 }
 
 //Sorts the Primitives in generational descending order like {g3, g2, g1}

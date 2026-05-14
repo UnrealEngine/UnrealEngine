@@ -111,7 +111,7 @@ struct FPVGrower
 
 	static void CleanParentsForBrokenBuds(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& RemoveBranches, TArray<int32>& CleanParents);
 
-	static void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceParams& InAgeSenescence);
+	static void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints);
 
 	static TArray<int> ExtractBroken(const TArray<int32>& Points, const TArray<int32>& UnBrokenPoints);
 
@@ -131,7 +131,7 @@ struct FPVGrower
 
 	static void RemovePrimitiveFromParent(UPVGrowerData* Skeleton, TObjectPtr<UPVGrowerPrimitive> Primitive);
 
-	static void DeactivateBrokenBuds(UPVGrowerData* Skeleton);
+	static void DeactivateBrokenBuds(UPVGrowerData* Skeleton, const FPVAgeSenescenceParams& InAgeSenescence);
 
 	static TArray<UPVGrowerPrimitive*> GetGenerationalSortedPrimitives(UPVGrowerData* Skeleton);
 
