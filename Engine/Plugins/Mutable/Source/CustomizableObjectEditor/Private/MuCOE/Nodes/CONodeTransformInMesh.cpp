@@ -56,4 +56,10 @@ void UCONodeTransformInMesh::PostEditChangeProperty(struct FPropertyChangedEvent
 }
 
 
+bool UCONodeTransformInMesh::IsDeprecated() const
+{
+	return true;
+}
+
+
 #undef LOCTEXT_NAMESPACE

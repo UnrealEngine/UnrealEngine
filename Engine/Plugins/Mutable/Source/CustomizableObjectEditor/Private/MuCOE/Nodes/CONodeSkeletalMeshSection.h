@@ -150,6 +150,7 @@ public:
 
 	// EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;

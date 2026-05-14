@@ -59,6 +59,12 @@ UEdGraphPin* UCustomizableObjectNodeModifierTransformInMesh::GetOutputPin() cons
 }
 
 
+bool UCustomizableObjectNodeModifierTransformInMesh::IsDeprecated() const
+{
+	return true;
+}
+
+
 void UCustomizableObjectNodeModifierTransformInMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);

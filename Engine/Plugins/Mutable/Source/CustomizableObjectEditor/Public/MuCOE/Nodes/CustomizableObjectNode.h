@@ -434,6 +434,9 @@ public:
 	/** Return true to mark this node as experimental. */
 	UE_API virtual bool IsExperimental() const;
 
+	/** Return true to mark this node as deprecated. Deprecated nodes emit a compile-time warning. */
+	UE_API virtual bool IsDeprecated() const override;
+
 	UE_API virtual bool IsLoaded() const;
 
 private:

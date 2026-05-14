@@ -30,7 +30,7 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool IsExperimental() const override { return true; }
+	virtual bool IsDeprecated() const override;
 
 	/** Transform to apply to the bounding mesh before selecting for vertices to transform. */
 	UPROPERTY(EditAnywhere, Category = BoundingMesh)
