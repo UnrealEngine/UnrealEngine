@@ -126,6 +126,121 @@ void ApplyMinLODToMesh(USkeletalMesh* Mesh, const FPerPlatformInt& MinLOD, const
 	Mesh->SetQualityLevelMinLod(MoveTemp(ClampedQualityLevelMinLOD));
 }
 
+static void EnableRecomputeTangents(USkeletalMesh* Mesh, int32 LODIndexThreshold, TConstArrayView<FName> MaterialSlotNames, ESkinVertexColorChannel VertexMaskChannel)
+{
+	if (!Mesh || LODIndexThreshold < 0 || MaterialSlotNames.IsEmpty())
+	{
+		return;
+	}
+
+	FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+	if (!ImportedModel)
+	{
+		return;
+	}
+
+	const int32 NumLODs = Mesh->GetLODNum();
+	if (NumLODs <= 0)
+	{
+		return;
+	}
+
+	const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
+	const int32 LastLODIndex = FMath::Min(LODIndexThreshold, NumLODs - 1);
+
+	for (int32 LODIndex = 0; LODIndex <= LastLODIndex; ++LODIndex)
+	{
+		if (!ImportedModel->LODModels.IsValidIndex(LODIndex))
+		{
+			continue;
+		}
+
+		FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+		if (!LODInfo)
+		{
+			continue;
+		}
+
+		FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+
+		// Enable recompute tangents on every section whose material slot name appears in the
+		// caller-supplied list
+		bool bAnyMatched = false;
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			if (!Materials.IsValidIndex(Section.MaterialIndex))
+			{
+				continue;
+			}
+
+			if (!MaterialSlotNames.Contains(Materials[Section.MaterialIndex].MaterialSlotName))
+			{
+				continue;
+			}
+
+			bAnyMatched = true;
+
+			Section.bRecomputeTangent = true;
+			Section.RecomputeTangentsVertexMaskChannel = VertexMaskChannel;
+
+			// Mirror the changes into UserSectionsData so they survive a build.
+			FSkelMeshSourceSectionUserData& SourceSectionUserData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
+			SourceSectionUserData.bDisabled = Section.bDisabled;
+			SourceSectionUserData.bCastShadow = Section.bCastShadow;
+			SourceSectionUserData.bVisibleInRayTracing = Section.bVisibleInRayTracing;
+			SourceSectionUserData.bRecomputeTangent = Section.bRecomputeTangent;
+			SourceSectionUserData.RecomputeTangentsVertexMaskChannel = Section.RecomputeTangentsVertexMaskChannel;
+			SourceSectionUserData.GenerateUpToLodIndex = Section.GenerateUpToLodIndex;
+			SourceSectionUserData.CorrespondClothAssetIndex = Section.CorrespondClothAssetIndex;
+			SourceSectionUserData.ClothingData = Section.ClothingData;
+		}
+
+		// Recompute tangents requires the skin cache
+		if (bAnyMatched)
+		{
+			LODInfo->SkinCacheUsage = ESkinCacheUsage::Enabled;
+		}
+	}
+}
+
+static void ApplyLODScreenSizes(USkeletalMesh* Mesh, TConstArrayView<FPerPlatformFloat> LODScreenSizes, float ScaleFactor)
+{
+	if (!Mesh || LODScreenSizes.IsEmpty() || ScaleFactor <= 0.0f)
+	{
+		return;
+	}
+
+	const int32 NumLODs = Mesh->GetLODNum();
+	if (NumLODs <= 0)
+	{
+		return;
+	}
+
+	UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
+
+	const int32 NumToApply = FMath::Min(LODScreenSizes.Num(), NumLODs);
+
+	for (int32 LODIndex = 0; LODIndex < NumToApply; ++LODIndex)
+	{
+		FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+		if (!LODInfo)
+		{
+			continue;
+		}
+
+		// Scale Default and every per-platform override by ScaleFactor
+		FPerPlatformFloat Scaled = LODScreenSizes[LODIndex];
+		Scaled.Default *= ScaleFactor;
+		for (TPair<FName, float>& Pair : Scaled.PerPlatform)
+		{
+			Pair.Value *= ScaleFactor;
+		}
+
+		LODInfo->ScreenSize = MoveTemp(Scaled);
+	}
+}
+
 void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh)
 {
 	UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
@@ -1491,6 +1606,8 @@ USkeletalMesh* ConstructMeshFromBundle(
 			}
 			Mesh->CalculateInvRefMatrices();
 		}
+
+		ApplyLODScreenSizes(Mesh, Params.ScreenSizes, Params.ScreenSizeScaleFactor);
 	}
 
 	// Step 11: Populate LODMaterialMap
@@ -1543,42 +1660,57 @@ USkeletalMesh* ConstructMeshFromBundle(
 		}
 	}
 
-	// Step 12: Disable shadow casting on specified sections via UserSectionsData.
-	// This runs after the scoped post-edit-change exits (mesh is built), so LODModel sections
-	// are available. UserSectionsData persists across future rebuilds.
-	if (!ShadowDisableSlotNames.IsEmpty())
+	// These steps unfortunately rely on data produced during the mesh build (LODModel.Sections)
+	// and therefore have to be done in a separate build scope, meaning a second mesh build is 
+	// needed to construct this one mesh successfully.
+	//
+	// Hopefully we can rework this in future to remove the need for a second build, without 
+	// altering the API of this function.
 	{
-		const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
-		FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
-		if (ImportedModel)
+		UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
+
+		// Step 12: Disable shadow casting on specified sections via UserSectionsData
+		if (!ShadowDisableSlotNames.IsEmpty())
 		{
-			for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); ++LODIndex)
+			const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
+			FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+			if (ImportedModel)
 			{
-				FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
-				const FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
-				for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+				for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); ++LODIndex)
 				{
-					FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-					// Resolve material index through LODMaterialMap (same path the renderer uses)
-					int32 UseMaterialIndex = Section.MaterialIndex;
-					if (LODInfo && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && LODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE)
+					FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+					const FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 					{
-						UseMaterialIndex = LODInfo->LODMaterialMap[SectionIndex];
-					}
-					if (Materials.IsValidIndex(UseMaterialIndex))
-					{
-						const FName SlotName = Materials[UseMaterialIndex].MaterialSlotName;
-						if (ShadowDisableSlotNames.Contains(SlotName))
+						FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+						// Resolve material index through LODMaterialMap (same path the renderer uses)
+						int32 UseMaterialIndex = Section.MaterialIndex;
+						if (LODInfo && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && LODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE)
 						{
-							FSkelMeshSourceSectionUserData& UserData =
-								FSkelMeshSourceSectionUserData::GetSourceSectionUserData(LODModel.UserSectionsData, Section);
-							UserData.bCastShadow = false;
-							Section.bCastShadow = false;
+							UseMaterialIndex = LODInfo->LODMaterialMap[SectionIndex];
+						}
+
+						if (Materials.IsValidIndex(UseMaterialIndex))
+						{
+							const FName SlotName = Materials[UseMaterialIndex].MaterialSlotName;
+							if (ShadowDisableSlotNames.Contains(SlotName))
+							{
+								FSkelMeshSourceSectionUserData& UserData =
+									FSkelMeshSourceSectionUserData::GetSourceSectionUserData(LODModel.UserSectionsData, Section);
+								UserData.bCastShadow = false;
+								Section.bCastShadow = false;
+							}
 						}
 					}
 				}
 			}
 		}
+
+		// Step 13: Enable Recompute Tangents on matching sections
+		EnableRecomputeTangents(Mesh,
+			Params.RecomputeTangentsLODIndexThreshold,
+			Params.RecomputeTangentsMaterialSlotNames,
+			Params.RecomputeTangentsVertexMaskChannel);
 	}
 
 	return Mesh;
@@ -1586,7 +1718,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 
 // Bump this when the hashing logic below changes semantics, to invalidate
 // DDC entries produced by older versions of this code.
-static const FGuid ContentAddressableSkelMeshGuidVersion(0xB36A5952, 0x7228475A, 0x8A1E5A56, 0x47E109E1);
+static const FGuid ContentAddressableSkelMeshGuidVersion(0xD562E229, 0xFBE24C54, 0xA4C4113A, 0xC893DF21);
 
 FGuid ComputeContentAddressableSkelMeshGuid(TNotNull<const USkeletalMesh*> Mesh)
 {

@@ -55,6 +55,34 @@ struct FMetaHumanCrowdFaceMaterialOverride
 	TMap<FName, FMetaHumanCrowdOutfitCustomDataFormat> InstanceParameterNameToCustomDataFormat;
 };
 
+USTRUCT()
+struct FMetaHumanCrowdActorLODSettings
+{
+	GENERATED_BODY()
+
+	/** The index of the source LOD on the original MetaHuman mesh to pull this LOD's geometry from	 */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	int32 SourceLOD = 0;
+};
+
+USTRUCT()
+struct FMetaHumanCrowdInstancedLODSettings
+{
+	GENERATED_BODY()
+
+	/** The index of the source LOD on the original MetaHuman mesh to pull this LOD's geometry from */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	int32 SourceLOD = 0;
+
+	/**
+	 * Screen size at which this LOD becomes active when Nanite is not enabled.
+	 * 
+	 * Nanite always uses the top LOD and scales down procedurally from there.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	FPerPlatformFloat ScreenSize = FPerPlatformFloat(1.0f);
+};
+
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
 {
@@ -87,13 +115,13 @@ public:
 
 	virtual bool ValidateCollection(TNotNull<UMetaHumanCollection*> Collection) override;
 
-	/** Face LOD indices for actor meshes. Also used for actor groom binding meshes. */
+	/** LOD settings for actor face and groom meshes. */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
-	TArray<int32> ActorFaceLODs = { 2, 3 };
+	TArray<FMetaHumanCrowdActorLODSettings> ActorFaceLODs;
 
-	/** Body/outfit LOD indices for actor meshes. */
+	/** LOD settings for actor body and clothing meshes. */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
-	TArray<int32> ActorBodyLODs = { 1 };
+	TArray<FMetaHumanCrowdActorLODSettings> ActorBodyLODs;
 
 	/** Per-platform MinLOD applied to every actor skeletal mesh produced */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
@@ -107,13 +135,56 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
 	FPerQualityLevelInt ActorMeshQualityLevelMinLOD;
 
-	/** Face LOD indices for instanced meshes. Also used for instanced groom binding meshes. */
-	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
-	TArray<int32> InstancedFaceLODs = { 4, 6 };
+	/**
+	 * Recompute tangents will be enabled using the skin cache on actor face LODs whose index is 
+	 * less than or equal to this threshold. 
+	 * 
+	 * In other words, this is the index of the worst LOD where it will be enabled.
+	 * 
+	 * Note that this is a LOD index on the generated actor mesh, regardless of which source LODs
+	 * it was generated from.
+	 * 
+	 * Set to a negative value to disable on all LODs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	int32 FaceRecomputeTangentsLODThreshold = 1;
 
-	/** Body/outfit LOD indices for instanced meshes. */
+	/**
+	 * The post-process anim blueprint that animates the face will be enabled on actor face LODs 
+	 * whose index is less than or equal to this threshold. 
+	 * 
+	 * In other words, this is the index of the worst LOD where it will be enabled.
+	 * 
+	 * Note that this is a LOD index on the generated actor mesh, regardless of which source LODs
+	 * it was generated from.
+	 * 
+	 * Set to a negative value to disable on all LODs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	int32 FacialAnimationLODThreshold = 1;
+
+	/**
+	 * The post-process anim blueprint that applies correctives to the body, improving volume 
+	 * preservation for example, will be enabled on actor body LODs whose index is less than or 
+	 * equal to this threshold. 
+	 * 
+	 * In other words, this is the index of the worst LOD where it will be enabled.
+	 * 
+	 * Note that this is a LOD index on the generated actor mesh, regardless of which source LODs
+	 * it was generated from.
+	 * 
+	 * Set to a negative value to disable on all LODs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	int32 BodyCorrectivesLODThreshold = 0;
+
+	/** LOD settings for instanced face meshes */
 	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
-	TArray<int32> InstancedBodyLODs = { 2, 3 };
+	TArray<FMetaHumanCrowdInstancedLODSettings> InstancedFaceLODs;
+
+	/** LOD settings for instanced body meshes */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	TArray<FMetaHumanCrowdInstancedLODSettings> InstancedBodyLODs;
 
 	/** Per-platform MinLOD applied to every instanced skeletal mesh produced. */
 	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")

@@ -154,6 +154,24 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 
 		/** Optional leaf bone of the chain to align. Walks parents from this bone up to the root. */
 		FName AlignmentBoneName = NAME_None;
+
+		/** LOD screen size thresholds */
+		TArray<FPerPlatformFloat> ScreenSizes;
+
+		/** Uniform multiplier applied to every ScreenSizes entry. */
+		float ScreenSizeScaleFactor = 1.0f;
+
+		/**
+		 * Recompute Tangents is enabled on every section whose material slot name appears in
+		 * RecomputeTangentsMaterialSlotNames, on every LOD whose index is
+		 * <= RecomputeTangentsLODIndexThreshold. 
+		 *
+		 * SkinCacheUsage is forced to Enabled on any LOD where at least one matching 
+		 * section was found.
+		 */
+		int32 RecomputeTangentsLODIndexThreshold = -1;
+		TArray<FName> RecomputeTangentsMaterialSlotNames;
+		ESkinVertexColorChannel RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::Green;
 	};
 
 	/**

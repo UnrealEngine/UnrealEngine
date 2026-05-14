@@ -34,6 +34,7 @@
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
+#include "Algo/Transform.h"
 #include "Engine/SkeletalMesh.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "GroomBindingAsset.h"
@@ -207,6 +208,15 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 
 		InstancedMeshQualityLevelMinLOD.Default = 0;
 		InstancedMeshQualityLevelMinLOD.PerQuality.Add(static_cast<int32>(EPerQualityLevels::Low), 1);
+
+		ActorFaceLODs.Add({ .SourceLOD = 2 });
+		ActorFaceLODs.Add({ .SourceLOD = 3 });
+		ActorBodyLODs.Add({ .SourceLOD = 1 });
+
+		InstancedFaceLODs.Add({ .SourceLOD = 4, .ScreenSize = 1.0f });
+		InstancedFaceLODs.Add({ .SourceLOD = 6, .ScreenSize = 0.3f });
+		InstancedBodyLODs.Add({ .SourceLOD = 2, .ScreenSize = 1.0f });
+		InstancedBodyLODs.Add({ .SourceLOD = 3, .ScreenSize = 0.3f });
 	}
 
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
@@ -291,9 +301,40 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		return BuiltData->PaletteBuiltData.ItemBuiltData.MutableView()[FMetaHumanPaletteItemPath::Collection].BuildOutput.GetMutable<FMetaHumanCrowdCollectionBuildOutput>();
 	};
 
+	if (ActorFaceLODs.Num() == 0
+		|| ActorBodyLODs.Num() == 0
+		|| InstancedFaceLODs.Num() == 0
+		|| InstancedBodyLODs.Num() == 0)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Must have at least one LOD for actors and instances, faces and bodies");
+
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+		return;
+	}
+
+	// Extract the LOD settings into flat arrays, which are used at various parts of the build process
+	TArray<int32> ActorFaceSourceLODs;
+	Algo::Transform(ActorFaceLODs, ActorFaceSourceLODs, &FMetaHumanCrowdActorLODSettings::SourceLOD);
+
+	TArray<int32> ActorBodySourceLODs;
+	Algo::Transform(ActorBodyLODs, ActorBodySourceLODs, &FMetaHumanCrowdActorLODSettings::SourceLOD);
+
+	TArray<int32> InstancedFaceSourceLODs;
+	Algo::Transform(InstancedFaceLODs, InstancedFaceSourceLODs, &FMetaHumanCrowdInstancedLODSettings::SourceLOD);
+
+	TArray<int32> InstancedBodySourceLODs;
+	Algo::Transform(InstancedBodyLODs, InstancedBodySourceLODs, &FMetaHumanCrowdInstancedLODSettings::SourceLOD);
+
+	TArray<FPerPlatformFloat> InstancedFaceScreenSizes;
+	Algo::Transform(InstancedFaceLODs, InstancedFaceScreenSizes, &FMetaHumanCrowdInstancedLODSettings::ScreenSize);
+
+	TArray<FPerPlatformFloat> InstancedBodyScreenSizes;
+	Algo::Transform(InstancedBodyLODs, InstancedBodyScreenSizes, &FMetaHumanCrowdInstancedLODSettings::ScreenSize);
+
 	if (!TargetSkeleton)
 	{
-		// TargetSkeleton is required
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TargetSkeleton is not set");
+
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
@@ -583,8 +624,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
-			GroomBuildInput.ActorFaceLODs = ActorFaceLODs;
-			GroomBuildInput.InstancedFaceLODs = InstancedFaceLODs;
+			GroomBuildInput.ActorFaceLODs = ActorFaceSourceLODs;
+			GroomBuildInput.InstancedFaceLODs = InstancedFaceSourceLODs;
 			GroomBuildInput.PipelineSlotName = *RealSlotName;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -742,13 +783,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		{
 			// LODs to process = union of actor and instanced body LODs
 			TSet<int32> LODSet;
-			for (int32 LOD : ActorBodyLODs)
+			for (const FMetaHumanCrowdActorLODSettings& Entry : ActorBodyLODs)
 			{
-				LODSet.Add(LOD);
+				LODSet.Add(Entry.SourceLOD);
 			}
-			for (int32 LOD : InstancedBodyLODs)
+			for (const FMetaHumanCrowdInstancedLODSettings& Entry : InstancedBodyLODs)
 			{
-				LODSet.Add(LOD);
+				LODSet.Add(Entry.SourceLOD);
 			}
 			TArray<int32> LODIndicesToProcess = LODSet.Array();
 			LODIndicesToProcess.Sort();
@@ -944,9 +985,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	// 3a. Instanced face meshes
 	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& FacePair : FaceGeometryBundles)
 	{
-
 		CrowdEditorUtilities::FMeshConstructionParams InstancedFaceParams;
-		InstancedFaceParams.LODsToKeep = InstancedFaceLODs;
+		InstancedFaceParams.LODsToKeep = InstancedFaceSourceLODs;
+		InstancedFaceParams.ScreenSizes = InstancedFaceScreenSizes;
 		InstancedFaceParams.TargetSkeleton = TargetSkeleton;
 		InstancedFaceParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 		InstancedFaceParams.bOptimizeForInstancing = true;
@@ -987,7 +1028,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
 				HeadBuildOutput.InstancedFaceMesh,
-				InstancedFaceLODs,
+				InstancedFaceSourceLODs,
 				HeadBuildOutput.InstancedFaceSlotSourceLODs);
 
 			UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
@@ -1022,7 +1063,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		if (!GetCollectionBuildOutput().bBodyGeometryMergedOntoClothing)
 		{
 			CrowdEditorUtilities::FMeshConstructionParams InstancedBodyParams;
-			InstancedBodyParams.LODsToKeep = InstancedBodyLODs;
+			InstancedBodyParams.LODsToKeep = InstancedBodySourceLODs;
+			InstancedBodyParams.ScreenSizes = InstancedBodyScreenSizes;
 			InstancedBodyParams.TargetSkeleton = TargetSkeleton;
 			InstancedBodyParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 			InstancedBodyParams.bOptimizeForInstancing = true;
@@ -1064,13 +1106,33 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			// Instanced outfit mesh
 			{
 				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
-				InstancedParams.LODsToKeep = InstancedBodyLODs;
+				InstancedParams.LODsToKeep = InstancedBodySourceLODs;
+				InstancedParams.ScreenSizes = InstancedBodyScreenSizes;
 				InstancedParams.TargetSkeleton = TargetSkeleton;
 				InstancedParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 				InstancedParams.bOptimizeForInstancing = true;
 				InstancedParams.BoneInfluenceLimit = 4;
 				InstancedParams.bRemoveTranslucentSections = true;
 				InstancedParams.ForceKeepBoneNames = BodyForceKeepBones;
+
+				// Scale the body LOD screen size thresholds for the outfit's bounds, so it'll
+				// switch LODs at roughly the same camera distance as the body it pairs with.
+				//
+				// The BoxExtent is the same measure that GPU LOD selection uses, so this should
+				// be pretty accurate.
+				if (const FMetaHumanCrowdMeshGeometryBundle* PairedBodyBundle = BodyGeometryBundles.Find(BundlePair.Key))
+				{
+					if (PairedBodyBundle->MeshDescriptions.IsValidIndex(InstancedBodySourceLODs[0])
+						&& BundlePair.Value.MeshDescriptions.IsValidIndex(InstancedBodySourceLODs[0]))
+					{
+						const float BodyExtent = PairedBodyBundle->MeshDescriptions[InstancedBodySourceLODs[0]].GetBounds().BoxExtent.Length();
+						const float OutfitExtent = BundlePair.Value.MeshDescriptions[InstancedBodySourceLODs[0]].GetBounds().BoxExtent.Length();
+						if (BodyExtent > UE_SMALL_NUMBER)
+						{
+							InstancedParams.ScreenSizeScaleFactor = OutfitExtent / BodyExtent;
+						}
+					}
+				}
 
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
@@ -1086,7 +1148,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			// Actor outfit mesh
 			{
 				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
-				ActorParams.LODsToKeep = ActorBodyLODs;
+				ActorParams.LODsToKeep = ActorBodySourceLODs;
 				ActorParams.TargetSkeleton = TargetSkeleton;
 				ActorParams.ForceKeepBoneNames = BodyForceKeepBones;
 
@@ -1182,8 +1244,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 				// Request any LODs that the groom has available
 				InstancedParams.LODsToKeep.Reserve(InstancedFaceLODs.Num());
-				for (const int32 FaceLOD : InstancedFaceLODs)
+				for (const FMetaHumanCrowdInstancedLODSettings& FaceLODSettings : InstancedFaceLODs)
 				{
+					const int32 FaceLOD = FaceLODSettings.SourceLOD;
 					if (ActorBundle.MeshDescriptions.IsValidIndex(FaceLOD))
 					{
 						InstancedParams.LODsToKeep.Add(FaceLOD);
@@ -1219,6 +1282,31 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					}
 				}
 
+				InstancedParams.ScreenSizes = InstancedFaceScreenSizes;
+
+				// Scale the face LOD screen size thresholds for the groom's bounds, so it'll
+				// switch LODs at roughly the same camera distance as the face it pairs with.
+				//
+				// The BoxExtent is the same measure that GPU LOD selection uses, so this should
+				// be pretty accurate.
+				if (!InstancedFaceSourceLODs.IsEmpty())
+				{
+					const int32 RefLOD = InstancedFaceSourceLODs[0];
+					if (const FMetaHumanCrowdMeshGeometryBundle* PairedFaceBundle = FaceGeometryBundles.Find(ItemKey))
+					{
+						if (PairedFaceBundle->MeshDescriptions.IsValidIndex(RefLOD)
+							&& InstancedBundle.MeshDescriptions.IsValidIndex(RefLOD))
+						{
+							const float FaceExtent = PairedFaceBundle->MeshDescriptions[RefLOD].GetBounds().BoxExtent.Length();
+							const float GroomExtent = InstancedBundle.MeshDescriptions[RefLOD].GetBounds().BoxExtent.Length();
+							if (FaceExtent > UE_SMALL_NUMBER)
+							{
+								InstancedParams.ScreenSizeScaleFactor = GroomExtent / FaceExtent;
+							}
+						}
+					}
+				}
+
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 					InstancedBundle, InstancedParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
@@ -1243,7 +1331,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			// Actor groom mesh
 			{
 				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
-				ActorParams.LODsToKeep = ActorFaceLODs;
+				ActorParams.LODsToKeep = ActorFaceSourceLODs;
 				ActorParams.TargetSkeleton = TargetSkeleton;
 				ActorParams.ForceKeepBoneNames = BodyForceKeepBones;
 
@@ -1296,7 +1384,15 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	// Phase 4: Construct ACTOR meshes from geometry bundles
 	// -------------------------------------------------------------------------
 
-	// 4a. Actor face meshes (with DNA preservation)
+	// 4a. Actor face meshes
+
+	// Build a list of material slot names used for the face skin on different LODs 
+	TArray<FName, TInlineAllocator<static_cast<int32>(EMetaHumanCharacterSkinMaterialSlot::Count)>> SkinSlotNames;
+	for (EMetaHumanCharacterSkinMaterialSlot Slot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
+	{
+		SkinSlotNames.Add(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(Slot));
+	}
+
 	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& FacePair : FaceGeometryBundles)
 	{
 		const FMetaHumanPaletteItemKey& ItemKey = FacePair.Key;
@@ -1306,42 +1402,51 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorFaceParams;
-		ActorFaceParams.LODsToKeep = ActorFaceLODs;
+		ActorFaceParams.LODsToKeep = ActorFaceSourceLODs;
 		ActorFaceParams.TargetSkeleton = TargetSkeleton;
 		ActorFaceParams.bPreserveDNA = (SourceDNAMesh != nullptr);
 		ActorFaceParams.SourceDNAMesh = SourceDNAMesh;
+		ActorFaceParams.RecomputeTangentsLODIndexThreshold = FaceRecomputeTangentsLODThreshold;
+		ActorFaceParams.RecomputeTangentsMaterialSlotNames = TArray<FName>(SkinSlotNames);
 
 		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(ItemKey);
 		HeadBuildOutput.ActorFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			FacePair.Value, ActorFaceParams, Params.OuterForGeneratedAssets);
 
-		if (HeadBuildOutput.ActorFaceMesh)
+		if (!HeadBuildOutput.ActorFaceMesh)
 		{
-			UE::MetaHuman::CrowdMaterialEditorUtils::ApplySlotMaterialOverrides(
-				HeadBuildOutput.ActorFaceMesh,
-				FaceMaterialOverrides,
-				TEXT("Face"),
-				ItemKey.ToAssetNameString(),
-				UE::MetaHuman::CrowdMaterialEditorUtils::EFaceMeshVariant::Actor,
-				Params.OuterForGeneratedAssets);
-
-			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
-				HeadBuildOutput.ActorFaceMesh,
-				ActorFaceLODs,
-				HeadBuildOutput.ActorFaceSlotSourceLODs);
+			continue;
 		}
 
-		// Copy the post-process anim BP (and its LOD threshold) from the original character
-		// pipeline face mesh -- the actor head mesh drives RigLogic on the actor, so it must
-		// retain the post-process anim graph that the character pipeline set up.
-		if (HeadBuildOutput.ActorFaceMesh && SourceDNAMesh)
-		{
-			HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimBlueprint(SourceDNAMesh->GetPostProcessAnimBlueprint());
-			HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimGraphLODThreshold(SourceDNAMesh->GetPostProcessAnimGraphLODThreshold());
-		}
+		UE::MetaHuman::CrowdMaterialEditorUtils::ApplySlotMaterialOverrides(
+			HeadBuildOutput.ActorFaceMesh,
+			FaceMaterialOverrides,
+			TEXT("Face"),
+			ItemKey.ToAssetNameString(),
+			UE::MetaHuman::CrowdMaterialEditorUtils::EFaceMeshVariant::Actor,
+			Params.OuterForGeneratedAssets);
+
+		UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
+			HeadBuildOutput.ActorFaceMesh,
+			ActorFaceSourceLODs,
+			HeadBuildOutput.ActorFaceSlotSourceLODs);
 
 		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
 			HeadBuildOutput.ActorFaceMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
+
+		if (SourceDNAMesh)
+		{
+			if (FacialAnimationLODThreshold >= 0)
+			{
+				HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimBlueprint(SourceDNAMesh->GetPostProcessAnimBlueprint());
+				HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimGraphLODThreshold(FacialAnimationLODThreshold);
+			}
+
+			if (UPhysicsAsset* SourcePhysicsAsset = SourceDNAMesh->GetPhysicsAsset())
+			{
+				HeadBuildOutput.ActorFaceMesh->SetPhysicsAsset(SourcePhysicsAsset);
+			}
+		}
 	}
 
 	// 4a-bis. Bake face MICs per (head, equipped-groom) combo.
@@ -1564,7 +1669,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorBodyParams;
-		ActorBodyParams.LODsToKeep = ActorBodyLODs;
+		ActorBodyParams.LODsToKeep = ActorBodySourceLODs;
 		ActorBodyParams.TargetSkeleton = TargetSkeleton;
 		ActorBodyParams.bPreserveDNA = (SourceDNAMesh != nullptr);
 		ActorBodyParams.SourceDNAMesh = SourceDNAMesh;
@@ -1574,16 +1679,27 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		BodyBuildOutput.ActorBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			BodyPair.Value, ActorBodyParams, Params.OuterForGeneratedAssets);
 
-		if (BodyBuildOutput.ActorBodyMesh && SourceDNAMesh)
+		if (!BodyBuildOutput.ActorBodyMesh)
 		{
+			continue;
+		}
+
+		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+			BodyBuildOutput.ActorBodyMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
+
+		if (SourceDNAMesh)
+		{
+			if (BodyCorrectivesLODThreshold >= 0)
+			{
+				BodyBuildOutput.ActorBodyMesh->SetPostProcessAnimBlueprint(SourceDNAMesh->GetPostProcessAnimBlueprint());
+				BodyBuildOutput.ActorBodyMesh->SetPostProcessAnimGraphLODThreshold(BodyCorrectivesLODThreshold);
+			}
+
 			if (UPhysicsAsset* SourcePhysicsAsset = SourceDNAMesh->GetPhysicsAsset())
 			{
 				BodyBuildOutput.ActorBodyMesh->SetPhysicsAsset(SourcePhysicsAsset);
 			}
 		}
-
-		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
-			BodyBuildOutput.ActorBodyMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
 	}
 
 
@@ -1715,7 +1831,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			USkeletalMesh* SourceDNAMesh = HeadGroomFitTarget.Value.TargetMesh;
 
 			CrowdEditorUtilities::FMeshConstructionParams BakeMeshParams;
-			BakeMeshParams.LODsToKeep = InstancedFaceLODs;
+			BakeMeshParams.LODsToKeep = InstancedFaceSourceLODs;
 			BakeMeshParams.TargetSkeleton = TargetSkeleton;
 			BakeMeshParams.bPreserveDNA = (SourceDNAMesh != nullptr);
 			BakeMeshParams.SourceDNAMesh = SourceDNAMesh;
