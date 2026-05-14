@@ -243,7 +243,11 @@ float LookupDeviceZ( float2 ScreenUV, float ArrayIndex )
 /** Returns DeviceZ which is the z value stored in the depth buffer. */
 float LookupDeviceZ( float2 ScreenUV )
 {
+#if MOBILE_MULTI_VIEW
+	return LookupDeviceZ(ScreenUV, ResolvedView.StereoPassIndex);
+#else
 	return LookupDeviceZ(ScreenUV, 0);
+#endif
 }
 
 /** Returns DeviceZ which is the z value stored in the depth buffer. */
@@ -290,7 +294,11 @@ float CalcSceneDepth(float2 ScreenUV, float ArrayIndex)
 
 float CalcSceneDepth(float2 ScreenUV)
 {
+#if MOBILE_MULTI_VIEW
+	return CalcSceneDepth(ScreenUV, ResolvedView.StereoPassIndex);
+#else
 	return CalcSceneDepth(ScreenUV, 0);
+#endif
 }
 
 /** Returns clip space W, which is world space distance along the View Z axis. */

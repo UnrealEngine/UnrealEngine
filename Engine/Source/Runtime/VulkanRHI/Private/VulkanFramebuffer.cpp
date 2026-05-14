@@ -67,7 +67,7 @@ FVulkanFramebuffer::FVulkanFramebuffer(FVulkanDevice& Device, const FRHISetRende
 		check(Texture->PartialView);
 		PartialDepthTextureView = Texture->PartialView;
 
-		FVulkanView* View = GetDepthStencilTargetViewDesc(Texture, InRTInfo.NumColorRenderTargets, MipIndex, NumLayers);
+		FVulkanView* View = GetDepthStencilTargetViewDesc(Texture, InRTInfo.NumColorRenderTargets, MipIndex, RTLayout.GetMultiViewCount(), NumLayers);
 		AttachmentTextureViews.Add(View);
 
 		if (RTLayout.GetHasDepthStencilResolve() && RTLayout.GetDepthStencilResolveAttachmentReference()->layout != VK_IMAGE_LAYOUT_UNDEFINED)
@@ -122,140 +122,93 @@ FVulkanFramebuffer::~FVulkanFramebuffer()
 	ensure(Framebuffer == VK_NULL_HANDLE);
 }
 
-
 FVulkanView* FVulkanFramebuffer::GetColorRenderTargetViewDesc(FVulkanTexture* Texture, uint32 MipIndex, int32 SliceIndex, uint32 MultiViewCount, uint32& InOutNumLayers)
 {
-	check(Texture->Image != VK_NULL_HANDLE);
-
-	const FRHITextureDesc& Desc = Texture->GetDesc();
-	const VkImageUsageFlags ImageUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (Texture->ImageUsageFlags & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
-
-	if (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY)
+	if (!ensure(Texture->Image != VK_NULL_HANDLE))
 	{
-		uint32 ArraySliceIndex = 0;
-		uint32 NumArraySlices = 1;
+		UE_LOGF(LogVulkanRHI, Error, "[%hs] VK_NULL_HANDLE", __FUNCTION__);
+		return nullptr;
+	}
+	
+	FVulkanTextureViewDesc ViewDesc = GetDefaultRenderTargetViewDesc(*Texture, MipIndex, SliceIndex);
+	const VkImageViewType TextureType = Texture->GetViewType();
+	if (TextureType == VK_IMAGE_VIEW_TYPE_2D || TextureType == VK_IMAGE_VIEW_TYPE_2D_ARRAY)
+	{
 		if (SliceIndex == -1)
 		{
-			ArraySliceIndex = 0;
-			NumArraySlices = Texture->GetNumberOfArrayLevels();
+			ViewDesc.ArraySliceIndex = 0;
 		}
 		else
 		{
-			ArraySliceIndex = SliceIndex;
-			NumArraySlices = 1;
-			check(ArraySliceIndex < Texture->GetNumberOfArrayLevels());
+			ViewDesc.NumArraySlices = 1;
+			check(static_cast<uint32>(SliceIndex) < Texture->GetNumberOfArrayLevels());
 		}
 
 		// About !RTLayout.GetIsMultiView(), from https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkFramebufferCreateInfo.html: 
 		// If the render pass uses multiview, then layers must be one
-		if (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY && (MultiViewCount == 0))
-		{
-			InOutNumLayers = NumArraySlices;
-		}
-
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = Texture->GetViewType();
-		ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-		ViewDesc.UEFormat = Desc.Format;
-		ViewDesc.Format = Texture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
-		ViewDesc.ArraySliceIndex = ArraySliceIndex;
-		ViewDesc.NumArraySlices = NumArraySlices;
-		ViewDesc.bUseIdentitySwizzle = true;
-		ViewDesc.ImageUsageFlags = ImageUsageFlags;
-		return Texture->FindOrAddInternalView(ViewDesc);
+		InOutNumLayers = MultiViewCount == 0 && SliceIndex == -1 ? Texture->GetNumberOfArrayLevels() : 1;
 	}
-	else if (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_CUBE || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+	else if (TextureType == VK_IMAGE_VIEW_TYPE_CUBE || TextureType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
 	{
 		// Cube always renders one face at a time
 		INC_DWORD_STAT(STAT_VulkanNumImageViews);
 
-		FVulkanTextureViewDesc ViewDesc;
 		ViewDesc.ViewType = VK_IMAGE_VIEW_TYPE_2D;
-		ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-		ViewDesc.UEFormat = Desc.Format;
-		ViewDesc.Format = Texture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
 		ViewDesc.ArraySliceIndex = SliceIndex;
 		ViewDesc.NumArraySlices = 1;
-		ViewDesc.bUseIdentitySwizzle = true;
-		ViewDesc.ImageUsageFlags = ImageUsageFlags;
-		return Texture->FindOrAddInternalView(ViewDesc);
 	}
-	else if (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_3D)
+	else if (TextureType == VK_IMAGE_VIEW_TYPE_3D)
 	{
-		FVulkanTextureViewDesc ViewDesc;
 		ViewDesc.ViewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-		ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-		ViewDesc.UEFormat = Desc.Format;
-		ViewDesc.Format = Texture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
 		ViewDesc.ArraySliceIndex = 0;
-		ViewDesc.NumArraySlices = Desc.Depth;
-		ViewDesc.bUseIdentitySwizzle = true;
-		ViewDesc.ImageUsageFlags = ImageUsageFlags;
-		return Texture->FindOrAddInternalView(ViewDesc);
+		ViewDesc.NumArraySlices = Texture->GetDesc().Depth;
 	}
-	ensure(0);
-	return nullptr;
+	else
+	{
+		ensure(false);
+		UE_LOGF(LogVulkanRHI, Error, "[%hs] Invalid texture type", __FUNCTION__);
+		return nullptr;
+	}
+	
+	const VkImageUsageFlags ImageUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (Texture->ImageUsageFlags & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
+	ViewDesc.ImageUsageFlags = ImageUsageFlags;
+	return Texture->FindOrAddInternalView(ViewDesc);
 }
 
 FVulkanView* FVulkanFramebuffer::GetColorResolveTargetViewDesc(FVulkanTexture* ResolveTexture, uint32 MipIndex, int32 ArraySliceIndex)
 {
-	//resolve attachments only supported for 2d/2d array textures
-	if (ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY)
-	{
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = ResolveTexture->GetViewType();
-		ViewDesc.AspectFlags = ResolveTexture->GetFullAspectMask();
-		ViewDesc.UEFormat = ResolveTexture->GetDesc().Format;
-		ViewDesc.Format = ResolveTexture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
-		ViewDesc.ArraySliceIndex = FMath::Max(0, ArraySliceIndex);
-		ViewDesc.NumArraySlices = ResolveTexture->GetNumberOfArrayLevels();
-		ViewDesc.bUseIdentitySwizzle = true;
-		return ResolveTexture->FindOrAddInternalView(ViewDesc);
-	}
-
-	return nullptr;
+	// Resolve attachments only supported for 2d/2d array textures
+	return
+		ensure(ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY) ? 
+		ResolveTexture->FindOrAddInternalView(GetDefaultRenderTargetViewDesc(*ResolveTexture, MipIndex, FMath::Max(0, ArraySliceIndex))) :
+		nullptr;
 }
 
-FVulkanView* FVulkanFramebuffer::GetDepthStencilTargetViewDesc(FVulkanTexture* Texture, uint32 NumColorAttachments, uint32 MipIndex, uint32& InOutNumLayers)
+FVulkanView* FVulkanFramebuffer::GetDepthStencilTargetViewDesc(FVulkanTexture* Texture, uint32 NumColorAttachments, uint32 MipIndex, uint32 MultiViewCount, uint32& InOutNumLayers)
 {
-	ensure(Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_CUBE);
-	if ((NumColorAttachments == 0) && (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_CUBE))
+	const VkImageViewType TextureType = Texture->GetViewType();
+	if (!ensure(TextureType == VK_IMAGE_VIEW_TYPE_2D || TextureType == VK_IMAGE_VIEW_TYPE_2D_ARRAY || TextureType == VK_IMAGE_VIEW_TYPE_CUBE))
+	{
+		return nullptr;
+	}
+	
+	FVulkanTextureViewDesc ViewDesc = GetDefaultRenderTargetViewDesc(*Texture, MipIndex, MultiViewCount);
+	if (NumColorAttachments == 0 && TextureType == VK_IMAGE_VIEW_TYPE_CUBE)
 	{
 		InOutNumLayers = 6;
-
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-		ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-		ViewDesc.UEFormat = Texture->GetDesc().Format;
-		ViewDesc.Format = Texture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
 		ViewDesc.ArraySliceIndex = 0;
 		ViewDesc.NumArraySlices = 6;
-		ViewDesc.bUseIdentitySwizzle = true;
 		return Texture->FindOrAddInternalView(ViewDesc);
 	}
-	else if ((Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D) || (Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY))
+	else if (TextureType == VK_IMAGE_VIEW_TYPE_2D || TextureType == VK_IMAGE_VIEW_TYPE_2D_ARRAY)
 	{
-		// depth attachments need a separate view to have no swizzle components, for validation correctness
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = Texture->GetViewType();
-		ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-		ViewDesc.UEFormat = Texture->GetDesc().Format;
-		ViewDesc.Format = Texture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
+		// Depth attachments need a separate view to have no swizzle components, for validation correctness
 		ViewDesc.ArraySliceIndex = 0;
-		ViewDesc.NumArraySlices = Texture->GetNumberOfArrayLevels();
-		ViewDesc.bUseIdentitySwizzle = true;
+
+		// About !RTLayout.GetIsMultiView(), from https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkFramebufferCreateInfo.html: 
+		// If the render pass uses multiview, then layers must be one
+		InOutNumLayers = MultiViewCount == 0 ? Texture->GetNumberOfArrayLevels() : 1;
+
 		return Texture->FindOrAddInternalView(ViewDesc);
 	}
 	else
@@ -267,39 +220,33 @@ FVulkanView* FVulkanFramebuffer::GetDepthStencilTargetViewDesc(FVulkanTexture* T
 FVulkanView* FVulkanFramebuffer::GetDepthStencilResolveTargetViewDesc(FVulkanTexture* ResolveTexture, uint32 MipIndex)
 {
 	// Resolve attachments only supported for 2d/2d array textures
-	if (ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY)
-	{
-		FVulkanTextureViewDesc ViewDesc;
-		ViewDesc.ViewType = ResolveTexture->GetViewType();
-		ViewDesc.AspectFlags = ResolveTexture->GetFullAspectMask();
-		ViewDesc.UEFormat = ResolveTexture->GetDesc().Format;
-		ViewDesc.Format = ResolveTexture->ViewFormat;
-		ViewDesc.FirstMip = MipIndex;
-		ViewDesc.NumMips = 1;
-		ViewDesc.ArraySliceIndex = 0;
-		ViewDesc.NumArraySlices = ResolveTexture->GetNumberOfArrayLevels();
-		ViewDesc.bUseIdentitySwizzle = true;
-		return ResolveTexture->FindOrAddInternalView(ViewDesc);
-	}
-
-	return nullptr;
+	return
+		ensure(ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || ResolveTexture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY) ?
+		ResolveTexture->FindOrAddInternalView(GetDefaultRenderTargetViewDesc(*ResolveTexture, MipIndex, 0)) :
+		nullptr;
 }
 
 FVulkanView* FVulkanFramebuffer::GetFragmentDensityAttachmentViewDesc(FVulkanTexture* Texture, uint32 MipIndex)
 {
-	ensure(Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+	return 
+		ensure(Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D || Texture->GetViewType() == VK_IMAGE_VIEW_TYPE_2D_ARRAY) ? 
+		Texture->FindOrAddInternalView(GetDefaultRenderTargetViewDesc(*Texture, MipIndex, 0)) :
+		nullptr;
+}
 
+FVulkanTextureViewDesc FVulkanFramebuffer::GetDefaultRenderTargetViewDesc(const FVulkanTexture& Texture, const uint32 MipIndex, const int32 SliceIndex)
+{
 	FVulkanTextureViewDesc ViewDesc;
-	ViewDesc.ViewType = Texture->GetViewType();
-	ViewDesc.AspectFlags = Texture->GetFullAspectMask();
-	ViewDesc.UEFormat = Texture->GetDesc().Format;
-	ViewDesc.Format = Texture->ViewFormat;
+	ViewDesc.ViewType = Texture.GetViewType();
+	ViewDesc.AspectFlags = Texture.GetFullAspectMask();
+	ViewDesc.UEFormat = Texture.GetDesc().Format;
+	ViewDesc.Format = Texture.ViewFormat;
 	ViewDesc.FirstMip = MipIndex;
 	ViewDesc.NumMips = 1;
-	ViewDesc.ArraySliceIndex = 0;
-	ViewDesc.NumArraySlices = Texture->GetNumberOfArrayLevels();
+	ViewDesc.ArraySliceIndex = SliceIndex;
+	ViewDesc.NumArraySlices = Texture.GetNumberOfArrayLevels();
 	ViewDesc.bUseIdentitySwizzle = true;
-	return Texture->FindOrAddInternalView(ViewDesc);
+	return ViewDesc;
 }
 
 void FVulkanFramebuffer::Destroy(FVulkanDevice& Device)
