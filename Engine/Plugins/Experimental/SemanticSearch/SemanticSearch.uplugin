@@ -29,5 +29,11 @@
 			"LoadingPhase": "Default",
 			"TargetAllowList": ["Editor"]
 		}
+	],
+	"Plugins": [
+		{
+			"Name": "PCG",
+			"Enabled": true
+		}
 	]
 }
