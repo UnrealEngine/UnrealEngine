@@ -12,6 +12,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionModifier)
 
+
+namespace FMotionWarpingRuntimeCVars
+{
+	// @todo: Switch this to default true after more testing.
+	bool bUseMeshScale = false;
+	static FAutoConsoleVariableRef CVarMotionWarping(
+		TEXT("a.MotionWarping.UseMeshScale"),
+		bUseMeshScale,
+		TEXT("Account for mesh scale when calculating warp points (see CachedOffsetFromWarpPoint)."));
+}
+
 // FMotionWarpingTarget
 ///////////////////////////////////////////////////////////////
 
@@ -425,6 +436,15 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 					else if (WarpPointAnimProvider == EWarpPointAnimProvider::Bone)
 					{
 						CachedOffsetFromWarpPoint = UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(*OwnerAdapter, GetAnimation(), EndTime, WarpPointAnimBoneName);
+					}
+
+					// Scale the animation-space offset by mesh world scale so the target accounts for the scaled skeleton
+					if (FMotionWarpingRuntimeCVars::bUseMeshScale && CachedOffsetFromWarpPoint.IsSet())
+					{
+						if (const USkeletalMeshComponent* Mesh = OwnerAdapter->GetMesh())
+						{
+							CachedOffsetFromWarpPoint.GetValue().ScaleTranslation(Mesh->GetComponentTransform().GetScale3D());
+						}
 					}
 				}
 			}
