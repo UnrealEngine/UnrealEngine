@@ -180,9 +180,13 @@ export function decorateWithReference<T extends PerformanceTrendContext>(
                 cell.text(value === undefined || value === null ? "" : String(value));
             }
             const { aggregate } = classifyAcrossReferences(value, key, row, referencePoints, warningBandRatio);
+            // d3's style() overloads don't unify across `string | null`, so branch the call:
+            // pass `null` to remove the inline style, or the color string to set it.
             const color = colorFor(aggregate);
             if (color) {
                 cell.style("color", color);
+            } else {
+                cell.style("color", null);
             }
         },
     };
