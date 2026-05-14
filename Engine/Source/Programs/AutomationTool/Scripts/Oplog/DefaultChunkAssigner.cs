@@ -3,7 +3,6 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
-using System.Data;
 using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
@@ -12,12 +11,12 @@ namespace AutomationScripts.Oplog
 	/// <summary>
 	/// Engine-default chunk assignment implementation.
 	/// Gives a quick way users can write their own method for chunk assignment.
-	/// This implementation assigns all packages to chunk 0 or 10
+	/// This implementation assigns all packages to chunk 0 or 10.
 	/// </summary>
 	[ChunkAssigner("DefaultChunkAssigner")]
 	public sealed class DefaultChunkAssigner : ChunkAssigner
 	{
-		public override DataTable AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("DefaultChunkAssigner: assigning chunks for {Count} packages.", graph.NodeCount);
@@ -34,8 +33,7 @@ namespace AutomationScripts.Oplog
 				assignedChunk[node.Index] = 0;
 			}
 
-			// Build the DataTable — unresolved nodes fall back to chunk 10
-			DataTable table = ChunkAssignmentTable.CreateEmpty();
+			var byChunk = new SortedDictionary<int, ContainerChunk>();
 			int totalFiles = 0;
 
 			foreach (PackageNode node in graph.AllNodes)
@@ -46,24 +44,53 @@ namespace AutomationScripts.Oplog
 					chunk = 10;
 				}
 
+				ContainerChunk container = GetOrAddChunk(byChunk, chunk);
 				PackageMetadata meta = graph.GetMetadata(node);
+
 				foreach (PackageFileInfo file in meta.PackageFiles)
 				{
-					ChunkAssignmentTable.AddRow(table, meta.PackageName, meta.Class, chunk, "Required", file.Filename, file.Size);
+					container.Files.Add(new ContainerChunkFile
+					{
+						ChunkId     = new IoChunkId(file.ChunkId),
+						PackageName = meta.PackageName,
+						UfsPath     = file.Filename,
+						Size        = file.Size,
+					});
 					totalFiles++;
 				}
 				foreach (PackageFileInfo file in meta.BulkDataFiles)
 				{
-					string deliveryType = file.FileType == EPackageFileType.BulkOptional ? "Optional" : "Required";
-					ChunkAssignmentTable.AddRow(table, meta.PackageName, meta.Class, chunk, deliveryType, file.Filename, file.Size);
+					container.Files.Add(new ContainerChunkFile
+					{
+						ChunkId     = new IoChunkId(file.ChunkId),
+						PackageName = meta.PackageName,
+						UfsPath     = file.Filename,
+						Size        = file.Size,
+					});
 					totalFiles++;
 				}
 			}
 
-			Log.Logger.LogInformation("DefaultChunkAssigner: built table with {Files} file rows across {Nodes} packages.",
-				totalFiles, graph.NodeCount);
+			Log.Logger.LogInformation("DefaultChunkAssigner: built {Files} file entries across {Nodes} packages in {Chunks} chunks.",
+				totalFiles, graph.NodeCount, byChunk.Count);
 
-			return table;
+			var result = new ChunkAssignments();
+			result.ContainerChunks.AddRange(byChunk.Values);
+			return result;
+		}
+
+		private static ContainerChunk GetOrAddChunk(SortedDictionary<int, ContainerChunk> map, int chunkId)
+		{
+			if (!map.TryGetValue(chunkId, out ContainerChunk? container))
+			{
+				container = new ContainerChunk
+				{
+					ContainerChunkId = chunkId,
+					Name             = $"pakchunk{chunkId}",
+				};
+				map[chunkId] = container;
+			}
+			return container;
 		}
 	}
 #nullable disable

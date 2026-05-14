@@ -959,7 +959,7 @@ namespace AutomationScripts
 		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC,
 			bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
 		{
-			List<ZenCookedFile> ZenCookedFiles = new List<ZenCookedFile>();
+			ConcurrentBag<ZenCookedFile> ZenCookedFiles = new ConcurrentBag<ZenCookedFile>();
 
 			GetZenHostNameAndPort(SC, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
 			string ProjectId = SC.PackageStoreData.ZenServerStore.ProjectId;
@@ -991,117 +991,123 @@ namespace AutomationScripts
 				}
 			}
 
-			HttpResponseMessage HttpGetResult = null;
+			ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Game,
+				DirectoryReference.FromFile(SC.RawProjectPath),
+				SC.StageTargetPlatform.IniPlatformType);
+			IReadOnlyList<OplogEntry> entries;
+			try
 			{
-				HttpClient HttpClient = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
-				HttpClient.Timeout = TimeSpan.FromMinutes(20);
-
-				string Uri = string.Format("http://{0}/prj/{1}/oplog/{2}/entries", HttpHostNameAndPort, ProjectId, OplogId);
-				Uri += "?trim_by_referencedset=true";
-
-				using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
-				Request.Headers.Add("Accept", "application/x-ue-cb");
-				try
-				{
-					HttpGetResult = HttpClient.Send(Request);
-				}
-				catch (Exception Ex)
-				{
-					string ExceptionMessage = String.Format("Failed sending oplog request to Zen at {0} for oplog {1}.{2}: {3}.",
-							SocketHostNameAndPort, ProjectId, OplogId, Ex.Message);
-					throw new AutomationException(ExceptionMessage);
-				}
+				var reader = new OplogReader(SocketHostNameAndPort, HttpHostNameAndPort, ProjectId, OplogId, gameIni);
+				entries = reader.ReadEntries();
 			}
-			if (!HttpGetResult.IsSuccessStatusCode)
+			catch (Exception Ex)
 			{
-				string ExceptionMessage = String.Format("Failed reading oplog from Zen at {0} for oplog {1}.{2}, "
-					+ "HttpClient.Send returned StatusCode {3}. Ensure that cooking was successful.",
-					SocketHostNameAndPort, ProjectId, OplogId, HttpGetResult.StatusCode);
-				throw new AutomationException(ExceptionMessage);
+				throw new AutomationException(String.Format("Failed reading oplog from Zen at {0} for oplog {1}.{2}: {3}.",
+					SocketHostNameAndPort, ProjectId, OplogId, Ex.Message));
 			}
-			Task<byte[]> ReadOplogTask = HttpGetResult.Content.ReadAsByteArrayAsync();
-			ReadOplogTask.Wait();
-			byte[] OplogData = ReadOplogTask.Result;
-			CbObject OplogObject = new CbField(OplogData).AsObject();
-			foreach (CbField EntryField in OplogObject["entries"].AsArray())
-			{
-				foreach (CbField PackageDataField in EntryField["packagedata"].AsArray())
-				{
-					string RelativeFilename = PackageDataField["filename"].AsString();
-					ZenCookedFiles.Add(new ZenCookedFile { Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName, ChunkId = ReadChunkId(PackageDataField["data"]) });
-				}
-				foreach (CbField PackageDataField in EntryField["bulkdata"].AsArray())
-				{
-					string RelativeFilename = PackageDataField["filename"].AsString();
-					ZenCookedFiles.Add(new ZenCookedFile { Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName, ChunkId = ReadChunkId(PackageDataField["data"]) });
-				}
-				if (EntryField["key"].AsString() == "EndCook")
-				{
-					foreach (CbField PackageDataField in EntryField["files"].AsArray())
-					{
-						string RelativeFilename = PackageDataField["clientpath"].AsString();
-						bool bReportFile = false;
 
-						if (RelativeFilename.EndsWith(".bin")
-							|| RelativeFilename.EndsWith(".ushaderbytecode")
-							|| RelativeFilename.EndsWith(".metallib")
-							|| RelativeFilename.EndsWith(".metalmap")
-							|| (RelativeFilename.EndsWith(".txt") && RelativeFilename.Contains("/Metadata/ChunkManifest/"))
-							|| (RelativeFilename.EndsWith(".locmeta") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
-							|| (RelativeFilename.EndsWith(".locres") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
-							)
+			// Attempt to read chunk assignment from oplog.
+			SC.PackageStoreData.ChunkAssignment = entries.OfType<ChunkAssignmentOp>().FirstOrDefault();
+
+			Parallel.ForEach(entries, entry =>
+			{
+				switch (entry)
+				{
+					case PackageOplogEntry pkg:
+						foreach (PackageFileInfo pf in pkg.PackageFiles)
 						{
-							RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
-							RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName + "/");
-							bReportFile = true;
+							ZenCookedFiles.Add(new ZenCookedFile {
+								Filename = FileReference.Combine(SC.PlatformCookDir, pf.Filename).FullName,
+								ChunkId  = pf.ChunkId,
+							});
 						}
-						else if (RelativeFilename.EndsWith(".locmeta") || RelativeFilename.EndsWith(".locres"))
+						foreach (PackageFileInfo bf in pkg.BulkDataFiles)
 						{
-							// Record all cooked localization files.
-							// Some of the files in the zen oplog come from non-cooked locations.
-							// We currently do not have a way to distinguish them.
-							//
-							// TODO: Find out whether the file is from the cooked location by using
-							// PackageDataField["serverpath"].AsString();
-							//
-							// (See FManifestGenerator::AddSingleFile for the construction of that serverpath).
-							// That path is relative to the UnrealEngine basedir (e.g. parent of Engine folder) of the
-							// executable that ran the cooker. We don't currently know our UnrealEngine basedir. We
-							// can't use the current executing assembly basedir (Unreal.RootDirectory), because the
-							// basedir when running the cooker might have been a junction
-							// L:\build -> d:\UnrealEngineRoot. We need L:\build here to match what the cooker saw,
-							// in case the cooked output directory is under e.g. L:\CookedOutput. We should pass the
-							// UnrealEngine basedir in as a ForceCookedRootDir argument to the AutomationTool, and
-							// pass it in place of Unreal.RootDirectory in the construction of the DeploymentContext.
-							// We would then be able to use SC.LocalRoot to find the UnrealEngine basedir that was
-							// used by the cooker.
-							RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
-							RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName + "/");
-							FileReference CookedFile = FileReference.Combine(SC.PlatformCookDir, RelativeFilename);
-							if (CookedFile.IsUnderDirectory(SC.PlatformCookDir) && FileReference.Exists(CookedFile))
+							ZenCookedFiles.Add(new ZenCookedFile {
+								Filename = FileReference.Combine(SC.PlatformCookDir, bf.Filename).FullName,
+								ChunkId  = bf.ChunkId,
+							});
+						}
+						foreach (OplogFileRecord file in pkg.Files)
+						{
+							string RelativeFilename = SubstituteOplogPath(file.ClientPath, SC.ShortProjectName);
+							ZenCookedFiles.Add(new ZenCookedFile {
+								Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName,
+								ChunkId  = file.ChunkId,
+							});
+						}
+						break;
+
+					case EndCookOplogEntry endCook:
+						foreach (OplogFileRecord file in endCook.Files)
+						{
+							string RelativeFilename = file.ClientPath;
+							bool bReportFile = false;
+
+							if (RelativeFilename.EndsWith(".bin")
+								|| RelativeFilename.EndsWith(".ushaderbytecode")
+								|| RelativeFilename.EndsWith(".metallib")
+								|| RelativeFilename.EndsWith(".metalmap")
+								|| (RelativeFilename.EndsWith(".txt") && RelativeFilename.Contains("/Metadata/ChunkManifest/"))
+								|| (RelativeFilename.EndsWith(".locmeta") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
+								|| (RelativeFilename.EndsWith(".locres") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
+								)
 							{
+								RelativeFilename = SubstituteOplogPath(RelativeFilename, SC.ShortProjectName);
 								bReportFile = true;
 							}
+							else if (RelativeFilename.EndsWith(".locmeta") || RelativeFilename.EndsWith(".locres"))
+							{
+								// Record all cooked localization files.
+								// Some of the files in the zen oplog come from non-cooked locations.
+								// We currently do not have a way to distinguish them.
+								//
+								// TODO: Find out whether the file is from the cooked location by using
+								// file.ServerPath;
+								//
+								// (See FManifestGenerator::AddSingleFile for the construction of that serverpath).
+								// That path is relative to the UnrealEngine basedir (e.g. parent of Engine folder) of the
+								// executable that ran the cooker. We don't currently know our UnrealEngine basedir. We
+								// can't use the current executing assembly basedir (Unreal.RootDirectory), because the
+								// basedir when running the cooker might have been a junction
+								// L:\build -> d:\UnrealEngineRoot. We need L:\build here to match what the cooker saw,
+								// in case the cooked output directory is under e.g. L:\CookedOutput. We should pass the
+								// UnrealEngine basedir in as a ForceCookedRootDir argument to the AutomationTool, and
+								// pass it in place of Unreal.RootDirectory in the construction of the DeploymentContext.
+								// We would then be able to use SC.LocalRoot to find the UnrealEngine basedir that was
+								// used by the cooker.
+								RelativeFilename = SubstituteOplogPath(RelativeFilename, SC.ShortProjectName);
+								FileReference CookedFile = FileReference.Combine(SC.PlatformCookDir, RelativeFilename);
+								if (CookedFile.IsUnderDirectory(SC.PlatformCookDir) && FileReference.Exists(CookedFile))
+								{
+									bReportFile = true;
+								}
+							}
+							if (bReportFile)
+							{
+								ZenCookedFiles.Add(new ZenCookedFile {
+									Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName,
+									ChunkId  = file.ChunkId,
+								});
+							}
 						}
-						if (bReportFile)
-						{
-							ZenCookedFiles.Add(new ZenCookedFile { Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName, ChunkId = ReadChunkId(PackageDataField["data"]) });
-						}
-					}
+						break;
 				}
-				else
-				{
-					foreach (CbField PackageDataField in EntryField["files"].AsArray())
-					{
-						string RelativeFilename = PackageDataField["clientpath"].AsString();
-						RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
-						RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName+"/");
-						ZenCookedFiles.Add(new ZenCookedFile { Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName, ChunkId = ReadChunkId(PackageDataField["data"]) });
-					}
-				}
-			}
+			});
 
-			return ZenCookedFiles;
+			return ZenCookedFiles.ToList();
+		}
+
+		/// <summary>
+		/// Replace the <c>/{engine}/</c> and <c>/{project}/</c> placeholders in an oplog clientpath
+		/// with the concrete <c>Engine/</c> and project-name folders.
+		/// </summary>
+		private static string SubstituteOplogPath(string clientPath, string shortProjectName)
+		{
+			return clientPath
+				.Replace("/{engine}/",  "Engine/")
+				.Replace("/{project}/", shortProjectName + "/");
 		}
 
 		private static void LoadPackageStoreData(ProjectParams Params, DeploymentContext SC, bool bLoadCookedFiles = false)
@@ -5503,83 +5509,75 @@ namespace AutomationScripts
 
 #nullable enable
 		/// <summary>
-		/// Reads a <c>chunk_assignments.json</c> produced by <c>OplogChunkAssigner</c> and builds
-		/// one <see cref="ChunkDefinition"/> per chunk entry.
+		/// Build <see cref="ChunkDefinition"/>s from the <c>ChunkAssignment</c> op cached on
+		/// <c>SC.PackageStoreData.ChunkAssignment</c> by <see cref="ReadZenCookedFilesFromZenServer"/>.
+		/// Returns <c>null</c> if the op is absent (cook didn't emit it, or the oplog wasn't
+		/// read with cooked-files loading enabled).
 		/// </summary>
-		private static List<ChunkDefinition> ReadChunkAssignmentJson(
-			string jsonPath,
+		private static List<ChunkDefinition>? TryReadChunkAssignmentOp(
 			DeploymentContext SC,
 			EncryptionAndSigning.CryptoSettings PakCryptoSettings)
 		{
-			using var stream = File.OpenRead(jsonPath);
-			using JsonDocument doc = JsonDocument.Parse(stream);
-
-			// Accumulate by numeric chunk ID so the result list is ordered.
-			var byChunkId = new SortedDictionary<int, ChunkDefinition>();
-
-			foreach (JsonElement chunkEl in doc.RootElement.EnumerateArray())
+			try
 			{
-				string chunkName = chunkEl.TryGetProperty("pakchunk_name", out JsonElement nameEl)
-					? nameEl.GetString() ?? ""
-					: "";
-
-				// Derive a stable integer key from "pakchunkN".
-				int chunkId = byChunkId.Count;
-				const string Prefix = "pakchunk";
-				if (chunkName.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+				ChunkAssignmentOp? op = SC.PackageStoreData?.ChunkAssignment as ChunkAssignmentOp;
+				if (op == null)
 				{
-					int.TryParse(chunkName[Prefix.Length..], out chunkId);
+					Logger.LogInformation("ChunkAssignment op not cached on PackageStoreData");
+					return null;
 				}
 
-				var cd = new ChunkDefinition(chunkName);
-				cd.Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
-
-				// Optional per-chunk encryption key guid.
-				if (chunkEl.TryGetProperty("encryption_key_guid", out JsonElement encryptionGuid))
+				var result = new List<ChunkDefinition>(op.Assignments.ContainerChunks.Count);
+				foreach (ContainerChunk chunk in op.Assignments.ContainerChunks)
 				{
-					string encryptionKeyGuid = encryptionGuid.GetString() ?? "";
-					if (!string.IsNullOrEmpty(encryptionKeyGuid))
+					var cd = new ChunkDefinition(chunk.Name ?? $"pakchunk{chunk.ContainerChunkId}")
 					{
-						cd.RequestedEncryptionKeyGuid = encryptionKeyGuid;
+						Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase),
+					};
+
+					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
+					{
+						cd.RequestedEncryptionKeyGuid = chunk.EncryptionKeyGuid;
 						if (PakCryptoSettings.SecondaryEncryptionKeys != null)
 						{
 							foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
 							{
-								if (string.Compare(Key.Guid, encryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
+								if (string.Compare(Key.Guid, chunk.EncryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
 								{
-									cd.EncryptionKeyGuid = encryptionKeyGuid;
+									cd.EncryptionKeyGuid = chunk.EncryptionKeyGuid;
 									break;
 								}
 							}
 						}
 					}
-				}
 
-				if (chunkEl.TryGetProperty("files", out JsonElement files))
-				{
-					foreach (JsonElement file in files.EnumerateArray())
+					foreach (ContainerChunkFile file in chunk.Files)
 					{
-						string filename = file.TryGetProperty("cooked_path", out JsonElement fnEl)
-							? fnEl.GetString() ?? ""
-							: "";
-						if (!string.IsNullOrEmpty(filename))
+						// FilePath/UfsPath is resolved post-parse via the IoChunkId -> packagedata
+						// /bulkdata filename lookup performed by ChunkAssignmentOp.ResolveFilenames.
+						// Loose files (no IoChunkId) already carry an explicit FilePath.
+						string? relativePath = file.FilePath ?? file.UfsPath;
+						if (!string.IsNullOrEmpty(relativePath))
 						{
-							string absolutePath = FileReference.Combine(SC.LocalRoot, filename).FullName;
+							string absolutePath = FileReference.Combine(SC.PlatformCookDir, relativePath).FullName;
 							cd.Manifest.Add(absolutePath);
 						}
 					}
-				}
-				byChunkId[chunkId] = cd;
-			}
 
-			var result = new List<ChunkDefinition>(byChunkId.Count);
-			foreach (var kv in byChunkId)
-			{
-				Logger.LogInformation("ReadChunkAssignmentJson: chunk {Id} ({Name}) has {Count} files.",
-					kv.Key, kv.Value.ChunkName, kv.Value.Manifest.Count);
-				result.Add(kv.Value);
+					Logger.LogInformation("ReadChunkAssignmentOp: chunk ({Name}) has {Count} files.",
+						cd.ChunkName, cd.Manifest.Count);
+					result.Add(cd);
+				}
+				return result;
 			}
-			return result;
+			catch (ArgumentException ex)
+			{
+				// FileReference.Combine rejects invalid path characters with ArgumentException
+				// (and its ArgumentNullException subclass for null inputs). A malformed
+				// cooked_path in the op shouldn't blow up staging
+				Logger.LogWarning("ChunkAssignment op contained an invalid path; Reason: {Msg}", ex.Message);
+				return null;
+			}
 		}
 #nullable disable
 
@@ -5620,12 +5618,12 @@ namespace AutomationScripts
 				// DefaultChunkIndex assumes 0 is the 'base' chunk
 				const int DefaultChunkIndex = 0;
 
-				string jsonPath = GetChunkPakManifestJsonFilename(Params, SC);
-				if (File.Exists(jsonPath))
+				List<ChunkDefinition> opChunkDefinitions = TryReadChunkAssignmentOp(SC, PakCryptoSettings);
+				if (opChunkDefinitions != null)
 				{
-					// ---- JSON path (OplogChunkAssigner output) ----
-					Logger.LogInformation("Reading chunk assignments from JSON: {JsonPath}", jsonPath);
-					ChunkDefinitions = ReadChunkAssignmentJson(jsonPath, SC, PakCryptoSettings);
+					// ---- Op path (preferred) ----
+					Logger.LogInformation("Reading chunk assignments from oplog op 'ChunkAssignment'.");
+					ChunkDefinitions = opChunkDefinitions;
 				}
 				else
 				{
@@ -6056,7 +6054,7 @@ namespace AutomationScripts
 				{
 					File.WriteAllBytes(OutputChunkLayerFilename, ChunkLayerContents);
 				}
-				else if (!File.Exists(GetChunkPakManifestJsonFilename(Params, SC)))
+				else if (SC.PackageStoreData?.ChunkAssignment == null)
 				{
 					// throw when not using the json manifest.
 					throw new AutomationException("Missing or invalid chunk layer file ({0})", ChunkLayerFilename);
@@ -6107,7 +6105,7 @@ namespace AutomationScripts
 			{
 				return true;
 			}
-			if (FileExists_NoExceptions(GetChunkPakManifestJsonFilename(Params, SC)))
+			if (SC.PackageStoreData?.ChunkAssignment != null)
 			{
 				return true;
 			}
@@ -6115,10 +6113,6 @@ namespace AutomationScripts
 			if ((SC.PackageStoreData != null) && (SC.PackageStoreData.ZenCookedFiles != null))
 			{
 				if (SC.PackageStoreData.ZenCookedFiles.Any(Item => Item.ChunkId != IoHash.Zero && Item.Filename == GetChunkPakManifestListFilename(Params, SC)))
-				{
-					return true;
-				}
-				if (SC.PackageStoreData.ZenCookedFiles.Any(Item => Item.ChunkId != IoHash.Zero && Item.Filename == GetChunkPakManifestJsonFilename(Params, SC)))
 				{
 					return true;
 				}
@@ -6130,11 +6124,6 @@ namespace AutomationScripts
 		private static string GetChunkPakManifestListFilename(ProjectParams Params, DeploymentContext SC)
 		{
 			return CombinePaths(GetChunkManifestPath(Params, SC), "pakchunklist.txt");
-		}
-
-		private static string GetChunkPakManifestJsonFilename(ProjectParams Params, DeploymentContext SC)
-		{
-			return CombinePaths(GetChunkManifestPath(Params, SC), "chunk_assignments.json");
 		}
 
 		private static string GetChunkPakLayerListName()

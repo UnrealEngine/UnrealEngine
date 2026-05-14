@@ -57,6 +57,7 @@ namespace AutomationScripts.Oplog
 						_keyToOplogEntry.Add(newKey, newOplogPackageMetadata);
 					}
 				}
+				PackageOplogEntry._keyToPackageOplogMeta.Clear();
 				if (gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogPackageMetadata", out List<string>? OplogPackageMetadatas))
 				{
 					foreach (string className in OplogPackageMetadatas)
@@ -190,8 +191,19 @@ namespace AutomationScripts.Oplog
 			Log.Logger.LogInformation("Parsed {Count} package entries from oplog.", results.Count);
 			List<OplogEntry> returnResults = results.AsList();
 			returnResults.SortBy( entry => entry.GetKey() );
+
+			// The ChunkAssignment op stores only packagedata/bulkdata ids — resolve them
+			// to filenames against the package entries we just parsed before handing the
+			// entry list back to consumers.
+			foreach (OplogEntry entry in returnResults)
+			{
+				if (entry is ChunkAssignmentOp chunkAssignment)
+				{
+					chunkAssignment.ResolveFilenames(returnResults);
+				}
+			}
 			return returnResults;
-		}		
+		}
 	}
 #nullable disable
 }

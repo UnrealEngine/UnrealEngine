@@ -5,7 +5,6 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Data;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
 
@@ -29,20 +28,22 @@ namespace AutomationScripts.Oplog
 	public abstract class ChunkAssigner
 	{
 		/// <summary>
-		/// Assigns packages in the graph to chunks and returns a <see cref="DataTable"/>
-		/// with one row per cooked file using the schema defined in <see cref="ChunkAssignmentTable"/>.
-		/// OplogEntries can be transformed into a package graph via <see cref="PackageGraphBuilder.Build"/>.
-		/// All package metadata is accessible via <see cref="PackageGraph.GetMetadata"/> and
-		/// <see cref="PackageGraph.QueryNodes"/>.
+		/// Assigns packages in the graph to chunks and returns the structured
+		/// <see cref="ChunkAssignments"/> result. OplogEntries can be transformed into a package
+		/// graph via <see cref="PackageGraphBuilder.Build"/>. All package metadata is accessible
+		/// via <see cref="PackageGraph.GetMetadata"/> and <see cref="PackageGraph.QueryNodes"/>.
 		/// </summary>
 		/// <param name="OplogEntries">The oplog entries read from the Zen cook store.</param>
 		/// <param name="TargetPlatform">The target platform being staged.</param>
 		/// <param name="Receipt">The build receipt for the staged target.</param>
 		/// <returns>
-		/// A <see cref="DataTable"/> with one row per cooked file.
-		/// Every package in the graph must contribute at least one row.
+		/// A <see cref="ChunkAssignments"/> with one <see cref="ContainerChunk"/> per pakchunk,
+		/// each carrying its <see cref="ContainerChunkFile"/> list. Files identified by
+		/// <see cref="ContainerChunkFile.ChunkId"/> alone may leave PackageName/FilePath unset;
+		/// loose files (no IoChunkId) or files whose staged path diverges from the canonical
+		/// cooked path must carry PackageName/FilePath explicitly.
 		/// </returns>
-		public abstract DataTable AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
+		public abstract ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
 
 		/// <summary>
 		/// Called by <see cref="CreateFromConfig"/> after instantiation to supply the project file and
