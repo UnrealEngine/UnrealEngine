@@ -27,7 +27,7 @@ public:
 
 	/** Color of displayed points */
 	UPROPERTY(EditAnywhere, Category = "Point")
-	FColor Color = FLinearColor(0.16, 0.184, 0.48, 1.0).ToFColor(true);
+	FColor Color = FLinearColor(0.16f, 0.184f, 0.48f, 1.0).ToFColor(true);
 
 	/** SHow the points IDs */
 	UPROPERTY(EditAnywhere, Category = "Point", meta = (InlineEditConditionToggle))
