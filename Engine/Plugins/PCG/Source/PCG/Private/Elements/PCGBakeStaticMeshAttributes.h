@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "PCGSettings.h"
 #include "Async/PCGAsyncLoadingContext.h"
+#include "Elements/PCGMeshAttribute.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 
@@ -13,17 +14,6 @@
 class UPCGRenderTargetData;
 class UStaticMesh;
 class UTextureRenderTarget2D;
-
-/** Mesh attribute to bake into the output texture. Mirrors PCGUnwrapMesh::EMeshAttribute. */
-UENUM(BlueprintType)
-enum class EPCGMeshAttribute : uint8
-{
-	/** RGB = local-space vertex position interpolated to the texel; alpha = 1 marks "covered". */
-	LocalPosition = 0,
-
-	/** Coverage mask. Writes 1 on every channel so the mask is readable from any RT format (R8, R16F, RGBA, ...). */
-	Mask = 1,
-};
 
 /**
  * Renders a static mesh into a texture by UV unwrap. Each output texel receives the selected mesh attribute at the surface point its UV addresses,
@@ -55,25 +45,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	TSoftObjectPtr<UStaticMesh> StaticMesh;
 
-	/** Output render target resolution in texels. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, ClampMin = "1", ClampMax = "8192"))
-	FIntPoint Resolution = FIntPoint(256, 256);
-
-	/** Output render target pixel format. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	TEnumAsByte<ETextureRenderTargetFormat> Format = RTF_RGBA16f;
-
-	/** Which per-texel attribute the pixel shader writes. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	EPCGMeshAttribute Attribute = EPCGMeshAttribute::LocalPosition;
-
-	/** Number of texels of edge padding applied to UV islands after the bake. Does not apply to the Mask attribute. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, ClampMin = "0", ClampMax = "16", EditCondition = "Attribute != EPCGMeshAttribute::Mask", EditConditionHides))
-	int32 Padding = 1;
-
-	/** Mesh UV channel to rasterize into the output texture. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, DisplayName = "UV Channel Index", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "7"))
-	int32 UVChannelIndex = 0;
+	/** Shared render-target/unwrap parameters. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties, PCG_Overridable))
+	FPCGBakeMeshAttributesParams BakeParams;
 
 	/** By default, mesh loading is asynchronous, can force it synchronous if needed. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
