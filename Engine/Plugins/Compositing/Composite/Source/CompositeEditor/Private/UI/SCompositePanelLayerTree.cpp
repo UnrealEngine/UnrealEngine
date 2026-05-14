@@ -8,8 +8,10 @@
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "LevelEditor.h"
 #include "LevelEditorSubsystem.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
 #include "UnrealExporter.h"
@@ -17,14 +19,20 @@
 #include "Exporters/Exporter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "CompositeAnalytics.h"
 #include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
 #include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
+#include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 #include "UObject/Class.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -39,7 +47,63 @@ namespace CompositePanelLayerTree
 	static const FName LayerTreeColumn_Name = "Name";
 	static const FName LayerTreeColumn_Type = "Type";
 	static const FName LayerTreeColumn_Operation = "Operation";
+
+	static const FLazyName MeshVisualizationParameterName(TEXT("MeshVisualization"));
+	static const FSoftObjectPath MPCCompositePath(TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
 }
+
+/** Toolbar combo button that opens a radio menu of ECompositeMeshVisualizationMode entries. */
+class SCompositeMeshVisualizationToolBarButton : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetMenuContent)
+
+	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) {}
+		SLATE_ARGUMENT(FText, ToolTipText)
+		SLATE_ARGUMENT(const FSlateBrush*, IconBrush)
+		SLATE_ATTRIBUTE(FSlateColor, IconColor)
+		SLATE_EVENT(FOnGetMenuContent, OnGetMenuContent)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		OnGetMenuContent = InArgs._OnGetMenuContent;
+
+		SetToolTipText(InArgs._ToolTipText);
+
+		// Compose a combo style whose outer button uses the raised (transparent-normal) button style so the
+		// background brightness matches the pilot toggle next to it.
+		const FToolBarStyle& RaisedToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised");
+		ComboStyle = FComboButtonStyle(RaisedToolbarStyle.ComboButtonStyle)
+			.SetButtonStyle(RaisedToolbarStyle.ButtonStyle);
+
+		ChildSlot
+		[
+			SNew(SComboButton)
+			.ContentPadding(FMargin(2.0f, 4.0f))
+			.ComboButtonStyle(&ComboStyle)
+			.HasDownArrow(true)
+			.OnGetMenuContent(this, &SCompositeMeshVisualizationToolBarButton::HandleGetMenuContent)
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.Image(InArgs._IconBrush)
+				.ColorAndOpacity(InArgs._IconColor)
+			]
+		];
+	}
+
+private:
+	TSharedRef<SWidget> HandleGetMenuContent()
+	{
+		return OnGetMenuContent.IsBound() ? OnGetMenuContent.Execute() : SNullWidget::NullWidget;
+	}
+
+	FOnGetMenuContent OnGetMenuContent;
+
+	/** Composed combo style with the raised ButtonStyle grafted onto the raised ComboButtonStyle; storage must outlive the SComboButton. */
+	FComboButtonStyle ComboStyle;
+};
 
 /** Toolbar widget that contains filtering, the add button, and the settings button */
 class SCompositePanelLayerTreeToolbar : public SCompoundWidget
@@ -51,12 +115,15 @@ private:
 public:
 	DECLARE_DELEGATE_OneParam(FOnPilotCameraToggled, bool);
 	DECLARE_DELEGATE_OneParam(FOnLayerAdded, const UClass*)
-	
+	DECLARE_DELEGATE_OneParam(FOnMeshVisualizationModeChanged, ECompositeMeshVisualizationMode)
+
 	SLATE_BEGIN_ARGS(SCompositePanelLayerTreeToolbar) {}
 		SLATE_ATTRIBUTE(bool, CanAddLayer)
 		SLATE_ATTRIBUTE(bool, CanPilotCamera)
 		SLATE_ATTRIBUTE(bool, IsPilotingCamera)
+		SLATE_ATTRIBUTE(ECompositeMeshVisualizationMode, MeshVisualizationMode)
 		SLATE_EVENT(FOnPilotCameraToggled, OnPilotCameraToggled)
+		SLATE_EVENT(FOnMeshVisualizationModeChanged, OnMeshVisualizationModeChanged)
 		SLATE_EVENT(FSimpleDelegate, OnFilterChanged)
 		SLATE_EVENT(FSimpleDelegate, OnCompositeActorAdded)
 		SLATE_EVENT(FOnLayerAdded, OnLayerAdded)
@@ -66,7 +133,9 @@ public:
 	{
 		IsPilotingCamera = InArgs._IsPilotingCamera;
 		CanAddLayer = InArgs._CanAddLayer;
+		MeshVisualizationMode = InArgs._MeshVisualizationMode;
 		OnPilotCameraToggled = InArgs._OnPilotCameraToggled;
+		OnMeshVisualizationModeChanged = InArgs._OnMeshVisualizationModeChanged;
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnCompositeActorAdded = InArgs._OnCompositeActorAdded;
 		OnLayerAdded = InArgs._OnLayerAdded;
@@ -95,10 +164,11 @@ public:
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(4.f, 0.f, 4.f, 0.f)
 				[
 					SNew(SCheckBox)
-					.Padding(FMargin(4.0f, 8.0f))
+					.Padding(FMargin(8.0f, 8.0f))
 					.Style(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised").ToggleButton)
 					.Type(ESlateCheckBoxType::ToggleButton)
 					.ToolTipText(LOCTEXT("PilotButtonToolTip", "Pilot the camera actor associated with the selected composite actor"))
@@ -116,6 +186,27 @@ public:
 						.Image(FAppStyle::GetBrush("LevelViewport.PilotSelectedActor"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SCompositeMeshVisualizationToolBarButton)
+					.ToolTipText(LOCTEXT("MeshVisualizationButtonToolTip",
+						"Composite mesh visualization mode.\n\n"
+						"Drives the scalar parameter \"MeshVisualization\" on the material parameter collection MPC_Composite (0 = off, 1 = on).\n\n"
+						"The default plugin composite-mesh materials sample this parameter to overlay a debug UV grid. "
+						"Custom materials can opt in by sampling the same parameter on MPC_Composite and using the "
+						"MF_CompositeMeshVizGrid material function to generate the grid mask."))
+					.IconBrush(FAppStyle::GetBrush("WorldPartition.ShowGrid"))
+					.IconColor_Lambda([this]() -> FSlateColor
+					{
+						return MeshVisualizationMode.Get(ECompositeMeshVisualizationMode::Disabled) != ECompositeMeshVisualizationMode::Disabled
+							? FSlateColor(FStyleColors::AccentBlue)
+							: FSlateColor::UseForeground();
+					})
+					.OnGetMenuContent(this, &SCompositePanelLayerTreeToolbar::GetMeshVisualizationMenuContent)
 				]
 
 				+SHorizontalBox::Slot()
@@ -278,6 +369,54 @@ private:
 		return MenuBuilder.MakeWidget();
 	}
 
+	/** Builds the composite mesh visualization radio menu. */
+	TSharedRef<SWidget> GetMeshVisualizationMenuContent()
+	{
+		constexpr bool bCloseMenuAfterSelection = true;
+		FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
+
+		MenuBuilder.BeginSection("CompositeMeshVisualization", LOCTEXT("MeshVisualizationSectionLabel", "Composite Mesh Visualization"));
+		{
+			auto MakeEntry = [this, &MenuBuilder](ECompositeMeshVisualizationMode InMode, const FText& Label, const FText& ToolTip)
+			{
+				MenuBuilder.AddMenuEntry(
+					Label,
+					ToolTip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this, InMode]
+						{
+							OnMeshVisualizationModeChanged.ExecuteIfBound(InMode);
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([this, InMode]
+						{
+							return MeshVisualizationMode.Get(ECompositeMeshVisualizationMode::Disabled) == InMode;
+						})),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton);
+			};
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::Disabled,
+				LOCTEXT("MeshVisualizationDisabled", "Disabled"),
+				LOCTEXT("MeshVisualizationDisabledToolTip", "Composite mesh visualization is off."));
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::EnabledWhenNotPiloting,
+				LOCTEXT("MeshVisualizationEnabledWhenNotPiloting", "Enabled when not piloting"),
+				LOCTEXT("MeshVisualizationEnabledWhenNotPilotingToolTip", "Show the composite mesh debug grid only when the active composite actor's camera is not being piloted."));
+
+			MakeEntry(
+				ECompositeMeshVisualizationMode::Enabled,
+				LOCTEXT("MeshVisualizationEnabled", "Enabled"),
+				LOCTEXT("MeshVisualizationEnabledToolTip", "Always show the composite mesh debug grid."));
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
 	/** Callback raised when 'Place Composite Actor' is selected in the Add dropdown menu */
 	void AddActor()
 	{
@@ -302,11 +441,15 @@ private:
 
 	/** Gets whether there is a valid composite actor that a layer can be added to */
 	TAttribute<bool> CanAddLayer;
-	
+
+	/** Attribute used to query the current composite mesh visualization mode from the editor settings */
+	TAttribute<ECompositeMeshVisualizationMode> MeshVisualizationMode;
+
 	/** Manages the text filter that has been entered into the filter text box */
 	TSharedPtr<FCompositeLayersFilter> TextFilter;
 
 	FOnPilotCameraToggled OnPilotCameraToggled;
+	FOnMeshVisualizationModeChanged OnMeshVisualizationModeChanged;
 	FSimpleDelegate OnFilterChanged;
 	FSimpleDelegate OnCompositeActorAdded;
 	FOnLayerAdded OnLayerAdded;
@@ -925,6 +1068,8 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 			.CanPilotCamera(this, &SCompositePanelLayerTree::CanPilotCamera)
 			.IsPilotingCamera(this, &SCompositePanelLayerTree::IsPilotingCamera)
 			.OnPilotCameraToggled(this, &SCompositePanelLayerTree::OnPilotCameraToggled)
+			.MeshVisualizationMode(this, &SCompositePanelLayerTree::GetMeshVisualizationMode)
+			.OnMeshVisualizationModeChanged(this, &SCompositePanelLayerTree::SetMeshVisualizationMode)
 			.OnFilterChanged(this, &SCompositePanelLayerTree::OnFilterChanged)
 			.OnCompositeActorAdded(this, &SCompositePanelLayerTree::AddCompositeActor)
 			.OnLayerAdded(this, &SCompositePanelLayerTree::OnLayerAdded)
@@ -1087,20 +1232,29 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 
 SCompositePanelLayerTree::~SCompositePanelLayerTree()
 {
+	// Reset the visualization scalar in the world we last wrote to (each editor world owns its own MPC instance).
+	if (UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get())
+	{
+		if (UWorld* LastWorld = CachedVisualizationWorld.Get())
+		{
+			UKismetMaterialLibrary::SetScalarParameterValue(LastWorld, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, 0.0f);
+		}
+	}
+
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	
+
 	if (GEngine)
 	{
 		GEngine->OnLevelActorAdded().RemoveAll(this);
 		GEngine->OnLevelActorListChanged().RemoveAll(this);
 		GEngine->OnLevelActorDeleted().RemoveAll(this);
 	}
-	
+
 	if (GEditor)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -1122,6 +1276,85 @@ void SCompositePanelLayerTree::Tick(const FGeometry& AllottedGeometry, const dou
 			bCachedIsPilotingCamera = CompositeCameraActor == LevelEditorSubsystem->GetPilotLevelActor();
 		}
 	}
+
+	UpdateMeshVisualizationMPC();
+}
+
+ECompositeMeshVisualizationMode SCompositePanelLayerTree::GetMeshVisualizationMode() const
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->MeshVisualizationMode;
+}
+
+void SCompositePanelLayerTree::SetMeshVisualizationMode(ECompositeMeshVisualizationMode InMode)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	if (Settings->MeshVisualizationMode == InMode)
+	{
+		return;
+	}
+
+	Settings->MeshVisualizationMode = InMode;
+	Settings->SaveConfig();
+
+	UpdateMeshVisualizationMPC();
+}
+
+float SCompositePanelLayerTree::ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera)
+{
+	switch (InMode)
+	{
+	case ECompositeMeshVisualizationMode::Enabled:
+		return 1.0f;
+	case ECompositeMeshVisualizationMode::EnabledWhenNotPiloting:
+		return bIsPilotingCompositeCamera ? 0.0f : 1.0f;
+	case ECompositeMeshVisualizationMode::Disabled:
+	default:
+		return 0.0f;
+	}
+}
+
+void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World)
+	{
+		return;
+	}
+
+	// Each editor world owns its own MPC instance starting at the asset's defaults, so invalidate the cache on world swap.
+	if (CachedVisualizationWorld.Get() != World)
+	{
+		LastWrittenMeshVisualization.Reset();
+		CachedVisualizationWorld = World;
+	}
+
+	const ECompositeMeshVisualizationMode Mode = GetMeshVisualizationMode();
+	const float NewValue = ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
+
+	if (LastWrittenMeshVisualization.IsSet() && LastWrittenMeshVisualization.GetValue() == NewValue)
+	{
+		return;
+	}
+
+	if (!CachedVisualizationMPC.IsValid())
+	{
+		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(CompositePanelLayerTree::MPCCompositePath.TryLoad());
+	}
+
+	UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get();
+	if (!MPC)
+	{
+		return;
+	}
+
+	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, NewValue);
+
+	LastWrittenMeshVisualization = NewValue;
 }
 
 FReply SCompositePanelLayerTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

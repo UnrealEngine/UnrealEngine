@@ -6,11 +6,13 @@
 #include "EditorViewportClient.h"
 #include "Layers/CompositeLayerBase.h"
 #include "Misc/Optional.h"
+#include "UI/CompositeEditorPanelSettings.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
 class SCompositePanelLayerTreeToolbar;
 class ACompositeActor;
+class UMaterialParameterCollection;
 template<typename T> class STreeView;
 
 /**
@@ -124,7 +126,19 @@ private:
 
 	/** Checks whether the current active composite actor's camera is still the actor being piloted, and if not, stops piloting */
 	void VerifyActiveCompositeActorPiloting();
-	
+
+	/** Gets the currently selected composite mesh visualization mode from the editor settings. */
+	ECompositeMeshVisualizationMode GetMeshVisualizationMode() const;
+
+	/** Updates the editor settings with the new visualization mode and refreshes the MPC scalar immediately. */
+	void SetMeshVisualizationMode(ECompositeMeshVisualizationMode InMode);
+
+	/** Computes the effective visualization scalar (0 or 1) for the given mode and piloting state. */
+	static float ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera);
+
+	/** Writes the effective visualization scalar to MPC_Composite if it differs from the last-written value. */
+	void UpdateMeshVisualizationMPC();
+
 	/** Gets the global active checkbox state. */
 	ECheckBoxState GetGlobalActiveCheckState() const;
 
@@ -239,7 +253,16 @@ private:
 
 	/** Stores whether the active composite actor's camera is currently being piloted */
 	bool bCachedIsPilotingCamera = false;
-	
+
+	/** Lazy-loaded reference to MPC_Composite used to publish the visualization scalar. */
+	TWeakObjectPtr<UMaterialParameterCollection> CachedVisualizationMPC;
+
+	/** World that LastWrittenMeshVisualization refers to; cache is invalidated when the editor world changes. */
+	TWeakObjectPtr<UWorld> CachedVisualizationWorld;
+
+	/** Last value written to the MPC scalar to avoid redundant per-tick updates. */
+	TOptional<float> LastWrittenMeshVisualization;
+
 	friend class SCompositePanelLayerTreeItemRow;
 	friend class SCompositePanelLayerTreeToolbar;
 };
