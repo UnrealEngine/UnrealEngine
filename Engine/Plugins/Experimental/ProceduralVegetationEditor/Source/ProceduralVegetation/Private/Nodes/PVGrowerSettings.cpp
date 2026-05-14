@@ -76,10 +76,11 @@ FText UPVGrowerSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVGrowerSettings::GetNodeTooltipText() const
-{ 
+{
 	return LOCTEXT("NodeTooltip",
-		"This node simulates the growth of plant and generate the growth data."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+		"Grow a plant from a seed point using hormone-driven simulation."
+		"\n\n"
+		"The core PVE node. Takes one or more seed points and runs a multi-cycle growth simulation that produces a branch skeleton. When no seed is provided a default is automatically produced internally. Configure every aspect of growth — phyllotaxy, gravity, phototropism, senescence, bifurcation, foliage — through this node's inline parameters or via Standalone Override nodes."
 	);
 }
 

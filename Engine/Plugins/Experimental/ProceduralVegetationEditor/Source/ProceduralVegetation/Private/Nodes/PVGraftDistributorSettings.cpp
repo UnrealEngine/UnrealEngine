@@ -34,8 +34,9 @@ FText UPVGraftDistributorSettings::GetDefaultNodeTitle() const
 FText UPVGraftDistributorSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"This allows the user to distribute a collection of grafts (from Graft Palette) onto a plant skeleton."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+		"Distribute pre-grown sub-plants (grafts) onto a main plant's attachment points."
+		"\n\n"
+		"Takes the host plant's growth data plus a Grafter Palette and attaches sub-plant skeletons at chosen attachment positions. Distribution rules mirror the Foliage Distributor (parametric or hormone-based)."
 	);
 }
 
