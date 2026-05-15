@@ -10,6 +10,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
+#include "Materials/MaterialSharedPrivate.h"
+#include "SceneTypes.h"
 
 namespace MaterialToMIR
 {
@@ -67,6 +69,154 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 	};
 
 	return Em.Extern<FTexCoord>({ Index });
+}
+
+MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets)
+{
+	struct FLocalPosition
+	{
+		bool bLocalOriginIsInstance;
+		bool bIncludeOffsets;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXTVIEW("LocalPosition"),
+				.Type = MIR::FType::MakeFloatVector(3),
+				.Flags = MIR::EExternFlags::Inline,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			switch (Printer.Differential)
+			{
+				case MIR::EExternDifferential::None:
+					// Format: Get[Prev]Position[Instance|Primitive]Space[_NoMaterialOffsets](Parameters)
+					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev << TEXTVIEW("Position");
+					Printer << (bLocalOriginIsInstance ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
+					Printer << TEXTVIEW("Space");
+					if (Printer.Stage == MIR::Stage_Pixel && !bIncludeOffsets)
+					{
+						Printer << TEXTVIEW("_NoMaterialOffsets");
+					}
+					Printer << TEXTVIEW("(Parameters)");
+					break;
+
+				default:
+					Printer << TEXTVIEW("mul(Parameters.WorldPosition_") << MIR::ExternTag_DD;
+					if (bLocalOriginIsInstance)
+					{
+						Printer << TEXTVIEW(", DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
+					}
+					else
+					{
+						Printer << (Printer.bIsPreviousFrame ? TEXTVIEW(", DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") : TEXTVIEW(", DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
+					}
+					break;
+			}
+		}
+	};
+
+	// ELocalPositionOrigin::InstancePreSkinning uses a plain material-decl extern with no offset variants.
+	if (LocalOrigin == ELocalPositionOrigin::InstancePreSkinning)
+	{
+		return Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedPosition") });
+	}
+
+	if ((int32)LocalOrigin >= 3)
+	{
+		Em.Errorf(TEXT("Unsupported LocalPositionOrigin with value '%s'."), *UEnum::GetValueAsString(LocalOrigin));
+		return Em.Poison();
+	}
+	if ((int32)IncludedOffsets >= 2)
+	{
+		Em.Errorf(TEXT("Unsupported PositionIncludedOffsets with value '%s'."), *UEnum::GetValueAsString(IncludedOffsets));
+		return Em.Poison();
+	}
+
+	return Em.Extern<FLocalPosition>({ LocalOrigin == ELocalPositionOrigin::Instance, IncludedOffsets == EPositionIncludedOffsets::IncludeOffsets });
+}
+
+MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset)
+{
+	struct FWorldPosition
+	{
+		EWorldPositionIncludedOffsets WorldPositionShaderOffset;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXTVIEW("WorldPosition"),
+				.Type = (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
+				            ? MIR::FType::MakeDoubleVector(3)
+				            : MIR::FType::MakeFloatVector(3),
+			};
+		}
+
+		void Analyze(MIR::FExternAnalysisContext& Context)
+		{
+			Context.Module->GetCompilationOutput().SetIsSceneTextureUsed(PPI_SceneDepth);
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			switch (Printer.Differential)
+			{
+				case MIR::EExternDifferential::None:
+					// Format: Get[Prev][Translated]WorldPosition[_NoMaterialOffsets](Parameters)
+					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev;
+					if (WorldPositionShaderOffset == WPT_CameraRelative || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets)
+					{
+						Printer << TEXTVIEW("Translated");
+					}
+					Printer << TEXTVIEW("WorldPosition");
+					if (Printer.Stage == MIR::Stage_Pixel && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
+					{
+						Printer << TEXTVIEW("_NoMaterialOffsets");
+					}
+					Printer << TEXTVIEW("(Parameters)");
+					break;
+
+				default:
+					// Camera-relative variants use float vectors others require promotion to LWC.
+					if (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
+					{
+						Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
+					}
+					else
+					{
+						Printer << TEXTVIEW("Parameters.WorldPosition_") << MIR::ExternTag_DD;
+					}
+					break;
+			}
+		}
+	};
+
+	MIR::FValueRef WorldPosition = Em.Extern<FWorldPosition>({ WorldPositionShaderOffset });
+
+	// CastToNonLWCIfDisabled
+	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		WorldPosition = Em.CastToFloatKind(WorldPosition);
+	}
+
+	return WorldPosition;
+}
+
+MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWorldPosition, EPositionOrigin PositionOrigin)
+{
+	if (PositionOrigin != EPositionOrigin::Absolute && PositionOrigin != EPositionOrigin::CameraRelative)
+	{
+		Em.Error(TEXT("Invalid EPositionOrigin enum value."));
+		return Em.Poison();
+	}
+	if (InWorldPosition)
+	{
+		// Sanitize the explicitly provided input to the correct vector type if needed.
+		return Em.Cast(InWorldPosition, PositionOrigin == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
+	}
+	return EmitWorldPosition(Em, PositionOrigin == EPositionOrigin::CameraRelative ? EWorldPositionIncludedOffsets::WPT_CameraRelative : EWorldPositionIncludedOffsets::WPT_Default);
 }
 
 MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)

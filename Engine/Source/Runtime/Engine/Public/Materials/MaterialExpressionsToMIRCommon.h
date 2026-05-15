@@ -3,6 +3,8 @@
 #if WITH_EDITOR
 
 #include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialExpressionLocalPosition.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 
 #define UE_API ENGINE_API
 
@@ -12,6 +14,17 @@ namespace MaterialToMIR
 // Emits and returns the Texture Coordinates value with given index (i.e. TexCoord0, TexCoord1, etc).
 // Note: returned type is a float2
 UE_API MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index);
+
+// Emits and returns the local space position (float3) for the requested origin and offset mode.
+UE_API MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets);
+
+// Emits and returns the world space position for the requested offset mode. 
+// Returned type is a float3 (camera-relative variants) or double3 (absolute variants).
+UE_API MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset);
+
+// Sanitizes to correct float/double type and returns InWorldPosition if it is valid.
+// Otherwise emits and returns the world position with appropriate camera relative or absolute origin.
+UE_API MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWorldPosition, EPositionOrigin PositionOrigin);
 
 // Emits and returns the world space pixel normal value (float3).
 UE_API MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em);

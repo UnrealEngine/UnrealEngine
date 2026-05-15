@@ -2584,157 +2584,6 @@ static MIR::FValueRef EmitFloatArrayToConstant(MIR::FEmitter& Em, TArrayView<flo
 	}
 }
 
-static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset)
-{
-	struct FWorldPosition
-	{
-		EWorldPositionIncludedOffsets WorldPositionShaderOffset;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("WorldPosition"),
-				.Type = (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
-				            ? MIR::FType::MakeDoubleVector(3)
-				            : MIR::FType::MakeFloatVector(3),
-			};
-		}
-
-		void Analyze(MIR::FExternAnalysisContext& Context)
-		{
-			Context.Module->GetCompilationOutput().SetIsSceneTextureUsed(PPI_SceneDepth);
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			switch (Printer.Differential)
-			{
-				case MIR::EExternDifferential::None:
-					// Various function permutations exist to fetch world position.  "Prev" permutations are only available in the vertex shader, while
-					// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-					// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::WorldPosition.
-					// 
-					// Format:  Get[Prev][Translated]WorldPosition[_NoMaterialOffsets](Parameters)
-					//
-					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev;
-
-					if (WorldPositionShaderOffset == WPT_CameraRelative || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets)
-					{
-						Printer << TEXTVIEW("Translated");
-					}
-
-					Printer << TEXTVIEW("WorldPosition");
-
-					if (Printer.Stage == MIR::Stage_Pixel && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
-					{
-						Printer << TEXTVIEW("_NoMaterialOffsets");
-					}
-
-					Printer << TEXTVIEW("(Parameters)");
-					break;
-
-				default:
-					// Camera-relative variants use float vectors others require promotion to LWC.
-					if (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
-					{
-						Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
-					}
-					else
-					{
-						Printer << TEXTVIEW("Parameters.WorldPosition_") << MIR::ExternTag_DD;
-					}
-					break;
-			}
-		}
-	};
-
-	FValueRef WorldPosition = Em.Extern<FWorldPosition>({ WorldPositionShaderOffset });
-
-	// CastToNonLWCIfDisabled
-	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		WorldPosition = Em.CastToFloatKind(WorldPosition);
-	}
-
-	return WorldPosition;
-}
-
-static FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets LocalShaderOffset)
-{
-	struct FLocalPosition
-	{
-		bool bLocalOriginIsInstance;
-		bool bIncludeOffsets;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("LocalPosition"),
-				.Type = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::Inline,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			switch (Printer.Differential)
-			{
-				case MIR::EExternDifferential::None:
-					// Various function permutations exist to fetch local position.  "Prev" permutations are only available in the vertex shader, while
-					// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-					// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::LocalPosition (and similar to WorldPosition above).
-					// 
-					// Format:  Get[Prev]Position[Instance|Primitive]Space[_NoMaterialOffsets](Parameters)
-					//
-					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev << TEXTVIEW("Position");
-					Printer << (bLocalOriginIsInstance ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
-					Printer << TEXTVIEW("Space");
-
-					if (Printer.Stage == MIR::Stage_Pixel && !bIncludeOffsets)
-					{
-						Printer << TEXTVIEW("_NoMaterialOffsets");
-					}
-
-					Printer << TEXTVIEW("(Parameters)");
-					break;
-
-				default:
-					Printer << TEXTVIEW("mul(Parameters.WorldPosition_") << MIR::ExternTag_DD;
-					// Local position derivatives reuse the world position derivatives, transforming them to local space
-					if (bLocalOriginIsInstance)
-					{
-						Printer << TEXTVIEW(", DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
-					}
-					else
-					{
-						Printer << (Printer.bIsPreviousFrame ? TEXTVIEW(", DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") : TEXTVIEW(", DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
-					}
-					break;
-			}
-		}
-	};
-
-	// ELocalPositionOrigin::InstancePreSkinning just uses an external code declaration, and doesn't have variations for offsets.
-	if (LocalOrigin == ELocalPositionOrigin::InstancePreSkinning)
-	{
-		return Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedPosition") });
-	}
-
-	// Make sure ELocalPositionOrigin / EPositionIncludedOffsets have the number of entries we expect.
-	if ((int)LocalOrigin >= 3)
-	{
-		Em.Errorf(TEXT("Unsupported LocalPositionOrigin with value '%s'."), *UEnum::GetValueAsString(LocalOrigin));
-		return Em.Poison();
-	}
-	else if ((int)LocalShaderOffset >= 2)
-	{
-		Em.Errorf(TEXT("Unsupported PositionIncludedOffsets with value '%s'."), *UEnum::GetValueAsString(LocalShaderOffset));
-		return Em.Poison();
-	}
-
-	return Em.Extern<FLocalPosition>({ LocalOrigin == ELocalPositionOrigin::Instance, LocalShaderOffset == EPositionIncludedOffsets::IncludeOffsets });
-}
-
 static FValueRef EmitTransformVector(
 	MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
 	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue);
@@ -2848,7 +2697,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		}
 		else
 		{
-			WorldPositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
+			WorldPositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		}
 
 		if (ensure(WorldPositionValue))
@@ -3333,7 +3182,7 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 	if (!UVW)
 	{
 		// Default to UVW normalized in local bounds.
-		const FValueRef WorldPos = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
+		const FValueRef WorldPos = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		const FValueRef LocalPos = EmitTransformVector(Em, WorldPos, MCB_World, MCB_Local, /*bIsPositionTransform=*/true, {}, {});
 		const FValueRef BoundsMin = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMin") });
 		const FValueRef BoundsMax = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMax") });
@@ -4354,29 +4203,9 @@ void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
 	Em.Output(0, EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Object, OriginType));
 }
 
-// Adapted from FHLSLMaterialTranslator::GetWorldPositionOrDefault.  WorldPosition input is optional, a default is provided if not set.
-static FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, FValueRef WorldPosition, EPositionOrigin PositionOrigin)
-{
-	if (PositionOrigin != EPositionOrigin::Absolute && PositionOrigin != EPositionOrigin::CameraRelative)
-	{
-		Em.Error(TEXT("Invalid EPositionOrigin enum value."));
-		return Em.Poison();
-	}
-	if (WorldPosition)
-	{
-		// Sanitize the explicitly provided input to the correct vector type if needed.
-		return Em.Cast(WorldPosition, PositionOrigin == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
-	}
-	else
-	{
-		// Return default world position.
-		return EmitWorldPosition(Em, PositionOrigin == EPositionOrigin::CameraRelative ? EWorldPositionIncludedOffsets::WPT_CameraRelative : EWorldPositionIncludedOffsets::WPT_Default);
-	}
-}
-
 void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 {
-	FValueRef WorldPosition = EmitWorldPosition(Em, WorldPositionShaderOffset);
+	FValueRef WorldPosition = MaterialToMIR::EmitWorldPosition(Em, WorldPositionShaderOffset);
 
 	Em.Output(0, WorldPosition);
 	Em.Output(1, Em.Swizzle(WorldPosition, MIR::FSwizzleMask::XY()));
@@ -4385,7 +4214,7 @@ void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionLocalPosition::Build(MIR::FEmitter& Em)
 {
-	FValueRef LocalPosition = EmitLocalPosition(Em, LocalOrigin, IncludedOffsets);
+	FValueRef LocalPosition = MaterialToMIR::EmitLocalPosition(Em, LocalOrigin, IncludedOffsets);
 
 	Em.Output(0, LocalPosition);
 	Em.Output(1, Em.Swizzle(LocalPosition, MIR::FSwizzleMask::XY()));
@@ -4990,7 +4819,7 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 void UMaterialExpressionAtmosphericFogColor::Build(MIR::FEmitter& Em)
 {
 	// This node is deprecated in favor of UMaterialExpressionSkyAtmosphereAerialPerspective, and falls through to the newer expression
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue));
 }
 
@@ -5037,7 +4866,7 @@ void UMaterialExpressionDeriveNormalZ::Build(MIR::FEmitter& Em)
 	
 void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	FValueRef NormalValue = Em.TryInput(&Normal);
 	if (!NormalValue)
@@ -5149,7 +4978,7 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 		}
 	};
 
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ Type, FunctionName }, PositionValue);
 	Em.Output(0, Extern);
 }
@@ -5347,7 +5176,7 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSkyAtmosphereAerialPerspective::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue));
 }
 
@@ -5373,7 +5202,7 @@ void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em
 
 void UMaterialExpressionSkyAtmosphereLightIlluminance::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, PositionValue, Em.ConstantInt(LightIndex)));
 }
 
@@ -5682,7 +5511,7 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -5721,7 +5550,7 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionVectorNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -6371,7 +6200,7 @@ static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* Po
 	FValueRef PositionValue = Em.TryInput(PositionInput);
 	if (!PositionValue)
 	{
-		PositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
+		PositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
 	}
 
 	if (Em.GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
