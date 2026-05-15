@@ -88,8 +88,13 @@ FArchive& operator<<( FArchive& Ar, FAttributesSetBase& AttributesSet )
 			if( EnumHasAnyFlags( It.Value()->GetFlags(), EMeshAttributeFlags::Transient ) )
 			{
 				TransientArrays.Emplace( MakeTuple( It.Key(), MoveTemp( It.Value() ) ) );
-				It.RemoveCurrent();
 			}
+		}
+		
+		// Remove the items outside the for loop above, since compact sets disallow removal via an iterator during iteration.
+		for (const TTuple<FName, FAttributesSetEntry>& Item: TransientArrays)
+		{
+			AttributesSet.Map.Remove(Item.Key);
 		}
 	}
 
@@ -99,7 +104,7 @@ FArchive& operator<<( FArchive& Ar, FAttributesSetBase& AttributesSet )
 	// Restore transient attribute arrays if saving
 	if( Ar.IsSaving() && !Ar.IsTransacting() )
 	{
-		for( auto& TransientArray : TransientArrays )
+		for( TTuple<FName, FAttributesSetEntry>& TransientArray : TransientArrays )
 		{
 			AttributesSet.Map.Emplace( TransientArray.Get<0>(), MoveTemp( TransientArray.Get<1>() ) );
 		}
