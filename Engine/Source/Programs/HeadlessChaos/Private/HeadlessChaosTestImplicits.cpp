@@ -1835,7 +1835,7 @@ namespace ChaosTest {
 			Particles[1] = { 1, -1, -1 };
 			Particles[2] = { 1, 1, -1 };
 			Particles[3] = { 0, 0, 0.5 };
-			Particles[4] = (Particles[3] - Particles[1]) * 0.5 + Particles[1] + FConvex::FVec3Type{ 0, 0, 0.1 };
+			Particles[4] = (Particles[3] - Particles[1]) * 0.5 + Particles[1] + FConvex::FVec3Type{ 0, 0, 0.1f };
 			TArray<TVector<int32, 3>> Indices;
 			Chaos::FConvexBuilder::BuildConvexHull(Particles, Indices);
 			EXPECT_EQ(Indices.Num(), 6);
@@ -1847,8 +1847,8 @@ namespace ChaosTest {
 			Particles[1] = { 1, -1, -1 };
 			Particles[2] = { 1, 1, -1 };
 			Particles[3] = { 0, 0, 0.5 };
-			Particles[4] = (Particles[3] - Particles[1]) * 0.5 + Particles[1] + FConvex::FVec3Type{ 0, 0, 0.1 };
-			Particles[5] = Particles[4] + FConvex::FVec3Type{ -0.1, 0, 0 };
+			Particles[4] = (Particles[3] - Particles[1]) * 0.5 + Particles[1] + FConvex::FVec3Type{ 0, 0, 0.1f };
+			Particles[5] = Particles[4] + FConvex::FVec3Type{ -0.1f, 0, 0 };
 			TArray<TVector<int32, 3>> Indices;
 			Chaos::FConvexBuilder::BuildConvexHull(Particles, Indices);
 			EXPECT_EQ(Indices.Num(), 8);
@@ -1868,7 +1868,7 @@ namespace ChaosTest {
 			Particles[5] = { 1, -1, 1 };
 			Particles[6] = { 1, 1, -1 };
 			Particles[7] = { 1, 1, 1 };
-			Particles[8] = { 0.966962576, -0.0577232838, 0.959515572 };
+			Particles[8] = { 0.966962576f, -0.0577232838f, 0.959515572f };
 			
 			TArray<TVec3<int32>> Indices;
 			Chaos::FConvexBuilder::Params BuildParams;

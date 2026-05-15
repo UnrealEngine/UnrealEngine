@@ -199,7 +199,7 @@ namespace Chaos::LowLevelTest
 					FSphereScaleCase(FVector3f(3, 4, 2), 4),
 					FSphereScaleCase(FVector3f(4, 2, 3), 4),
 					// Zero:
-					FSphereScaleCase(FVector3f::Zero(), 0.2),
+					FSphereScaleCase(FVector3f::Zero(), 0.2f),
 					// Negative:
 					FSphereScaleCase(FVector3f(-2, -3, -4), 4), // All are negative, picks min of abs(scale)
 					FSphereScaleCase(FVector3f(-2, 1, 3), 2) // Picks largest non-negative
@@ -280,9 +280,9 @@ namespace Chaos::LowLevelTest
 					// Capsule(2, 3) * (2, 2, 2) -> Cylinder(2, 5) * (2, 2) -> Cylinder(4, 10) -> Capsule(4, 10 - 4) -> Capsule(2, 6)
 					FCapsuleScaleCase(FVector3f(2, 2, 2), FCapsuleGeometry(4, 6)),
 					// Zero:
-					FCapsuleScaleCase(FVector3f::Zero(), FCapsuleGeometry(.2, .3)),
+					FCapsuleScaleCase(FVector3f::Zero(), FCapsuleGeometry(.2f, .3f)),
 					// Capsule(2, 3) * (0, 0, 1) -> Cylinder(2, 5) * (0, 1) -> Cylinder(0, 5) -> Cylinder(0.1, 5) -> Capsule(0.1, 5 - 0.1) -> Capsule(0.1, 4.9)
-					FCapsuleScaleCase(FVector3f(0, 0, 1), FCapsuleGeometry(.1, 4.9)),
+					FCapsuleScaleCase(FVector3f(0, 0, 1), FCapsuleGeometry(.1f, 4.9f)),
 					// This case tests radius being clamped to half height. This turns into Capsule(0, 0)
 					FCapsuleScaleCase(FVector3f(1, 1, 0), FCapsuleGeometry(0.1f, 0.05f)),
 					// Negative:

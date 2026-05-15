@@ -186,7 +186,7 @@ namespace Chaos::LowLevelTest
 			TRigidBodyPtr<FRigidContextGameRW> Body1Ptr = Body1Handle.Pin(Context);
 			for (int32 TickIndex = 0; TickIndex < 10; ++TickIndex)
 			{
-				Context->StartTick(0.01);
+				Context->StartTick(0.01f);
 				Context->EndTick();
 			}
 

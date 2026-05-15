@@ -604,8 +604,8 @@ namespace GeometryCollectionTest
 		UnitTest.AddSimulationObject(Collection);
 
 		FRadialFalloff* FalloffField = new FRadialFalloff();
-		FalloffField->Magnitude = 1.5;
-		FalloffField->Radius = 200.0;
+		FalloffField->Magnitude = 1.5f;
+		FalloffField->Radius = 200.0f;
 		FalloffField->Position = FVector(0.0, 0.0, 0.0);
 		FalloffField->Falloff = EFieldFalloffType::Field_FallOff_None;
 
@@ -696,8 +696,8 @@ namespace GeometryCollectionTest
 		UnitTest.AddSimulationObject(Collection);
 
 		FRadialFalloff* FalloffField = new FRadialFalloff();
-		FalloffField->Magnitude = 1.1;
-		FalloffField->Radius = 200.0;
+		FalloffField->Magnitude = 1.1f;
+		FalloffField->Radius = 200.0f;
 		FalloffField->Position = FVector(350.0, 0.0, 0.0);
 		FalloffField->Falloff = EFieldFalloffType::Field_FallOff_None;
 

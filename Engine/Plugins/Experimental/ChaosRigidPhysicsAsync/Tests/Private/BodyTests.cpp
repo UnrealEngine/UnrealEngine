@@ -308,7 +308,7 @@ namespace Chaos::LowLevelTest
 
 			for (int32 TickIndex = 0; TickIndex < 100; ++TickIndex)
 			{
-				Context->StartTick(0.01);
+				Context->StartTick(0.01f);
 				Context->EndTick();
 			}
 
