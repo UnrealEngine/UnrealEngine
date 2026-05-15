@@ -289,22 +289,30 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
 		checkf(ObjectItem->GetRemoteId() == RemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
 			*ResolvedObject->GetPathName(), *ObjectItem->GetRemoteId().ToString(), *RemoteId.ToString());
-		if (ObjectIndex != NewIndex)
+		if (ObjectIndex != NewIndex || ObjectSerialNumber != ObjectItem->GetSerialNumber())
 		{
-			// Currently we can't just rely on object id to resolve weak object pointers and we don't want to heep hitting the resolve path
-			// if a remote object is resolved and exists on this server so (sadly) we need to update the index, yuck.
-			// In general ObjectIndex would not be required at all if all objects were hashed with RemoteId in UObjectHash.cpp but currently we don't.
-			// ObjectIndex also serves as an optimization because it's faster than hash table lookup.
-			// With RemoteId neither ObjectIndex nor SerialNumber is used for FWeakObjectPtr comparisons/hash value calculation
-			FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectIndex, NewIndex);
-		}
-		if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
-		{
-			// ObjectSerialNumber doesn't play an important role when remote object support is enabled because the remote id is a globally unique
-			// identifier of an object but we keep it as an optimization (no need to resolve the remote object if the serial numbers match).
-			// The reason why the SerialNumber may change is that we could have a stale weak object ptr we want to resolve after the thing it pointed at was GC'd
-			// and later created / loaded / migrated back.
-			FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber, ObjectItem->GetSerialNumber());
+			UE_AUTORTFM_OPEN
+			{
+				if (ObjectIndex != NewIndex)
+				{
+					// Currently we can't just rely on object id to resolve weak object pointers and we don't want to heep hitting the resolve path
+					// if a remote object is resolved and exists on this server so (sadly) we need to update the index, yuck.
+					// In general ObjectIndex would not be required at all if all objects were hashed with RemoteId in UObjectHash.cpp but currently we don't.
+					// ObjectIndex also serves as an optimization because it's faster than hash table lookup.
+					// With RemoteId neither ObjectIndex nor SerialNumber is used for FWeakObjectPtr comparisons/hash value calculation
+					AutoRTFM::RecordOpenWrite(&const_cast<FWeakObjectPtr*>(this)->ObjectIndex);
+					FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectIndex, NewIndex);
+				}
+				if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
+				{
+					// ObjectSerialNumber doesn't play an important role when remote object support is enabled because the remote id is a globally unique
+					// identifier of an object but we keep it as an optimization (no need to resolve the remote object if the serial numbers match).
+					// The reason why the SerialNumber may change is that we could have a stale weak object ptr we want to resolve after the thing it pointed at was GC'd
+					// and later created / loaded / migrated back.
+					AutoRTFM::RecordOpenWrite(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber);
+					FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber, ObjectItem->GetSerialNumber());
+				}
+			};
 		}
 		return ObjectItem;
 	}
