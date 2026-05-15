@@ -1563,6 +1563,7 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	StringBuffer<> lowerName;
 	if (!FixPath(lowerName, lpFileName))
 	{
+		DEBUG_LOG_DETOURED(funcName, L"(%ls) -> InvalidName", lpFileName);
 		SetLastError(ERROR_INVALID_NAME);
 		return INVALID_HANDLE_VALUE;
 	}
