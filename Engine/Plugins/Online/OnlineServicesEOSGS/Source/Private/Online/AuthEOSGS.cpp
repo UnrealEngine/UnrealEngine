@@ -1405,7 +1405,7 @@ void FAuthEOSGS::RegisterHandlers()
 	}
 
 	{
-		// Notification of a pending external token expiration ~10 minutes.
+		// Notification fires approximately 1 minute prior to expiration (per eos_connect.h on EOS_Connect_AddNotifyAuthExpiration).
 		const int ApiVersion = 1;
 		UE_EOS_CHECK_API_MISMATCH(EOS_CONNECT_ADDNOTIFYAUTHEXPIRATION_API_LATEST, ApiVersion);
 		OnConnectAuthNotifyExpirationEOSEventRegistration = EOS_RegisterComponentEventHandler(

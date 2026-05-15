@@ -451,6 +451,10 @@ protected:
 		UE::Online::FOnlineEventDelegateHandle LoginStatusChangedHandle;
 		/** Connection status changed event handle */
 		UE::Online::FOnlineEventDelegateHandle ConnectionStatusChangedHandle;
+		/** Pending auth expiration event handle */
+		UE::Online::FOnlineEventDelegateHandle PendingAuthExpirationHandle;
+		/** True while HandleAuthPendingAuthExpiration's async refresh chain is in flight (race guard) */
+		bool bRefreshInFlight = false;
 		/** Last connection status that was passed into the HandleNetworkConnectionStatusChanged hander */
 		UE::Online::EOnlineServicesConnectionStatus CurrentConnectionStatus = UE::Online::EOnlineServicesConnectionStatus::NotConnected;
 #endif
@@ -465,6 +469,8 @@ protected:
 #else
 			OnlineServices.Reset();
 			AuthService.Reset();
+			PendingAuthExpirationHandle = UE::Online::FOnlineEventDelegateHandle{};
+			bRefreshInFlight = false;
 			CurrentConnectionStatus = UE::Online::EOnlineServicesConnectionStatus::NotConnected;
 #endif
 		}
@@ -593,6 +599,7 @@ protected:
 	COMMONUSER_API virtual void HandleCheckPrivilegesComplete(const FUniqueNetId& UserId, EUserPrivileges::Type Privilege, uint32 PrivilegeResults, ECommonUserPrivilege RequestedPrivilege, TWeakObjectPtr<UCommonUserInfo> CommonUserInfo, ECommonUserOnlineContext Context);
 #else
 	COMMONUSER_API virtual void HandleAuthLoginStatusChanged(const UE::Online::FAuthLoginStatusChanged& EventParameters, ECommonUserOnlineContext Context);
+	COMMONUSER_API virtual void HandleAuthPendingAuthExpiration(const UE::Online::FAuthPendingAuthExpiration& EventParameters, ECommonUserOnlineContext Context);
 	COMMONUSER_API virtual void HandleUserLoginCompletedV2(const UE::Online::TOnlineResult<UE::Online::FAuthLogin>& Result, FPlatformUserId PlatformUser, ECommonUserOnlineContext Context);
 	COMMONUSER_API virtual void HandleOnLoginUIClosedV2(const UE::Online::TOnlineResult<UE::Online::FExternalUIShowLoginUI>& Result, FPlatformUserId PlatformUser, ECommonUserOnlineContext Context);
 	COMMONUSER_API virtual void HandleNetworkConnectionStatusChanged(const UE::Online::FConnectionStatusChanged& EventParameters, ECommonUserOnlineContext Context);

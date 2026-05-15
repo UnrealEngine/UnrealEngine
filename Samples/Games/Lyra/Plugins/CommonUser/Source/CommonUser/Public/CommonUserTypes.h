@@ -30,6 +30,7 @@ namespace UE::Online
 	struct FConnectionStatusChanged;
 	struct FExternalUIShowLoginUI;
 	struct FAuthLoginStatusChanged;
+	struct FAuthPendingAuthExpiration;
 	struct FQueryUserPrivilege;
 	struct FAccountInfo;
 }

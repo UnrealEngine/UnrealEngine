@@ -420,7 +420,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	EOS_ProductUserId RemoteUserId = nullptr;
 	EOS_P2P_SocketId SocketId;
 	
-	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_ReceivePacket RequestedChannel=[%lld]", Options.RequestedChannel);
+	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_ReceivePacket RequestedChannel=[%u]", Channel);
 	EOS_EResult ReceiveResult = EOS_P2P_ReceivePacket(SocketSubsystem.GetP2PHandle(), &Options, &RemoteUserId, &SocketId, &Channel, Data, (uint32*)&BytesRead);
 	if (ReceiveResult == EOS_EResult::EOS_NotFound)
 	{
@@ -428,9 +428,16 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EWOULDBLOCK);
 		return false;
 	}
+	else if (ReceiveResult == EOS_EResult::EOS_InvalidAuth)
+	{
+		// SE_EWOULDBLOCK so FPacketIterator can exit the receive loop; SE_EINVAL spun TickDispatch forever.
+		UE_LOGF(LogSocketSubsystemEOS, Verbose, "EOS_P2P_ReceivePacket auth not valid RequestedChannel=[%u] Result=[%ls]", Channel, *LexToString(ReceiveResult));
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EWOULDBLOCK);
+		return false;
+	}
 	else if (ReceiveResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOGF(LogSocketSubsystemEOS, Error, "EOS_P2P_ReceivePacket RequestedChannel=[%lld] Result=[%ls]", Options.RequestedChannel, *LexToString(ReceiveResult));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "EOS_P2P_ReceivePacket RequestedChannel=[%u] Result=[%ls]", Channel, *LexToString(ReceiveResult));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
