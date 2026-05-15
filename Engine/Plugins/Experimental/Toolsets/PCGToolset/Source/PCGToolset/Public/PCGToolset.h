@@ -27,9 +27,7 @@ public:
 	 * @return The created PCG graph
 	 */
 	UFUNCTION(meta = (AICallable), Category = "PCG|Graph")
-	static UPCGGraph* CreateGraph(
-		const FString& Name,
-		const FString& Path = TEXT("/Game/PCG"));
+	static UPCGGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PCG"));
 
 	// Graph Params -----------------------------------------------------------------------------------------------------
 	/**
@@ -199,8 +197,8 @@ public:
 		UPCGGraph* Graph,
 		const FString& NativeNodeType,
 		const FString& NodeName,
-		const FString& JsonParams = "",
-		const FString& NodeTitle = "",
+		const FString& JsonParams = FString(),
+		const FString& NodeTitle = FString(),
 		const FString& NodeComment = FString(),
 		const int32 XPositionIdx = 0,
 		const int32 YPositionIdx = 0);
@@ -223,10 +221,11 @@ public:
 		UPCGGraph* Graph,
 		UPCGGraph* SubGraphForNode,
 		const FString& NodeName,
-		const FString& JsonParams = "",
-		const FString& NodeTitle = "",
+		const FString& JsonParams = FString(),
+		const FString& NodeTitle = FString(),
 		const FString& NodeComment = FString(),
-		const int32 XPositionIdx = 0, const int32 YPositionIdx = 0);
+		const int32 XPositionIdx = 0, 
+		const int32 YPositionIdx = 0);
 
 	/**
 	 * Updates a node by changing its params and/or title.
@@ -237,7 +236,7 @@ public:
 	 * @return boolean representing success/failed
 	 */
 	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
-	static bool UpdateNode(UPCGNode* Node, const FString& JsonParams = "", const FString& NodeTitle = "");
+	static bool UpdateNode(UPCGNode* Node, const FString& JsonParams = FString(), const FString& NodeTitle = FString());
 
 	/**
 	 * Change the comment on the specified node.
@@ -327,7 +326,7 @@ public:
 		const APCGVolume* PCGVolume,
 		const UPCGNode* Node,
 		const FString& PinLabel = TEXT("Out"),
-		const FString& AttributeName = TEXT(""),
+		const FString& AttributeName = FString(),
 		const int32 StartIndex = 0,
 		const int32 EndIndex = -1);
 
@@ -362,7 +361,7 @@ public:
 		UPCGGraph* Graph,
 		const FString& CommentId,
 		const TArray<UPCGNode*>& Nodes,
-		const FString& Comment = "",
+		const FString& Comment = FString(),
 		FLinearColor Color = FLinearColor::White);
 
 	/**

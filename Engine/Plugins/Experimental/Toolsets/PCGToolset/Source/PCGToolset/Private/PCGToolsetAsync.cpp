@@ -76,6 +76,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(const APC
 					{
 						continue;
 					}
+
 					const FString NodeName = Node->GetFName().ToString();
 					for (const PCGUtils::FCapturedMessage& CapturedMessage : Pair.Value)
 					{
@@ -125,6 +126,7 @@ UToolCallAsyncResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 			ReturnValue->SetError(TEXT("Redraw: Actor not found."));
 			return ReturnValue;
 		}
+
 		EditorActorSubsystem->SetSelectedLevelActors({*FoundActor});
 	}
 	else

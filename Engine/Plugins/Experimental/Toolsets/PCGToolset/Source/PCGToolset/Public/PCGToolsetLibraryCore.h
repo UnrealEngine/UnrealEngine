@@ -39,8 +39,7 @@ namespace PCGToolsetLibrary
 		FInstancedPropertyBag GetGraphParams(const UPCGGraph* Graph);
 
 		// Returns only the params the subgraph node overrides from its graph defaults.
-		FInstancedPropertyBag GetSubgraphNodeParamOverrides(const UPCGSubgraphSettings* SubgraphSettings,
-																			  const UPCGGraph* Subgraph);
+		FInstancedPropertyBag GetSubgraphNodeParamOverrides(const UPCGSubgraphSettings* SubgraphSettings, const UPCGGraph* Subgraph);
 
 		// Applies JSON param values to the graph instance's overrides bag and marks each as overridden.
 		bool SetGraphInstanceParams(UPCGGraphInstance* GraphInstance, const FString& JsonParams);
@@ -67,8 +66,7 @@ namespace PCGToolsetLibrary
 		UPCGSettings* GetRealDefaultObject(UClass* PCGSettingClass);
 
 		// Finds PCG graph assets in the given package paths, optionally filtered by a path-substring predicate.
-		TArray<FString> FindGraphPaths(const TSet<FName>& PackagePaths,
-			TFunctionRef<bool(const FString& PathName)> PathPredicate = [](const FString&) { return true; });
+		TArray<FString> FindGraphPaths(const TSet<FName>& PackagePaths, TFunctionRef<bool(const FString& /*PathName*/)> PathPredicate = [](const FString&) { return true; });
 	}
 
 	namespace Constants
