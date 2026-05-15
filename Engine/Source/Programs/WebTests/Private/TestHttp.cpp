@@ -3747,7 +3747,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 		if(bCheckCancel)
 		{
 			// Make sure requests are started in http thread
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 
 			for (auto Request : Requests)
 			{
