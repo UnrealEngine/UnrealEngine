@@ -747,6 +747,11 @@ namespace uba
 			SetLastError(ERROR_PATH_NOT_FOUND);
 			return false;
 		}
+		if (errno == EACCES)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return InvalidFileHandle;
+		}
 		UBA_ASSERTF(false, TC("CreateDirectoryW failed creating %s - error handling %i not handled (%s)"), pathName, errno, strerror(errno));
 		return false;
 #endif
