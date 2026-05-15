@@ -2345,7 +2345,8 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
 
-		for (int i = 0; i < Group.NumOutputs; ++i)
+		// Iterate emitted getters only. NumOutputs above is the declared slot count and may exceed NumEmittedOutputs when callers skipped slots.
+		for (int i = 0; i < Group.NumEmittedOutputs; ++i)
 		{
 			const MIR::FModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
 			Printer << TEXTVIEW("#define HAVE_Get") << Output.Name << TEXTVIEW(" 1") << NewLine << NewLine;

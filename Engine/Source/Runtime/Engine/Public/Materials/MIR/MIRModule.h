@@ -75,8 +75,12 @@ public:
 		// Name of the custom output group, e.g. "TangentOutput".
 		FStringView Name;
 
-		// The number of outputs in this group.
+		// The number of declared output slots in this group, including any that were skipped by the caller.
 		int32 NumOutputs;
+
+		// The number of slots actually emitted for this group.
+		// May be less than NumOutputs when callers passed empty FValueRefs into FEmitter::SetCustomOutputs to skip slots.
+		int32 NumEmittedOutputs;
 
 		// The index in FModule::GetCustomOutputs() of the first output in this group.
 		// E.g. the index of "TangentOutput0"
@@ -163,8 +167,8 @@ public:
 	// Returns the array of custom outputs.
 	TConstArrayView<FCustomOutput> GetCustomOutputs() const { return CustomOutputs; }
 
-	//
-	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs);
+	// Records a new custom output group.
+	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs, int32 NumEmittedOutputs);
 
 	// Returns the array custom output groups.
 	TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups() const { return CustomOutputGroups; }

@@ -1,28 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIREmitter.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRModuleBuilder.h"
-#include "Materials/MIR/MIRInternal.h"
-#include "Materials/MaterialExpressionTextureBase.h"
-#include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialInterface.h"
-#include "Materials/MIR/MIRExtern.h"
-#include "Materials/MIR/MIRMetadataBuilder.h"
-#include "Shader/Preshader2.h"
-#include "Shader/ShaderTypes.h"
-#include "MaterialShared.h"
-#include "Materials/MaterialSharedPrivate.h"
-#include "MaterialExpressionIO.h"
+
+#include "Algo/Count.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
-#include "TextureResource.h"
-#include "RenderUtils.h"
-#include "Materials/SubstrateTranslatorCommon.h"
 #include "MaterialDomain.h"
+#include "MaterialExpressionIO.h"
+#include "MaterialShared.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRInternal.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialSharedPrivate.h"
+#include "Materials/SubstrateTranslatorCommon.h"
+#include "RenderUtils.h"
+#include "Shader/Preshader2.h"
+#include "Shader/ShaderTypes.h"
+#include "TextureResource.h"
 
 #if WITH_EDITOR
 
@@ -1589,24 +1591,36 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		}
 	}
 
-	// Avoid work if some error occurred or any argument is null/poison.
-	if (IsInvalid() || IsAnyNull(Args) || IsAnyPoison(Args))
+	// Avoid work if some error occurred or any argument is poison.
+	if (IsInvalid() || IsAnyPoison(Args))
 	{
 		return;
 	}
 
-	// Declare a new custom output group to include all generated individual outputs
-	Module->BeginCustomOutputGroup(Module->InternString(Name), Args.Num());
+	const int32 NumEmitted = static_cast<int32>(Algo::CountIf(Args, &FValueRef::IsValid));
+	if (NumEmitted == 0)
+	{
+		return;
+	}
+
+	// Declare a new custom output group to include all generated individual outputs.
+	Module->BeginCustomOutputGroup(Module->InternString(Name), Args.Num(), NumEmitted);
 
 	// Allocate a small buffer to make room for the custom output name plus index
 	MIR::TTemporaryArray<TCHAR> TempNameBuffer{ Name.Len() + 8 };
 
-	// Copy the custom output base name to the temp buffer. 
+	// Copy the custom output base name to the temp buffer.
 	FCString::Snprintf(TempNameBuffer.GetData(), TempNameBuffer.Num(), TEXT("%.*s"), Name.Len(), Name.GetData());
 
 	// Iterate over all the arguments and create a custom output SetMaterialOutput for each
 	for (int32 i = 0; i < Args.Num(); ++i)
 	{
+		// Null arg means the caller wants slot i skipped.
+		if (!Args[i])
+		{
+			continue;
+		}
+
 		// Append the index to the base name to make this custom output name, e.g. "TangentOutput0"
 		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
 		FStringView OutputName{ TempNameBuffer.GetData(), NameLen };
