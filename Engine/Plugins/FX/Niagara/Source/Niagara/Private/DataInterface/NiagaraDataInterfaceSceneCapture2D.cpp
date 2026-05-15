@@ -344,7 +344,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::CopyToInternal(UNiagaraDataInterface* 
 	Destination->bManagedCaptureOnMovement = bManagedCaptureOnMovement;
 	Destination->bManagedHideAttachComponent = bManagedHideAttachComponent;
 	Destination->ManagedShowOnlyActors = ManagedShowOnlyActors;
-	Destination->ManagedHidenActors = ManagedHidenActors;
+	Destination->ManagedHiddenActors = ManagedHiddenActors;
 	Destination->bAutoMoveWithComponent = bAutoMoveWithComponent;
 	Destination->AutoMoveOffsetLocationMode = AutoMoveOffsetLocationMode;
 	Destination->AutoMoveOffsetLocation = AutoMoveOffsetLocation;
@@ -375,7 +375,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::Equals(const UNiagaraDataInterface* In
 		Other->bManagedCaptureOnMovement == bManagedCaptureOnMovement &&
 		Other->bManagedHideAttachComponent == bManagedHideAttachComponent &&
 		Other->ManagedShowOnlyActors == ManagedShowOnlyActors &&
-		Other->ManagedHidenActors == ManagedHidenActors &&
+		Other->ManagedHiddenActors == ManagedHiddenActors &&
 		Other->bAutoMoveWithComponent == bAutoMoveWithComponent &&
 		Other->AutoMoveOffsetLocationMode == AutoMoveOffsetLocationMode &&
 		Other->AutoMoveOffsetLocation == AutoMoveOffsetLocation &&
@@ -634,7 +634,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::PerInstanceTick(void* PerInstanceData,
 			}
 			else
 			{
-				CaptureComponent->HiddenActors = ManagedHidenActors;
+				CaptureComponent->HiddenActors = ManagedHiddenActors;
 				if (bManagedHideAttachComponent)
 				{
 					if (UPrimitiveComponent* SceneComponent = Cast<UPrimitiveComponent>(SystemInstance->GetAttachComponent()))
@@ -984,6 +984,25 @@ void UNiagaraDataInterfaceSceneCapture2D::SetSceneCapture2DManagedShowOnlyActors
 	}
 
 	DataInterface->ManagedShowOnlyActors = ShowOnlyActors;
+	++DataInterface->ChangeId;
+}
+
+void UNiagaraDataInterfaceSceneCapture2D::SetSceneCapture2DManagedHiddenActors(UNiagaraComponent* NiagaraComponent, const FName ParameterName, TArray<AActor*> HiddenActors)
+{
+	if ( !NiagaraComponent )
+	{
+		return;
+	}
+
+	const FNiagaraParameterStore& OverrideParameters = NiagaraComponent->GetOverrideParameters();
+	const FNiagaraVariable Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceSceneCapture2D::StaticClass()), ParameterName);
+	UNiagaraDataInterfaceSceneCapture2D* DataInterface = Cast<UNiagaraDataInterfaceSceneCapture2D>(OverrideParameters.GetDataInterface(Variable));
+	if (DataInterface == nullptr)
+	{
+		return;
+	}
+
+	DataInterface->ManagedHiddenActors = HiddenActors;
 	++DataInterface->ChangeId;
 }
 

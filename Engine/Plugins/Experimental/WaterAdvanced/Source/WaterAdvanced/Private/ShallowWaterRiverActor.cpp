@@ -103,7 +103,7 @@ TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOcea
 }
 
 #if WITH_EDITOR
-FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& DIName, TArray<AActor*> RawActorPtrArray)
+FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& DIName, TArray<AActor*> RawActorPtrArray, bool bExclusionMode)
 {
 	UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedMode(RiverSimSystem, DIName,
 				ESceneCaptureSource::SCS_SceneDepth,
@@ -112,10 +112,11 @@ FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& D
 				ECameraProjectionMode::Orthographic,
 				90.0f,
 				FMath::Max(WorldGridSize.X, WorldGridSize.Y),
-				true,
+				!bCaptureOnlyOnReset,
 				false,
 				RawActorPtrArray,
-				SceneCaptureLODDistanceFactor);
+				SceneCaptureLODDistanceFactor,
+				bExclusionMode);
 
 	// accumulate bounding box for river water bodies
 	FBoxSphereBounds::Builder BottomContourCombinedWorldBoundsBuilder;
@@ -484,7 +485,7 @@ void UShallowWaterRiverComponent::Rebuild()
 		// convert to raw ptr array for function library
 		if (!bReadBakedSim && bUseCapture)
 		{
-			// landscape captures
+			// Landscape capture is always ShowOnly/inclusive
 			TArray<AActor*> LandscapeBottomContourActorsRawPtr;
 			LandscapeBottomContourActorsRawPtr.Add(nullptr);
 			for (TSoftObjectPtr<AActor> CurrLandscapeActor : BottomContourLandscapeActors)
@@ -500,15 +501,7 @@ void UShallowWaterRiverComponent::Rebuild()
 			}
 			FBoxSphereBounds LandscapeBottomContourBounds = InitializeCaptureDI("User.LandscapeBottomCapture", LandscapeBottomContourActorsRawPtr);
 		
-			// undilated captures
-			TArray<AActor*> BottomContourActorsRawPtr;
-			BottomContourActorsRawPtr.Add(nullptr);
-			AddActorsToRawArray(BottomContourActors, BottomContourActorsRawPtr);			
-			AddTaggedActorsToArray(BottomContourTags, BottomContourActorsRawPtr);
-			FBoxSphereBounds CombinedBottomContourBounds = InitializeCaptureDI("User.BottomCapture", BottomContourActorsRawPtr);
-			FBoxSphereBounds CombinedBottomContourBoundsUnder = InitializeCaptureDI("User.BottomCaptureUnder", BottomContourActorsRawPtr);
-
-			// Dilated capture
+			// Dilated captures are always ShowOnly/inclusive
 			TArray<AActor*> DilatedBottomContourActorsRawPtr;
 			DilatedBottomContourActorsRawPtr.Add(nullptr);
 			AddActorsToRawArray(DilatedBottomContourActors, DilatedBottomContourActorsRawPtr);
@@ -517,6 +510,62 @@ void UShallowWaterRiverComponent::Rebuild()
 			FBoxSphereBounds DilatedCombinedBottomContourBounds = InitializeCaptureDI("User.DilatedBottomCapture", DilatedBottomContourActorsRawPtr);
 			FBoxSphereBounds DilatedCombinedBottomContourBoundsUnder = InitializeCaptureDI("User.DilatedBottomCaptureUnder", DilatedBottomContourActorsRawPtr);
 
+			FBoxSphereBounds CombinedBottomContourBounds;
+			FBoxSphereBounds CombinedBottomContourBoundsUnder;
+
+			if (bBottomContourExclusionMode)
+			{
+				// Exclusion mode for bottom contour: capture full scene minus water bodies, landscapes, dilated actors, and explicit exclusions.
+				// Water bodies, landscapes, and dilated actors are always excluded — they are handled by their own dedicated capture passes.
+				TArray<AActor*> ActorsToExcludeArray;
+				for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+				{
+					if (AActor* WaterActor = WaterBody.Get())
+					{
+						ActorsToExcludeArray.Add(WaterActor);
+					}
+				}
+				for (const TSoftObjectPtr<AActor>& LandscapeActor : BottomContourLandscapeActors)
+				{
+					if (AActor* Actor = LandscapeActor.Get())
+					{
+						ActorsToExcludeArray.AddUnique(Actor);
+					}
+				}
+				for (AActor* DilatedActor : DilatedBottomContourActorsRawPtr)
+				{
+					if (DilatedActor != nullptr)
+					{
+						ActorsToExcludeArray.AddUnique(DilatedActor);
+					}
+				}
+				for (const TSoftObjectPtr<AActor>& ExcludedActor : ExcludedCaptureActors)
+				{
+					if (AActor* Actor = ExcludedActor.Get())
+					{
+						ActorsToExcludeArray.AddUnique(Actor);
+					}
+				}
+
+				FBoxSphereBounds TmpUnused = InitializeCaptureDI("User.BottomCapture", ActorsToExcludeArray, /*bExclusionMode=*/ true);
+				FBoxSphereBounds TmpUnusedUnder = InitializeCaptureDI("User.BottomCaptureUnder", ActorsToExcludeArray, /*bExclusionMode=*/ true);
+
+				// override the combined bottom contour bounds to be that of the landscapes and water bodies since we don't have anything useful for excluded actors
+				CombinedBottomContourBounds = LandscapeBottomContourBounds + CombinedBounds;
+				CombinedBottomContourBoundsUnder = CombinedBottomContourBounds;
+
+			}
+			else
+			{
+				// ShowOnly mode for bottom contour: capture only specified actors
+				TArray<AActor*> BottomContourActorsRawPtr;
+				BottomContourActorsRawPtr.Add(nullptr);
+				AddActorsToRawArray(BottomContourActors, BottomContourActorsRawPtr);
+				AddTaggedActorsToArray(BottomContourTags, BottomContourActorsRawPtr);
+				CombinedBottomContourBounds = InitializeCaptureDI("User.BottomCapture", BottomContourActorsRawPtr);
+				CombinedBottomContourBoundsUnder = InitializeCaptureDI("User.BottomCaptureUnder", BottomContourActorsRawPtr);
+			}
+
 			// reinitialize and set variables on the system
 			RiverSimSystem->ReinitializeSystem();
 
@@ -524,8 +573,8 @@ void UShallowWaterRiverComponent::Rebuild()
 
 			RiverSimSystem->SetVariableFloat(FName("CaptureOffset"), CombinedBottomContourBounds.Origin.Z + CombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
 			RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffset"), DilatedCombinedBottomContourBounds.Origin.Z + DilatedCombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
-			
-			RiverSimSystem->SetVariableFloat(FName("CaptureOffsetUnder"), CombinedBottomContourBounds.Origin.Z - CombinedBottomContourBounds.BoxExtent.Z - BottomContourCaptureOffset);
+
+			RiverSimSystem->SetVariableFloat(FName("CaptureOffsetUnder"), CombinedBottomContourBoundsUnder.Origin.Z - CombinedBottomContourBoundsUnder.BoxExtent.Z - BottomContourCaptureOffset);
 			RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffsetUnder"), DilatedCombinedBottomContourBounds.Origin.Z - DilatedCombinedBottomContourBounds.BoxExtent.Z - BottomContourCaptureOffset);
 		}
 		else

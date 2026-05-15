@@ -123,7 +123,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara)
 	static NIAGARA_API void SetSkeletalMeshDataInterfaceFilteredSockets(UNiagaraComponent* NiagaraSystem, UPARAM(DisplayName = "Parameter Name") const FString& OverrideName, const TArray<FName>& FilteredSockets);
 
-	/** Sets managed mode parameters for the Scene capture 2D  data interface, this is destructive as it modifies the data interface. */
+	/** Sets managed mode parameters for the Scene capture 2D  data interface, this is destructive as it modifies the data interface.
+	 *  When bUseAsExcludeList is false (default), Actors are treated as a ShowOnly list.
+	 *  When bUseAsExcludeList is true, Actors are treated as a hidden/exclude list and the capture renders the full scene minus those actors. */
 	UFUNCTION(BlueprintCallable, Category = Niagara)
 	static NIAGARA_API void SetSceneCapture2DDataInterfaceManagedMode(UNiagaraComponent* NiagaraSystem, const FName& DIName,
 		ESceneCaptureSource ManagedCaptureSource,
@@ -134,8 +136,9 @@ public:
 		float ManagedOrthoWidth,
 		bool bManagedCaptureEveryFrame,
 		bool bManagedCaptureOnMovement,
-		const TArray<AActor*> &ShowOnlyActors,
-		float ManagedLODDistanceFactor = 1.0f);
+		const TArray<AActor*> &Actors,
+		float ManagedLODDistanceFactor = 1.0f,
+		bool bUseActorsAsExcludeList = false);
 
 	/** Overrides the Texture Object for a Niagara Texture Data Interface User Parameter.*/
 	UFUNCTION(BlueprintCallable, Category = Niagara)

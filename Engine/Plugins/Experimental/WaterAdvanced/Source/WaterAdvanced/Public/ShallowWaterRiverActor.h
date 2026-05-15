@@ -132,16 +132,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	bool bUseCapture = true;
 
+	/** When true, scene captures only run on initialization/reset instead of every frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
+	bool bCaptureOnlyOnReset = false;
+
+	/** When true, the actor list is treated as an exclusion list (capture full scene minus listed actors) instead of a ShowOnly list. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
+	bool bBottomContourExclusionMode = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	bool bRecursivelyAddAttachedActors = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourLandscapeActors;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (EditCondition = "!bBottomContourExclusionMode"))
 	TArray<TSoftObjectPtr<AActor>> BottomContourActors;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (EditCondition = "!bBottomContourExclusionMode"))
 	TArray<FName> BottomContourTags;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
@@ -158,6 +166,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	float BottomContourCollisionDilation = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (DisplayName = "Excluded Capture Actors", EditCondition = "bBottomContourExclusionMode"))
+	TArray<TSoftObjectPtr<AActor>> ExcludedCaptureActors;
 #endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual void PostLoad() override;
@@ -242,7 +253,7 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
 
 #if WITH_EDITOR
-	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray);
+	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray, bool bExclusionMode = false);
 #endif // WITH_EDITOR
 	
 	
