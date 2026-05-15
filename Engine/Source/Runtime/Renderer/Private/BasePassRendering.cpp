@@ -262,7 +262,11 @@ template<uint32 StencilRef> void SetTranslucentPassDepthStencilState(FMeshPassPr
 
 void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material, const EShaderPlatform Platform, ETranslucencyPass::Type InTranslucencyPassType)
 {
-	DrawRenderState.SetBlendState(GetTranslucentBlendState(Material, InTranslucencyPassType));
+	FRHIBlendState* BlendState = GetTranslucentBlendState(Material, InTranslucencyPassType);
+	if (BlendState)
+	{
+		DrawRenderState.SetBlendState(BlendState);
+	}
 
 	const bool bDisableDepthTest = Material.ShouldDisableDepthTest();
 	const bool bEnableResponsiveAA = Material.ShouldEnableResponsiveAA();
