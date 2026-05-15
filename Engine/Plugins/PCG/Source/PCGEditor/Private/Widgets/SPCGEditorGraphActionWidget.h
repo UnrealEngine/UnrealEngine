@@ -4,9 +4,13 @@
 
 #include "Schema/PCGEditorGraphSchemaActions.h"
 
+#include "PCGEditorStyle.h"
+
 #include "SGraphActionMenu.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Templates/SharedPointer.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SLayeredImage.h"
 
 class SPCGGraphActionWidget : public SCompoundWidget
@@ -41,6 +45,32 @@ class SPCGGraphActionWidget : public SCompoundWidget
 				: SNew(STextBlock)
 				.Text(PCGAction->GetMenuDescriptionOverride());
 
+		// Show a "GPU compatible" badge for nodes whose UPCGSettings has a GPU execution backend.
+		TSharedRef<SWidget> BadgeWidget = SNullWidget::NullWidget;
+		if (InCreateData->Action->GetTypeId() == FPCGEditorGraphSchemaAction_NewNativeElement::StaticGetTypeId())
+		{
+			const FPCGEditorGraphSchemaAction_NewNativeElement* NativeAction = static_cast<const FPCGEditorGraphSchemaAction_NewNativeElement*>(InCreateData->Action.Get());
+			if (NativeAction->SettingsClass && NativeAction->SettingsClass.GetDefaultObject()->IsGPUFriendly(&NativeAction->PreconfiguredInfo))
+			{
+				const FText TooltipText = NSLOCTEXT("SPCGGraphActionWidget", "GPUCompatibleTooltip", "This node is GPU friendly; it either executes on the GPU or it executes on the CPU but does not force data uploads or readbacks.");
+				// Hand tweaked to be close to the badge placed on nodes while also not being too prominent next to node names.
+				static const FSlateRoundedBoxBrush BadgeBorderBrush(FLinearColor::Transparent, /*Radius=*/7.0f, FLinearColor(0.45f, 0.45f, 0.45f, 0.5f), /*Stroke=*/1.0f);
+				static const FLinearColor BadgeTextColor(0.45f, 0.45f, 0.45f, 0.8f);
+
+				BadgeWidget = SNew(SBorder)
+					.BorderImage(&BadgeBorderBrush)
+					.Padding(FMargin(4, 1))
+					.ToolTipText(TooltipText)
+					[
+						SNew(STextBlock)
+						.TextStyle(FPCGEditorStyle::Get(), "PCG.Node.AdditionalOverlayWidgetText")
+						.Text(NSLOCTEXT("SPCGGraphActionWidget", "GPULabel", "GPU"))
+						.Justification(ETextJustify::Center)
+						.ColorAndOpacity(BadgeTextColor)
+					];
+			}
+		}
+
 		this->ChildSlot
 		[
 			SNew(SHorizontalBox)
@@ -54,7 +84,15 @@ class SPCGGraphActionWidget : public SCompoundWidget
 			.AutoWidth()
 			.Padding(4, 0, 0, 0)
 			[
-				std::move(NameSlotWidget)
+				MoveTemp(NameSlotWidget)
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(8, 0, 4, 0)
+			[
+				MoveTemp(BadgeWidget)
 			]
 		];
 	}

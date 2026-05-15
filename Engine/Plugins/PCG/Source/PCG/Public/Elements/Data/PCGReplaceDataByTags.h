@@ -37,6 +37,9 @@ protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override { return MakeShared<FPCGReplaceDataByTagElement>(); }
+#if WITH_EDITOR
+	virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const override { return true; }
+#endif
 	//~End UPCGSettings interface
 
 public:
