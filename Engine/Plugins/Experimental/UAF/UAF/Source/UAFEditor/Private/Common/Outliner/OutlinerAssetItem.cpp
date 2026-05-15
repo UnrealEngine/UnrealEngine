@@ -157,7 +157,8 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			for (const FSoftObjectPath& SharedVariablesPath : Item->SharedVariableSourcePaths)
 			{
 				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
-				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetName)).Desaturate(0.4f);
+				const FString SharedVariablesAssetPath = SharedVariablesPath.GetAssetPathString();
+				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetPath)).Desaturate(0.4f);
 
 				const FButtonStyle& CloseButtonStyle = FUAFStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
 				TSharedPtr<SBorder> SharedVariablesBorderWidget;
@@ -169,7 +170,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 					SAssignNew(SharedVariablesBorderWidget, SBorder)
 					.BorderImage(FUAFStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
 					.BorderBackgroundColor(BackgroundColor)
-					.ToolTipText( FText::FromString(SharedVariablesAssetName))
+					.ToolTipText(FText::FromString(SharedVariablesAssetPath))
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(6.0f, 1.0f, 4.0f, 1.0f))
 					[
