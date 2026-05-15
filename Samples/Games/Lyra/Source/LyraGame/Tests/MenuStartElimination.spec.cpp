@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_AUTOMATION_DRIVER
 
 #include "Misc/AutomationTest.h"
 #include "AutomationDriverTypeDefs.h"
