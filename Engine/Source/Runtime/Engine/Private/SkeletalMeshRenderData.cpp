@@ -966,6 +966,12 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 
 				RayTracingGeometry.InitResource(RHICmdList);
 
+				if (LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx && LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs)
+				{
+					// If this LOD is not inlined and is currently streamed-in tag it as such
+					RayTracingGeometry.SetAsStreamedIn();
+				}
+
 				bReferencedByStaticSkeletalMeshObjects_RenderThread = true;
 			}
 		);
