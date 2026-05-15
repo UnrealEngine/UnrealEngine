@@ -1093,6 +1093,7 @@ namespace uba
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
 		writer.WriteU64(m_shared.overlay.handle.ToU64());
+		// TODO: We should also send overlay count to make a good prediction of size.. we never want to rehash
 
 		if (!m_startInfo.rootsHandle)
 		{
@@ -2632,11 +2633,10 @@ namespace uba
 			spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 			#endif
 
+			spawnFlags |= POSIX_SPAWN_SETSID; // Detach from host TTY; otherwise /dev/tty writers (nsjail+sed pipelines) deadlock when the pty master drains slowly.
+
 			res = posix_spawnattr_setflags(&attr, spawnFlags);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
-			// Wrappers inherit host's pgid. Host-exit cleanup (SetupOrphanReaper's cgroup.kill or
-			// kill(-host_pgid) fallback) reaches every descendant; per-edge cleanup is the
-			// pdeathsig cascade in libUbaDetours.so plus the kill(leader) below in ~ProcessImpl.
 
 			posix_spawn_file_actions_t fileActions;
 			res = posix_spawn_file_actions_init(&fileActions);
@@ -2645,9 +2645,7 @@ namespace uba
 			
 			if (*m_realWorkingDir)
 			{
-				// posix_spawn_file_actions_addchdir_np: available on macOS and Linux glibc >= 2.29
-				// (Ubuntu 19.04+, Debian 10+). For older glibc the child inherits the parent CWD,
-				// which works as long as UbaNinja is invoked from the build directory.
+				// addchdir_np needs glibc >= 2.29; on older systems the child inherits parent CWD.
 				#if PLATFORM_MAC || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)))
 				posix_spawn_file_actions_addchdir_np(&fileActions, m_realWorkingDir);
 				#endif
@@ -2840,11 +2838,10 @@ namespace uba
 			m_nativeProcessHandle = (ProcHandle)1;
 			m_nativeProcessId = u32(processID);
 		#if PLATFORM_LINUX
-			// Place the wrapper in the session cgroup so cgroup.kill on host-exit reaches
-			// the wrapper AND every descendant atomically (kernel-enforced inheritance).
+			// Add wrapper to session cgroup so the host-exit watchdog's cgroup.kill reaches every descendant atomically.
 			if (const char* cgroup = GetOrphanReaperCgroup(); cgroup && *cgroup)
 			{
-				char path[600];
+				char path[700];
 				int n = snprintf(path, sizeof(path), "%s/cgroup.procs", cgroup);
 				if (n > 0 && n < (int)sizeof(path))
 				{
@@ -2980,30 +2977,28 @@ namespace uba
 
 		if (cancel)
 		{
-			// Cancel the wrapper leader directly. Descendants die via the libUbaDetours.so pdeathsig
-			// cascade (Linux PR_SET_PDEATHSIG) / kqueue-on-getppid (macOS); anything that escapes is
-			// cleaned up by SetupOrphanReaper's cgroup.kill / kill(-host_pgid) at host exit.
+			// Cancel SIGKILLs the whole subtree directly — no SIGTERM first because JVM shutdown hooks can drain for minutes and keep UbaNinja alive.
 			if (m_parentProcess == nullptr && m_nativeProcessId)
 			{
 				pid_t leaderPid = (pid_t)m_nativeProcessId;
-				kill(leaderPid, SIGTERM);
+				CancelProcessTree((int)leaderPid);
+
+				// Bounded reap on the explicit cancel path; the leader is still a zombie until waited. FlushDeadProcesses picks up late-exiting descendants.
 				int status = 0;
 				bool reaped = false;
-				for (int i = 0; i < 10 && !reaped; ++i) // ~100ms grace
+				for (int i = 0; i < 50 && !reaped; ++i) // ~500ms
 				{
 					pid_t r = waitpid(leaderPid, &status, WNOHANG);
 					if (r == leaderPid)
 						reaped = true;
 					else if (r == -1)
+					{
+						if (errno == ECHILD) // already reaped by drainer
+							reaped = true;
 						break;
+					}
 					else
 						Sleep(10);
-				}
-				if (!reaped)
-				{
-					kill(leaderPid, SIGKILL);
-					if (waitpid(leaderPid, &status, 0) == leaderPid)
-						reaped = true;
 				}
 				if (reaped)
 				{

@@ -33,13 +33,13 @@ namespace uba
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
 
+	#if !PLATFORM_WINDOWS
+	void SetupOrphanReaper(); // Fork sidecar surviving host death; kills every descendant (cgroup.kill on Linux, ps-sid walk on macOS).
+	void CancelProcessTree(int leaderPid); // Synchronous SIGKILL of leader + every descendant via kill(-pgid) + /proc walk by UBA_SESSION_PROCESS.
 	#if PLATFORM_LINUX
-	void SetupOrphanReaper();
-	// Cgroup v2 path created by SetupOrphanReaper on Linux when delegation works,
-	// else empty. Callers add spawned wrapper pids to <path>/cgroup.procs so the
-	// orphan-reaper's cgroup.kill on host-exit reaches every descendant atomically.
-	const char* GetOrphanReaperCgroup();
+	const char* GetOrphanReaperCgroup(); // Cgroup v2 path created by SetupOrphanReaper; empty when delegation unavailable.
 	#endif
+	#endif // !PLATFORM_WINDOWS
 
 	#if PLATFORM_WINDOWS
 	StringView GetUbaWineModulePath();
