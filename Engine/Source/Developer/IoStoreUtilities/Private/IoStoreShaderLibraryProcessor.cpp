@@ -838,6 +838,16 @@ static bool DoesContainerNameMatchSpec(FStringView ContainerName, FStringView Sp
 	return ContainerName.Len() == Spec.Len() || ContainerName[Spec.Len()] == TEXT('-');
 }
 
+// Returns true if the target file's basename (filename without directory or extension) matches the canonical proxy name
+// for the given container and format -- that is, "ShaderArchive-<Project>_Chunk<ContainerId>[Suffix]-<Format>" as produced
+// by AddShaderLibraryHeaderToContainerTarget. Used by the override pipeline to distinguish a container's OWN canonical
+// shader library entry from foreign sources that may have been redirected into the container by DefaultPakFileRules
+static bool DoesTargetFileMatchCanonicalProxyName(const FContainerTargetFile& TargetFile, FStringView ContainerName, const TCHAR* ProjectName, const FString& FormatAndPlatformName)
+{
+	const FString ExpectedProxyName = GetShaderChunkNameFromPakChunk(ContainerName, ProjectName, *FormatAndPlatformName);
+	return FPathViews::GetBaseFilename(TargetFile.NormalizedSourcePath) == ExpectedProxyName;
+}
+
 // Adds a new container target file that acts as a proxy for shader libraries that are re-assigned to a new container target.
 static FContainerTargetFile* AddShaderLibraryHeaderToContainerTarget(FContainerTargetSpec* ContainerTarget, const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName)
 {
@@ -953,7 +963,22 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
 					{
 						FContainerTargetSpec* OverrideContainer = *OverrideTarget;
-						if (!HasContainerShaderLibraryFormat(*OverrideContainer, FormatAndPlatformName))
+						// The override container can legitimately contain other shader libraries that don't satisfy the
+						// "this container has its canonical library" question.
+						// Those foreign sources get dropped by the drop pass below; here we only care whether the canonical
+						// proxy already exists. If it doesn't, add it -- the proxy is what AssignShaderArchives runs against
+						// to produce the consolidated override library.
+						bool bHasCanonicalProxy = false;
+						for (const FContainerTargetFile& ExistingTargetFile : OverrideContainer->TargetFiles)
+						{
+							if (ExistingTargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary &&
+								DoesTargetFileMatchCanonicalProxyName(ExistingTargetFile, OverrideContainer->Name.ToString(), *ProjectName, FormatAndPlatformName))
+							{
+								bHasCanonicalProxy = true;
+								break;
+							}
+						}
+						if (!bHasCanonicalProxy)
 						{
 							FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(OverrideContainer, OverrideContainer->Name.ToString(), *ProjectName, *FormatAndPlatformName);
 							UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to override container '%ls' (format '%ls')",
@@ -1075,7 +1100,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
 					if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
 					{
-						if (*OverrideTarget != ContainerTarget)
+						const bool bIsInOverrideContainer = (*OverrideTarget == ContainerTarget);
+						// Drop unless this target file is the override container's canonical proxy.
+						const bool bIsCanonicalProxy = bIsInOverrideContainer &&
+							DoesTargetFileMatchCanonicalProxyName(*Iter, ContainerTarget->Name.ToString(), *ProjectName, FormatAndPlatformName);
+						if (!bIsCanonicalProxy)
 						{
 							UE_LOGF(LogIoStore, Display,
 								"Dropping shader library target '%ls' from container '%ls'; format '%ls' is overridden to container '%ls'",
