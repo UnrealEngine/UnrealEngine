@@ -10,44 +10,107 @@
 #include "VisualLogger/VisualLoggerCategoryFilter.h"
 #include "VisualLogger/VisualLoggerSettings.h"
 
-void UVisualLoggerUserSettings::ApplySettings() const
+namespace UE::VisualLogger::Private
 {
-	// Snapshot the registry once up front so the reset passes below can revert categories whose settings entry was just removed.
-	// Without this, removing an entry from either map (display or recording) would leave the registry holding the previously applied value forever - the per-side push loops below would not see the category and so would not overwrite it.
-	TArray<TPair<FName, uint32>> Registered;
-	FVisualLogger::SnapshotCategoryFilters(Registered);
-	const UE::VisualLogger::FCategoryFilterPackedState Defaults{};
+	// Shared "no user/project override" baseline used by both PushDefault*StateToRegistry helpers below.
+	// Matches the registry's fresh-registration semantics, so resetting a category reverts to the same word the runtime would assign on first touch.
+	static constexpr FCategoryFilterPackedState DefaultPackedState{};
+
+// All helpers below ultimately invoke AUTORTFM_DISABLE'd FVisualLogger statics or SaveConfig; matching the convention used for the public member setters in this class.
+AUTORTFM_DISABLE_BEGIN
+
+#if UE_DEBUG_RECORDING_ENABLED
+	// Commit the three recording-side fields (ShouldRecord / RecordingMaxVerbosity / RecordLabel) into the FVisualLogger runtime registry as one unit.
+	// Keeps the three setters in lockstep so a future field addition only needs to land here, not at every "push merged / effective state" call site.
+	static void PushRecordingStateToRegistry(const FName Name, const FVisualLoggerCategoryRecordingState& State)
+	{
+		FVisualLogger::SetCategoryShouldRecord(Name, State.bShouldRecord);
+		FVisualLogger::SetCategoryRecordingVerbosity(Name, State.GetRecordingMaxVerbosity());
+		FVisualLogger::SetCategoryRecordLabel(Name, State.bRecordLabel);
+	}
+
+	// Push the registry-baseline (FCategoryFilterPackedState::DefaultWord) recording state for a category.
+	// Used when neither user nor project map has an entry.
+	static void PushDefaultRecordingStateToRegistry(const FName Name)
+	{
+		FVisualLogger::SetCategoryShouldRecord(Name, DefaultPackedState.ShouldRecord());
+		FVisualLogger::SetCategoryRecordingVerbosity(Name, DefaultPackedState.GetRecordingMaxVerbosity());
+		FVisualLogger::SetCategoryRecordLabel(Name, DefaultPackedState.ShouldRecordLabel());
+	}
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
+	// Render-side counterpart to PushRecordingStateToRegistry.
+	// Same three-setter lockstep contract for the display-side fields.
+	static void PushRenderStateToRegistry(const FName Name, const FVisualLoggerCategoryDisplayState& State)
+	{
+		FVisualLogger::SetCategoryShouldRender(Name, State.bShouldRender);
+		FVisualLogger::SetCategoryRenderingVerbosity(Name, State.GetRenderingMaxVerbosity());
+		FVisualLogger::SetCategoryRenderLabel(Name, State.bRenderLabel);
+	}
+
+	static void PushDefaultRenderStateToRegistry(const FName Name)
+	{
+		FVisualLogger::SetCategoryShouldRender(Name, DefaultPackedState.ShouldRender());
+		FVisualLogger::SetCategoryRenderingVerbosity(Name, DefaultPackedState.GetRenderingMaxVerbosity());
+		FVisualLogger::SetCategoryRenderLabel(Name, DefaultPackedState.ShouldRenderLabel());
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+AUTORTFM_DISABLE_END
+} // namespace UE::VisualLogger::Private
+
+void UVisualLoggerUserSettings::ApplySettings() const
+{
+	// Snapshot the registry once up front so the reset passes in each side can revert categories whose settings entry was just removed.
+	// Without this, removing an entry from either map (display or recording) would leave the registry holding the previously applied value forever
+	// - the per-side push loops would not see the category and so would not overwrite it.
+	TArray<TPair<FName, uint32>> Registered;
+	FVisualLogger::SnapshotCategoryFilters(Registered);
+
+#if UE_DEBUG_RENDERING_ENABLED
+	ApplyRenderSettings(Registered);
+#endif
+#if UE_DEBUG_RECORDING_ENABLED
+	ApplyRecordingSettings(Registered);
+#endif
+}
+
+#if UE_DEBUG_RENDERING_ENABLED
+void UVisualLoggerUserSettings::ApplyRenderSettings(const TArray<TPair<FName, uint32>>& Registered) const
+{
+	using namespace UE::VisualLogger::Private;
+
 	// Push the primary toggle into the runtime atomic so the saved value wins over the runtime default (false) at editor startup.
 	FVisualLogger::SetUseVerbosityFilterWhenRenderingState(bUseVerbosityFilterWhenRendering);
 
 	// Hydrate the LOCAL FVisualLogger registry from persisted display state so the immediate-render path honors
 	// the saved per-category gates from the first frame, before any user UI interaction.
-	// Without this, the runtime registry boots from FCategoryFilterPackedState::DefaultWord (all bits on) and the trace-replay vs immediate-render paths
-	// can disagree until the user re-touches each row.
+	// Without this, the runtime registry boots from FCategoryFilterPackedState::DefaultWord whose render side
+	// defaults to OFF by design (see VisualLoggerCategoryFilter.h for the asymmetric record/render rationale).
+	// Any user-configured render override in DisplayCategoryStates would then silently differ from the registry until the user re-touches each row.
 	for (const TPair<FName, FVisualLoggerCategoryDisplayState>& Entry : DisplayCategoryStates)
 	{
-		FVisualLogger::SetCategoryShouldRender(Entry.Key, Entry.Value.bShouldRender);
-		FVisualLogger::SetCategoryRenderingVerbosity(Entry.Key, Entry.Value.GetRenderingMaxVerbosity());
-		FVisualLogger::SetCategoryRenderLabel(Entry.Key, Entry.Value.bRenderLabel);
+		PushRenderStateToRegistry(Entry.Key, Entry.Value);
 	}
 
 	// Reset render bits on categories that are registered but no longer in DisplayCategoryStates (entry removed via the editor UI or console).
 	// Render side has no project-tier counterpart, so a category absent from the user map has no override anywhere and falls back to DefaultWord.
 	for (const TPair<FName, uint32>& Row : Registered)
 	{
-		if (DisplayCategoryStates.Contains(Row.Key))
+		if (!DisplayCategoryStates.Contains(Row.Key))
 		{
-			continue;
+			PushDefaultRenderStateToRegistry(Row.Key);
 		}
-		FVisualLogger::SetCategoryShouldRender(Row.Key, Defaults.ShouldRender());
-		FVisualLogger::SetCategoryRenderingVerbosity(Row.Key, Defaults.GetRenderingMaxVerbosity());
-		FVisualLogger::SetCategoryRenderLabel(Row.Key, Defaults.ShouldRenderLabel());
 	}
+}
 #endif // UE_DEBUG_RENDERING_ENABLED
 
 #if UE_DEBUG_RECORDING_ENABLED
+void UVisualLoggerUserSettings::ApplyRecordingSettings(const TArray<TPair<FName, uint32>>& Registered) const
+{
+	using namespace UE::VisualLogger::Private;
+
 	// Recording-side merge: project default seeds, user override wins. Drive from this class so we don't depend on
 	// PostInitProperties order between the two settings CDOs (UDeveloperSettings does not guarantee a deterministic order across classes).
 	//
@@ -62,27 +125,21 @@ void UVisualLoggerUserSettings::ApplySettings() const
 	// Push the merged value for every category that has one.
 	for (const TPair<FName, FVisualLoggerCategoryRecordingState>& Entry : Merged)
 	{
-		FVisualLogger::SetCategoryShouldRecord(Entry.Key, Entry.Value.bShouldRecord);
-		FVisualLogger::SetCategoryRecordingVerbosity(Entry.Key, Entry.Value.GetRecordingMaxVerbosity());
-		FVisualLogger::SetCategoryRecordLabel(Entry.Key, Entry.Value.bRecordLabel);
+		PushRecordingStateToRegistry(Entry.Key, Entry.Value);
 	}
 
 	// Reset record bits on categories that have NO entry in either project or user maps but ARE registered.
 	// Resetting to FCategoryFilterPackedState::DefaultWord mirrors the "fresh registration baseline" the registry would assign on first touch,
 	// which is the right semantic when the user has expressed "I have no preference for this category".
-	// Uses the same Registered snapshot taken at the top of the function.
 	for (const TPair<FName, uint32>& Row : Registered)
 	{
-		if (Merged.Contains(Row.Key))
+		if (!Merged.Contains(Row.Key))
 		{
-			continue;
+			PushDefaultRecordingStateToRegistry(Row.Key);
 		}
-		FVisualLogger::SetCategoryShouldRecord(Row.Key, Defaults.ShouldRecord());
-		FVisualLogger::SetCategoryRecordingVerbosity(Row.Key, Defaults.GetRecordingMaxVerbosity());
-		FVisualLogger::SetCategoryRecordLabel(Row.Key, Defaults.ShouldRecordLabel());
 	}
-#endif // UE_DEBUG_RECORDING_ENABLED
 }
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
 void UVisualLoggerUserSettings::SetUseVerbosityFilterWhenRendering(const bool bEnable)
@@ -187,20 +244,15 @@ bool UVisualLoggerUserSettings::ResetCategoryRecordingOverride(const FName InCat
 	}
 
 	// Re-push the effective state for this single category so the runtime registry reflects the project default (if any) or the registry's DefaultWord immediately.
+	using namespace UE::VisualLogger::Private;
 	if (const TOptional<FVisualLoggerCategoryRecordingState> Effective = GetEffectiveRecordingState(InCategoryName); Effective.IsSet())
 	{
-		FVisualLogger::SetCategoryShouldRecord(InCategoryName, Effective->bShouldRecord);
-		FVisualLogger::SetCategoryRecordingVerbosity(InCategoryName, Effective->GetRecordingMaxVerbosity());
-		FVisualLogger::SetCategoryRecordLabel(InCategoryName, Effective->bRecordLabel);
+		PushRecordingStateToRegistry(InCategoryName, *Effective);
 	}
 	else
 	{
 		// No project default either - revert to the registry's hard-coded baseline.
-		using namespace UE::VisualLogger;
-		const FCategoryFilterPackedState Defaults{};  // DefaultWord
-		FVisualLogger::SetCategoryShouldRecord(InCategoryName, Defaults.ShouldRecord());
-		FVisualLogger::SetCategoryRecordingVerbosity(InCategoryName, Defaults.GetRecordingMaxVerbosity());
-		FVisualLogger::SetCategoryRecordLabel(InCategoryName, Defaults.ShouldRecordLabel());
+		PushDefaultRecordingStateToRegistry(InCategoryName);
 	}
 	return true;
 }
@@ -220,23 +272,18 @@ void UVisualLoggerUserSettings::ResetAllCategoryRecordingOverrides(const bool bS
 		SaveConfig();
 	}
 
-	using namespace UE::VisualLogger;
-	const FCategoryFilterPackedState Defaults{};
-	const UVisualLoggerSettings* ProjectSettings = GetDefault<UVisualLoggerSettings>();
+	// RecordingCategoryStates was just Reset()-ed above, so GetEffectiveRecordingState's user-override lookup always misses and falls through to the project-default tier (or nullopt).
+	// Shares the lookup/push shape with the single-category ResetCategoryRecordingOverride path.
+	using namespace UE::VisualLogger::Private;
 	for (const FName Category : AffectedCategories)
 	{
-		const FVisualLoggerCategoryRecordingState* ProjectEntry = ProjectSettings ? ProjectSettings->DefaultRecordingStates.Find(Category) : nullptr;
-		if (ProjectEntry)
+		if (const TOptional<FVisualLoggerCategoryRecordingState> Effective = GetEffectiveRecordingState(Category); Effective.IsSet())
 		{
-			FVisualLogger::SetCategoryShouldRecord(Category, ProjectEntry->bShouldRecord);
-			FVisualLogger::SetCategoryRecordingVerbosity(Category, ProjectEntry->GetRecordingMaxVerbosity());
-			FVisualLogger::SetCategoryRecordLabel(Category, ProjectEntry->bRecordLabel);
+			PushRecordingStateToRegistry(Category, *Effective);
 		}
 		else
 		{
-			FVisualLogger::SetCategoryShouldRecord(Category, Defaults.ShouldRecord());
-			FVisualLogger::SetCategoryRecordingVerbosity(Category, Defaults.GetRecordingMaxVerbosity());
-			FVisualLogger::SetCategoryRecordLabel(Category, Defaults.ShouldRecordLabel());
+			PushDefaultRecordingStateToRegistry(Category);
 		}
 	}
 }

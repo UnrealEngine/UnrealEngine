@@ -196,6 +196,15 @@ protected:
 #if WITH_EDITOR
 	AUTORTFM_DISABLE UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
+
+private:
+	//~ Per-side helpers invoked by ApplySettings; each owns one #if-gated map and shares the Registered snapshot so SnapshotCategoryFilters runs once per apply.
+#if UE_DEBUG_RENDERING_ENABLED
+	AUTORTFM_DISABLE void ApplyRenderSettings(const TArray<TPair<FName, uint32>>& Registered) const;
+#endif
+#if UE_DEBUG_RECORDING_ENABLED
+	AUTORTFM_DISABLE void ApplyRecordingSettings(const TArray<TPair<FName, uint32>>& Registered) const;
+#endif
 #endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 };
 
