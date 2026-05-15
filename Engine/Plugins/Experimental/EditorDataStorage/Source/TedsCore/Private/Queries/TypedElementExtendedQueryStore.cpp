@@ -19,6 +19,97 @@ namespace UE::Editor::DataStorage
 			TEXT("TEDS.Feature.UseTedsMatchFunction"), bUseTedsMatchFunction,
 			TEXT("Override the Mass query's match function to use the TEDS match function"),
 			ECVF_Default);
+
+		bool bDebugNullQueryInArchetypeMatchOverride = false;
+		static FAutoConsoleVariableRef CVarDebugNullQueryInArchetypeMatchOverride(
+			TEXT("TEDS.debug.NullQueryInArchetypeMatchOverride"), bDebugNullQueryInArchetypeMatchOverride,
+			TEXT("When enabled, log a detailed diagnostic scan whenever FTedsQueryArchetypeMatchOverride::Match is invoked "
+				"with a stale query handle, plus verbose Register/Unregister tracing for the TEDS query store. Off by default."),
+			ECVF_Default);
+
+		static const TCHAR* CallbackTypeToString(EQueryCallbackType Type)
+		{
+			switch (Type)
+			{
+			case EQueryCallbackType::None:              return TEXT("None");
+			case EQueryCallbackType::Processor:         return TEXT("Processor");
+			case EQueryCallbackType::ObserveAdd:        return TEXT("ObserveAdd");
+			case EQueryCallbackType::ObserveRemove:     return TEXT("ObserveRemove");
+			case EQueryCallbackType::PhasePreparation:  return TEXT("PhasePreparation");
+			case EQueryCallbackType::PhaseFinalization: return TEXT("PhaseFinalization");
+			default:                                    return TEXT("?");
+			}
+		}
+
+		// Walk every live FExtendedQuery looking for any relationship to a stale Match handle.
+		// Three symptoms are reported:
+		//   (1) Subquery adoption — a live processor query lists the stale handle in Description.Subqueries.
+		//   (2) Slot recycling   — a live entry occupies the same Idx at a different Gen. The Match override
+		//                          is closed over a stale Gen; the slot itself has been reused.
+		//   (3) No live owner    — the override fires from a Mass query slot the store no longer knows about.
+		static void LogStaleQueryDiagnosticScan(
+			FExtendedQueryStore& QueryStore,
+			FExtendedQueryStore::Handle StaleHandle)
+		{
+			UE_LOGF(LogEditorDataStorage, Error,
+				"[TEDS-QStore] Match: stale handle (Idx=%u Gen=%u, Packed=0x%016llx). Scanning the store for any related references...",
+				StaleHandle.Index(), StaleHandle.Generation(),
+				static_cast<unsigned long long>(StaleHandle.Packed()));
+
+			const uint64 StalePacked = StaleHandle.Packed();
+			const uint32 StaleIdx    = StaleHandle.Index();
+			const uint32 StaleGen    = StaleHandle.Generation();
+			int32 SubqueryReferenceCount = 0;
+			int32 RecycledSlotCount      = 0;
+			QueryStore.ListAliveEntries(
+				[StalePacked, StaleIdx, StaleGen, &SubqueryReferenceCount, &RecycledSlotCount]
+				(FExtendedQueryStore::Handle OwnerHandle, const FExtendedQuery& OwnerQuery)
+				{
+					auto FormatOwner = [&]() -> FString
+					{
+						const FString ProcessorClass = OwnerQuery.Processor.IsValid()
+							? OwnerQuery.Processor->GetClass()->GetName()
+							: FString(TEXT("<none>"));
+						return FString::Printf(
+							TEXT("(Idx=%u Gen=%u) Name='%s' Type=%s Processor=%s"),
+							OwnerHandle.Index(), OwnerHandle.Generation(),
+							*OwnerQuery.Description.Callback.Name.ToString(),
+							CallbackTypeToString(OwnerQuery.Description.Callback.Type),
+							*ProcessorClass);
+					};
+
+					// (1) Subquery reference.
+					for (int32 SubIdx = 0; SubIdx < OwnerQuery.Description.Subqueries.Num(); ++SubIdx)
+					{
+						if (static_cast<uint64>(OwnerQuery.Description.Subqueries[SubIdx]) == StalePacked)
+						{
+							UE_LOGF(LogEditorDataStorage, Error,
+								"[TEDS-QStore]   stale handle is held as subquery[%d] of live query %ls",
+								SubIdx, *FormatOwner());
+							++SubqueryReferenceCount;
+						}
+					}
+
+					// (2) Slot recycling.
+					if (OwnerHandle.Index() == StaleIdx && OwnerHandle.Generation() != StaleGen)
+					{
+						UE_LOGF(LogEditorDataStorage, Warning,
+							"[TEDS-QStore]   slot Idx=%u recycled: stale was Gen=%u, slot now holds %ls",
+							StaleIdx, StaleGen, *FormatOwner());
+						++RecycledSlotCount;
+					}
+				});
+
+			if (SubqueryReferenceCount == 0 && RecycledSlotCount == 0)
+			{
+				// (3) No live entry references this handle. The override is firing from a Mass query
+				// slot the store doesn't track, so the bug isn't in TEDS bookkeeping.
+				UE_LOGF(LogEditorDataStorage, Error,
+					"[TEDS-QStore]   no live FExtendedQuery references this handle. The Match override "
+					"is fired from a Mass query slot outside the TEDS store -- check whether a UMassProcessor "
+					"is being kept alive past its TEDS unregister, or a non-TEDS processor adopted this query.");
+			}
+		}
 	}
 	const FQueryDescription FExtendedQueryStore::EmptyDescription{};
 
@@ -90,8 +181,20 @@ namespace UE::Editor::DataStorage
 	bool FTedsQueryArchetypeMatchOverride::Match(const FMassArchetypeCompositionDescriptor& CompositionDescriptor) const
 	{
 		FExtendedQuery* Query = Environment.GetQueryStore().Get(QueryHandle);
-		if (UNLIKELY(!ensureAlwaysMsgf(Query != nullptr, TEXT("Invalid query discovered in Match function"))))
+		if (UNLIKELY(Query == nullptr))
 		{
+			UE_CLOGF(!Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Error,
+				"[TEDS-QStore] Match: stale handle (Idx=%u Gen=%u). "
+				"Enable cvar 'TEDS.debug.NullQueryInArchetypeMatchOverride' for a full diagnostic scan.",
+				QueryHandle.Index(), QueryHandle.Generation());
+
+			if (Private::bDebugNullQueryInArchetypeMatchOverride)
+			{
+				Private::LogStaleQueryDiagnosticScan(Environment.GetQueryStore(), QueryHandle);
+			}
+
+			ensureAlwaysMsgf(false, TEXT("Invalid query discovered in Match function (Idx=%u Gen=%u)"),
+				QueryHandle.Index(), QueryHandle.Generation());
 			PrintQueryCompositionToLog(CompositionDescriptor);
 			// Failing this is likely a result of subqueries of a processor being unregistered without the processor being unregistered.
 			return false;
@@ -173,6 +276,12 @@ namespace UE::Editor::DataStorage
 
 		if (!bContinueSetup)
 		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore] RegisterQuery FAILED setup (Idx=%u Gen=%u) Name='%ls' Type=%ls Subqueries=%d",
+				Result.Index(), Result.Generation(),
+				*StoredQuery.Description.Callback.Name.ToString(),
+				Private::CallbackTypeToString(StoredQuery.Description.Callback.Type),
+				StoredQuery.Description.Subqueries.Num());
 			// This will also make the handle invalid.
 			Queries.Remove(Result);
 		}
@@ -188,6 +297,28 @@ namespace UE::Editor::DataStorage
 
 				NativeQuery.SetArchetypeMatchOverride(Context);
 			}
+
+			if (Private::bDebugNullQueryInArchetypeMatchOverride)
+			{
+				const FString ProcessorClassName = StoredQuery.Processor.IsValid()
+					? StoredQuery.Processor->GetClass()->GetName()
+					: FString(TEXT("<none>"));
+				UE_LOGF(LogEditorDataStorage, Log,
+					"[TEDS-QStore] RegisterQuery (Idx=%u Gen=%u) Name='%ls' Type=%ls Processor=%ls Subqueries=%d",
+					Result.Index(), Result.Generation(),
+					*StoredQuery.Description.Callback.Name.ToString(),
+					Private::CallbackTypeToString(StoredQuery.Description.Callback.Type),
+					*ProcessorClassName,
+					StoredQuery.Description.Subqueries.Num());
+				for (int32 SubIdx = 0; SubIdx < StoredQuery.Description.Subqueries.Num(); ++SubIdx)
+				{
+					const QueryHandle SubPacked = StoredQuery.Description.Subqueries[SubIdx];
+					const Handle SubHandle(SubPacked);
+					UE_LOGF(LogEditorDataStorage, Log,
+						"[TEDS-QStore]   subquery[%d] (Idx=%u Gen=%u)",
+						SubIdx, SubHandle.Index(), SubHandle.Generation());
+				}
+			}
 		}
 
 		return Result;
@@ -197,8 +328,19 @@ namespace UE::Editor::DataStorage
 	{
 		if (FExtendedQuery* QueryData = Get(Query))
 		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore] UnregisterQuery (Idx=%u Gen=%u) Name='%ls' Type=%ls",
+				Query.Index(), Query.Generation(),
+				*QueryData->Description.Callback.Name.ToString(),
+				Private::CallbackTypeToString(QueryData->Description.Callback.Type));
 			UnregisterQueryData(Query, *QueryData, EntityManager, PhaseManager);
 			Queries.Remove(Query);
+		}
+		else
+		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore] UnregisterQuery: handle not alive (Idx=%u Gen=%u)",
+				Query.Index(), Query.Generation());
 		}
 	}
 
@@ -1413,6 +1555,9 @@ namespace UE::Editor::DataStorage
 		{
 			if (QueryData.Processor->IsA<UTypedElementQueryProcessorCallbackAdapterProcessorBase>())
 			{
+				UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+					"[TEDS-QStore]   UnregisterQueryData branch=DynamicProcessor (Idx=%u Gen=%u) Class=%ls",
+					Query.Index(), Query.Generation(), *QueryData.Processor->GetClass()->GetName());
 				PhaseManager.UnregisterDynamicProcessor(*QueryData.Processor);
 			}
 			else if (QueryData.Processor->IsA<UTypedElementQueryObserverCallbackAdapterProcessorBase>())
@@ -1421,6 +1566,9 @@ namespace UE::Editor::DataStorage
 					static_cast<UTypedElementQueryObserverCallbackAdapterProcessorBase*>(QueryData.Processor.Get());
 				if (ensure(Observer))
 				{
+					UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+						"[TEDS-QStore]   UnregisterQueryData branch=Observer (Idx=%u Gen=%u) Class=%ls",
+						Query.Index(), Query.Generation(), *QueryData.Processor->GetClass()->GetName());
 					EntityManager.GetObserverManager().RemoveObserverInstance(Observer->GetObservedType(), Observer->GetObservedOperations(), Observer);
 				}
 			}
@@ -1432,14 +1580,23 @@ namespace UE::Editor::DataStorage
 		}
 		else if (QueryData.Description.Callback.Type == EQueryCallbackType::PhasePreparation)
 		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore]   UnregisterQueryData branch=Preamble (Idx=%u Gen=%u)",
+				Query.Index(), Query.Generation());
 			UnregisterPreambleQuery(QueryData.Description.Callback.Phase, Query);
 		}
 		else if (QueryData.Description.Callback.Type == EQueryCallbackType::PhaseFinalization)
 		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore]   UnregisterQueryData branch=Postamble (Idx=%u Gen=%u)",
+				Query.Index(), Query.Generation());
 			UnregisterPostambleQuery(QueryData.Description.Callback.Phase, Query);
 		}
 		else
 		{
+			UE_CLOGF(Private::bDebugNullQueryInArchetypeMatchOverride, LogEditorDataStorage, Log,
+				"[TEDS-QStore]   UnregisterQueryData branch=NativeQuery.Clear (Idx=%u Gen=%u) -- subquery candidate",
+				Query.Index(), Query.Generation());
 			QueryData.NativeQuery.Clear();
 		}
 	}
