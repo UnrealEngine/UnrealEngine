@@ -11,6 +11,12 @@
 // When enabled, anim node clusters will output verbose logging
 #define UE_UAF_ENABLE_ANIM_NODE_CLUSTER_LOGGING 0
 
+// When enabled, anim node interface queries can be cached
+#define UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING 0
+
+// When enabled, we track more data when caching interface queries to detect false positives
+#define UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG 0
+
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 namespace UE::UAF
 {

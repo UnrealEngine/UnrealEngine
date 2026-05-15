@@ -8,7 +8,6 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFChooserPlayerNode)
 
@@ -29,6 +28,10 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 	}
 
 	AddChild(BlendStack.Get());
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	RegisterInterfaceCache(CachedTimelineInterface);
+#endif
 }
 
 FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData)
@@ -41,6 +44,10 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 	Transition = InData->Transition;
 	
 	AddChild(BlendStack.Get());
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	RegisterInterfaceCache(CachedTimelineInterface);
+#endif
 }
 
 void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context)
@@ -66,7 +73,11 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 		}
 	}
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
+#else
 	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+#endif
 	{
 		// @TODO: This won't work well with blendspaces and Motion Matching.
 		FUAFAnimNodeTimelineState TimelineState;
@@ -146,7 +157,11 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 		}
 		else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
 		{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
+#else
 			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+#endif
 			{
 				FUAFAnimNodeTimelineState TimelineState;
 				Timeline->GetTimelineState(TimelineState);
@@ -157,11 +172,6 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 			}
 		}
 	}
-}
-
-void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
-{
-	return BlendStack->GetInterface(Id, VisitorStack);
 }
 
 void FUAFChooserPlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

@@ -166,6 +166,41 @@ namespace UE::UAF
 		NodesPendingDestruction.Push(AnimNode);
 	}
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	void FUAFAnimGraphUpdateContext::InvalidateInterfaceCaches(const FUAFAnimNode& AnimNode)
+	{
+		const uint64 Fingerprint = FUAFAnimNodeInterfaceCache::MakeFingerprint(AnimNode);
+
+		// Iterate through all the cached interfaces within our current scope
+		// TODO: We can trivially test our Bloom Filters using SIMD
+		// TODO: We could aggregate Bloom Filters, say build a new filter by grouping them in chunks of 4
+		//       If the chunk doesn't match, we know none of the filters within match either
+		for (FUAFAnimNodeInterfaceCache* InterfaceCache : InterfaceCaches)
+		{
+			if (InterfaceCache->MaybeContainsFingerprint(Fingerprint))
+			{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+				if (!InterfaceCache->Contains(AnimNode))
+				{
+					UE_LOGF(LogAnimation, Warning, "False positive when invalidating a cached interface query.");
+				}
+#endif
+
+				// This interface query might have traversed this node, invalidate it just in case
+				InterfaceCache->Reset();
+			}
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+			else
+			{
+				// False negatives should never happen
+				checkf(!InterfaceCache->Contains(AnimNode), TEXT("False negative when invalidating a cached interface query."));
+				checkf(InterfaceCache->InterfacePtr == InterfaceCache->TargetNode->FindInterfaceImpl(InterfaceCache->InterfaceId, InterfaceCache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated here."));
+			}
+#endif
+		}
+	}
+#endif
+
 	TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
 	{
 		using namespace Private;
@@ -199,9 +234,38 @@ namespace UE::UAF
 #endif
 
 				UAF_TRACE_ANIMNODE(UpdateContext, CurrentNode);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+				// Append our interface caches before we update, that way if we trigger a topology change
+				// before we use our cached queries, they'll be invalidated
+				UpdateContext.NumInterfaceCacheStack.Add(UpdateContext.InterfaceCaches.Num());
+
+				if (FUAFAnimNodeInterfaceCache* Cache = CurrentNode->FirstInterfaceCache)
+				{
+					do
+					{
+						UpdateContext.InterfaceCaches.Add(Cache);
+
+						Cache = Cache->NextCachedInterface;
+					} while (Cache != nullptr);
+				}
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+				CurrentNode->ValidateInterfaceCaches();
+#endif
+#endif
 				
 				// Call PreUpdate before our children have the chance to update
 				CurrentNode->PreUpdate(UpdateContext);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+				CurrentNode->ValidateInterfaceCaches();
+
+				for (FUAFAnimNodeInterfaceCache* Cache : UpdateContext.InterfaceCaches)
+				{
+					checkf(Cache->InterfacePtr == Cache->TargetNode->FindInterfaceImpl(Cache->InterfaceId, Cache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated."));
+				}
+#endif
 
 #if DO_CHECK
 				CurrentNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
@@ -261,6 +325,10 @@ namespace UE::UAF
 			}
 			else
 			{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+				CurrentNode->ValidateInterfaceCaches();
+#endif
+
 				// We've already visited this node once, time to post-update
 				CurrentNode->PostUpdate(UpdateContext);
 				
@@ -284,6 +352,21 @@ namespace UE::UAF
 				{
 					checkf(Entry->Node->GetNumChildren() != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
 				}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+				// Trim our interface caches
+				const uint32 NumInterfaceCaches = UpdateContext.NumInterfaceCacheStack.Pop(EAllowShrinking::No);
+				UpdateContext.InterfaceCaches.SetNum(NumInterfaceCaches, EAllowShrinking::No);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+				CurrentNode->ValidateInterfaceCaches();
+
+				for (FUAFAnimNodeInterfaceCache* Cache : UpdateContext.InterfaceCaches)
+				{
+					checkf(Cache->InterfacePtr == Cache->TargetNode->FindInterfaceImpl(Cache->InterfaceId, Cache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated."));
+				}
+#endif
 #endif
 
 				// Now that we have been visited, we are no longer newly relevant

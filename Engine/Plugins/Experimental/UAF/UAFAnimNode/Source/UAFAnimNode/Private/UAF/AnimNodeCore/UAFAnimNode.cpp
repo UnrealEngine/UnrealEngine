@@ -64,6 +64,14 @@ namespace UE::UAF
 			ClusterHandle.Reset();
 		}
 #endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to reset an anim node without a live update context is not allowed."));
+			UpdateContext->InvalidateInterfaceCaches(*this);
+		}
+#endif
 	}
 
 	int32 FUAFAnimNode::AddChild(FUAFAnimNodePtr&& Child)
@@ -79,6 +87,14 @@ namespace UE::UAF
 			if (ClusterHandle.IsValid())
 			{
 				FUAFAnimNodeCluster::RemoveChildren(*this);
+			}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+			{
+				FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+				checkf(UpdateContext != nullptr, TEXT("Attempting to add a child without a live update context is not allowed."));
+				UpdateContext->InvalidateInterfaceCaches(*this);
 			}
 #endif
 		}
@@ -99,6 +115,14 @@ namespace UE::UAF
 			if (ClusterHandle.IsValid())
 			{
 				FUAFAnimNodeCluster::RemoveChildren(*this);
+			}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+			{
+				FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+				checkf(UpdateContext != nullptr, TEXT("Attempting to add a child without a live update context is not allowed."));
+				UpdateContext->InvalidateInterfaceCaches(*this);
 			}
 #endif
 		}
@@ -131,6 +155,14 @@ namespace UE::UAF
 		}
 #endif
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to remove a child without a live update context is not allowed."));
+			UpdateContext->InvalidateInterfaceCaches(*this);
+		}
+#endif
+
 		const int32 ChildIndex = Children.IndexOfByKey(Child);
 		check(ChildIndex != INDEX_NONE);
 
@@ -156,6 +188,14 @@ namespace UE::UAF
 				FUAFAnimNodeCluster::RemoveChildren(*this);
 			}
 #endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+			{
+				FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+				checkf(UpdateContext != nullptr, TEXT("Attempting to remove a child without a live update context is not allowed."));
+				UpdateContext->InvalidateInterfaceCaches(*this);
+			}
+#endif
 		}
 
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
@@ -165,7 +205,7 @@ namespace UE::UAF
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
 
-#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS || UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 		bool bTopologyChanged = false;
 #endif
 
@@ -175,7 +215,7 @@ namespace UE::UAF
 			checkf(!HasPreUpdated(), TEXT("Attempted to replace a child after PreUpdate has been called. Its children have already updated and queued their work."));
 #endif
 
-#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS || UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 			bTopologyChanged = true;
 #endif
 
@@ -187,7 +227,7 @@ namespace UE::UAF
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
 			Child->SetParent(this);
 
-#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS || UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 			bTopologyChanged = true;
 #endif
 		}
@@ -196,6 +236,15 @@ namespace UE::UAF
 		if (bTopologyChanged && ClusterHandle.IsValid())
 		{
 			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		if (bTopologyChanged)
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to replace a child without a live update context is not allowed."));
+			UpdateContext->InvalidateInterfaceCaches(*this);
 		}
 #endif
 
@@ -212,6 +261,14 @@ namespace UE::UAF
 		if (ClusterHandle.IsValid())
 		{
 			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to reset children without a live update context is not allowed."));
+			UpdateContext->InvalidateInterfaceCaches(*this);
 		}
 #endif
 
@@ -293,6 +350,124 @@ namespace UE::UAF
 		// Interface not found
 		return nullptr;
 	}
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	void* FUAFAnimNode::FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeInterfaceCache& Cache, EUAFAnimNodeSearchMode SearchMode)
+	{
+		if (!Cache.bIsRegistered)
+		{
+			UE_LOGF(LogAnimation, Warning, "Cannot use an anim node interface cache that hasn't been registered.");
+			return FindInterfaceImpl(Id, SearchMode);
+		}
+
+		uint64 NewBloomFilter = 0;
+		void* InterfaceResult = nullptr;
+
+		FUAFAnimNodeVisitorStack VisitorStack;
+		VisitorStack.Add(this);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+		Cache.TraversedNodes.Reset();
+#endif
+
+		while (!VisitorStack.IsEmpty())
+		{
+			FUAFAnimNode* AnimNode = VisitorStack.Pop(EAllowShrinking::No);
+			if (AnimNode == nullptr) [[unlikely]]
+			{
+				// Skip null entries
+				continue;
+			}
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+			Cache.TraversedNodes.Add(AnimNode);
+#endif
+
+			if (void* Result = AnimNode->GetInterface(Id, VisitorStack))
+			{
+				// Found our interface
+				InterfaceResult = Result;
+				break;
+			}
+
+			if (SearchMode == EUAFAnimNodeSearchMode::TraverseModifiers && !AnimNode->IsModifier())
+			{
+				// We've encountered a node that isn't a modifier, stop searching
+				break;
+			}
+
+			// TODO: Use topology rate of change property like cluster
+			if (!AnimNode->IsModifier())
+			{
+				// Anim nodes that don't have a fixed topology can invalidate our cached interface
+				const uint64 Fingerprint = FUAFAnimNodeInterfaceCache::MakeFingerprint(*AnimNode);
+
+				// Add this node to our Bloom Filter
+				NewBloomFilter |= Fingerprint;
+			}
+		}
+
+		// Cache whatever we found (could be nullptr)
+		Cache.TargetNode = this;
+		Cache.TraversalPathBloomFilter = NewBloomFilter;
+		Cache.InterfacePtr = InterfaceResult;
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+		Cache.InterfaceId = Id;
+		Cache.SearchMode = SearchMode;
+#endif
+
+		return InterfaceResult;
+	}
+
+	void FUAFAnimNode::RegisterInterfaceCache(FUAFAnimNodeInterfaceCache& Cache)
+	{
+#if DO_CHECK
+		checkf(PreUpdateCounter == 0, TEXT("Register(..) can only be called during node construction."));
+		checkf(!Cache.bIsRegistered, TEXT("Interface cache is already registered."));
+#endif
+
+		Cache.NextCachedInterface = FirstInterfaceCache;
+		Cache.bIsRegistered = true;
+		FirstInterfaceCache = &Cache;
+	}
+
+	void FUAFAnimNode::UnregisterInterfaceCache(FUAFAnimNodeInterfaceCache& Cache)
+	{
+		checkf(Cache.bIsRegistered, TEXT("Interface cache is not registered."));
+
+		FUAFAnimNodeInterfaceCache** RegistedCachePtrPtr = &FirstInterfaceCache;
+		FUAFAnimNodeInterfaceCache* RegistedCachePtr = FirstInterfaceCache;
+
+		while (RegistedCachePtr != nullptr)
+		{
+			if (RegistedCachePtr == &Cache)
+			{
+				break;
+			}
+
+			RegistedCachePtrPtr = &RegistedCachePtr->NextCachedInterface;
+			RegistedCachePtr = RegistedCachePtr->NextCachedInterface;
+		}
+
+		checkf(RegistedCachePtr != nullptr, TEXT("Cannot unregister a interface cache not registered to this node."));
+		*RegistedCachePtrPtr = RegistedCachePtr->NextCachedInterface;
+		Cache.bIsRegistered = false;
+	}
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+	void FUAFAnimNode::ValidateInterfaceCaches() const
+	{
+		FUAFAnimNodeInterfaceCache* Cache = FirstInterfaceCache;
+		while (Cache != nullptr)
+		{
+			checkf(Cache->InterfacePtr == Cache->TargetNode->FindInterfaceImpl(Cache->InterfaceId, Cache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated."));
+
+			Cache = Cache->NextCachedInterface;
+		}
+	}
+#endif
+#endif
 
 #if UAF_TRACE_ENABLED
 	FString FUAFAnimNode::GetDebugName() const

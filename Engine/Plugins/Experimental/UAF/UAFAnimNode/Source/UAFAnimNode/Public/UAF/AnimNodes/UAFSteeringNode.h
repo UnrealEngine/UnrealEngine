@@ -75,6 +75,11 @@ public:
 protected:
 	const FUAFSteeringNodeData* Data;
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	TUAFAnimNodeInterfaceCache<IUAFRootMotionProvider> CachedRootMotionProviderInterface;
+	TUAFAnimNodeInterfaceCache<IUAFAnimNodeTimeline> CachedTimelineInterface;
+#endif
+
 	FUAFSteeringAnimOp SteeringAnimOp;
 };
 }

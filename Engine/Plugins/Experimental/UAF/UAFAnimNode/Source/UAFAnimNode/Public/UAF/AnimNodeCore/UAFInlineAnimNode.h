@@ -30,6 +30,10 @@ namespace UE::UAF
 		[[nodiscard]] AnimNodeType* operator->();
 		[[nodiscard]] const AnimNodeType* operator->() const;
 
+		// Coerce to base type implicitly
+		[[nodiscard]] operator AnimNodeType& ();
+		[[nodiscard]] operator const AnimNodeType& () const;
+
 	private:
 		// The inline anim node we wrap
 		AnimNodeType Node;
@@ -62,5 +66,17 @@ namespace UE::UAF
 	inline const AnimNodeType* TUAFInlineAnimNode<AnimNodeType>::operator->() const
 	{
 		return &Node;
+	}
+
+	template <class AnimNodeType>
+	inline TUAFInlineAnimNode<AnimNodeType>::operator AnimNodeType& ()
+	{
+		return Node;
+	}
+
+	template <class AnimNodeType>
+	inline TUAFInlineAnimNode<AnimNodeType>::operator const AnimNodeType& () const
+	{
+		return Node;
 	}
 }

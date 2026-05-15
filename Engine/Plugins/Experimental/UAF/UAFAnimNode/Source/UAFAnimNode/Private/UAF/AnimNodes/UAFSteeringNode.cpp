@@ -27,6 +27,11 @@ FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FU
 	}
 
 	SetPostAnimOp(&SteeringAnimOp);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	RegisterInterfaceCache(CachedRootMotionProviderInterface);
+	RegisterInterfaceCache(CachedTimelineInterface);
+#endif
 }
 
 #if UAF_TRACE_ENABLED
@@ -64,6 +69,8 @@ void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 
 void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
+	SCOPED_NAMED_EVENT(AnimNode_Steering_PostUpdate, FColor::Red);
+
 	FUAFAnimNode::PostUpdate(GraphContext);
 
 	SteeringAnimOp.DeltaTime = GraphContext.GetDeltaTime();
@@ -71,8 +78,13 @@ void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	if (FUAFAnimNodePtr Child = GetChild())
 	{
 		// Update interfaces: they can change in PreUpdate for e.g. transitions
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>(CachedRootMotionProviderInterface);
+		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface);
+#else
 		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
 		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>();
+#endif
 	}
 }
 }

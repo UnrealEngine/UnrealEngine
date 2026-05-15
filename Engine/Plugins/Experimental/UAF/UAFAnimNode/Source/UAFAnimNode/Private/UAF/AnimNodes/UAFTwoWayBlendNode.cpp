@@ -51,6 +51,10 @@ namespace UE::UAF
 
 	void FUAFTwoWayBlendNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		const float PreviousAlphaValue = AlphaValue;
+#endif
+
 		AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
 		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
 
@@ -126,6 +130,14 @@ namespace UE::UAF
 				}
 			}
 		}
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		if ((PreviousAlphaValue < 0.5f) != (AlphaValue < 0.5f))
+		{
+			// Our alpha value passed the midpoint threshold which invalidates any cached queries
+			Context.InvalidateInterfaceCaches(*this);
+		}
+#endif
 	}
 
 	void FUAFTwoWayBlendNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)

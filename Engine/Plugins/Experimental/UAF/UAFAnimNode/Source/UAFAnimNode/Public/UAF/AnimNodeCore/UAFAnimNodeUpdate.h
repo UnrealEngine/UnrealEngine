@@ -7,6 +7,7 @@
 #include "LODPose.h"
 #include "UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -85,6 +86,11 @@ namespace UE::UAF
 		// Gets the Target Phase returning true if one has been set, and false otherwise
 		bool GetTargetPhase(float& OutTargetPhase) const;
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		// Invalidates any interface cache that traversed through the specified node
+		void InvalidateInterfaceCaches(const FUAFAnimNode& AnimNode);
+#endif
+
 #if DO_CHECK
 		// Debug counter used to enforce invariants
 		[[nodiscard]] uint32 GetUpdateCounter() const;
@@ -146,6 +152,14 @@ namespace UE::UAF
 
 		// The unscaled delta time used by the update pass
 		float UpdateDeltaTime = 0.0f;
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		// The list of interface caches currently in scope
+		TArray<FUAFAnimNodeInterfaceCache*> InterfaceCaches;
+
+		// A stack to keep track of how many interface caches each node has pushed
+		TArray<uint32> NumInterfaceCacheStack;
+#endif
 
 		FUAFAnimNodeReferenceCollector& GCReferences;
 

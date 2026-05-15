@@ -7,6 +7,7 @@
 #include "Templates/RefCounting.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeClusterHandle.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
@@ -103,6 +104,9 @@ namespace UE::UAF
 		// Note that if the node is already relevant, it cannot be made irrelevant until it updates
 		void HintNewlyRelevant(bool bIsNewlyRelevant);
 
+		// Returns whether or not this anim node is tagged as a modifier
+		[[nodiscard]] bool IsModifier() const;
+
 		// Returns the AnimOp to perform before our children evaluate theirs
 		[[nodiscard]] FUAFAnimOp* GetPreAnimOp();
 		[[nodiscard]] const FUAFAnimOp* GetPreAnimOp() const;
@@ -114,6 +118,10 @@ namespace UE::UAF
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node
 		template<typename InterfaceType> [[nodiscard]] InterfaceType* FindInterface(EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll);
 		template<typename InterfaceType> [[nodiscard]] const InterfaceType* FindInterface(EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll) const;
+
+		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node
+		template<typename InterfaceType> [[nodiscard]] InterfaceType* FindInterface(TUAFAnimNodeInterfaceCache<InterfaceType>& Cache, EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll);
+		template<typename InterfaceType> [[nodiscard]] const InterfaceType* FindInterface(TUAFAnimNodeInterfaceCache<InterfaceType>& Cache, EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll) const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node
 		// Nodes should implement this to return interfaces they support and/or to control the traversal order of their children
@@ -196,6 +204,16 @@ namespace UE::UAF
 		// Sets whether or not this node is a modifier
 		void SetIsModifier(bool bIsModifier);
 
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		// Registers an interface cache with this node
+		// Must be called within the node construction, before its first update
+		// Once registered, the cache will be tracked and invalidated automatically when the graph topology changes
+		UE_API void RegisterInterfaceCache(FUAFAnimNodeInterfaceCache& Cache);
+
+		// Unregisters an interface cache
+		UE_API void UnregisterInterfaceCache(FUAFAnimNodeInterfaceCache& Cache);
+#endif
+
 	private:
 		// Increments the reference count
 		// TRefCountPtr API
@@ -217,6 +235,13 @@ namespace UE::UAF
 
 		// Internal implementation of FindInterface call
 		UE_API void* FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMove);
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		UE_API void* FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeInterfaceCache& Cache, EUAFAnimNodeSearchMode SearchMove);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
+		UE_API void ValidateInterfaceCaches() const;
+#endif
+#endif
 
 		// A pointer to this node's parent
 		// This pointer is valid if the node is attached to a parent - do not modify directly, always call SetParent/ClearParent
@@ -233,6 +258,11 @@ namespace UE::UAF
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		// The cluster that contains us, if any
 		FUAFAnimNodeClusterHandle ClusterHandle;
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		// A linked list of registered interface caches
+		FUAFAnimNodeInterfaceCache* FirstInterfaceCache = nullptr;
 #endif
 
 		// Whether or not this node is a modifier
@@ -294,6 +324,8 @@ namespace UE::UAF
 		friend struct FUAFAnimNodeCluster;
 		friend struct FUAFAnimNodeUpdater;
 #endif
+
+		friend class FUAFAnimNodeInterfaceCache;
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
@@ -429,6 +461,11 @@ namespace UE::UAF
 		bIsNewlyRelevant |= bInIsNewlyRelevant;
 	}
 
+	inline bool FUAFAnimNode::IsModifier() const
+	{
+		return bIsModifier;
+	}
+
 	inline FUAFAnimOp* FUAFAnimNode::GetPreAnimOp()
 	{
 		return PreAnimOp;
@@ -500,6 +537,29 @@ namespace UE::UAF
 	inline const InterfaceType* FUAFAnimNode::FindInterface(EUAFAnimNodeSearchMode SearchMode) const
 	{
 		return const_cast<FUAFAnimNode*>(this)->FindInterface<InterfaceType>(SearchMode);
+	}
+
+	template<typename InterfaceType>
+	inline InterfaceType* FUAFAnimNode::FindInterface(TUAFAnimNodeInterfaceCache<InterfaceType>& Cache, EUAFAnimNodeSearchMode SearchMode)
+	{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		if (Cache.IsCached(*this)) [[likely]]
+		{
+			// The cached value should always match. If it doesn't, did you forget an explicit invalidate call?
+			checkf(Cache.InterfacePtr == FindInterfaceImpl(InterfaceType::InterfaceId, SearchMode), TEXT("Cached interface is stale and contains the wrong value."));
+			return static_cast<InterfaceType*>(Cache.InterfacePtr);
+		}
+
+		return static_cast<InterfaceType*>(FindInterfaceImpl(InterfaceType::InterfaceId, Cache, SearchMode));
+#else
+		return FindInterface<InterfaceType>(SearchMode);
+#endif
+	}
+
+	template<typename InterfaceType>
+	inline const InterfaceType* FUAFAnimNode::FindInterface(TUAFAnimNodeInterfaceCache<InterfaceType>& Cache, EUAFAnimNodeSearchMode SearchMode) const
+	{
+		return const_cast<FUAFAnimNode*>(this)->FindInterface<InterfaceType>(Cache, SearchMode);
 	}
 
 	inline void FUAFAnimNode::AddRef() const
