@@ -45,6 +45,7 @@ public:
 
 	inline void* Allocate(SIZE_T Size, uint32 Alignment)
 	{
+		Size = Align(Size, Alignment);
 		uint8* Out = Align(Cursor, Alignment);
 		if (Out + Size <= PageEnd)
 		{
@@ -62,10 +63,18 @@ public:
 		return Out;
 	}
 
+	template<typename T>
+	inline T* AllocateUninitialized(uint64 Num)
+	{
+		return static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+	}
+
+	// todo: rename CreateItems / CloneItems
+
 	template<typename T, typename... Ts>
 	inline T* AllocateArray(uint64 Num, Ts... ConstructorParams)
 	{
-		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		T* Out = AllocateUninitialized<T>(Num);
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
 			new (Out + Idx) T(ConstructorParams...);
@@ -76,7 +85,7 @@ public:
 	template<typename T>
 	inline T* CloneArray(uint64 Num, const T* In)
 	{
-		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		T* Out = AllocateUninitialized<T>(Num);
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
 			new (Out + Idx) T(In[Idx]);

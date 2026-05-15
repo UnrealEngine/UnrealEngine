@@ -18,8 +18,9 @@ class FEnumLoosener;
 struct FEnumTransformation;
 class FInstanceUpgrader;
 struct FMatchHelper;
+struct FMidDecomposedTarget;
 struct FOps;
-struct FStructDecomposition;
+class FItemExtractor;
 struct FVersionUpgrades;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -217,30 +218,75 @@ struct FOp
 	int32		NumInputs() const { return NumOptionalInputs + NumRequiredInputs; }
 };
 
+enum class EMatch : uint8 { Op, Decomp, Extract};
+
 union FMatchIdx
 {
-	uint16		Op;
-	uint16		Decomp;
+	uint16		Op;			// Indexes FVersionUpgrades::GetOps()
+	uint16		Decomp;		// Indexes FVersionUpgrades::GetDecompositions()
+	uint16		Extract;	// Indexes FInstanceUpgrader::Extraction->Members
+};
+
+// Note: Can be extended to at 14 bits using 2 bits for EMatch
+union FPartIdx
+{
+	uint8		Input;		// Indexes op input parameters (FIn)
+	uint8		Target;		// Indexes extraction targets (FDecomposedTarget)
 };
 
 struct FMemberMatch
 {
-	FLooseType	Type; // With Innermost.IsDecomposed == 0
-	FMatchIdx	Idx;
-	uint8		InputIdx;
-	uint8		Recipient;	// 0 = this, 1 = Outer, 2 = Outer->Outer, ...
+	FLooseType	Type;		// With Innermost.IsDecomposed == 0
+	FMatchIdx	Dest;
+	FPartIdx	Part;
+	EMatch		What;
+};
 
-	bool		Decomposes() const { return Recipient == DecomposeRecipient; }
+// Indexed by FPartIdx::Target
+struct FDecomposedTarget
+{
+	FMatchIdx	Dest;
+	FPartIdx 	Part;
+	EMatch		What : 2;			// Never EMatch::Decomp	
+	uint8		Optional : 1;
+	EAccess		Access : 5;			// Never EAccess::WholeValue
+	uint16		NumMembers;			// > 0
+};
 
-	static constexpr uint8 DecomposeRecipient = 0xFF;
+// Help access input struct members and enumerators in FMemberList order and upgrade/loosen them first
+struct FDecomposedSplit
+{
+	uint16		TotalMembers;		// Sum of members of all targets
+	uint8		NumTargets;			// Usually 1, unless >1 SomeMembers. Deducible from FVersionUpgrades matches.
+	uint8		LeaveSome : 1;		// 1 if all targets are EAccess::SomeMembers or EAccess::CopySomeMembers
+	uint8		IsRange : 1;
+};
+
+// Help access input enum enumerators in FEnumeratorList order
+struct FEnumDecomposition
+{
+	// const FEnumUpgrades*		Upgrades = nullptr;		// todo
+	TSet<FEnumeratorId>			InputOrder;				// empty for declared order (iota)
+	uint8						LeaveSome;				// always 0 for now, will be 1 if all targets are EAccess::[Copy]SomeMembers
+	uint8						NumTargets;				// always 1 for now
+	FDecomposedTarget			Target;
+	//FDecomposedTarget			Targets[0];				// todo
+};
+
+union FDecompositionPtr
+{
+	// Help access input struct members in FMemberList order and upgrade/loosen them first
+	// FVersionUpgrades has extra EMatch::Extract matches that reorders via FPartIdx
+	const FVersionUpgrades*		Struct;
+	const FEnumDecomposition*	Enum;
 };
 
 // Compiled upgrades for all versions of a particular struct
 struct FStructUpgrades
 {
-	//~FStructUpgrades(); // todo
+	//~FStructUpgrades(); // todo destroy Versions
 
-	FDeclId						Id;
+	FDeclId						Id;				// Skip now that Versions contain this info?
 	FDeclId						FinalId;		// Potentially renamed struct name
 	uint16						FinalVersion;	// Potentially renamed struct version
 	uint16						FirstVersion;	// First Relevant version
@@ -251,26 +297,29 @@ struct FStructUpgrades
 // Compiled upgrades for a particular struct version and set of overrides
 struct FVersionUpgrades
 {
-	//~FVersionUpgrades(); // todo: destroy decompositions
+	//~FVersionUpgrades(); // todo: drop-ref/destroy decompositions
 
-	uint32						OutputsOffset;		// Using offsets at the end to access Outputs faster
-	uint32						NumNames;			// Declared and renamed members, duplicated across versions for simplicity
+	uint32						OutputsOffset;			// Using offsets at the end to access Outputs faster
+	uint32						NumNames;				// Declared and renamed members, duplicated across versions for simplicity
 	uint32						NumMatches;
 	uint16						NumOps;
-	uint16						NumDecompositions;	// Struct / enum inputs with named members / enumerators / flags
-	uint16						NumRecompositions;	// Enum outputs with named enumerators / flags
-	uint16						NumOptionalInputs;	// Total optional inputs, enables type-checking missing optional inputs
-	FOptionalVersion			NextVersion;		// Next version for this OR renamed struct
-	FMiniSlice					NameMatches[0];		// #NumNames
+	uint16						NumDecompositions;		// Struct / enum inputs with named members / enumerators / flags
+	uint16						NumRecompositions;		// Enum outputs with named enumerators / flags
+	uint16						NumRecompositionIds;	
+	uint16						NumOptionalInputs;		// Total optional inputs, enables type-checking missing optional inputs
+	FDecomposedSplit			Split;					// Describes how members are split into decomposed parts
+	uint16						NextVersion;			// Next version for this OR renamed struct
+	FMiniSlice					NameMatches[0];			// #NumNames
 	
 	template<class T>
 	const T&					At(uint32 Offset) const		{ return *reinterpret_cast<const T*>(reinterpret_cast<const uint8*>(this) + Offset); }
 
 	const FMemberMatch*			GetMatches() const			{ return AlignPtr<FMemberMatch>(NameMatches + NumNames); }
 	const FOp*					GetOps() const				{ return AlignPtr<FOp>(GetMatches() + NumMatches); }
-	const uint32*				GetDecompOffsets() const	{ return AlignPtr<uint32>(GetOps() + NumOps); }
-	const FLooseParameter*		GetOptionalInputs()	const	{ return AlignPtr<FLooseParameter>(GetDecompOffsets() + NumDecompositions); }
+	const FDecompositionPtr*	GetDecompositions() const	{ return AlignPtr<FDecompositionPtr>(GetOps() + NumOps); }
+	const FLooseParameter*		GetOptionalInputs()	const	{ return AlignPtr<FLooseParameter>(GetDecompositions() + NumDecompositions); }
 	const uint16*				GetRecompJumps() const		{ return AlignPtr<uint16>(GetOptionalInputs() + NumOptionalInputs); }
+	const FDecomposedTarget*	GetDecompTargets() const	{ return &At<FDecomposedTarget>(OutputsOffset) - Split.NumTargets; }
 	const FOutParameter*		GetOutputs() const			{ return &At<FOutParameter>(OutputsOffset); }
 };
 
@@ -340,11 +389,11 @@ struct FTransformation
 // Cached derived schema metadata from a source batch
 struct FSourceSchemas
 {
-	uint32								NumStructs = 0;
-	const FSchemaBatch*					Batch = nullptr;
-	FInnerIds							RuntimeIds;
-	TArray<uint16>						StructVersions;
-	TBitArray<>							EnumFlagModes;
+	uint32						NumStructs = 0;
+	const FSchemaBatch*			Batch = nullptr;
+	FInnerIds					RuntimeIds;
+	TArray<uint16>				StructVersions;
+	TBitArray<>					EnumFlagModes;
 };
 
 // Cached info for upgrading all structs and enums in a source batch
@@ -364,28 +413,39 @@ struct FTransformations
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-using FLooseSchemaPtr = TUniquePtr<FLooseSchema>;
-
-// Help access input struct members in FStructMemberNames order and upgrade/loosen them first
-struct FStructDecomposition
+// Home for FIn of "polyary" (>1 inputs) ops
+struct FInputDependencies
 {
-	FDeclId						Id;
-	uint16						Version;
-	TSet<FParameterId>			InputOrder;				// empty for declared order (iota)
-	const FStructUpgrades*		Upgrades = nullptr;
-	FLooseSchemaPtr				InputSchema;
-};
-
-// Help access input enum enumerators in FEnumMembers order
-struct FEnumDecomposition
-{
-	// const FEnumUpgrades*		Upgrades = nullptr;		// todo
-	TSet<FEnumeratorId>			InputOrder;				// empty for declared order (iota)
+	int32						MissingRequired;
+	int32						MissingOptional;
+	FIn							Inputs[0];
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Home for all outputs
+// Temporary home for partial members extracted from inner structs til they are inputted
+union FExtractedInput
+{
+	FInputDependencies			Struct;
+	TArrayView<FIn*>			StructItems;
+};
+
+struct FInstanceInfo
+{
+	FDeclId						Id;
+	uint16						Version;
+	FParameterId				Name;		// Only set when decomposing / extracting members from an FInstanceUpgrader
+};
+
+struct IExtractor
+{
+	virtual void Take(FDecomposedTarget Target, uint8 TargetIdx, FInstanceInfo Inner, FLooseMember* Members) = 0;
+	virtual ~IExtractor() = default;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Home for all op outputs
 class FOutputStack
 {
 	FOut* const					Data;
@@ -408,6 +468,8 @@ struct FOutputScope
 	const FOuts					Outputs;
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 // Helps print some loose types on top of the FDebugIds API
 class FDebugPrinter : public FDebugIds
 {
@@ -421,6 +483,8 @@ public:
 	FString						Print(FEnumId Id, FEnumeratorId Name) const	{ return Print(LooseIds.Get(Id).Resolve(Name)); }
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 // Context for upgrading a source batch
 struct FBatchContext
 {
@@ -429,67 +493,74 @@ struct FBatchContext
 	FScratchAllocator&			Scratch;
 	const FIdIndexerBase&		Ids;
 	FLooseIndexers&				LooseIds; // RenameMembers can index new names
-	const FLooseType			Obsolete;
+	const FLooseType			UnknownType;
 	const FSchemaBatchId		Batch; 
 	FOutputStack				OutputStack;
 	FContext					OpCtx;
 	FDebugPrinter				Debug;
 };
 
-// Home for FIn of "polyary" (>1 inputs) ops
-struct FInputDependencies
+struct FExtractionContext
 {
-	int32						MissingRequired;
-	int32						MissingOptional;
-	FIn							Inputs[0];
-};
+	FDecomposedSplit			Split;
+	IExtractor&					Outer;
+	FLooseMember				Members[0];
 
-// Owner of an instance upgrader that might overload and steal inputs
-struct FOuter
-{
-	FInstanceUpgrader*			Instance = nullptr;
+	uint16*						GetTargetCounters()			{ return reinterpret_cast<uint16*>(Members + Split.TotalMembers); }
+	uint16&						GetTargetCounter(uint8 Idx) { check(Idx < Split.NumTargets); return GetTargetCounters()[Idx]; }
 };
 
 // Upgrades a single struct instance
-class FInstanceUpgrader
+class FInstanceUpgrader final : public IExtractor
 {
 	UE_NONCOPYABLE(FInstanceUpgrader);
+	friend FItemExtractor;
 
 	FBatchContext&					Ctx;
-	const FStructUpgrades&			Struct;
-	const FVersionUpgrades*			Current = nullptr;
-	FOuter				 			Outer;
+	const FStructUpgrades*			Struct = nullptr;			// Null for decompositions
+	FInstanceInfo					Info;						// This could be in a union with Struct
+	const FVersionUpgrades*			Current = nullptr;			// Never null
+	bool							bUntypedOutcome = false;	// Unknown types and intermediate versions lack known schema
 	const uint32					NumNames;
-	FOptionalVersion				Limit;						// Unimplemented
-	bool							bUntypedOutcome = false;	// Obsolete types and intermediate versions lack known schema
 	uint16							FirstPartialOpIdx = 0xFFFF;	// First "polyary" (>1 inputs) op idx, Flush() opt
 	uint8*							NameToScanIndices;			// #NumNames - note: wont fly all the way, should support loop around + track used matches
 	TArrayView<FInputDependencies*>	PartialInputs;				// #Max(NumOps) for versions with polyary ops
 	TArrayView<FLooseMember>		Outcome;					// #NumNames, initialized by Expect()
 	TArray<FLooseMember>			Mismatches;
+
+	FExtractionContext*				Extraction = nullptr;
 	
 	void							Expect(const FLooseSchema* Target);
 	void							Feed(FLooseMemberReader&& SourceMembers);
 	void							Feed(TConstArrayView<FLooseMember> LooseMembers);
-	void							Give(FLooseType Type, FLooseValue Value);
-	void							Give(FLooseType Type, FLooseValue Value, FMatchHelper Helper);
-	FLooseValue						Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx);
-	void							Decompose(FLooseType Type, FLooseNestedRange Range, const void* Decomp);
-	FLooseValue						Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
-	FLooseValue						Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
-	FLooseValue						Decompose(FStructMember Input, const FStructDecomposition& Decomp);
-	TArrayView<FLooseMember>		Decompose(FStructView Input, const FStructDecomposition& Decomp, FParameterId Name, EMismatch& OutMismatch);
+	void							Dispatch(FLooseType Type, FLooseValue Value);
+	void							Dispatch(FLooseType Type, FLooseValue Value, FMatchHelper Helper);
+
+	void							Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx);
+	void							Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
+	FRangeData						Decompose(FLooseType Type, FLooseRange Value, const FEnumDecomposition& Decomp);
+	FEnumIndexData					Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
+	void							Decompose(FLooseType Type, FLooseValue Value, const FVersionUpgrades& Decomp);
+	void							Decompose(FLooseType Type, FLooseRange Value, const FVersionUpgrades& Decomp, FItemExtractor& To);
+	FLooseValue						Decompose(FStructMember Input, const FVersionUpgrades& Decomp, IExtractor& To);
+	TArrayView<FLooseMember>		Decompose(FStructView Input, const FVersionUpgrades& Decomp, FParameterId Name, EMismatch& OutMismatch);
+
+	void							Redispatch(FLooseType Type, FLooseValue Remains);
+	
 	FEnumIndexData					Reorder(FEnumeratorData Input, const TSet<FEnumeratorId>& Order, bool bFlagMode);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
 	FEnumIndexData					Reorder(FEnumeratorIdSet Flags, const TSet<FEnumeratorId>& Order);
+	virtual void					Take(FDecomposedTarget Target, uint8 TargetIdx, FInstanceInfo Inner, FLooseMember* Members) override;
+	void							Take(FDecomposedTarget Target, FLooseType Type, FLooseValue Value);
+	EAccess							Extract(FMemberMatch Match, FLooseValue Value);
 	void							Input(FMemberMatch Match, FLooseValue Value);
 	void							Stash(FLooseType Type, FLooseValue Value);
-	void							Run(FOp Op, const FIn* Inputs, uint8 Recipient);
-	FOuter							Resolve(uint8 Recipient);
+	void							Run(FOp Op, const FIn* Inputs);
 	void							Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Expected);
 	FEnumeratorData					Recompose(FEnumIndexData In, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Recompose(FRangeData Out, uint64 Num, uint8 Depth, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Flush();
+	void							Flush(FExtractionContext& Ext);
 	FLooseStruct					Finish(EMismatch& OutMismatch);
 
 	FString							Print(FParameterId Parameter) const;
@@ -497,17 +568,20 @@ class FInstanceUpgrader
 	template<class T> FString		Print(T Item) const { return Ctx.Debug.Print(Item); }
 	
 public:
-	FInstanceUpgrader(FBatchContext& Ctx, const FStructUpgrades& Upgrades, uint16 Version);
+	FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades& Upgrades, uint16 Version);
+	FInstanceUpgrader(FBatchContext& InCtx, const FVersionUpgrades& Upgrades, FInstanceInfo Nfo, IExtractor* Outer);
 	
 	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch);
 	FLooseStruct					Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch);
-	FStructMember					Upgrade(FStructMember In, const FLooseSchema* To, FOuter InOuter = {});
+	FLooseStruct					Upgrade(FStructMember In);
+	FStructMember					Upgrade(FStructMember In, const FLooseSchema* To);
 
 	void							Reuse(); // Todo: Optimization for upgrading range-of-structs
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+using FLooseSchemaPtr = TUniquePtr<FLooseSchema>;
 struct FSchemaCache
 {
 	const FLooseSchema*					Obtain(FDeclId Id, const IDeclarations& Types, FParameterIndexer& ParamIds);
@@ -550,10 +624,11 @@ struct FHistory
 	void								Erase(FStructId Id);
 
 private:
-	void								CompileStruct(TArrayView<FOpsPtr> AllOps);
-	void								Link(TConstArrayView<FOpsPtr> Committed);
-	void								Link(FDeclId Compiled);
-	void								Link(FStructDecomposition& Dependency);
+	void								CompileStruct(TArrayView<FOpsPtr> AllVersions);
+	void								Link(const FOps& Version);
+	FDecompositionPtr					Link(FLooseParameter Input, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops);
+	const FVersionUpgrades*				Link(FStructId Id, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops, FLooseType Type);
+	const FEnumDecomposition*			Link(FEnumId Id, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops);
 };
 
 } // namespace PlainProps::Upgrade

@@ -96,7 +96,8 @@ static constexpr uint8 MaxRangeNesting = (uint8(1) << LooseRangeBits) - 1; // To
 struct FLooseType
 {
 	uint8				OptionalParameter : 1 = 0;
-	uint8				NumRanges : LooseRangeBits + /* reserved */ 1 = 0;
+	uint8				SomeMembersParameter : 1 = 0;
+	uint8				NumRanges : LooseRangeBits = 0;
 	FInnermostType		InnermostType = InnermostStaticStruct;
 	uint16				InnermostVersion = 0;
 	FOptionalInnerId	InnermostId;
@@ -108,15 +109,16 @@ struct FLooseType
 	bool				InnermostIsStruct() const		{ return InnermostType.Kind == EInnermostKind::Struct; } 
 	bool				InnermostIsEnum() const			{ return InnermostType.Kind == EInnermostKind::Enum; } 
 
+
 	bool				Compare(FLooseType O) const		{ return WithoutMetadata().AsInt() == O.WithoutMetadata().AsInt(); }
 	bool				CompareAll(FLooseType O) const	{ return AsInt() == O.AsInt(); }
-	FLooseType			WithoutMetadata() const			{ return {0, NumRanges, InnermostType, InnermostVersion, InnermostId}; }
+	FLooseType			WithoutMetadata() const			{ return {0, 0, NumRanges, InnermostType, InnermostVersion, InnermostId}; }
 private:
 	uint64				AsInt() const					{ return BitCast<uint64>(*this); }
 };
 
 template<Arithmetic T>
-inline constexpr FLooseType ReflectLoose = { 0, 0, ReflectInnermost<T>, 0, NoId };
+inline constexpr FLooseType ReflectLoose = { 0, 0, 0, ReflectInnermost<T>, 0, NoId };
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -141,13 +143,13 @@ struct FEnumeratorId
 // Set of FEnumeratorId, each matching an enum flag name
 struct FEnumeratorIdSet
 {
-	uint64				Bits = 0;		// <= 64 FEnumeratorId flag names are inlined
+	uint64				Bits = 0;			// <= 64 FEnumeratorId flag names are inlined
 };
 
 union FEnumeratorData
 {
-	FEnumeratorId		Flat = {};		// Loose enumerator name (without integer value)
-	FEnumeratorIdSet	Flags;			// Loose set of enumerator flag names without integer value
+	FEnumeratorId		Flat = {};			// Loose enumerator name (without integer value)
+	FEnumeratorIdSet	Flags;				// Loose set of enumerator flag names without integer value
 };
 
 // Temporary format used to access individual named enumerators during Op execution
@@ -185,35 +187,37 @@ union FEnumData
 
 union FEnumRange
 {
-	const void*				Source = nullptr;		// Integers source values matching the innermost enum schema
-	FEnumLooseData*			Loose;				
+	const void*			Source = nullptr;	// Integers source values matching the innermost enum schema
+	FEnumLooseData*		Loose;				
 };
 
 union FStructRange
 {
-	const void*				Source = nullptr;		// Skippable slice of the FIRST source FStructView, not the range of structs
-	FLooseValue*			Loose;
+	const void*			Source = nullptr;	// Skippable slice of the FIRST source FStructView, not the range of structs
+	FLooseValue*		Loose;
 };
 
 union FArithmeticRange
 {
-	const void*				Source = nullptr;
-	void*					Loose;
+	const void*			Source = nullptr;
+	void*				Loose;
 };
 
 union FRangeData
 {
-	FArithmeticRange		Arithmetics = {};
-	FEnumRange				Enums;
-	FStructRange			Structs;
-	FLooseNestedRange*		Ranges; 
+	FArithmeticRange	Arithmetics = {};
+	FEnumRange			Enums;
+	FStructRange		Structs;
+	FLooseNestedRange*	Ranges; 
 };
 
 struct FLooseNestedRange
 {
-	uint64					Num = 0;
-	FRangeData				Data;
+	uint64				Num = 0;
+	FRangeData			Data;
 };
+
+using FLooseRange = FLooseNestedRange;
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -235,14 +239,14 @@ union FLooseData
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EMismatch : uint8 { No, Inners, Inputs, Type, Duplicate, Surplus, Missing };
+enum class EMismatch : uint8 { No, Inners, Inputs, Type, Duplicate, Surplus, Unlisted, Missing  };
 
 struct FLooseMetadata
 {
 	uint8				IsSet = 0;
 	uint8				IsSourceRange : 1 = 0;
 	uint8				IsFullyUpgraded : 1 = 0;
-	EMismatch			Mismatch : 6 = EMismatch::No;	// Only need 4 bits currently but want all bits initialized
+	EMismatch			Mismatch : 6 = EMismatch::No;	// Only need 3-4 bits but want all bits initialized
 	FParameterId		Name;
 	FOptionalSchemaId	InnermostSchema;				// Set if innermost is source struct/enum
 	uint64				Num = 0;						// Range items, loose struct members or inner members / enumerators during op execution
