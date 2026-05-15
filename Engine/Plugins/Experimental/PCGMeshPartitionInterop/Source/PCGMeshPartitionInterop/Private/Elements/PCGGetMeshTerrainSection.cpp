@@ -5,6 +5,7 @@
 #include "Data/PCGMeshTerrainSectionData.h"
 
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGModule.h"
 #include "Elements/PCGActorSelector.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -15,6 +16,7 @@
 #include "MeshPartitionCompiledSection.h"
 
 #if WITH_EDITOR
+#include "PCGMeshPartitionInteropModule.h"
 #include "Data/PCGMeshPartitionSelectionKey.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "MeshPartitionEditorComponent.h"
@@ -117,6 +119,36 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		auto BoundsCheck = [](const AActor*) -> bool { return true; };
 
 		TArray<AActor*> MeshPartitionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
+
+		// While a partition's preview sections are rebuilding, the existing actors are still valid but queued for destruction once the new build completes.
+		// Emitting them now would feed downstream consumers actors that go null mid-execution. Check again next tick.
+		for (AActor* PartitionActor : MeshPartitionActors)
+		{
+			AMeshPartition* MeshPartition = Cast<AMeshPartition>(PartitionActor);
+			if (!MeshPartition)
+			{
+				continue;
+			}
+
+			UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+			if (EditorComponent && EditorComponent->IsAnyPreviewSectionBuildActive())
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Mesh partition '%ls' has an active preview section build; deferring.", *MeshPartition->GetName());
+
+				InContext->bIsPaused = true;
+
+				FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = InContext->GetOrCreateHandle()]()
+				{
+					FPCGContext::FSharedContext<FPCGContext> SharedContext(ContextHandle);
+					if (FPCGContext* ContextPtr = SharedContext.Get())
+					{
+						ContextPtr->bIsPaused = false;
+					}
+				});
+
+				return false;
+			}
+		}
 
 		FPCGDynamicTrackingHelper DynamicTracking;
 		DynamicTracking.EnableAndInitialize(InContext, /*NumKeysPerActor=*/2 * MeshPartitionActors.Num());
