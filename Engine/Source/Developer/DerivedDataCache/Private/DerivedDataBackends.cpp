@@ -537,9 +537,9 @@ private:
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
 		TSharedRef<FDerivedDataCacheStatsNode> Stats = MakeShared<FDerivedDataCacheStatsNode>();
-		if (RootCache)
+		if (Hierarchy)
 		{
-			RootCache->LegacyStats(Stats.Get());
+			Hierarchy->LegacyStats(Stats.Get());
 		}
 		return Stats;
 	}

@@ -10,6 +10,7 @@
 #include "Misc/MonotonicTime.h"
 #include "Templates/DontCopy.h"
 
+class FDerivedDataCacheStatsNode;
 class FText;
 struct FDerivedDataCacheResourceStat;
 
@@ -214,6 +215,7 @@ public:
 	virtual ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
 	virtual void DestroyStats(ICacheStoreStats* Stats) = 0;
 
+	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const = 0;
 	virtual void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const = 0;
 
 	virtual void SetShuttingDown() = 0;

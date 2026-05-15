@@ -99,11 +99,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
-	{
-		InnerCache->LegacyStats(OutNode);
-	}
-
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const final;
 
 private:

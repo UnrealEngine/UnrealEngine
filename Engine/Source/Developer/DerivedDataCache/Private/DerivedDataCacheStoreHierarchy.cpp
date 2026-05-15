@@ -64,6 +64,7 @@ public:
 	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
 	void DestroyStats(ICacheStoreStats* Stats) final;
 
+	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const final;
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final;
 
 	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
@@ -101,8 +102,6 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 	template <typename PutRequestType, typename GetRequestType> struct TBatchParams;
 	using FCacheRecordBatchParams = TBatchParams<FCachePutRequest, FCacheGetRequest>;
@@ -1629,8 +1628,22 @@ static void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStor
 	OutNode.SetTotalPhysicalSize(Stats.TotalPhysicalSize);
 }
 
-void FCacheStoreHierarchy::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
+void FCacheStoreHierarchy::LegacyStats(FDerivedDataCacheStatsNode& OutNode) const
 {
+#if ENABLE_COOK_STATS
+	FDerivedDataCacheUsageStats AggregateUsageStats;
+	{
+		TUniqueLock StatsLock(CacheStats.Mutex);
+		for (const TUniquePtr<FCacheBucketStats>& Bucket : CacheStats.BucketStats)
+		{
+			TUniqueLock BucketLock(Bucket->Mutex);
+			AggregateUsageStats.GetStats.Combine(Bucket->GetStats);
+			AggregateUsageStats.PutStats.Combine(Bucket->PutStats);
+		}
+	}
+	OutNode.UsageStats.Add(FString(), MoveTemp(AggregateUsageStats));
+#endif
+
 	TSharedLock Lock(NodesMutex);
 	OutNode.Children.Reserve(Nodes.Num());
 	for (const FCacheStoreNode& Node : Nodes)

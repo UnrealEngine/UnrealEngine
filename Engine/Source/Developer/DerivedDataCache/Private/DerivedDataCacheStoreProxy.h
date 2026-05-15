@@ -67,6 +67,11 @@ public:
 		OuterOwner.DestroyStats(Stats);
 	}
 
+	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const override
+	{
+		OuterOwner.LegacyStats(OutNode);
+	}
+
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const override
 	{
 		OuterOwner.LegacyResourceStats(OutStats);

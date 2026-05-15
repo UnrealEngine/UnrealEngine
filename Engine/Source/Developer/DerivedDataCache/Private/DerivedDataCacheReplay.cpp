@@ -100,11 +100,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
-	{
-		InnerCache->LegacyStats(OutNode);
-	}
-
 	void SetReader(FCacheReplayReader&& Reader)
 	{
 		ReplayReader = MoveTemp(Reader);
