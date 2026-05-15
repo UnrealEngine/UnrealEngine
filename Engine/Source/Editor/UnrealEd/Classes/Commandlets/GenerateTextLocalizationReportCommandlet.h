@@ -45,5 +45,6 @@ private:
 	FString GatherTextConfigPath;
 	FString SectionName;
 	FString CmdlineTimeStamp;
+	bool bRunningInPreview = false;
 
 };
