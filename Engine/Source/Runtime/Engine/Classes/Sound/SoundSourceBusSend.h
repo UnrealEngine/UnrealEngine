@@ -68,19 +68,11 @@ struct FSoundSourceBusSendInfo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BusSend, meta = (EditCondition = "SourceBusSendLevelControlMethod == ESourceBusSendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
 
-	/** When enabled, applies a one-pole lowpass filter to this send at LPFCutoffFrequency Hz. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
-	uint8 bEnableLPFCutoff : 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> LPFCutoffFrequency;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableLPFCutoff"))
-	float LPFCutoffFrequency;
-
-	/** When enabled, applies a one-pole highpass filter to this send at HPFCutoffFrequency Hz. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
-	uint8 bEnableHPFCutoff : 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableHPFCutoff"))
-	float HPFCutoffFrequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> HPFCutoffFrequency;
 
 	FSoundSourceBusSendInfo()
 		: SourceBusSendLevelControlMethod(ESourceBusSendLevelControlMethod::Manual)
@@ -91,10 +83,6 @@ struct FSoundSourceBusSendInfo
 		, MaxSendLevel(1.0f)
 		, MinSendDistance(100.0f)
 		, MaxSendDistance(1000.0f)
-		, bEnableLPFCutoff(0)
-		, LPFCutoffFrequency(20000.0f)
-		, bEnableHPFCutoff(0)
-		, HPFCutoffFrequency(20.0f)
 	{
 	}
 };
