@@ -1321,7 +1321,7 @@ namespace UnrealBuildTool
 
 			// If we are the editor we want to be precise to ensure more consistent data generation across builds.
 			// Programs may get used as child processes for data generation.
-			if (FPSemantics == FPSemanticsMode.Default)
+			if (FPSemantics == FPSemanticsMode.Default && Target.DefaultBuildSettings >= BuildSettingsVersion.V7)
 			{
 				if (Target.Type == TargetType.Editor || Target.Type == TargetType.Program)
 				{
