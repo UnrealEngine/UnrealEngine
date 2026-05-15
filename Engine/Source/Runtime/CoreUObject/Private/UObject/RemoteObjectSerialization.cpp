@@ -617,7 +617,8 @@ public:
 		Info.Id = ObjPtr.GetRemoteId();
 		if (ObjPtr)
 		{
-			if (ObjPtr.GetResidence() == EResidence::Local)
+			const EResidence ObjResidence = ObjPtr.GetResidence();
+			if (ObjResidence == EResidence::Local)
 			{
 				Info.Object = ObjPtr.Get();
 
@@ -632,7 +633,7 @@ public:
 			}
 			else
 			{
-				checkf(!Info.Id.IsAsset(), TEXT("Non-local asset %s"), *Info.Id.ToString(ERemoteIdToStringVerbosity::PathName));
+				checkf(!Info.Id.IsAsset(), TEXT("%s asset %s"), EnumToString(ObjResidence), *Info.Id.ToString(ERemoteIdToStringVerbosity::PathName));
 				Info.Type = ERemoteReferenceType::IdOnly;
 			}
 		}

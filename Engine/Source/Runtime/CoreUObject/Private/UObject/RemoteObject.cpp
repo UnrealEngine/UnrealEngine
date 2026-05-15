@@ -382,6 +382,8 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	{
 		UE_LOGF(LogRemoteObject, VeryVerbose, "Setting residence for %ls %ls to %ls", *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
 
+		checkf(Residence == EResidence::Local || !Stub->Id.IsAsset(), TEXT("Trying to mark %s as %s. Assets can only be Local."),
+			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName), EnumToString(Residence));
 		checkf(Residence != EResidence::LocalNotReady || Stub->MigratedData, TEXT("Setting residence for %s to LocalNotReady is only possible if the stub references migrated data"), 
 			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName));
 		checkf(Residence == EResidence::LocalNotReady || !Stub->MigratedData, TEXT("Setting residence for %s to %s is only possible if the stub does NOT reference migrated data"), 
