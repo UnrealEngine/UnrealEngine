@@ -11,7 +11,7 @@
 // Constraint type for pair constraints
 // TODO: Probably need to store more info in order to capture non-floor constraints that aren't Full
 UENUM(BlueprintType)
-enum class ERelativeIKVertexConstraintType : uint8
+enum class ERelativeIKNodeConstraintType : uint8
 {
 	Full = 0,
 	Normal = 1,
@@ -19,14 +19,14 @@ enum class ERelativeIKVertexConstraintType : uint8
 	Default = Full,
 };
 
-// Represents a single body or prop vertex at a single bone
-// NOTE: Multiple edges can reference a vertex
+// Graph node, a single body or prop (vert per-edge/framedata) at a single bone
+// NOTE: Multiple edges can reference a node
 USTRUCT(BlueprintType)
-struct FRelativeIKVertInfo
+struct FRelativeIKNodeInfo
 {
 	GENERATED_BODY()
-	
-	// Bone name associated with this vert
+
+	// Bone name associated with this node
 	UPROPERTY()
 	FName BoneName = NAME_None;
 	// Local body/prop transform
@@ -43,31 +43,32 @@ struct FRelativeIKVertInfo
 	bool bAllowScale = false;
 };
 
-// Represents one vertex in body/prop constraint pair
+// Represents one endpoint of an edge: the node this end of the edge attaches to.
+// Two FRelativeIKEdgeNodeInfo entries per edge (EdgeNodeIdx = 2*EdgeIdx + [0,1])
 USTRUCT(BlueprintType)
-struct FRelativeIKVertEdgeInfo
+struct FRelativeIKEdgeNodeInfo
 {
 	GENERATED_BODY()
-	
-	// Vertex info index
+
+	// Node info index
 	UPROPERTY()
-	int8 VertInfoIndex = INDEX_NONE;
+	int8 NodeIndex = INDEX_NONE;
 };
 
 USTRUCT(BlueprintType)
 struct FRelativeIKPairInfo
 {
 	GENERATED_BODY()
-	
-	// NOTE: No vertedge references since we always organize edges/pair verts as VertEdgeIdx = 2*EdgeIdx + [0,1]
-	
+
+	// NOTE: No edge-node references since we always organize edges/pair endpoints as EdgeNodeIdx = 2*EdgeIdx + [0,1]
+
 	// Does this edge contribute to pelvic motion op
 	UPROPERTY()
 	bool bContributeToPelvisMotion = false;
-	// Constraint type of this pair, constraint type is always on the fixed vertex (currently 2*EdgeIdx + 1)
+	// Constraint type of this pair, constraint type is always on the fixed node (currently 2*EdgeIdx + 1)
 	// TODO: Can/should we allow interacting constraints (e.g. movable planar constraints, etc.)
 	UPROPERTY()
-	ERelativeIKVertexConstraintType ConstraintType = ERelativeIKVertexConstraintType::Full;
+	ERelativeIKNodeConstraintType ConstraintType = ERelativeIKNodeConstraintType::Full;
 	// Plane normal for planar constraints (currently fixed) in local bone/body space
 	UPROPERTY()
 	FVector3f PlaneNormal = FVector3f::ZeroVector;
@@ -77,25 +78,30 @@ USTRUCT(BlueprintType)
 struct FRelativeIKGraphInfo
 {
 	GENERATED_BODY()
-	
-	// Per vertex info (one per-goal/bone etc.)
+
+	// TODO: Compute (crc32) hash on framedata during bake
+	// A (semi-)unique ID for detecting anim change/reset
 	UPROPERTY()
-	TArray<FRelativeIKVertInfo> Verts;
-	// Per edge info, defines constraint pairs (EdgeIdx = VertEdgeIdx % 2)
+	uint32 UID = 0;
+
+	// Per node info (one per-goal/bone etc.)
+	UPROPERTY()
+	TArray<FRelativeIKNodeInfo> Nodes;
+	// Per edge info, defines constraint pairs (EdgeIdx = EdgeNodeIdx / 2)
 	UPROPERTY()
 	TArray<FRelativeIKPairInfo> Edges;
-	// Per vert-edge info (2 per-edge, VertEdgeIdx = 2*EdgeIdx + [0 or 1])
-	// TODO: Currently just ties back to vert info, can simplify to int if don't need more data
+	// Per edge-node info (2 per-edge, EdgeNodeIdx = 2*EdgeIdx + [0 or 1])
+	// TODO: Currently just ties back to node info, can simplify to int if don't need more data
 	UPROPERTY()
-	TArray<FRelativeIKVertEdgeInfo> VertEdges;
+	TArray<FRelativeIKEdgeNodeInfo> EdgeNodes;
 };
 
 USTRUCT(BlueprintType)
 struct FRelativeIKFrameData
 {
 	GENERATED_BODY()
-	
-	// Matches VertEdges (2 per-edge, frame local ref points)
+
+	// Matches EdgeNodes (2 per-edge, frame local ref points)
 	UPROPERTY()
 	TArray<FVector3f> LocalPairPts;
 };

@@ -3,11 +3,13 @@
 #include "RelativeBodyBakeUtils.h"
 
 #include "AnimPose.h"
+#include "IndexTypes.h"
+#include "SkeletalMeshAttributes.h"
+#include "TriangleTypes.h"
 #include "Animation/AnimSequence.h"
 #include "Distance/DistTriangle3Triangle3.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "IndexTypes.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -17,8 +19,6 @@
 #include "RelativePropsAnimModifier.h"
 #include "RelativeBodyUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "SkeletalMeshAttributes.h"
-#include "TriangleTypes.h"
 
 // ---------------------------------------------------------------------------
 // FMeshAndTree
@@ -44,10 +44,10 @@ void FMeshTreeHelper::UpdateVerts(const TArray<FVector>& UpdatedVerts)
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-// Append a graph vert plus its parallel BakeMeshData and BakeFloorEdge slots in lockstep.
+// Append a graph node plus its parallel BakeMeshData and BakeFloorEdge slots in lockstep.
 // Mesh source is default-constructed; caller fills it (typically via BuildMeshSource).
-// bRequestsFloor sets the per-vert opt-in for the 2nd-pass floor edge emission.
-int32 AddBakeVert(
+// bRequestsFloor sets the per-node opt-in for the 2nd-pass floor edge emission.
+int32 AddBakeNode(
 	FBakeData& BakeData,
 	const FName BoneName,
 	const FTransform& OffsetTfm,
@@ -56,10 +56,10 @@ int32 AddBakeVert(
 	bool bAllowScale,
 	bool bRequestsFloor = false)
 {
-	const int32 GraphIdx = BakeData.AttributeGraph.Verts.Num();
+	const int32 GraphIdx = BakeData.AttributeGraph.Nodes.Num();
 	BakeData.BakeMeshData.AddDefaulted();
 	BakeData.BakeFloorEdge.Add(bRequestsFloor);
-	BakeData.AttributeGraph.Verts.Add({
+	BakeData.AttributeGraph.Nodes.Add({
 		BoneName,
 		OffsetTfm,
 		bIsFixed,
@@ -69,17 +69,17 @@ int32 AddBakeVert(
 	return GraphIdx;
 }
 
-// Append a graph edge (FRelativeIKPairInfo + two FRelativeIKVertEdgeInfo slots).
-// Centralizes the int8 truncation site for VertInfoIndex.
+// Append a graph edge (FRelativeIKPairInfo + two FRelativeIKEdgeNodeInfo slots).
+// Centralizes the int8 truncation site for NodeIndex.
 int32 AddBakeEdge(
 	FBakeData& BakeData,
-	int32 VertA,
-	int32 VertB,
-	ERelativeIKVertexConstraintType ConstraintType,
+	int32 NodeA,
+	int32 NodeB,
+	ERelativeIKNodeConstraintType ConstraintType,
 	FVector3f PlaneNormal = FVector3f::ZeroVector)
 {
-	checkf(VertA >= 0 && VertA <= 127 && VertB >= 0 && VertB <= 127,
-		TEXT("AddBakeEdge: VertInfoIndex is int8; VertA=%d VertB=%d out of [0,127]"), VertA, VertB);
+	checkf(NodeA >= 0 && NodeA <= 127 && NodeB >= 0 && NodeB <= 127,
+		TEXT("AddBakeEdge: NodeIndex is int8; NodeA=%d NodeB=%d out of [0,127]"), NodeA, NodeB);
 
 	FRelativeIKGraphInfo& Graph = BakeData.AttributeGraph;
 	const int32 EdgeIdx = Graph.Edges.Num();
@@ -88,18 +88,18 @@ int32 AddBakeEdge(
 	Edge.ConstraintType = ConstraintType;
 	Edge.PlaneNormal = PlaneNormal;
 
-	Graph.VertEdges.AddDefaulted_GetRef().VertInfoIndex = static_cast<int8>(VertA);
-	Graph.VertEdges.AddDefaulted_GetRef().VertInfoIndex = static_cast<int8>(VertB);
+	Graph.EdgeNodes.AddDefaulted_GetRef().NodeIndex = static_cast<int8>(NodeA);
+	Graph.EdgeNodes.AddDefaulted_GetRef().NodeIndex = static_cast<int8>(NodeB);
 
 	return EdgeIdx;
 }
 
-// Populate a FBakeVertMeshSource from a mesh description. IncludeVerts limits which mesh
+// Populate a FBakeNodeMeshSource from a mesh description. IncludeVerts limits which mesh
 // verts are emitted; an empty array means "all verts" (sparse-mesh safe via FVertexID iteration).
 // Tris are remapped to local indices and filtered to those whose three verts were all emitted.
 // Skin weights are emitted only when bIncludeSkinWeights is true (static props pass false).
 void BuildMeshSource(
-	FBakeVertMeshSource& OutMeshSource,
+	FBakeNodeMeshSource& OutMeshSource,
 	FMeshDescription& MeshDesc,
 	int32 AnimSourceIdx,
 	const TArray<int32>& IncludeVerts,
@@ -256,7 +256,7 @@ int32 BuildBoneBodyMaps(
 
 
 // Create graph data (body-body/prop-body) edges for all pairs. All body-body pairs first
-void BuildBodyVertsAndPairs(
+void BuildBodyNodesAndPairs(
 	FBakeData& OutBakeData,
 	FMeshDescription& MeshDesc,
 	const UPhysicsAsset* PhysAsset,
@@ -335,7 +335,7 @@ void BuildBodyVertsAndPairs(
 		}
 	}
 	
-	// Emit one graph vert per non-ignored body, with skinned mesh source
+	// Emit one graph node per non-ignored body, with skinned mesh source
 	TArray<int32> BodyToGraphMap;
 	BodyToGraphMap.Init(INDEX_NONE, NumBodies);
 	for (int32 BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
@@ -351,7 +351,7 @@ void BuildBodyVertsAndPairs(
 			continue;
 		}
 
-		const int32 GraphVertIdx = AddBakeVert(
+		const int32 GraphNodeIdx = AddBakeNode(
 			OutBakeData,
 			BoneName,
 			ComputeBodyOffsetTfm(PhysAsset, BoneName, 0),
@@ -359,9 +359,9 @@ void BuildBodyVertsAndPairs(
 			false,
 			false,
 			bBakeFloor);
-		BodyToGraphMap[BodyIdx] = GraphVertIdx;
+		BodyToGraphMap[BodyIdx] = GraphNodeIdx;
 
-		FBakeVertMeshSource& NewMeshSource = OutBakeData.BakeMeshData[GraphVertIdx];
+		FBakeNodeMeshSource& NewMeshSource = OutBakeData.BakeMeshData[GraphNodeIdx];
 		BuildMeshSource(
 			NewMeshSource,
 			MeshDesc,
@@ -398,24 +398,24 @@ void BuildBodyVertsAndPairs(
 				continue;
 			}
 
-			const int32 VertA = BodyToGraphMap[BodyIdxA];
-			const int32 VertB = BodyToGraphMap[BodyIdxB];
-			if (VertA == INDEX_NONE || VertB == INDEX_NONE)
+			const int32 NodeA = BodyToGraphMap[BodyIdxA];
+			const int32 NodeB = BodyToGraphMap[BodyIdxB];
+			if (NodeA == INDEX_NONE || NodeB == INDEX_NONE)
 			{
 				continue;
 			}
 
 			// Always put domain (fixed) side first
-			int32 OutVertA = VertA;
-			int32 OutVertB = VertB;
+			int32 OutNodeA = NodeA;
+			int32 OutNodeB = NodeB;
 
 			if (BodyIsDomain[BodyIdxB])
 			{
-				OutVertA = VertB;
-				OutVertB = VertA;
+				OutNodeA = NodeB;
+				OutNodeB = NodeA;
 			}
 
-			AddBakeEdge(OutBakeData, OutVertA, OutVertB, ERelativeIKVertexConstraintType::Full);
+			AddBakeEdge(OutBakeData, OutNodeA, OutNodeB, ERelativeIKNodeConstraintType::Full);
 		}
 	}
 
@@ -425,8 +425,8 @@ void BuildBodyVertsAndPairs(
 // Tri-tri nearest contact between two FMeshTreeHelper via BVH-BVH descent
 FContactResult SampleTriTri(
 	const FBakeData& Data,
-	TArray<FMeshTreeHelper>& VertTrees,
-	const TArray<FTransform>& VertTfms,
+	TArray<FMeshTreeHelper>& NodeTrees,
+	const TArray<FTransform>& NodeTfms,
 	int32 EdgeIdx,
 	double ContactThreshold)
 {
@@ -438,17 +438,17 @@ FContactResult SampleTriTri(
 	
 	const FRelativeIKGraphInfo& GraphData = Data.AttributeGraph;
 	
-	const int32 VertA = GraphData.VertEdges[2*EdgeIdx+0].VertInfoIndex;
-	const int32 VertB = GraphData.VertEdges[2*EdgeIdx+1].VertInfoIndex;
+	const int32 NodeA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+	const int32 NodeB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 	
-	FMeshTreeHelper& TreeA = VertTrees[VertA];
-	FMeshTreeHelper& TreeB = VertTrees[VertB];
+	FMeshTreeHelper& TreeA = NodeTrees[NodeA];
+	FMeshTreeHelper& TreeB = NodeTrees[NodeB];
 	if (TreeA.Tris.IsEmpty() || TreeB.Tris.IsEmpty())
 	{
 		return Result;
 	}
 
-	const FTransform BtoA = VertTfms[VertB] * VertTfms[VertA].Inverse();
+	const FTransform BtoA = NodeTfms[NodeB] * NodeTfms[NodeA].Inverse();
 	TFunction<FVector3d(const FVector3d&)> TransformF = [&BtoA](const FVector3d& P)
 	{
 		return BtoA.TransformPosition(P);
@@ -473,14 +473,14 @@ FContactResult SampleTriTri(
 	UE::Geometry::FTriangle3d BTri;
 
 	const FIntVector& TaIdx = TreeA.Tris[Pair.A];
-	ATri.V[0] = VertTfms[VertA].TransformPosition(TreeA.Verts[TaIdx.X]);
-	ATri.V[1] = VertTfms[VertA].TransformPosition(TreeA.Verts[TaIdx.Y]);
-	ATri.V[2] = VertTfms[VertA].TransformPosition(TreeA.Verts[TaIdx.Z]);
+	ATri.V[0] = NodeTfms[NodeA].TransformPosition(TreeA.Verts[TaIdx.X]);
+	ATri.V[1] = NodeTfms[NodeA].TransformPosition(TreeA.Verts[TaIdx.Y]);
+	ATri.V[2] = NodeTfms[NodeA].TransformPosition(TreeA.Verts[TaIdx.Z]);
 
 	const FIntVector& TbIdx = TreeB.Tris[Pair.B];
-	BTri.V[0] = VertTfms[VertB].TransformPosition(TreeB.Verts[TbIdx.X]);
-	BTri.V[1] = VertTfms[VertB].TransformPosition(TreeB.Verts[TbIdx.Y]);
-	BTri.V[2] = VertTfms[VertB].TransformPosition(TreeB.Verts[TbIdx.Z]);
+	BTri.V[0] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.X]);
+	BTri.V[1] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.Y]);
+	BTri.V[2] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.Z]);
 	
 	UE::Geometry::FDistTriangle3Triangle3d TriDist{ATri, BTri};
 	const double ChkDist = TriDist.GetSquared();
@@ -503,11 +503,11 @@ FContactResult SampleTriTri(
 	return Result;
 }
 
-// Plane-projection nearest contact between A's mesh and a plane anchored at VertP with PlaneNormal in P-local frame.
+// Plane-projection nearest contact between A's mesh and a plane anchored at NodeP with PlaneNormal in P-local frame.
 FContactResult SampleTriPlane(
 	const FBakeData& Data,
-	const TArray<FMeshTreeHelper>& VertTrees,
-	const TArray<FTransform>& VertTfms,
+	const TArray<FMeshTreeHelper>& NodeTrees,
+	const TArray<FTransform>& NodeTfms,
 	int32 EdgeIdx)
 {
 	FContactResult Result{
@@ -518,10 +518,10 @@ FContactResult SampleTriPlane(
 	
 	const FRelativeIKGraphInfo& GraphData = Data.AttributeGraph;
 	
-	const int32 VertA = GraphData.VertEdges[2*EdgeIdx+0].VertInfoIndex;
-	const int32 VertP = GraphData.VertEdges[2*EdgeIdx+1].VertInfoIndex;
+	const int32 NodeA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+	const int32 NodeP = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 	
-	const FMeshTreeHelper& TreeA = VertTrees[VertA];
+	const FMeshTreeHelper& TreeA = NodeTrees[NodeA];
 	if (TreeA.Verts.IsEmpty())
 	{
 		return Result;
@@ -533,7 +533,7 @@ FContactResult SampleTriPlane(
 		return Result;
 	}
 
-	const FTransform AtoP = VertTfms[VertA] * VertTfms[VertP].Inverse();
+	const FTransform AtoP = NodeTfms[NodeA] * NodeTfms[NodeP].Inverse();
 
 	// First-encountered tie-break matches the old FindLowestIndex (Algo::MinElement) behaviour.
 	int32 BestIdx = INDEX_NONE;
@@ -558,8 +558,8 @@ FContactResult SampleTriPlane(
 	const FVector ChosenInP = AtoP.TransformPosition(ChosenInA);
 	const FVector PointOnPlaneInP = ChosenInP - BestProj * PlaneNormalP;
 
-	Result.Point1 = VertTfms[VertA].TransformPosition(ChosenInA);
-	Result.Point2 = VertTfms[VertP].TransformPosition(PointOnPlaneInP);
+	Result.Point1 = NodeTfms[NodeA].TransformPosition(ChosenInA);
+	Result.Point2 = NodeTfms[NodeP].TransformPosition(PointOnPlaneInP);
 	Result.bFound = true;
 	
 	return Result;
@@ -568,9 +568,9 @@ FContactResult SampleTriPlane(
 static void ProcessSampleEdges(
 	FRelativeIKFrameData& OutFrameData,
 	const FBakeData& BakeData,
-	TArray<FMeshTreeHelper>& VertTrees,
-	const TArray<FTransform>& VertTfms,
-	const TArray<FTransform>& VertBoneTfms,
+	TArray<FMeshTreeHelper>& NodeTrees,
+	const TArray<FTransform>& NodeTfms,
+	const TArray<FTransform>& NodeBoneTfms,
 	double ContactThreshold)
 {
 	const FRelativeIKGraphInfo& GraphData = BakeData.AttributeGraph;
@@ -583,13 +583,13 @@ static void ProcessSampleEdges(
 		const FRelativeIKPairInfo& EdgeInfo = GraphData.Edges[EdgeIdx];
 
 		FContactResult Contact;
-		if (EdgeInfo.ConstraintType == ERelativeIKVertexConstraintType::Normal)
+		if (EdgeInfo.ConstraintType == ERelativeIKNodeConstraintType::Normal)
 		{
-			Contact = SampleTriPlane(BakeData, VertTrees, VertTfms, EdgeIdx);
+			Contact = SampleTriPlane(BakeData, NodeTrees, NodeTfms, EdgeIdx);
 		}
 		else
 		{
-			Contact = SampleTriTri(BakeData, VertTrees, VertTfms, EdgeIdx, ContactThreshold);
+			Contact = SampleTriTri(BakeData, NodeTrees, NodeTfms, EdgeIdx, ContactThreshold);
 		}
 		
 		if (!Contact.bFound)
@@ -597,10 +597,10 @@ static void ProcessSampleEdges(
 			continue;
 		}
 		
-		const int32 VertIdxA = GraphData.VertEdges[2*EdgeIdx+0].VertInfoIndex;
-		const int32 VertIdxB = GraphData.VertEdges[2*EdgeIdx+1].VertInfoIndex;
-		OutFrameData.LocalPairPts[2*EdgeIdx+0] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point1, VertIdxA, BakeData, VertBoneTfms[VertIdxA]));
-		OutFrameData.LocalPairPts[2*EdgeIdx+1] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point2, VertIdxB, BakeData, VertBoneTfms[VertIdxB]));
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		OutFrameData.LocalPairPts[2*EdgeIdx+0] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point1, NodeIdxA, BakeData, NodeBoneTfms[NodeIdxA]));
+		OutFrameData.LocalPairPts[2*EdgeIdx+1] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point2, NodeIdxB, BakeData, NodeBoneTfms[NodeIdxB]));
 	}
 }
 
@@ -608,14 +608,14 @@ static void ProcessSampleEdges(
 // FRelativeBodyBakeUtils helpers for buliding bake data
 // ---------------------------------------------------------------------------
 
-// Emit one prop graph vert (attach-bone semantics), its mesh source, and prop-body edges
-// connecting it to each pre-existing body vert. Floor opt-in is recorded on the prop 
+// Emit one prop graph node (attach-bone semantics), its mesh source, and prop-body edges
+// connecting it to each pre-existing body node. Floor opt-in is recorded on the prop 
 void AppendPropToBakeData(
 	FBakeData& OutBakeData,
 	const FPropsInfo& PropInfo,
 	USkeletalMesh* CharSkelMesh,
 	const FReferenceSkeleton& CharRefSkel,
-	int32 NumBodyVerts,
+	int32 NumBodyNodes,
 	bool bBakeFloor)
 {
 	FMeshDescription* PropMesh = PropInfo.GetMeshDescription(0);
@@ -666,8 +666,8 @@ void AppendPropToBakeData(
 		});
 	}
 
-	// Emit prop graph vert + its mesh source
-	const int32 PropGraphIdx = AddBakeVert(
+	// Emit prop graph node + its mesh source
+	const int32 PropGraphIdx = AddBakeNode(
 		OutBakeData,
 		AttachBone,
 		AttachTfm,
@@ -683,10 +683,10 @@ void AppendPropToBakeData(
 		{},
 		bAnimated);
 
-	// Emit prop-body edges (one edge per pre-existing body vert)
-	for (int32 BodyVertIdx = 0; BodyVertIdx < NumBodyVerts; ++BodyVertIdx)
+	// Emit prop-body edges (one edge per pre-existing body node)
+	for (int32 BodyNodeIdx = 0; BodyNodeIdx < NumBodyNodes; ++BodyNodeIdx)
 	{
-		AddBakeEdge(OutBakeData, PropGraphIdx, BodyVertIdx, ERelativeIKVertexConstraintType::Full);
+		AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeIKNodeConstraintType::Full);
 	}
 }
 
@@ -719,7 +719,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	}
 
 	const FReferenceSkeleton& CharRefSkel = SkelMesh->GetRefSkeleton();
-	BuildBodyVertsAndPairs(
+	BuildBodyNodesAndPairs(
 		OutBakeData,
 		MeshDesc,
 		PhysAsset,
@@ -729,7 +729,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		ContactBodyNames,
 		false);
 
-	const int32 NumBodyVerts = OutBakeData.AttributeGraph.Verts.Num();
+	const int32 NumBodyNodes = OutBakeData.AttributeGraph.Nodes.Num();
 
 	for (const FPropsInfo& PropInfo : Props)
 	{
@@ -738,19 +738,19 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			PropInfo,
 			SkelMesh,
 			CharRefSkel,
-			NumBodyVerts,
+			NumBodyNodes,
 			bBakeFloor);
 	}
 
-	// Add floor vert/edges if any requests
+	// Add floor node/edges if any requests
 	if (OutBakeData.BakeFloorEdge.Find(true) == INDEX_NONE)
 	{
 		return;
 	}
 	
-	// Floor vert
-	const int32 NumGraphVerts = OutBakeData.AttributeGraph.Verts.Num();
-	int32 FloorVertIdx = AddBakeVert(
+	// Floor node
+	const int32 NumGraphNodes = OutBakeData.AttributeGraph.Nodes.Num();
+	int32 FloorNodeIdx = AddBakeNode(
 		OutBakeData,
 		FName("Floor"),
 		FTransform::Identity,
@@ -759,15 +759,15 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		false,
 		false);
 	
-	// Add floor edges for verts requesting them
-	for (int32 GraphVertIdx = 0; GraphVertIdx < NumGraphVerts; ++GraphVertIdx)
+	// Add floor edges for nodes requesting them
+	for (int32 GraphNodeIdx = 0; GraphNodeIdx < NumGraphNodes; ++GraphNodeIdx)
 	{
-		if (!OutBakeData.BakeFloorEdge[GraphVertIdx])
+		if (!OutBakeData.BakeFloorEdge[GraphNodeIdx])
 		{
 			continue;
 		}
 		
-		AddBakeEdge(OutBakeData,GraphVertIdx,FloorVertIdx, ERelativeIKVertexConstraintType::Normal, FVector3f::UpVector);
+		AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeIKNodeConstraintType::Normal, FVector3f::UpVector);
 	}
 }
 
@@ -777,12 +777,12 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 
 FVector FRelativeBodyBakeUtils::ToUnitBodySpace(
 	const FVector& WorldContactPoint,
-	int32 GraphVertIdx,
+	int32 GraphNodeIdx,
 	const FBakeData& BakeData,
 	const FTransform& BoneWorldTfm)
 {
 	FRelativeBodyTransform Tfm;
-	const FTransform& LocalOffsetTfm = BakeData.AttributeGraph.Verts[GraphVertIdx].LocalOffsetTfm;
+	const FTransform& LocalOffsetTfm = BakeData.AttributeGraph.Nodes[GraphNodeIdx].LocalOffsetTfm;
 	ComputeBodyTransform(Tfm, LocalOffsetTfm, BoneWorldTfm);
 	return InverseBodyTransform(Tfm, WorldContactPoint);
 }
@@ -796,28 +796,28 @@ void FRelativeBodyBakeUtils::WriteBodyNotify(
 	const int32 EdgeCount = BakeData.BodyEdgeCount;
 	const int32 PairPtCount = 2 * SampleCount * EdgeCount;
 
-	// Offset transforms for body verts only (AnimSourceIdx == 0 = char, with geometry).
+	// Offset transforms for body nodes only (AnimSourceIdx == 0 = char, with geometry).
 	const FRelativeIKGraphInfo& GraphData = BakeData.AttributeGraph;
-	for (int32 VertIdx = 0; VertIdx < GraphData.Verts.Num(); ++VertIdx)
+	for (int32 NodeIdx = 0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
-		const FBakeVertMeshSource& MeshSource = BakeData.BakeMeshData[VertIdx];
+		const FBakeNodeMeshSource& MeshSource = BakeData.BakeMeshData[NodeIdx];
 		if (MeshSource.AnimSourceIdx != 0 || MeshSource.Tris.IsEmpty())
 		{
 			continue;
 		}
-		
-		const FRelativeIKVertInfo& Vert = GraphData.Verts[VertIdx];
-		Notify->OffsetTransformsForBones.Emplace(Vert.BoneName, Vert.LocalOffsetTfm);
+
+		const FRelativeIKNodeInfo& Node = GraphData.Nodes[NodeIdx];
+		Notify->OffsetTransformsForBones.Emplace(Node.BoneName, Node.LocalOffsetTfm);
 	}
 
 	for (int32 EdgeIdx = 0; EdgeIdx < EdgeCount; ++EdgeIdx)
 	{
-		const int32 VertIdxA = GraphData.VertEdges[2*EdgeIdx+0].VertInfoIndex;
-		const int32 VertIdxB = GraphData.VertEdges[2*EdgeIdx+1].VertInfoIndex;
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
-		bool bHasFixed = GraphData.Verts[VertIdxA].bIsFixed || GraphData.Verts[VertIdxB].bIsFixed;
-		Notify->BodyPairs.Add(GraphData.Verts[VertIdxA].BoneName);
-		Notify->BodyPairs.Add(GraphData.Verts[VertIdxB].BoneName);
+		bool bHasFixed = GraphData.Nodes[NodeIdxA].bIsFixed || GraphData.Nodes[NodeIdxB].bIsFixed;
+		Notify->BodyPairs.Add(GraphData.Nodes[NodeIdxA].BoneName);
+		Notify->BodyPairs.Add(GraphData.Nodes[NodeIdxB].BoneName);
 		Notify->bBodyPairsIsParentDominates.Add(bHasFixed);
 	}
 
@@ -850,22 +850,22 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 	const int32 PropEdgeCount = TotalEdges - PropEdgeBase;
 	const int32 PairPtCount = 2 * SampleNum * PropEdgeCount;
 
-	// Offset transforms for ALL verts in graph order. TMap dedups by bone name so shared
+	// Offset transforms for ALL nodes in graph order. TMap dedups by bone name so shared
 	// attach bones (and the single "Floor" entry shared across props) collapse to one slot;
 	// insertion order is preserved in the serialized TMap.
-	for (const FRelativeIKVertInfo& Vert : GraphData.Verts)
+	for (const FRelativeIKNodeInfo& Node : GraphData.Nodes)
 	{
-		Notify->OffsetTransformsForBones.Emplace(Vert.BoneName, Vert.LocalOffsetTfm);
+		Notify->OffsetTransformsForBones.Emplace(Node.BoneName, Node.LocalOffsetTfm);
 	}
 
 	for (int32 EdgeIdx = PropEdgeBase; EdgeIdx < TotalEdges; ++EdgeIdx)
 	{
-		const int32 VertIdxA = GraphData.VertEdges[2*EdgeIdx+0].VertInfoIndex;
-		const int32 VertIdxB = GraphData.VertEdges[2*EdgeIdx+1].VertInfoIndex;
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
-		bool bHasFixed = GraphData.Verts[VertIdxA].bIsFixed || GraphData.Verts[VertIdxB].bIsFixed;
-		Notify->PropsPairs.Add(GraphData.Verts[VertIdxA].BoneName);
-		Notify->PropsPairs.Add(GraphData.Verts[VertIdxB].BoneName);
+		bool bHasFixed = GraphData.Nodes[NodeIdxA].bIsFixed || GraphData.Nodes[NodeIdxB].bIsFixed;
+		Notify->PropsPairs.Add(GraphData.Nodes[NodeIdxA].BoneName);
+		Notify->PropsPairs.Add(GraphData.Nodes[NodeIdxB].BoneName);
 		Notify->bPropsPairsIsParentDominates.Add(bHasFixed);
 	}
 
@@ -944,22 +944,22 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 		false
 	};
 
-	const int32 NumGraphVerts = BakeData.AttributeGraph.Verts.Num();
+	const int32 NumGraphNodes = BakeData.AttributeGraph.Nodes.Num();
 	const int32 NumSources = BakeData.BakeAnimSources.Num();
 
 	// Per-vert AABB trees: one per non-plane vert
 	// FMeshAndTree is non-copyable/non-movable (Adapter/Tree hold pointers into the struct);
 	// TArray default-constructs in place on SetNum, and we never grow the array after this.
-	TArray<FMeshTreeHelper> VertTrees;
-	VertTrees.SetNum(NumGraphVerts);
+	TArray<FMeshTreeHelper> NodeTrees;
+	NodeTrees.SetNum(NumGraphNodes);
 	
 	TArray<FVector> MeshVerts;
-	for (int32 GraphIdx = 0; GraphIdx < NumGraphVerts; ++GraphIdx)
+	for (int32 GraphIdx = 0; GraphIdx < NumGraphNodes; ++GraphIdx)
 	{
-		const FBakeVertMeshSource& MeshSource = BakeData.BakeMeshData[GraphIdx];
+		const FBakeNodeMeshSource& MeshSource = BakeData.BakeMeshData[GraphIdx];
 		if (MeshSource.Tris.IsEmpty())
 		{
-			// Planar vert
+			// Planar node
 			continue;
 		}
 		
@@ -970,27 +970,27 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 			MeshVerts.Add(FVector(MeshSource.RefVerts[i]));
 		}
 		
-		VertTrees[GraphIdx].Init(MeshVerts, MeshSource.Tris);
+		NodeTrees[GraphIdx].Init(MeshVerts, MeshSource.Tris);
 	}
 
-	// VertLocalToWorld[V] maps tree-storage frame to world. Identity for body verts (their
-	// trees hold world-space skinned positions); LocalOffsetTfm * VertBoneTfms[V] for prop verts
-	// SampleTriTri composes BtoA  = VertLocalToWorld[B] * VertLocalToWorld[A].Inverse();
-	// SampleTriPlane composes AtoP = VertLocalToWorld[A] * VertLocalToWorld[P].Inverse().
-	TArray<FTransform> VertLocalToWorld;
-	VertLocalToWorld.SetNum(NumGraphVerts);
+	// NodeLocalToWorld[V] maps tree-storage frame to world. Identity for body nodes (their
+	// trees hold world-space skinned positions); LocalOffsetTfm * NodeBoneTfms[V] for prop nodes
+	// SampleTriTri composes BtoA  = NodeLocalToWorld[B] * NodeLocalToWorld[A].Inverse();
+	// SampleTriPlane composes AtoP = NodeLocalToWorld[A] * NodeLocalToWorld[P].Inverse().
+	TArray<FTransform> NodeLocalToWorld;
+	NodeLocalToWorld.SetNum(NumGraphNodes);
 
 	// Per-source bone world transforms, indexed [SourceIdx][BoneIdx]. One pose evaluation per
-	// source per sample regardless of how many verts use the source.
+	// source per sample regardless of how many nodes use the source.
 	TArray<TArray<FTransform>> PerSourceBoneWorldTfms;
 	PerSourceBoneWorldTfms.SetNum(NumSources);
 
-	// Per-source RefToPose skin matrices, built once per sample (hoist out of per-vert loop).
+	// Per-source RefToPose skin matrices, built once per sample
 	TArray<TArray<FMatrix44f>> PerSourceRefToPose;
 	PerSourceRefToPose.SetNum(NumSources);
 
-	TArray<FTransform> VertBoneTfms;
-	VertBoneTfms.SetNum(NumGraphVerts);
+	TArray<FTransform> NodeBoneTfms;
+	NodeBoneTfms.SetNum(NumGraphNodes);
 
 	// Skinning buffer
 	TArray<FVector> SkinVerts;
@@ -1039,30 +1039,28 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 
 		const TArray<FTransform>& CharBoneWorldTfms = PerSourceBoneWorldTfms[0];
 
-		// VertBoneTfms: resolve graph-vert BoneName in CHAR skel (attach-bone semantics).
-		// Prop verts' attach bones live in the char skel; their internal mesh skinning uses
-		// their own AnimSourceIdx skel and is handled below.
-		for (int32 GraphIdx = 0; GraphIdx < NumGraphVerts; ++GraphIdx)
+		// NodeBoneTfms: resolve graph-node BoneName in char skel (attach-bone semantics).
+		for (int32 GraphIdx = 0; GraphIdx < NumGraphNodes; ++GraphIdx)
 		{
-			const int32 CharBoneIdx = CharRefSkel.FindBoneIndex(BakeData.AttributeGraph.Verts[GraphIdx].BoneName);
-			VertBoneTfms[GraphIdx] = (CharBoneIdx != INDEX_NONE) ? CharBoneWorldTfms[CharBoneIdx] : FTransform::Identity;
+			const int32 CharBoneIdx = CharRefSkel.FindBoneIndex(BakeData.AttributeGraph.Nodes[GraphIdx].BoneName);
+			NodeBoneTfms[GraphIdx] = (CharBoneIdx != INDEX_NONE) ? CharBoneWorldTfms[CharBoneIdx] : FTransform::Identity;
 		}
 
-		// Per-vert mesh update: VertLocalToWorld + tree positions + (for now) floor world verts.
-		for (int32 GraphIdx = 0; GraphIdx < NumGraphVerts; ++GraphIdx)
+		// Per-node mesh update: NodeLocalToWorld + tree positions + (for now) floor world nodes.
+		for (int32 GraphIdx = 0; GraphIdx < NumGraphNodes; ++GraphIdx)
 		{
-			const FBakeVertMeshSource& MeshSource = BakeData.BakeMeshData[GraphIdx];
+			const FBakeNodeMeshSource& MeshSource = BakeData.BakeMeshData[GraphIdx];
 			if (MeshSource.Tris.IsEmpty())
 			{
-				continue;  // plane vert
+				continue;  // plane node
 			}
 
-			// Body verts: tree contents are skinned-to-world. Prop verts: tree contents are
-			// attach-bone-local. The convention is encoded in VertLocalToWorld[V].
-			const bool bBodyVert = (MeshSource.AnimSourceIdx == 0);
-			VertLocalToWorld[GraphIdx] = bBodyVert
+			// Body nodes: tree contents are skinned-to-world. Prop nodes: tree contents are
+			// attach-bone-local. Encoded in NodeLocalToWorld[V].
+			const bool bBodyNode = (MeshSource.AnimSourceIdx == 0);
+			NodeLocalToWorld[GraphIdx] = bBodyNode
 				? FTransform::Identity
-				: (BakeData.AttributeGraph.Verts[GraphIdx].LocalOffsetTfm * VertBoneTfms[GraphIdx]);
+				: (BakeData.AttributeGraph.Nodes[GraphIdx].LocalOffsetTfm * NodeBoneTfms[GraphIdx]);
 
 			// Refresh tree positions for anything that needs per-frame skinning
 			const bool bNeedsSkin = (MeshSource.AnimSourceIdx != INDEX_NONE) && !MeshSource.SkinWeights.IsEmpty();
@@ -1086,7 +1084,7 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 					SkinVerts[AnimVertIdx] = FVector(SkinVert);
 				}
 				
-				VertTrees[GraphIdx].UpdateVerts(SkinVerts);
+				NodeTrees[GraphIdx].UpdateVerts(SkinVerts);
 			}
 		}
 
@@ -1094,9 +1092,9 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 		ProcessSampleEdges(
 			FrameData,
 			BakeData,
-			VertTrees,
-			VertLocalToWorld,
-			VertBoneTfms,
+			NodeTrees,
+			NodeLocalToWorld,
+			NodeBoneTfms,
 			ContactThreshold);
 	}
 }

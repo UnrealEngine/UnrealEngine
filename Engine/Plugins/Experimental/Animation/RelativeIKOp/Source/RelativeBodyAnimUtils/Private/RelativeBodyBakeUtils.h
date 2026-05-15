@@ -30,7 +30,7 @@ struct FContactResult
 	bool bFound = false;
 };
 
-// Per graph vert. Mesh + AABB tree for surface queries. Verts/Tris own storage; Adapter is a
+// Per graph nodes. Mesh + AABB tree for surface queries. Verts/Tris own storage; Adapter is a
 // zero-copy view onto them; Tree binds to Adapter. Copy and move are deleted because
 // Adapter/Tree hold pointers into this struct's own members — relocating the struct would
 // silently dangle them. Construct in place, then call Init() to populate.
@@ -71,10 +71,10 @@ struct FBakeAnimSource
 	bool bLooping = true;
 };
 
-// Per-vert bake-only mesh / skinning payload. Parallel to FBakeData::Graph.Verts.
-struct FBakeVertMeshSource
+// Per-Node bake-only mesh / skinning payload. Parallel to FBakeData::Graph.Nodes.
+struct FBakeNodeMeshSource
 {
-	// Index into FBakeData::AnimSources, or INDEX_NONE for vert that don't pose eval (static props)
+	// Index into FBakeData::AnimSources, or INDEX_NONE for nodes that don't pose eval (static props)
 	int32 AnimSourceIdx = INDEX_NONE;
 	// Bind-pose vert positions, empty for plane verts
 	TArray<FVector3f> RefVerts;
@@ -91,12 +91,12 @@ struct FBakeData
 	// TODO: Write directly to anim attrib (frame 0, static)
 	// Static pair graph graph data
 	FRelativeIKGraphInfo AttributeGraph;
-	// Bake-only side data, parallel to Graph.Verts (1:1, same indexing).
-	TArray<FBakeVertMeshSource> BakeMeshData;
-	// Per-vert set if floor edge should be created at end
-	TArray<bool> BakeFloorEdge;
+	// Bake-only side data, parallel to Graph.Nodes (1:1, same indexing).
+	TArray<FBakeNodeMeshSource> BakeMeshData;
 	// Indexed table of pose sources. AnimSources[0] is the character anim seq
 	TArray<FBakeAnimSource> BakeAnimSources;
+	// Per-nodes set if floor edge should be created at end
+	TArray<bool> BakeFloorEdge;
 	// TODO: Can probably remove this once we move to anim attribs
 	// Count of body-body edges (after that count only body-prop/floor-prop edges)
 	int32 BodyEdgeCount = 0;
@@ -112,7 +112,7 @@ struct FBakeSampleData
 
 struct FRelativeBodyBakeUtils
 {
-	// Emit body verts/edge plus per-prop verts and prop-body edges
+	// Emit body nodes/edge plus per-prop nodes and prop-body edges
 	static void BuildBakeData(
 		FBakeData& OutBakeData,
 		USkeletalMesh* SkelMesh,
@@ -123,10 +123,10 @@ struct FRelativeBodyBakeUtils
 		const TArray<FPropsInfo>& PropsData,
 		bool bAddFloorPlane);
 
-	// Transform a world-space contact point to unit-body space for the given vert
+	// Transform a world-space contact point to unit-body space for the given nodes
 	static FVector ToUnitBodySpace(
 		const FVector& WorldContactPoint,
-		int32 GraphVertIdx,
+		int32 GraphNodeIdx,
 		const FBakeData& BakeData,
 		const FTransform& BoneWorldTfm);
 

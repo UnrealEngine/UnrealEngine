@@ -186,6 +186,9 @@ struct FRelativeIKCacheNotifyData
 	float SegmentStartTime;
 	float SegmentEndTime;
 	
+	// Temporarily compute UID from Sequence FName (WIP)
+	uint32 CachedUID = 0;
+	
 	// Cache notify-related data for faster weighted goal computations
 	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
 	TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
@@ -260,38 +263,38 @@ struct FRelativeIKTargetContainer
 	};
 	
 	// Clear all container data (reset per-frame)
-	void Reset(int32 NumVerts);
-	
+	void Reset(int32 NumNodes);
+
 	// Number of targets in container
 	int32 NumTargets() const {return Targets.Num();};
-	
-	// Add target by vert index, requires add in monotonic order of verts (sorted)
-	void AddTarget(int32 VertIdx, FName BoneName, FIKRigGoal* IKGoalIndex);
-	// Add effect vert edge index for target
-	void AddTargetEffectVertEdge(int32 TargetIdx, int32 VertEdgeIdx);
-	
-	// Find target index from vert idx
-	int32 FindTargetIndex(int32 VertIdx) const;
+
+	// Add target by node index, requires add in monotonic order of nodes (sorted)
+	void AddTarget(int32 NodeIdx, FName BoneName, FIKRigGoal* IKGoalIndex);
+	// Add effect edge-node index for target
+	void AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx);
+
+	// Find target index from node idx
+	int32 FindTargetIndex(int32 NodeIdx) const;
 	// Find target w/ specified bone
 	int32 FindTargetByBone(FName BoneName) const;
-	// Get VertIdx from target idx
-	int32 GetVertIndex(int32 TargetIdx) const;
+	// Get NodeIdx from target idx
+	int32 GetNodeIndex(int32 TargetIdx) const;
 	// Target effect indices
 	TArrayView<const int32> GetEffectIndices(int32 TargetIdx) const;
-	
-	
+
+
 	// Target types (potentially replace with virt ptrs)
 	TArray<FTargetApplyInfo> Targets;
-	// Vert index for each target (added sorted, see FIKRetargetRelativeIKOp::SetupTargetContainer)
-	TArray<int32> TargetVertIndices;
-	// Vert bone name for each target
-	TArray<FName> TargetVertBones;
+	// Node index for each target (added sorted, see FIKRetargetRelativeIKOp::SetupTargetContainer)
+	TArray<int32> TargetNodeIndices;
+	// Node bone name for each target
+	TArray<FName> TargetNodeBones;
 	// TODO: Potentially use sparse index for keeping accessors close together (profile to check if build-time costs more than access)
 	// Effect indices for all targets
-	TArray<TArray<int32>> TargetVertEdgeEffectIndices;
+	TArray<TArray<int32>> TargetEdgeNodeEffectIndices;
 };
 
-struct FRelativeIKVertRuntimeData
+struct FRelativeIKNodeRuntimeData
 {
 	int32 SourceSkelIndex = INDEX_NONE;
 	int32 TargetSkelIndex = INDEX_NONE;
@@ -302,8 +305,8 @@ struct FRelativeIKVertRuntimeData
 	double FixedAttachScale = 1.0;
 };
 
-// Holds per-vert (primarily target) data we plan to keep around between frames
-struct FRelativeIKVertDeltaData
+// Holds per-node (primarily target) data we plan to keep around between frames
+struct FRelativeIKNodeDeltaData
 {
 	// TODO: Should we use target vs source loc?
 	FVector PrevSourceLocation = FVector::ZeroVector;
@@ -607,11 +610,11 @@ private:
 	static const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, const int32 BoneIndex, const TArray<FTransform>& InPose);
 	
 	// Setup runtime data for relik pairs
-	void SetupVertRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	void SetupNodeRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
 	// Setup relik target data
 	void SetupRelativeIKTargets(FIKRetargetProcessor& Processor);
-	// Update chain info for verts that cna be targets
-	void UpdateVertChainInfo(const FPoseOverlay& TargetPose, int32 VertIdx, FName TargetBoneName);
+	// Update chain info for nodes that can be targets
+	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
 	
 	// Compute Frame constraints from pair info and current skeleton pose
 	void ComputeFramePairConstraints(
@@ -647,12 +650,12 @@ private:
 	void LoadAttribsFromNotifyData();
 
 	// Source/target body-transform builders. Source path delegates to UE::RelativeBody;
-	// target path composes with VertRuntimeData[VertIdx].TargetDeltaRot (retarget-specific).
-	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const;
+	// target path composes with NodeRuntimeData[NodeIdx].TargetDeltaRot (retarget-specific).
+	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm, double SourceScale) const;
+	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm) const;
 
 
-	void ComputeVertFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 VertIdx, const FVector& TargetOffsetVec);
+	void ComputeNodeFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 NodeIdx, const FVector& TargetOffsetVec);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -714,15 +717,17 @@ private:
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
 	
-	// Global (i.e. "Floor" vertex index, past end of skeletons but positive)
+	// Global (i.e. "Floor" node index, past end of skeletons but positive)
 	int32 GlobalIndicatorIndex = INDEX_NONE;
-	
+
+	// UID for tracking if anim graph attribs are reset
+	uint32 GraphUID = 0;
 	// Per-frame Target (ik goal/pin bone) data
 	FRelativeIKTargetContainer RelativeIKTargetContainer;
 	// Multi-frame (delta) target data
-	TArray<FRelativeIKVertDeltaData> VertDeltaData;
-	// Per-frame graph vert data (computed at top of ::Run)
-	TArray<FRelativeIKVertRuntimeData> VertRuntimeData;
+	TArray<FRelativeIKNodeDeltaData> NodeDeltaData;
+	// Per-frame graph node data (computed at top of ::Run)
+	TArray<FRelativeIKNodeRuntimeData> NodeRuntimeData;
 	// Per-frame bone constraints
 	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
 	
