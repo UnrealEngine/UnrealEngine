@@ -78,20 +78,6 @@ public:
 	virtual const TCHAR* GetDefaultGraphName() const = 0;
 
 	/**
-	 * Mounts a read-only pak file.
-	 *
-	 * @param PakFilename Pak filename
-	 */
-	virtual ICacheStore* MountPakFile(const TCHAR* PakFilename) = 0;
-
-	/**
-	 * Unmounts a read-only pak file.
-	 *
-	 * @param PakFilename Pak filename
-	 */
-	virtual bool UnmountPakFile(const TCHAR* PakFilename) = 0;
-
-	/**
 	 *  Gather the usage of the DDC hierarchically.
 	 */
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const = 0;

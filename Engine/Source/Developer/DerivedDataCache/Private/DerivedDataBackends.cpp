@@ -533,38 +533,6 @@ protected:
 		return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
 	}
 
-	virtual ICacheStore* MountPakFile(const TCHAR* PakFilename) override
-	{
-		IPakFileCacheStore* ReadPak = nullptr;
-		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(PakFilename))
-		{
-			check(Hierarchy);
-			ReadPak = CreateReadPakFileCacheStore(TEXT("Mount"), PakFilename, *Hierarchy);
-			ReadPakCache.Add(ReadPak);
-		}
-		else
-		{
-			UE_LOGF(LogDerivedDataCache, Warning, "Failed to add read-only pak DDC at '%ls'. Make sure it exists.", PakFilename);
-		}
-
-		return ReadPak;
-	}
-
-	virtual bool UnmountPakFile(const TCHAR* PakFilename) override
-	{
-		for (int PakIndex = 0; PakIndex < ReadPakCache.Num(); ++PakIndex)
-		{
-			IPakFileCacheStore* ReadPak = ReadPakCache[PakIndex];
-			if (ReadPak->GetFilename() == PakFilename)
-			{
-				ReadPakCache.RemoveAt(PakIndex);
-				ReadPak->Close();
-				return true;
-			}
-		}
-		return false;
-	}
-
 private:
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
@@ -668,15 +636,7 @@ class FDerivedDataBackendStaticGraph final : public FDerivedDataBackendGraph
 {
 public:
 	FDerivedDataBackendStaticGraph()
-		: MountPakCommand(
-			TEXT("DDC.MountPak"),
-			*LOCTEXT("CommandText_DDCMountPak", "Mounts read-only pak file").ToString(),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FDerivedDataBackendStaticGraph::MountPakCommandHandler))
-		, UnmountPakCommand(
-			TEXT("DDC.UnmountPak"),
-			*LOCTEXT("CommandText_DDCUnmountPak", "Unmounts read-only pak file").ToString(),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FDerivedDataBackendStaticGraph::UnmountPakCommandHandler))
-		, LoadReplayCommand(
+		: LoadReplayCommand(
 			TEXT("DDC.LoadReplay"),
 			*LOCTEXT("CommandText_DDCLoadReplay", "Loads a cache replay file created by -DDC-ReplaySave=<Path>").ToString(),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FDerivedDataBackendStaticGraph::LoadReplayCommandHandler))
@@ -829,26 +789,6 @@ public:
 	}
 
 private:
-	void MountPakCommandHandler(const TArray<FString>& Args)
-	{
-		if (Args.Num() < 1)
-		{
-			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.MountPak PakFilename");
-			return;
-		}
-		MountPakFile(*Args[0]);
-	}
-
-	void UnmountPakCommandHandler(const TArray<FString>& Args)
-	{
-		if (Args.Num() < 1)
-		{
-			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.UnmountPak PakFilename");
-			return;
-		}
-		UnmountPakFile(*Args[0]);
-	}
-
 	void LoadReplayCommandHandler(const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
@@ -932,9 +872,6 @@ private:
 
 private:
 	inline static FDerivedDataBackendStaticGraph* StaticGraph;
-
-	FAutoConsoleCommand MountPakCommand;
-	FAutoConsoleCommand UnmountPakCommand;
 
 	FAutoConsoleCommand LoadReplayCommand;
 	TArray<FCacheReplayReader> Replays;
