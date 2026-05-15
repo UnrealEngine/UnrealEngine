@@ -184,21 +184,14 @@ FConfigValue
 struct FConfigExpansion
 {
 	template<int N>
-	FConfigExpansion(const TCHAR(&Var)[N], FString&& Val)
+	FConfigExpansion(const TCHAR(&Var)[N], TFunction<FString()> InGetValue)
 		: Variable(Var)
-		, Value(MoveTemp(Val))
-		, VariableLen(N - 1)
-	{}
-
-	template<int N>
-	FConfigExpansion(const TCHAR(&Var)[N], const FString& Val)
-		: Variable(Var)
-		, Value(Val)
+		, GetValue(MoveTemp(InGetValue))
 		, VariableLen(N - 1)
 	{}
 
 	const TCHAR* Variable;
-	FString Value;
+	TFunction<FString()> GetValue;
 	int VariableLen;
 };
 
@@ -211,16 +204,17 @@ static FString GetApplicationSettingsDirNormalized()
 
 static const FConfigExpansion* MatchExpansions(const TCHAR* PotentialVariable)
 {
-	// Allocate replacement value strings once
+	// the value is almost never used, only when the variable is actually in a config value, which is infequently
+	// so we use lambdas to avoid any issues with caching, say, ProjectDir and then having it change later
 	static const FConfigExpansion Expansions[] =
 	{
-		FConfigExpansion(TEXT("%GAME%"), FString(FApp::GetProjectName())),
-		FConfigExpansion(TEXT("%GAMEDIR%"), FPaths::ProjectDir()),
-		FConfigExpansion(TEXT("%ENGINEDIR%"), FPaths::EngineDir()),
-		FConfigExpansion(TEXT("%ENGINEUSERDIR%"), FPaths::EngineUserDir()),
-		FConfigExpansion(TEXT("%ENGINEVERSIONAGNOSTICUSERDIR%"), FPaths::EngineVersionAgnosticUserDir()),
-		FConfigExpansion(TEXT("%APPSETTINGSDIR%"), GetApplicationSettingsDirNormalized()),
-		FConfigExpansion(TEXT("%GAMESAVEDDIR%"), FPaths::ProjectSavedDir()),
+		FConfigExpansion(TEXT("%GAME%"),                         []() { return FString(FApp::GetProjectName()); }),
+		FConfigExpansion(TEXT("%GAMEDIR%"),                      []() { return FPaths::ProjectDir(); }),
+		FConfigExpansion(TEXT("%ENGINEDIR%"),                    []() { return FPaths::EngineDir(); }),
+		FConfigExpansion(TEXT("%ENGINEUSERDIR%"),                []() { return FPaths::EngineUserDir(); }),
+		FConfigExpansion(TEXT("%ENGINEVERSIONAGNOSTICUSERDIR%"), []() { return FPaths::EngineVersionAgnosticUserDir(); }),
+		FConfigExpansion(TEXT("%APPSETTINGSDIR%"),               []() { return GetApplicationSettingsDirNormalized(); }),
+		FConfigExpansion(TEXT("%GAMESAVEDDIR%"),                 []() { return FPaths::ProjectSavedDir(); }),
 	};
 
 	for (const FConfigExpansion& Expansion : Expansions)
@@ -260,14 +254,17 @@ bool FConfigValue::ExpandValue(const FString& InCollapsedValue, FString& OutExpa
 
 	// Find substrings of input and expansions to concatenate to final output string
 	TArray<FSubstring, TFixedAllocator<7>> Substrings;
+	// Owns evaluated expansion strings; Substrings references into their heap buffers, which survive FString moves.
+	TArray<FString, TInlineAllocator<3>> ExpansionValues;
 	const TCHAR* It = *InCollapsedValue;
 	while (true)
 	{
 		const TCHAR* Match;
 		if (const FConfigExpansion* Expansion = FindNextExpansion(It, Match))
 		{
+			const FString& ExpansionValue = ExpansionValues.Add_GetRef(Expansion->GetValue());
 			Substrings.Add({ It, Match });
-			Substrings.Add({ *Expansion->Value, (*Expansion->Value) + Expansion->Value.Len() });
+			Substrings.Add({ *ExpansionValue, (*ExpansionValue) + ExpansionValue.Len() });
 
 			It = Match + Expansion->VariableLen;
 		}
@@ -5820,6 +5817,9 @@ bool FConfigCacheIni::SetInSection(const TCHAR* Section, FName Key, const FStrin
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->SetInSection(Section, Key, Value);
 	}
 	return false;
@@ -5852,6 +5852,9 @@ bool FConfigCacheIni::AddToSection(const TCHAR* Section, FName Key, const FStrin
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->AddToSection(Section, Key, Value);
 	}
 	return false;
@@ -5870,6 +5873,10 @@ bool FConfigCacheIni::AddUniqueToSection(const TCHAR* Section, FName Key, const 
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
+		
 		return File->AddUniqueToSection(Section, Key, Value);
 	}
 	return false;
@@ -5888,6 +5895,9 @@ bool FConfigCacheIni::RemoveKeyFromSection(const TCHAR* Section, FName Key, cons
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->RemoveKeyFromSection(Section, Key);
 	}
 	return false;
@@ -5907,6 +5917,9 @@ bool FConfigCacheIni::RemoveFromSection(const TCHAR* Section, FName Key, const F
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->RemoveFromSection(Section, Key, Value);
 	}
 	return false;
@@ -5926,6 +5939,9 @@ bool FConfigCacheIni::ResetKeyInSection(const TCHAR* Section, FName Key, const F
 {
 	if (FConfigFile* File = Find(*Filename))
 	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(File->SharedMutex);
+#endif
 		return File->ResetKeyInSection(Section, Key);
 	}
 	return false;
@@ -6810,7 +6826,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 	// now we can make use of GConfig
 	GConfig->bIsReadyForUse = true;
 
-#if WITH_EDITOR
+#if WITH_EDITOR && ALLOW_OTHER_PLATFORM_CONFIG
 	// this needs to be called after setting bIsReadyForUse, because it uses ProjectDir, and bIsReadyForUse can reset the 
 	// ProjectDir array while the async threads are using it and crash
 	AsyncInitializeConfigForPlatforms();
@@ -7147,6 +7163,7 @@ bool FConfigFile::UpdateSinglePropertyInSection(const TCHAR* DiskFilename, const
 	FSinglePropertyConfigHelper SinglePropertyConfigHelper(DiskFilename, SectionName, PropertyName, PropertyValue);
 	return SinglePropertyConfigHelper.UpdateConfigFile();
 }
+
 
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
