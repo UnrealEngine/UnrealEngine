@@ -139,6 +139,10 @@ class UPhysicsAssetEditorOptions : public UObject
 	UPROPERTY(config)
 	float COMRenderSize;
 
+	/** Controls the line thickness of Center of Mass markers drawn in Physics Asset Editor */
+	UPROPERTY(config)
+	float COMRenderLineThickness;
+
 	/** Controls how large constraints are drawn in Physics Asset Editor */
 	UPROPERTY(config)
 	float ConstraintDrawSize;

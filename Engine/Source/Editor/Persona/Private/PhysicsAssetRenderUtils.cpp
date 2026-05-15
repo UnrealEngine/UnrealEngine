@@ -278,6 +278,7 @@ void FPhysicsAssetRenderSettings::ResetEditorViewportOptions()
 	CenterOfMassViewMode = DefaultObject.CenterOfMassViewMode;
 	CollisionViewMode = DefaultObject.CollisionViewMode;
 	COMRenderSize = DefaultObject.COMRenderSize;
+	COMRenderLineThickness = DefaultObject.COMRenderLineThickness;
 	ConstraintViewMode = DefaultObject.ConstraintViewMode;
 	ConstraintDrawSize = DefaultObject.ConstraintDrawSize;
 	PhysicsBlend = DefaultObject.PhysicsBlend;

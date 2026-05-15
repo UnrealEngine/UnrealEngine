@@ -984,6 +984,11 @@ void FPhysicsAssetEditor::ExtendViewportMenus()
 											WeakPhysicsAssetEditor.Pin()->MakeCoMMarkerScaleWidget(),
 											LOCTEXT("CoMMarkerScaleLabel", "Marker Scale")
 										));
+										Section.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("CoMLineThickness"),
+											WeakPhysicsAssetEditor.Pin()->MakeCoMLineThicknessWidget(),
+											LOCTEXT("CoMLineThicknessLabel", "Line Thickness")
+										));
 									}
 
 									{
@@ -4903,6 +4908,11 @@ TSharedRef<SWidget> FPhysicsAssetEditor::MakeConstraintScaleWidget()
 TSharedRef<SWidget> FPhysicsAssetEditor::MakeCoMMarkerScaleWidget()
 {
 	return MakeScaleWidget(0.0f, 4.0f, [this]() -> float& { return SharedData->EditorOptions->COMRenderSize; }, TEXT("CoMMarkerScaleWidget"));
+}
+
+TSharedRef<SWidget> FPhysicsAssetEditor::MakeCoMLineThicknessWidget()
+{
+	return MakeScaleWidget(0.0f, 4.0f, [this]() -> float& { return SharedData->EditorOptions->COMRenderLineThickness; }, TEXT("CoMLineThicknessWidget"));
 }
 
 TSharedRef<SWidget> FPhysicsAssetEditor::MakeCollisionOpacityWidget()

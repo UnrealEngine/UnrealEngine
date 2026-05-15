@@ -47,6 +47,7 @@ UPhysicsAssetEditorOptions::UPhysicsAssetEditorOptions(const FObjectInitializer&
 	bHideCenterOfMassForKinematicBodies = false;
 	bSimulationFloorCollisionEnabled = true;
 	COMRenderSize = 1.0f;
+	COMRenderLineThickness = 1.0f;
 	ConstraintDrawSize = 1.0f;
 
 	// view options

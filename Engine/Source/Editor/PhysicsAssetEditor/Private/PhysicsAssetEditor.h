@@ -168,6 +168,9 @@ public:
 	/** Make the Center of Mass marker scale widget */
 	TSharedRef<SWidget> MakeCoMMarkerScaleWidget();
 
+	/** Make the Center of Mass line thickness widget */
+	TSharedRef<SWidget> MakeCoMLineThicknessWidget();
+
 	/** Make the collision opacity widget */
 	TSharedRef<SWidget> MakeCollisionOpacityWidget();
 

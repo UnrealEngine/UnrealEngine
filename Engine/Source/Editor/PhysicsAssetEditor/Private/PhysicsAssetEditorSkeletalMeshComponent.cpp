@@ -143,6 +143,7 @@ void UPhysicsAssetEditorSkeletalMeshComponent::DebugDraw(const FSceneView* View,
 		RenderSettings->CenterOfMassViewMode = SharedData->GetCurrentCenterOfMassViewMode(SharedData->bRunningSimulation);
 		RenderSettings->CollisionViewMode = SharedData->GetCurrentCollisionViewMode(SharedData->bRunningSimulation);
 		RenderSettings->COMRenderSize = SharedData->EditorOptions->COMRenderSize;
+		RenderSettings->COMRenderLineThickness = SharedData->EditorOptions->COMRenderLineThickness;
 		RenderSettings->ConstraintViewMode = SharedData->GetCurrentConstraintViewMode(SharedData->bRunningSimulation);
 		RenderSettings->ConstraintDrawSize = SharedData->EditorOptions->ConstraintDrawSize;
 		RenderSettings->PhysicsBlend = SharedData->EditorOptions->PhysicsBlend;
