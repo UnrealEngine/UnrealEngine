@@ -231,7 +231,7 @@ OutType FloatCastChecked(InType In, InType Precision)
 #if PLATFORM_VTABLE_AT_END_OF_CLASS
 	#error need implementation
 #else
-	#define VTABLE_OFFSET( Class, MultipleInheritenceParent )	( ((PTRINT) static_cast<MultipleInheritenceParent*>((Class*)1)) - 1)
+	#define VTABLE_OFFSET( Class, MultipleInheritenceParent )	( ((PTRINT) static_cast<MultipleInheritenceParent*>(reinterpret_cast<Class*>(alignof(Class)))) - (PTRINT)alignof(Class))
 #endif
 
 namespace UE::Core::Private
