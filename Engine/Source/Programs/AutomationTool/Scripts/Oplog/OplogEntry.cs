@@ -79,7 +79,7 @@ namespace AutomationScripts.Oplog
 		/// All classes should be tagged to be a valid reader.
 		/// [OplogEntry("MyCustomClass")]
 		/// </summary>
-		public static OplogEntry CreateClass(string name)
+		public static OplogEntry? CreateClass(string name)
 		{
 			if (s_registry == null)
 			{
@@ -88,9 +88,10 @@ namespace AutomationScripts.Oplog
 
 			if (!s_registry!.TryGetValue(name, out Type? type) || type == null)
 			{
-				throw new BuildException($"Unknown custom oplog package metadata '{name}'. " +
+				Log.Logger.LogInformation($"Unknown custom oplog package metadata '{name}'. " +
 					"Ensure the class is tagged with [OplogEntry(\"{name}\")] " +
 					"and is in a loaded script assembly.");
+				return null;
 			}
 
 			OplogEntry? instance = (OplogEntry?)Activator.CreateInstance(type);
@@ -103,6 +104,40 @@ namespace AutomationScripts.Oplog
 		}
 
 		internal static Dictionary<string, Type>? s_registry;
+	}
+
+	/// <summary>
+	/// One entry from an oplog op's <c>files</c> array. The same shape appears on
+	/// package ops and the EndCook op (each file has an id, a chunkid hash, the
+	/// server-side cooked path, and the client-side staged path).
+	/// </summary>
+	public sealed class OplogFileRecord
+	{
+		/// <summary>The 24-hex CbObjectId from the <c>id</c> field.</summary>
+		public string Id { get; init; } = string.Empty;
+
+		/// <summary>The IoHash chunkid from the <c>data</c> field.</summary>
+		public IoHash ChunkId { get; init; }
+
+		/// <summary>The path from the <c>serverpath</c> field (cook-server relative).</summary>
+		public string ServerPath { get; init; } = string.Empty;
+
+		/// <summary>The path from the <c>clientpath</c> field (with <c>/{engine}/</c> and <c>/{project}/</c> placeholders).</summary>
+		public string ClientPath { get; init; } = string.Empty;
+
+		/// <summary>Read a single record from a <c>files</c> array element.</summary>
+		public static OplogFileRecord ReadFrom(CbField fileField)
+		{
+			CbObject obj = fileField.AsObject();
+			byte[] idBytes = obj.Find("id").AsObjectId().ToByteArray();
+			return new OplogFileRecord
+			{
+				Id         = Convert.ToHexString(idBytes).ToLowerInvariant(),
+				ChunkId    = obj.Find("data").AsHash(),
+				ServerPath = obj.Find("serverpath").AsString(),
+				ClientPath = obj.Find("clientpath").AsString(),
+			};
+		}
 	}
 
 	public sealed class NullOplogEntry : OplogEntry
@@ -168,6 +203,13 @@ namespace AutomationScripts.Oplog
 		/// <summary>Metadata about each bulkdata payload in the package. </summary>
 		public IReadOnlyList<BulkDataPayloadMetaData> BulkDataPayloadMetaData { get; private set; } = [];
 
+		/// <summary>
+		/// All files from the oplog top-level <c>files</c> array on this package entry.
+		/// These are auxiliary files (fonts, shader caches, etc.) referenced by the package
+		/// with id/serverpath/clientpath plus an IoHash chunkid in <c>data</c>.
+		/// </summary>
+		public IReadOnlyList<OplogFileRecord> Files { get; private set; } = [];
+
 		/// <summary> Additional metadata which knows how to read the custom additional metadata keys that might be in each op. </summary>
 		public Dictionary<System.Type, OplogEntry> AdditionalMetadata = new();
 
@@ -228,7 +270,12 @@ namespace AutomationScripts.Oplog
 				CbField metaData = entryField[kvp.Key];
 				if (metaData.HasValue())
 				{
-					OplogEntry newOplogPackageMetadata = OplogEntry.CreateClass(kvp.Value.GetType().Name);
+					OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(kvp.Value.GetType().Name);
+					if (newOplogPackageMetadata == null)
+					{
+						Log.Logger.LogWarning($"Failed to parse metadata for {kvp.Key}");
+						continue;
+					}
 					if (newOplogPackageMetadata.ParseData(metaData, BaseOplogURL))
 					{
 						AdditionalMetadata.Add(kvp.Value.GetType(), newOplogPackageMetadata);
@@ -250,7 +297,8 @@ namespace AutomationScripts.Oplog
 				long size = (long)itemObj.Find("size").AsUInt64();
 				CbField filenameField = itemObj.Find("filename");
 				string filename = filenameField.HasValue() ? filenameField.AsString() : string.Empty;
-				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData));
+				IoHash chunkId = itemObj.Find("data").AsHash();
+				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData, chunkId));
 				if (packageFiles.Count == 1)
 				{
 					id = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
@@ -281,9 +329,23 @@ namespace AutomationScripts.Oplog
 				EPackageFileType fileType = typeField.HasValue() && typeField.AsString() == "Optional"
 					? EPackageFileType.BulkOptional
 					: EPackageFileType.Bulk;
-				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType));
+				IoHash chunkId = itemObj.Find("data").AsHash();
+				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType, chunkId));
 			}
 			BulkDataFiles = bulkFiles;
+
+			// files — auxiliary per-package files (id/data/serverpath/clientpath)
+			CbField filesField = entryField["files"];
+			if (filesField.HasValue())
+			{
+				var files = new List<OplogFileRecord>(filesField.AsArray().Count);
+				foreach (CbField item in filesField.AsArray())
+				{
+					files.Add(OplogFileRecord.ReadFrom(item));
+				}
+				Files = files;
+			}
+
 			return true;
 		}
 
@@ -311,16 +373,17 @@ namespace AutomationScripts.Oplog
 	[OplogEntry("EndCookOplogEntry")]
 	public sealed class EndCookOplogEntry : OplogEntry
 	{
-		public List<CbObject> Files { get; private set; } = new List<CbObject>();
+		public List<OplogFileRecord> Files { get; private set; } = new List<OplogFileRecord>();
 
 		public override string GetKey() { return "EndCook"; }
 
 		public override bool ParseData(CbField entryField, string BaseOplogURL)
 		{
-			Files.Capacity = entryField["files"].AsArray().Count;
-			foreach (CbField fileObj in entryField["files"].AsArray())
+			CbField filesField = entryField["files"];
+			Files.Capacity = filesField.AsArray().Count;
+			foreach (CbField fileObj in filesField.AsArray())
 			{
-				Files.Add(fileObj.AsObject());
+				Files.Add(OplogFileRecord.ReadFrom(fileObj));
 			}
 			return true;
 		}
