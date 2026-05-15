@@ -16,6 +16,7 @@
 #include <fcntl.h>                      // O_* flags
 #if !UBA_STUB_BUILD
 #include <unistd.h>                     // read / close (preload path only)
+#include <errno.h>                      // errno
 #endif
 
 // Shared_open lives at GLOBAL scope (forward-declared in
@@ -65,9 +66,13 @@ namespace uba
 	template<typename TrueOpen>
 	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen, SharedOpenPrep& prep)
 	{
+		UBA_ASSERTF(file && *file, "%s called with null/empty path", funcName); // fail here, not later in IsMemoryHandle
+
 		file = ResolveProcSelfFd(file);
 		FixPath(prep.fileName, file);
 		DevirtualizePath(prep.fileName);
+
+		UBA_ASSERTF(prep.fileName.count, "%s: FixPath/DevirtualizePath emptied path (input=%s)", funcName, file);
 
 		prep.desiredAccess = GetFileAccessFlags(flags);
 		prep.isWrite = (prep.desiredAccess & AccessFlag_Write) != 0;
@@ -203,14 +208,14 @@ namespace uba
 					return;
 				}
 
-				if (g_runningRemote)
-				{
-					prep.fileInfo = new (g_memoryBlock.Allocate(sizeof(FileInfo), 8, "FileInfo")) FileInfo();
-					prep.fileInfo->originalName = g_memoryBlock.Strdup(prep.fileName).data;
-					prep.fileInfo->name = prep.fileInfo->originalName;
-					prep.action = SharedOpenAction::DirectoryFd;
-					return;
-				}
+				// Always synthesize DirectoryFd from DIRTABLE (even local) — Session::CreateDirectory
+				// edits overlay before disk-mkdir, so concurrent kernel open races and ENOENTs.
+				// DIRTABLE is ground truth.
+				prep.fileInfo = new (g_memoryBlock.Allocate(sizeof(FileInfo), 8, "FileInfo")) FileInfo();
+				prep.fileInfo->originalName = g_memoryBlock.Strdup(prep.fileName).data;
+				prep.fileInfo->name = prep.fileInfo->originalName;
+				prep.action = SharedOpenAction::DirectoryFd;
+				return;
 			}
 			else
 			{
@@ -237,12 +242,14 @@ namespace uba
 		u32 lastDesiredAccess = info.lastDesiredAccess; (void)lastDesiredAccess;
 		if (insres.second || info.recursiveCall)
 		{
+			info.lastSeenTableOffset = prep.entryInfo.dirTableOffset;
 			info.originalName = g_memoryBlock.Strdup(prep.fileName).data;
 			info.name = info.originalName;
 			if (!keepInMemory)
 			{
 				char newFileName[512];
 				Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, sizeof_array(newFileName), size, prep.closeId, false);
+				UBA_ASSERTF(*newFileName, "%s: Rpc_CreateFileW returned empty backedName for %s", funcName, prep.fileName.data); // host wire-format invariant
 				info.name = g_memoryBlock.Strdup(newFileName);
 				realFileName = info.name;
 			}
@@ -253,6 +260,16 @@ namespace uba
 		}
 		else
 		{
+			// TODO: have Rpc_UpdateCloseHandle update info.lastSeenTableOffset to avoid this extra RPC on write-then-open.
+			if (info.lastSeenTableOffset.internal != InvalidTableOffset && info.lastSeenTableOffset.internal != prep.entryInfo.dirTableOffset.internal)
+			{
+				StringBuffer<> backedFile;
+				Rpc_CheckRemapping2(backedFile, prep.fileNameKey);
+				info.lastSeenTableOffset.internal = prep.entryInfo.dirTableOffset.internal;
+				if (!backedFile.IsEmpty() && !backedFile.Equals(info.name))
+					info.name = g_memoryBlock.Strdup(backedFile).data;
+			}
+
 			if (!info.originalName)
 				info.originalName = g_memoryBlock.Strdup(prep.fileName).data;
 			if (prep.isWrite)
@@ -264,6 +281,7 @@ namespace uba
 				{
 					char newFileName[1024];
 					Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, sizeof_array(newFileName), size, prep.closeId, false);
+					UBA_ASSERTF(*newFileName, "%s: Rpc_CreateFileW returned empty backedName for %s (write reopen)", funcName, prep.fileName.data);
 					info.name = g_memoryBlock.Strdup(newFileName);
 					realFileName = info.name;
 				}
@@ -278,6 +296,9 @@ namespace uba
 			}
 		}
 		fileTableLock.Leave();
+
+		// Fail here on empty realFileName so the cache-hit-on-empty case is named, not masked under $d / # / IsMemoryHandle.
+		UBA_ASSERTF(realFileName && *realFileName, "%s: realFileName empty for %s (cached info.name=%s)", funcName, prep.fileName.data, info.name ? info.name : "<null>");
 
 		if (realFileName[0] == '$')
 		{
@@ -345,9 +366,8 @@ namespace uba
 				info = temp;
 			};
 
-		// Remote O_APPEND: source and destination are different files;
-		// preload the existing bytes before the writer opens.
-		if (prep.fileExists && (flags & O_APPEND) && !prep.fileName.Equals(tempFileName))
+		// Remote O_APPEND: src and staging dst are different files; preload existing bytes.
+		if (prep.fileExists && (flags & O_APPEND) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
 		{
 			if (!prevFileName || !Equals(prevFileName, tempFileName))
 			{
@@ -357,11 +377,10 @@ namespace uba
 			}
 		}
 
-		// Remote O_RDWR: same situation, copy existing bytes before
-		// opening for read/write at the staging path.
-		if (flags == O_RDWR && !prep.fileName.Equals(tempFileName))
+		// Remote O_RDWR: preload existing bytes (mask O_ACCMODE — exact-equal missed
+		// O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW shape). O_TRUNC explicitly discards.
+		if ((flags & O_ACCMODE) == O_RDWR && prep.fileExists && !(flags & O_TRUNC) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
 		{
-			UBA_ASSERT(prep.fileExists);
 			if (!prevFileName || !Equals(prevFileName, tempFileName))
 			{
 				readDataFromOldFile();
@@ -475,6 +494,41 @@ namespace uba
 			TrackInput(prep.fileName);
 	}
 
+	template<typename TrueOpen>
+	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen)
+	{
+		StringBuffer<> forHash(prep.fileName);
+		if (forHash.count == 1)
+			forHash.Resize(0);
+		if (CaseInsensitiveFs)
+			forHash.MakeLower();
+		DirHash hash(forHash);
+
+		DirInfo* newDirInfo = new DirInfo();
+		{
+			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
+			auto dirInsres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			DirectoryTable::Directory& dir = dirInsres.first->second;
+			if (dirInsres.second)
+				if (g_directoryTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
+					Rpc_UpdateDirectory(hash.key, prep.fileName.data, prep.fileName.count, false);
+			g_directoryTable.PopulateDirectory(hash.open, dir);
+
+			SCOPED_READ_LOCK(dir.lock, dirLock);
+			newDirInfo->fileTableOffsets.resize(dir.files.size());
+			u32 i = 0;
+			for (auto& pair : dir.files)
+				newDirInfo->fileTableOffsets[i++] = pair.second;
+		}
+
+		int fd = (int)trueOpen("/dev/null", O_RDONLY, 0);
+
+		auto& dh = CreateFileTableEntry(fd, prep, true, funcName, prep.fileName.data);
+		dh.fileObject->dirInfo = newDirInfo;
+		DEBUG_LOG_DETOURED(funcName, "(DIR) %s (%s) -> %i", prep.fileName.data, OpenFlagsToString(flags).data, fd);
+		return fd;
+	}
+
 	// Out-param `error` is set to the kernel-style errno value when the
 	// return is -1 (Error / failed trueOpen). Caller surfaces it: LD_PRELOAD
 	// passes glibc's `errno` directly so the assignment lands in the right
@@ -494,6 +548,43 @@ namespace uba
 		const char* isWriteStr = prep.isWrite ? " WRITE" : ""; (void)isWriteStr;
 		#endif
 
+		// nsjail userns: caller's writes to /proc/<pid>/{uid,gid}_map use detoured g_virtualUid/Gid
+		// (1000), but kernel demands "<virtual> <real-outside-uid> 1". Write the kernel-correct
+		// mapping via raw syscall using the real outside uid/gid, then hand the caller a /dev/null
+		// fd to write into. Inside the userns the kernel-real id is 1000; detoured tools see 1000.
+		bool userNsFake = false;
+		if (prep.isWrite && prep.fileName.StartsWith("/proc/")
+			&& (prep.fileName.EndsWith("/setgroups") || prep.fileName.EndsWith("/uid_map") || prep.fileName.EndsWith("/gid_map")))
+		{
+			int realFd = (int)trueOpen(file, flags, mode);
+			if (realFd >= 0)
+			{
+				char buf[64];
+				int n;
+				if (prep.fileName.EndsWith("/setgroups"))
+				{
+					n = (int)snprintf(buf, sizeof(buf), "deny");
+				}
+				else if (prep.fileName.EndsWith("/uid_map"))
+				{
+					long realOutside;
+					asm volatile ("syscall" : "=a"(realOutside) : "0"((long)SYS_getuid) : "rcx", "r11", "memory");
+					n = (int)snprintf(buf, sizeof(buf), "%u %u 1\n", uba::g_virtualUid, (unsigned)realOutside);
+				}
+				else // /gid_map
+				{
+					long realOutside;
+					asm volatile ("syscall" : "=a"(realOutside) : "0"((long)SYS_getgid) : "rcx", "r11", "memory");
+					n = (int)snprintf(buf, sizeof(buf), "%u %u 1\n", uba::g_virtualGid, (unsigned)realOutside);
+				}
+				long wret, cret;
+				asm volatile ("syscall" : "=a"(wret) : "0"((long)SYS_write), "D"((long)realFd), "S"((long)buf), "d"((long)n) : "rcx", "r11", "memory");
+				asm volatile ("syscall" : "=a"(cret) : "0"((long)SYS_close), "D"((long)realFd) : "rcx", "r11", "memory");
+				(void)wret; (void)cret;
+			}
+			userNsFake = true;
+		}
+
 		switch (prep.action)
 		{
 		case SharedOpenAction::Error:
@@ -503,22 +594,22 @@ namespace uba
 		case SharedOpenAction::NoDetourFallback:
 		{
 			TimerScope ts(g_kernelStats.getFileInfo);
-			int res = trueOpen(file, flags, mode);
+			int res = trueOpen(userNsFake ? "/dev/null" : file, flags, mode);
 			ts.Leave();
-			DEBUG_LOG_TRUE(funcName, "NODETOUR%s (%s) -> %i", isWriteStr, file, res);
+			DEBUG_LOG_TRUE(funcName, "NODETOUR%s (%s)%s -> %i", isWriteStr, file, userNsFake ? " [userns-fake -> /dev/null]" : "", res);
 			Shared_postNoDetourFallback(res, prep);
 			return res;
 		}
 
 		case SharedOpenAction::ProcFallback:
 		{
-			int res = trueOpen(file, flags, mode);
-			DEBUG_LOG_TRUE(funcName, "NODETOUR (%s) -> %i", file, res);
+			int res = trueOpen(userNsFake ? "/dev/null" : file, flags, mode);
+			DEBUG_LOG_TRUE(funcName, "NODETOUR (%s)%s -> %i", file, userNsFake ? " [userns-fake -> /dev/null]" : "", res);
 			return res;
 		}
 
 		case SharedOpenAction::DirectoryFd:
-			return CreateDirFd(prep, flags, funcName);
+			return CreateDirFd(prep, flags, funcName, trueOpen);
 
 		case SharedOpenAction::UnsupportedFail:
 			return -1;
@@ -681,13 +772,21 @@ namespace uba
 	int Shared_mkdir(const char* funcName, const char* path, mode_t mode, int& error, const TrueMkdir& trueMkdir)
 	{
 		StringBuffer<> dirPath;
-		if (!FixPath(dirPath, path) || !CanDetour2(dirPath) || (dirPath.count == 1 && dirPath[0] == '/'))
+		if (!FixPath(dirPath, path))
 		{
 			int res = trueMkdir(path, mode);
 			DEBUG_LOG_TRUE(funcName, "(NODETOUR) %s -> %i", path, res);
 			return res;
 		}
+		StringBuffer<> virtPath(dirPath); // virtual form needed by IsVfsParentDir + recursive recovery below
+		// DevirtualizePath BEFORE CanDetour2 — IsUnderPassThroughRoot expects host form.
 		DevirtualizePath(dirPath);
+		if (!CanDetour2(dirPath) || (dirPath.count == 1 && dirPath[0] == '/'))
+		{
+			int res = trueMkdir(path, mode);
+			DEBUG_LOG_TRUE(funcName, "(NODETOUR) %s -> %i", path, res);
+			return res;
+		}
 		StringKey dirPathKey = ToFilenameKey(dirPath);
 
 		DirectoryTableEntryInformation dirEntryInfo;
@@ -714,12 +813,58 @@ namespace uba
 
 		StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
 		DirectoryTableEntryInformation parentDirEntryInfo;
-		if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir))
+		bool parentExists;
+	#if UBA_SUPPORT_SYMLINKS
+		StringBuffer<> resolvedParent;
+		StringKey resolvedParentKey;
+		parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir, true, &resolvedParent, &resolvedParentKey);
+	#else
+		parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir);
+	#endif
+
+		// Bind-mount implicit parent: kernel synthesizes intermediate dirs in a real NS, dirtable
+		// doesn't. Recurse Shared_mkdir on virtual parent if it's a strict ancestor of any vfs entry.
+		if (!parentExists)
+		{
+			const tchar* virtLastSep = virtPath.Last(PathSeparator);
+			if (virtLastSep && virtLastSep > virtPath.data)
+			{
+				StringView virtParent(virtPath.data, u32(virtLastSep - virtPath.data));
+				if (IsVfsParentDir(virtParent))
+				{
+					StringBuffer<> virtParentBuf;
+					virtParentBuf.Append(virtParent);
+					int subErr = 0;
+					int subRes = Shared_mkdir(funcName, virtParentBuf.data, mode, subErr, trueMkdir);
+					if (subRes == 0 || subErr == EEXIST)
+					{
+					#if UBA_SUPPORT_SYMLINKS
+						parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir, true, &resolvedParent, &resolvedParentKey);
+					#else
+						parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir);
+					#endif
+					}
+				}
+			}
+		}
+
+		if (!parentExists)
 		{
 			error = ENOENT;
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOENT)", dirPath.data);
 			return -1;
 		}
+
+	#if UBA_SUPPORT_SYMLINKS
+		// Use resolved parent so dirtable never sees a path-through-symlink.
+		if (resolvedParent.count && !resolvedParent.Equals(parentDirPath))
+		{
+			StringBuffer<> rebuilt(resolvedParent);
+			rebuilt.Append(lastSeparator);
+			dirPath.Clear().Append(rebuilt);
+			dirPathKey = ToFilenameKey(dirPath);
+		}
+	#endif
 
 		RPC_MESSAGE(CreateDirectory, createFile);
 		writer.WriteStringKey(dirPathKey);
@@ -743,7 +888,7 @@ namespace uba
 	// guard at the top. That guard was redundant: every caller of
 	// Shared_rename (UBA_WRAPPER(rename), renameat, renameat2) already does
 	// UBA_INIT_DETOUR for ITS OWN syscall name at entry, so by the time
-	// control reaches here we already know g_isDetouring && !t_disallowDetour.
+	// control reaches here we already know g_isDetouring && !DisallowDetourDepth().
 	// Removed because the .inl is also instantiated from
 	// UbaDetoursSharedPosix.cpp (a separate TU that doesn't include the
 	// LD_PRELOAD-only UBA_INIT_DETOUR macro). Behavior is preserved — the
@@ -761,21 +906,32 @@ namespace uba
 		DevirtualizePath(fixedNewPath);
 		StringKey newKey = ToFilenameKey(fixedNewPath);
 
-		// Source not in the dirtable — happens when the source was created
-		// just-now via a path that didn't propagate into our local view
-		// (e.g. the just-created temp symlink in `ln -sfn`'s mkstemp →
-		// symlink → rename pattern, where the symlink wrapper doesn't add
-		// the file-key entry into the dirtable). Don't fail with ENOENT —
-		// fall through with default attributes and let the host's MoveFile
-		// (or the kernel rename below) settle it.
+		// Both endpoints in a pass-through subtree (e.g. nsjail tmpfs): kernel owns the rename.
+		if (!CanDetour2(fixedOldPath) && !CanDetour2(fixedNewPath))
+		{
+			int res = trueRename(oldpath, newpath);
+			DEBUG_LOG_TRUE(func, "(NODETOUR) from %s to %s -> %i", oldpath, newpath, res);
+			return res;
+		}
+
+		// followSymlink=false: keep S_IFLNK + content so host's MoveFile records dest as symlink.
 		DirectoryTableEntryInformation info;
-		if (!Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false))
+		StringBuffer<MaxPath> symlinkContent;
+		if (!Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false, false))
 		{
 			DEBUG_LOG_DETOURED(func, "(DIRTABLE miss) from %s to %s — falling through with default attrs", fixedOldPath.data, fixedNewPath.data);
 			info.size = 0;
 			info.lastWrite = 0;
 			info.attributes = S_IFREG | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 		}
+		#if UBA_SUPPORT_SYMLINKS
+		else if (IsSymlink(info.attributes))
+		{
+			DirTableOffset offset;
+			if (Rpc_GetEntryOffset(offset, oldKey, fixedOldPath, false))
+				g_directoryTable.GetEntrySymlink(symlinkContent, offset);
+		}
+		#endif
 
 		// TODO: This might be really slow but it seems you can rename files on linux while they are open and they won't be properly renamed until closed
 		// We could check if info.size == InvalidValue, this way we know if it is open
@@ -796,6 +952,22 @@ namespace uba
 						Rpc_CreateFileW(fixedNewPath, newKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
 					}
 
+					// Cache rekey so same-process read of newpath resolves to fi.name (open file's backed path).
+					{
+						SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, ftLock);
+						auto insres = g_mappedFileTable.m_lookup.try_emplace(newKey);
+						FileInfo& toInfo = insres.first->second;
+						if (insres.second)
+						{
+							toInfo.fileNameKey = newKey;
+							toInfo.originalName = g_mappedFileTable.m_memoryBlock.Strdup(fixedNewPath).data;
+						}
+						toInfo.name = fi.name;
+						toInfo.size = fi.size;
+						toInfo.lastDesiredAccess = 0;
+						fi.lastDesiredAccess = 0;
+					}
+
 					bool wasTempFile = fixedNewPath.StartsWith(g_systemTemp.data);
 					if (g_runningRemote && !wasTempFile)
 					{
@@ -804,6 +976,17 @@ namespace uba
 						DEBUG_LOG_DETOURED(func, "IS_OPEN (%i) (from %s to %s) -> 0", kv.first, fixedOldPath.data, fixedNewPath.data);
 						return 0;
 					}
+
+					// Staged: kernel has the file at fi.name (hash-named), not at virtual src.
+					// Virtual rename already recorded; Shared_close finalizes under dst. Skip trueRename.
+					// (rustc archive-build: open O_EXCL temp → write → rename WHILE OPEN → close.)
+					if (TStrcmp(fi.name, fixedOldPath.data) != 0)
+					{
+						error = 0;
+						DEBUG_LOG_DETOURED(func, "IS_OPEN (%i) STAGED (from %s to %s, backed=%s) -> 0", kv.first, fixedOldPath.data, fixedNewPath.data, fi.name);
+						return 0;
+					}
+
 					bool isTempFile = fixedOldPath.StartsWith(g_systemTemp.data);
 					UBA_ASSERTF(wasTempFile == isTempFile, "File changing from temp to not or vice versa not implemented");
 					(void)isTempFile; // UBA_ASSERTF may compile out (non-debug stub build)
@@ -813,6 +996,11 @@ namespace uba
 					return res;
 				}
 			}
+			// No local fd matched oldKey. info.size==InvalidValue means a fd in ANOTHER process holds it open —
+			// the cross-process rename-while-open case the IS_OPEN repath can't handle.
+			UBA_SHIPPING_ASSERTF(info.size != InvalidValue,
+				"%s: cross-process rename-while-open: oldpath=%s newpath=%s — info.size=InvalidValue but no fd in this process owns oldKey.",
+				func, fixedOldPath.data, fixedNewPath.data);
 		}
 
 		bool canDetourOld = CanDetour2(fixedOldPath);
@@ -844,6 +1032,10 @@ namespace uba
 		writer.WriteStringKey(newKey);
 		writer.WriteString(fixedNewPath);
 		writer.WriteU32(0);// dwFlags);
+		#if UBA_SUPPORT_SYMLINKS
+		if (IsSymlink(info.attributes))
+			writer.WriteString(symlinkContent);
+		#endif
 		BinaryReader reader = writer.Flush();
 		bool result = reader.ReadBool();
 		u32 errorCode = reader.ReadU32();
@@ -851,11 +1043,88 @@ namespace uba
 		RPC_MESSAGE_END
 
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
-		g_mappedFileTable.SetDeleted(oldKey, fixedOldPath.data, true);
-		g_mappedFileTable.SetDeleted(newKey, fixedNewPath.data, false);
+
+		// Copy oldKey's backed name into newKey so same-process read of newpath sees the renamed
+		// bytes. Repro: Python NamedTemporaryFile + os.replace — stale info.name → empty .pyc.
+		if (g_runningRemote)
+		{
+			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, ftLock);
+			auto fromIt = g_mappedFileTable.m_lookup.find(oldKey);
+			if (fromIt != g_mappedFileTable.m_lookup.end())
+			{
+				FileInfo& fromInfo = fromIt->second;
+				auto insres = g_mappedFileTable.m_lookup.try_emplace(newKey);
+				FileInfo& toInfo = insres.first->second;
+				if (insres.second)
+				{
+					toInfo.fileNameKey = newKey;
+					toInfo.originalName = g_mappedFileTable.m_memoryBlock.Strdup(fixedNewPath).data;
+				}
+				toInfo.name = fromInfo.name;
+				toInfo.size = fromInfo.size;
+				toInfo.lastDesiredAccess = 0;
+				fromInfo.lastDesiredAccess = 0;
+			}
+			else
+			{
+				// Old untracked locally — fall back to SetDeleted-pair behavior.
+				auto it = g_mappedFileTable.m_lookup.find(newKey);
+				if (it != g_mappedFileTable.m_lookup.end())
+					it->second.lastDesiredAccess = 0;
+			}
+		}
 
 		int res = result ? 0 : -1;
 		DEBUG_LOG_DETOURED(func, "(from %s to %s) -> %i (%s)", fixedOldPath.data, fixedNewPath.data, res, StrError(res, errorCode));
+
+		error = errorCode;
+		return res;
+	}
+
+	template<typename TrueChmod>
+	int Shared_chmod(const char* funcName, const char* pathname, mode_t mode, int& error, const TrueChmod& trueChmod)
+	{
+		StringBuffer<> fixedName;
+		FixPath(fixedName, pathname);
+		DevirtualizePath(fixedName);
+
+		if (!CanDetour2(fixedName))
+		{
+			int res = trueChmod(fixedName.data, mode);
+			if (res != 0) error = errno;
+			DEBUG_LOG_TRUE(funcName, "%s %i -> %i (%s)", pathname, mode, res, StrError(res, error));
+			return res;
+		}
+
+		StringKey key = ToFilenameKey(fixedName);
+
+		DirectoryTableEntryInformation entryInfo;
+		if (!Rpc_GetEntryInformation(entryInfo, key, fixedName, false))
+		{
+			error = ENOENT;
+			DEBUG_LOG_TRUE(funcName, "%s %i -> -1 (ENOENT)", pathname, mode);
+			return -1;
+		}
+
+		if (entryInfo.attributes == mode)
+		{
+			DEBUG_LOG_DETOURED(funcName, "(NOCHANGE) %s %i -> 0", pathname, mode);
+			return 0;
+		}
+
+		u32 errorCode;
+		{
+			RPC_MESSAGE(Chmod, chmod);
+			writer.WriteStringKey(key);
+			writer.WriteString(fixedName);
+			writer.WriteU32(mode);
+			BinaryReader reader = writer.Flush();
+			errorCode = reader.ReadU32();
+			RPC_MESSAGE_END
+		}
+
+		int res = errorCode == 0 ? 0 : -1;
+		DEBUG_LOG_DETOURED(funcName, "%s %i -> %i (%s)", pathname, mode, res, StrError(res, errorCode));
 
 		error = errorCode;
 		return res;
@@ -912,13 +1181,8 @@ namespace uba
 				continue;
 			}
 
-			// fstat returned attrs=0 in the rare case the inode was unlinked
-			// out from under us. Rpc_UpdateCloseHandle asserts on attrs==0,
-			// so synthesize a sane default (regular file, 0644-ish) so the
-			// host can finalize the closeId rather than holding the
-			// InvalidValue placeholder forever.
 			if (attributes == 0)
-				attributes = S_IFREG | 0644;
+				attributes = S_IFREG | 0644; // unlinked inode: avoid Rpc_UpdateCloseHandle attrs!=0 assert
 
 			FileInfo& fi = *fo->fileInfo;
 			const tchar* path = fi.name;
@@ -932,13 +1196,31 @@ namespace uba
 				fo->newName.c_str(), SharedMemoryHandle{},
 				fileSize, lastWritten, attributes, true);
 
-			// Mark the FileObject so a later refCount-drop close (e.g. via
-			// stdio teardown that somehow runs after this point) can't
-			// double-fire Rpc_UpdateCloseHandle for an already-finalized
-			// closeId — the host would error on the missing m_activeFiles
-			// entry. fo->closeId = 0 makes Shared_close skip the RPC.
-			fo->closeId = 0;
+			fo->closeId = 0; // sentinel: Shared_close skips RPC for already-finalized handle
 		}
+	}
+
+	// Finalize tracked write fd before a syscall that implicitly closes it (dup2/dup3 with newfd
+	// open). Snapshots while fd still points at the tracked file, then Shared_close drops the
+	// entry. Repro: bash redirect-with-restore (`dup2(file,1); fork; wait; dup2(saved,1)`).
+	template<typename TrueSnapshot>
+	inline void Shared_PreFinalizeForOverwrite(const char* funcName, int fd, const TrueSnapshot& trueSnapshot)
+	{
+		// Read-side check first: most dup2/dup3 don't hit a tracked write fd.
+		bool needFinalize = false;
+		{
+			SCOPED_READ_LOCK(g_fileHandlesLock, l);
+			auto it = g_fileHandles.find(fd);
+			if (it != g_fileHandles.end())
+			{
+				FileObject* fo = it->second.fileObject;
+				if (fo && (fo->desiredAccess & AccessFlag_Write) && fo->closeId)
+					needFinalize = true;
+			}
+		}
+		if (!needFinalize)
+			return;
+		Shared_close(funcName, fd, []() { return 0; }, trueSnapshot);
 	}
 
 	// =========================================================================
@@ -969,9 +1251,9 @@ namespace uba
 	// Format: <fd>:<closeId>:<pathLen>:<pathBytes>;<fd>:<closeId>:…
 	// pathLen prefix lets paths contain colons/semicolons safely.
 	//
-	// We don't filter FD_CLOEXEC fds out — the new program will fstat-fail on
-	// auto-closed inherited fds anyway, and the typical bash-redirect target
-	// (fd 1, dup2'd) doesn't have CLOEXEC.
+	// FD_CLOEXEC fds are filtered out — kernel auto-closes at execve, so emitting them
+	// would register stale entries and the next open() reusing that fd number trips the
+	// "File handle N already added" assert. Bash redirects (`exec 5>file`) don't set CLOEXEC.
 	// =========================================================================
 	inline void Shared_BuildInheritedHandlesEnv(StringBufferBase& out)
 	{
@@ -983,6 +1265,8 @@ namespace uba
 		SCOPED_READ_LOCK(g_fileHandlesLock, lock);
 		for (auto& kv : g_fileHandles)
 		{
+			if (kv.second.hasCloexec)
+				continue; // kernel will close at execve; do not hand to child
 			FileObject* fo = kv.second.fileObject;
 			if (!fo || !fo->closeId || !fo->fileInfo)
 				continue;
@@ -1007,7 +1291,27 @@ namespace uba
 	template<typename TrueGetenv>
 	u32 Shared_AdoptInheritedHandles(const TrueGetenv& trueGetenv)
 	{
-		const char* env = trueGetenv("UBA_INHERIT_HANDLES");
+		// LD_PRELOAD: scan ::environ directly — getenv returns null at detour init time
+		// (early libc cache / RTLD_NEXT timing). Stub has no ::environ — skip; trueGetenv
+		// is the envp-scan helper.
+		const char* env = nullptr;
+		#if !UBA_STUB_BUILD
+		static const char kKey[] = "UBA_INHERIT_HANDLES=";
+		constexpr u32 kKeyLen = sizeof(kKey) - 1;
+		if (::environ)
+		{
+			for (char** e = ::environ; *e; ++e)
+			{
+				const char* s = *e;
+				bool match = true;
+				for (u32 i = 0; i < kKeyLen; ++i)
+					if (s[i] != kKey[i]) { match = false; break; }
+				if (match) { env = s + kKeyLen; break; }
+			}
+		}
+		#endif
+		if (!env)
+			env = trueGetenv("UBA_INHERIT_HANDLES");
 		if (!env || !*env)
 			return 0;
 
@@ -1019,6 +1323,8 @@ namespace uba
 			++p;
 			return v;
 		};
+
+		UBA_ASSERT(g_fileHandles.empty());
 
 		u32 adopted = 0;
 		const char* p = env;
@@ -1089,6 +1395,121 @@ namespace uba
 		return adopted;
 	}
 
+	// UBA_VFS_OVERLAYS: propagate g_vfsEntries across execve (bind mounts + chroot/pivot_root).
+	// Format: <vfsLen>:<vfs>:<localLen>:<local>;... (length-prefixed).
+	void Shared_BuildVfsEnv(StringBufferBase& out); // defined in UbaDetoursShared.cpp (g_vfsEntries scope)
+
+	template<typename TrueGetenv>
+	u32 Shared_AdoptVfsEntries(const TrueGetenv& trueGetenv)
+	{
+		// Same getenv-vs-environ caveat as Shared_AdoptInheritedHandles.
+		const char* env = nullptr;
+		#if !UBA_STUB_BUILD
+		static const char kKey[] = "UBA_VFS_OVERLAYS=";
+		constexpr u32 kKeyLen = sizeof(kKey) - 1;
+		if (::environ)
+		{
+			for (char** e = ::environ; *e; ++e)
+			{
+				const char* s = *e;
+				bool match = true;
+				for (u32 i = 0; i < kKeyLen; ++i)
+					if (s[i] != kKey[i]) { match = false; break; }
+				if (match) { env = s + kKeyLen; break; }
+			}
+		}
+		#endif
+		if (!env)
+			env = trueGetenv("UBA_VFS_OVERLAYS");
+		if (!env || !*env)
+			return 0;
+
+		auto parseDecimal = [](const char*& p, char terminator) -> u64
+		{
+			u64 v = 0;
+			while (*p >= '0' && *p <= '9') { v = v * 10u + (u64)(*p - '0'); ++p; }
+			if (*p != terminator) return ~u64(0);
+			++p;
+			return v;
+		};
+
+		u32 adopted = 0;
+		const char* p = env;
+		while (*p)
+		{
+			u64 vfsLen = parseDecimal(p, ':'); if (vfsLen == ~u64(0)) break;
+			const char* vfs = p;
+			u64 i = 0;
+			for (; i < vfsLen && p[i] != 0; ++i) {}
+			if (i != vfsLen || p[vfsLen] != ':') break;
+			p += vfsLen + 1;
+
+			u64 localLen = parseDecimal(p, ':'); if (localLen == ~u64(0)) break;
+			const char* local = p;
+			i = 0;
+			for (; i < localLen && p[i] != 0; ++i) {}
+			if (i != localLen || p[localLen] != ';') break;
+			p += localLen + 1;
+
+			// Parent already deduped; skip dedup loop + defer bucket-index rebuild (372us → 30us @ 140 entries).
+			if (AddVfsEntryBulkNoDedup(StringView(vfs, (u32)vfsLen), StringView(local, (u32)localLen)))
+				++adopted;
+		}
+		if (adopted)
+			FinalizeVfsEntriesAfterBulk();
+		return adopted;
+	}
+
+	// Adopt UBA_PASSTHROUGH_ROOTS — paths registered by parent's Shared_mount fstype branch.
+	template<typename TrueGetenv>
+	u32 Shared_AdoptPassThroughRoots(const TrueGetenv& trueGetenv)
+	{
+		const char* env = nullptr;
+		#if !UBA_STUB_BUILD
+		static const char kKey[] = "UBA_PASSTHROUGH_ROOTS=";
+		constexpr u32 kKeyLen = sizeof(kKey) - 1;
+		if (::environ)
+		{
+			for (char** e = ::environ; *e; ++e)
+			{
+				const char* s = *e;
+				bool match = true;
+				for (u32 i = 0; i < kKeyLen; ++i)
+					if (s[i] != kKey[i]) { match = false; break; }
+				if (match) { env = s + kKeyLen; break; }
+			}
+		}
+		#endif
+		if (!env)
+			env = trueGetenv("UBA_PASSTHROUGH_ROOTS");
+		if (!env || !*env)
+			return 0;
+
+		auto parseDecimal = [](const char*& p, char terminator) -> u64
+		{
+			u64 v = 0;
+			while (*p >= '0' && *p <= '9') { v = v * 10u + (u64)(*p - '0'); ++p; }
+			if (*p != terminator) return ~u64(0);
+			++p;
+			return v;
+		};
+
+		u32 adopted = 0;
+		const char* p = env;
+		while (*p)
+		{
+			u64 len = parseDecimal(p, ':'); if (len == ~u64(0)) break;
+			const char* root = p;
+			u64 i = 0;
+			for (; i < len && p[i] != 0; ++i) {}
+			if (i != len || p[len] != ';') break;
+			p += len + 1;
+			if (AddPassThroughRoot(StringView(root, (u32)len)))
+				++adopted;
+		}
+		return adopted;
+	}
+
 	// Shared_Internal_exec — see header for the contract. Both LD_PRELOAD's
 	// Internal_exec and the stub's SYS_execve handler instantiate this with
 	// their own execve / nanosleep / snapshot lambdas. Builds the
@@ -1104,19 +1525,16 @@ namespace uba
 		(void)trueSnapshot;
 
 		ProcessCreator pc;
-		int res = pc.SendMessage(MessageType_ExecProcess, "ExecProcess", pathname, argv, envp, fixupPath, true);
+		int res = pc.SendMessage(MessageType_ExecProcess, "ExecProcess", g_stats.execProcess, pathname, argv, envp, fixupPath, true);
 		if (res != 0)
 		{
 			DEBUG_LOG_DETOURED(func, "SendMessage failed");
 			return res;
 		}
 
-		// Build UBA_INHERIT_HANDLES from g_fileHandles and append to envvars
-		// so the post-execve program's init can adopt our open-for-write fds.
-		// Storage lives on this stack frame; pointer is valid until trueExecve
-		// either replaces our memory (success) or returns with errno (failure
-		// retry path keeps the StringBuffer alive in the same frame).
-		StringBuffer<8192> inheritEnv;
+		// Build UBA_INHERIT_HANDLES so post-execve init can adopt our open-for-write fds.
+		// Storage on this frame; pointer survives trueExecve retry. 64K fits trusty/nsjail edges.
+		StringBuffer<64*1024> inheritEnv;
 		Shared_BuildInheritedHandlesEnv(inheritEnv);
 		if (inheritEnv.count > 0)
 		{
@@ -1128,68 +1546,57 @@ namespace uba
 			DEBUG_LOG_DETOURED(func, "(handed off) %s", inheritEnv.data);
 		}
 
+		// Propagate VFS overlays (bind mounts + chroot/pivot_root). nsjail trees can be hundreds of entries.
+		StringBuffer<64*1024> vfsEnv;
+		Shared_BuildVfsEnv(vfsEnv);
+		if (vfsEnv.count > 0)
+		{
+			if (!pc.envvars.empty() && pc.envvars.back() == nullptr)
+				pc.envvars.pop_back();
+			pc.envvars.push_back(vfsEnv.data);
+			pc.envvars.push_back(nullptr);
+			DEBUG_LOG_DETOURED(func, "(vfs-overlays) %s", vfsEnv.data);
+		}
+
+		// Propagate pass-through subtree roots.
+		StringBuffer<4096> passEnv;
+		Shared_BuildPassThroughEnv(passEnv);
+		if (passEnv.count > 0)
+		{
+			if (!pc.envvars.empty() && pc.envvars.back() == nullptr)
+				pc.envvars.pop_back();
+			pc.envvars.push_back(passEnv.data);
+			pc.envvars.push_back(nullptr);
+			DEBUG_LOG_DETOURED(func, "(pass-through) %s", passEnv.data);
+		}
+
 		DEBUG_LOG_TRUE(func, "%s %s", pc.realApplication.data(), pc.cmdLineWithoutApplication.data());
 
-		// Diagnostic: dump argv element-by-element when invoking d8. The
-		// CmdLine display joins args with spaces so it CANNOT distinguish
-		// "one arg with literal space" from "two adjacent args" — but the d8
-		// "Unrecognized option: -" failure depends on exactly that distinction
-		// (whether `-JXX:OnError=cat hs_err_pid%p.log` survives as one arg).
-		// LD_PRELOAD-only — the stub blob's linker script drops .got, so we
-		// can't risk extra C++ codegen there (#if !UBA_STUB_BUILD).
-#if !UBA_STUB_BUILD
-		{
-			bool isD8 = false;
-			for (u32 i = 0; pc.fixedArgv[i] && !isD8; ++i)
-			{
-				const char* a = pc.fixedArgv[i];
-				const char* bn = a;
-				for (const char* p = a; *p; ++p)
-					if (*p == '/') bn = p + 1;
-				if (bn[0] == 'd' && bn[1] == '8' && (bn[2] == 0 || bn[2] == ' '))
-					isD8 = true;
-			}
-			if (isD8)
-			{
-				u32 argc = 0; while (pc.fixedArgv[argc]) ++argc;
-				DEBUG_LOG_TRUE(func, "[ARGV-DUMP] realApp=%s argc=%u (one line per arg below)", pc.realApplication.data(), argc);
-				for (u32 i = 0; i < argc; ++i)
-				{
-					const char* a = pc.fixedArgv[i];
-					u32 alen = 0;
-					while (a[alen]) ++alen;
-					bool hasSpace = false;
-					for (u32 k = 0; k < alen; ++k)
-						if (a[k] == ' ') { hasSpace = true; break; }
-					DEBUG_LOG_TRUE(func, "[ARGV-DUMP] [%u] len=%u%s '%s'", i, alen, hasSpace ? " (HAS_SPACE)" : "", a);
-				}
-			}
-		}
-#endif
-
-		constexpr u32 maxRetries = 10;
-		constexpr u32 baseSleepUs = 500;   // 0.5 ms
+		// WSL2 i_writecount decrements in task_work_run() AFTER close(2) returns, so the
+		// ETXTBSY window during 300+ parallel-write startups can exceed 100ms. Budget ~5s, capped.
+		constexpr u32 maxRetries = 30;
 		for (u32 attempt = 0; ; ++attempt)
 		{
 			int err = trueExecve(pc.realApplication.data(), pc.fixedArgv, (char**)pc.envvars.data());
 			if (err == 0)
 				return 0; // Unreachable on success — kernel replaced our memory.
 
-			// ETXTBSY (errno 26) means the target's text segment is held by
-			// another writer; retry with growing backoff like LD_PRELOAD did.
 			constexpr int kETXTBSY = 26;
 			if (err != kETXTBSY || attempt >= maxRetries)
 			{
 				DEBUG_LOG_TRUE(func, "FAILED!! errno=%d attempts=%u", err, attempt + 1);
 				return -err; // negative errno; LD_PRELOAD wrapper translates back.
 			}
-			trueNanosleepUs(baseSleepUs * (attempt + 1));
-			DEBUG_LOG_TRUE(func, "ETXTBSY retry %u for %s", attempt + 1, pc.realApplication.data());
+			u32 sleepUs = 20000u * (attempt + 1);
+			if (sleepUs > 200000u) sleepUs = 200000u;
+			trueNanosleepUs(sleepUs);
+			DEBUG_LOG_TRUE(func, "ETXTBSY retry %u for %s (slept %uus)", attempt + 1, pc.realApplication.data(), sleepUs);
 		}
 	}
 
-	// DuplicateFd — see header for the contract.
-	inline void DuplicateFd(int oldFd, int newFd)
+	// DuplicateFd — see header for the contract. newCloexec reflects the FD_CLOEXEC bit on the *new* fd:
+	//   dup / dup2 / F_DUPFD  -> false (kernel clears CLOEXEC); dup3(O_CLOEXEC) / F_DUPFD_CLOEXEC -> true.
+	inline void DuplicateFd(int oldFd, int newFd, bool newCloexec)
 	{
 		SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
 		auto findIt = g_fileHandles.find(oldFd);
@@ -1198,7 +1605,9 @@ namespace uba
 		DetouredHandle& h = findIt->second;
 		FileObject* fo = h.fileObject;
 		++fo->refCount;
-		g_fileHandles[newFd].fileObject = fo;
+		DetouredHandle& dest = g_fileHandles[newFd];
+		dest.fileObject = fo;
+		dest.hasCloexec = newCloexec;
 	}
 
 	// Shared_close — see header for the contract. The body lives here so
@@ -1259,9 +1668,9 @@ namespace uba
 		u64 lastWritten = 0;
 		u32 attributes = 0;
 		bool snapOk = trueSnapshot(fd, fileSize, lastWritten, attributes);
-		(void)snapOk;
 
 		int res = trueClose();
+		int closeErrno = (res < 0) ? errno : 0;
 
 		FileInfo& fi = *fo->fileInfo;
 		const tchar* path = fi.name;
@@ -1269,8 +1678,11 @@ namespace uba
 		fi.size = fileSize;
 
 		DEBUG_LOG_TRUE(funcName, "(%i) Size: %llu -> %i", fd, fileSize, res);
+		(void)snapOk;
 
 		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), SharedMemoryHandle{}, fileSize, lastWritten, attributes, true);
+		if (res < 0)
+			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
 		return res;
 	}
 }

@@ -40,9 +40,13 @@ namespace uba
 			FileInfo& info = insres.first->second;
 			if (!insres.second)
 			{
-				if (!info.name)
+				if (!info.name || mappedFileName.Equals(info.name, false))
 					continue;
-				if (IsMemoryHandle(info.name) && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
+
+				// TODO: should revisit this code... code has changed to use dirtable for all files
+				// .. so I _think_ that we can just always update info.name
+
+				if (IsMemoryHandle(info.name)) // Mapped file has been re-mapped.
 				{
 					if (!IsMemoryHandle(mappedFileName.data))
 					{
@@ -58,6 +62,16 @@ namespace uba
 						UBA_ASSERTF(size != InvalidValue, TC("File mapping of %s (%s)"), info.name, mappedFileName.data);
 						info.size = size;
 					}
+				}
+				else if (g_runningRemote && !mappedFileName.IsEmpty())
+				{
+					// For example a header could be read up as a file map but is now an output file.. and we need to use output file
+					if (IsMemoryHandle(mappedFileName.data))
+					{
+						info.isFileMap = false;
+						info.size = InvalidValue;
+					}
+					info.name = m_memoryBlock.Strdup(mappedFileName).data;
 				}
 				continue;
 			}
@@ -109,7 +123,7 @@ namespace uba
 
 	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey)
 	{
-		RPC_MESSAGE(RegisterFileForWrite, createFile)
+		RPC_MESSAGE(RegisterFileForWrite, registerCreateWrite)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		BinaryReader reader = writer.Flush();
@@ -127,7 +141,7 @@ namespace uba
 
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)
 	{
-		RPC_MESSAGE(CheckRemapping, createFile)
+		RPC_MESSAGE(CheckRemapping, checkRemapping)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		BinaryReader reader = writer.Flush();
@@ -138,7 +152,7 @@ namespace uba
 
 	void Rpc_CheckRemapping2(StringBufferBase& out, StringKey fileNameKey)
 	{
-		RPC_MESSAGE(CheckRemapping2, createFile)
+		RPC_MESSAGE(CheckRemapping2, checkRemapping)
 		writer.WriteStringKey(fileNameKey);
 		BinaryReader reader = writer.Flush();
 		reader.ReadString(out);
@@ -336,6 +350,7 @@ namespace uba
 	{
 		UBA_ASSERT(fileSize != InvalidValue);
 		UBA_ASSERTF(attributes || deleteOnClose, TC("UpdateCloseHandle for file %s with attributes that are 0"), handleName);
+		UBA_ASSERT(handleName && *handleName);
 
 		DirTableSize directoryTableSize;
 		{
@@ -376,43 +391,6 @@ namespace uba
 		}
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
-
-#if UBA_STUB_BUILD
-	// Stub-lite UpdateTables: pulls latest directoryTableSize and
-	// fileMappingTableSize and parses them. Skips the WrittenFiles
-	// trailer the host appends (the stub doesn't model written-files
-	// — it has no g_systemTemp / Strdup-tracking infrastructure).
-	// The host happily writes the trailer; the stub ignores it.
-	//
-	// Used by the static stub's wait4 / waitid hooks: when a child
-	// process exits, that child may have written outputs (overlay
-	// entries) that the parent's local m_lookup doesn't know about
-	// yet. Without this refresh, EntryExists returns the stale
-	// negative-cache result (Exists_No from a parent dir populated
-	// before the child's writes), and a later os.Stat on those
-	// outputs falsely returns ENOENT — sbox's validateOutputFiles
-	// then prints "does not exist" for files that DO exist.
-	void Rpc_UpdateTables()
-	{
-		SCOPED_FUTEX(g_communicationLock, pcs);
-		DirTableSize directoryTableSize;
-		u32 fileMappingTableSize;
-		{
-			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
-			writer.WriteBool(false); // !isInit
-			BinaryReader reader = writer.Flush();
-			directoryTableSize = FromU64(reader.ReadU64());
-			fileMappingTableSize = reader.ReadU32();
-			// Discard the WrittenFiles trailer.
-			DEBUG_LOG_PIPE(L"UpdateTables", L"(stub)");
-		}
-		pcs.Leave();
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
-		g_mappedFileTable.Parse(fileMappingTableSize);
-	}
-#endif
-
-#if !UBA_STUB_BUILD
 
 	// Returns true if done (no overflow)
 	bool UpdateWrittenFiles(BinaryReader& reader)
@@ -493,14 +471,17 @@ namespace uba
 		SCOPED_FUTEX(g_communicationLock, pcs);
 		DirTableSize directoryTableSize;
 		u32 fileMappingTableSize;
-		bool done;
+		bool done = true;
 		{
 			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
 			writer.WriteBool(false);
 			BinaryReader reader = writer.Flush();
 			directoryTableSize = FromU64(reader.ReadU64());
 			fileMappingTableSize = reader.ReadU32();
+
+#if !PLATFORM_LINUX
 			done = UpdateWrittenFiles(reader);
+#endif
 
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
@@ -518,6 +499,8 @@ namespace uba
 		SCOPED_FUTEX(g_communicationLock, pcs);
 		Rpc_GetWrittenFilesNoLock(true);
 	}
+
+#if !UBA_STUB_BUILD
 
 	SharedMemoryHandle Rpc_CreateSharedMemory(SharedMemoryView& out, SharedMemoryAllocatorHandle allocatorHandle, u64 capacity, u64 initialSize, const tchar* hint)
 	{

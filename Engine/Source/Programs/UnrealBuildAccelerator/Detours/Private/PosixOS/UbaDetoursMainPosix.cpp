@@ -5,6 +5,9 @@
 #include "UbaDetoursShared.h"
 #include "UbaEvent.h"
 #include "UbaProcessStats.h"
+
+namespace uba { extern bool g_parentInNonInitNs; }
+
 #include <dlfcn.h>
 #if PLATFORM_LINUX
 #include <sys/prctl.h>
@@ -42,16 +45,25 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	SuppressDetourScope s;
 
 	#if PLATFORM_LINUX
-	// SIGHUP (catchable) so a dying child still runs UBA's exit handshake / SYS_exit_group hook —
-	// SIGKILL would skip the exit-message machinery and drop grandchild exit messages.
-	// UbaNinja's SetupOrphanReaper handles the orphan case.
-	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0);
+	// Reset sigmask: Go vfork bridge leaves all signals blocked on child side; without this
+	// SIGTERM stays blocked across execve. Raw syscall avoids ctor-time libc/detour reentrancy.
+	{
+		u64 emptyset = 0;
+		register long r10 __asm__("r10") = 8;
+		register long _r asm("rax");
+		__asm__ volatile("syscall"
+			: "=a"(_r)
+			: "0"((long)14 /* SYS_rt_sigprocmask */),
+			  "D"((long)2 /* SIG_SETMASK */),
+			  "S"((long)&emptyset),
+			  "d"((long)0),
+			  "r"(r10)
+			: "rcx", "r11", "memory");
+	}
+
+	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // Catchable so child runs UBA's exit handshake; UbaNinja's reaper handles the orphan case.
 	#elif PLATFORM_MAC
-	// Mac equivalent of PR_SET_PDEATHSIG. macOS has no kernel-managed parent-death signal, so we
-	// register a kqueue NOTE_EXIT watch on getppid() and self-exit when the parent dies. This is
-	// what makes "kill UbaHost" actually clean up: UBA dies → clang++ kqueue fires → clang++ exits
-	// → cc1 kqueue fires (its parent clang++ now gone) → cc1 exits. Without this, killing UBA
-	// externally orphans every spawned compile to launchd.
+	// macOS has no PR_SET_PDEATHSIG equivalent — kqueue NOTE_EXIT on getppid() then _exit so a killed UbaHost cleans up the spawned compile tree instead of orphaning to launchd.
 	{
 		int kq = kqueue();
 		if (kq != -1)
@@ -67,26 +79,22 @@ static void __attribute__((constructor(102))) PreInitCtor()
 						struct kevent ev;
 						kevent(kqLocal, NULL, 0, &ev, 1, NULL);
 						close(kqLocal);
-						_exit(1340); // Parent gone — bail before we orphan to launchd.
+						_exit(1340);
 						return NULL;
 					}, (void*)(intptr_t)kq) == 0)
-				{
 					pthread_detach(t);
-				}
 				else
-				{
 					close(kq);
-				}
 			}
 			else
-			{
 				close(kq);
-			}
 		}
 	}
 	#endif
 
 	InitSharedVariables();
+
+	u64 startTime = GetTime();
 
 	g_runningRemote = getenv("UBA_REMOTE") != nullptr;
 	
@@ -218,6 +226,10 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	UBA_ASSERT(realCwd);
 	chdir(realCwd);
 	unsetenv("UBA_CWD");
+
+	g_stats.attach.time += GetTime() - startTime;
+	g_stats.attach.count = 1;
+
 
 	// TODO: Don't know if we want this
 	//int old;
@@ -354,9 +366,9 @@ namespace uba
 		{
 			if (g_readEvent->IsSet(1000))
 				break;
-			
-			// check if session process is gone
-			if (kill(g_sessionPid, 0) == -1 && errno == ESRCH)
+
+			// Non-init PID NS: host pid invisible, kill(_,0) always ESRCHes — skip the probe.
+			if (!uba::g_parentInNonInitNs && kill(g_sessionPid, 0) == -1 && errno == ESRCH)
 			{
 				g_isCancelled = true;
 				exit(1337);

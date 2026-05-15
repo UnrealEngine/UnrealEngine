@@ -27,10 +27,16 @@ namespace uba
 	extern bool g_isDetouring;
 	extern bool g_isUsingLocalBinary;
 
+	// Virtual UID/GID reported to detoured processes — constant across local + remote so dirtable paths like /run/user/<UID> resolve consistently
+	// (kernel UID differs: WSL=1000, AL2025=990). Kernel-truth is fetched inline via raw syscall where actually needed (gid_map for userns setup).
+	extern u32 g_virtualUid;
+	extern u32 g_virtualGid;
+
 	struct DirInfo
 	{
 		Vector<DirTableOffset> fileTableOffsets;
 		int it = -1;
+		int realFd = -1; // /dev/null fd registered in g_fileHandles so dirfd(DIR*) + openat(fd, "sub") works (depmod)
 		dirent ent;
 	};
 
@@ -53,6 +59,7 @@ namespace uba
 	struct DetouredHandle
 	{
 		FileObject* fileObject = nullptr;
+		bool hasCloexec = false; // Per-fd (kernel auto-closes at execve); skipped by Shared_BuildInheritedHandlesEnv so reused fd doesn't trip 'already added' assert.
 	};
 
 	using FileHandles = UnorderedMap<int, DetouredHandle>;
@@ -82,7 +89,13 @@ namespace uba
 	struct SharedOpenPrep;
 
 	DetouredHandle& CreateFileTableEntry(int fd, const SharedOpenPrep& prep, bool isDirectory, const char* funcName, const char* hint);
-	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName);
+
+	// Synthesizes a UBA-tracked directory fd via trueOpen("/dev/null"); getdents64 → Shared_getdents64; close → Shared_close.
+	template<typename TrueOpen>
+	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen);
+
+	// Returns: >0 bytes written, 0 EOS, -1 untracked-passthrough. EINVAL when buffer too small for one entry.
+	long Shared_getdents64(const char* funcName, int fd, void* buf, unsigned int count, int* outErrno);
 
 	enum class SharedDeleteAction
 	{
@@ -107,6 +120,10 @@ namespace uba
 	template<typename TrueRename>
 	int Shared_rename(const char* func, const char* oldpath, const char* newpath, int& error, const TrueRename& trueRename);
 
+	// chmod / fchmodat(AT_FDCWD). Tracked writes go through SessionClient::Chmod (overlay-only); trueChmod only fires when !CanDetour2.
+	template<typename TrueChmod>
+	int Shared_chmod(const char* funcName, const char* pathname, mode_t mode, int& error, const TrueChmod& trueChmod);
+
 	// Encode g_fileHandles entries with closeId != 0 into "UBA_INHERIT_HANDLES=<fd>:<closeId>:<pathLen>:<path>;…"; out.count = 0 if none.
 	void Shared_BuildInheritedHandlesEnv(StringBufferBase& out);
 
@@ -115,11 +132,15 @@ namespace uba
 	u32 Shared_AdoptInheritedHandles(const TrueGetenv& trueGetenv);
 
 	// Increments FileObject::refCount so Shared_close waits for ALL fds to close before sending Rpc_UpdateCloseHandle.
-	void DuplicateFd(int oldFd, int newFd);
+	void DuplicateFd(int oldFd, int newFd, bool newCloexec);
 
 	// Refcounted close. trueSnapshot must do dup→fstat→close so we measure the file AFTER stdio buffers flush.
 	template<typename TrueClose, typename TrueSnapshot>
 	int Shared_close(const char* funcName, int fd, const TrueClose& trueClose, const TrueSnapshot& trueSnapshot);
+
+	// Pre-finalize a tracked write fd before a syscall that implicitly closes it (dup2/dup3 with newfd open). See .inl for rationale.
+	template<typename TrueSnapshot>
+	void Shared_PreFinalizeForOverwrite(const char* funcName, int fd, const TrueSnapshot& trueSnapshot);
 
 	enum class SharedReadlinkAction
 	{
@@ -147,7 +168,7 @@ namespace uba
 		StringKey fileNameKey;
 		u32 desiredAccess = 0;
 		bool isWrite = false;
-		DirectoryTableEntryInformation entryInfo{};
+		DirectoryTableEntryInformation entryInfo;
 		bool fileExists = false;
 		int err = 0;
 		const char* tempFileName = nullptr;
@@ -178,7 +199,7 @@ namespace uba
 
 	struct ProcessCreator
 	{
-		int SendMessage(MessageType messageType, const char* messageName, const char* path, char* const argv[], char* const envp[], bool fixupPath, bool isExec);
+		int SendMessage(MessageType messageType, const char* messageName, Timer& messageTimer, const char* path, char* const argv[], char* const envp[], bool fixupPath, bool isExec);
 
 		TString virtualApplication;
 		TString realApplication;
@@ -216,6 +237,13 @@ namespace uba
 	void* uba_real_mmap_shared(int fd, size_t len, off_t off);
 	int   uba_real_prctl_pdeathsig();
 
+	// PID-NS-aware fork helpers. Inside a non-init NS, getpid() returns NS-local pid the host can't waitpid() — gated by g_parentInNonInitNs.
+	long  uba_real_clone3_pidfd(int* outPidfd);          // >0 parent / 0 child / <0 fail; *outPidfd = pidfd on parent
+	u32   uba_get_host_pid_from_pidfd(int pidfd);        // parse /proc/self/fdinfo/<pidfd> NSpid: line; 0 on fail
+	int   uba_real_close(int fd);
+	bool  uba_check_parent_in_non_init_pid_ns();         // true iff /proc/self/status NSpid: line has >1 value
+	extern bool g_parentInNonInitNs;
+
 	extern int          g_comFd;
 	extern u8*          g_messageMappingMem;
 	class SharedEvent;
@@ -229,6 +257,6 @@ namespace uba
 }
 
 // Global scope: callers in UbaDetoursFunctionsPosix.cpp use unqualified name.
-bool CanDetour2(const uba::StringView& file);
+bool CanDetour2(uba::StringView file);
 
 #include "UbaDetoursSharedPosix.inl"

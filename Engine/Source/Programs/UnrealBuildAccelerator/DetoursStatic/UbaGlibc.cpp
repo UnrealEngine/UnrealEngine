@@ -1,39 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-//
-// UbaGlibc.cpp — implementation of the glibc-static detour bridge.
-//
-// Consolidation note: this TU replaces UbaGlibcHandlers.cpp,
-// UbaGlibcHandlerTable.cpp, and UbaGlibcFdTable.cpp with a single
-// implementation. See UbaGlibc.h for the public contract.
-//
-// Sections (in order):
-//   1.  Raw syscall helpers + errno translation (internal linkage).
-//   2.  ubg_not_reached / STUB_NOT_REACHED / STUB_ABORT_UNSUPPORTED —
-//       shared abort path used by the unsupported-op handlers.
-//   3.  fd → (path, closeId) map shared between open/openat/close.
-//   4.  Real handler bodies: open, openat, read, write, close, lseek,
-//       fxstat, mmap, access, exit.
-//   5.  Abort-on-reach handlers for unsupported glibc calls — loud
-//       failure on any libc op we don't model. The patcher only
-//       installs the hook when the target exports the symbol, so
-//       binaries that don't touch those ops stay unaffected.
-//   6.  g_glibcHandlerTable instance — the self-locating blob of
-//       (name, offset, kind) rows the patcher scans for.
+// glibc-static detour bridge implementation. See UbaGlibc.h for the contract.
 
 #include <stddef.h>
 
 #include "UbaGlibc.h"
-#include "UbaDetoursShared.h"              // DEBUG_LOG / TC
-#include "UbaDirectoryTable.h"             // DirectoryTable::EntryInformation
-#include "UbaDetoursFileMappingTable.h"    // Rpc_GetEntryInformation
+#include "UbaDetoursShared.h"
+#include "UbaDirectoryTable.h"
+#include "UbaDetoursFileMappingTable.h"
+#include "PosixOS/UbaDetoursSharedPosix.h"
 
-// AT_FDCWD comes from the libc headers UbaBase.h pulls in under
-// UBA_STUB_BUILD; the system fcntl.h has it as -100 on Linux.
 #ifndef AT_FDCWD
 #define AT_FDCWD (-100)
 #endif
 
-// Linux x86-64 syscall numbers we use directly.
+// Linux x86-64 syscall numbers.
 #define SYS_NR_READ      0
 #define SYS_NR_WRITE     1
 #define SYS_NR_CLOSE     3
@@ -42,6 +22,11 @@
 #define SYS_NR_ACCESS    21
 #define SYS_NR_DUP       32
 #define SYS_NR_OPENAT    257
+#define SYS_NR_MKDIRAT   258
+#define SYS_NR_NEWFSTATAT 262
+#define SYS_NR_UNLINKAT  263
+#define SYS_NR_RENAMEAT  264
+#define SYS_NR_RENAMEAT2 316
 #define SYS_NR_LSEEK     8
 #define SYS_NR_WRITE_FD2 1   // stderr fd for abort messages
 #define SYS_NR_EXIT_GROUP 231
@@ -50,36 +35,19 @@
 #define MAP_FAILED ((void*)-1)
 #endif
 
-// g_initDone is the stub-init flag set in UbaStaticStubCore.cpp once the
-// session's RPC plumbing is up. Before that, handlers must passthrough
-// to the kernel — the directory table is empty and RPC would spin.
-extern "C" uba::u32 g_initDone;
+#ifndef AT_REMOVEDIR
+#define AT_REMOVEDIR 0x200
+#endif
 
-// Defined in UbaStaticStubCore.cpp. The exit hook fires it on the way to
-// SYS_exit_group so the server marks the process as cleanly exited.
+#ifndef AT_SYMLINK_NOFOLLOW
+#define AT_SYMLINK_NOFOLLOW 0x100
+#endif
+
+extern "C" uba::u32 g_initDone; // stub-init flag; handlers passthrough pre-init (dirtable empty)
 namespace uba { void SendExitRpc(uba::u32 exitCode); }
 
-// Defined in UbaStaticStubCore.cpp — shared arena used for path dups so
-// borrowed strings outlive the caller's buffer across open→close.
-namespace uba { void* StubAllocatorAllocate(uba::u64 bytes, uba::u64 alignment); }
-
-// __errno_location is provided by UbaStaticStubCore.cpp inside the stub
-// blob. That stub-side function defers to the target binary's own
-// __errno_location via g_glibc_errno_hook_fn (stamped by the patcher at
-// injection time) and falls back to a shared int for targets without
-// a libc errno.
-//
-// Intentionally NOT weak: a weak ref would make the compiler emit
-// `if (&__errno_location)` as a GOT load, but the stub linker script
-// does not capture .got into the extracted blob — the GOT entry would
-// read as zero at runtime (it lands in the PT_LOAD's BSS extension),
-// the guard would short-circuit, and the errno write would silently be
-// skipped. (See Claude memory: feedback_stub_blob_no_got.)
+// NOT weak — stub linker drops .got so weak-ref guard would read 0.
 extern "C" int* __errno_location(void);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 1. Raw syscall helpers + errno translation
-// ─────────────────────────────────────────────────────────────────────────────
 
 namespace
 {
@@ -125,6 +93,19 @@ namespace
 	}
 
 	__attribute__((unused))
+	inline long ubg_raw_syscall5(long num, long a, long b, long c, long d, long e)
+	{
+		long r;
+		register long r10 __asm__("r10") = d;
+		register long r8  __asm__("r8")  = e;
+		__asm__ volatile("syscall"
+			: "=a"(r)
+			: "0"(num), "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8)
+			: "rcx", "r11", "memory");
+		return r;
+	}
+
+	__attribute__((unused))
 	inline long ubg_raw_syscall6(long num, long a, long b, long c, long d, long e, long f)
 	{
 		long r;
@@ -138,9 +119,7 @@ namespace
 		return r;
 	}
 
-	// Translate a raw kernel syscall return value (negative errno in
-	// [-4095, -1]) into glibc-wrapper semantics: on error set errno and
-	// return -1; otherwise return the result verbatim.
+	// r in [-4095,-1] → errno=-r and return -1.
 	inline long ubg_translate_errno(long r)
 	{
 		if (r < 0 && r >= -4095)
@@ -156,25 +135,7 @@ namespace
 	{
 		return p && p[0] == '/';
 	}
-
-	// Duplicate a NUL-terminated path into the StubAllocator-owned arena
-	// so it outlives the caller's buffer (qemu / glibc may reuse the
-	// argument storage between open() and a later close() / fxstat()).
-	const char* ubg_dup_path(const char* path)
-	{
-		if (!path) return nullptr;
-		size_t len = 0;
-		while (path[len] && len < 4096) ++len;
-		char* dup = (char*)uba::StubAllocatorAllocate(len + 1, 1);
-		for (size_t i = 0; i < len; ++i) dup[i] = path[i];
-		dup[len] = 0;
-		return dup;
-	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. Abort helpers — shared by the unsupported-op handlers below.
-// ─────────────────────────────────────────────────────────────────────────────
 
 namespace
 {
@@ -215,241 +176,175 @@ namespace
 		ubg_abort_unsupported(_stub_op, sizeof(_stub_op) - 1);                    \
 	} while (0)
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 3. fd → (path, closeId) map
-// ─────────────────────────────────────────────────────────────────────────────
-
-namespace
-{
-	struct GlibcFdEntry
-	{
-		uba::u32    fd;       // 0xFFFFFFFF = empty slot
-		uba::u32    closeId;  // 0 = "do not RPC on close"
-		const char* path;     // borrowed from StubAllocator arena
-	};
-
-	constexpr uba::u32 kFdTableSize = 256;   // linear-probe; ~75% fill OK
-	alignas(64) GlibcFdEntry g_fdTable[kFdTableSize];
-
-	// One-shot init guard. The stub blob has no static constructors, so we
-	// lazy-zero on first call. Atomic to handle concurrent first-touch.
-	uba::u32 g_fdInitFlag = 0;
-
-	inline void EnsureFdInit()
-	{
-		uba::u32 expected = 0;
-		if (__atomic_compare_exchange_n(&g_fdInitFlag, &expected, 1, 0,
-				__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-		{
-			for (uba::u32 i = 0; i < kFdTableSize; ++i)
-				g_fdTable[i].fd = 0xFFFFFFFFu;
-			__atomic_store_n(&g_fdInitFlag, 2, __ATOMIC_RELEASE);
-			return;
-		}
-		while (__atomic_load_n(&g_fdInitFlag, __ATOMIC_ACQUIRE) != 2)
-			__asm__ volatile("pause" ::: "memory");
-	}
-
-	inline uba::u32 HashFd(int fd)
-	{
-		uba::u32 x = (uba::u32)fd;
-		x ^= x >> 13; x *= 0x5bd1e995u; x ^= x >> 15;
-		return x & (kFdTableSize - 1);
-	}
-}
-
-namespace uba
-{
-	void GlibcFdTrack(int fd, const char* path, u32 closeId)
-	{
-		if (fd < 0) return;
-		EnsureFdInit();
-		u32 h = HashFd(fd);
-		for (u32 i = 0; i < kFdTableSize; ++i)
-		{
-			u32 slot = (h + i) & (kFdTableSize - 1);
-			GlibcFdEntry& e = g_fdTable[slot];
-			if (e.fd == 0xFFFFFFFFu || e.fd == (u32)fd)
-			{
-				e.fd      = (u32)fd;
-				e.closeId = closeId;
-				e.path    = path;
-				return;
-			}
-		}
-		// Table full — silently drop. Tracking is observation-only.
-	}
-
-	bool GlibcFdLookup(int fd, const char*& outPath, u32& outCloseId)
-	{
-		if (fd < 0) return false;
-		if (__atomic_load_n(&g_fdInitFlag, __ATOMIC_ACQUIRE) == 0) return false;
-		u32 h = HashFd(fd);
-		for (u32 i = 0; i < kFdTableSize; ++i)
-		{
-			u32 slot = (h + i) & (kFdTableSize - 1);
-			GlibcFdEntry& e = g_fdTable[slot];
-			if (e.fd == 0xFFFFFFFFu) return false;
-			if (e.fd == (u32)fd)
-			{
-				outPath    = e.path;
-				outCloseId = e.closeId;
-				return true;
-			}
-		}
-		return false;
-	}
-
-	bool GlibcFdTake(int fd, const char*& outPath, u32& outCloseId)
-	{
-		if (fd < 0) return false;
-		if (__atomic_load_n(&g_fdInitFlag, __ATOMIC_ACQUIRE) == 0) return false;
-		u32 h = HashFd(fd);
-		for (u32 i = 0; i < kFdTableSize; ++i)
-		{
-			u32 slot = (h + i) & (kFdTableSize - 1);
-			GlibcFdEntry& e = g_fdTable[slot];
-			if (e.fd == 0xFFFFFFFFu) return false;
-			if (e.fd == (u32)fd)
-			{
-				outPath    = e.path;
-				outCloseId = e.closeId;
-				e.fd      = 0xFFFFFFFFu;
-				return true;
-			}
-		}
-		return false;
-	}
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 4. Real handler bodies
-// ─────────────────────────────────────────────────────────────────────────────
-
-// uba_glibc_open — replaces glibc's __libc_open wrapper.
-//
-// Pre-init / null path: raw SYS_openat passthrough (RPC plumbing isn't
-// ready yet). Otherwise: hash, Rpc_CreateFileW to learn the staging
-// newName + closeId, real-openat against newName, then register
-// (fd, path, closeId) in the fd table so close can finalise via
-// Rpc_UpdateCloseHandle.
 extern "C" __attribute__((used))
 int uba_glibc_open(const char* path, int flags, int mode)
 {
-	using uba::u8;
 	using uba::u32;
-	using uba::u64;
+
+	auto trueOpen = [](const char* p, int fl, int m) -> long {
+		return ubg_raw_syscall4(SYS_NR_OPENAT, (long)AT_FDCWD, (long)p, (long)fl, (long)m);
+	};
 
 	if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
 	{
-		long r = ubg_raw_syscall4(SYS_NR_OPENAT,
-			(long)AT_FDCWD, (long)path, (long)flags, (long)mode);
+		long r = trueOpen(path, flags, mode);
 		int  fd = (int)ubg_translate_errno(r);
 		DEBUG_LOG(TC("__libc_open: %s (flags=0x%x mode=0%o) -> %d (pre-init passthrough)"),
 			path ? path : "(null)", (u32)flags, (u32)mode, fd);
 		return fd;
 	}
 
-	u64 plen = 0;
-	while (path[plen] && plen < 4096) ++plen;
+	uba::SharedOpenPrep prep;
+	uba::Shared_prepareOpen("open", path, flags, mode, trueOpen, prep);
 
-	u64 lower = (u64)(flags & 0x3);
-	u8  access = (lower == 0) ? uba::AccessFlag_Read
-	           : (lower == 1) ? uba::AccessFlag_Write
-	                          : (uba::AccessFlag_Read | uba::AccessFlag_Write);
-
-	uba::StringView view(path, (u32)plen);
-	uba::StringKey  key = uba::ToStringKeyNoCheck(path, plen);
-	char    newName[256] = {0};
-	u64     outSize = 0;
-	u32     outCloseId = 0;
-
-	uba::Rpc_CreateFileW(view, key, access, newName, sizeof(newName),
-		outSize, outCloseId, /*lock=*/true);
-
-	u64 nlen = 0;
-	while (nlen < sizeof(newName) && newName[nlen]) ++nlen;
-	bool differs = (nlen != plen);
-	if (!differs)
+	long r;
+	switch (prep.action)
 	{
-		for (u64 i = 0; i < nlen; ++i)
-			if (newName[i] != path[i]) { differs = true; break; }
-	}
-	const char* realPath = (differs && nlen > 0) ? newName : path;
+	case uba::SharedOpenAction::Error:
+		r = -(long)prep.err;
+		break;
 
-	long r = ubg_raw_syscall4(SYS_NR_OPENAT,
-		(long)AT_FDCWD, (long)realPath, (long)flags, (long)mode);
-	int  fd = (int)ubg_translate_errno(r);
+	case uba::SharedOpenAction::NoDetourFallback:
+		r = trueOpen(path, flags, mode);
+		DEBUG_LOG(TC("__libc_open: %s NODETOUR -> %ld"), path, r);
+		uba::Shared_postNoDetourFallback((int)r, prep);
+		break;
 
-	int* errp_now = __errno_location();
-	int post_errno = errp_now ? *errp_now : 0;
-	DEBUG_LOG(TC("__libc_open: %s (flags=0x%x mode=0%o) -> %d (errno=%d closeId=%u)"),
-		path, (u32)flags, (u32)mode, fd, post_errno, (u32)outCloseId);
+	case uba::SharedOpenAction::ProcFallback:
+		r = trueOpen(path, flags, mode);
+		DEBUG_LOG(TC("__libc_open: %s PROC -> %ld"), path, r);
+		break;
 
-	if (fd >= 0)
+	case uba::SharedOpenAction::DirectoryFd:
+		r = uba::CreateDirFd(prep, flags, "open", trueOpen); // /dev/null backing fd + DirInfo from dirtable; getdents64 hooked elsewhere
+		DEBUG_LOG(TC("__libc_open: %s DIR -> %ld"), path, r);
+		break;
+
+	case uba::SharedOpenAction::UnsupportedFail:
+		DEBUG_LOG(TC("__libc_open: %s — UnsupportedFail"), path);
+		STUB_NOT_REACHED("open UnsupportedFail");
+
+	case uba::SharedOpenAction::NormalOpen:
 	{
-		const char* dup = ubg_dup_path(path);
-		uba::GlibcFdTrack(fd, dup, outCloseId);
+		const char* tempPath = prep.tempFileName ? prep.tempFileName : path;
+		r = trueOpen(tempPath, prep.trueFlags, prep.trueMode);
+		DEBUG_LOG(TC("__libc_open: %s (-> %s) flags=0x%x mode=0%o -> %ld closeId=%u"),
+			path, tempPath, (u32)prep.trueFlags, (u32)prep.trueMode, r, (u32)prep.closeId);
+
+		if (r >= 0)
+		{
+			uba::Shared_postOpenSuccess((int)r, prep,
+				[](int fd, const uba::SharedOpenPrep& p)
+				{
+					uba::CreateFileTableEntry(fd, p, /*isDirectory=*/false, "open", p.tempFileName);
+				});
+		}
+		break;
+	}
 	}
 
-	(void)outSize;
-	return fd;
+	return (int)ubg_translate_errno(r);
 }
 
-// uba_glibc_openat — replaces glibc's __openat wrapper.
+// AT_FDCWD or absolute → Shared_prepareOpen; dirfd-relative → kernel passthrough.
 extern "C" __attribute__((used))
 int uba_glibc_openat(int dirfd, const char* path, int flags, int mode)
 {
+	using uba::u32;
+
+	auto trueOpen = [](const char* p, int fl, int m) -> long {
+		return ubg_raw_syscall4(SYS_NR_OPENAT, (long)AT_FDCWD, (long)p, (long)fl, (long)m);
+	};
+
 	bool absolute   = ubg_path_is_absolute(path);
 	bool atFdCwd    = (dirfd == AT_FDCWD);
 	bool ubaHandles = atFdCwd || absolute;
 
+	if (!path || !ubaHandles || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+	{
+		long r = ubg_raw_syscall4(SYS_NR_OPENAT, (long)dirfd, (long)path, (long)flags, (long)mode);
+		long ret = ubg_translate_errno(r);
+		DEBUG_LOG_TRUE("__libc_openat", "NODETOUR(dirfd=%d, kernel) (%s) -> %ld",
+			dirfd, path ? path : "(null)", ret);
+		return (int)ret;
+	}
+
+	uba::SharedOpenPrep prep;
+	uba::Shared_prepareOpen("__libc_openat", path, flags, mode, trueOpen, prep);
+
 	long r;
-	if (ubaHandles)
+	switch (prep.action)
 	{
-		r = ubg_raw_syscall4(SYS_NR_OPENAT,
-			(long)AT_FDCWD, (long)path, (long)flags, (long)mode);
-	}
-	else
-	{
-		// Relative path against a real dirfd — UBA's directory table is
-		// keyed by absolute path; we can't resolve dirfd-relative paths
-		// into UBA's view without parent-fd bookkeeping. Passthrough.
-		r = ubg_raw_syscall4(SYS_NR_OPENAT,
-			(long)dirfd, (long)path, (long)flags, (long)mode);
-	}
+	case uba::SharedOpenAction::Error:
+		r = -(long)prep.err;
+		break;
 
-	long ret = ubg_translate_errno(r);
-
-	if (ret >= 0 && ubaHandles && path)
+	case uba::SharedOpenAction::NoDetourFallback:
 	{
-		const char* dup = ubg_dup_path(path);
-		uba::GlibcFdTrack((int)ret, dup, /*closeId=*/0);
+		r = trueOpen(path, flags, mode);
+		DEBUG_LOG_TRUE("__libc_openat", "NODETOUR (%s) -> %ld", path, r);
+		uba::Shared_postNoDetourFallback((int)r, prep);
+		break;
 	}
 
-	DEBUG_LOG(TC("__libc_openat: dirfd=%d path=%s flags=0x%x mode=0%o -> %lld"),
-		dirfd, path ? path : "(null)", (unsigned)flags, (unsigned)mode, (long long)ret);
+	case uba::SharedOpenAction::ProcFallback:
+	{
+		r = trueOpen(path, flags, mode);
+		DEBUG_LOG_TRUE("__libc_openat", "NODETOUR (%s) -> %ld", path, r);
+		break;
+	}
 
-	return (int)ret;
+	case uba::SharedOpenAction::DirectoryFd:
+	{
+		r = uba::CreateDirFd(prep, flags, "__libc_openat", trueOpen);
+		break;
+	}
+
+	case uba::SharedOpenAction::UnsupportedFail:
+	{
+		STUB_NOT_REACHED("openat UnsupportedFail");
+	}
+
+	case uba::SharedOpenAction::NormalOpen:
+	{
+		const char* tempPath = prep.tempFileName ? prep.tempFileName : path;
+		r = trueOpen(tempPath, prep.trueFlags, prep.trueMode);
+		DEBUG_LOG_TRUE("__libc_openat", "%s (%s) %s %i -> %ld",
+			path, tempPath, uba::OpenFlagsToString(prep.trueFlags).data, (int)prep.trueMode, r);
+
+		if (r >= 0)
+		{
+			uba::Shared_postOpenSuccess((int)r, prep,
+				[](int fd, const uba::SharedOpenPrep& p)
+				{
+					uba::CreateFileTableEntry(fd, p, /*isDirectory=*/false, "openat", p.tempFileName);
+				});
+		}
+		break;
+	}
+	}
+
+	return (int)ubg_translate_errno(r);
 }
 
-// uba_glibc_read / write — pure passthrough with errno translation.
 extern "C" __attribute__((used))
 long uba_glibc_read(int fd, void* buf, unsigned long n)
 {
 	long r = ubg_raw_syscall3(SYS_NR_READ, (long)fd, (long)buf, (long)n);
-	return ubg_translate_errno(r);
+	long ret = ubg_translate_errno(r);
+	DEBUG_LOG(TC("__libc_read: fd=%d n=%lu -> %lld"), fd, (unsigned long)n, (long long)ret);
+	return ret;
 }
 
 extern "C" __attribute__((used))
 long uba_glibc_write(int fd, const void* buf, unsigned long n)
 {
 	long r = ubg_raw_syscall3(SYS_NR_WRITE, (long)fd, (long)buf, (long)n);
-	return ubg_translate_errno(r);
+	long ret = ubg_translate_errno(r);
+	DEBUG_LOG(TC("__libc_write: fd=%d n=%lu -> %lld"), fd, (unsigned long)n, (long long)ret);
+	return ret;
 }
 
-// uba_glibc_close — on RPC-registered fds, dup+fstat to capture final
-// size/mtime/mode, real-close, then Rpc_UpdateCloseHandle.
 extern "C" __attribute__((used))
 int uba_glibc_close(int fd)
 {
@@ -462,54 +357,34 @@ int uba_glibc_close(int fd)
 		return (int)ubg_translate_errno(r);
 	}
 
-	const char* path    = nullptr;
-	u32         closeId = 0;
-	bool tracked = uba::GlibcFdTake(fd, path, closeId);
+	auto trueClose = [&]() -> int {
+		long r = ubg_raw_syscall1(SYS_NR_CLOSE, (long)fd);
+		return (r < 0 && r >= -4095) ? -1 : 0;
+	};
 
-	u64 fileSize      = 0;
-	u64 lastWriteTime = 0;
-	u32 attributes    = 0x8000u;   // S_IFREG fallback if fstat fails
-
-	if (tracked && closeId)
+	auto trueSnapshot = [](int targetFd, u64& outSize, u64& outLastWritten, u32& outAttrs) -> bool
 	{
-		long dupFd = ubg_raw_syscall1(SYS_NR_DUP, (long)fd);
-		if (dupFd >= 0)
-		{
-			alignas(8) unsigned char sb[144] = {0};
-			long r = ubg_raw_syscall2(SYS_NR_FSTAT, dupFd, (long)sb);
-			if (r == 0)
-			{
-				attributes    = *(const u32*)(sb + 24);  // st_mode
-				fileSize      = *(const u64*)(sb + 48);  // st_size
-				u64 mtimeSec  = *(const u64*)(sb + 88);  // st_mtime
-				u64 mtimeNsec = *(const u64*)(sb + 96);  // st_mtime_nsec
-				lastWriteTime = mtimeSec * 10000000ull + mtimeNsec / 100;
-			}
-			(void)ubg_raw_syscall1(SYS_NR_CLOSE, dupFd);
-		}
-	}
+		long dupFd = ubg_raw_syscall1(SYS_NR_DUP, (long)targetFd);
+		if (dupFd < 0)
+			return false;
+		alignas(8) unsigned char sb[144] = {0};
+		long r = ubg_raw_syscall2(SYS_NR_FSTAT, dupFd, (long)sb);
+		(void)ubg_raw_syscall1(SYS_NR_CLOSE, dupFd);
+		if (r != 0)
+			return false;
+		outAttrs        = *(const u32*)(sb + 24);  // st_mode
+		outSize         = *(const u64*)(sb + 48);  // st_size
+		u64 mtimeSec    = *(const u64*)(sb + 88);  // st_mtime
+		u64 mtimeNsec   = *(const u64*)(sb + 96);  // st_mtime_nsec
+		outLastWritten  = mtimeSec * 10000000ull + mtimeNsec / 100;
+		return true;
+	};
 
-	long r  = ubg_raw_syscall1(SYS_NR_CLOSE, (long)fd);
-	int  rc = (int)ubg_translate_errno(r);
-
-	int* errp = __errno_location();
-	DEBUG_LOG(TC("__libc_close: fd=%d (%s) size=%llu attr=0x%x -> %d (errno=%d)"),
-		fd, path ? path : "(untracked)",
-		(unsigned long long)fileSize, (u32)attributes, rc,
-		(rc < 0 && errp) ? *errp : 0);
-
-	if (tracked && closeId)
-	{
-		uba::Rpc_UpdateCloseHandle(path, closeId, /*deleteOnClose=*/false,
-			/*newName=*/"", uba::SharedMemoryHandle{},
-			fileSize, lastWriteTime, attributes,
-			/*success=*/(rc == 0));
-	}
-
+	int rc = uba::Shared_close("close", fd, trueClose, trueSnapshot);
+	DEBUG_LOG(TC("__libc_close: fd=%d -> %d"), fd, rc);
 	return rc;
 }
 
-// uba_glibc_lseek — pure passthrough.
 extern "C" __attribute__((used))
 long uba_glibc_lseek(int fd, long off, int whence)
 {
@@ -520,8 +395,7 @@ long uba_glibc_lseek(int fd, long off, int whence)
 	return ret;
 }
 
-// uba_glibc_fxstat — passthrough to SYS_fstat (Phase 2 may synthesise
-// from the directory table using the fd→path map).
+// TODO: synth from dirtable via fd→path instead of SYS_fstat passthrough.
 extern "C" __attribute__((used))
 int uba_glibc_fxstat(int ver, int fd, void* statbuf)
 {
@@ -533,7 +407,6 @@ int uba_glibc_fxstat(int ver, int fd, void* statbuf)
 	return (int)ret;
 }
 
-// uba_glibc_mmap — passthrough with MAP_FAILED translation.
 extern "C" __attribute__((used))
 void* uba_glibc_mmap(void* addr, unsigned long len, int prot, int flags, int fd, long off)
 {
@@ -547,16 +420,13 @@ void* uba_glibc_mmap(void* addr, unsigned long len, int prot, int flags, int fd,
 		result = MAP_FAILED;
 	}
 	else
-	{
 		result = (void*)r;
-	}
 
 	DEBUG_LOG(TC("__libc_mmap: addr=%p len=%lu prot=0x%x flags=0x%x fd=%d off=%lld -> %p"),
 		addr, (unsigned long)len, (unsigned)prot, (unsigned)flags, (int)fd, (long long)off, result);
 	return result;
 }
 
-// uba_glibc_access — UBA-aware existence probe; falls back to kernel.
 extern "C" __attribute__((used))
 int uba_glibc_access(const char* path, int mode)
 {
@@ -568,7 +438,7 @@ int uba_glibc_access(const char* path, int mode)
 		{
 			uba::StringView view(path, (uba::u32)plen);
 			uba::StringKey  key  = uba::ToStringKeyNoCheck(path, plen);
-			uba::DirectoryTable::EntryInformation info;
+			uba::DirectoryTableEntryInformation info;
 			if (uba::Rpc_GetEntryInformation(info, key, view, /*checkIfDir=*/false))
 			{
 				DEBUG_LOG(TC("__libc_access: %s mode=0x%x -> 0 (UBA exists, attr=0x%x)"),
@@ -585,44 +455,375 @@ int uba_glibc_access(const char* path, int mode)
 	return ret;
 }
 
-// uba_glibc_exit — sends MessageType_Exit then SYS_exit_group in an
-// infinite loop so the compiler can't fall through to adjacent code.
 extern "C" __attribute__((noreturn, used))
 void uba_glibc_exit(int status)
 {
+	DEBUG_LOG(TC("__libc_exit: status=%d"), status);
 	if (__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
 		uba::SendExitRpc((uba::u32)status);
-	for (;;)
+	for (;;) // loop so compiler can't fall through to adjacent code
 		ubg_raw_syscall1(SYS_NR_EXIT_GROUP, (long)status);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 5. Abort-on-reach handlers for unsupported glibc calls
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// If a build tool hits any of these, UBA's view would silently diverge
-// from reality (we wouldn't see the mutation/fork/stat-for-side-effects).
-// A loud abort is strictly better than silent corruption: the user gets
-// a clear message pinpointing what needs to be added to the handler set
-// to support their workload.
-//
-// Each handler is prototyped as `void(void)` because we don't need the
-// caller's args — we abort before they matter. The 5-byte JMP at the
-// wrapper destroys its prologue; control never returns.
+// stat/lstat/fstatat: mirror SYS_nr_newfstatat (FixPath/Devirt/dirtable; ENOENT on miss). Legacy
+// `__xstat(int ver, ...)` vs modern `stat(...)` is autodetected by ubg_looks_like_xstat_ver.
 
+namespace
+{
+	// Fill 144-byte kernel x86-64 struct stat. Keep in sync with SYS_nr_newfstatat.
+	void ubg_synth_stat_from_entry(void* sbOut, const uba::DirectoryTable::EntryInformation& info)
+	{
+		using uba::u32;
+		using uba::u64;
+		u64 reportedSize = (info.size == uba::InvalidValue) ? 0 : info.size;
+		unsigned char* sb = (unsigned char*)sbOut;
+		for (u64 i = 0; i < 144; ++i) sb[i] = 0;
+		*(u64*)(sb +   0) = info.volumeSerial;
+		*(u64*)(sb +   8) = info.fileIndex;
+		*(u64*)(sb +  16) = 1;                  // st_nlink
+		*(u32*)(sb +  24) = info.attributes;    // st_mode
+		*(u64*)(sb +  48) = reportedSize;
+		*(u64*)(sb +  56) = 4096;               // st_blksize
+		*(u64*)(sb +  64) = (reportedSize + 511) / 512;  // st_blocks
+		u64 sec  = info.lastWrite / 10000000ull;
+		u64 nsec = (info.lastWrite % 10000000ull) * 100;
+		*(u64*)(sb +  72) = sec;  *(u64*)(sb +  80) = nsec;  // atime
+		*(u64*)(sb +  88) = sec;  *(u64*)(sb +  96) = nsec;  // mtime
+		*(u64*)(sb + 104) = sec;  *(u64*)(sb + 112) = nsec;  // ctime
+	}
+
+	// Returns kernel-style 0/-errno; caller translates. followSymlink unused — Rpc_GetEntryInformation resolves chains; kept for parity.
+	long ubg_stat_path(const char* funcName, const char* path, void* sbOut, bool followSymlink)
+	{
+		(void)followSymlink;
+		auto trueStatPath = [](const char* p, void* sb) -> long {
+			return ubg_raw_syscall4(SYS_NR_NEWFSTATAT, (long)AT_FDCWD, (long)p, (long)sb, 0);
+		};
+		auto trueLstatPath = [](const char* p, void* sb) -> long {
+			return ubg_raw_syscall4(SYS_NR_NEWFSTATAT, (long)AT_FDCWD, (long)p, (long)sb, (long)AT_SYMLINK_NOFOLLOW);
+		};
+
+		if (!path || !sbOut || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+		{
+			long r = followSymlink ? trueStatPath(path, sbOut) : trueLstatPath(path, sbOut);
+			DEBUG_LOG(TC("%hs: %s (pre-init/null) -> %lld"), funcName, path ? path : "(null)", (long long)r);
+			return r;
+		}
+
+		path = uba::ResolveProcSelfFd(path);
+
+		uba::StringBuffer<> fixedFile;
+		if (!FixPath(fixedFile, path) || !CanDetour2(fixedFile))
+		{
+			long r = followSymlink ? trueStatPath(path, sbOut) : trueLstatPath(path, sbOut);
+			DEBUG_LOG(TC("%hs: %s NODETOUR -> %lld"), funcName, path, (long long)r);
+			return r;
+		}
+		uba::StringBuffer<> preDevirt(fixedFile); // pre-Devirt form for IsVfsParentDir
+
+		uba::DevirtualizePath(fixedFile);
+
+		uba::StringKey key = uba::ToFilenameKey(fixedFile);
+		uba::DirectoryTableEntryInformation info;
+		if (uba::Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
+		{
+			ubg_synth_stat_from_entry(sbOut, info);
+			DEBUG_LOG(TC("%hs: %s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)"),
+				funcName, path, fixedFile.data,
+				(uba::u64)((info.size == uba::InvalidValue) ? 0 : info.size),
+				(uba::u32)info.attributes);
+			return 0;
+		}
+
+		// Unbound bind-mount parent: synth dir attrs so Go os.Getwd → stat(".") doesn't ENOENT.
+		if (uba::IsVfsParentDir(preDevirt))
+		{
+			__builtin_memset(sbOut, 0, 144);
+			*(uba::u64*)((char*)sbOut + 16) = 2;       // st_nlink
+			*(uba::u32*)((char*)sbOut + 24) = 040755;  // st_mode = S_IFDIR | 0755
+			DEBUG_LOG(TC("%hs: %s (-> %s) DIRTABLE -> 0 (vfs-parent synth)"), funcName, path, fixedFile.data);
+			return 0;
+		}
+
+		DEBUG_LOG(TC("%hs: %s (-> %s) DIRTABLE -> -1 (ENOENT)"), funcName, path, fixedFile.data);
+		return -ENOENT;
+	}
+
+	// _STAT_VER is 0..3 so no real char* lives there — discriminates __xstat(ver,...) from stat(...).
+	inline bool ubg_looks_like_xstat_ver(long maybeVer)
+	{
+		return (maybeVer >= 0) && (maybeVer < 16);
+	}
+}
+
+// Patches __xstat / __xstat64 / stat / stat64.
+extern "C" __attribute__((used))
+int uba_glibc_stat(long arg1, void* arg2, void* arg3)
+{
+	const char* path;
+	void* sb;
+	if (ubg_looks_like_xstat_ver(arg1)) { path = (const char*)arg2; sb = arg3; }   // __xstat(ver,file,buf)
+	else                                { path = (const char*)arg1; sb = arg2; }  // stat(file,buf)
+	long r = ubg_stat_path("__xstat", path, sb, /*followSymlink=*/true);
+	return (int)ubg_translate_errno(r);
+}
+
+// Patches __lxstat / __lxstat64 / lstat / lstat64.
+extern "C" __attribute__((used))
+int uba_glibc_lstat(long arg1, void* arg2, void* arg3)
+{
+	const char* path;
+	void* sb;
+	if (ubg_looks_like_xstat_ver(arg1)) { path = (const char*)arg2; sb = arg3; }
+	else                                { path = (const char*)arg1; sb = arg2; }
+	long r = ubg_stat_path("__lxstat", path, sb, /*followSymlink=*/false);
+	return (int)ubg_translate_errno(r);
+}
+
+// Patches __fxstatat / __fxstatat64 / fstatat / newfstatat.
+extern "C" __attribute__((used))
+int uba_glibc_fstatat(long arg1, long arg2, void* arg3, void* arg4, int arg5)
+{
+	int dirfd; const char* path; void* sb; int flags;
+	if (ubg_looks_like_xstat_ver(arg1)) // __fxstatat(ver, dirfd, path, buf, flags)
+		{ dirfd = (int)arg2; path = (const char*)arg3; sb = arg4; flags = arg5; }
+	else                                // fstatat(dirfd, path, buf, flags)
+		{ dirfd = (int)arg1; path = (const char*)arg2; sb = arg3; flags = (int)(long)arg4; }
+
+	auto kernelFstatat = [](int dfd, const char* p, void* s, int fl) -> long {
+		return ubg_raw_syscall4(SYS_NR_NEWFSTATAT, (long)dfd, (long)p, (long)s, (long)fl);
+	};
+
+	if (!path || !sb || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+	{
+		long r = kernelFstatat(dirfd, path, sb, flags);
+		DEBUG_LOG(TC("__fxstatat: %s (pre-init/null) -> %lld"),
+			path ? path : "(null)", (long long)r);
+		return (int)ubg_translate_errno(r);
+	}
+
+	uba::StringBuffer<> resolvedTemp;
+	const char* resolved = uba::ResolvePath(dirfd, path, resolvedTemp);
+	if (!resolved)
+	{
+		long r = kernelFstatat(dirfd, path, sb, flags);
+		DEBUG_LOG(TC("__fxstatat: dirfd=%d %s (unresolvable) -> %lld"),
+			dirfd, path, (long long)r);
+		return (int)ubg_translate_errno(r);
+	}
+	bool followSymlink = (flags & AT_SYMLINK_NOFOLLOW) == 0;
+	long r = ubg_stat_path("__fxstatat", resolved, sb, followSymlink);
+	return (int)ubg_translate_errno(r);
+}
+
+// AT_REMOVEDIR → Shared_rmdir, else Shared_deleteFile.
+namespace
+{
+	long ubg_unlinkat_body(const char* funcName, int dirfd, const char* path, int flags)
+	{
+		auto trueUnlinkat = [](int dfd, const char* p, int fl) -> long {
+			return ubg_raw_syscall3(SYS_NR_UNLINKAT, (long)dfd, (long)p, (long)fl);
+		};
+
+		if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+		{
+			long r = trueUnlinkat(dirfd, path, flags);
+			DEBUG_LOG(TC("%hs: %s (pre-init/null) -> %lld"),
+				funcName, path ? path : "(null)", (long long)r);
+			return r;
+		}
+
+		uba::StringBuffer<> resolvedTemp;
+		const char* resolved = uba::ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+		{
+			long r = trueUnlinkat(dirfd, path, flags);
+			DEBUG_LOG(TC("%hs: dirfd=%d %s (unresolvable) -> %lld"),
+				funcName, dirfd, path, (long long)r);
+			return r;
+		}
+
+		int err = 0;
+		int rc;
+		if (flags & AT_REMOVEDIR)
+		{
+			rc = uba::Shared_rmdir(funcName, resolved, err, [&](const char* p) -> int {
+				long kr = ubg_raw_syscall3(SYS_NR_UNLINKAT, (long)AT_FDCWD, (long)p, (long)AT_REMOVEDIR);
+				DEBUG_LOG(TC("%hs: %s NODETOUR -> %lld"), funcName, p, (long long)kr);
+				if (kr < 0 && kr >= -4095) { err = (int)(-kr); return -1; }
+				return 0;
+			});
+		}
+		else
+		{
+			rc = uba::Shared_deleteFile(funcName, resolved, err, [&](const char* p) {
+				long kr = ubg_raw_syscall3(SYS_NR_UNLINKAT, (long)AT_FDCWD, (long)p, (long)flags);
+				DEBUG_LOG(TC("%hs: %s NODETOUR -> %lld"), funcName, p, (long long)kr);
+				if (kr < 0 && kr >= -4095) { err = (int)(-kr); return -1; }
+				return 0;
+			});
+		}
+		if (rc == 0)
+			return 0;
+		if (err == 0) err = EIO; // Shared_* helpers always set err on -1; defensive
+		return -(long)err;
+	}
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_unlink(const char* path)
+{
+	long r = ubg_unlinkat_body("__unlink", AT_FDCWD, path, 0);
+	return (int)ubg_translate_errno(r);
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_unlinkat(int dirfd, const char* path, int flags)
+{
+	long r = ubg_unlinkat_body("__unlinkat", dirfd, path, flags);
+	return (int)ubg_translate_errno(r);
+}
+
+// ResolvePath both endpoints → uba::Shared_rename. renameat2 flags ignored, mirroring LD_PRELOAD.
+namespace
+{
+	long ubg_renameat_body(const char* funcName,
+		int olddirfd, const char* oldpath,
+		int newdirfd, const char* newpath)
+	{
+		auto trueRenameatPair = [](int odf, const char* op, int ndf, const char* np) -> long {
+			return ubg_raw_syscall4(SYS_NR_RENAMEAT, (long)odf, (long)op, (long)ndf, (long)np);
+		};
+
+		if (!__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+		{
+			long r = trueRenameatPair(olddirfd, oldpath, newdirfd, newpath);
+			DEBUG_LOG(TC("%hs: %s -> %s (pre-init) -> %lld"),
+				funcName, oldpath ? oldpath : "(null)",
+				newpath ? newpath : "(null)", (long long)r);
+			return r;
+		}
+
+		uba::StringBuffer<> oldTemp;
+		const char* resolvedOld = uba::ResolvePath(olddirfd, oldpath, oldTemp);
+		uba::StringBuffer<> newTemp;
+		const char* resolvedNew = uba::ResolvePath(newdirfd, newpath, newTemp);
+		if (!resolvedOld || !resolvedNew)
+		{
+			long r = trueRenameatPair(olddirfd, oldpath, newdirfd, newpath);
+			DEBUG_LOG(TC("%hs: dirfd=%d %s -> dirfd=%d %s (unresolvable) -> %lld"),
+				funcName, olddirfd, oldpath ? oldpath : "(null)",
+				newdirfd, newpath ? newpath : "(null)", (long long)r);
+			return r;
+		}
+
+		int err = 0;
+		int rc = uba::Shared_rename(funcName, resolvedOld, resolvedNew, err,
+			[&](const char* o, const char* n) -> int {
+				long kr = ubg_raw_syscall4(SYS_NR_RENAMEAT,
+					(long)AT_FDCWD, (long)o, (long)AT_FDCWD, (long)n);
+				DEBUG_LOG(TC("%hs: %s -> %s NODETOUR -> %lld"), funcName, o, n, (long long)kr);
+				if (kr < 0 && kr >= -4095) { err = (int)(-kr); return -1; }
+				return 0;
+			});
+		if (rc == 0)
+			return 0;
+		if (err == 0) err = EIO;
+		return -(long)err;
+	}
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_rename(const char* oldpath, const char* newpath)
+{
+	long r = ubg_renameat_body("__rename", AT_FDCWD, oldpath, AT_FDCWD, newpath);
+	return (int)ubg_translate_errno(r);
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_renameat(int olddirfd, const char* oldpath, int newdirfd, const char* newpath)
+{
+	long r = ubg_renameat_body("__renameat", olddirfd, oldpath, newdirfd, newpath);
+	return (int)ubg_translate_errno(r);
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_renameat2(int olddirfd, const char* oldpath, int newdirfd, const char* newpath, unsigned int flags)
+{
+	(void)flags;
+	long r = ubg_renameat_body("renameat2", olddirfd, oldpath, newdirfd, newpath);
+	return (int)ubg_translate_errno(r);
+}
+
+namespace
+{
+	long ubg_mkdirat_body(const char* funcName, int dirfd, const char* path, mode_t mode)
+	{
+		auto trueMkdirat = [](int dfd, const char* p, mode_t m) -> long {
+			return ubg_raw_syscall3(SYS_NR_MKDIRAT, (long)dfd, (long)p, (long)m);
+		};
+
+		if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+		{
+			long r = trueMkdirat(dirfd, path, mode);
+			DEBUG_LOG(TC("%hs: %s (pre-init/null) -> %lld"),
+				funcName, path ? path : "(null)", (long long)r);
+			return r;
+		}
+
+		uba::StringBuffer<> resolvedTemp;
+		const char* resolved = uba::ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+		{
+			long r = trueMkdirat(dirfd, path, mode);
+			DEBUG_LOG(TC("%hs: dirfd=%d %s (unresolvable) -> %lld"),
+				funcName, dirfd, path, (long long)r);
+			return r;
+		}
+
+		int err = 0;
+		int rc = uba::Shared_mkdir(funcName, resolved, mode, err, [&](const char* p, mode_t m) -> int {
+			long kr = ubg_raw_syscall3(SYS_NR_MKDIRAT, (long)AT_FDCWD, (long)p, (long)m);
+			DEBUG_LOG(TC("%hs: %s NODETOUR -> %lld"), funcName, p, (long long)kr);
+			if (kr < 0 && kr >= -4095) { err = (int)(-kr); return -1; }
+			return 0;
+		});
+		if (rc == 0)
+			return 0;
+		if (err == 0) err = EIO; // Shared_mkdir always sets err on -1; defensive
+		return -(long)err;
+	}
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_mkdir(const char* path, mode_t mode)
+{
+	long r = ubg_mkdirat_body("__mkdir", AT_FDCWD, path, mode);
+	return (int)ubg_translate_errno(r);
+}
+
+extern "C" __attribute__((used))
+int uba_glibc_mkdirat(int dirfd, const char* path, mode_t mode)
+{
+	long r = ubg_mkdirat_body("__mkdirat", dirfd, path, mode);
+	return (int)ubg_translate_errno(r);
+}
+
+// x86-64 has no rmdir syscall; route through unlinkat with AT_REMOVEDIR.
+extern "C" __attribute__((used))
+int uba_glibc_rmdir(const char* path)
+{
+	long r = ubg_unlinkat_body("__rmdir", AT_FDCWD, path, AT_REMOVEDIR);
+	return (int)ubg_translate_errno(r);
+}
+
+// Loud failure beats silent dirtable divergence for any libc op we don't model.
 #define UBA_GLIBC_ABORT(name)                                                  \
 	extern "C" __attribute__((noreturn, used))                                   \
 	void uba_glibc_##name(void) { STUB_ABORT_UNSUPPORTED(name); }
 
-UBA_GLIBC_ABORT(stat)
-UBA_GLIBC_ABORT(lstat)
-UBA_GLIBC_ABORT(fstatat)
-UBA_GLIBC_ABORT(statx)
-UBA_GLIBC_ABORT(unlink)
-UBA_GLIBC_ABORT(unlinkat)
-UBA_GLIBC_ABORT(rename)
-UBA_GLIBC_ABORT(renameat)
-UBA_GLIBC_ABORT(renameat2)
+UBA_GLIBC_ABORT(statx) // TODO: add when on the test path
+
 UBA_GLIBC_ABORT(link)
 UBA_GLIBC_ABORT(linkat)
 UBA_GLIBC_ABORT(symlink)
@@ -631,9 +832,6 @@ UBA_GLIBC_ABORT(readlink)
 UBA_GLIBC_ABORT(readlinkat)
 UBA_GLIBC_ABORT(truncate)
 UBA_GLIBC_ABORT(ftruncate)
-UBA_GLIBC_ABORT(mkdir)
-UBA_GLIBC_ABORT(mkdirat)
-UBA_GLIBC_ABORT(rmdir)
 UBA_GLIBC_ABORT(fork)
 UBA_GLIBC_ABORT(vfork)
 UBA_GLIBC_ABORT(clone)
@@ -650,20 +848,43 @@ UBA_GLIBC_ABORT(fdopendir)
 UBA_GLIBC_ABORT(readdir)
 UBA_GLIBC_ABORT(closedir)
 UBA_GLIBC_ABORT(getdents64)
-UBA_GLIBC_ABORT(chdir)
-UBA_GLIBC_ABORT(fchdir)
 
 #undef UBA_GLIBC_ABORT
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 6. Handler table instance
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Lives in its own ".text.uba_handlers" section so the linker keeps it
-// together early in the blob. The patcher resolves it by scanning for
-// kGlibcHandlerTableMagic at u64 alignment. `offset` is stamped
-// post-link by DetoursStatic/Build.sh; `count` covers every valid row.
+// glibc-side equivalents of the SYS_nr_chdir / SYS_nr_fchdir handlers; libc-going chdir() must
+// reach Shared_chdir or it'd hit the unsupported-op abort.
+extern "C" __attribute__((used))
+int uba_glibc_chdir(const char* path)
+{
+	DEBUG_LOG(TC("__libc_chdir: %s"), path ? path : "(null)");
+	if (!path || !*path)
+	{
+		int* errp = __errno_location();
+		if (errp) *errp = 2; // ENOENT
+		return -1;
+	}
+	int err = 0;
+	int rc = uba::Shared_chdir("chdir", path, err);
+	if (rc == 0) return 0;
+	int* errp = __errno_location();
+	if (errp) *errp = err ? err : 2; // Shared_chdir always sets err; defensive
+	return -1;
+}
 
+extern "C" __attribute__((used))
+int uba_glibc_fchdir(int fd)
+{
+	DEBUG_LOG(TC("__libc_fchdir: fd=%d"), fd);
+	int err = 0;
+	int rc = uba::Shared_fchdir(fd, err);
+	if (rc == 0) return 0;
+	int* errp = __errno_location();
+	if (errp) *errp = err ? err : 9; // EBADF; defensive
+	return -1;
+}
+
+// .text.uba_handlers keeps it early in the blob; patcher scans for kGlibcHandlerTableMagic at u64
+// alignment and stamps `offset` post-link via Build.sh.
 extern "C" __attribute__((section(".text.uba_handlers"), used))
 const GlibcHandlerTable g_glibcHandlerTable = {
 	/* magic    */ kGlibcHandlerTableMagic,

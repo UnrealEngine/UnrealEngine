@@ -329,7 +329,12 @@ namespace uba
 		if (isAbsolute || fileName.Contains(TC(".."))) // This is not beautiful, but we need to keep some dlls in the sub folder (for cl.exe etc)
 			destFile.AppendFileName(fileName.data);
 		else
-			destFile.Append(fileName);
+		{
+			const tchar* p = fileName.data;
+			while (p[0] == '.' && p[1] == PathSeparator) // Strip leading "./" — CheckPath asserts on resulting /./ when appended after <sessionBinDir>/<casKey>/.
+				p += 2;
+			destFile.Append(p);
+		}
 
 		StringBuffer<> applicationDirLower;
 		applicationDirLower.Append(applicationDir).MakeLower();
@@ -363,6 +368,40 @@ namespace uba
 
 		bool isAbsolute = IsAbsolutePath(startInfo.application);
 
+		// If the exec target is in this tree's writtenFiles, host hasn't seen the bytes yet — flush overlay back (CAS + dirtable) before HandleGetApplication runs.
+		// Must flush via the ROOT of the tree; flushing on a fresh child while parents still hold mappings deadlocks SendFiles.
+		TString writtenFileBackedName; // captured under lock for the not-a-binary fallback below
+		if (isAbsolute)
+		{
+			StringKey appKey = CaseInsensitiveFs ? ToStringKeyLower(application) : ToStringKey(application);
+			bool needFlush = false;
+			{
+				SCOPED_FUTEX(process.m_shared.writtenFilesLock, writtenLock);
+				auto findIt = process.m_shared.writtenFiles.find(appKey);
+				if (findIt != process.m_shared.writtenFiles.end())
+				{
+					needFlush = true;
+					writtenFileBackedName = findIt->second.backedName;
+				}
+			}
+			if (needFlush)
+			{
+				ProcessImpl* root = &process;
+				while (root->m_parentProcess)
+					root = root->m_parentProcess;
+				m_logger.Detail(TC("PrepareProcess: flushing overlay (via root pid %u) before exec of writtenFile binary %s"), root->GetId(), application.data);
+				if (!FlushWrittenFiles(*root))
+					return m_logger.Error(TC("PrepareProcess: FlushWrittenFiles failed before exec of %s"), application.data);
+
+				StackBinaryWriter<128> writer;
+				NetworkMessage msg(m_client, ServiceId, SessionMessageType_FlushProcess, writer);
+				writer.WriteU32(root->m_id);
+				StackBinaryReader<128> reader;
+				if (!msg.Send(reader, m_stats.customMsg))
+					return false;
+			}
+		}
+
 		SCOPED_FUTEX(m_handledApplicationEnvironmentsLock, environmentslock);
 		auto insres = m_handledApplicationEnvironments.try_emplace(application.data);
 		environmentslock.Leave();
@@ -376,9 +415,11 @@ namespace uba
 #if PLATFORM_LINUX
 			if (appEnv.isShebang)
 			{
+				// argv[1] must be the script (the original startInfo.application captured in `application`), not the cached interpreter virtualApplication.
+				TString scriptPath(application.data, application.count);
 				startInfo.applicationStr = appEnv.virtualApplication;
 				startInfo.application = startInfo.applicationStr.c_str();
-				startInfo.argumentsStr = startInfo.applicationStr + " " + startInfo.argumentsStr;
+				startInfo.argumentsStr = scriptPath + " " + startInfo.argumentsStr;
 				startInfo.arguments = startInfo.argumentsStr.c_str();
 				return true;
 			}
@@ -395,16 +436,31 @@ namespace uba
 		bool isShebang = false;
 		StringBuffer<512> virtualApplication;
 		if (!ReadModules(modules, isShebang, virtualApplication, process.GetId(), application, startInfo.workingDirStr))
+		{
+			// Server can't parse this writtenFile as ELF/shebang/static-stub. Mirror local PrepareProcess: hand the staged path to the kernel and let it ENOEXEC.
+			if (!writtenFileBackedName.empty())
+			{
+				m_logger.Detail(TC("PrepareProcess: server couldn't parse writtenFile binary %s — falling through to staged path %s; kernel will decide"), application.data, writtenFileBackedName.c_str());
+				outRealApplication.Append(writtenFileBackedName.c_str());
+				appEnv.realApplication = writtenFileBackedName;
+				appEnv.virtualApplication = application.ToString();
+				return true;
+			}
 			return m_logger.Warning(TC("Failed to get modules from server for %s"), application);
+		}
 		
 #if PLATFORM_LINUX
 		if (isShebang)
 		{
+			// modules[0] is the resolved interpreter (e.g. /bin/bash) after CopyImports recursion; script path is the ORIGINAL startInfo.application captured
+			// into `application` before any rewrite. argv[1] must be the script — argv[0] is the interpreter — so prepend BEFORE overwriting applicationStr.
+			// Otherwise we get `bash bash --args` ("cannot execute binary file", exit 126).
+			TString scriptPath(application.data, application.count);
 			appEnv.isShebang = true;
 			appEnv.virtualApplication = virtualApplication.ToString();
 			startInfo.applicationStr = appEnv.virtualApplication;
 			startInfo.application = startInfo.applicationStr.c_str();
-			startInfo.argumentsStr = startInfo.applicationStr + " " + startInfo.argumentsStr;
+			startInfo.argumentsStr = scriptPath + " " + startInfo.argumentsStr;
 			startInfo.arguments = startInfo.argumentsStr.c_str();
 			application = modules.begin()->name;
 		}
@@ -661,7 +717,8 @@ namespace uba
 			}
 			lock.Leave();
 			
-			// It could be that files have moved that are not written, then we just find the source and use the cas from there
+			// It could be that files have moved that are not written, then we just find the source
+			// and use the cas from there
 			OverlayEditScope scope(shared.overlay);
 			auto findIt2 = shared.movedFiles.find(fileName.data);
 			if (findIt2 != shared.movedFiles.end())
@@ -850,6 +907,7 @@ namespace uba
 				continue;
 			//UBA_ASSERTF(false, TC("Removing directories from remote not implemented. (%s)"), removedDir.c_str());
 		}
+		shared.removedDirectories.clear();
 
 		for (auto& createdDir : shared.createdDirectories)
 		{
@@ -863,6 +921,7 @@ namespace uba
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to create directory %s on server side"), createdDir.c_str());
 		}
+		shared.createdDirectories.clear();
 
 		for (auto& deletedFile : shared.deletedFiles)
 		{
@@ -876,6 +935,7 @@ namespace uba
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
 		}
+		shared.deletedFiles.clear();
 
 		#if !PLATFORM_WINDOWS
 		for (auto& symlink : shared.symlinks)
@@ -889,6 +949,7 @@ namespace uba
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to create symlink %s->%s on server side"), symlink.first.c_str(), symlink.second.c_str());
 		}
+		shared.symlinks.clear();
 		#endif
 
 		for (auto& move : shared.movedFiles)
@@ -902,6 +963,8 @@ namespace uba
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to move %s->%s on server side"), move.first.c_str(), move.second.name.c_str());
 		}
+		shared.movedFiles.clear();
+
 		return true;
 	}
 
@@ -943,6 +1006,10 @@ namespace uba
 
 	bool SessionClient::SendFile(WrittenFile& file, u32 processId, bool keepMappingInMemory, bool compressed)
 	{
+		// Invariant: backedName must not live in session-temp (ClearTempDirectory wipes it at tree exit, breaking CAS). Migrate at producer (CreateFile + Shared_rename), never here.
+		UBA_ASSERTF(file.memoryHandle.IsValid() || file.backedName.empty() || !StringView(file.backedName).StartsWith(m_tempPath),
+			TC("SendFile: writtenFile backedName lives in session-temp dir (will be wiped) — name=%s backedName=%s tempPath=%s"),
+			file.name.c_str(), file.backedName.c_str(), m_tempPath.data);
 		CasKey casKey;
 		{
 			TimerScope ts(m_stats.storageSend);
@@ -1029,33 +1096,84 @@ namespace uba
 		auto& overlay = shared.overlay;
 		auto& writtenFiles = shared.writtenFiles;
 
-		bool writtenFilesHit = false;
+		SCOPED_FUTEX(shared.writtenFilesLock, writtenFilesLock);
+		auto findIt = writtenFiles.find(msg.fromKey);
+		if (findIt != writtenFiles.end())
 		{
-			SCOPED_FUTEX(shared.writtenFilesLock, lock);
-			auto findIt = writtenFiles.find(msg.fromKey);
-			if (findIt != writtenFiles.end())
+			UBA_ASSERT(msg.toKey != StringKeyZero);
+			auto temp = std::move(findIt->second);
+			writtenFiles.erase(findIt);
+			auto insres = writtenFiles.try_emplace(msg.toKey);
+			WrittenFile& toFile = insres.first->second;
+			toFile = std::move(temp); // Copy all state first and then fixup
+			toFile.key = msg.toKey;
+			toFile.name = toName.ToString();
+			toFile.ownerId = process.m_id;
+
+			// In remote mode rename is overlay-only (no disk rename), so backedName must stay pointing at the staged-output file.
+			// Exception: when the virtual name leaves session-temp but backing still lives there, kernel-rename the backing to m_sessionOutputDir before tree exit wipes it.
+			if (!toFile.memoryHandle.IsValid() && !toFile.backedName.empty() && StringView(toFile.backedName).StartsWith(m_tempPath) && !toName.StartsWith(m_tempPath))
 			{
-				writtenFilesHit = true;
-				UBA_ASSERT(msg.toKey != StringKeyZero);
-				auto temp = std::move(findIt->second);
-				writtenFiles.erase(findIt);
-				auto insres = writtenFiles.try_emplace(msg.toKey);
-				WrittenFile& toFile = insres.first->second;
-				toFile = std::move(temp); // Copy all state first and then fixup
-				toFile.key = msg.toKey;
-				toFile.name = toName.ToString();
-				toFile.ownerId = process.m_id;
+				StringBuffer<> newBacked;
+				newBacked.Append(m_sessionOutputDir).Append(KeyToString(msg.toKey));
+				if (MoveFileExW(toFile.backedName.c_str(), newBacked.data, 0))
+					toFile.backedName = newBacked.data;
+				else
+					m_logger.Warning(TC("MoveFile: failed to migrate backing %s -> %s for %s (errno=%d) — SendFile may fail"), toFile.backedName.c_str(), newBacked.data, toName.data, errno);
 			}
-			else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
+
+			writtenFilesLock.Leave();
+
+			// Atomic-write pattern (lld / gcc_solink / Python tempfile): erase any pending delete/move for dest, else producer exit double-sends DeleteFile(dest) + writtenFile.
+			SCOPED_WRITE_LOCK(overlay.lock, oLock);
+			shared.deletedFiles.erase(toName.data);
+			shared.movedFiles.erase(toName.data);
+		}
+#if UBA_SUPPORT_SYMLINKS
+		else if (IsSymlink(msg.fileAttributes))
+		{
+			// `ln -f -s` (mkstemp+unlink+symlink+rename) renames a symlink that's only in overlay.symlinks (Session::Symlink path), never writtenFiles.
+			SCOPED_WRITE_LOCK(overlay.lock, oLock);
+			auto sIt = shared.symlinks.find(fromName.ToString());
+			TString content = (sIt != shared.symlinks.end()) ? sIt->second : msg.symlinkContent.ToString();
+			if (sIt != shared.symlinks.end())
+				shared.symlinks.erase(sIt);
+			shared.symlinks.try_emplace(toName.ToString(), std::move(content));
+		}
+#endif
+		else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
+		{
+			writtenFilesLock.Leave();
+
+			SCOPED_WRITE_LOCK(overlay.lock, oLock);
+
+			// Extend a previous move if one targeted fromName.
+			auto findIt2 = shared.movedFiles.find(fromName.data);
+			if (findIt2 != shared.movedFiles.end())
 			{
-				UBA_ASSERTF(false, TC("TODO: Moving file %s to %s not owned by client. Need to tell server"), fromName.data, toName.data);
-				// TODO: Need to tell server 
+				shared.movedFiles.try_emplace(toName.data, findIt2->second);
+				shared.deletedFiles.emplace(fromName.data);
+				shared.movedFiles.erase(findIt2);
 			}
+			else
+			{
+				oLock.Leave();
+				CreateFileResponse out2;
+				TrackWorkScope tws;
+				CreateFileForRead(out2, tws, fromName, CaseInsensitiveFs ? ToStringKeyLower(fromName) : ToStringKey(fromName), process, *process.m_startInfo.rules);
+				oLock.Enter();
+
+				shared.movedFiles.try_emplace(toName.ToString(), fromName.ToString(), out2.fileName.ToString());
+			}
+			shared.deletedFiles.erase(toName.data);
 		}
 
+		writtenFilesLock.Leave();
+
+		// Carry symlink target through rename: dest stays S_IFLNK with same content.
 		{
 			OverlayEditScope scope(overlay);
-			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
+			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent);
 			RegisterOverlayDelete(scope, msg.fromKey, fromName);
 		}
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
@@ -1104,7 +1222,7 @@ namespace uba
 			}
 		}
 
-		m_logger.Warning(TC("NotImplemented - chmod on non-written file %s (should be sent message to server)"), msg.fileName.data);
+		m_logger.Warning(TC("NotImplemented - chmod %u on non-written file %s (should be sent message to server)"), msg.fileMode, msg.fileName.data);
 		out.errorCode = 0;
 		//UBA_ASSERTF(false, TC("NotImplemented - chmod on non-written file %s (should be sent message to server"), msg.fileName.data);
 		return true;
@@ -1133,6 +1251,26 @@ namespace uba
 			return true;
 		}
 		rec.handled = true;
+
+		// JVM dlopens a lib it wrote earlier in this tree (Room/sqlite-jdbc /tmp pattern); server hasn't seen the bytes yet, so check writtenFiles directly and hand back backedName.
+		if (IsAbsolutePath(msg.fileName.data))
+		{
+			StringKey appKey = msg.fileNameKey;
+			if (appKey == StringKeyZero)
+				appKey = CaseInsensitiveFs ? ToStringKeyLower(msg.fileName) : ToStringKey(msg.fileName);
+			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, writtenLock);
+			auto findIt = msg.process.m_shared.writtenFiles.find(appKey);
+			if (findIt != msg.process.m_shared.writtenFiles.end() && !findIt->second.backedName.empty())
+			{
+				out.fileName.Append(findIt->second.backedName.c_str());
+				out.virtualFileName.Append(msg.fileName);
+				writtenLock.Leave();
+				rec.name = out.fileName.data;
+				rec.virtualName = out.virtualFileName.data;
+				out.mappedFileTableSize = AddFileMapping(appKey, msg.fileName.data, out.fileName.data);
+				return true;
+			}
+		}
 
 		StringBuffer<> appDir;
 		appDir.AppendDir(msg.process.m_startInfo.application);

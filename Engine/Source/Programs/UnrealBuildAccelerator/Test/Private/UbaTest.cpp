@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTestAll.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 
 namespace uba
@@ -57,6 +58,11 @@ namespace uba
 	bool WrappedMain(int argc, tchar* argv[])
 	{
 		AddExceptionHandler();
+
+		#if !PLATFORM_WINDOWS
+		SetupOrphanReaper();
+		#endif
+
 		return RunTests(argc, argv);
 	}
 

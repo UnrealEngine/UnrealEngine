@@ -61,15 +61,13 @@ namespace uba
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 
 	inline constexpr u32 FileMappingTableMaxSize = 16 * 1024 * 1024;
-	inline constexpr u32 DirTableMaxSize = (IsLinux ? 256 : 128) * 1024 * 1024; // bumped 128->256 temporarily for linux, revisit why dirtable grows this large
+	inline constexpr u32 DirTableMaxSize = 256 * 1024 * 1024;
 	inline constexpr u32 OverlayTableMaxSize = 16 * 1024 * 1024; // Seen ~600kb max size for ltcg/thinlto linking of our biggest binaries (one temp file per .o file)
 
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }
 
-// Currently only used for detoured process. Can be overridden from the build
-// system (e.g. the static-detour stub wants the pretty detour log without
-// enabling the full UBA_DEBUG assert machinery).
+// Build can override (e.g. static-detour stub wants debug log without UBA_DEBUG asserts).
 #ifndef UBA_DEBUG_LOG_ENABLED
 	#if UBA_DEBUG
 	#define UBA_DEBUG_LOG_ENABLED 1

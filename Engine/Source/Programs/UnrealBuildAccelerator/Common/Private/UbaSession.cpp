@@ -38,9 +38,6 @@ extern char **environ;
 
 namespace uba
 {
-	template<typename Key, typename Value, typename Less = std::less<Key>>
-	using MultiMap = std::multimap<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
-
 	bool g_dummy;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -474,7 +471,7 @@ namespace uba
 					GetMappingString(name, memoryHandle, 0, entry.canBeFreed);
 
 					SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
-					BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+					BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 					writer.WriteStringKey(file.key);
 					writer.WriteString(name);
 					writer.Write7BitEncoded(file.memoryWritten);
@@ -617,7 +614,7 @@ namespace uba
 		#endif
 
 		SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
-		BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+		BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteString(newFileName);
 		writer.Write7BitEncoded(fileSize);
@@ -862,7 +859,7 @@ namespace uba
 
 		{
 			SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
-			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(out.name);
 			writer.Write7BitEncoded(contentSize);
@@ -960,7 +957,7 @@ namespace uba
 
 		{
 			SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
-			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(out.name);
 			writer.Write7BitEncoded(contentSize);
@@ -2334,7 +2331,7 @@ namespace uba
 		m_processStats.Print(logger);
 		logger.Info(TC(""));
 
-		MultiMap<u64, std::pair<const TString*, u32>> sortedApps;
+		std::multimap<u64, std::pair<const TString*, u32>> sortedApps;
 		for (auto& pair : m_applicationStats)
 			sortedApps.insert({pair.second.time, {&pair.first, pair.second.count}});
 		for (auto i=sortedApps.rbegin(), e=sortedApps.rend(); i!=e; ++i)
@@ -2743,6 +2740,8 @@ namespace uba
 				}
 				else
 				{
+					// It might be that the file we are opening for write exists in output already
+					// but we can't overwrite since the output files are used as cas storage for UbaStorageClient.. so always create new
 					Guid g;
 					CreateGuid(g);
 					out.fileName.Append(m_sessionOutputDir).Append(GuidToString(g).data);
@@ -2898,7 +2897,7 @@ namespace uba
 		SCOPED_FUTEX(shared.activeFilesLock, lock);
 		auto findIt = shared.activeFiles.find(msg.closeId);
 		if (findIt == shared.activeFiles.end())
-			return m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
+			return process.m_cancelled ? false : m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
 		if (--findIt->second.refCount)
 			return true;
 		ActiveFile activeFile = findIt->second;
@@ -2918,7 +2917,21 @@ namespace uba
 		ProcessStartInfo& startInfo = process.m_startInfo;
 		auto& rules = *startInfo.rules;
 
-		if (msg.deleteOnClose)
+		// open→unlink→close pattern (GNU tac mkstemp+unlink): an entry in deletedFiles here means unlink fired AFTER our open.
+		// Treat the close as a delete — skip writtenFile registration, let the trailing overlay branch record the delete.
+		bool unlinkedWhileOpen = false;
+		if (!msg.deleteOnClose && msg.newName.IsEmpty())
+		{
+			OverlayEditScope scope(shared.overlay);
+			auto delIt = shared.deletedFiles.find(activeFile.name.c_str());
+			if (delIt != shared.deletedFiles.end())
+			{
+				shared.deletedFiles.erase(delIt);
+				unlinkedWhileOpen = true;
+			}
+		}
+
+		if (msg.deleteOnClose || unlinkedWhileOpen)
 		{
 			RemoveWrittenFile(process, activeFile.nameKey);
 		}
@@ -3061,16 +3074,25 @@ namespace uba
 						entry.name = TC("#");
 						#endif
 						SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, memLock);
-						BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+						BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 						writer.WriteStringKey(key);
 						if (m_runningRemote)
 							writer.WriteString(writtenFile.backedName);
 						else
 							writer.WriteString(TCV("#"));
 						writer.Write7BitEncoded(InvalidValue);
-						u32 newSize = (u32)writer.GetPosition();
-						m_fileMappingTableSize = (u32)newSize;
+						m_fileMappingTableSize = (u32)writer.GetPosition();
 						addMapping = false;
+					}
+					else if (m_runningRemote && writtenFile.backedName != writtenFile.name)
+					{
+						UBA_ASSERT(StringView(writtenFile.backedName).StartsWith(m_sessionOutputDir));
+						SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, memLock);
+						BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
+						writer.WriteStringKey(key);
+						writer.WriteString(writtenFile.backedName);
+						writer.Write7BitEncoded(InvalidValue);
+						m_fileMappingTableSize = (u32)writer.GetPosition();
 					}
 				}
 			}
@@ -3110,7 +3132,7 @@ namespace uba
 
 			//TraceWrittenFile(process.m_id, msg.newName, fileSize);
 		}
-		else if (msg.deleteOnClose)
+		else if (msg.deleteOnClose || unlinkedWhileOpen)
 		{
 			OverlayEditScope scope(shared.overlay);
 			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name);
@@ -3368,6 +3390,11 @@ namespace uba
 		auto& shared = msg.process.m_shared;
 		auto& overlay = shared.overlay;
 
+		// To consider. In the future we might have all output files in memory (or backed by guid-based file)
+		// And then we can remove these create directory and only add them after process has finished
+		if (!m_runningRemote)
+			uba::CreateDirectoryW(msg.name.data);
+
 		{
 			OverlayEditScope scope(overlay);
 			RegisterOverlayCreateOrWrite(scope, msg.nameKey, msg.name, 0, 0, DefaultDirAttributes());
@@ -3378,28 +3405,8 @@ namespace uba
 				shared.createdDirectories.insert(dirPath);
 		}
 
-		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
-		// TODO: Remove all code below
-		// For now we create directories directly and add them to the real directory table.
-		// This is wrong but since we write output files directly in right position locally we have to do this.
-		// Needed for UBT compress mode
-
-		if (m_runningRemote)
-			return true;
-		if (!uba::CreateDirectoryW(msg.name.data) && GetLastError() != ERROR_ALREADY_EXISTS)
-			return true;
-		auto& rules = *msg.process.m_startInfo.rules;
-		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
-			return true;
-		if (rules.IsThrowAway(msg.name, true))
-			return true;
-		StringKey dirKey;
-		const tchar* lastSlash;
-		StringBuffer<> dirName;
-		GetDirKey(dirKey, dirName, lastSlash, msg.name);
-		RegisterCreateFileForWrite(msg.nameKey, msg.name, 0, 0, DefaultDirAttributes(), true, true);
-		WriteDirectoryEntries(dirKey, dirName);
 		return true;
 	}
 
@@ -3416,19 +3423,11 @@ namespace uba
 				shared.removedDirectories.insert(dirPath);
 		}
 
-		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
-		// TODO: Remove.. just like in CreateDirectory
-		if (m_runningRemote)
-			return true;
-		if (!uba::RemoveDirectoryW(msg.name.data))
-			return true;
-		auto& rules = *msg.process.m_startInfo.rules;
-		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
-			return true;
-		if (rules.IsThrowAway(msg.name, true))
-			return true;
-		RegisterDeleteFile(msg.nameKey, msg.name);
+		// Read comment in CreateDirectory
+		if (!m_runningRemote)
+			uba::RemoveDirectoryW(msg.name.data);
 		return true;
 	}
 
@@ -3785,7 +3784,7 @@ namespace uba
 		if (!transient)
 		{
 			SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
-			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize, FileMappingTableMaxSize);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(mappingName);
 			writer.Write7BitEncoded(mappingSize);

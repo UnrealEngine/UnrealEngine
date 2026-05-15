@@ -28,13 +28,11 @@ engine_root=$(cd -- "$script_dir/../../../../.." && pwd)
 
 src_s="$script_dir/UbaStaticStub.S"
 src_cpp="$script_dir/UbaStaticStubCore.cpp"
-# Consolidated glibc-static detour TU. Linker script routes the GlibcHandlerTable into
-# .text.uba_handlers; patcher locates it by scanning for kGlibcHandlerTableMagic.
+# Linker script routes GlibcHandlerTable into .text.uba_handlers; patcher locates it via kGlibcHandlerTableMagic.
 src_glibc="$script_dir/UbaGlibc.cpp"
 core_private="$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Core/Private"
 detours_private="$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Detours/Private"
 src_hash="$core_private/UbaHash.cpp"
-# Shared UBA core sources for the stub: MemoryBlock, Futex, ReaderWriterLock, ParkingLot, etc.
 src_shared_core=(
     "$core_private/UbaMemory.cpp"
     "$core_private/UbaParkingLot.cpp"
@@ -45,17 +43,14 @@ src_shared_core=(
     "$detours_private/PosixOS/UbaDetoursSharedPosix.cpp"
 )
 # Intentionally excluded: UbaSharedMemoryView.cpp (Linux stub), UbaEvent.cpp (pulls pthread types).
-# BLAKE3 is recompiled from source with all SIMD disabled. The prebuilt .a's CPUID dispatcher reads
-# a file-scope static g_cpu_features in .data — when our linker script packs .data into .text,
-# objcopy --only-section=.text extracts only .text and the merge fails address-dependently at high
-# stub_base addresses (SIGSEGV/SI_KERNEL). Portable-only avoids the dispatcher entirely.
+# BLAKE3 recompiled portable-only: prebuilt .a's CPUID dispatcher reads g_cpu_features in .data; our linker script packs .data into .text
+# and objcopy --only-section=.text extracts only .text, so the merge fails address-dependently at high stub_base addresses.
 blake3_inc="$engine_root/Engine/Source/ThirdParty/BLAKE3/1.3.1/c"
 blake3_srcs=(
     "$blake3_inc/blake3.c"
     "$blake3_inc/blake3_dispatch.c"
     "$blake3_inc/blake3_portable.c"
 )
-# With all NO_* set, blake3_dispatch.c's tail-jumps fall through to portable; g_cpu_features unread.
 BLAKE3_NO_SIMD=(
     -DBLAKE3_NO_AVX512
     -DBLAKE3_NO_AVX2
@@ -98,23 +93,18 @@ CFLAGS_COMMON=(
     -O2 -nostdlib -ffreestanding -fPIC -fno-stack-protector
     -mno-red-zone -fno-asynchronous-unwind-tables -fno-unwind-tables
     -fvisibility=hidden -fno-plt -Wa,--noexecstack
-    # Force stack-realign prologue: the Go syscall bridge re-enters the stub with rsp not
-    # 16-byte aligned, which would GPF on movaps. -mstackrealign also makes the compiler not
-    # assume 16-byte from the call site.
+    # Go syscall bridge re-enters the stub with rsp not 16-byte aligned; without this clang assumes 16-byte and GPFs on movaps.
     -mstackrealign
-    # Signal stub mode to UBA headers — gates heavy methods behind #if !UBA_STUB_BUILD.
     -DUBA_STUB_BUILD=1
     -DUBA_DEBUG_LOG_ENABLED=1
-    # Bridge return-path sanity check (SIGABRT if rsp lands in alt-stack range). Off by default.
-    # -DUBA_BRIDGE_SANITY=1
-    # NDEBUG: without it, BLAKE3's asserts emit callq *<GOT slot>; our linker script drops .got
-    # so the slot reads 0 at runtime and the call jumps to 0.
+    # Bridge return-path sanity check (SIGABRT if rsp lands in alt-stack range).
+    -DUBA_BRIDGE_SANITY=1
+    # Without NDEBUG, BLAKE3's asserts emit callq *<GOT slot>; our linker script drops .got so the slot reads 0 and the call jumps to 0.
     -DNDEBUG=1
 )
 
-# Disable exceptions/RTTI/thread-safe statics to keep glibc/libstdc++ symbols out.
-# Disable auto-vectorization: clang otherwise emits SSE movdqu over .rodata which faults inside
-# stub-patched Go binaries early in uba_detour_core (vectorized prologue + Go's stack/register state).
+# Disable auto-vectorization: clang otherwise emits SSE movdqu over .rodata which faults inside stub-patched Go binaries early in
+# uba_detour_core (vectorized prologue + Go's stack/register state).
 CXXFLAGS_STUB=(
     -std=c++20 -nostdlib++ -fno-exceptions -fno-rtti
     -fno-threadsafe-statics
@@ -125,7 +115,6 @@ echo "=== assemble entry ==="
 "$CLANG" "${CFLAGS_COMMON[@]}" -c "$src_s" -o "$obj_s"
 
 echo "=== compile core (c++) ==="
-# UBA headers we want to share live under Engine/Source/Programs/UnrealBuildAccelerator/{Core,Common,Detours}/Public
 UBA_INCLUDES=(
     -DPLATFORM_LINUX=1 -DPLATFORM_WINDOWS=0 -DPLATFORM_MAC=0
     -I"$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Core/Public"
@@ -149,7 +138,6 @@ for src in "${src_shared_core[@]}"; do
     shared_core_objs+=("$out")
 done
 
-# BLAKE3 recompiled portable-only.
 blake3_objs=()
 for src in "${blake3_srcs[@]}"; do
     base=$(basename "$src" .c)
@@ -168,8 +156,7 @@ echo "=== link (self-contained shared + custom script) ==="
     "${shared_core_objs[@]}" "${blake3_objs[@]}"
 
 echo "=== verify uba_detour_init at offset 0 within .text ==="
-# Dump the full symbol table once: `awk { exit }` inside a pipeline + `set -euo pipefail` is
-# fragile (SIGPIPE on early termination kills the script on some host awk/binutils combos).
+# Dump symtab once: `awk { exit }` in a pipeline + `set -euo pipefail` is fragile (SIGPIPE kills the script on some host awk/binutils combos).
 nm_dump="$tmp/stub_nm.txt"
 "$LLVMNM" "$elf" > "$nm_dump"
 
@@ -186,7 +173,6 @@ echo "=== extract raw .text bytes ==="
 blob_size=$(stat -c '%s' "$out_bin")
 echo "=== blob size: $blob_size bytes → $out_bin ==="
 
-# Find the sentinel and report its byte offset.
 sentinel_hex="bebafecaefbeadde"  # 0xDEADBEEFCAFEBABE little-endian
 sentinel_off=$(python3 - <<PY
 import sys
@@ -204,17 +190,10 @@ fi
 
 echo "=== sentinel at byte offset $sentinel_off ==="
 
-# ---------------------------------------------------------------------------
-# Post-link GlibcHandlerTable offset stamping.
-#
-# entries[i].offset are 0 at compile time (link-time addresses). We stamp:
+# Post-link GlibcHandlerTable offset stamping. entries[i].offset is 0 at compile time. We stamp:
 #   HandlerHook (kind=0): uba_glibc_<name> VA → offset within blob.
-#   ImportSlot  (kind=1): writable slot for patcher to stamp target's symbol VA.
-#       __errno_location -> g_glibc_errno_hook_fn
-#
-# Steps: scan blob for kGlibcHandlerTableMagic; read each symbol's VA via llvm-nm;
-# subtract .text base VA (objcopy maps text_vaddr to byte 0); patch u32 offsets.
-# ---------------------------------------------------------------------------
+#   ImportSlot  (kind=1): writable slot for patcher to stamp target's symbol VA (e.g. __errno_location -> g_glibc_errno_hook_fn).
+# Steps: scan blob for kGlibcHandlerTableMagic; read each symbol's VA via llvm-nm; subtract .text base VA (objcopy maps text_vaddr to byte 0); patch u32 offsets.
 
 echo "=== stamp GlibcHandlerTable handler offsets ==="
 
@@ -235,7 +214,6 @@ fi
 
 echo "  .text vaddr in ELF: 0x$text_vaddr_hex"
 
-# Symbols looked up: uba_glibc_<name> (HandlerHook), g_glibc_errno_hook_fn (__errno_location ImportSlot).
 sym_names_to_lookup=(
     # Real handlers (mapped to libc wrappers via kGlibcAliasTable).
     uba_glibc_open uba_glibc_openat uba_glibc_read uba_glibc_write
@@ -264,7 +242,7 @@ sym_names_to_lookup=(
 
 sym_map=""
 for sym in "${sym_names_to_lookup[@]}"; do
-    # Read from the dump file (avoids SIGPIPE-killing the script on some host awks under set -euo pipefail).
+    # Read from dump file (avoids SIGPIPE-killing the script on some host awks under set -euo pipefail).
     line=$(awk -v s="$sym" '$3 == s { print $1; exit }' "$nm_dump")
     if [[ -z "$line" ]]; then
         echo "ERROR: missing symbol $sym in $elf" >&2
@@ -273,7 +251,6 @@ for sym in "${sym_names_to_lookup[@]}"; do
     sym_map+="${sym}=${line};"
 done
 
-# Compute and stamp offsets via Python. Per-symbol map via env vars: SYM_MAP="name1=hex1;name2=hex2;..."
 OUT_BIN="$out_bin" \
 TEXT_VADDR_HEX="$text_vaddr_hex" \
 SYM_MAP="$sym_map" \
@@ -291,13 +268,11 @@ for kv in sym_map_raw.split(";"):
     name, vhex = kv.split("=", 1)
     sym_to_vaddr[name] = int(vhex, 16)
 
-# Magic = 'UBAGLBHT' little-endian u64 = 0x5448424C47414255.
-MAGIC = 0x5448424C47414255
+MAGIC = 0x5448424C47414255  # 'UBAGLBHT' little-endian
 
 with open(bin_path, "rb") as f:
     blob = bytearray(f.read())
 
-# Locate the table by scanning for the magic at u64 alignment.
 table_off = -1
 for i in range(0, len(blob) - 8, 8):
     if struct.unpack_from("<Q", blob, i)[0] == MAGIC:
@@ -308,8 +283,7 @@ if table_off < 0:
     sys.stderr.write("ERROR: GlibcHandlerTable magic not found in {}\n".format(bin_path))
     sys.exit(5)
 
-# Layout: u64 magic, u32 count, u32 reserved, then entries[].
-# Each entry is 32 bytes: char name[24], u32 offset, u32 kind.
+# Layout: u64 magic, u32 count, u32 reserved, entries[] (32 bytes each: char name[24], u32 offset, u32 kind).
 count = struct.unpack_from("<I", blob, table_off + 8)[0]
 
 entries_off = table_off + 16
@@ -322,9 +296,7 @@ KIND_OFF    = 28
 KIND_HANDLER_HOOK = 0
 KIND_IMPORT_SLOT  = 1
 
-# How to find the linker symbol for a given (entry-name, kind):
-#   HandlerHook: stub function is uba_glibc_<name>
-#   ImportSlot:  bespoke per-name; only __errno_location is wired today
+# ImportSlot resolution is bespoke per-name; only __errno_location is wired today. HandlerHook uses uba_glibc_<name>.
 IMPORT_SYM_FOR_NAME = {
     "__errno_location": "g_glibc_errno_hook_fn",
 }

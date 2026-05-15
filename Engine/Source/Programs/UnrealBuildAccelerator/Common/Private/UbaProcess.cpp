@@ -1326,11 +1326,21 @@ namespace uba
 
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
-		UBA_ASSERT(!m_firstOverflowMessage);
 		bool isInit = reader.ReadBool();
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		writer.WriteU32(m_session.GetFileMappingSize());
+
+#if PLATFORM_LINUX
+		return true;
+#else
+		UBA_ASSERT(!m_firstOverflowMessage); // LD_PRELOAD drains under g_communicationLock so this should be empty; defensive drain below for the stub path.
+		while (auto msg = m_firstOverflowMessage)
+		{
+			m_firstOverflowMessage = msg->next;
+			delete msg;
+		}
 		return HandleGetWrittenFiles(isInit, writer);
+#endif
 	}
 
 	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
@@ -1636,6 +1646,13 @@ namespace uba
 			// TODO: Do we need to log something here? This failure is most likely a cause of something else so error logging might show somewhere else
 			writer.WriteU32(0); // childProcessId
 			return true;
+		}
+
+		while (u32 closeId = reader.ReadU32())
+		{
+			auto findIt = m_shared.activeFiles.find(closeId);
+			UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
+			++findIt->second.refCount;
 		}
 
 		m_childProcesses.push_back(h);
@@ -2060,6 +2077,29 @@ namespace uba
 		if (!m_runningRemote && !m_parentProcess)
 		{
 			SCOPED_READ_LOCK(m_shared.overlay.lock, overlayLock);
+
+			for (auto& removedDir : m_shared.removedDirectories)
+			{
+				if (ToView(removedDir).StartsWith(m_shared.m_tempPath))
+					continue;
+				m_session.RegisterDeleteFile(StringKeyZero, removedDir);
+			}
+
+			for (auto& createdDir : m_shared.createdDirectories)
+			{
+				if (ToView(createdDir).StartsWith(m_shared.m_tempPath))
+					continue;
+				if (rules.IsThrowAway(ToView(createdDir), true))
+					continue;
+				StringKey createdDirKey = CaseInsensitiveFs ? ToStringKeyLower(createdDir) : ToStringKey(createdDir);
+				StringKey dirKey;
+				const tchar* lastSlash;
+				StringBuffer<> dirName;
+				GetDirKey(dirKey, dirName, lastSlash, createdDir);
+				m_session.RegisterCreateFileForWrite(createdDirKey, createdDir, 0, 0, DefaultDirAttributes(), true, true);
+				m_session.WriteDirectoryEntries(dirKey, dirName);
+			}
+
 			for (auto& move : m_shared.movedFiles)
 			{
 				UBA_ASSERT(move.second.name.empty());
@@ -2663,6 +2703,7 @@ namespace uba
 			TString detoursVar;
 			TString processVar;
 			TString tempVar;
+			TString xdgRuntimeDirVar;
 
 			#if UBA_USE_NATIVE_MAC_SEMAPHORES
 			TString sessionId;
@@ -2684,6 +2725,9 @@ namespace uba
 			tempVar = temp.Append("TMPDIR=").Append(m_shared.m_tempPath).ToStringAndClear();
 			envvars.push_back(tempVar.data());
 
+			// Point XDG_RUNTIME_DIR at our per-edge temp; AL2025 helpers have no /run/user/<faked-uid> and nsjail needs it for its chroot scratch root.
+			xdgRuntimeDirVar = temp.Append("XDG_RUNTIME_DIR=").Append(m_shared.m_tempPath).ToStringAndClear();
+			envvars.push_back(xdgRuntimeDirVar.data());
 
 			int outPipe[2] = { -1, -1 };
 			int errPipe[2] = { -1, -1 };
@@ -2802,12 +2846,26 @@ namespace uba
 			}
 
 			u32 retryCount = 0;
+			bool shebangRetry = false;
 			pid_t processID;
 			while (true)
 			{
 				res = posix_spawnp(&processID, m_realApplication.c_str(), &fileActions, &attr, (char**)argsArray, (char**)envvars.data());
 				if (res == 0)
 					break;
+
+				// posix_spawn doesn't do execvp's shebang fallback; retry as /bin/sh for shebang-less scripts (Soong rule_builder).
+				if (res == ENOEXEC && !shebangRetry)
+				{
+					Vector<const char*> shArgs;
+					shArgs.reserve(arguments2.size() + 1);
+					shArgs.push_back("/bin/sh");
+					for (auto a : arguments2) shArgs.push_back(a);
+					res = posix_spawnp(&processID, "/bin/sh", &fileActions, &attr, (char**)shArgs.data(), (char**)envvars.data());
+					shebangRetry = true;
+					if (res == 0)
+						break;
+				}
 
 				if (errno == ETXTBSY && retryCount < 5)
 				{

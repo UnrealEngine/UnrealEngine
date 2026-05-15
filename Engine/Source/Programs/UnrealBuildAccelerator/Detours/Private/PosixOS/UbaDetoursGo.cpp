@@ -103,6 +103,8 @@ void Deinit();
 extern u8* g_messageMappingMem;
 extern bool g_runningRemote;
 extern bool g_isDetouring;
+extern u32 g_virtualUid;
+extern u32 g_virtualGid;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Detection
@@ -851,6 +853,17 @@ extern "C" u64 GoSyscallHandlerInline(u64* saved)
 	case SYS_getdents64:
 		handled = GoHandleGetdents64((int)a1, (void*)a2, (unsigned int)a3, &result, &errOut);
 		break;
+	// Same uid/gid local + remote keeps the dirtable paths consistent (nsjail expects /run/user/<euid>).
+	case SYS_getuid:
+	case SYS_geteuid:
+		result = g_virtualUid;
+		handled = true;
+		break;
+	case SYS_getgid:
+	case SYS_getegid:
+		result = g_virtualGid;
+		handled = true;
+		break;
 	default:
 		return 0; // asm bridge passes through
 	}
@@ -956,15 +969,14 @@ __asm__(
 "    movq  %rax, %rcx\n"          // CX = errno
 "    movq  $-1,  %rax\n"          // AX = -1  (r1 on error)
 "    xorl  %ebx, %ebx\n"          // BX = 0   (r2)
-"    # Go runtime ABI requires XMM15=0.  SYSCALL preserves XMMs so we're\n"
-"    # actually safe on the fast path, but BLAKE3 SIMD reachable from\n"
-"    # the slow path below uses XMM15 freely.  Zero it on every return\n"
-"    # path so future maintenance can't introduce a regression.\n"
+"    # Go ABI: XMM15=0 + clean upper YMMs (AVX libc leakage → AL2023 sysmon/netpoll stack-split panic).\n"
+"    vzeroupper\n"
 "    pxor  %xmm15, %xmm15\n"
 "    ret\n"
 ".Lhrs6_ok:\n"
 "    movq  %rdx, %rbx\n"          // BX = r2 (rdx from syscall, usually 0)
 "    xorl  %ecx, %ecx\n"          // CX = 0  (no error)
+"    vzeroupper\n"
 "    pxor  %xmm15, %xmm15\n"
 "    ret\n"
 "\n"
@@ -1120,16 +1132,10 @@ __asm__(
 "    #     (which translates Go ABI to Linux syscall ABI, runs SYSCALL,\n"
 "    #     converts the result back, and zeroes XMM15 there).\n"
 "    #\n"
-"    # Go's amd64 register ABI requires XMM15 = 0 at function-call\n"
-"    # boundaries.  Go's compiler emits `MOVUPS XMM15, [mem]` to zero\n"
-"    # 16-byte memory regions, relying on this invariant.  C code we\n"
-"    # called from the slow path (notably BLAKE3 SIMD inside\n"
-"    # ToStringKey) clobbers XMM15 with arbitrary bytes (e.g. its ROT16\n"
-"    # shuffle constant 0x0504070601000302...).  If we don't reset\n"
-"    # XMM15 before returning, Go's next 16-byte zero-store writes that\n"
-"    # constant into a slice header / map header / struct field,\n"
-"    # producing the lazybuf 'index out of range [N] with length N'\n"
-"    # corruption seen in chromium devtools-frontend builds.\n"
+"    # Go ABI: XMM15=0 at call boundaries (Go emits MOVUPS XMM15, [mem] as zero-store).\n"
+"    # C slow path (BLAKE3 SIMD) clobbers it — without reset, Go writes garbage into slice/map\n"
+"    # headers (chromium devtools-frontend 'index out of range' lazybuf panic).\n"
+"    vzeroupper\n"
 "    pxor  %xmm15, %xmm15\n"
 "    testq %r8, %r8\n"
 "    jnz   .Lhrs6_handled\n"

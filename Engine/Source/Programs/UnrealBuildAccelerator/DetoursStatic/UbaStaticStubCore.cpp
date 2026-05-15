@@ -65,6 +65,7 @@ typedef unsigned long       uintptr_t;
 STUB_STR(s_envPrefix,    "UBA_COMID=");
 STUB_STR(s_envLogPrefix, "UBA_LOGFILE=");
 STUB_STR(s_envCwdPrefix, "UBA_CWD=");
+STUB_STR(s_envRemotePrefix, "UBA_REMOTE=");
 STUB_STR(s_shmPrefix,    "/dev/shm/uba_");
 STUB_STR(s_msgNoEnv,    "[uba_stub] no UBA_COMID; pass-through\n");
 STUB_STR(s_msgBadVal,   "[uba_stub] UBA_COMID malformed (expected <uid>+<offset>)\n");
@@ -353,7 +354,7 @@ extern "C" int clock_gettime(int clk_id, struct timespec* tp)
 }
 // When the stub blob is injected into a glibc-static target (qemu-system-* etc.)
 // the target's GLIBC has its own per-thread `__errno_location` returning a TLS
-// int.  Our glibc handlers (UbaGlibcHandlers.cpp) need to set that SAME int so
+// int.  Our glibc handlers (UbaGlibc.cpp) need to set that SAME int so
 // the target's user-code reads the errno we wrote.  But the stub blob can't
 // directly call into the target's libc — symbol resolution happened at the
 // stub's link time, and the target's `__errno_location` address is unknown
@@ -499,9 +500,6 @@ extern "C" char* getenv(const char*) { return nullptr; }
 // than silently returning fake values that callers might treat as success.
 extern "C" FILE* fopen(const char*, const char*) { STUB_NOT_REACHED("fopen"); }
 extern "C" ssize_t write(int, const void*, size_t) { STUB_NOT_REACHED("write"); }
-namespace uba {
-    int CreateDirFd(const SharedOpenPrep&, int, const char*) { STUB_NOT_REACHED("CreateDirFd"); }
-}
 extern "C" int   fclose(FILE*)                   { STUB_NOT_REACHED("fclose"); }
 // __isoc23_fscanf is what glibc 2.38+ picks for fscanf when -std=c++20;
 // GetHugePageCount is dead code in the stub.
@@ -1087,7 +1085,7 @@ extern "C" u64 g_fullMask __attribute__((used)) = ~0ull;
 static int g_logFd = -1;
 
 // Set non-zero after Init RPC succeeds (RPC plumbing live). Bridge gates RPC on this.
-// extern "C" so glibc-static handlers in UbaGlibcHandlers.cpp can gate on the same flag.
+// extern "C" so glibc-static handlers in UbaGlibc.cpp can gate on the same flag.
 extern "C" u32 g_initDone __attribute__((used)) = 0;
 
 // Init-response scratch fields. Strings copied to fixed buffers — server writes them into shm
@@ -1204,18 +1202,10 @@ static void post_hook_marker(const char* msg, u32 msglen)
 extern "C" __attribute__((used, visibility("hidden")))
 void uba_syscall_post_hook(void)
 {
-    // CRITICAL: this function runs on Go's GOROUTINE stack, NOT on the
-    // alt-stack. The bridge has already restored Go's rsp by the time it
-    // CALLs us (see UbaStaticStub.S step 348 `popq %rsp` then the post_hook
-    // branch at .Lpost_hook). Goroutine stacks start at 8 KB. Anything we
-    // allocate here that exceeds (8 KB - what Go's caller frame already
-    // consumed) overflows into adjacent memory or guard pages, and the
-    // panic surfaces LATER as `runtime: stack split at bad time` in the
-    // first goroutine that calls morestack on the corrupted stack
-    // (typically sysmon → netpoll). DO NOT call DEBUG_LOG here — it
-    // expands to StringBuffer<LogBufSize> + char[LogBufSize] = 32 KB on
-    // the stack via WriteDebugLogWithPrefix. post_hook_marker uses a
-    // 128-byte buffer and is safe.
+    // CRITICAL: runs on Go's GOROUTINE stack (~8 KB), NOT the alt-stack. Bridge restored Go's rsp
+    // before CALLing us (UbaStaticStub.S step 348). DO NOT call DEBUG_LOG — its 32KB stack frame
+    // (StringBuffer<LogBufSize>) corrupts adjacent goroutine stacks; the panic surfaces later as
+    // `runtime: stack split at bad time` in sysmon→netpoll. post_hook_marker uses a 128-byte buffer.
     static const char kEnterFn[] = "post_hook ENTERED FUNCTION";
     post_hook_marker(kEnterFn, sizeof(kEnterFn) - 1);
     if (!__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)) {
@@ -1266,8 +1256,11 @@ static void write_jmp14(u8* dst, u64 target)
 #define SYS_nr_newfstatat   262
 #define SYS_nr_unlinkat     263
 #define SYS_nr_renameat     264
+#define SYS_nr_getdents64   217
 #define SYS_nr_readlinkat   267
+#define SYS_nr_fchmodat     268
 #define SYS_nr_faccessat    269
+#define SYS_nr_utimensat    280
 #define SYS_nr_renameat2    316
 #define SYS_nr_statx        332
 #define SYS_nr_faccessat2   439
@@ -1277,6 +1270,10 @@ static void write_jmp14(u8* dst, u64 target)
 #define SYS_nr_exit_group   231
 #define SYS_nr_wait4        61
 #define SYS_nr_waitid       247
+#define SYS_nr_pivot_root   155
+#define SYS_nr_chroot       161
+#define SYS_nr_mount        165
+#define SYS_nr_umount2      166
 
 // Writes one byte; advances *out. Caller ensures capacity.
 static void b_push(char** out, char c) { *(*out)++ = c; }
@@ -1337,31 +1334,8 @@ static void b_cstr(char** out, const char* s, size_t max)
 // of `jmp`; uba_syscall_post then runs after the real syscall with the fd in
 // rax, and correlates it with the pending openat.
 //
-// The fd→entry map is a fixed-size open-addressed table keyed by fd.
-// Concurrent multi-M Go programs would race (same caveat as g_altStackTop);
-// AOSP's single-M-during-init workload fits comfortably. If we ever grow a
-// per-M alt-stack, this table becomes per-M too.
-// Wrappers around the shared g_fileHandles so existing call sites stay terse.
-// On insert we allocate a fresh FileObject + FileInfo with originalName=path;
-// the FileInfo is stub-local (not the g_mappedFileTable entry) which is fine
-// for close-RPC / readlink-via-fd queries — those only need the original path.
-static void fd_table_insert(int fd, u32 closeId, const char* path)
-{
-    if (fd < 0) return;
-    auto* info = new uba::FileInfo();
-    info->originalName = path;
-    info->name         = path;
-    auto* fo = new uba::FileObject();
-    fo->fileInfo = info;
-    fo->closeId  = closeId;
-    uba::ScopedWriteLock lock(g_fileHandlesLock);
-    auto insres = g_fileHandles.insert({fd, uba::DetouredHandle()});
-    insres.first->second.fileObject = fo;
-}
-// fd_table_take / fd_table_lookup were here previously. Removed in favor of
-// the shared uba::Shared_close / uba::DuplicateFd helpers in
-// UbaDetoursSharedPosix.h, which manipulate g_fileHandles with proper
-// refcounting (matching the LD_PRELOAD path).
+// fd-tracking goes through uba::CreateFileTableEntry / Shared_close / DuplicateFd
+// (shared g_fileHandles with refcounting; reuses Shared_prepareOpen's FileInfo).
 
 // Stub-side fstat snapshot used by Shared_close (close path) and
 // FlushWriteHandlesBeforeExec (execve path). dup → fstat → close, all via
@@ -1520,7 +1494,7 @@ u64 uba_syscall_log(u64* saved)
             if (!a2 || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
             {
                 r = raw_syscall6(SYS_nr_openat, (s64)a1, (s64)a2, (s64)a3, (s64)a4, 0, 0);
-                DEBUG_LOG(TC("openat: %s (pre-init) -> %lld"), a2 ? (const char*)a2 : "(null)", (long long)r);
+                DEBUG_LOG_TRUE("openat", "NODETOUR(pre-init) (%s) -> %lld", a2 ? (const char*)a2 : "(null)", (long long)r);
                 write_saved_from_kernel_ret(saved, r);
                 break;
             }
@@ -1533,7 +1507,7 @@ u64 uba_syscall_log(u64* saved)
             {
                 // Unknown dirfd — let the kernel try its own resolution.
                 r = raw_syscall6(SYS_nr_openat, (s64)a1, (s64)a2, (s64)a3, (s64)a4, 0, 0);
-                DEBUG_LOG(TC("openat: dirfd=%llu %s (unresolvable, kernel) -> %lld"), a1, (const char*)a2, (long long)r);
+                DEBUG_LOG_TRUE("openat", "NODETOUR(dirfd=%llu unresolvable) (%s) -> %lld", a1, (const char*)a2, (long long)r);
                 write_saved_from_kernel_ret(saved, r);
                 break;
             }
@@ -1548,59 +1522,47 @@ u64 uba_syscall_log(u64* saved)
                 break;
 
             case SharedOpenAction::NoDetourFallback:
+            {
                 r = trueOpen(path, flags, mode);
-                DEBUG_LOG(TC("openat: %s NODETOUR -> %lld"), path, (long long)r);
+                DEBUG_LOG_TRUE("openat", "NODETOUR (%s) -> %lld", path, (long long)r);
                 Shared_postNoDetourFallback((int)r, prep);
                 break;
+            }
 
             case SharedOpenAction::ProcFallback:
+            {
                 r = trueOpen(path, flags, mode);
-                DEBUG_LOG(TC("openat: %s PROC -> %lld"), path, (long long)r);
+                DEBUG_LOG_TRUE("openat", "NODETOUR (%s) -> %lld", path, (long long)r);
                 break;
+            }
 
             case SharedOpenAction::DirectoryFd:
-                DEBUG_LOG(TC("openat: %s — DirectoryFd not implemented in stub"), path);
-                STUB_NOT_REACHED("openat DirectoryFd");
+            {
+                // Synth UBA-tracked dir fd via "/dev/null"; SYS_nr_getdents64 below serves from dirtable.
+                r = uba::CreateDirFd(prep, flags, "openat", trueOpen);
+                break;
+            }
 
             case SharedOpenAction::UnsupportedFail:
-                DEBUG_LOG(TC("openat: %s — UnsupportedFail ($-prefix / memory-handle / keepInMemory)"), path);
+            {
                 STUB_NOT_REACHED("openat UnsupportedFail");
+            }
 
             case SharedOpenAction::NormalOpen:
             {
                 const char* tempPath = prep.tempFileName ? prep.tempFileName : path;
                 r = trueOpen(tempPath, prep.trueFlags, prep.trueMode);
-                DEBUG_LOG(TC("openat: %s (-> %s) flags=0x%x mode=0%o -> %lld"),
-                    path, tempPath, (u32)prep.trueFlags, (u32)prep.trueMode, (long long)r);
+                DEBUG_LOG_TRUE("openat", "%s (%s) %s %i -> %lld",
+                    path, tempPath, OpenFlagsToString(prep.trueFlags).data, (int)prep.trueMode, (long long)r);
 
                 if (r >= 0)
                 {
-                    // The post-open invariants (TrackInput, fd-table registration,
-                    // Rpc_RegisterFileForWrite for writes) are shared with the
-                    // LD_PRELOAD path via Shared_postOpenSuccess. The ONE thing
-                    // that legitimately differs is fd-table registration:
-                    // LD_PRELOAD uses CreateFileTableEntry / FileObject /
-                    // g_fileHandles; the stub uses fd_table_insert into its own
-                    // freestanding map. The lambda below adapts.
-                    //
-                    // We MUST store the FixPath'd absolute path (prep.fileName),
-                    // not the raw user `path` (which may be relative). The close
-                    // handler reads info->name and sends it to the host as the
-                    // CloseFile handleName; the host stores it as wf.backedName,
-                    // which propagates back to other detours via UpdateWrittenFiles.
-                    // A relative wf.backedName would later resolve against the
-                    // kernel's cwd — which may not match UBA's tracked cwd after
-                    // Shared_chdir, and is a different filesystem on a remote
-                    // agent. (See AIOOBE.java / sbox bug.)
+                    // Share Shared_prepareOpen's FileInfo so Shared_close reports the staged path
+                    // as Rpc_UpdateCloseHandle's handleName (= host's backedName).
                     Shared_postOpenSuccess((int)r, prep,
                         [](int fd, const SharedOpenPrep& prep)
                         {
-                            const char* absPath = prep.fileName.data;
-                            u64 plen = 0; while (absPath[plen] && plen < 4096) ++plen;
-                            char* dupOrig = (char*)StubAllocatorAllocate(plen + 1, 1);
-                            for (u64 i = 0; i < plen; ++i) dupOrig[i] = absPath[i];
-                            dupOrig[plen] = 0;
-                            fd_table_insert(fd, prep.closeId, dupOrig);
+                            uba::CreateFileTableEntry(fd, prep, /*isDirectory=*/false, "openat", prep.tempFileName);
                         });
                 }
                 break;
@@ -1628,12 +1590,8 @@ u64 uba_syscall_log(u64* saved)
 
             const char* path = (const char*)a2;
 
-            // Resolve dirfd-relative paths (and /proc/self/fd/N) into absolute
-            // paths the dirtable can match. Without this, relative paths get
-            // keyed off the raw input string, which never matches dirtable
-            // entries that are keyed off the absolute build-root path. On the
-            // agent the kernel-cwd points at the staging root (not the build
-            // root) so kernel fallback can't rescue us either.
+            // Resolve dirfd-relative + /proc/self/fd/N to absolute (dirtable keys are absolute;
+            // agent kernel-cwd is the staging root, so kernel fallback won't rescue).
             StringBuffer<> resolvedTemp;
             const char* resolved = ResolvePath((int)a1, path, resolvedTemp);
             if (!resolved)
@@ -1653,10 +1611,12 @@ u64 uba_syscall_log(u64* saved)
                 write_saved_from_kernel_ret(saved, r);
                 break;
             }
+            StringBuffer<> preDevirt(fixedFile); // pre-Devirt form for IsVfsParentDir
+
             DevirtualizePath(fixedFile);
 
             StringKey key = ToFilenameKey(fixedFile);
-            DirectoryTable::EntryInformation info;
+			DirectoryTableEntryInformation info;
             if (Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
             {
                 // See fstat handler below for context on InvalidValue → 0.
@@ -1680,18 +1640,19 @@ u64 uba_syscall_log(u64* saved)
                 break;
             }
 
-            // Tracked path (passed CanDetour2) but the dirtable says it
-            // doesn't exist. Trust the dirtable as ground truth — DO NOT
-            // fall through to the kernel. Falling through would expose
-            // stale on-disk content (e.g. a leftover dir from a previous
-            // build session) that the detour's openat/mkdirat handlers
-            // disagree about because their parent-existence checks ride
-            // on the dirtable. Rpc_GetEntryInformation already triggered
-            // a host-side ListDirectory of the parent, so if the path
-            // legitimately existed on disk under UBA's view the host
-            // would have reported it back; "not found here" means the
-            // overlay marked it deleted, or it never existed in the
-            // dirtable's history.
+            // Unbound bind-mount parent: synth dir attrs so Go's os.Getwd→stat(".") doesn't ENOENT.
+            if (IsVfsParentDir(preDevirt))
+            {
+                u8* sb = (u8*)a3;
+                for (u64 i = 0; i < 144; ++i) sb[i] = 0;
+                *(u64*)(sb +  16) = 2;          // st_nlink
+                *(u32*)(sb +  24) = 040755;     // S_IFDIR | 0755
+                DEBUG_LOG(TC("newfstatat: %s (-> %s) DIRTABLE -> 0 (vfs-parent synth)"), path, fixedFile.data);
+                saved[15] = 0; saved[14] = 0; saved[13] = 0;
+                break;
+            }
+
+            // Dirtable is ground truth — never fall through to kernel (would expose stale on-disk).
             DEBUG_LOG(TC("newfstatat: %s (-> %s) DIRTABLE -> -1 (ENOENT)"), path, fixedFile.data);
             saved[15] = (u64)(s64)-1; saved[14] = 0; saved[13] = (u64)ENOENT;
             break;
@@ -1735,7 +1696,7 @@ u64 uba_syscall_log(u64* saved)
             }
             DevirtualizePath(fixedFile);
             StringKey key = ToFilenameKey(fixedFile);
-            DirectoryTable::EntryInformation info;
+			DirectoryTableEntryInformation info;
             if (Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
             {
                 // Linux struct statx layout (256 bytes). Field offsets
@@ -1822,7 +1783,7 @@ u64 uba_syscall_log(u64* saved)
             }
             DevirtualizePath(fixedFile);
             StringKey key = ToFilenameKey(fixedFile);
-            DirectoryTable::EntryInformation info;
+			DirectoryTableEntryInformation info;
             if (Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
             {
                 DEBUG_LOG(TC("faccessat: %s (-> %s) -> 0 (DIRTABLE exists)"), path, fixedFile.data);
@@ -2066,6 +2027,44 @@ u64 uba_syscall_log(u64* saved)
             saved[15] = (u64)(s64)rc; saved[14] = 0; saved[13] = 0;
             break;
         }
+        case SYS_nr_getdents64:
+        {
+            // Serve CreateDirFd fds from the dirtable; kernel passthrough otherwise.
+            handled = 1;
+            int fd = (int)a1;
+            void* buf = (void*)a2;
+            unsigned int cnt = (unsigned int)a3;
+
+            if (!buf || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+            {
+                s64 r = raw_syscall6(SYS_nr_getdents64, (s64)fd, (s64)buf, (s64)cnt, 0, 0, 0);
+                DEBUG_LOG(TC("getdents64: fd=%d cnt=%u (pre-init/null) -> %lld"), fd, cnt, (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+
+            int capturedErr = 0;
+            long lr = uba::Shared_getdents64("getdents64", fd, buf, cnt, &capturedErr);
+            s64 r;
+            if (lr < 0 && capturedErr == 0)
+            {
+                // Not a UBA-tracked dir fd; kernel passthrough.
+                r = raw_syscall6(SYS_nr_getdents64, (s64)fd, (s64)buf, (s64)cnt, 0, 0, 0);
+                DEBUG_LOG(TC("getdents64: fd=%d cnt=%u (untracked, kernel) -> %lld"), fd, cnt, (long long)r);
+            }
+            else if (lr < 0)
+            {
+                r = -(s64)capturedErr;
+                DEBUG_LOG(TC("getdents64: fd=%d cnt=%u -> -%d"), fd, cnt, capturedErr);
+            }
+            else
+            {
+                r = (s64)lr;
+                DEBUG_LOG(TC("getdents64: fd=%d cnt=%u -> %lld (UBA dir)"), fd, cnt, (long long)r);
+            }
+            write_saved_from_kernel_ret(saved, r);
+            break;
+        }
         case SYS_nr_fstat:
         {
             // fstat must agree with newfstatat on the same path. GNU rm's
@@ -2105,7 +2104,7 @@ u64 uba_syscall_log(u64* saved)
                 {
                     DevirtualizePath(fixedFile);
                     StringKey key = ToFilenameKey(fixedFile);
-                    DirectoryTable::EntryInformation info;
+					DirectoryTableEntryInformation info;
                     if (Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
                     {
                         // DIRTABLE InvalidValue (0x7ffffffff = 34359738367)
@@ -2232,6 +2231,102 @@ u64 uba_syscall_log(u64* saved)
             }
             break;
         }
+        case SYS_nr_fchmodat:
+        {
+            // Route through Shared_chmod: kernel chmod on virtual path → ENOENT on remote agents.
+            handled = 1;
+            int dirfd = (int)a1;
+            const char* path = (const char*)a2;
+            mode_t mode = (mode_t)a3;
+            int flags = (int)a4;
+            s64 r;
+
+            if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+            {
+                r = raw_syscall6(SYS_nr_fchmodat, (s64)dirfd, (s64)a2, (s64)mode, (s64)flags, 0, 0);
+                DEBUG_LOG(TC("fchmodat: %s (pre-init) -> %lld"), path ? path : "(null)", (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+
+            StringBuffer<> resolvedTemp;
+            const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+            if (!resolved)
+            {
+                r = raw_syscall6(SYS_nr_fchmodat, (s64)dirfd, (s64)path, (s64)mode, (s64)flags, 0, 0);
+                DEBUG_LOG(TC("fchmodat: dirfd=%d %s (unresolvable) -> %lld"), dirfd, path, (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+
+            int err = 0;
+            int rc = Shared_chmod("fchmodat", resolved, mode, err, [&](const char* p, mode_t m) -> int {
+                s64 kr = raw_syscall6(SYS_nr_fchmodat, (s64)AT_FDCWD, (s64)p, (s64)m, (s64)flags, 0, 0);
+                DEBUG_LOG(TC("fchmodat: %s NODETOUR -> %lld"), p, (long long)kr);
+                if (kr < 0 && kr >= -4095) { err = (int)(-kr); return -1; }
+                return 0;
+            });
+            if (rc == 0)
+            {
+                saved[15] = 0; saved[14] = 0; saved[13] = 0;
+            }
+            else
+            {
+                if (err == 0) err = errno;
+                saved[15] = (u64)(s64)-1; saved[14] = 0; saved[13] = (u64)err;
+            }
+            break;
+        }
+        case SYS_nr_utimensat:
+        {
+            // Dirtable hit → success without applying times (TODO: overlay-track). Mirrors LD_PRELOAD.
+            handled = 1;
+            int dirfd = (int)a1;
+            const char* path = (const char*)a2;
+
+            // utimensat(fd, NULL, ...): fd-based, kernel passthrough.
+            if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+            {
+                s64 r = raw_syscall6(SYS_nr_utimensat, (s64)dirfd, (s64)a2, (s64)a3, (s64)a4, 0, 0);
+                DEBUG_LOG(TC("utimensat: %s (pre-init/null) -> %lld"), path ? path : "(null)", (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+
+            StringBuffer<> resolvedTemp;
+            const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+            if (!resolved)
+            {
+                s64 r = raw_syscall6(SYS_nr_utimensat, (s64)dirfd, (s64)path, (s64)a3, (s64)a4, 0, 0);
+                DEBUG_LOG(TC("utimensat: dirfd=%d %s (unresolvable) -> %lld"), dirfd, path, (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+
+            StringBuffer<> fixedFile;
+            if (!FixPath(fixedFile, resolved) || !CanDetour2(fixedFile))
+            {
+                s64 r = raw_syscall6(SYS_nr_utimensat, (s64)dirfd, (s64)path, (s64)a3, (s64)a4, 0, 0);
+                DEBUG_LOG(TC("utimensat: %s NODETOUR -> %lld"), resolved, (long long)r);
+                write_saved_from_kernel_ret(saved, r);
+                break;
+            }
+            DevirtualizePath(fixedFile);
+
+            StringKey key = ToFilenameKey(fixedFile);
+			DirectoryTableEntryInformation info;
+            if (Rpc_GetEntryInformation(info, key, fixedFile, /*checkIfDir=*/false))
+            {
+                DEBUG_LOG(TC("utimensat: %s (-> %s) DIRTABLE -> 0 (skipped, NeedsFix)"), path, fixedFile.data);
+                saved[15] = 0; saved[14] = 0; saved[13] = 0;
+                break;
+            }
+
+            // Dirtable is ground truth — never fall through to kernel.
+            DEBUG_LOG(TC("utimensat: %s (-> %s) DIRTABLE -> -1 (ENOENT)"), path, fixedFile.data);
+            saved[15] = (u64)(s64)-1; saved[14] = 0; saved[13] = (u64)ENOENT;
+            break;
+        }
         case SYS_nr_dup:
         case SYS_nr_dup2:
         case SYS_nr_dup3:
@@ -2249,7 +2344,12 @@ u64 uba_syscall_log(u64* saved)
 
             s64 r = raw_syscall6((s64)trap, (s64)a1, (s64)a2, (s64)a3, 0, 0, 0);
             if (r >= 0 && __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
-                uba::DuplicateFd(srcFd, (int)r);
+            {
+                // CLOEXEC: dup/dup2 always clear CLOEXEC on the new fd; dup3 takes a flags
+                // arg in a3 and honors O_CLOEXEC there. Match Linux's per-fd semantics.
+                bool newCloexec = (trap == SYS_nr_dup3) && (((s64)a3 & O_CLOEXEC) != 0);
+                uba::DuplicateFd(srcFd, (int)r, newCloexec);
+            }
             DEBUG_LOG(TC("dup(%d) -> %lld"), srcFd, (long long)r);
             write_saved_from_kernel_ret(saved, r);
             break;
@@ -2500,6 +2600,18 @@ u64 uba_syscall_log(u64* saved)
             DEBUG_LOG(TC("syscall.%s: handled=2 (post-hook UpdateTables)"),
                 trap == SYS_nr_wait4 ? TC("wait4") : TC("waitid"));
             break;
+        case 102: /* SYS_getuid        */
+        case 107: /* SYS_geteuid       */
+            handled = 1;
+            write_saved_from_kernel_ret(saved, uba::g_virtualUid);
+            DEBUG_LOG(TC("syscall.getuid/geteuid: -> %u"), uba::g_virtualUid);
+            break;
+        case 104: /* SYS_getgid        */
+        case 108: /* SYS_getegid       */
+            handled = 1;
+            write_saved_from_kernel_ret(saved, uba::g_virtualGid);
+            DEBUG_LOG(TC("syscall.getgid/getegid: -> %u"), uba::g_virtualGid);
+            break;
         case 9:   /* SYS_mmap          */
         case 10:  /* SYS_mprotect      */
         case 11:  /* SYS_munmap        */
@@ -2523,6 +2635,12 @@ u64 uba_syscall_log(u64* saved)
         case 273: /* SYS_set_robust_list */
         case 302: /* SYS_prlimit64     */
             break;
+        // Stub-patched Go binaries shouldn't hit mount-NS syscalls; fail loud rather than passthrough.
+        case SYS_nr_mount:
+        case SYS_nr_umount2:
+        case SYS_nr_pivot_root:
+        case SYS_nr_chroot:
+            STUB_NOT_REACHED("mount-NS syscall via bridge (mount/umount2/pivot_root/chroot)");
         default:
             // Unrecognized syscall — passthrough.  Log to debug file so a
             // missing UBA handler surfaces during ninja / smoke runs.
@@ -2825,6 +2943,132 @@ namespace uba
     {
         // PR_SET_PDEATHSIG = 1, SIGHUP = 1.
         return (int)raw_syscall6(157 /* SYS_prctl */, 1, 1 /* SIGHUP */, 0, 0, 0, 0);
+    }
+
+    // See UbaDetoursSharedPosix.h for rationale.
+    long uba_real_clone3_pidfd(int* outPidfd)
+    {
+        struct uba_clone_args // Linux UAPI clone_args head
+        {
+            u64 flags;
+            u64 pidfd;
+            u64 child_tid;
+            u64 parent_tid;
+            u64 exit_signal;
+            u64 stack;
+            u64 stack_size;
+            u64 tls;
+        };
+        uba_clone_args args = {};
+        args.flags = 0x1000ULL;          // CLONE_PIDFD
+        args.pidfd = (u64)(uintptr_t)outPidfd;
+        args.exit_signal = 17;           // SIGCHLD on x86_64 Linux
+        return (long)raw_syscall6(SYS_nr_clone3, (s64)&args, (s64)sizeof(args), 0, 0, 0, 0);
+    }
+
+    u32 uba_get_host_pid_from_pidfd(int pidfd)
+    {
+        if (pidfd < 0)
+            return 0;
+        // "/proc/self/fdinfo/<pidfd>"
+        char path[32];
+        const char prefix[] = "/proc/self/fdinfo/";
+        u32 idx = 0;
+        for (u32 k = 0; k < sizeof(prefix) - 1; ++k)
+            path[idx++] = prefix[k];
+        char numBuf[12];
+        u32 numLen = 0;
+        int n = pidfd;
+        if (n == 0) { numBuf[numLen++] = '0'; }
+        else
+        {
+            char tmp[12];
+            u32 t = 0;
+            while (n > 0) { tmp[t++] = char('0' + (n % 10)); n /= 10; }
+            while (t > 0) numBuf[numLen++] = tmp[--t];
+        }
+        for (u32 k = 0; k < numLen; ++k)
+            path[idx++] = numBuf[k];
+        path[idx] = 0;
+
+        // O_RDONLY=0, O_CLOEXEC=02000000 (Linux x86_64).
+        s64 fd = raw_syscall6(SYS_openat, (s64)AT_FDCWD, (s64)path, 0 | 02000000, 0, 0, 0);
+        if (fd < 0)
+            return 0;
+        char buf[1024];
+        s64 r = raw_syscall3(SYS_nr_read, fd, (s64)buf, (s64)(sizeof(buf) - 1));
+        raw_syscall6(SYS_nr_close, fd, 0, 0, 0, 0, 0);
+        if (r <= 0)
+            return 0;
+        buf[r] = 0;
+        const char* p = buf;
+        const char* end = buf + r;
+        while (p < end)
+        {
+            if (p[0] == 'N' && p + 6 <= end && p[1] == 'S' && p[2] == 'p' && p[3] == 'i' && p[4] == 'd' && p[5] == ':')
+            {
+                p += 6;
+                while (p < end && (*p == ' ' || *p == '\t'))
+                    ++p;
+                u32 hostPid = 0;
+                while (p < end && *p >= '0' && *p <= '9')
+                {
+                    hostPid = hostPid * 10u + u32(*p - '0');
+                    ++p;
+                }
+                return hostPid;
+            }
+            while (p < end && *p != '\n')
+                ++p;
+            if (p < end)
+                ++p;
+        }
+        return 0;
+    }
+
+    int uba_real_close(int fd)
+    {
+        return (int)raw_syscall6(SYS_nr_close, (s64)fd, 0, 0, 0, 0, 0);
+    }
+
+    bool g_parentInNonInitNs = false;
+
+    bool uba_check_parent_in_non_init_pid_ns()
+    {
+        s64 fd = raw_syscall6(SYS_openat, (s64)AT_FDCWD, (s64)"/proc/self/status", 0 | 02000000, 0, 0, 0);
+        if (fd < 0)
+            return false;
+        char buf[4096];
+        s64 r = raw_syscall3(SYS_nr_read, fd, (s64)buf, (s64)(sizeof(buf) - 1));
+        raw_syscall6(SYS_nr_close, fd, 0, 0, 0, 0, 0);
+        if (r <= 0)
+            return false;
+        buf[r] = 0;
+        const char* p = buf;
+        const char* end = buf + r;
+        while (p < end)
+        {
+            if (p + 6 <= end && p[0] == 'N' && p[1] == 'S' && p[2] == 'p' && p[3] == 'i' && p[4] == 'd' && p[5] == ':')
+            {
+                p += 6;
+                u32 valueCount = 0;
+                while (p < end && *p != '\n')
+                {
+                    if (*p == ' ' || *p == '\t') { ++p; continue; }
+                    if (*p >= '0' && *p <= '9')
+                    {
+                        ++valueCount;
+                        while (p < end && *p >= '0' && *p <= '9') ++p;
+                        continue;
+                    }
+                    ++p;
+                }
+                return valueCount > 1;
+            }
+            while (p < end && *p != '\n') ++p;
+            if (p < end) ++p;
+        }
+        return false;
     }
 }
 
@@ -3197,6 +3441,8 @@ static void uba_crash_handler(int sig, void* info, void* uc)
         *b++ = '\n';
         raw_syscall3(SYS_write, fd, (s64)buf, (s64)(b - buf));
         raw_syscall1(SYS_close, fd);
+        // Stderr too: helper-local /tmp file gets cleaned up; stderr persists in host detour log.
+        raw_syscall3(SYS_write, 2, (s64)buf, (s64)(b - buf));
     }
 
     // Reset to SIG_DFL and re-raise so the kernel still terminates the
@@ -3387,6 +3633,9 @@ void uba_detour_core(char** envp)
     // .text via VARIABLE_MEM; placement-new the map's internals).
     uba::InitFileHandles();
 
+    // PID-NS check gates clone3+CLONE_PIDFD readback; common (non-NS) path stays plain fork.
+    uba::g_parentInNonInitNs = uba::uba_check_parent_in_non_init_pid_ns();
+
     // Initialize the alt-stack. Safe to do here because uba_detour_core
     // runs strictly before the Syscall6 hook is installed below (in
     // InstallGoSyscall6Hook), which is the only producer of
@@ -3453,7 +3702,7 @@ void uba_detour_core(char** envp)
     // PR_SET_PDEATHSIG=1, SIGHUP=1.
     (void)raw_syscall6(157 /* SYS_prctl */, 1 /* PR_SET_PDEATHSIG */, 1 /* SIGHUP */, 0, 0, 0, 0);
 
-    // Single envp pass that locates UBA_COMID, UBA_LOGFILE, and UBA_CWD.
+    // Single envp pass that locates UBA_COMID, UBA_LOGFILE, UBA_CWD, UBA_REMOTE.
     const char* value = 0;
     const char* logPath = 0;
     const char* cwdPath = 0;
@@ -3465,6 +3714,8 @@ void uba_detour_core(char** envp)
             logPath = *p + sizeof(s_envLogPrefix) - 1;
         else if (!cwdPath && stub_startswith(*p, s_envCwdPrefix))
             cwdPath = *p + sizeof(s_envCwdPrefix) - 1;
+        else if (!uba::g_runningRemote && stub_startswith(*p, s_envRemotePrefix))
+            uba::g_runningRemote = true;
     }
 
     // Match the LD_PRELOAD detour (UbaDetoursMainPosix.cpp:170-173): chdir
@@ -3566,12 +3817,11 @@ void uba_detour_core(char** envp)
     // handles the rest regardless.
     //log_event_tags();
 
-    // Report the Go syscall.Syscall6 address the patcher baked, then
-    // install the hook.
+    // Report Syscall6 address; quiet on glibc-static targets (errno hook slot is the discriminator).
     if (g_syscall6Addr == 0xDEADBEEFC0FFEE00ULL)
     {
-        // Real diagnostic — keep unconditional so missing-bake regressions are visible.
-        stub_write(2, s_msgNoSyscall, sizeof(s_msgNoSyscall) - 1);
+        if (!__atomic_load_n(&g_glibc_errno_hook_fn, __ATOMIC_ACQUIRE))
+            stub_write(2, s_msgNoSyscall, sizeof(s_msgNoSyscall) - 1);
     }
     else
     {
@@ -3731,6 +3981,43 @@ void uba_detour_core(char** envp)
         };
         if (u32 n = uba::Shared_AdoptInheritedHandles(stubGetenv))
             DEBUG_LOG(TC("Adopted %u inherited write handle(s) from UBA_INHERIT_HANDLES"), n);
+
+        // Adopt VFS overlays so DevirtualizePath sees parent's bind-mount tree.
+        if (u32 n = uba::Shared_AdoptVfsEntries(stubGetenv))
+            DEBUG_LOG(TC("Adopted %u vfs overlay entr%s from UBA_VFS_OVERLAYS"), n, n == 1 ? TC("y") : TC("ies"));
+
+        // Adopt pass-through subtree roots (counterpart to LD_PRELOAD Init).
+        if (u32 n = uba::Shared_AdoptPassThroughRoots(stubGetenv))
+            DEBUG_LOG(TC("Adopted %u pass-through root(s) from UBA_PASSTHROUGH_ROOTS"), n);
+
+        // Mirror LD_PRELOAD's LogHeader (ProcessId/CmdLine/WorkingDir/Remote) for diffable logs.
+        DEBUG_LOG(TC("ProcessId: %u"), uba::g_processId);
+        // /proc/self/cmdline: NUL-separated argv — replace with spaces.
+        {
+            char cmdBuf[4096];
+            int cmdFd = (int)raw_syscall3(2 /*SYS_open*/, (s64)"/proc/self/cmdline", 0 /*O_RDONLY*/, 0);
+            if (cmdFd >= 0)
+            {
+                long n = raw_syscall3(0 /*SYS_read*/, cmdFd, (s64)cmdBuf, sizeof(cmdBuf) - 1);
+                raw_syscall1(3 /*SYS_close*/, cmdFd);
+                if (n > 0)
+                {
+                    if (n > 0 && cmdBuf[n - 1] == '\0') --n;
+                    for (long i = 0; i < n; ++i)
+                        if (cmdBuf[i] == '\0') cmdBuf[i] = ' ';
+                    cmdBuf[n] = 0;
+                    DEBUG_LOG(TC("CmdLine: %s"), cmdBuf);
+                }
+            }
+        }
+        DEBUG_LOG(TC("WorkingDir: %s"), g_virtualWorkingDir.data);
+        // Always emit Remote: (matches LogHeader); missing line vs (local) marker are distinguishable.
+        {
+            struct { char sysname[65]; char nodename[65]; char release[65]; char version[65]; char machine[65]; char domain[65]; } uts;
+            if (raw_syscall1(63 /*SYS_uname*/, (s64)&uts) == 0)
+                DEBUG_LOG(TC("Remote: %s%s"), uba::g_runningRemote ? TC("") : TC("(local) "), uts.nodename);
+        }
+        DEBUG_LOG(TC(""));
 
         // "DirectoryTable init" diagnostic elided for the same reason as
         // "tables mapped" above.

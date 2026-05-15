@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaConfig.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaProcess.h"
@@ -67,6 +68,19 @@ namespace uba
 	{
 		GetDirectoryOfCurrentModule(logger, out);
 		out.EnsureEndsWithSlash();
+
+		// UBA_TEST_STATIC=1 routes through patched static binary (catches LD_PRELOAD vs static-stub divergences).
+		#if PLATFORM_LINUX
+		{
+			tchar buf[8] = {};
+			if (GetEnvironmentVariableW(TC("UBA_TEST_STATIC"), buf, sizeof_array(buf)) && buf[0] == '1')
+			{
+				out.Append(TC("UbaTestAppStatic"));
+				return;
+			}
+		}
+		#endif
+
 		out.Append(IsWindows ? TC("UbaTestApp.exe") : TC("UbaTestApp"));
 	}
 

@@ -18,6 +18,30 @@
 	#else
 	#define ANALYSIS_NORETURN __analysis_noreturn
 	#endif
+#elif UBA_STUB_BUILD
+	// Freestanding stub: pure C headers only — anything pulling in <cmath>/<memory>/pthread/libstdc++ must stay behind `#if !UBA_STUB_BUILD`.
+	// libc isn't linked; stub provides bodies via raw-syscall wrappers.
+	#include <stddef.h>
+	#include <stdarg.h>
+	#include <stdio.h>
+	#include <stdlib.h>
+	#include <string.h>
+	#include <errno.h>
+	#include <fcntl.h>
+	#include <unistd.h>
+	#include <limits.h>
+	#include <sys/mman.h>
+	#include <sys/stat.h>
+	#include <sys/syscall.h>
+	#include <time.h>
+	#include <atomic>      // UbaSynchronization
+	#include <functional>  // hash/equal_to (DirectoryTable)
+	#include <utility>     // std::pair
+	#define ANALYSIS_NORETURN
+	// -ffreestanding strips these from stdlib; shared core references them on dead paths or via stub-local bodies — declare so .cpp compiles.
+	extern "C" char* getenv(const char* name);
+	extern "C" void* aligned_alloc(size_t alignment, size_t size);
+	extern "C" void free(void* ptr);
 #else
 	#include <fcntl.h>
 	#include <wchar.h>

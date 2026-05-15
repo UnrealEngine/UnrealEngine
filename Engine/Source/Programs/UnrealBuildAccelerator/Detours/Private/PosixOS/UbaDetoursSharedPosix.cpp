@@ -9,8 +9,10 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #if !UBA_STUB_BUILD
 #include <stdlib.h>
@@ -26,17 +28,31 @@
 // UbaDetoursFunctionsPosix.cpp rely on the unqualified name.  Moved here so
 // the static-stub build can link the same definition.
 // =========================================================================
-bool CanDetour2(const uba::StringView& file)
+bool CanDetour2(uba::StringView file)
 {
-	if (!uba::g_isDetouring || t_disallowDetour)
+	if (!uba::g_isDetouring || uba::DisallowDetourDepth())
+		return false;
+
+	// Per-process pass-through subtrees (nsjail tmpfs / ephemeral mounts). Must run BEFORE
+	// /run/ — callers pass devirtualized paths, which often start with /run/.../root/...
+	if (uba::IsUnderPassThroughRoot(file))
 		return false;
 
 	if (file.StartsWith("/dev/") || file.StartsWith("/etc/"))
 		return false;
 
 	#if PLATFORM_LINUX
-	if (file.StartsWith("/sys/") || file.StartsWith("/run/"))
-		return false; // Don't know if this is needed for macos.. but is needed for linux
+	if (file.StartsWith("/sys/") || file.StartsWith("/proc/") || file.Equals("/proc"))
+		return false; // /proc + /sys are kernel-virtual + per-process — can't share via dirtable
+
+	// /run/: deny only known-non-detourable subtrees. /run/user/<uid>/<scratch> is regular
+	// files (nsjail bind-mount scratch under XDG_RUNTIME_DIR); blanket-denying broke it.
+	if (file.StartsWith("/run/"))
+	{
+		file = file.Skip(5);
+		return !file.StartsWith("systemd/") && !file.StartsWith("lock/") && !file.StartsWith("log/")
+			&& !file.StartsWith("dbus/") && !file.StartsWith("udev/") && !file.StartsWith("mount/");
+	}
 	#endif
 
 	if (uba::g_isUsingLocalBinary)
@@ -80,6 +96,9 @@ namespace uba
 	bool g_isDetouring;
 	bool g_isUsingLocalBinary;
 
+	u32 g_virtualUid = 1000;
+	u32 g_virtualGid = 1000;
+
 	VARIABLE_MEM(FileHandles, g_fileHandles);
 	VARIABLE_MEM(ReaderWriterLock, g_fileHandlesLock);
 
@@ -120,16 +139,38 @@ namespace uba
 			return pathname;
 		if (dirfd == AT_FDCWD)
 			return pathname;
-		ScopedReadLock lock(g_fileHandlesLock);
-		auto findIt = g_fileHandles.find(dirfd);
-		if (findIt == g_fileHandles.end())
+		{
+			ScopedReadLock lock(g_fileHandlesLock);
+			auto findIt = g_fileHandles.find(dirfd);
+			if (findIt != g_fileHandles.end())
+			{
+				DetouredHandle& h = findIt->second;
+				FileObject* fo = h.fileObject;
+				if (fo && fo->fileInfo)
+				{
+					FileInfo& info = *fo->fileInfo;
+					temp.Append(info.originalName);
+					if (pathname)
+						temp.EnsureEndsWithSlash().Append(pathname);
+					return temp.data;
+				}
+			}
+		}
+		// Tracking-miss recovery: read /proc/self/fd/<dirfd> via direct readlink (avoids
+		// recursion through Shared_prepareReadlink). nsjail child uses raw SYS_openat
+		// post-pivot_root so dirfds escape our wrappers; kernel still knows the path.
+		char procPath[64];
+		int n = snprintf(procPath, sizeof(procPath), "/proc/self/fd/%d", dirfd);
+		if (n <= 0 || (size_t)n >= sizeof(procPath))
 			return nullptr;
-		DetouredHandle& h = findIt->second;
-		FileObject* fo = h.fileObject;
-		if (!fo || !fo->fileInfo)
+		char linkBuf[1024];
+		ssize_t rl = ::readlink(procPath, linkBuf, sizeof(linkBuf) - 1);
+		if (rl <= 0)
 			return nullptr;
-		FileInfo& info = *fo->fileInfo;
-		temp.Append(info.originalName);
+		linkBuf[rl] = 0;
+		if (rl > 10 && memcmp(linkBuf + rl - 10, " (deleted)", 10) == 0) // unlinked dir: treat as miss
+			return nullptr;
+		temp.Append(linkBuf);
 		if (pathname)
 			temp.EnsureEndsWithSlash().Append(pathname);
 		return temp.data;
@@ -141,13 +182,13 @@ namespace uba
 	u8 GetFileAccessFlags(int flags)
 	{
 		u8 access = 0;
-		if (!flags)
-			access |= AccessFlag_Read;
-		else if (flags & O_RDWR)
-			access |= AccessFlag_Read | AccessFlag_Write;
-		else if (flags & O_RDONLY)
-			access |= AccessFlag_Read;
-		else if (flags & O_WRONLY)
+		int accmode = flags & O_ACCMODE;
+		if (accmode == O_RDWR)         access |= AccessFlag_Read | AccessFlag_Write;
+		else if (accmode == O_WRONLY)  access |= AccessFlag_Write;
+		else                           access |= AccessFlag_Read;
+		// O_CREAT/O_TRUNC mutate even with O_RDONLY (coreutils touch); without Write here
+		// Session::CreateFile takes the read path and the agent opens the virtual path → ENOENT.
+		if (flags & (O_CREAT | O_TRUNC))
 			access |= AccessFlag_Write;
 		return access;
 	}
@@ -166,21 +207,27 @@ namespace uba
 
 		auto copyOut = [&](const char* src, u64 srcLen) -> SharedReadlinkAction
 		{
-			UBA_ASSERTF(srcLen < bufsiz, TC("readlink buf too small (%llu < %llu) for %s"), bufsiz, srcLen + 1, pathname);
-			memcpy(buf, src, srcLen);
-			buf[srcLen] = 0;
-			outLen = srcLen;
-			DEBUG_LOG_DETOURED(funcName, "(%s) (%s) -> %llu", pathname, buf, outLen);
+			// POSIX readlink: silently truncate to bufsiz and DO NOT append a null byte.
+			// erofs-utils (and others) size the buffer to exactly stat.st_size, so bufsiz == srcLen is normal.
+			u64 n = srcLen < bufsiz ? srcLen : bufsiz;
+			memcpy(buf, src, n);
+			outLen = n;
+			DEBUG_LOG_DETOURED(funcName, "(%s) (%.*s) -> %llu", pathname, (int)n, buf, outLen);
 			return SharedReadlinkAction::Synthesized;
 		};
 
 		if (Equals(pathname, "/proc/self/exe"))
 		{
-			// Local: return the kernel-resolved binary path so self-locating launchers (py3-cmd, java, Go runtime) find their sibling resources.
-			// Remote: agent's /proc/self/exe is a staging path; synthesize from g_virtualApplication instead.
+			// Local: kernel-resolved binary path so self-locating launchers find sibling resources.
+			// Remote: agent's /proc/self/exe is staging path; use g_virtualApplication instead.
+			// VFS-overlay: kernel path is host-real (bind mounts are virtual), but tools chase
+			// sibling resources relative to install dir — return virtual app path so DevirtualizePath
+			// then resolves them to the right host files.
 			if (!g_runningRemote)
 			{
 #if PLATFORM_LINUX
+				if (IsVfsEnabled() && g_virtualApplication.count > 0)
+					return copyOut(g_virtualApplication.data, g_virtualApplication.count);
 				return SharedReadlinkAction::Passthrough;
 #elif PLATFORM_MAC
 				uint32_t sz = u32(bufsiz);
@@ -220,10 +267,10 @@ namespace uba
 
 		UBA_ASSERTF(!StartsWith(pathname, "/UEVFS"), TC("Need to devirtualize %s"), pathname);
 
-		// VFS / remote: a tracked file lives in UBA's CAS, not as a real
-		// symlink on the host. Return EINVAL ("exists but isn't a symlink")
-		// so callers don't get spurious ENOENT from the kernel.
-		if (g_runningRemote || IsVfsEnabled())
+		// DIRTABLE is ground truth — serve symlinks from the dirtable in all modes. Kernel
+		// readlinkat fails for UBA-virtualized dirfds (CreateDirFd backs them with /dev/null,
+		// so kernel returns ENOTDIR). followSymlink=false to surface S_IFLNK; synthesize from
+		// stored target, else EINVAL.
 		{
 			StringBuffer<> fixedPath;
 			if (FixPath(fixedPath, pathname) && CanDetour2(fixedPath))
@@ -231,11 +278,32 @@ namespace uba
 				StringBuffer<> devirtualized(fixedPath);
 				DevirtualizePath(devirtualized);
 				FileAttributes fileAttr;
-				Shared_GetFileAttributes(fileAttr, devirtualized);
+				Shared_GetFileAttributes(fileAttr, devirtualized, /*followSymlink=*/false);
 				if (fileAttr.exists)
 				{
+				#if UBA_SUPPORT_SYMLINKS
+					if (IsSymlink(fileAttr.data.st_mode))
+					{
+						DirTableOffset offset;
+						StringKey key = ToFilenameKey(devirtualized);
+						if (Rpc_GetEntryOffset(offset, key, devirtualized, false))
+						{
+							StringBuffer<MaxPath> target;
+							if (g_directoryTable.GetEntrySymlink(target, offset))
+								return copyOut(target.data, target.count);
+						}
+					}
+				#endif
 					error = EINVAL;
-					DEBUG_LOG_DETOURED(funcName, "(%s) -> -1 (EINVAL, VFS regular file not a symlink)", pathname);
+					DEBUG_LOG_DETOURED(funcName, "(%s) -> -1 (EINVAL, not a symlink)", pathname);
+					return SharedReadlinkAction::Error;
+				}
+				// Unbound parent of bind mounts: real kernel synthesizes the intermediate dir;
+				// without this, `readlink -f` on it returns empty → envsetup.sh gettop infinite loop.
+				if (IsVfsParentDir(fixedPath))
+				{
+					error = EINVAL;
+					DEBUG_LOG_DETOURED(funcName, "(%s) -> -1 (EINVAL, vfs-parent dir)", pathname);
 					return SharedReadlinkAction::Error;
 				}
 			}
@@ -248,30 +316,30 @@ namespace uba
 	{
 		pathname = ResolveProcSelfFd(pathname);
 		FixPath(fixedNameOut, pathname);
+		// Snapshot NS-virtual form; pass-through targets resolve only inside the namespace
+		// (devirt'd /run/.../root/tmp/... is invisible there). Hand back pre-Devirt on Passthrough.
+		StringBuffer<MaxPath> preDevirt(fixedNameOut);
 		DevirtualizePath(fixedNameOut);
 		StringBufferBase& fixedName = fixedNameOut;
 
 		if (!CanDetour2(fixedName))
+		{
+			fixedNameOut.Clear().Append(preDevirt);
 			return SharedDeleteAction::Passthrough;
+		}
 
 		StringKey fileNameKey = ToFilenameKey(fixedName);
 
+		// followSymlink=false: unlink targets the symlink itself; symlink-to-dir must NOT be EISDIR.
 		DirectoryTableEntryInformation entryInfo;
-		if (!Rpc_GetEntryInformation(entryInfo, fileNameKey, fixedName, false))
+		if (!Rpc_GetEntryInformation(entryInfo, fileNameKey, fixedName, false, /*followSymlink=*/false))
 		{
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s (%s) -> Error (ENOENT)", pathname, fixedName.data);
 			error = ENOENT;
 			return SharedDeleteAction::Error;
 		}
 
-		// Mirror kernel spec: unlink / unlinkat-without-AT_REMOVEDIR on a
-		// directory must return EISDIR. Without this, callers like Go's
-		// os.RemoveAll trust the phantom "0" we'd otherwise return and skip
-		// their recursive-cleanup branch — leaving stale on-disk content
-		// inside a dir that DIRTABLE thinks is gone. The detour must only
-		// claim success when it's confident the op would succeed; rejecting
-		// dirs here keeps the rmdir / RemoveDirectory path the only way to
-		// remove a directory entry.
+		// Real directory must return EISDIR (kernel spec for unlink / unlinkat without AT_REMOVEDIR).
 		if (IsDirectory(entryInfo.attributes))
 		{
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s (%s) -> Error (EISDIR)", pathname, fixedName.data);
@@ -344,16 +412,98 @@ namespace uba
 		UBA_ASSERT(prep.fileInfo);
 		ScopedWriteLock lock(g_fileHandlesLock);
 		auto insres = g_fileHandles.insert({ fd, DetouredHandle() });
-		UBA_ASSERTF(insres.second, TC("File handle %i already added. %s (%s)"), fd, funcName, hint);
 		DetouredHandle& h = insres.first->second;
+		UBA_ASSERTF(insres.second, TC("File handle %i already added. %s - %s (%s)"), fd, funcName, (h.fileObject->fileInfo ? h.fileObject->fileInfo->originalName : "<nofileinfo>"), hint);
 		auto fo = new FileObject();
 		fo->closeId = prep.closeId;
 		fo->fileInfo = prep.fileInfo;
 		fo->desiredAccess = prep.desiredAccess;
 		fo->isDirectory = isDirectory;
 		h.fileObject = fo;
+		h.hasCloexec = (prep.trueFlags & O_CLOEXEC) != 0;
 		return h;
 	}
+
+#if PLATFORM_LINUX
+	// linux_dirent64 layout (matches man getdents64). d_reclen padded to 8-byte boundary.
+	#pragma pack(push, 1)
+	struct UbaLinuxDirent64
+	{
+		u64  d_ino;
+		s64  d_off;
+		u16  d_reclen;
+		u8   d_type;
+		char d_name[]; // null-terminated filename
+	};
+	#pragma pack(pop)
+
+	long Shared_getdents64(const char* funcName, int fd, void* buf, unsigned int count, int* outErrno)
+	{
+		DirInfo* dirInfo = nullptr;
+		{
+			SCOPED_READ_LOCK(g_fileHandlesLock, lock);
+			auto it = g_fileHandles.find(fd);
+			if (it == g_fileHandles.end())
+				return -1; // not tracked: fall back to kernel
+			FileObject* fo = it->second.fileObject;
+			if (!fo || !fo->dirInfo)
+				return -1;
+			dirInfo = fo->dirInfo;
+		}
+
+		u8* const base = (u8*)buf;
+		u8* out = base;
+		char nameBuf[256];
+
+		while (dirInfo->it + 1 < (int)dirInfo->fileTableOffsets.size())
+		{
+			int next = dirInfo->it + 1;
+			DirTableOffset off = dirInfo->fileTableOffsets[next];
+
+			DirectoryTableEntryInformation info;
+			g_directoryTable.GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
+			if (info.attributes == 0) // deleted
+			{
+				dirInfo->it = next;
+				continue;
+			}
+
+			u16 nameLen = (u16)strlen(nameBuf);
+			u16 fixed  = (u16)offsetof(UbaLinuxDirent64, d_name);
+			u16 reclen = (u16)((fixed + nameLen + 1 + 7) & ~7u);
+
+			if ((u64)(out - base) + reclen > count)
+			{
+				if (out == base)
+				{
+					*outErrno = EINVAL; // buffer too small for even one entry
+					DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> -1 (EINVAL: first entry needs %u bytes)", fd, count, reclen);
+					return -1;
+				}
+				break; // return what we've filled so far; caller will re-issue
+			}
+
+			auto* e = (UbaLinuxDirent64*)out;
+			e->d_ino    = info.fileIndex ? info.fileIndex : 1;
+			e->d_off    = (s64)next + 1;
+			e->d_reclen = reclen;
+			// fts (GNU rm -rf, find, etc.) uses d_type as a fast-path to skip lstat. Misreporting
+			// S_IFLNK as DT_REG works for unlink but trips up FTS_LOGICAL callers and some
+			// directory walkers; report DT_LNK so consumers route through their symlink path.
+			e->d_type   = S_ISDIR(info.attributes) ? DT_DIR : (S_ISLNK(info.attributes) ? DT_LNK : DT_REG);
+			memcpy(e->d_name, nameBuf, nameLen);
+			memset(e->d_name + nameLen, 0, reclen - fixed - nameLen);
+
+			out += reclen;
+			dirInfo->it = next;
+		}
+
+		long written = (long)(out - base);
+		*outErrno = 0;
+		DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> %ld (pos=%i/%zu)", fd, count, written, dirInfo->it + 1, dirInfo->fileTableOffsets.size());
+		return written;
+	}
+#endif // PLATFORM_LINUX
 
 	int Shared_chdir(const char* func, const char* path, int& error)
 	{
@@ -381,8 +531,13 @@ namespace uba
 		return 0;
 	}
 
-	int ProcessCreator::SendMessage(MessageType messageType, const char* messageName, const char* path, char* const argv[], char* const envp[], bool fixupPath, bool isExec)
+	int ProcessCreator::SendMessage(MessageType messageType, const char* messageName, Timer& messageTimer, const char* path, char* const argv[], char* const envp[], bool fixupPath, bool isExec)
 	{
+		// NULL envp is valid POSIX (bash `env -i`, nsjail wrappers); treat as empty env.
+		static char* const s_emptyEnvp[1] = { nullptr };
+		if (!envp)
+			envp = s_emptyEnvp;
+
 		fixedArgv = argv;
 
 		auto prefixArgv = [&](u32 prefixCount, u32 skipCount)
@@ -463,7 +618,7 @@ namespace uba
 				cmdLineWithoutApplication.append(arg);
 		}
 
-		RPC_MESSAGE2(messageType, messageName, createProcess);
+		RPC_MESSAGE2(messageType, messageName, messageTimer);
 		writer.WriteString(path); // Application
 		writer.WriteLongString(cmdLineWithoutApplication, CommunicationMemSize - 4096);
 		writer.WriteString(g_virtualWorkingDir); // Current dir
@@ -508,9 +663,10 @@ namespace uba
 		logFile = temp.Append("UBA_LOGFILE=").ReadString(reader).ToStringAndClear();
 		RPC_MESSAGE_END;
 
-		// Shebang?
+		// Shebang? Skip the basename-mismatch heuristic for UBA-staged binaries whose
+		// realApplication basename is a hash: /1111/ (patched), /output/ + /exec_libs/ (writtenFiles).
 		StringView sv(realApplication);
-		if (!sv.GetFileName().Equals(ToView(path).GetFileName()) && !sv.Contains("/1111/")) // TODO: This will break if application is BOTH a patched binary and a sheback
+		if (!sv.GetFileName().Equals(ToView(path).GetFileName()) && !sv.Contains("/1111/") && !sv.Contains("/output/") && !sv.Contains("/exec_libs/")) // TODO: breaks if app is both patched and a shebang
 		{
 			DEBUG_LOG("Application is a shebang (%s -> %s)", path, virtualApplication.c_str());
 			prefixArgv(1, 0);
@@ -604,7 +760,7 @@ namespace uba
 
 	void SendStartProcess(u32 processId, u32 pid, bool success, u32 res)
 	{
-		RPC_MESSAGE(StartProcess, createProcess);
+		RPC_MESSAGE(StartProcess, startProcess);
 		writer.WriteU32(processId);
 		writer.WriteBool(success);
 		writer.WriteU32(res);
@@ -620,14 +776,47 @@ namespace uba
 		StringBuffer<256> comId;
 		StringBuffer<512> logFile;
 		{
-			RPC_MESSAGE(ForkProcess, createProcess);
+			RPC_MESSAGE(ForkProcess, forkProcess);
+			for (auto& kv : g_fileHandles)
+				if (u32 closeId = kv.second.fileObject->closeId)
+				{
+					// TODO: Should kv.second.hasCloexec be checked here? The correct fix is probably to traverse g_fileHandles just before exec and close the cloexec handles manually to make sure Rpc_UpdateCloseHandle is called
+					writer.WriteU32(closeId);
+					DEBUG_LOG("AddRef closeId: %u", closeId);
+				}
+			writer.WriteU32(0);
 			BinaryReader reader = writer.Flush();
 			childProcessId = reader.ReadU32();
 			comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 			reader.ReadString(logFile);
 		}
 
-		pid_t pid = uba_real_fork();
+		// In a non-init PID NS, fork() returns NS-local pid that the host can't waitpid() on.
+		// clone3(CLONE_PIDFD) + /proc/self/fdinfo readback recovers the kernel-canonical pid.
+		pid_t pid;
+		u32 hostPid = 0;
+		if (g_parentInNonInitNs)
+		{
+			int childPidfd = -1;
+			long forkRet = uba_real_clone3_pidfd(&childPidfd);
+			if (forkRet < 0)
+			{
+				pid = uba_real_fork(); // clone3 unavailable — host waitpid will likely ECHILD
+			}
+			else
+			{
+				pid = (pid_t)forkRet;
+				if (pid > 0)
+				{
+					hostPid = uba_get_host_pid_from_pidfd(childPidfd);
+					uba_real_close(childPidfd);
+				}
+			}
+		}
+		else
+		{
+			pid = uba_real_fork();
+		}
 
 		// Without this barrier bash sometimes fails to start downstream after fork.
 		__asm__ volatile("" ::: "memory");
@@ -701,32 +890,35 @@ namespace uba
 			g_writeEvent  = ((SharedEvent*)rptr) + 2;
 			g_messageMappingMem += sizeof(SharedEvent) * 3;
 
-			// TODO: Implement this
-			// We need to track files with closeId over forks (posix_spawn too?)
-#if 0
 			for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
 			{
-				if (kv.second.fileObject->closeId == 0)
+				if (it->second.fileObject->closeId == 0)
 					it = g_fileHandles.erase(it);
 				else
 					++it;
 			}
-			if (!g_fileHandles.empty())
+
+			// Static-stub bridge blocked all signals before SYS_fork; that mask propagates
+			// across execve and starves every descendant of SIGTERM (e.g. py multiprocessing.Pool).
+			// Raw syscall avoids libc/detour interaction.
 			{
-				RPC_MESSAGE(InheritFiles, createProcess);
-				for (auto& kv : g_fileHandles)
-					writer.WriteU32(kv.second.fileObject->closeId);
-				writer.WriteU32(0);
-				writer.Flush();
+				u64 emptyset = 0;
+				#if defined(__x86_64__)
+				register long r10 __asm__("r10") = 8; // sigsetsize
+				register long _r asm("rax");
+				__asm__ volatile(
+					"syscall"
+					: "=a"(_r)
+					: "0"((long)14), "D"((long)2), "S"((long)&emptyset), "d"((long)0), "r"(r10)
+					: "rcx", "r11", "memory");
+				#endif
 			}
-#else
-			g_fileHandles.clear();
-#endif
 		}
 		else
 		{
-			SendStartProcess(childProcessId, pid, true, 0);
-			DEBUG_LOG("         Process forked (child pid: %i)", pid);
+			u32 reportedPid = hostPid ? hostPid : (u32)pid; // hostPid set only when pidfd readback succeeded
+			SendStartProcess(childProcessId, reportedPid, true, 0);
+			DEBUG_LOG("         Process forked (child pid: %i, hostPid: %u)", pid, reportedPid);
 		}
 
 		return pid;

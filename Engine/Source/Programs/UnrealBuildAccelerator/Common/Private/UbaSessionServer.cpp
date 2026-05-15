@@ -1194,6 +1194,24 @@ namespace uba
 				break;
 			}
 
+			// dlopen(3) slash-but-not-absolute paths resolve against cwd (bindgen via LIBCLANG_PATH); loaderPaths loop misses since Shared_LoadLibrary hands {"/"}.
+			#if PLATFORM_LINUX
+			if (casKey == CasKeyZero && !IsAbsolutePath(fileName.data) && TStrchr(fileName.data, PathSeparator))
+			{
+				StringBuffer<> fullPath;
+				fullPath.Append(workingDir).EnsureEndsWithSlash().Append(fileName);
+				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
+				{
+					FixPath(fullPath.data, nullptr, 0, absoluteFile);
+					FixCrossArchitecture(absoluteFile);
+					fileNameKey = ToStringKeyLower(absoluteFile);
+					if (!IsKnownSystemFile(fileName.data))
+						if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
+							return false;
+				}
+			}
+			#endif
+
 			#if 0
 			if (casKey == CasKeyZero)
 			{
@@ -1266,7 +1284,15 @@ namespace uba
 		u64 startPos = writer.GetPosition();
 		BinaryAndDeps binaryAndDeps;
 		if (!GetBinaryModules(binaryAndDeps, applicationName.data, isClientLinux))
-			return false;
+		{
+			// Must respond: skipping makes the agent's ReadModules block forever (10m timeout). moduleCount=0 triggers the writtenFile-staged fallback in PrepareProcess.
+			#if !PLATFORM_WINDOWS
+			writer.WriteBool(false); // isShebang
+			#endif
+			writer.WriteU32(m_systemPath.count);
+			writer.WriteU32(0);
+			return true;
+		}
 
 		#if PLATFORM_WINDOWS
 		if (applicationName.EndsWith(TCV("ubatest.exe"))) // Since we don't detour ubatest.exe we need to make sure to transfer all the files needed to do the unit tests
@@ -1587,7 +1613,7 @@ namespace uba
 		ProcessHandle h = GetProcess(file.processId);
 		if (!h.IsValid())
 		{
-			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), file.processId);
+			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message for %s"), file.processId, file.destination.c_str());
 			success = false;
 			return false;
 		}
@@ -1647,22 +1673,10 @@ namespace uba
 		reader.ReadString(symlinkFile);
 		reader.ReadString(symlinkContent);
 		bool result = symlink(symlinkContent.data, symlinkFile.data) == 0;
-
-		// TODO: If symlink fails to create, that means something probably went wrong in the dirtable.
-		// all validation should have been done before we got here so it should always succeed
-
-
-		// Code below is untested but I think it adds the right file to the dirtable to represent the symlink
-		// Ideally we will add support for symlinks in the dir table but that is quite complex and for another time
-
 		if (result)
 		{
-			StringBuffer<> symlinkContentPath;
-			if (IsAbsolutePath(symlinkContent))
-				FixPath(symlinkContentPath, symlinkContent, {});
-			else
-				FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFile).GetPath(true));
-			RegisterCreateFileForWrite(ToStringKey(symlinkContentPath), symlinkContentPath, 0, 0, 0, true, true);
+			StringKey symlinkKey = CaseInsensitiveFs ? ToStringKeyLower(symlinkFile) : ToStringKey(symlinkFile);
+			RegisterCreateFileForWrite(symlinkKey, symlinkFile, 0, 0, 0, true, true);
 		}
 		writer.WriteBool(result);
 		return true;
