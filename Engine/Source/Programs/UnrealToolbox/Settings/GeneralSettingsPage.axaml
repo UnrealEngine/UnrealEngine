@@ -18,6 +18,19 @@
 
 			<TextBlock Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Margin="0 0 0 0">General</TextBlock>
 
+			<TextBlock Classes="SettingHeader">Theme</TextBlock>
+
+			<Border Classes="Card">
+				<Grid ColumnDefinitions="*,Auto">
+					<TextBlock Classes="SettingCaption" VerticalAlignment="Center">Application theme</TextBlock>
+					<ComboBox Grid.Column="1" SelectedIndex="{Binding SelectedThemeIndex}" VerticalAlignment="Center">
+						<ComboBoxItem Content="System"/>
+						<ComboBoxItem Content="Light"/>
+						<ComboBoxItem Content="Dark"/>
+					</ComboBox>
+				</Grid>
+			</Border>
+
 			<TextBlock Classes="SettingHeader">Horde Server</TextBlock>
 
 			<Border Classes="Card">

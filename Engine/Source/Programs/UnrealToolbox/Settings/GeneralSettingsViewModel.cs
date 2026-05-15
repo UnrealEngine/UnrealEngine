@@ -21,6 +21,10 @@ namespace UnrealToolbox
 		readonly SettingsContext _context;
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly IToolCatalog? _toolCatalog;
+		readonly JsonConfig<GeneralSettings>? _generalConfig;
+
+		[ObservableProperty]
+		int _selectedThemeIndex;
 
 		[ObservableProperty]
 		string _serverUrl = String.Empty;
@@ -49,6 +53,9 @@ namespace UnrealToolbox
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
 
+			_generalConfig = context.ServiceProvider.GetService<JsonConfig<GeneralSettings>>();
+			_selectedThemeIndex = (int)(_generalConfig?.Current.Theme ?? AppTheme.System);
+
 			ServerUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Unknown";
 			ServerStatus = "Unknown";
 
@@ -65,6 +72,18 @@ namespace UnrealToolbox
 				await _connectTask.DisposeAsync();
 				_connectTask = null;
 			}
+		}
+
+		partial void OnSelectedThemeIndexChanged(int value)
+		{
+			AppTheme theme = (AppTheme)value;
+			if (_generalConfig != null)
+			{
+				GeneralSettings settings = _generalConfig.Current;
+				settings.Theme = theme;
+				_generalConfig.UpdateSettings(settings);
+			}
+			App.ApplyTheme(theme);
 		}
 
 		void RunConnectionTask(Func<CancellationToken, Task<ConnectionState>> innerTask)

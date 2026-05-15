@@ -6,7 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Avalonia.Styling;
 using EpicGames.Core;
+using FluentAvalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -24,6 +26,7 @@ namespace UnrealToolbox
 	public sealed partial class App : Application, IToolboxPluginHost, IAsyncDisposable
 	{
 		readonly ServiceProvider _serviceProvider;
+		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
 		readonly bool _ugsMarketplaceEnabled;
 
@@ -52,6 +55,10 @@ namespace UnrealToolbox
 				FileReference.Combine(appDir, "ToolMigrations.json"));
 			migrationConfig.LoadSettings();
 			IReadOnlyList<ToolMigrationEntry> migrationEntries = migrationConfig.Current.Migrations;
+
+			_generalConfig = new JsonConfig<GeneralSettings>(
+				FileReference.Combine(Program.DataDir, "GeneralSettings.json"));
+			_generalConfig.LoadSettings();
 
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
@@ -98,9 +105,36 @@ namespace UnrealToolbox
 			}
 
 			serviceCollection.AddSingleton<IReadOnlyList<ToolMigrationEntry>>(migrationEntries);
+			serviceCollection.AddSingleton(_generalConfig);
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+		}
+
+		internal static void ApplyTheme(AppTheme theme)
+		{
+			Application? app = Current;
+			if (app == null)
+			{
+				return;
+			}
+
+			FluentAvaloniaTheme? faTheme = app.Styles.OfType<FluentAvaloniaTheme>().FirstOrDefault();
+			if (faTheme == null)
+			{
+				return;
+			}
+
+			if (theme == AppTheme.System)
+			{
+				faTheme.PreferSystemTheme = true;
+				app.RequestedThemeVariant = ThemeVariant.Default;
+			}
+			else
+			{
+				faTheme.PreferSystemTheme = false;
+				app.RequestedThemeVariant = theme == AppTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
+			}
 		}
 
 		/// <inheritdoc/>
@@ -120,6 +154,8 @@ namespace UnrealToolbox
 		public override void Initialize()
 		{
 			AvaloniaXamlLoader.Load(this);
+
+			ApplyTheme(_generalConfig.Current.Theme);
 
 			_normalIcon = (WindowIcon)Resources["StatusNormal"]!;
 			_busyIcon = (WindowIcon)Resources["StatusBusy"]!;
