@@ -141,6 +141,7 @@ Copies files from one directory to another.
 | Overwrite       | Boolean   | Optional | Whether or not to overwrite existing files.                                       |
 | Tag             | TagList   | Optional | Tag to be applied to build products of this task.                                 |
 | ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if no files were found to copy                   |
+| TagInDefaultSet | Boolean   | Optional | Whether copied files should be tagged in the default set.                         |
 | If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
 ### CopyDDC
