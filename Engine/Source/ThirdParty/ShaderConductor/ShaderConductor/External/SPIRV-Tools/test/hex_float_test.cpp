@@ -30,6 +30,7 @@ namespace spvtools {
 namespace utils {
 namespace {
 
+using spvtools::utils::LeadingSign;
 using ::testing::Eq;
 
 // In this file "encode" means converting a number into a string,
@@ -582,6 +583,9 @@ int32_t unbiased_exponent(double f) {
 int16_t unbiased_half_exponent(uint16_t f) {
   return HexFloat<FloatProxy<Float16>>(f).getUnbiasedNormalizedExponent();
 }
+int16_t unbiased_bfloat16_exponent(uint16_t f) {
+  return HexFloat<FloatProxy<BFloat16>>(f).getUnbiasedNormalizedExponent();
+}
 int8_t unbiased_E4M3_exponent(uint8_t f) {
   return HexFloat<FloatProxy<Float8_E4M3>>(f).getUnbiasedNormalizedExponent();
 }
@@ -622,6 +626,17 @@ TEST(HexFloatOperationTest, UnbiasedExponent) {
 
   // Smallest representable number
   EXPECT_EQ(-24, unbiased_half_exponent(0x0001));
+
+  EXPECT_EQ(0, unbiased_bfloat16_exponent(0x3F80));
+  EXPECT_EQ(3, unbiased_bfloat16_exponent(0x4100));
+  EXPECT_EQ(-1, unbiased_bfloat16_exponent(0x3F00));
+  EXPECT_EQ(-126, unbiased_bfloat16_exponent(0x0080));
+  EXPECT_EQ(127, unbiased_bfloat16_exponent(0x7F00));
+  EXPECT_EQ(10, unbiased_bfloat16_exponent(0x4480));
+  EXPECT_EQ(128, unbiased_bfloat16_exponent(0x7F80));
+  // Test case for the smallest representable denormal number.
+  // Effective exponent is 1 - bias - (leading_one_pos) = 1 - 127 - 7 = -133
+  EXPECT_EQ(-133, unbiased_bfloat16_exponent(0x0001));
 
   // E4M3 cases
   // The exponent is represented in the bits 0x78
@@ -1479,6 +1494,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(HexFloatOperationTests, NanTests) {
   using HF = HexFloat<FloatProxy<float>>;
   using HF16 = HexFloat<FloatProxy<Float16>>;
+  using BF16 = HexFloat<FloatProxy<BFloat16>>;
   using FE4M3 = HexFloat<FloatProxy<Float8_E4M3>>;
   using FE5M2 = HexFloat<FloatProxy<Float8_E5M2>>;
   round_direction rounding[] = {round_direction::kToZero,
@@ -1490,6 +1506,7 @@ TEST(HexFloatOperationTests, NanTests) {
   for (round_direction round : rounding) {
     HF16 f16(0);
     HF f(0.f);
+    BF16 bf16(0);
     FE4M3 fe4m3(0);
     FE5M2 fe5m2(0);
     HF(std::numeric_limits<float>::quiet_NaN()).castTo(f16, round);
@@ -1506,6 +1523,17 @@ TEST(HexFloatOperationTests, NanTests) {
     HF16(0x7C10).castTo(f, round);
     EXPECT_TRUE(f.value().isNan());
     HF16(0xFF00).castTo(f, round);
+    EXPECT_TRUE(f.value().isNan());
+
+    BF16(0x7F81).castTo(f, round);
+    EXPECT_TRUE(f.value().isNan());
+    BF16(0x7F91).castTo(f, round);
+    EXPECT_TRUE(f.value().isNan());
+    BF16(0xFF81).castTo(f, round);
+    EXPECT_TRUE(f.value().isNan());
+    BF16(0x7F90).castTo(f, round);
+    EXPECT_TRUE(f.value().isNan());
+    BF16(0xFFE0).castTo(f, round);
     EXPECT_TRUE(f.value().isNan());
 
     HF(std::numeric_limits<float>::quiet_NaN()).castTo(fe4m3, round);
@@ -1542,73 +1570,96 @@ TEST(HexFloatOperationTests, NanTests) {
 template <typename T>
 struct FloatParseCase {
   std::string literal;
-  bool negate_value;
+  LeadingSign leading_sign;
   bool expect_success;
   HexFloat<FloatProxy<T>> expected_value;
 };
+
+const char* str(const LeadingSign& ls) {
+  switch (ls) {
+    case LeadingSign::None:
+      return "(none)";
+    case LeadingSign::Minus:
+      return "-";
+    case LeadingSign::Plus:
+      return "+";
+  }
+  return "";  // should not happen
+}
 
 using ParseNormalFloatTest = ::testing::TestWithParam<FloatParseCase<float>>;
 
 TEST_P(ParseNormalFloatTest, Samples) {
   std::stringstream input(GetParam().literal);
   HexFloat<FloatProxy<float>> parsed_value(0.0f);
-  ParseNormalFloat(input, GetParam().negate_value, parsed_value);
+  ParseNormalFloat(input, GetParam().leading_sign, parsed_value);
   EXPECT_NE(GetParam().expect_success, input.fail())
       << " literal: " << GetParam().literal
-      << " negate: " << GetParam().negate_value;
+      << " leading_sign: " << str(GetParam().leading_sign);
   if (GetParam().expect_success) {
     EXPECT_THAT(parsed_value.value(), Eq(GetParam().expected_value.value()))
         << " literal: " << GetParam().literal
-        << " negate: " << GetParam().negate_value;
+        << " leading_sign: " << str(GetParam().leading_sign);
   }
 }
 
 // Returns a FloatParseCase with expected failure.
 template <typename T>
-FloatParseCase<T> BadFloatParseCase(std::string literal, bool negate_value,
+FloatParseCase<T> BadFloatParseCase(std::string literal,
+                                    LeadingSign leading_sign,
                                     T expected_value) {
   HexFloat<FloatProxy<T>> proxy_expected_value(expected_value);
-  return FloatParseCase<T>{literal, negate_value, false, proxy_expected_value};
+  return FloatParseCase<T>{literal, leading_sign, false, proxy_expected_value};
 }
 
 // Returns a FloatParseCase that should successfully parse to a given value.
 template <typename T>
-FloatParseCase<T> GoodFloatParseCase(std::string literal, bool negate_value,
+FloatParseCase<T> GoodFloatParseCase(std::string literal,
+                                     LeadingSign leading_sign,
                                      T expected_value) {
   HexFloat<FloatProxy<T>> proxy_expected_value(expected_value);
-  return FloatParseCase<T>{literal, negate_value, true, proxy_expected_value};
+  return FloatParseCase<T>{literal, leading_sign, true, proxy_expected_value};
 }
 
 INSTANTIATE_TEST_SUITE_P(
     FloatParse, ParseNormalFloatTest,
     ::testing::ValuesIn(std::vector<FloatParseCase<float>>{
         // Failing cases due to trivially incorrect syntax.
-        BadFloatParseCase("abc", false, 0.0f),
-        BadFloatParseCase("abc", true, 0.0f),
+        BadFloatParseCase("abc", LeadingSign::None, 0.0f),
+        BadFloatParseCase("abc", LeadingSign::Minus, 0.0f),
+        BadFloatParseCase("abc", LeadingSign::Plus, 0.0f),
 
         // Valid cases.
-        GoodFloatParseCase("0", false, 0.0f),
-        GoodFloatParseCase("0.0", false, 0.0f),
-        GoodFloatParseCase("-0.0", false, -0.0f),
-        GoodFloatParseCase("2.0", false, 2.0f),
-        GoodFloatParseCase("-2.0", false, -2.0f),
-        GoodFloatParseCase("+2.0", false, 2.0f),
-        // Cases with negate_value being true.
-        GoodFloatParseCase("0.0", true, -0.0f),
-        GoodFloatParseCase("2.0", true, -2.0f),
+        GoodFloatParseCase("0", LeadingSign::None, 0.0f),
+        GoodFloatParseCase("0.0", LeadingSign::None, 0.0f),
+        GoodFloatParseCase("-0.0", LeadingSign::None, -0.0f),
+        GoodFloatParseCase("2.0", LeadingSign::None, 2.0f),
+        GoodFloatParseCase("-2.0", LeadingSign::None, -2.0f),
+        GoodFloatParseCase("+2.0", LeadingSign::None, 2.0f),
+        // Cases with leading sign
+        GoodFloatParseCase("0.0", LeadingSign::Minus, -0.0f),
+        GoodFloatParseCase("2.0", LeadingSign::Minus, -2.0f),
+        GoodFloatParseCase("0", LeadingSign::Plus, 0.0f),
+        GoodFloatParseCase("0.0", LeadingSign::Plus, 0.0f),
+        GoodFloatParseCase("2.0", LeadingSign::Plus, 2.0f),
 
-        // When negate_value is true, we should not accept a
+        // When a leading sign is present, we should not accept a
         // leading minus or plus.
-        BadFloatParseCase("-0.0", true, 0.0f),
-        BadFloatParseCase("-2.0", true, 0.0f),
-        BadFloatParseCase("+0.0", true, 0.0f),
-        BadFloatParseCase("+2.0", true, 0.0f),
+        BadFloatParseCase("-0.0", LeadingSign::Minus, 0.0f),
+        BadFloatParseCase("-2.0", LeadingSign::Minus, 0.0f),
+        BadFloatParseCase("+0.0", LeadingSign::Minus, 0.0f),
+        BadFloatParseCase("+2.0", LeadingSign::Minus, 0.0f),
+        BadFloatParseCase("-0.0", LeadingSign::Plus, 0.0f),
+        BadFloatParseCase("-2.0", LeadingSign::Plus, 0.0f),
+        BadFloatParseCase("+0.0", LeadingSign::Plus, 0.0f),
+        BadFloatParseCase("+2.0", LeadingSign::Plus, 0.0f),
 
         // Overflow is an error for 32-bit float parsing.
-        BadFloatParseCase("1e40", false, FLT_MAX),
-        BadFloatParseCase("1e40", true, -FLT_MAX),
-        BadFloatParseCase("-1e40", false, -FLT_MAX),
-        // We can't have -1e40 and negate_value == true since
+        BadFloatParseCase("1e40", LeadingSign::None, FLT_MAX),
+        BadFloatParseCase("1e40", LeadingSign::Plus, FLT_MAX),
+        BadFloatParseCase("1e40", LeadingSign::Minus, -FLT_MAX),
+        BadFloatParseCase("-1e40", LeadingSign::None, -FLT_MAX),
+        // We can't have -1e40 and leading sign == Minus since
         // that represents an original case of "--1e40" which
         // is invalid.
     }));
@@ -1619,14 +1670,14 @@ using ParseNormalFloat16Test =
 TEST_P(ParseNormalFloat16Test, Samples) {
   std::stringstream input(GetParam().literal);
   HexFloat<FloatProxy<Float16>> parsed_value(0);
-  ParseNormalFloat(input, GetParam().negate_value, parsed_value);
+  ParseNormalFloat(input, GetParam().leading_sign, parsed_value);
   EXPECT_NE(GetParam().expect_success, input.fail())
       << " literal: " << GetParam().literal
-      << " negate: " << GetParam().negate_value;
+      << " leading_sign: " << str(GetParam().leading_sign);
   if (GetParam().expect_success) {
     EXPECT_THAT(parsed_value.value(), Eq(GetParam().expected_value.value()))
         << " literal: " << GetParam().literal
-        << " negate: " << GetParam().negate_value;
+        << " leading_sign: " << str(GetParam().leading_sign);
   }
 }
 
@@ -1634,26 +1685,40 @@ INSTANTIATE_TEST_SUITE_P(
     Float16Parse, ParseNormalFloat16Test,
     ::testing::ValuesIn(std::vector<FloatParseCase<Float16>>{
         // Failing cases due to trivially incorrect syntax.
-        BadFloatParseCase<Float16>("abc", false, uint16_t{0}),
-        BadFloatParseCase<Float16>("abc", true, uint16_t{0}),
+        BadFloatParseCase<Float16>("abc", LeadingSign::None, uint16_t{0}),
+        BadFloatParseCase<Float16>("abc", LeadingSign::Minus, uint16_t{0}),
+        BadFloatParseCase<Float16>("abc", LeadingSign::Plus, uint16_t{0}),
 
         // Valid cases.
-        GoodFloatParseCase<Float16>("0", false, uint16_t{0}),
-        GoodFloatParseCase<Float16>("0.0", false, uint16_t{0}),
-        GoodFloatParseCase<Float16>("-0.0", false, uint16_t{0x8000}),
-        GoodFloatParseCase<Float16>("2.0", false, uint16_t{0x4000}),
-        GoodFloatParseCase<Float16>("-2.0", false, uint16_t{0xc000}),
-        GoodFloatParseCase<Float16>("+2.0", false, uint16_t{0x4000}),
-        // Cases with negate_value being true.
-        GoodFloatParseCase<Float16>("0.0", true, uint16_t{0x8000}),
-        GoodFloatParseCase<Float16>("2.0", true, uint16_t{0xc000}),
+        GoodFloatParseCase<Float16>("0", LeadingSign::None, uint16_t{0}),
+        GoodFloatParseCase<Float16>("0.0", LeadingSign::None, uint16_t{0}),
+        GoodFloatParseCase<Float16>("-0.0", LeadingSign::None,
+                                    uint16_t{0x8000}),
+        GoodFloatParseCase<Float16>("2.0", LeadingSign::None, uint16_t{0x4000}),
+        GoodFloatParseCase<Float16>("-2.0", LeadingSign::None,
+                                    uint16_t{0xc000}),
+        GoodFloatParseCase<Float16>("+2.0", LeadingSign::None,
+                                    uint16_t{0x4000}),
+        // Cases with leading sign
+        GoodFloatParseCase<Float16>("0", LeadingSign::Plus, uint16_t{0}),
+        GoodFloatParseCase<Float16>("0.0", LeadingSign::Plus, uint16_t{0}),
+        GoodFloatParseCase<Float16>("2.0", LeadingSign::Plus, uint16_t{0x4000}),
+        GoodFloatParseCase<Float16>("0.0", LeadingSign::Minus,
+                                    uint16_t{0x8000}),
+        GoodFloatParseCase<Float16>("2.0", LeadingSign::Minus,
+                                    uint16_t{0xc000}),
 
-        // When negate_value is true, we should not accept a leading minus or
+        // When a leading sign is present, we should not accept a leading minus
+        // or
         // plus.
-        BadFloatParseCase<Float16>("-0.0", true, uint16_t{0}),
-        BadFloatParseCase<Float16>("-2.0", true, uint16_t{0}),
-        BadFloatParseCase<Float16>("+0.0", true, uint16_t{0}),
-        BadFloatParseCase<Float16>("+2.0", true, uint16_t{0}),
+        BadFloatParseCase<Float16>("-0.0", LeadingSign::Minus, uint16_t{0}),
+        BadFloatParseCase<Float16>("-2.0", LeadingSign::Minus, uint16_t{0}),
+        BadFloatParseCase<Float16>("+0.0", LeadingSign::Minus, uint16_t{0}),
+        BadFloatParseCase<Float16>("+2.0", LeadingSign::Minus, uint16_t{0}),
+        BadFloatParseCase<Float16>("-0.0", LeadingSign::Plus, uint16_t{0}),
+        BadFloatParseCase<Float16>("-2.0", LeadingSign::Plus, uint16_t{0}),
+        BadFloatParseCase<Float16>("+0.0", LeadingSign::Plus, uint16_t{0}),
+        BadFloatParseCase<Float16>("+2.0", LeadingSign::Plus, uint16_t{0}),
     }));
 
 using ParseNormalFloatE4M3Test =
@@ -1662,14 +1727,14 @@ using ParseNormalFloatE4M3Test =
 TEST_P(ParseNormalFloatE4M3Test, Samples) {
   std::stringstream input(GetParam().literal);
   HexFloat<FloatProxy<Float8_E4M3>> parsed_value(0);
-  ParseNormalFloat(input, GetParam().negate_value, parsed_value);
+  ParseNormalFloat(input, GetParam().leading_sign, parsed_value);
   EXPECT_NE(GetParam().expect_success, input.fail())
       << " literal: " << GetParam().literal
-      << " negate: " << GetParam().negate_value;
+      << " leading_sign: " << str(GetParam().leading_sign);
   if (GetParam().expect_success) {
     EXPECT_THAT(parsed_value.value(), Eq(GetParam().expected_value.value()))
         << " literal: " << GetParam().literal
-        << " negate: " << GetParam().negate_value;
+        << " leading_sign: " << str(GetParam().leading_sign);
   }
 }
 
@@ -1677,26 +1742,42 @@ INSTANTIATE_TEST_SUITE_P(
     FloatE4M3Parse, ParseNormalFloatE4M3Test,
     ::testing::ValuesIn(std::vector<FloatParseCase<Float8_E4M3>>{
         // Failing cases due to trivially incorrect syntax.
-        BadFloatParseCase<Float8_E4M3>("abc", false, uint8_t{0}),
-        BadFloatParseCase<Float8_E4M3>("abc", true, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("abc", LeadingSign::None, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("abc", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("abc", LeadingSign::Plus, uint8_t{0}),
 
         // Valid cases.
-        GoodFloatParseCase<Float8_E4M3>("0", false, uint8_t{0}),
-        GoodFloatParseCase<Float8_E4M3>("0.0", false, uint8_t{0}),
-        GoodFloatParseCase<Float8_E4M3>("-0.0", false, uint8_t{0x80}),
-        GoodFloatParseCase<Float8_E4M3>("2.0", false, uint8_t{0x40}),
-        GoodFloatParseCase<Float8_E4M3>("-2.0", false, uint8_t{0xc0}),
-        GoodFloatParseCase<Float8_E4M3>("+2.0", false, uint8_t{0x40}),
-        // Cases with negate_value being true.
-        GoodFloatParseCase<Float8_E4M3>("0.0", true, uint8_t{0x80}),
-        GoodFloatParseCase<Float8_E4M3>("2.0", true, uint8_t{0xc0}),
+        GoodFloatParseCase<Float8_E4M3>("0", LeadingSign::None, uint8_t{0}),
+        GoodFloatParseCase<Float8_E4M3>("0.0", LeadingSign::None, uint8_t{0}),
+        GoodFloatParseCase<Float8_E4M3>("-0.0", LeadingSign::None,
+                                        uint8_t{0x80}),
+        GoodFloatParseCase<Float8_E4M3>("2.0", LeadingSign::None,
+                                        uint8_t{0x40}),
+        GoodFloatParseCase<Float8_E4M3>("-2.0", LeadingSign::None,
+                                        uint8_t{0xc0}),
+        GoodFloatParseCase<Float8_E4M3>("+2.0", LeadingSign::None,
+                                        uint8_t{0x40}),
+        // Cases with leading sign.
+        GoodFloatParseCase<Float8_E4M3>("0", LeadingSign::Plus, uint8_t{0}),
+        GoodFloatParseCase<Float8_E4M3>("0.0", LeadingSign::Plus, uint8_t{0}),
+        GoodFloatParseCase<Float8_E4M3>("2.0", LeadingSign::Plus,
+                                        uint8_t{0x40}),
+        GoodFloatParseCase<Float8_E4M3>("0.0", LeadingSign::Minus,
+                                        uint8_t{0x80}),
+        GoodFloatParseCase<Float8_E4M3>("2.0", LeadingSign::Minus,
+                                        uint8_t{0xc0}),
 
-        // When negate_value is true, we should not accept a leading minus or
+        // When a leading sign is present, we should not accept a leading minus
+        // or
         // plus.
-        BadFloatParseCase<Float8_E4M3>("-0.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E4M3>("-2.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E4M3>("+0.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E4M3>("+2.0", true, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("-0.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("-2.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("+0.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("+2.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("-0.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("-2.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("+0.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E4M3>("+2.0", LeadingSign::Plus, uint8_t{0}),
     }));
 
 using ParseNormalFloatE5M2Test =
@@ -1705,14 +1786,14 @@ using ParseNormalFloatE5M2Test =
 TEST_P(ParseNormalFloatE5M2Test, Samples) {
   std::stringstream input(GetParam().literal);
   HexFloat<FloatProxy<Float8_E5M2>> parsed_value(0);
-  ParseNormalFloat(input, GetParam().negate_value, parsed_value);
+  ParseNormalFloat(input, GetParam().leading_sign, parsed_value);
   EXPECT_NE(GetParam().expect_success, input.fail())
       << " literal: " << GetParam().literal
-      << " negate: " << GetParam().negate_value;
+      << " leading_sign: " << str(GetParam().leading_sign);
   if (GetParam().expect_success) {
     EXPECT_THAT(parsed_value.value(), Eq(GetParam().expected_value.value()))
         << " literal: " << GetParam().literal
-        << " negate: " << GetParam().negate_value;
+        << " leading_sign: " << str(GetParam().leading_sign);
   }
 }
 
@@ -1720,26 +1801,42 @@ INSTANTIATE_TEST_SUITE_P(
     FloatE5M2Parse, ParseNormalFloatE5M2Test,
     ::testing::ValuesIn(std::vector<FloatParseCase<Float8_E5M2>>{
         // Failing cases due to trivially incorrect syntax.
-        BadFloatParseCase<Float8_E5M2>("abc", false, uint8_t{0}),
-        BadFloatParseCase<Float8_E5M2>("abc", true, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("abc", LeadingSign::None, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("abc", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("abc", LeadingSign::Plus, uint8_t{0}),
 
         // Valid cases.
-        GoodFloatParseCase<Float8_E5M2>("0", false, uint8_t{0}),
-        GoodFloatParseCase<Float8_E5M2>("0.0", false, uint8_t{0}),
-        GoodFloatParseCase<Float8_E5M2>("-0.0", false, uint8_t{0x80}),
-        GoodFloatParseCase<Float8_E5M2>("2.0", false, uint8_t{0x40}),
-        GoodFloatParseCase<Float8_E5M2>("-2.0", false, uint8_t{0xc0}),
-        GoodFloatParseCase<Float8_E5M2>("+2.0", false, uint8_t{0x40}),
-        // Cases with negate_value being true.
-        GoodFloatParseCase<Float8_E5M2>("0.0", true, uint8_t{0x80}),
-        GoodFloatParseCase<Float8_E5M2>("2.0", true, uint8_t{0xc0}),
+        GoodFloatParseCase<Float8_E5M2>("0", LeadingSign::None, uint8_t{0}),
+        GoodFloatParseCase<Float8_E5M2>("0.0", LeadingSign::None, uint8_t{0}),
+        GoodFloatParseCase<Float8_E5M2>("-0.0", LeadingSign::None,
+                                        uint8_t{0x80}),
+        GoodFloatParseCase<Float8_E5M2>("2.0", LeadingSign::None,
+                                        uint8_t{0x40}),
+        GoodFloatParseCase<Float8_E5M2>("-2.0", LeadingSign::None,
+                                        uint8_t{0xc0}),
+        GoodFloatParseCase<Float8_E5M2>("+2.0", LeadingSign::None,
+                                        uint8_t{0x40}),
+        // Cases with a leading sign
+        GoodFloatParseCase<Float8_E5M2>("0", LeadingSign::Plus, uint8_t{0}),
+        GoodFloatParseCase<Float8_E5M2>("0.0", LeadingSign::Plus, uint8_t{0}),
+        GoodFloatParseCase<Float8_E5M2>("2.0", LeadingSign::Plus,
+                                        uint8_t{0x40}),
+        GoodFloatParseCase<Float8_E5M2>("0.0", LeadingSign::Minus,
+                                        uint8_t{0x80}),
+        GoodFloatParseCase<Float8_E5M2>("2.0", LeadingSign::Minus,
+                                        uint8_t{0xc0}),
 
-        // When negate_value is true, we should not accept a leading minus or
+        // When a leading sign is present, we should not accept a leading minus
+        // or
         // plus.
-        BadFloatParseCase<Float8_E5M2>("-0.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E5M2>("-2.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E5M2>("+0.0", true, uint8_t{0}),
-        BadFloatParseCase<Float8_E5M2>("+2.0", true, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("-0.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("-2.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("+0.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("+2.0", LeadingSign::Minus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("-0.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("-2.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("+0.0", LeadingSign::Plus, uint8_t{0}),
+        BadFloatParseCase<Float8_E5M2>("+2.0", LeadingSign::Plus, uint8_t{0}),
     }));
 
 // A test case for detecting infinities.
@@ -2112,6 +2209,18 @@ INSTANTIATE_TEST_SUITE_P(
     }));
 
 INSTANTIATE_TEST_SUITE_P(
+    Underflow, Float32StreamParseTest,
+    ::testing::ValuesIn(std::vector<StreamParseCase<float>>{
+        // Underflow
+        {"0x1.p-149", true, "", ldexpf(1, -149)},
+        {"0x1.p-150", true, "", 0.0f},
+        {"+0x1.p-149", true, "", ldexpf(1, -149)},
+        {"+0x1.p-150", true, "", 0.0f},
+        {"-0x1.p-149", true, "", -ldexpf(1, -149)},
+        {"-0x1.p-150", true, "", -0.0f},
+    }));
+
+INSTANTIATE_TEST_SUITE_P(
     HexFloat16ExcessSignificantDigits, Float16StreamParseTest,
     ::testing::ValuesIn(std::vector<StreamParseCase<Float16>>{
         // Zero
@@ -2214,6 +2323,18 @@ INSTANTIATE_TEST_SUITE_P(
         {"0x8.5a40000p0", true, "", makeF16(0, 3, 0x02d)},
         {"0x8.5a7ffffp0", true, "", makeF16(0, 3, 0x02d)}}));
 
+INSTANTIATE_TEST_SUITE_P(
+    Underflow, Float16StreamParseTest,
+    ::testing::ValuesIn(std::vector<StreamParseCase<Float16>>{
+        // Underflow
+        {"0x1.p-24", true, "", Float16(uint16_t(1))},
+        {"0x1.p-25", true, "", Float16(uint16_t(0))},
+        {"+0x1.p-24", true, "", Float16(uint16_t(1))},
+        {"+0x1.p-25", true, "", Float16(uint16_t(0))},
+        {"-0x1.p-24", true, "", Float16(uint16_t(0x8001))},
+        {"-0x1.p-25", true, "", Float16(uint16_t(0x8000))},
+    }));
+
 // Returns a E4M3 constructed from its sign bit, unbiased exponent, and
 // mantissa.
 Float8_E4M3 makeE4M3(int sign_bit, int unbiased_exp, int mantissa) {
@@ -2291,6 +2412,18 @@ INSTANTIATE_TEST_SUITE_P(
         {"0x8.5a40000p0", true, "", makeE4M3(0, 3, 0x0)},
         {"0x8.5a7ffffp0", true, "", makeE4M3(0, 3, 0x0)}}));
 
+INSTANTIATE_TEST_SUITE_P(
+    Underflow, FloatE4M3StreamParseTest,
+    ::testing::ValuesIn(std::vector<StreamParseCase<Float8_E4M3>>{
+        // Underflow
+        {"0x1.p-9", true, "", Float8_E4M3(uint8_t(1))},
+        {"0x1.p-10", true, "", Float8_E4M3(uint8_t(0))},
+        {"+0x1.p-9", true, "", Float8_E4M3(uint8_t(1))},
+        {"+0x1.p-10", true, "", Float8_E4M3(uint8_t(0))},
+        {"-0x1.p-9", true, "", Float8_E4M3(uint8_t(0x81))},
+        {"-0x1.p-10", true, "", Float8_E4M3(uint8_t(0x80))},
+    }));
+
 // Returns a E5M2 constructed from its sign bit, unbiased exponent, and
 // mantissa.
 Float8_E5M2 makeE5M2(int sign_bit, int unbiased_exp, int mantissa) {
@@ -2366,7 +2499,20 @@ INSTANTIATE_TEST_SUITE_P(
         {"0x4.aa40000p0", true, "", makeE5M2(0, 2, 0x0)},
         {"0x4.aa7ffffp0", true, "", makeE5M2(0, 2, 0x0)},
         {"0x8.aa40000p0", true, "", makeE5M2(0, 3, 0x0)},
-        {"0x8.aa7ffffp0", true, "", makeE5M2(0, 3, 0x0)}}));
+        {"0x8.aa7ffffp0", true, "", makeE5M2(0, 3, 0x0)},
+    }));
+
+INSTANTIATE_TEST_SUITE_P(
+    Underflow, FloatE5M2StreamParseTest,
+    ::testing::ValuesIn(std::vector<StreamParseCase<Float8_E5M2>>{
+        // Underflow
+        {"0x1.p-16", true, "", Float8_E5M2(uint8_t(1))},
+        {"0x1.p-17", true, "", Float8_E5M2(uint8_t(0))},
+        {"+0x1.p-16", true, "", Float8_E5M2(uint8_t(1))},
+        {"+0x1.p-17", true, "", Float8_E5M2(uint8_t(0))},
+        {"-0x1.p-16", true, "", Float8_E5M2(uint8_t(0x81))},
+        {"-0x1.p-17", true, "", Float8_E5M2(uint8_t(0x80))},
+    }));
 
 }  // namespace
 }  // namespace utils

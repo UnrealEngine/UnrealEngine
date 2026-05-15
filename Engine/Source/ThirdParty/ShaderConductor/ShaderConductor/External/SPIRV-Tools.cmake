@@ -11,7 +11,7 @@ set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
 add_subdirectory(SPIRV-Tools EXCLUDE_FROM_ALL)
 foreach(target
     "core_tables" "extinst_tables" "spirv-tools-pkg-config" 
-    "spirv-tools-build-version" "spirv-tools-header-DebugInfo" 
+    "spirv-tools-header-DebugInfo" 
     "SPIRV-Tools-link" "SPIRV-Tools-shared" 
     "spirv-tools-header-OpenCLDebugInfo100" "spirv-tools-vimsyntax")
     get_target_property(vsFolder ${target} FOLDER)

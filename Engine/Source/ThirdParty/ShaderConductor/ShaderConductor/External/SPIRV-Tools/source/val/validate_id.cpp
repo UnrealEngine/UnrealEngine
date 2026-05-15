@@ -124,8 +124,12 @@ bool InstructionCanHaveTypeOperand(const Instruction* inst) {
       spv::Op::OpCooperativeMatrixLengthKHR,
       spv::Op::OpUntypedArrayLengthKHR,
       spv::Op::OpFunction,
+      spv::Op::OpAsmINTEL,
+      spv::Op::OpConstantSizeOfEXT,
+      spv::Op::OpBufferPointerEXT,
+      spv::Op::OpUntypedImageTexelPointerEXT,
+      spv::Op::OpAbortKHR,
   };
-
   const auto opcode = inst->opcode();
   bool type_instruction = spvOpcodeGeneratesType(opcode);
   bool debug_instruction = spvOpcodeIsDebug(opcode) || inst->IsDebugInfo();
@@ -159,8 +163,11 @@ bool InstructionRequiresTypeOperand(const Instruction* inst) {
       spv::Op::OpCooperativeMatrixLengthKHR,
       spv::Op::OpPhi,
       spv::Op::OpUntypedArrayLengthKHR,
+      spv::Op::OpAsmINTEL,
+      spv::Op::OpAliasScopeDeclINTEL,
+      spv::Op::OpAliasScopeListDeclINTEL,
+      spv::Op::OpAbortKHR,
   };
-
   const auto opcode = inst->opcode();
   bool debug_instruction = spvOpcodeIsDebug(opcode) || inst->IsDebugInfo();
   bool coop_matrix_spec_constant_op_length =
@@ -229,7 +236,8 @@ spv_result_t IdPass(ValidationState_t& _, Instruction* inst) {
                    << " cannot be a type";
           } else if (def->type_id() == 0 &&
                      !spvOpcodeGeneratesType(def->opcode()) &&
-                     InstructionRequiresTypeOperand(inst)) {
+                     InstructionRequiresTypeOperand(inst) &&
+                     InstructionRequiresTypeOperand(def)) {
             return _.diag(SPV_ERROR_INVALID_ID, inst)
                    << "Operand " << _.getIdName(operand_word)
                    << " requires a type";

@@ -21,6 +21,7 @@
 
 #include "gmock/gmock.h"
 #include "source/val/decoration.h"
+#include "spirv-tools/libspirv.h"
 #include "test/unit_spirv.h"
 #include "test/val/val_code_generator.h"
 #include "test/val/val_fixtures.h"
@@ -1519,9 +1520,9 @@ TEST_F(ValidateDecorations, BlockMissingArrayStrideBad) {
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateAndRetrieveValidationState());
-  EXPECT_THAT(
-      getDiagnosticString(),
-      HasSubstr("must be explicitly laid out with ArrayStride decorations"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("must be explicitly laid out with ArrayStride or "
+                        "ArrayStrideIdEXT decorations"));
 }
 
 TEST_F(ValidateDecorations, BufferBlockMissingArrayStrideBad) {
@@ -1551,9 +1552,9 @@ TEST_F(ValidateDecorations, BufferBlockMissingArrayStrideBad) {
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateAndRetrieveValidationState());
-  EXPECT_THAT(
-      getDiagnosticString(),
-      HasSubstr("must be explicitly laid out with ArrayStride decorations"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("must be explicitly laid out with ArrayStride or "
+                        "ArrayStrideIdEXT decorations"));
 }
 
 TEST_F(ValidateDecorations, BlockNestedStructMissingArrayStrideBad) {
@@ -1588,9 +1589,9 @@ TEST_F(ValidateDecorations, BlockNestedStructMissingArrayStrideBad) {
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateAndRetrieveValidationState());
-  EXPECT_THAT(
-      getDiagnosticString(),
-      HasSubstr("must be explicitly laid out with ArrayStride decorations"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("must be explicitly laid out with ArrayStride or "
+                        "ArrayStrideIdEXT decorations"));
 }
 
 TEST_F(ValidateDecorations, BufferBlockNestedStructMissingArrayStrideBad) {
@@ -1625,9 +1626,9 @@ TEST_F(ValidateDecorations, BufferBlockNestedStructMissingArrayStrideBad) {
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateAndRetrieveValidationState());
-  EXPECT_THAT(
-      getDiagnosticString(),
-      HasSubstr("must be explicitly laid out with ArrayStride decorations"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("must be explicitly laid out with ArrayStride or "
+                        "ArrayStrideIdEXT decorations"));
 }
 
 TEST_F(ValidateDecorations, BlockMissingMatrixStrideBad) {
@@ -1863,6 +1864,8 @@ TEST_F(ValidateDecorations, BlockStandardUniformBufferLayout) {
                OpMemberDecorate %Output 6 MatrixStride 16
                OpMemberDecorate %Output 7 Offset 128
                OpDecorate %Output Block
+               OpDecorate %dataOutput DescriptorSet 0
+               OpDecorate %dataOutput Binding 0
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
       %float = OpTypeFloat 32
@@ -2549,6 +2552,10 @@ TEST_F(ValidateDecorations, BufferBlock16bitStandardStorageBufferLayout) {
              OpMemberDecorate %SSBO16 0 Offset 0
              OpDecorate %SSBO32 BufferBlock
              OpDecorate %SSBO16 BufferBlock
+             OpDecorate %varSSBO32 DescriptorSet 0
+             OpDecorate %varSSBO32 Binding 0
+             OpDecorate %varSSBO16 DescriptorSet 0
+             OpDecorate %varSSBO16 Binding 1
      %void = OpTypeVoid
     %voidf = OpTypeFunction %void
       %u32 = OpTypeInt 32 0
@@ -3476,6 +3483,7 @@ TEST_F(ValidateDecorations, VulkanStorageBufferMissingDescriptorSetBad) {
             OpExecutionMode %1 OriginUpperLeft
 
             OpDecorate %struct Block
+            OpMemberDecorate %struct 0 Offset 0
             OpDecorate %var Binding 0
 
     %void = OpTypeVoid
@@ -3518,6 +3526,7 @@ TEST_F(ValidateDecorations, VulkanStorageBufferMissingBindingBad) {
             OpExecutionMode %1 OriginUpperLeft
 
             OpDecorate %struct Block
+            OpMemberDecorate %struct 0 Offset 0
             OpDecorate %var DescriptorSet 0
 
     %void = OpTypeVoid
@@ -3560,6 +3569,7 @@ TEST_F(ValidateDecorations,
             OpExecutionMode %1 OriginUpperLeft
 
             OpDecorate %struct Block
+            OpMemberDecorate %struct 0 Offset 0
             OpDecorate %var Binding 0
 
     %void = OpTypeVoid
@@ -3596,35 +3606,6 @@ TEST_F(ValidateDecorations,
                 "From Vulkan spec:\n"
                 "These variables must have DescriptorSet and Binding "
                 "decorations specified"));
-}
-
-TEST_F(ValidateDecorations,
-       VulkanStorageBufferMissingDescriptorAndBindingUnusedGood) {
-  std::string spirv = R"(
-            OpCapability Shader
-            OpExtension "SPV_KHR_storage_buffer_storage_class"
-            OpMemoryModel Logical GLSL450
-            OpEntryPoint Fragment %1 "main"
-            OpExecutionMode %1 OriginUpperLeft
-            OpDecorate %struct Block
-            OpMemberDecorate %struct 0 Offset 0
-
-    %void = OpTypeVoid
-  %voidfn = OpTypeFunction %void
-   %float = OpTypeFloat 32
-  %struct = OpTypeStruct %float
-     %ptr = OpTypePointer StorageBuffer %struct
-     %var = OpVariable %ptr StorageBuffer
-
-       %1 = OpFunction %void None %voidfn
-   %label = OpLabel
-            OpReturn
-            OpFunctionEnd
-)";
-
-  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_1);
-  EXPECT_EQ(SPV_SUCCESS,
-            ValidateAndRetrieveValidationState(SPV_ENV_VULKAN_1_1));
 }
 
 TEST_F(ValidateDecorations, UniformMissingDescriptorSetGood) {
@@ -3903,6 +3884,8 @@ TEST_F(ValidateDecorations, BufferBlockStandardStorageBufferLayout) {
                OpMemberDecorate %Output 6 MatrixStride 16
                OpMemberDecorate %Output 7 Offset 96
                OpDecorate %Output BufferBlock
+               OpDecorate %dataOutput DescriptorSet 0
+               OpDecorate %dataOutput Binding 0
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
       %float = OpTypeFloat 32
@@ -4036,6 +4019,8 @@ TEST_F(ValidateDecorations,
                OpMemberDecorate %Output 6 MatrixStride 16
                OpMemberDecorate %Output 7 Offset 128
                OpDecorate %Output Block
+               OpDecorate %dataOutput DescriptorSet 0
+               OpDecorate %dataOutput Binding 0
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
       %float = OpTypeFloat 32
@@ -4104,6 +4089,8 @@ TEST_F(ValidateDecorations,
                OpMemberDecorate %Output 6 MatrixStride 16
                OpMemberDecorate %Output 7 Offset 128
                OpDecorate %Output Block
+               OpDecorate %dataOutput DescriptorSet 0
+               OpDecorate %dataOutput Binding 0
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
       %float = OpTypeFloat 32
@@ -5317,6 +5304,71 @@ TEST_F(ValidateDecorations, VulkanFPRoundingModeBadMode) {
       HasSubstr("In Vulkan, the FPRoundingMode mode must only by RTE or RTZ."));
 }
 
+TEST_F(ValidateDecorations, KernelFPRoundingModeGood) {
+  std::string spirv = R"(
+               OpCapability Addresses
+               OpCapability Kernel
+               OpCapability Float64
+               OpMemoryModel Physical64 OpenCL
+               OpEntryPoint Kernel %kernel "test"
+               OpDecorate %out_float0 FPRoundingMode RTE
+               OpDecorate %out_float1 FPRoundingMode RTZ
+               OpDecorate %out_sint FPRoundingMode RTP
+               OpDecorate %out_uint FPRoundingMode RTN
+               OpDecorate %out_double FPRoundingMode RTE
+               OpDecorate %out_float2 FPRoundingMode RTZ
+       %uint = OpTypeInt 32 0
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+     %double = OpTypeFloat 64
+   %functype = OpTypeFunction %void %uint %float %double
+     %kernel = OpFunction %void None %functype
+     %in_int = OpFunctionParameter %uint
+   %in_float = OpFunctionParameter %float
+  %in_double = OpFunctionParameter %double
+      %entry = OpLabel
+ %out_float0 = OpConvertSToF %float %in_int
+ %out_float1 = OpConvertUToF %float %in_int
+   %out_sint = OpConvertFToS %uint %in_float
+   %out_uint = OpConvertFToU %uint %in_float
+ %out_double = OpFConvert %double %in_float
+ %out_float2 = OpFConvert %float %in_double
+               OpReturn
+               OpFunctionEnd
+  )";
+
+  CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_0);
+  EXPECT_EQ(SPV_SUCCESS,
+            ValidateAndRetrieveValidationState(SPV_ENV_UNIVERSAL_1_0));
+}
+
+TEST_F(ValidateDecorations, KernelFPRoundingModeBadMode) {
+  std::string spirv = R"(
+               OpCapability Addresses
+               OpCapability Kernel
+               OpMemoryModel Physical64 OpenCL
+               OpEntryPoint Kernel %kernel "test"
+               OpDecorate %out_float FPRoundingMode RTE
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+   %functype = OpTypeFunction %void %float
+     %kernel = OpFunction %void None %functype
+   %in_float = OpFunctionParameter %float
+      %entry = OpLabel
+  %out_float = OpFAdd %float %in_float %in_float
+               OpReturn
+               OpFunctionEnd
+  )";
+
+  CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_0);
+  EXPECT_EQ(SPV_ERROR_INVALID_ID,
+            ValidateAndRetrieveValidationState(SPV_ENV_UNIVERSAL_1_0));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("FPRoundingMode decoration can be applied only to a conversion "
+                "instruction to or from a floating-point type."));
+}
+
 TEST_F(ValidateDecorations, GroupDecorateTargetsDecorationGroup) {
   std::string spirv = R"(
 OpCapability Shader
@@ -5445,6 +5497,97 @@ OpFunctionEnd
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
 }
 
+// OpDecorateId
+
+TEST_F(ValidateDecorations, DecorateIdGood) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpMemoryModel Logical Simple
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+OpName %subgroupscope "subgroupscope"
+OpName %int0 "int0"
+OpName %fn "fn"
+OpDecorateId %int0 UniformId %subgroupscope
+%void = OpTypeVoid
+%float = OpTypeFloat 32
+%int = OpTypeInt 32 1
+%subgroupscope = OpConstant %int 3
+%int0 = OpConstantNull %int
+%fn = OpTypeFunction %void
+%main = OpFunction %void None %fn
+%entry = OpLabel
+OpReturn
+OpFunctionEnd
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
+  EXPECT_THAT(getDiagnosticString(), Eq(""));
+}
+
+TEST_F(ValidateDecorations, DecorateIdGroupBad) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpMemoryModel Logical Simple
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+OpName %subgroupscope "subgroupscope"
+OpName %int0 "int0"
+OpName %fn "fn"
+OpName %group "group"
+OpDecorateId %group UniformId %subgroupscope
+%group = OpDecorationGroup
+OpGroupDecorate %group %int0
+%void = OpTypeVoid
+%float = OpTypeFloat 32
+%int = OpTypeInt 32 1
+%subgroupscope = OpConstant %int 3
+%int0 = OpConstantNull %int
+%fn = OpTypeFunction %void
+%main = OpFunction %void None %fn
+%entry = OpLabel
+OpReturn
+OpFunctionEnd
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("must not be an OpDecorationGroup instruction.\n"
+                        "  OpDecorateId %group UniformId %subgroupscope"));
+}
+
+TEST_F(ValidateDecorations, DecorateIdOutOfOrderBad) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpMemoryModel Logical Simple
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+OpName %subgroupscope "subgroupscope"
+OpName %int0 "int0"
+OpName %fn "fn"
+OpDecorateId %int0 UniformId %subgroupscope
+%void = OpTypeVoid
+%float = OpTypeFloat 32
+%int = OpTypeInt 32 1
+%int0 = OpConstantNull %int
+%subgroupscope = OpConstant %int 3
+%fn = OpTypeFunction %void
+%main = OpFunction %void None %fn
+%entry = OpLabel
+OpReturn
+OpFunctionEnd
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("[%subgroupscope]' must appear earlier in the"
+                        " binary than the target\n"
+                        "  OpDecorateId %int0 UniformId %subgroupscope"));
+}
+
 // Uniform and UniformId decorations
 
 TEST_F(ValidateDecorations, UniformDecorationGood) {
@@ -5486,6 +5629,7 @@ OpName %subgroupscope "subgroupscope"
 OpName %call "call"
 OpName %myfunc "myfunc"
 OpName %int0 "int0"
+OpName %int1 "int1"
 OpName %float0 "float0"
 OpName %fn "fn"
 )") + inst +
@@ -5493,10 +5637,11 @@ OpName %fn "fn"
 %void = OpTypeVoid
 %float = OpTypeFloat 32
 %int = OpTypeInt 32 1
-%int0 = OpConstantNull %int
+%int1 = OpConstant %int 1
 %int_99 = OpConstant %int 99
 %subgroupscope = OpConstant %int 3
 %float0 = OpConstantNull %float
+%int0 = OpConstantNull %int
 %fn = OpTypeFunction %void
 %myfunc = OpFunction %void None %fn
 %myfuncentry = OpLabel
@@ -5613,7 +5758,7 @@ TEST_F(ValidateDecorations,
 
 TEST_F(ValidateDecorations, UniformDecorationWithScopeIdV14VulkanEnv) {
   const std::string spirv =
-      ShaderWithUniformLikeDecoration("OpDecorateId %int0 UniformId %int0");
+      ShaderWithUniformLikeDecoration("OpDecorateId %int0 UniformId %int1");
 
   CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_1_SPIRV_1_4);
   EXPECT_EQ(SPV_ERROR_INVALID_DATA,
@@ -6595,12 +6740,14 @@ OpFunctionEnd
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_1));
 }
 
-// NonWritable
+// NonReadable/NonWritable
 
 // Returns a SPIR-V shader module with variables in various storage classes,
-// parameterizable by which ID should be decorated as NonWritable.
-std::string ShaderWithNonWritableTarget(const std::string& target,
-                                        bool member_decorate = false) {
+// parameterizable by which ID should be decorated as NonReadable or
+// NonWritable.
+std::string ShaderWithNonReadableNonWritableTarget(
+    const std::string& target, bool member_decorate = false,
+    const std::string& decoration = "NonWritable") {
   const std::string decoration_inst =
       std::string(member_decorate ? "OpMemberDecorate " : "OpDecorate ") +
       target + (member_decorate ? " 0" : "");
@@ -6608,8 +6755,10 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
   return std::string(R"(
             OpCapability Shader
             OpCapability RuntimeDescriptorArrayEXT
+            OpCapability TensorsARM
             OpExtension "SPV_EXT_descriptor_indexing"
             OpExtension "SPV_KHR_storage_buffer_storage_class"
+            OpExtension "SPV_ARM_tensors"
             OpMemoryModel Logical GLSL450
             OpEntryPoint Vertex %main "main"
             OpName %label "label"
@@ -6629,9 +6778,9 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
             OpMemberDecorate %struct_b_rtarr 0 Offset 0
             OpDecorate %rtarr ArrayStride 4
 )") + decoration_inst +
+         " " + decoration +
 
-         R"( NonWritable
-
+         R"(
       %void = OpTypeVoid
    %void_fn = OpTypeFunction %void
      %float = OpTypeFloat 32
@@ -6646,6 +6795,8 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
  %imstor = OpTypeImage %float 2D 0 0 0 2 R32f
  ; sampled image
  %imsam = OpTypeImage %float 2D 0 0 0 1 R32f
+ ; tensor
+ %tensor = OpTypeTensorARM %float %int_2
 %array_imstor = OpTypeArray %imstor %int_2
 %rta_imstor = OpTypeRuntimeArray %imstor
 
@@ -6659,6 +6810,7 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
 %_ptr_imsam              = OpTypePointer UniformConstant %imsam
 %_ptr_array_imstor       = OpTypePointer UniformConstant %array_imstor
 %_ptr_rta_imstor         = OpTypePointer UniformConstant %rta_imstor
+%_ptr_tensor_UniformConstant = OpTypePointer UniformConstant %tensor
 
 %extra_fn = OpTypeFunction %void %float %_ptr_Private %_ptr_imstor
 
@@ -6671,6 +6823,7 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
 %var_imsam = OpVariable %_ptr_imsam UniformConstant
 %var_array_imstor = OpVariable %_ptr_array_imstor UniformConstant
 %var_rta_imstor = OpVariable %_ptr_rta_imstor UniformConstant
+%var_tensor = OpVariable %_ptr_tensor_UniformConstant UniformConstant
 
   %helper = OpFunction %void None %extra_fn
  %param_f = OpFunctionParameter %float
@@ -6690,7 +6843,7 @@ std::string ShaderWithNonWritableTarget(const std::string& target,
 }
 
 TEST_F(ValidateDecorations, NonWritableLabelTargetBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%label");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%label");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
@@ -6699,7 +6852,7 @@ TEST_F(ValidateDecorations, NonWritableLabelTargetBad) {
 }
 
 TEST_F(ValidateDecorations, NonWritableTypeTargetBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%void");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%void");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
@@ -6708,7 +6861,7 @@ TEST_F(ValidateDecorations, NonWritableTypeTargetBad) {
 }
 
 TEST_F(ValidateDecorations, NonWritableValueTargetBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%float_0");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%float_0");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
@@ -6717,7 +6870,7 @@ TEST_F(ValidateDecorations, NonWritableValueTargetBad) {
 }
 
 TEST_F(ValidateDecorations, NonWritableValueParamBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%param_f");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%param_f");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
@@ -6725,7 +6878,7 @@ TEST_F(ValidateDecorations, NonWritableValueParamBad) {
 }
 
 TEST_F(ValidateDecorations, NonWritablePointerParamButWrongTypeBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%param_p");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%param_p");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
@@ -6733,12 +6886,13 @@ TEST_F(ValidateDecorations, NonWritablePointerParamButWrongTypeBad) {
       getDiagnosticString(),
       HasSubstr(
           "Target of NonWritable decoration is invalid: must "
-          "point to a storage image, uniform block, or storage "
+          "point to a storage image, tensor variable in UniformConstant "
+          "storage class, uniform block, or storage "
           "buffer\n  %param_p = OpFunctionParameter %_ptr_Private_float"));
 }
 
 TEST_F(ValidateDecorations, NonWritablePointerParamStorageImageGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%param_pimstor");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%param_pimstor");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6746,7 +6900,7 @@ TEST_F(ValidateDecorations, NonWritablePointerParamStorageImageGood) {
 }
 
 TEST_F(ValidateDecorations, NonWritableVarStorageImageGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_imstor");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_imstor");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6754,18 +6908,20 @@ TEST_F(ValidateDecorations, NonWritableVarStorageImageGood) {
 }
 
 TEST_F(ValidateDecorations, NonWritableVarSampledImageBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_imsam");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_imsam");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_imsam"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_imsam"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarUboGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_ubo");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_ubo");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6798,7 +6954,7 @@ OpFunctionEnd
 }
 
 TEST_F(ValidateDecorations, NonWritableVarSsboInStorageBufferGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_ssbo_sb");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_ssbo_sb");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6806,7 +6962,8 @@ TEST_F(ValidateDecorations, NonWritableVarSsboInStorageBufferGood) {
 }
 
 TEST_F(ValidateDecorations, NonWritableMemberOfSsboInStorageBufferGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%struct_b_rtarr", true);
+  std::string spirv =
+      ShaderWithNonReadableNonWritableTarget("%struct_b_rtarr", true);
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6814,59 +6971,99 @@ TEST_F(ValidateDecorations, NonWritableMemberOfSsboInStorageBufferGood) {
 }
 
 TEST_F(ValidateDecorations, NonWritableMemberOfStructGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%simple_struct", true);
+  std::string spirv =
+      ShaderWithNonReadableNonWritableTarget("%simple_struct", true);
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
 }
 
+TEST_F(ValidateDecorations, NonWritableTensorVarUniformConstantGood) {
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_tensor");
+
+  CompileSuccessfully(spirv);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
+  EXPECT_THAT(getDiagnosticString(), Eq(""));
+}
+
+TEST_F(ValidateDecorations, NonReadableTensorVarUniformConstantGood) {
+  std::string spirv = ShaderWithNonReadableNonWritableTarget(
+      "%var_tensor", false, "NonReadable");
+
+  CompileSuccessfully(spirv);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
+  EXPECT_THAT(getDiagnosticString(), Eq(""));
+}
+
 TEST_F(ValidateDecorations, NonWritableVarWorkgroupBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_wg");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_wg");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_wg"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_wg"));
+}
+
+TEST_F(ValidateDecorations, NonReadableVarWorkgroupBad) {
+  std::string spirv =
+      ShaderWithNonReadableNonWritableTarget("%var_wg", false, "NonReadable");
+
+  CompileSuccessfully(spirv);
+  EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonReadable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_wg"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarWorkgroupV14Bad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_wg");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_wg");
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, storage "
-                        "buffer, or variable in Private or Function storage "
-                        "class\n  %var_wg"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, storage "
+                "buffer, or variable in Private or Function storage class\n  "
+                "%var_wg"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarPrivateBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_priv");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_priv");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_priv"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_priv"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarPrivateV13Bad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_priv");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_priv");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_3));
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_priv"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_priv"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarPrivateV14Good) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_priv");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_priv");
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
@@ -6874,36 +7071,41 @@ TEST_F(ValidateDecorations, NonWritableVarPrivateV14Good) {
 }
 
 TEST_F(ValidateDecorations, NonWritableVarPrivateV13TargetV14Bad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_priv");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_priv");
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_3);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_priv"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_priv"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarFunctionBad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_func");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_func");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions());
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_func"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_func"));
 }
 
 TEST_F(ValidateDecorations, NonWritableArrayGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_array_imstor");
+  std::string spirv =
+      ShaderWithNonReadableNonWritableTarget("%var_array_imstor");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
 }
 
 TEST_F(ValidateDecorations, NonWritableRuntimeArrayGood) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_rta_imstor");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_rta_imstor");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions());
@@ -6944,18 +7146,20 @@ INSTANTIATE_TEST_SUITE_P(
                 "is not valid for the Vulkan execution environment."))));
 
 TEST_F(ValidateDecorations, NonWritableVarFunctionV13Bad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_func");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_func");
 
   CompileSuccessfully(spirv);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_3));
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_func"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_func"));
 }
 
 TEST_F(ValidateDecorations, NonWritableVarFunctionV14Good) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_func");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_func");
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
@@ -6963,14 +7167,16 @@ TEST_F(ValidateDecorations, NonWritableVarFunctionV14Good) {
 }
 
 TEST_F(ValidateDecorations, NonWritableVarFunctionV13TargetV14Bad) {
-  std::string spirv = ShaderWithNonWritableTarget("%var_func");
+  std::string spirv = ShaderWithNonReadableNonWritableTarget("%var_func");
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_3);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
-  EXPECT_THAT(getDiagnosticString(),
-              HasSubstr("Target of NonWritable decoration is invalid: must "
-                        "point to a storage image, uniform block, or storage "
-                        "buffer\n  %var_func"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("Target of NonWritable decoration is invalid: must "
+                "point to a storage image, tensor variable in UniformConstant "
+                "storage class, uniform block, or storage "
+                "buffer\n  %var_func"));
 }
 
 TEST_F(ValidateDecorations, BufferBlockV13ValV14Good) {
@@ -7302,9 +7508,9 @@ TEST_F(ValidateDecorations, ComponentDecoration64Vec2BadVulkan) {
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateAndRetrieveValidationState(env));
   EXPECT_THAT(getDiagnosticString(),
               AnyVUID("VUID-StandaloneSpirv-Component-04922"));
-  HasSubstr(
-      "Sequence of components starting with 2 "
-      "and ending with 6 gets larger than 3");
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("Sequence of components starting with 2 "
+                        "and ending with 5 gets larger than 3"));
 }
 
 TEST_F(ValidateDecorations, ComponentDecoration64VecWideBadVulkan) {
@@ -7441,6 +7647,8 @@ OpEntryPoint GLCompute %main "main"
 OpExecutionMode %main LocalSize 1 1 1
 OpDecorate %struct Block
 OpMemberDecorate %struct 0 Offset 0
+OpDecorate %var DescriptorSet 0
+OpDecorate %var Binding 0
 %void = OpTypeVoid
 %uint = OpTypeInt 32 0
 %struct = OpTypeStruct %uint
@@ -7554,6 +7762,8 @@ OpEntryPoint GLCompute %main "main"
 OpExecutionMode %main LocalSize 1 1 1
 OpDecorate %struct Block
 OpMemberDecorate %struct 0 Offset 0
+OpDecorate %var DescriptorSet 0
+OpDecorate %var Binding 0
 %void = OpTypeVoid
 %uint = OpTypeInt 32 0
 %struct = OpTypeStruct %uint
@@ -7578,6 +7788,8 @@ OpEntryPoint GLCompute %main "main"
 OpExecutionMode %main LocalSize 1 1 1
 OpDecorate %struct BufferBlock
 OpMemberDecorate %struct 0 Offset 0
+OpDecorate %var DescriptorSet 0
+OpDecorate %var Binding 0
 %void = OpTypeVoid
 %uint = OpTypeInt 32 0
 %struct = OpTypeStruct %uint
@@ -9392,9 +9604,9 @@ OpFunctionEnd
 
   CompileSuccessfully(spirv, SPV_ENV_UNIVERSAL_1_4);
   EXPECT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_UNIVERSAL_1_4));
-  EXPECT_THAT(
-      getDiagnosticString(),
-      HasSubstr("Non-unique OpEntryPoint interface '2[%var]' is disallowed"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("In SPIR-V 1.4 or later, non-unique OpEntryPoint "
+                        "interface '2[%var]' is disallowed"));
 }
 
 TEST_F(ValidateDecorations, PhysicalStorageBufferMissingOffset) {
@@ -10243,6 +10455,7 @@ OpMemberDecorate %struct 0 Offset 0
 OpMemberDecorate %struct 1 Offset 4
 )" + set + R"(OpMemberDecorate %test_type 0 Offset 0
 OpMemberDecorate %test_type 1 Offset 1
+OpDecorate %ptr ArrayStride 16
 %void = OpTypeVoid
 %int = OpTypeInt 32 0
 %int_0 = OpConstant %int 0
@@ -10251,7 +10464,8 @@ OpMemberDecorate %test_type 1 Offset 1
 %test_val = OpConstantNull %test_type
 %ptr = OpTypeUntypedPointerKHR )" +
                             sc + R"(
-%var = OpUntypedVariableKHR %ptr )" + sc + R"( %struct
+%var = OpUntypedVariableKHR %ptr )" +
+                            sc + R"( %struct
 %void_fn = OpTypeFunction %void
 %main = OpFunction %void None %void_fn
 %entry = OpLabel
@@ -10294,6 +10508,7 @@ OpDecorate %struct Block
 OpMemberDecorate %struct 0 Offset 0
 OpMemberDecorate %struct 1 Offset 4
 )" + set + R"(OpDecorate %test_type ArrayStride 4
+OpDecorate %ptr ArrayStride 16
 %void = OpTypeVoid
 %int = OpTypeInt 32 0
 %int_0 = OpConstant %int 0
@@ -10304,7 +10519,8 @@ OpMemberDecorate %struct 1 Offset 4
 %struct = OpTypeStruct %int %int
 %ptr = OpTypeUntypedPointerKHR )" +
                             sc + R"(
-%var = OpUntypedVariableKHR %ptr )" + sc + R"( %struct
+%var = OpUntypedVariableKHR %ptr )" +
+                            sc + R"( %struct
 %void_fn = OpTypeFunction %void
 %main = OpFunction %void None %void_fn
 %entry = OpLabel
@@ -10458,8 +10674,8 @@ const std::string kNodeShaderPostlude = R"(
 %node1 = OpConstantStringAMDX "node1"
 %node2 = OpConstantStringAMDX "node2"
 %S = OpTypeStruct
-%_payloadarr_S = OpTypeNodePayloadArrayAMDX %S
 %_payloadarr_S_0 = OpTypeNodePayloadArrayAMDX %S
+%_payloadarr_S = OpTypeNodePayloadArrayAMDX %S
 %bool = OpTypeBool
 %true = OpConstantTrue %bool
 %void = OpTypeVoid
@@ -11108,6 +11324,139 @@ OpFunctionEnd
                         "larger offsets"));
   EXPECT_THAT(getDiagnosticString(),
               AnyVUID("VUID-StandaloneSpirv-OpTypeRuntimeArray-04680"));
+}
+
+TEST_F(ValidateDecorations, LongVectorUniformPass) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpCapability Int8
+OpCapability UniformAndStorageBuffer8BitAccess
+OpCapability LongVectorEXT
+
+OpExtension "SPV_KHR_8bit_storage"
+OpExtension "SPV_EXT_long_vector"
+
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %BP_main "main"
+
+OpDecorate %input0 DescriptorSet 0
+OpDecorate %input0 Binding 0
+OpDecorate %a10testtype ArrayStride 12
+OpDecorate %buf BufferBlock
+OpMemberDecorate %buf 0 Offset 0
+
+%void = OpTypeVoid
+%bool = OpTypeBool
+%u32 = OpTypeInt 32 0
+%voidf = OpTypeFunction %void
+%c_u32_10 = OpConstant %u32 10
+%vectorSizeConst = OpConstant %u32 12
+
+%scalartype = OpTypeInt 8 1
+%testtype = OpTypeVectorIdEXT %scalartype %vectorSizeConst
+
+%a10testtype = OpTypeArray %testtype %c_u32_10
+%buf = OpTypeStruct %a10testtype
+%bufptr = OpTypePointer Uniform %buf
+
+%input0 = OpVariable %bufptr Uniform
+
+
+%BP_main = OpFunction %void None %voidf
+%BP_label = OpLabel
+OpReturn
+OpFunctionEnd
+
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_0);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_0));
+}
+
+TEST_F(ValidateDecorations, LongVectorUniformSpecConstantFail) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpCapability LongVectorEXT
+
+OpExtension "SPV_EXT_long_vector"
+
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %BP_main "main"
+
+OpDecorate %input0 DescriptorSet 0
+OpDecorate %input0 Binding 0
+OpDecorate %buf BufferBlock
+OpMemberDecorate %buf 0 Offset 0
+OpDecorate %spec_const SpecId 1
+
+%void = OpTypeVoid
+%bool = OpTypeBool
+%u32 = OpTypeInt 32 0
+%voidf = OpTypeFunction %void
+%spec_const = OpSpecConstant %u32 12
+
+%scalartype = OpTypeInt 32 1
+%testtype = OpTypeVectorIdEXT %scalartype %spec_const
+
+%buf = OpTypeStruct %testtype
+%bufptr = OpTypePointer Uniform %buf
+
+%input0 = OpVariable %bufptr Uniform
+
+
+%BP_main = OpFunction %void None %voidf
+%BP_label = OpLabel
+OpReturn
+OpFunctionEnd
+
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_0);
+  ASSERT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_VULKAN_1_0));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-StandaloneSpirv-Function-12294"));
+}
+
+TEST_F(ValidateDecorations, LongVectorWorkgroupSpecConstantFail) {
+  const std::string spirv = R"(
+OpCapability Shader
+OpCapability LongVectorEXT
+OpCapability WorkgroupMemoryExplicitLayoutKHR
+OpExtension "SPV_KHR_workgroup_memory_explicit_layout"
+
+OpExtension "SPV_EXT_long_vector"
+
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %BP_main "main"
+
+OpDecorate %spec_const SpecId 1
+OpMemberDecorate %str 0 Offset 0
+OpDecorate %str Block
+
+%void = OpTypeVoid
+%bool = OpTypeBool
+%u32 = OpTypeInt 32 0
+%voidf = OpTypeFunction %void
+%spec_const = OpSpecConstant %u32 12
+
+%scalartype = OpTypeInt 32 1
+%testtype = OpTypeVectorIdEXT %scalartype %spec_const
+
+%str = OpTypeStruct %testtype
+%ptr_str_Workgroup = OpTypePointer Workgroup %str
+%var = OpVariable %ptr_str_Workgroup Workgroup
+
+%BP_main = OpFunction %void None %voidf
+%BP_label = OpLabel
+OpReturn
+OpFunctionEnd
+
+)";
+
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_3);
+  ASSERT_EQ(SPV_ERROR_INVALID_ID, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-StandaloneSpirv-Function-12294"));
 }
 
 }  // namespace

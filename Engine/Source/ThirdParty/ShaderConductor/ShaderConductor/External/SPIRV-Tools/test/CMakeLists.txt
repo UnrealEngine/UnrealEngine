@@ -103,6 +103,7 @@ set(TEST_SOURCES
   diagnostic_test.cpp
   enum_string_mapping_test.cpp
   enum_set_test.cpp
+  ext_inst.arm_motion_engine_test.cpp
   ext_inst.cldebug100_test.cpp
   ext_inst.debuginfo_test.cpp
   ext_inst.glsl_test.cpp
@@ -112,6 +113,7 @@ set(TEST_SOURCES
   ext_inst_lookup_test.cpp
   fix_word_test.cpp
   generator_magic_number_test.cpp
+  handle_unknown_opcodes_test.cpp
   hex_float_test.cpp
   hex_to_text_test.cpp
   immediate_int_test.cpp

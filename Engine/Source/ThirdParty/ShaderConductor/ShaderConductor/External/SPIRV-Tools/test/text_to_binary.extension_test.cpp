@@ -31,12 +31,12 @@ namespace {
 
 using spvtest::Concatenate;
 using spvtest::MakeInstruction;
-using utils::MakeVector;
 using spvtest::TextToBinaryTest;
 using ::testing::Combine;
 using ::testing::Eq;
 using ::testing::Values;
 using ::testing::ValuesIn;
+using utils::MakeVector;
 
 // Returns a generator of common Vulkan environment values to be tested.
 std::vector<spv_target_env> CommonVulkanEnvs() {
@@ -858,41 +858,42 @@ INSTANTIATE_TEST_SUITE_P(
             {"OpExtension \"SPV_NV_shader_subgroup_partitioned\"\n",
              MakeInstruction(spv::Op::OpExtension,
                              MakeVector("SPV_NV_shader_subgroup_partitioned"))},
-            {"OpCapability GroupNonUniformPartitionedNV\n",
+            {"OpCapability GroupNonUniformPartitionedEXT\n",
              MakeInstruction(
                  spv::Op::OpCapability,
-                 {(uint32_t)spv::Capability::GroupNonUniformPartitionedNV})},
+                 {(uint32_t)spv::Capability::GroupNonUniformPartitionedEXT})},
             // Check the new capability's token number
-            {"OpCapability GroupNonUniformPartitionedNV\n",
+            {"OpCapability GroupNonUniformPartitionedEXT\n",
              MakeInstruction(spv::Op::OpCapability, {5297})},
-            {"%2 = OpGroupNonUniformPartitionNV %1 %3\n",
-             MakeInstruction(spv::Op::OpGroupNonUniformPartitionNV, {1, 2, 3})},
+            {"%2 = OpGroupNonUniformPartitionEXT %1 %3\n",
+             MakeInstruction(spv::Op::OpGroupNonUniformPartitionEXT,
+                             {1, 2, 3})},
             // Check the new instruction's token number
-            {"%2 = OpGroupNonUniformPartitionNV %1 %3\n",
+            {"%2 = OpGroupNonUniformPartitionEXT %1 %3\n",
              MakeInstruction(static_cast<spv::Op>(5296), {1, 2, 3})},
             // Check the new group operations
-            {"%2 = OpGroupIAdd %1 %3 PartitionedReduceNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedReduceEXT %4\n",
              MakeInstruction(
                  spv::Op::OpGroupIAdd,
-                 {1, 2, 3, (uint32_t)spv::GroupOperation::PartitionedReduceNV,
+                 {1, 2, 3, (uint32_t)spv::GroupOperation::PartitionedReduceEXT,
                   4})},
-            {"%2 = OpGroupIAdd %1 %3 PartitionedReduceNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedReduceEXT %4\n",
              MakeInstruction(spv::Op::OpGroupIAdd, {1, 2, 3, 6, 4})},
-            {"%2 = OpGroupIAdd %1 %3 PartitionedInclusiveScanNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedInclusiveScanEXT %4\n",
              MakeInstruction(
                  spv::Op::OpGroupIAdd,
                  {1, 2, 3,
                   (uint32_t)spv::GroupOperation::PartitionedInclusiveScanNV,
                   4})},
-            {"%2 = OpGroupIAdd %1 %3 PartitionedInclusiveScanNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedInclusiveScanEXT %4\n",
              MakeInstruction(spv::Op::OpGroupIAdd, {1, 2, 3, 7, 4})},
-            {"%2 = OpGroupIAdd %1 %3 PartitionedExclusiveScanNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedExclusiveScanEXT %4\n",
              MakeInstruction(
                  spv::Op::OpGroupIAdd,
                  {1, 2, 3,
-                  (uint32_t)spv::GroupOperation::PartitionedExclusiveScanNV,
+                  (uint32_t)spv::GroupOperation::PartitionedExclusiveScanEXT,
                   4})},
-            {"%2 = OpGroupIAdd %1 %3 PartitionedExclusiveScanNV %4\n",
+            {"%2 = OpGroupIAdd %1 %3 PartitionedExclusiveScanEXT %4\n",
              MakeInstruction(spv::Op::OpGroupIAdd, {1, 2, 3, 8, 4})},
         })));
 
@@ -1494,6 +1495,190 @@ INSTANTIATE_TEST_SUITE_P(
                   uint32_t(spv::Decoration::
                                SaturatedToLargestFloat8NormalConversionEXT)})},
         })));
+
+// SPV_INTEL_function_variants
+// https://github.com/intel/llvm/blob/sycl/sycl/doc/design/spirv-extensions/SPV_INTEL_function_variants.asciidoc
+INSTANTIATE_TEST_SUITE_P(
+    SPV_INTEL_function_variants, ExtensionRoundTripTest,
+    Combine(
+        Values(SPV_ENV_UNIVERSAL_1_0, SPV_ENV_UNIVERSAL_1_6),
+        ValuesIn(std::vector<AssemblyCase>{
+            {"OpExtension \"SPV_INTEL_function_variants\"\n",
+             MakeInstruction(spv::Op::OpExtension,
+                             MakeVector("SPV_INTEL_function_variants"))},
+            {"OpCapability SpecConditionalINTEL\n",
+             MakeInstruction(
+                 spv::Op::OpCapability,
+                 {(uint32_t)spv::Capability::SpecConditionalINTEL})},
+            {"OpCapability FunctionVariantsINTEL\n",
+             MakeInstruction(
+                 spv::Op::OpCapability,
+                 {(uint32_t)spv::Capability::FunctionVariantsINTEL})},
+            {"OpDecorate %1 ConditionalINTEL %2\n",
+             MakeInstruction(spv::Op::OpDecorate,
+                             {1, (uint32_t)spv::Decoration::ConditionalINTEL,
+                              2})},
+
+            {"OpConditionalExtensionINTEL %1 \"foo\"\n",
+             MakeInstruction(spv::Op::OpConditionalExtensionINTEL, {1},
+                             MakeVector("foo"))},
+
+            {"OpConditionalEntryPointINTEL %1 Kernel %2 \"foo\"\n",
+             MakeInstruction(spv::Op::OpConditionalEntryPointINTEL,
+                             {1, (uint32_t)spv::ExecutionModel::Kernel, 2},
+                             MakeVector("foo"))},
+
+            {"OpConditionalCapabilityINTEL %1 Kernel\n",
+             MakeInstruction(spv::Op::OpConditionalCapabilityINTEL,
+                             {1, (uint32_t)spv::ExecutionModel::Kernel})},
+
+            {"%2 = OpSpecConstantTargetINTEL %1 42\n",
+             MakeInstruction(spv::Op::OpSpecConstantTargetINTEL, {1, 2, 42})},
+
+            {"%2 = OpSpecConstantTargetINTEL %1 42 99\n",
+             MakeInstruction(spv::Op::OpSpecConstantTargetINTEL,
+                             {1, 2, 42, 99})},
+
+            {"%2 = OpSpecConstantTargetINTEL %1 42 99 108\n",
+             MakeInstruction(spv::Op::OpSpecConstantTargetINTEL,
+                             {1, 2, 42, 99, 108})},
+
+            {"%2 = OpSpecConstantArchitectureINTEL %1 42 99 108 72\n",
+             MakeInstruction(spv::Op::OpSpecConstantArchitectureINTEL,
+                             {1, 2, 42, 99, 108, 72})},
+
+            {"%2 = OpSpecConstantCapabilitiesINTEL %1\n",
+             MakeInstruction(spv::Op::OpSpecConstantCapabilitiesINTEL, {1, 2})},
+
+            {"%2 = OpSpecConstantCapabilitiesINTEL %1 Kernel\n",
+             MakeInstruction(spv::Op::OpSpecConstantCapabilitiesINTEL,
+                             {1, 2, (uint32_t)spv::Capability::Kernel})},
+
+            {"%2 = OpSpecConstantCapabilitiesINTEL %1 Kernel Shader\n",
+             MakeInstruction(spv::Op::OpSpecConstantCapabilitiesINTEL,
+                             {1, 2, (uint32_t)spv::Capability::Kernel,
+                              (uint32_t)spv::Capability::Shader})},
+
+            {"%2 = OpConditionalCopyObjectINTEL %1 %3 %4\n",
+             MakeInstruction(spv::Op::OpConditionalCopyObjectINTEL,
+                             {1, 2, 3, 4})},
+
+            {"%2 = OpConditionalCopyObjectINTEL %1 %3 %4 %5 %6\n",
+             MakeInstruction(spv::Op::OpConditionalCopyObjectINTEL,
+                             {1, 2, 3, 4, 5, 6})},
+
+        })));
+
+// SPV_ARM_graph
+INSTANTIATE_TEST_SUITE_P(
+    SPV_ARM_graph, ExtensionRoundTripTest,
+    Combine(Values(SPV_ENV_UNIVERSAL_1_0, SPV_ENV_UNIVERSAL_1_6,
+                   SPV_ENV_VULKAN_1_0, SPV_ENV_VULKAN_1_1, SPV_ENV_VULKAN_1_2,
+                   SPV_ENV_VULKAN_1_3, SPV_ENV_OPENCL_2_1),
+            ValuesIn(std::vector<AssemblyCase>{
+                {"OpExtension \"SPV_ARM_graph\"\n",
+                 MakeInstruction(spv::Op::OpExtension,
+                                 MakeVector("SPV_ARM_graph"))},
+                {"OpCapability GraphARM\n",
+                 MakeInstruction(spv::Op::OpCapability,
+                                 {(uint32_t)spv::Capability::GraphARM})},
+                {"%1 = OpTypeGraphARM 1 %2 %3\n",
+                 MakeInstruction(spv::Op::OpTypeGraphARM, {1, 1, 2, 3})},
+                {"%2 = OpGraphConstantARM %1 42\n",
+                 MakeInstruction(spv::Op::OpGraphConstantARM, {1, 2, 42})},
+                {"%2 = OpGraphARM %1\n",
+                 MakeInstruction(spv::Op::OpGraphARM, {1, 2})},
+                {"OpGraphEndARM\n",
+                 MakeInstruction(spv::Op::OpGraphEndARM, {})},
+                {"%2 = OpGraphInputARM %1 %3\n",
+                 MakeInstruction(spv::Op::OpGraphInputARM, {1, 2, 3})},
+                {"%2 = OpGraphInputARM %1 %3 %4\n",
+                 MakeInstruction(spv::Op::OpGraphInputARM, {1, 2, 3, 4})},
+                {"OpGraphSetOutputARM %1 %2\n",
+                 MakeInstruction(spv::Op::OpGraphSetOutputARM, {1, 2})},
+                {"OpGraphSetOutputARM %1 %2 %3\n",
+                 MakeInstruction(spv::Op::OpGraphSetOutputARM, {1, 2, 3})},
+            })));
+
+// SPV_KHR_abort
+INSTANTIATE_TEST_SUITE_P(
+    SPV_KHR_abort, ExtensionRoundTripTest,
+    Combine(Values(SPV_ENV_UNIVERSAL_1_0, SPV_ENV_UNIVERSAL_1_6,
+                   SPV_ENV_VULKAN_1_0, SPV_ENV_VULKAN_1_1, SPV_ENV_VULKAN_1_2,
+                   SPV_ENV_VULKAN_1_3),
+            ValuesIn(std::vector<AssemblyCase>{
+                {"OpExtension \"SPV_KHR_abort\"\n",
+                 MakeInstruction(spv::Op::OpExtension,
+                                 MakeVector("SPV_KHR_abort"))},
+                {"OpCapability AbortKHR\n",
+                 MakeInstruction(spv::Op::OpCapability,
+                                 {(uint32_t)spv::Capability::AbortKHR})},
+                {"OpAbortKHR %1 %2\n",
+                 MakeInstruction(spv::Op::OpAbortKHR, {1, 2})},
+            })));
+
+// SPV_KHR_constant_data
+INSTANTIATE_TEST_SUITE_P(
+    SPV_KHR_constant_data, ExtensionRoundTripTest,
+    Combine(
+        Values(SPV_ENV_UNIVERSAL_1_0, SPV_ENV_UNIVERSAL_1_6, SPV_ENV_VULKAN_1_0,
+               SPV_ENV_VULKAN_1_1, SPV_ENV_VULKAN_1_2, SPV_ENV_VULKAN_1_3),
+        ValuesIn(std::vector<AssemblyCase>{
+            {"OpExtension \"SPV_KHR_constant_data\"\n",
+             MakeInstruction(spv::Op::OpExtension,
+                             MakeVector("SPV_KHR_constant_data"))},
+            {"OpCapability ConstantDataKHR\n",
+             MakeInstruction(spv::Op::OpCapability,
+                             {(uint32_t)spv::Capability::ConstantDataKHR})},
+            {"%2 = OpConstantDataKHR %1 1718578944\n",
+             MakeInstruction(spv::Op::OpConstantDataKHR, {1, 2, 0x666F6F00})},
+            {"%2 = OpSpecConstantDataKHR %1 1718578944\n",
+             MakeInstruction(spv::Op::OpSpecConstantDataKHR,
+                             {1, 2, 0x666F6F00})},
+            {"OpDecorate %1 UTFEncodedKHR\n",
+             MakeInstruction(spv::Op::OpDecorate,
+                             {1, (uint32_t)spv::Decoration::UTFEncodedKHR})},
+
+        })));
+
+TEST_F(TextToBinaryTest, ConstantDataNonUTF) {
+  const std::string source = R"(
+               OpCapability Shader
+               OpCapability ConstantDataKHR
+               OpCapability Int8
+               OpExtension "SPV_KHR_constant_data"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+       %void = OpTypeVoid
+       %uint = OpTypeInt 32 0
+       %char = OpTypeInt 8 1
+    %uint_20 = OpConstant %uint 20
+ %char_array = OpTypeArray %char %uint_20
+               ; "abcd" where "a" is 0x61 ascii
+       %data = OpConstantDataKHR %char_array 0x10203040
+  %void_func = OpTypeFunction %void
+       %main = OpFunction %void None %void_func
+ %main_label = OpLabel
+               OpReturn
+               OpFunctionEnd
+    )";
+
+  auto context = spvContextCreate(SPV_ENV_UNIVERSAL_1_1);
+  spv_binary binary = nullptr;
+  EXPECT_EQ(SPV_SUCCESS, spvTextToBinary(context, source.c_str(), source.size(),
+                                         &binary, nullptr));
+
+  // Opcode for OpConstantDataKHR
+  EXPECT_EQ((binary->code[50] & 0x0ffffu), 5147);
+  EXPECT_EQ(((binary->code[53] & 0xff000000u) >> 24), 0x10);
+  EXPECT_EQ(((binary->code[53] & 0x00ff0000u) >> 16), 0x20);
+  EXPECT_EQ(((binary->code[53] & 0x0000ff00u) >> 8), 0x30);
+  EXPECT_EQ(((binary->code[53] & 0x000000ffu)), 0x40);
+
+  spvBinaryDestroy(binary);
+  spvContextDestroy(context);
+}
 
 }  // namespace
 }  // namespace spvtools

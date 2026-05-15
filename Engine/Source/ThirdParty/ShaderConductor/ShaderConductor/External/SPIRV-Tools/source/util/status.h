@@ -1,6 +1,4 @@
-#!/usr/bin/env node
-//
-// Copyright 2019 Google LLC
+// Copyright (c) 2025 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,19 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-"use strict";
+#ifndef SOURCE_UTIL_STATUS_H_
+#define SOURCE_UTIL_STATUS_H_
 
-const fs = require("fs");
+namespace spvtools {
+namespace utils {
 
-import SVA from "../src/sva.js";
+// The result of processing a module.
+enum class Status {
+  Failure = 0x0,
+  SuccessWithChange = 0x10,
+  SuccessWithoutChange = 0x11
+};
 
-let input = fs.readFileSync(process.argv[2], "utf-8");
-let u = SVA.assemble(input);
+}  // namespace utils
+}  // namespace spvtools
 
-if (typeof u === "string") {
-  console.log(u);
-} else {
-  fs.writeFileSync("o.sva", new Buffer(u.buffer), (err) => {
-    console.log(["ERROR", err]);
-  });
-}
+#endif  // SOURCE_UTIL_STATUS_H_
