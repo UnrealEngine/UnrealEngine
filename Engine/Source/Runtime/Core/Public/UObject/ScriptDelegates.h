@@ -606,26 +606,51 @@ private:
 		// The new implementation folds the flag into the function name so that the binary layout is unaffected for dynamic delegates without payloads
 		bool bSerializePayloadData         = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DynamicDelegatePayloads;
 		bool bPayloadDataUsesCompactFormat = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::CompactDynamicDelegatePayloads;
-		if (!bPayloadDataUsesCompactFormat)
-		{
-			Ar << D.Object << D.FunctionName;
-		}
 
 		bool bHasPayload = false;
+		bool bSavingDeadBinding = false;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 		if (bSerializePayloadData)
 		{
-#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			bHasPayload = !!D.Payload;
+		}
+
+		// Save-side dead-binding rewrite: if a payload-carrying delegate's bound object's weak pointer
+		// is dead at save time, serialize the delegate as if unbound — null Object, NAME_None
+		// FunctionName, no payload bytes — and discard the payload so it doesn't end up bound to a
+		// re-resolved (and unrelated) function on load.  The source delegate is intentionally NOT
+		// mutated; we only redirect what goes into the stream.  Restricted to the payload-carrying
+		// case so that legacy no-payload saved delegates don't drift on resave when their bound
+		// object has been GC'd — preserving Object/FunctionName keeps the binary stable for
+		// patch-friendly resaves.  Multicast already filters dead entries via IsCompactable() before
+		// invoking this path.
+		bSavingDeadBinding = Ar.IsSaving() && bHasPayload && !D.Object.Get();
+		if (bSavingDeadBinding)
+		{
+			bHasPayload = false;
+		}
 #endif
-			if (!bPayloadDataUsesCompactFormat)
+
+		// Use locals as the I/O buffers for Object/FunctionName so the dead-binding rewrite and the
+		// compact-format payload-name suffix can both rewrite what's written without mutating D.
+		// On load these become the read destinations and are copied back to D once the format-
+		// specific suffix handling has completed.  Spelt WeakPtrType (the dependent typedef) rather
+		// than FWeakObjectPtr so the type check defers to instantiation, where the trait header
+		// has resolved the full type — FWeakObjectPtr is only forward-declared in this header.
+		WeakPtrType SerializedObject = bSavingDeadBinding ? WeakPtrType() : D.Object;
+		FName SerializedFunctionName = bSavingDeadBinding ? NAME_None : D.FunctionName;
+
+		if (!bPayloadDataUsesCompactFormat)
+		{
+			Ar << SerializedObject << SerializedFunctionName;
+			if (bSerializePayloadData)
 			{
 				Ar << bHasPayload;
 			}
 		}
-
-		if (bPayloadDataUsesCompactFormat)
+		else
 		{
-			FName FunctionNameWithOptionalPayloadFlag = D.FunctionName;
+			FName FunctionNameWithOptionalPayloadFlag = SerializedFunctionName;
 			if (Ar.IsSaving())
 			{
 				if (bHasPayload)
@@ -634,14 +659,20 @@ private:
 				}
 			}
 
-			Ar << D.Object << FunctionNameWithOptionalPayloadFlag;
+			Ar << SerializedObject << FunctionNameWithOptionalPayloadFlag;
 
 			if (Ar.IsLoading())
 			{
 				FString FunctionNameWithOptionalPayloadFlagStr = FunctionNameWithOptionalPayloadFlag.ToString();
 				bHasPayload = FunctionNameWithOptionalPayloadFlagStr.RemoveFromEnd(UE_DYNAMIC_DELEGATE_PAYLOAD_FUNCTION_NAME_SUFFIX);
-				D.FunctionName = *FunctionNameWithOptionalPayloadFlagStr;
+				SerializedFunctionName = *FunctionNameWithOptionalPayloadFlagStr;
 			}
+		}
+
+		if (Ar.IsLoading())
+		{
+			D.Object = SerializedObject;
+			D.FunctionName = SerializedFunctionName;
 		}
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
@@ -746,12 +777,26 @@ private:
 		FStructuredArchive::FRecord Record = Slot.EnterRecord();
 
 		bool bHasPayload = false;
+		bool bSavingDeadBinding = false;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 		if (bSerializePayloadData)
 		{
-#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			bHasPayload = !!D.Payload;
-#endif
 		}
+
+		// Save-side dead-binding rewrite: see the matching comment in the binary archive overload.
+		bSavingDeadBinding = UnderlyingAr.IsSaving() && bHasPayload && !D.Object.Get();
+		if (bSavingDeadBinding)
+		{
+			bHasPayload = false;
+		}
+#endif
+
+		// Locals act as the I/O buffer for Object/FunctionName so the dead-binding rewrite and the
+		// compact-format suffix can both rewrite what's actually written without mutating D on save.
+		// See the binary overload for why this is WeakPtrType rather than FWeakObjectPtr.
+		WeakPtrType SerializedObject = bSavingDeadBinding ? WeakPtrType() : D.Object;
+		FName SerializedFunctionName = bSavingDeadBinding ? NAME_None : D.FunctionName;
 
 		// For text-format archives, payload presence is expressed structurally via TryEnterField
 		// and the function name is always clean.  For binary-format archives, we use the function
@@ -759,7 +804,7 @@ private:
 		if (bPayloadDataUsesCompactFormat && !UnderlyingAr.IsTextFormat())
 		{
 			// Binary structured path — same suffix approach as the binary operator<<
-			FName FunctionNameWithOptionalPayloadFlag = D.FunctionName;
+			FName FunctionNameWithOptionalPayloadFlag = SerializedFunctionName;
 			if (UnderlyingAr.IsSaving())
 			{
 				if (bHasPayload)
@@ -768,19 +813,25 @@ private:
 				}
 			}
 
-			Record << SA_VALUE(TEXT("Object"), D.Object) << SA_VALUE(TEXT("FunctionName"), FunctionNameWithOptionalPayloadFlag);
+			Record << SA_VALUE(TEXT("Object"), SerializedObject) << SA_VALUE(TEXT("FunctionName"), FunctionNameWithOptionalPayloadFlag);
 
 			if (UnderlyingAr.IsLoading())
 			{
 				FString FunctionNameWithOptionalPayloadFlagStr = FunctionNameWithOptionalPayloadFlag.ToString();
 				bHasPayload = FunctionNameWithOptionalPayloadFlagStr.RemoveFromEnd(UE_DYNAMIC_DELEGATE_PAYLOAD_FUNCTION_NAME_SUFFIX);
-				D.FunctionName = *FunctionNameWithOptionalPayloadFlagStr;
+				SerializedFunctionName = *FunctionNameWithOptionalPayloadFlagStr;
 			}
 		}
 		else
 		{
 			// Text format or pre-v263: clean function name, TryEnterField for payload presence
-			Record << SA_VALUE(TEXT("Object"), D.Object) << SA_VALUE(TEXT("FunctionName"), D.FunctionName);
+			Record << SA_VALUE(TEXT("Object"), SerializedObject) << SA_VALUE(TEXT("FunctionName"), SerializedFunctionName);
+		}
+
+		if (UnderlyingAr.IsLoading())
+		{
+			D.Object = SerializedObject;
+			D.FunctionName = SerializedFunctionName;
 		}
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
@@ -1011,6 +1062,18 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 		return Payload.Get();
+	}
+
+	/**
+	 * Test-only weak-pointer reset — simulates the bound object being garbage-collected by clearing
+	 * the Object weak ptr in place, without touching FunctionName / Payload.  The delegate then
+	 * looks externally identical to one whose bound UObject was destroyed.  Used by the dead-binding
+	 * save test to exercise the save-side rewrite without running GC.
+	 */
+	void KillObjectForTest()
+	{
+		FWriteAccessScope WriteScope = GetWriteAccessScope();
+		Object = WeakPtrType();
 	}
 #endif
 
