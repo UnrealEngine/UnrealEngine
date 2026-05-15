@@ -37,7 +37,14 @@ public:
 		
 #if WITH_EDITOR
 	const TSoftObjectPtr<UWorld>& GetWorldAsset() const { return WorldAsset; }
-			
+
+	// Remove the container path from overrides.
+	void RemoveContainerOverride(const FActorContainerPath& InContainerPath) { PropertyOverridesPerContainer.Remove(InContainerPath); }
+
+	// Remove ActorOverrides under InContainerPath whose actor GUIDs are not present in InActorDescs.
+	// If pruning leaves no remaining ActorOverrides at the path, the container entry itself is removed.
+	void PruneStaleActorOverrides(const FActorContainerPath& InContainerPath, const TMap<FGuid, TSharedPtr<class FWorldPartitionActorDesc>>& InActorDescs);
+
 private:
 	// Begin UWorldPartitionPropertyOverride Interface
 	using UWorldPartitionPropertyOverride::ApplyPropertyOverrides;
