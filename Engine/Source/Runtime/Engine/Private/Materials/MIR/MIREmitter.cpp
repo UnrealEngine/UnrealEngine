@@ -2161,6 +2161,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 		case UO_Abs: return FGenericPlatformMath::Abs<T>(A);
 		case UO_Negate: return -A;
 		case UO_Saturate: return FMath::Clamp(A, T(0), T(1));
+		case UO_Sign: return T(A < T(0) ? -1 : (A > T(0) ? 1 : 0));
 		case BO_Add: return A + B;
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
