@@ -347,7 +347,7 @@ namespace BaselineUcasTest
 					{
 						UE_LOGF(LogIoStoreDependencyViewer, Warning,
 							"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package index %d",
-							EntryPtr, alignof(FFilePackageStoreEntry), PackageIndex);
+							EntryPtr, (int32)alignof(FFilePackageStoreEntry), PackageIndex);
 						continue;
 					}
 

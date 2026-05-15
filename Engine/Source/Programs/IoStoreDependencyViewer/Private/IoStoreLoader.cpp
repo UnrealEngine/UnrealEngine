@@ -338,7 +338,7 @@ void FIoStoreLoader::ProcessContainerHeader(const FIoContainerHeader& Header, co
 				{
 					UE_LOGF(LogIoStoreDependencyViewer, Warning,
 						"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package %ls",
-						EntryPtr, alignof(FFilePackageStoreEntry), *(*AssetPtr)->PackageName);
+						EntryPtr, (int32)alignof(FFilePackageStoreEntry), *(*AssetPtr)->PackageName);
 					continue;
 				}
 
@@ -1144,12 +1144,295 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 // LoadOnDemandContainers
 // ============================================================================
 
-bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
+FIoStoreLoader::EOnDemandTocFormat FIoStoreLoader::DetectOnDemandTocFormat(const FString& TocFilename)
+{
+	using namespace UE::IoStore::Serialization;
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	TUniquePtr<IFileHandle> FileHandle(PlatformFile.OpenRead(*TocFilename));
+	if (!FileHandle.IsValid())
+	{
+		return EOnDemandTocFormat::Unknown;
+	}
+
+	// FOnDemandTocHeader is shared between V1 and V2 namespaces (V2 uses `using` alias),
+	// so reading via the V1 type is safe regardless of which version the file is.
+	V1::FOnDemandTocHeader Header;
+	if (!FileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(Header)))
+	{
+		return EOnDemandTocFormat::Unknown;
+	}
+
+	if (!Header.Signature.IsValid() || !Header.Version.IsValid())
+	{
+		return EOnDemandTocFormat::Unknown;
+	}
+
+	if (Header.Version.Minor == uint16(EOnDemandTocMinorVersion::MemoryMapped))
+	{
+		return EOnDemandTocFormat::V1_MemoryMapped;
+	}
+	if (Header.Version.Minor == uint16(EOnDemandTocMinorVersion::Partitions))
+	{
+		return EOnDemandTocFormat::V2_Partitions;
+	}
+	return EOnDemandTocFormat::Unknown;
+}
+
+template<typename ContainerViewT>
+void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath)
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	FString ContainerName = FString(ContainerView.Header.ContainerName());
+
+	if (ContainerView.ChunkIds.Num() != ContainerView.ChunkEntries.Num())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "  Container %ls has mismatched ChunkIds (%d) and ChunkEntries (%d) counts",
+			*ContainerName, ContainerView.ChunkIds.Num(), ContainerView.ChunkEntries.Num());
+		return;
+	}
+
+	for (int32 Idx = 0; Idx < ContainerView.ChunkIds.Num(); ++Idx)
+	{
+		const FIoChunkId& ChunkId = ContainerView.ChunkIds[Idx];
+		const auto& ChunkEntry = ContainerView.ChunkEntries[Idx];
+
+		TSharedPtr<FIoStoreAssetInfo> Asset = MakeShared<FIoStoreAssetInfo>();
+		Asset->ChunkId = ChunkId;
+		Asset->ContainerName = ContainerName;
+		Asset->Size = ChunkEntry.RawSize;
+		Asset->CompressedSize = ChunkEntry.EncodedSize;
+		Asset->bIsCompressed = (ChunkEntry.RawSize != ChunkEntry.EncodedSize);
+
+		if (MetaReader.IsValid())
+		{
+			TUtf8StringBuilder<256> FilenameBuilder;
+			FUtf8StringView ResolvedContainerName;
+			FUtf8StringView Filename = MetaReader->GetFilename(ChunkId, FilenameBuilder, ResolvedContainerName);
+			if (!Filename.IsEmpty())
+			{
+				Asset->FileName = FString(Filename);
+			}
+		}
+
+		if (Asset->FileName.IsEmpty())
+		{
+			Asset->FileName = FString::Printf(TEXT("Chunk_%s"), *LexToString(ChunkId));
+		}
+
+		{
+			FScopeLock Lock(&SharedDataLock);
+			AllAssets.Add(Asset);
+			ChunkIdToAsset.Add(Asset->ChunkId, Asset);
+		}
+	}
+
+	FIoBuffer ContainerHeaderData;
+
+	if (ContainerView.ContainerHeaderChunk.GetSize() > 0)
+	{
+		ContainerHeaderData = ContainerView.ContainerHeaderChunk;
+	}
+	else if (bUsePartialDownloads && !ZenExePath.IsEmpty())
+	{
+		FString ContainerTocPath = FPaths::Combine(DirectoryPath, ContainerName + TEXT(".utoc"));
+		if (PlatformFile.FileExists(*ContainerTocPath))
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "    Fetching container header chunk from zen for %ls", *ContainerName);
+
+			FString ContainerPath = FPaths::ChangeExtension(ContainerTocPath, TEXT(""));
+			FString TempPartCacheDir = FPaths::Combine(DirectoryPath, TEXT("PartCache"), ContainerName);
+
+			TUniquePtr<FIoStoreReaderZenBuild> TempZenReader = MakeUnique<FIoStoreReaderZenBuild>();
+			FIoStatus TempStatus = TempZenReader->Initialize(
+				ContainerPath,
+				TMap<FGuid, FAES::FAESKey>(),
+				ZenExePath,
+				OidcExePath,
+				CloudNamespace,
+				CloudBucket,
+				CloudBuildId,
+				CloudProxyUrl,
+				BaseDownloadDirectory,
+				TempPartCacheDir
+			);
+
+			if (TempStatus.IsOk())
+			{
+				FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(ContainerView.Header.ContainerId().Value(), 0, EIoChunkType::ContainerHeader);
+
+				constexpr int32 MaxZenRetries = 3;
+				for (int32 Retry = 0; Retry < MaxZenRetries; ++Retry)
+				{
+					if (Retry > 0)
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Retrying zen container header fetch (attempt %d/%d)",
+							*ContainerName, Retry + 1, MaxZenRetries);
+						FPlatformProcess::Sleep(1.0f);
+					}
+
+					TIoStatusOr<FIoBuffer> HeaderBuffer = TempZenReader->Read(ContainerHeaderChunkId, FIoReadOptions());
+					if (HeaderBuffer.IsOk())
+					{
+						ContainerHeaderData = HeaderBuffer.ConsumeValueOrDie();
+						UE_LOGF(LogIoStoreDependencyViewer, Display, "    %ls: Successfully fetched container header via zen (%llu bytes)",
+							*ContainerName, ContainerHeaderData.GetSize());
+						break;
+					}
+					else if (Retry == MaxZenRetries - 1)
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: FAILED to fetch container header via zen after %d attempts: %ls",
+							*ContainerName, MaxZenRetries, *HeaderBuffer.Status().ToString());
+					}
+					else
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Zen fetch attempt %d failed: %ls",
+							*ContainerName, Retry + 1, *HeaderBuffer.Status().ToString());
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: Zen reader initialization FAILED: %ls", *ContainerName, *TempStatus.ToString());
+			}
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No .utoc file found at '%ls'. Cannot fetch container header via zen.",
+				*ContainerName, *ContainerTocPath);
+		}
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No embedded header and partial downloads not configured (bUsePartialDownloads=%d, ZenExePath='%ls'). Container header SKIPPED.",
+			*ContainerName, (int32)bUsePartialDownloads, *ZenExePath);
+	}
+
+	if (ContainerHeaderData.GetSize() > 0)
+	{
+		FLargeMemoryReader Ar(
+			ContainerHeaderData.GetData(),
+			ContainerHeaderData.GetSize());
+
+		FIoContainerHeader ContainerHeader;
+		Ar << ContainerHeader;
+
+		if (!Ar.IsError() && !Ar.IsCriticalError() && ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+		{
+			const int64 Offset64 = ContainerHeader.SoftPackageReferencesSerialInfo.Offset;
+			const int64 Size64 = ContainerHeader.SoftPackageReferencesSerialInfo.Size;
+			const int64 EndOffset = Offset64 + Size64;
+			if (Offset64 >= 0 && Size64 > 0 && EndOffset >= Offset64 && EndOffset <= Ar.TotalSize())
+			{
+				Ar.Seek(ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
+				Ar << ContainerHeader.SoftPackageReferences;
+
+				if (!Ar.IsError() && !Ar.IsCriticalError())
+				{
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "    Loaded soft package references: %d packages",
+						ContainerHeader.SoftPackageReferences.PackageIds.Num());
+				}
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Invalid soft package reference offset or size");
+			}
+		}
+
+		if (!Ar.IsError() && !Ar.IsCriticalError())
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages",
+				ContainerHeader.PackageIds.Num());
+
+			{
+				FScopeLock Lock(&SharedDataLock);
+				ProcessContainerHeader(ContainerHeader, ContainerName);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
+		}
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No container header data available. Dependency data will be missing.", *ContainerName);
+	}
+}
+
+void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath)
 {
 	using namespace UE::IoStore::Serialization;
 	using namespace UE::IoStore::Serialization::V1;
-	using FChunkEntry = UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
 
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand TOC (V1/MemoryMapped): %ls", *TocFile);
+
+	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(TocFile);
+	if (!MaybeReader.IsOk())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load V1 on-demand TOC %ls: %ls",
+			*TocFile, *MaybeReader.Status().ToString());
+		return;
+	}
+
+	FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "V1 on-demand TOC loaded: %d containers", Reader.Containers().Num());
+
+	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
+	{
+		FOnDemandTocStorage Storage;
+		TIoStatusOr<FOnDemandContainerTocView> MaybeContainerView =
+			Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+
+		if (!MaybeContainerView.IsOk())
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read V1 container: %ls",
+				*MaybeContainerView.Status().ToString());
+			continue;
+		}
+
+		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath);
+	}
+}
+
+void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath)
+{
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V2;
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand TOC (V2/Partitions): %ls", *TocFile);
+
+	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(TocFile);
+	if (!MaybeReader.IsOk())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load V2 on-demand TOC %ls: %ls",
+			*TocFile, *MaybeReader.Status().ToString());
+		return;
+	}
+
+	FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "V2 on-demand TOC loaded: %d containers", Reader.Containers().Num());
+
+	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
+	{
+		FOnDemandTocStorage Storage;
+		TIoStatusOr<FOnDemandContainerTocView> MaybeContainerView =
+			Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+
+		if (!MaybeContainerView.IsOk())
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read V2 container: %ls",
+				*MaybeContainerView.Status().ToString());
+			continue;
+		}
+
+		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath);
+	}
+}
+
+bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
+{
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	TArray<FString> OnDemandTocFiles;
@@ -1169,210 +1452,20 @@ bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const 
 	{
 		UE::Tasks::FTask Task = UE::Tasks::Launch(TEXT("LoadOnDemandTOC"), [this, TocFile, DirectoryPath]()
 		{
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand TOC: %ls", *TocFile);
-
-			TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(TocFile);
-			if (!MaybeReader.IsOk())
+			const EOnDemandTocFormat Format = DetectOnDemandTocFormat(TocFile);
+			switch (Format)
 			{
-				UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load on-demand TOC %ls: %ls",
-					*TocFile, *MaybeReader.Status().ToString());
-				return;
-			}
-
-			FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "On-demand TOC loaded: %d containers", Reader.Containers().Num());
-
-			for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
-			{
-				FOnDemandTocStorage Storage;
-				TIoStatusOr<FOnDemandContainerTocView> MaybeContainerView =
-					Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
-
-				if (!MaybeContainerView.IsOk())
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read container: %ls",
-						*MaybeContainerView.Status().ToString());
-					continue;
-				}
-
-				FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
-				FString ContainerName = FString(ContainerView.Header.ContainerName());
-
-				if (ContainerView.ChunkIds.Num() != ContainerView.ChunkEntries.Num())
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Error, "  Container %ls has mismatched ChunkIds (%d) and ChunkEntries (%d) counts",
-						*ContainerName, ContainerView.ChunkIds.Num(), ContainerView.ChunkEntries.Num());
-					continue;
-				}
-
-				for (int32 Idx = 0; Idx < ContainerView.ChunkIds.Num(); ++Idx)
-				{
-					const FIoChunkId& ChunkId = ContainerView.ChunkIds[Idx];
-					const FChunkEntry& ChunkEntry = ContainerView.ChunkEntries[Idx];
-
-					TSharedPtr<FIoStoreAssetInfo> Asset = MakeShared<FIoStoreAssetInfo>();
-					Asset->ChunkId = ChunkId;
-					Asset->ContainerName = ContainerName;
-					Asset->Size = ChunkEntry.RawSize;
-					Asset->CompressedSize = ChunkEntry.EncodedSize;
-					Asset->bIsCompressed = (ChunkEntry.RawSize != ChunkEntry.EncodedSize);
-
-					if (MetaReader.IsValid())
-					{
-						TUtf8StringBuilder<256> FilenameBuilder;
-						FUtf8StringView ResolvedContainerName;
-						FUtf8StringView Filename = MetaReader->GetFilename(ChunkId, FilenameBuilder, ResolvedContainerName);
-						if (!Filename.IsEmpty())
-						{
-							Asset->FileName = FString(Filename);
-						}
-					}
-
-					if (Asset->FileName.IsEmpty())
-					{
-						Asset->FileName = FString::Printf(TEXT("Chunk_%s"), *LexToString(ChunkId));
-					}
-
-					{
-						FScopeLock Lock(&SharedDataLock);
-						AllAssets.Add(Asset);
-						ChunkIdToAsset.Add(Asset->ChunkId, Asset);
-					}
-				}
-
-				FIoBuffer ContainerHeaderData;
-
-				if (ContainerView.ContainerHeaderChunk.GetSize() > 0)
-				{
-					ContainerHeaderData = ContainerView.ContainerHeaderChunk;
-				}
-				else if (bUsePartialDownloads && !ZenExePath.IsEmpty())
-				{
-					FString ContainerTocPath = FPaths::Combine(DirectoryPath, ContainerName + TEXT(".utoc"));
-					if (PlatformFile.FileExists(*ContainerTocPath))
-					{
-						UE_LOGF(LogIoStoreDependencyViewer, Display, "    Fetching container header chunk from zen for %ls", *ContainerName);
-
-						FString ContainerPath = FPaths::ChangeExtension(ContainerTocPath, TEXT(""));
-						FString TempPartCacheDir = FPaths::Combine(DirectoryPath, TEXT("PartCache"), ContainerName);
-
-						TUniquePtr<FIoStoreReaderZenBuild> TempZenReader = MakeUnique<FIoStoreReaderZenBuild>();
-						FIoStatus TempStatus = TempZenReader->Initialize(
-							ContainerPath,
-							TMap<FGuid, FAES::FAESKey>(),
-							ZenExePath,
-							OidcExePath,
-							CloudNamespace,
-							CloudBucket,
-							CloudBuildId,
-							CloudProxyUrl,
-							BaseDownloadDirectory,
-							TempPartCacheDir
-						);
-
-						if (TempStatus.IsOk())
-						{
-							FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(ContainerView.Header.ContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-
-							constexpr int32 MaxZenRetries = 3;
-							for (int32 Retry = 0; Retry < MaxZenRetries; ++Retry)
-							{
-								if (Retry > 0)
-								{
-									UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Retrying zen container header fetch (attempt %d/%d)",
-										*ContainerName, Retry + 1, MaxZenRetries);
-									FPlatformProcess::Sleep(1.0f);
-								}
-
-								TIoStatusOr<FIoBuffer> HeaderBuffer = TempZenReader->Read(ContainerHeaderChunkId, FIoReadOptions());
-								if (HeaderBuffer.IsOk())
-								{
-									ContainerHeaderData = HeaderBuffer.ConsumeValueOrDie();
-									UE_LOGF(LogIoStoreDependencyViewer, Display, "    %ls: Successfully fetched container header via zen (%llu bytes)",
-										*ContainerName, ContainerHeaderData.GetSize());
-									break;
-								}
-								else if (Retry == MaxZenRetries - 1)
-								{
-									UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: FAILED to fetch container header via zen after %d attempts: %ls",
-										*ContainerName, MaxZenRetries, *HeaderBuffer.Status().ToString());
-								}
-								else
-								{
-									UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Zen fetch attempt %d failed: %ls",
-										*ContainerName, Retry + 1, *HeaderBuffer.Status().ToString());
-								}
-							}
-						}
-						else
-						{
-							UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: Zen reader initialization FAILED: %ls", *ContainerName, *TempStatus.ToString());
-						}
-					}
-					else
-					{
-						UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No .utoc file found at '%ls'. Cannot fetch container header via zen.",
-							*ContainerName, *ContainerTocPath);
-					}
-				}
-				else
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No embedded header and partial downloads not configured (bUsePartialDownloads=%d, ZenExePath='%ls'). Container header SKIPPED.",
-						*ContainerName, (int32)bUsePartialDownloads, *ZenExePath);
-				}
-
-				if (ContainerHeaderData.GetSize() > 0)
-				{
-					FLargeMemoryReader Ar(
-						ContainerHeaderData.GetData(),
-						ContainerHeaderData.GetSize());
-
-					FIoContainerHeader ContainerHeader;
-					Ar << ContainerHeader;
-
-					if (!Ar.IsError() && !Ar.IsCriticalError() && ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
-					{
-						const int64 Offset64 = ContainerHeader.SoftPackageReferencesSerialInfo.Offset;
-						const int64 Size64 = ContainerHeader.SoftPackageReferencesSerialInfo.Size;
-						const int64 EndOffset = Offset64 + Size64;
-						if (Offset64 >= 0 && Size64 > 0 && EndOffset >= Offset64 && EndOffset <= Ar.TotalSize())
-						{
-							Ar.Seek(ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
-							Ar << ContainerHeader.SoftPackageReferences;
-
-							if (!Ar.IsError() && !Ar.IsCriticalError())
-							{
-								UE_LOGF(LogIoStoreDependencyViewer, Display, "    Loaded soft package references: %d packages",
-									ContainerHeader.SoftPackageReferences.PackageIds.Num());
-							}
-						}
-						else
-						{
-							UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Invalid soft package reference offset or size");
-						}
-					}
-
-					if (!Ar.IsError() && !Ar.IsCriticalError())
-					{
-						UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages",
-							ContainerHeader.PackageIds.Num());
-
-						{
-							FScopeLock Lock(&SharedDataLock);
-							ProcessContainerHeader(ContainerHeader, ContainerName);
-						}
-					}
-					else
-					{
-						UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
-					}
-				}
-				else
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No container header data available. Dependency data will be missing.", *ContainerName);
-				}
+			case EOnDemandTocFormat::V1_MemoryMapped:
+				LoadOnDemandTocV1(TocFile, DirectoryPath);
+				break;
+			case EOnDemandTocFormat::V2_Partitions:
+				LoadOnDemandTocV2(TocFile, DirectoryPath);
+				break;
+			default:
+				UE_LOGF(LogIoStoreDependencyViewer, Warning,
+					"Skipping on-demand TOC %ls: unsupported or unrecognized format (header signature/version invalid).",
+					*TocFile);
+				break;
 			}
 		});
 

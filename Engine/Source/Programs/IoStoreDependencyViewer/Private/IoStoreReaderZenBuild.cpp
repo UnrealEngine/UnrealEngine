@@ -996,7 +996,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		// Verify size matches - if not, fail the request to prevent out-of-bounds access during decompression
 		if ((uint64)FileData.Num() != Request->Length)
 		{
-			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %d - failing request to prevent memory corruption", Request->Length, FileData.Num());
+			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %lld - failing request to prevent memory corruption", Request->Length, (int64)FileData.Num());
 			Request->bFailed = true;
 			Request->bCompleted = true;
 			if (Request->CompletionEvent)

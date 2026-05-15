@@ -200,6 +200,36 @@ private:
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
 
+	// On-demand TOC format detection + per-version loaders.
+	// V1 and V2 are separate side-by-side namespaces in the engine
+	// (UE::IoStore::Serialization::V1 / V2) with different ContainerView types,
+	// so we dispatch on the file's Header.Version.Minor and run the right reader.
+	enum class EOnDemandTocFormat : uint8
+	{
+		Unknown,
+		V1_MemoryMapped,  // Header.Version.Minor == EOnDemandTocMinorVersion::MemoryMapped (1)
+		V2_Partitions,    // Header.Version.Minor == EOnDemandTocMinorVersion::Partitions   (2, current Latest)
+	};
+
+	/** Peek a .uondemandtoc file's header and return its format. */
+	static EOnDemandTocFormat DetectOnDemandTocFormat(const FString& TocFilename);
+
+	/** Load + process all containers from a single V1 (MemoryMapped) on-demand TOC. */
+	void LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath);
+
+	/** Load + process all containers from a single V2 (Partitions) on-demand TOC. */
+	void LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath);
+
+	/**
+	 * Per-container processing shared between V1 and V2.
+	 * V2's ContainerView differs from V1's (extra PartitionEntries field), but
+	 * the fields the viewer reads (Header.ContainerName/ContainerId, ChunkIds,
+	 * ChunkEntries[i].RawSize/EncodedSize, ContainerHeaderChunk) are present
+	 * in both. Defined in the .cpp because all callers live there.
+	 */
+	template<typename ContainerViewT>
+	void ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath);
+
 	FString FindDirectoryWithTocFiles(const FString& RootDirectory);
 
 	/** Helper: build FLoadingProgressCallbacks that write to ActiveProgress (for async path). */
