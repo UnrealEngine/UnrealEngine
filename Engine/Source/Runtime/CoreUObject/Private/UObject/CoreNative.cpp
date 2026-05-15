@@ -4,6 +4,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -142,6 +143,12 @@ UClass* Z_Construct_UClass_UObject(ETypeConstructPhase)
 }
 IMPLEMENT_CLASS(UObject, 0);
 #endif
+
+static TAutoConsoleVariable<bool> CVarEnableLinkerPatchingForReinstancedExports(
+	TEXT("s.EnableLinkerPatchingForReinstancedExports"),
+	true,
+	TEXT("Enable/disable linker patching of existing exports that get moved aside during deferred subobject instancing on load.")
+);
 
 /*-----------------------------------------------------------------------------
 	FObjectInstancingGraph.
@@ -301,6 +308,7 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 							// If a property serialized a reference to an instanced subobject and it is not type-compatible with the default value that the
 							// serializing (owner) object should be referencing at this point on load, the serialized object needs to be verified against
 							// the value the instancing graph will use during subobject instancing, which gets deferred until PostLoadSubobjects() on load.
+							UObject* ExistingObject = nullptr;
 							if (IsLoadingObject()
 								&& CurrentValue == SourceSubobject
 								&& SubobjectOuter->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint)
@@ -311,7 +319,7 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								// that has not been explicitly overridden, but that was serialized on save as a default-instanced subobject. In that case,
 								// we need to check the object's type against the type that we're about to instance below. If there's a mismatch, rename
 								// the existing object out of the way, as subobject recycling will assert in that case. Any serialized data will be lost.
-								UObject* ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
+								ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
 								if (ExistingObject)
 								{
 									if (!ExistingObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)
@@ -332,7 +340,7 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 										// Keep the existing base name and scope in case some other property was overridden and serialized this reference.
 										// If nothing else winds up referencing this object after load, the export will be garbage collected (which would
 										// happen whether or not we renamed the object below - that is being done in order to free up the name for instancing).
-										// Also, don't reset the linker as this object may still be pending load/PostLoad, and we are not changing its package.
+										// Also, don't reset the linker as this object may still be pending load/PostLoad; this is handled by linker patching below.
 										FName NewName = MakeUniqueObjectName(SubobjectOuter, ExistingObject->GetClass(), SubobjectName);
 										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 									}
@@ -368,6 +376,22 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								Params.bCopyTransientsFromClassDefaults = true;
 								Params.InstanceGraph = this;
 								InstancedSubobject = StaticConstructObject_Internal(Params);
+							}
+
+							// Patch the subobject into the export table when replacing an existing object while loading
+							if (IsLoadingObject() && ExistingObject
+								&& ExistingObject != InstancedSubobject
+								&& CVarEnableLinkerPatchingForReinstancedExports.GetValueOnAnyThread())
+							{
+								if (FLinkerLoad* Linker = ExistingObject->GetLinker())
+								{
+									// This should only be happening on the game thread or for outer objects that are still in the construction loading phase.
+									check(IsInGameThread() || (IsInAsyncLoadingThread() && SubobjectOuter->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1)));
+
+									// Acquire the linker's mutex first in case this is an async load
+									UE::TUniqueLock LinkerLock(Linker->Mutex);
+									Linker->PRIVATE_PatchNewObjectIntoExport(ExistingObject->GetLinkerIndex(), InstancedSubobject);
+								}
 							}
 						}
 					}
