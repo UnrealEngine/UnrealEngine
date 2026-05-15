@@ -3,12 +3,12 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
 
 namespace UE::DerivedData
 {
 
-class IPakFileCacheStore : public ILegacyCacheStore
+class IPakFileCacheStore : public ICacheStore
 {
 public:
 	virtual void Close() = 0;

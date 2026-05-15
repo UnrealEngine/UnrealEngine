@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
 
 namespace UE::DerivedData
 {
 
-class IMemoryCacheStore : public ILegacyCacheStore
+class IMemoryCacheStore : public ICacheStore
 {
 public:
 	virtual void Delete(const FCacheKey& Key, const FSharedString& Name) = 0;

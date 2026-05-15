@@ -67,8 +67,6 @@ private:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final {}
-
 	void ExecuteOrQueue(IRequestOwner& Owner, TUniqueFunction<void (bool bCancel)>&& Function);
 
 	struct FRecord

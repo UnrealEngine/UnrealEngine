@@ -82,7 +82,7 @@ public:
 	 *
 	 * @param PakFilename Pak filename
 	 */
-	virtual ILegacyCacheStore* MountPakFile(const TCHAR* PakFilename) = 0;
+	virtual ICacheStore* MountPakFile(const TCHAR* PakFilename) = 0;
 
 	/**
 	 * Unmounts a read-only pak file.

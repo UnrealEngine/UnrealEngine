@@ -53,10 +53,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore Interface
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
 	// IMemoryCacheStore Interface
 
 	void Delete(const FCacheKey& Key, const FSharedString& Name) final;
@@ -173,11 +169,6 @@ void FMemoryCacheStore::Disable()
 	CacheRecords.Empty();
 	CacheValues.Empty();
 	CurrentCacheSize = 0;
-}
-
-void FMemoryCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 void FMemoryCacheStore::Put(
@@ -736,7 +727,7 @@ void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, con
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
 }
 
-ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	IMemoryCacheStore* Cache = nullptr;
 	CreateMemoryCacheStore(Cache, Name, Config, Owner);

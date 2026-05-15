@@ -18,7 +18,6 @@ namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
-namespace UE::DerivedData { class ILegacyCacheStore; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
@@ -201,8 +200,8 @@ class ICacheStoreOwner
 public:
 	virtual ~ICacheStoreOwner() = default;
 
-	virtual FCacheStoreIndex Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
-	virtual void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
@@ -212,7 +211,7 @@ public:
 
 	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
 
-	virtual ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
+	virtual ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
 	virtual void DestroyStats(ICacheStoreStats* Stats) = 0;
 
 	virtual void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const = 0;

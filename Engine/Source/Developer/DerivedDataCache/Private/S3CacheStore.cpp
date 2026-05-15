@@ -190,7 +190,7 @@ struct IRequestCallback
 /**
  * Backend for a read-only AWS S3 based caching service.
  **/
-class FS3CacheStore final : public ILegacyCacheStore
+class FS3CacheStore final : public ICacheStore
 {
 public:
 	/**
@@ -236,10 +236,6 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 private:
 	void GetInternal(
@@ -1053,11 +1049,6 @@ FS3CacheStore::~FS3CacheStore()
 	{
 		StoreOwner.DestroyStats(StoreStats);
 	}
-}
-
-void FS3CacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 bool FS3CacheStore::DownloadManifest(const FRootManifest& RootManifest, FFeedbackContext* Context)
@@ -1897,7 +1888,7 @@ void FS3CacheStore::GetChunksInternal(
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 #if WITH_S3_DDC_BACKEND
 	FString ManifestPath;

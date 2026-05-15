@@ -51,8 +51,8 @@ public:
 
 	// ICacheStoreOwner Interface
 
-	FCacheStoreIndex Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
-	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
+	FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
+	void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
@@ -61,7 +61,7 @@ public:
 
 	int32 AddToAsyncTaskCounter(int32 Value) final;
 
-	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
+	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
 	void DestroyStats(ICacheStoreStats* Stats) final;
 
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final;
@@ -155,7 +155,7 @@ private:
 		}
 
 		FSharedString Name;
-		ILegacyCacheStore* Cache{};
+		ICacheStore* Cache{};
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
 		TArray<FCacheStoreStats*> CacheStats;
@@ -245,8 +245,8 @@ struct FCacheStoreHierarchy::TBatchParams
 	using FGetResponse = decltype(DeclVal<FGetRequest>().MakeResponse(EStatus::Ok));
 	using FOnPutComplete = TUniqueFunction<void (FPutResponse&& Response)>;
 	using FOnGetComplete = TUniqueFunction<void (FGetResponse&& Response)>;
-	using PutFunctionType = void (ILegacyCacheStore::*)(TConstArrayView<FPutRequest>, IRequestOwner&, FOnPutComplete&&);
-	using GetFunctionType = void (ILegacyCacheStore::*)(TConstArrayView<FGetRequest>, IRequestOwner&, FOnGetComplete&&);
+	using PutFunctionType = void (ICacheStore::*)(TConstArrayView<FPutRequest>, IRequestOwner&, FOnPutComplete&&);
+	using GetFunctionType = void (ICacheStore::*)(TConstArrayView<FGetRequest>, IRequestOwner&, FOnGetComplete&&);
 	static PutFunctionType Put();
 	static GetFunctionType Get();
 	static bool HasResponseData(const FGetResponse& Response);
@@ -324,7 +324,7 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 	}
 }
 
-FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
+FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
@@ -333,7 +333,7 @@ FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCac
 	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, TArray<FCacheStoreStats*>{})};
 }
 
-void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
+void FCacheStoreHierarchy::SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
 	// Doing this as a read lock and relying on atomic access to the Nodes' CacheFlags and the hierarchy's CombinedNodeFlags
 	// to prevent a partial read/write from two concurrent executions.
@@ -432,7 +432,7 @@ void FCacheStoreHierarchy::UpdateNodeFlags()
 	}
 }
 
-ICacheStoreStats* FCacheStoreHierarchy::CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
+ICacheStoreStats* FCacheStoreHierarchy::CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
 {
 	TUniqueLock Lock(NodesMutex);
 	for (FCacheStoreNode& Node : Nodes)

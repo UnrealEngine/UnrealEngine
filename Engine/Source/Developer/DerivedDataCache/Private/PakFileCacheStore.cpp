@@ -166,10 +166,6 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
 protected:
 	void PutInternal(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -676,11 +672,6 @@ bool IPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString
 	}
 	FFileHelper::SaveStringToFile(Output, *FPaths::Combine(*FPaths::GetPath(OutputFilename), *(FPaths::GetBaseFilename(OutputFilename) + TEXT(".csv"))));
 	return true;
-}
-
-void FPakFileCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 void FPakFileCacheStore::Put(

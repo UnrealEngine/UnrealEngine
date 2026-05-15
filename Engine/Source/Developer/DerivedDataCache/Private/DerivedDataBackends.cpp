@@ -61,12 +61,12 @@ ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, 
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
 ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner);
 
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, ICacheStoreOwner& Owner);
@@ -78,7 +78,7 @@ IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* 
 class FDerivedDataBackendGraph : public FDerivedDataBackend
 {
 public:
-	using FParsedNode = ILegacyCacheStore*;
+	using FParsedNode = ICacheStore*;
 	using FParsedNodeMap = TMap<FString, FParsedNode>;
 
 	FDerivedDataBackendGraph()
@@ -206,7 +206,7 @@ private:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					if (ILegacyCacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, InParsedNodes))
+					if (ICacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, InParsedNodes))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -214,7 +214,7 @@ private:
 				}
 				else if (NodeType == TEXT("Memory"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *NodeOwner))
+					if (ICacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -249,7 +249,7 @@ private:
 				}
 				else if (NodeType == TEXT("S3"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *NodeOwner))
+					if (ICacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -257,7 +257,7 @@ private:
 				}
 				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *NodeOwner))
+					if (ICacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -265,7 +265,7 @@ private:
 				}
 				else if (NodeType == TEXT("Zen"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *NodeOwner))
+					if (ICacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -313,7 +313,7 @@ private:
 		return true;
 	}
 
-	ILegacyCacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner, FParsedNodeMap& InParsedNodes)
+	ICacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner, FParsedNodeMap& InParsedNodes)
 	{
 		FString RedirectionFileName;
 		FString RedirectionKeyName;
@@ -533,7 +533,7 @@ protected:
 		return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
 	}
 
-	virtual ILegacyCacheStore* MountPakFile(const TCHAR* PakFilename) override
+	virtual ICacheStore* MountPakFile(const TCHAR* PakFilename) override
 	{
 		IPakFileCacheStore* ReadPak = nullptr;
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(PakFilename))

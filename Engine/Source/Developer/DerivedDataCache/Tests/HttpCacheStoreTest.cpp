@@ -26,7 +26,7 @@
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* GetAnyHttpCacheStore(
+ICacheStore* GetAnyHttpCacheStore(
 	FString& OutDomain,
 	FString& OutAccessToken,
 	FString& OutNamespace);

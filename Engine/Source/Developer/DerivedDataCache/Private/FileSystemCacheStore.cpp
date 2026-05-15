@@ -856,10 +856,10 @@ struct FFileSystemCacheStoreParams
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FFileSystemCacheStore final : public ILegacyCacheStore
+class FFileSystemCacheStore final : public ICacheStore
 {
 public:
-	static ILegacyCacheStore* TryCreate(
+	static ICacheStore* TryCreate(
 		const FFileSystemCacheStoreParams& Params,
 		ICacheStoreOwner& Owner);
 
@@ -923,10 +923,6 @@ private:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete);
-
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 private:
 	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -1043,7 +1039,7 @@ private:
 	float DeactivateAtMs;
 };
 
-ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
+ICacheStore* FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
 	ICacheStoreOwner& Owner)
 {
@@ -1553,11 +1549,6 @@ bool FFileSystemCacheStore::RunSpeedTest(
 	OutWriteSpeedMBs = (bWriteTestPassed ? (TotalDataWritten / TotalWriteTime) : 0) / (1024 * 1024);
 
 	return bWriteTestPassed || bReadTestPassed;
-}
-
-void FFileSystemCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 void FFileSystemCacheStore::Put(
@@ -3196,7 +3187,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);

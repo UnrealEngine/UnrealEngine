@@ -239,7 +239,7 @@ struct FHttpCacheStoreParams
 /**
  * Backend for a HTTP based caching service (Jupiter).
  */
-class FHttpCacheStore final : public ILegacyCacheStore
+class FHttpCacheStore final : public ICacheStore
 {
 public:
 	
@@ -276,8 +276,6 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 	static FHttpCacheStore* GetAny()
 	{
@@ -3143,11 +3141,6 @@ void FHttpCacheStore::GetChunkGroupAsync(
 	}
 }
 
-void FHttpCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
-}
-
 void FHttpCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -3558,7 +3551,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 }
 
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -3642,7 +3635,7 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 	return nullptr;
 }
 
-ILegacyCacheStore* GetAnyHttpCacheStore(
+ICacheStore* GetAnyHttpCacheStore(
 	FString& OutDomain,
 	FString& OutAccessToken,
 	FString& OutNamespace)

@@ -126,11 +126,6 @@ public:
 			});
 	}
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
-	{
-		GetInnerStore()->LegacyStats(OutNode);
-	}
-
 private:
 	struct FThrottlingState
 	{

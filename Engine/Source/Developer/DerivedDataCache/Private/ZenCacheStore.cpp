@@ -138,7 +138,7 @@ private:
 /**
  * Backend for a HTTP based caching service (Zen)
  */
-class FZenCacheStore final : public ILegacyCacheStore
+class FZenCacheStore final : public ICacheStore
 {
 public:
 	
@@ -199,10 +199,6 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
 
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
@@ -2288,11 +2284,6 @@ void FZenCacheStore::UpdateStatus()
 	}
 }
 
-void FZenCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
-}
-
 void FZenCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -2406,7 +2397,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("ChunksBatchSize="), ChunksBatchSize);
 }
 
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FZenCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
