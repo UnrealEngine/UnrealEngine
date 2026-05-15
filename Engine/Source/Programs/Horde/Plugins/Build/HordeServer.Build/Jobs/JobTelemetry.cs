@@ -830,8 +830,8 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// The job Id.
 		/// </summary>
-		[Column("job_id")]
-		public JobId JobId { get; init; }
+		[Column("id")]
+		public JobId Id { get; init; }
 
 		/// <summary>
 		/// The stream of the job.
@@ -927,7 +927,7 @@ namespace HordeServer.Jobs
 		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
 		public JobCreatedTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			JobId = JobId.Empty;
+			Id = JobId.Empty;
 			StreamId = new StreamId(String.Empty);
 			Args = Array.Empty<string>();
 			Change = String.Empty;
@@ -942,7 +942,7 @@ namespace HordeServer.Jobs
 		/// <param name="job">The job to base this telemetry event on.</param>
 		public JobCreatedTelemetry(IJob job) : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			JobId = job.Id;
+			Id = job.Id;
 			StreamId = job.StreamId;
 			Args = job.Arguments.ToArray();
 			AutoSubmit = job.AutoSubmit;
