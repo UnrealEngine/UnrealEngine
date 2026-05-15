@@ -22,14 +22,6 @@
 
 // File Scope Utility Functions //
 
-void OnPhysicsTypePropertyChanged(TSharedPtr<IPropertyHandle> PropertyHandle, FPhysicsAssetEditorSharedData* const SharedData)
-{
-	if (SharedData)
-	{
-		SharedData->BroadcastHierarchyChanged(); // Refresh Skeleton Tree
-	}
-}
-
 void OnGeometryPropertyPreChange(TSharedPtr<IPropertyHandle> PropertyHandle, FPhysicsAssetEditorSharedData* const SharedData)
 {
 	if (SharedData)
@@ -97,11 +89,6 @@ void FPhysicsAssetEditorBodySetupDetailsCustomization::CustomizeDetails(IDetailL
 
 	{
 		FPhysicsAssetEditorSharedData* const PhysicsAssetSharedData = SharedData;
-
-		if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UBodySetup, PhysicsType), UBodySetupCore::StaticClass()))
-		{
-			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropertyHandle, PhysicsAssetSharedData]() { OnPhysicsTypePropertyChanged(PropertyHandle, PhysicsAssetSharedData); }));
-		}
 
 		if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UBodySetup, AggGeom)))
 		{

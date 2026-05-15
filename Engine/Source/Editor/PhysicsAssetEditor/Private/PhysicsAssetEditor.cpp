@@ -430,7 +430,7 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 				}	
 			}
 
-			if (PhysAssetProperties.IsValid())
+			if (PhysAssetProperties.IsValid() && !bIsRecreatingPhysicsState)
 			{
 				PhysAssetProperties->SetObjects(Objects.Array());
 			}
@@ -596,6 +596,9 @@ void FPhysicsAssetEditor::OnFinishedChangingProperties(const FPropertyChangedEve
 		return;
 	}
 
+	// Suppress details panel rebuilds for the duration of this handler.
+	TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 	FName PropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	// Update bounds bodies and setup when bConsiderForBounds was changed
@@ -625,7 +628,15 @@ void FPhysicsAssetEditor::OnFinishedChangingProperties(const FPropertyChangedEve
 		PhysicsAssetRenderUtilities->SaveConfig();
 	}
 
-	RecreatePhysicsState();
+	// If a deferred physics asset refresh is pending flush it now.
+	if (SharedData->bDeferredPhysicsAssetRefreshPending)
+	{
+		SharedData->FlushDeferredRefreshPhysicsAsset();
+	}
+	else
+	{
+		RecreatePhysicsState();
+	}
 
 	RefreshPreviewViewport();
 }
