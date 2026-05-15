@@ -200,6 +200,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "ShaderCodeLibrary.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Misc/TransactionCommon.h"
 
@@ -2361,6 +2362,20 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ErrorsAndWarningsCollector = MakePimpl<FErrorsAndWarningsCollector>();
 #endif
+
+	// Hook the shader-library deferred deleter so that destruction of any FShaderLibraryInstance that owns
+	// FRHIShaders is bracketed by an FGlobalComponentRecreateRenderStateContext. This ensures that any
+	// systems which hold shader pointers are set to be recreated afterwards. Don't bind if we can't render.
+	if (FApp::CanEverRender())
+	{
+		UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate =
+			[](TFunctionRef<void()> DoUnload)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibraryUnload_RecreateRenderState);
+				FGlobalComponentRecreateRenderStateContext Context;
+				DoUnload();
+			};
+	}
 
 #if WITH_EDITOR
 	if(!FEngineBuildSettings::IsInternalBuild())

@@ -287,6 +287,19 @@ bool FShaderLibraryInstance::TryInsertResource(FShaderMapResource_SharedCode* In
 	return true;
 }
 
+bool FShaderLibraryInstance::HasAnyShaderRHICreated() const
+{
+	FRWScopeLock Locker(const_cast<FRWLock&>(ResourceLock), SLT_ReadOnly);
+	for (const FShaderMapResource_SharedCode* Resource : Resources)
+	{
+		if (Resource && Resource->ContainsAtLeastOneRHIShaderCreated())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval)
 {
 	if (Resource->GetNumRefs() == 0 || bForceRemoval)

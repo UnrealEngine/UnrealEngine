@@ -277,6 +277,11 @@ FCriticalSection UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFilesA
 
 FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease;
 
+namespace UE::ShaderLibrary
+{
+	RENDERCORE_API TUniqueFunction<void(TFunctionRef<void()>)> GUnloadShaderLibraryWithRenderStateRecreate;
+}
+
 FORCEINLINE FName ParseFNameCached(const FStringView& Src, TMap<uint32,FName>& NameCache)
 {
 	uint32 SrcHash = CityHash32(reinterpret_cast<const char*>(Src.GetData()), Src.Len() * sizeof(TCHAR));
@@ -2974,8 +2979,36 @@ class FDeferredShaderLibraryInstanceDeleter
 		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
 		FScopeLock ScopeLock(&Lock);
 
-		// Reset the container. This will flush the delete operations.
-		ComponentsEnqueuedForRelease.Reset();
+		if (!ComponentsEnqueuedForRelease.IsEmpty())
+		{
+			// See whether the upcoming destruction could destroy any FRHIShaders.
+			bool bAnyShaderWillBeDestroyed = false;
+			for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsEnqueuedForRelease)
+			{
+				if (const FShaderLibraryInstance* Inst = Pair.Value.Get())
+				{
+					if (Inst->HasAnyShaderRHICreated())
+					{
+						bAnyShaderWillBeDestroyed = true;
+						break;
+					}
+				}
+			}
+
+			auto DoUnload = [this]()
+			{
+				ComponentsEnqueuedForRelease.Reset();
+			};
+
+			if (bAnyShaderWillBeDestroyed && UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate)
+			{
+				UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate(DoUnload);
+			}
+			else
+			{
+				DoUnload();
+			}
+		}
 
 		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
 		if (OnEndFrameDelegateHandle.IsValid())

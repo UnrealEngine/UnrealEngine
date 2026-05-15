@@ -68,6 +68,9 @@ public:
 	/** Returns whether the specified shadermap in this library instance is considered resolved. Always true for shader libraries that represent non-IAD containers. */
 	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
 
+	/** Returns true if any FShaderMapResource owned by this instance has at least one FRHIShader created. */
+	bool HasAnyShaderRHICreated() const;
+
 public:
 	FRHIShaderLibraryRef Library;
 
