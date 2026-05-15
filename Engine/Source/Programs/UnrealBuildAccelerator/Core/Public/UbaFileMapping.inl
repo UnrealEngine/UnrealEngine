@@ -104,25 +104,36 @@ u64 ParseMappingUid(const char* str)
 	return result;
 }
 
-// Per-user directory for shm lock files. Avoids /tmp's sticky bit (can't unlink others'
-// files), umask stripping mkdir(0777) down to 0700, and systemd PrivateTmp=yes isolating
-// /tmp per service. Prefers $XDG_RUNTIME_DIR (per-user tmpfs), then $TMPDIR, then /tmp.
-// Uses pthread_once rather than a function-local static so this compiles/links without
-// libstdc++ (e.g. winegcc, which doesn't pull in __cxa_guard_acquire/_release).
+// /tmp preferred — shared so user B's GC reclaims user A's leaked shms after a crash.
+// XDG_RUNTIME_DIR per-user fallback when /tmp isn't usable (PrivateTmp=yes, sandbox, ro fs).
+// pthread_once over function-local static so this links without libstdc++ (winegcc).
 char g_lockDirBuf[256];
+bool g_lockDirShared = false;
 pthread_once_t g_lockDirOnce = PTHREAD_ONCE_INIT;
 void InitLockDir()
 {
-	const char* xdg = getenv("XDG_RUNTIME_DIR");
-	if (xdg && *xdg)
-		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks", xdg);
-	else
+	auto isUsable = [](const char* p)
 	{
-		const char* tmp = getenv("TMPDIR");
-		if (!tmp || !*tmp)
-			tmp = "/tmp";
-		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks_%u", tmp, (unsigned)getuid());
+		struct stat st;
+		return ::stat(p, &st) == 0 && S_ISDIR(st.st_mode) && access(p, R_OK|W_OK|X_OK) == 0;
+	};
+
+	const char* tmp = getenv("TMPDIR");
+	if (!tmp || !*tmp)
+		tmp = "/tmp";
+	if (isUsable(tmp))
+	{
+		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks", tmp);
+		g_lockDirShared = true;
+		return;
 	}
+	const char* xdg = getenv("XDG_RUNTIME_DIR");
+	if (xdg && *xdg && isUsable(xdg))
+	{
+		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks", xdg);
+		return;
+	}
+	snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "uba_shm_locks"); // last resort — cwd
 }
 const char* GetLockDir()
 {
@@ -136,13 +147,17 @@ bool GarbageCollectFileMappings(Logger& logger)
 	char filePath[512];
 	strcpy(filePath, GetLockDir());
 
-	// Create dir (per-user, 0700 — also survives a strict umask unchanged).
 	// Failure is fatal: without a usable lock dir we'd hand out invalid handles
 	// and the next FileMapping_Create caller would deadlock on g_mappingUidCounterLock
 	// (locked by our caller and not unlocked on the false-return path).
-	if (mkdir(filePath, 0700) == -1)
-		if (errno != EEXIST)
-			FatalError(9886, TC("Failed to create %s for memory mapping (%s)"), filePath, strerror(errno));
+	mode_t dirMode = g_lockDirShared ? 0777 : 0700;
+	if (mkdir(filePath, dirMode) == 0)
+	{
+		if (g_lockDirShared)
+			chmod(filePath, 0777); // override umask so other users can write into the shared dir
+	}
+	else if (errno != EEXIST)
+		FatalError(9886, TC("Failed to create %s for memory mapping (%s)"), filePath, strerror(errno));
 
 	// Clear out all orphaned shm_open
 	if (DIR* dir = opendir(filePath))
@@ -236,7 +251,8 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 
 		AppendPrefixAndValue(lockFilePath, GetLockDir(), uid, true);
 
-		lockFd = open(lockFilePath, O_CREAT | O_RDWR | O_NOFOLLOW | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
+		mode_t lockFileMode = g_lockDirShared ? 0666 : (S_IRUSR | S_IWUSR); // 0666 in shared mode so any user can flock/remove
+		lockFd = open(lockFilePath, O_CREAT | O_RDWR | O_NOFOLLOW | O_EXCL | O_CLOEXEC, lockFileMode);
 		if (lockFd == -1)
 		{
 			if (errno == EEXIST)
