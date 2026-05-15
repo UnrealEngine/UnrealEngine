@@ -30,7 +30,12 @@ namespace Jupiter.Implementation.Blob
 
 		private KeyspaceId GetKeyspace(NamespaceId ns)
 		{
-			return KeyspaceId.FromStoragePool(_policyResolver.GetPoliciesForNs(ns).StoragePool);
+			string storagePool = _policyResolver.GetPoliciesForNs(ns).StoragePool;
+			if (string.IsNullOrEmpty(storagePool))
+			{
+				storagePool = NamespacePolicy.DefaultStoragePoolName;
+			}
+			return KeyspaceId.FromStoragePool(storagePool);
 		}
 
 		internal static string CalculatePrefix(BlobId id)

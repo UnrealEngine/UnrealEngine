@@ -434,7 +434,7 @@ namespace Jupiter.Implementation
 								// try using the keyspace as a namespace to see if this namespace is configured to use the storage pool we are currently processing
 								NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(new NamespaceId(foundKeyspace));
 
-								string expectedStoragePoolName = string.IsNullOrEmpty(policy.StoragePool) ? "default": policy.StoragePool;
+								string expectedStoragePoolName = string.IsNullOrEmpty(policy.StoragePool) ? NamespacePolicy.DefaultStoragePoolName : policy.StoragePool;
 								if (string.Equals(expectedStoragePoolName, keyspace, StringComparison.OrdinalIgnoreCase))
 								{
 									keyspaceWasNamespace = true;
