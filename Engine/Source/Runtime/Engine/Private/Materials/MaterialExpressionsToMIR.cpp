@@ -3671,6 +3671,12 @@ void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
 {
 	if (!IsDeclarationValid())
 	{
+		// Legacy silently treats a broken named reroute usage as a disconnected input.
+		// Mirror that here and emit nothing so that downstream Inputs fall back to their pin defaults.
+		if (Em.IsCompatibilityProfile())
+		{
+			return;
+		}
 		Em.Error(TEXT("Named reroute expression does not have a valid declaration."));
 		return;
 	}
