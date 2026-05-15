@@ -2104,7 +2104,38 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				ContextPublicData.FunctionName = FunctionNames[Op.CallableIndex];
 #endif
 				Context.Factory = Factories[Op.CallableIndex];
-				(*Functions[Op.CallableIndex]->FunctionPtr)(Context, Handles, Predicates);
+				const FRigVMFunction* Function = Functions[Op.CallableIndex];
+				if (Function && Function->FunctionPtr)
+				{
+					(*Function->FunctionPtr)(Context, Handles, Predicates);
+				}
+				else
+				{
+					// Slow path: build diagnostic strings only when we actually need them.
+					const FString FunctionNameStr = GetFunctionNames().IsValidIndex(Op.CallableIndex)
+						? GetFunctionNames()[Op.CallableIndex].ToString() : TEXT("<oob>");
+					const FString FactoryNameStr = (Function && Function->Factory)
+						? Function->Factory->GetFactoryName().ToString() : TEXT("<unknown>");
+					const UObject* OuterObj = GetOuter();
+					const FString OuterClassPathStr = (OuterObj && OuterObj->GetClass())
+						? OuterObj->GetClass()->GetPathName() : TEXT("<no outer>");
+					// Skip the instruction (don't dispatch through a null pointer) but continue VM execution
+					// so the rest of the rig evaluates normally. UE_LOG fires in Shipping where ensureMsgf is compiled out.
+					const FString Message = FString::Printf(
+						TEXT("Null FunctionPtr - skipping instruction. FunctionIndex=%d, FunctionName='%s', Factory='%s', VM='%s', OwningClass='%s'."),
+						Op.CallableIndex,
+						*FunctionNameStr,
+						*FactoryNameStr,
+						*GetPathName(),
+						*OuterClassPathStr);
+					static bool bLogged = false;
+					if (!bLogged)
+					{
+						UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+						bLogged = true;
+					}
+					ensureMsgf(false, TEXT("%s"), *Message);
+				}
 
 #if WITH_EDITOR
 				if(GetDebugMemory(Context) && GetDebugMemory(Context)->Num() > 0)
