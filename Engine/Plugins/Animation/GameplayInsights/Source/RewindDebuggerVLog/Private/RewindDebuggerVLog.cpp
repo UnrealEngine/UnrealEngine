@@ -17,9 +17,11 @@
 #include "RewindDebuggerVLogSettings.h"
 #include "ToolMenus.h"
 #include "TraceServices/Model/Frames.h"
+#include "Templates/UniquePtr.h"
 #include "VisualLogEntryRenderer.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerSettings.h"
+#include "VisualLogger/VisualLoggerTypes.h"
 #include "VisualLogger/VisualLoggerUserSettings.h"
 #include "VLogRenderingActor.h"
 #include "Widgets/LogCategoryVerbositySelector.h"
@@ -67,15 +69,102 @@ public:
 		FSlateThrottleManager::Get().DisableThrottle(false);
 	}
 };
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+
+// LogLines only: shapes go through IVisualLoggerImmediateRenderSink and would double-draw if captured here.
+struct FVLogCanvasEchoPayload
+{
+	TArray<FVisualLogLine> LogLines;
+};
+
+// Restores the canvas-text echo path lost in the migration to IVisualLoggerImmediateRenderSink that covered only shapes.
+// Single-producer (FVisualLogger::Flush, game-thread) / single-consumer (OnShowDebugInfo, game-thread), so no locking.
+class FVLogCanvasEchoDevice : public FVisualLogDevice
+{
+public:
+	virtual void Serialize(const UObject*, const FName&, const FName&, const FName&, const FVisualLogEntry& InLogEntry) override
+	{
+		// Per-frame reset bounds Queue when OnShowDebugInfo cannot drain it (no primary view, headless context, etc).
+		// Flush runs once per game-thread frame, so a GFrameCounter delta detected here is sufficient to drop stale entries.
+		if (LastSerializeFrame != GFrameCounter)
+		{
+			Queue.Reset();
+			LastSerializeFrame = GFrameCounter;
+		}
+
+		if (InLogEntry.LogLines.IsEmpty())
+		{
+			return;
+		}
+		Queue.Emplace_GetRef().LogLines = InLogEntry.LogLines;
+	}
+
+	TArray<FVLogCanvasEchoPayload> Queue;
+	uint64 LastSerializeFrame = 0;
+};
+
+static TUniquePtr<FVLogCanvasEchoDevice> GCanvasEchoDevice;
+
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+} // UE::RewindDebugger::VLog
+
+bool MatchCategoryFilters(const FName& CategoryName, const ELogVerbosity::Type Verbosity)
+{
+#if UE_DEBUG_RENDERING_ENABLED
+	// Primary "Use display filters" toggle (FVisualLogger::bUseVerbosityFilterWhenRendering) is the process-wide kill-switch for the display side.
+	// When false, every per-category gate is bypassed and the trace-replay path renders everything
+	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
+	{
+		return true;
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
+	{
+		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
+	}
+	return false;
 }
 
 void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player)
 {
+	using namespace UE::RewindDebugger::VLog;
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_OnShowDebugInfo);
 	ScreenTextY = 60;
 	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
-		if (!RewindDebugger->IsPIESimulating())
+		if (RewindDebugger->IsPIESimulating())
+		{
+#if UE_DEBUG_RECORDING_USING_VLOG
+			// Drain the canvas-text echo queue (see FVLogCanvasEchoDevice).
+			// ViewActor guard ensures only the primary view drains, so secondary editor viewports do not steal the queue.
+			if (GCanvasEchoDevice.IsValid()
+				&& Canvas != nullptr
+				&& Canvas->SceneView != nullptr
+				&& Canvas->SceneView->ViewActor != nullptr)
+			{
+				const float InverseDPI = 1.f / Canvas->GetDPIScale();
+				UFont* DefaultFont = GEngine->GetMediumFont();
+				UFont* Monospace = MonospaceFont.Get();
+				for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
+				{
+					for (const FVisualLogLine& LogLine : Payload.LogLines)
+					{
+						// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both arms consistently.
+						if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
+						{
+							continue;
+						}
+						UFont* Font = (LogLine.bMonospace && Monospace != nullptr) ? Monospace : DefaultFont;
+						ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, Font, LogLine.Color) * InverseDPI;
+					}
+				}
+				GCanvasEchoDevice->Queue.Reset();
+			}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+		}
+		else
 		{
 			ObjectsVisited.Empty();
 			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
@@ -105,13 +194,22 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 
 FRewindDebuggerVLog::~FRewindDebuggerVLog()
 {
+	using namespace UE::RewindDebugger::VLog;
 	UDebugDrawService::Unregister(DelegateHandle);
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+	if (GCanvasEchoDevice.IsValid())
+	{
+		FVisualLogger::Get().RemoveDevice(GCanvasEchoDevice.Get());
+		GCanvasEchoDevice.Reset();
+	}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 	if (UToolMenus* Menus = UToolMenus::Get())
 	{
-		if (UToolMenu* CategoriesMenu = Menus->FindMenu(UE::RewindDebugger::VLog::CategoriesMenuName))
+		if (UToolMenu* CategoriesMenu = Menus->FindMenu(CategoriesMenuName))
 		{
-			CategoriesMenu->RemoveSection(UE::RewindDebugger::VLog::MenuSectionName);
+			CategoriesMenu->RemoveSection(MenuSectionName);
 		}
 	}
 
@@ -123,11 +221,12 @@ FRewindDebuggerVLog::~FRewindDebuggerVLog()
 
 void FRewindDebuggerVLog::Initialize()
 {
+	using namespace UE::RewindDebugger::VLog;
 	ToolMenuRegistrationHandle = UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]()
 		{
 			LogCategoryFilterWidget = SNew(UE::RewindDebugger::SLogCategoryFilter);
 
-			UToolMenu* CategoriesMenu = UToolMenus::Get()->ExtendMenu(UE::RewindDebugger::VLog::CategoriesMenuName);
+			UToolMenu* CategoriesMenu = UToolMenus::Get()->ExtendMenu(CategoriesMenuName);
 			TWeakPtr<UE::RewindDebugger::SLogCategoryFilter> WeakFilter = LogCategoryFilterWidget;
 			CategoriesMenu->AddDynamicSection("Visual Logger", FNewToolMenuDelegate::CreateLambda([WeakFilter](UToolMenu* InMenu)
 				{
@@ -141,7 +240,7 @@ void FRewindDebuggerVLog::Initialize()
 						// This lets the editor viewport redraw at full FPS while the user drags sliders / toggles checkboxes and see live debug-draw updates.
 						Section.AddEntry(FToolMenuEntry::InitWidget(
 							"VLog Category Filter",
-							SNew(UE::RewindDebugger::VLog::SMenuThrottleGuard)
+							SNew(SMenuThrottleGuard)
 							[
 								Filter.ToSharedRef()
 							],
@@ -162,23 +261,12 @@ void FRewindDebuggerVLog::Initialize()
 	MonospaceFont->RuntimeFontSource = ERuntimeFontSource::CoreStyleDefault;
 	MonospaceFont->LegacyFontName = FName("Mono");
 	MonospaceFont->LegacyFontSize = 9;
-}
 
-bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
-{
-#if UE_DEBUG_RENDERING_ENABLED
-	// Primary "Use display filters" toggle (FVisualLogger::bUseVerbosityFilterWhenRendering) is the process-wide kill-switch for the display side.
-	// When false, every per-category gate is bypassed and the trace-replay path renders everything
-	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
-	{
-		return true;
-	}
-#endif // UE_DEBUG_RENDERING_ENABLED
-	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
-	{
-		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
-	}
-	return false;
+#if UE_DEBUG_RECORDING_USING_VLOG
+	// Always-registered: Flush short-circuits while recording is off so Serialize is never invoked then.
+	GCanvasEchoDevice = MakeUnique<FVLogCanvasEchoDevice>();
+	FVisualLogger::Get().AddDevice(GCanvasEchoDevice.Get());
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 }
 
 // Per-category gate for the formatted-label (description) text rendered alongside each shape during trace replay.
