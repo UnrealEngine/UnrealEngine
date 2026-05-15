@@ -30,6 +30,9 @@ namespace UnrealGameSyncCmd.Commands
 
 		[CommandLine("-Update")]
 		public bool Update { get; set; }
+
+		[CommandLine("-CheckAvailableUpdates")]
+		public bool CheckAvailableUpdates { get; set; }
 	}
 
 	internal class ToolsCommand : ICommand
@@ -90,14 +93,46 @@ namespace UnrealGameSyncCmd.Commands
 			{
 				logger.LogInformation("Available Tools:");
 				logger.LogInformation("");
-				logger.LogInformation("  Id                                   | Name                                 | Enabled         | Description                                      ");
-				logger.LogInformation("  -------------------------------------| -------------------------------------| ----------------| -------------------------------------------------");
+				// Tab is the column delimiter so '|' can appear safely inside Name/Description
+				// without shifting columns when the Toolbox parser splits the row.
+				logger.LogInformation("  Id                                  \tName                                \tEnabled         \tDescription                                     \tDependencies");
+				logger.LogInformation("  ------------------------------------\t------------------------------------\t----------------\t------------------------------------------------\t------------");
 
 				IReadOnlyList<ToolInfo> enabled = toolUpdateMonitor.GetEnabledTools();
+				Dictionary<Guid, string> idToName = toolUpdateMonitor.GetTools().ToDictionary(t => t.Id, t => t.Name);
 
 				foreach (ToolInfo toolInfo in toolUpdateMonitor.GetTools().OrderBy(t => enabled.All(e => t.Id != e.Id)))
 				{
-					logger.LogInformation("  {Id,-36} | {Name,-36} | {Enabled,-16}| {Description,-48} ", toolInfo.Id, toolInfo.Name, enabled.Any(t => t.Id == toolInfo.Id), toolInfo.Description);
+					// Render dep names rather than GUIDs so the row is readable in a normal terminal;
+					// names are also the wire contract the Toolbox parser keys off.
+					string deps = String.Join(", ", toolInfo.DependsOnToolIds
+						.Select(depId => idToName.TryGetValue(depId, out string? n) ? n : depId.ToString()));
+					logger.LogInformation("  {Id,-36}\t{Name,-36}\t{Enabled,-16}\t{Description,-48}\t{Dependencies}", toolInfo.Id, toolInfo.Name, enabled.Any(t => t.Id == toolInfo.Id), toolInfo.Description, deps);
+				}
+			}
+
+			// check for available updates
+			if (options.CheckAvailableUpdates)
+			{
+				IReadOnlyList<ToolInfo> enabled = toolUpdateMonitor.GetEnabledTools();
+				int updateCount = 0;
+				foreach (ToolInfo toolInfo in toolUpdateMonitor.GetTools())
+				{
+					ToolInfo? existingTool = enabled.FirstOrDefault(x => x.Id == toolInfo.Id);
+					if (existingTool == null)
+					{
+						logger.LogInformation("  {Id,-36}\t{Name,-36}\tNot installed", toolInfo.Id, toolInfo.Name);
+					}
+					else if (!String.Equals(existingTool.Revision, toolInfo.Revision, StringComparison.OrdinalIgnoreCase))
+					{
+						logger.LogInformation("  {Id,-36}\t{Name,-36}\tUpdate available", toolInfo.Id, toolInfo.Name);
+						updateCount++;
+					}
+				}
+
+				if (updateCount == 0)
+				{
+					logger.LogInformation("All enabled tools are up to date.");
 				}
 			}
 
@@ -165,11 +200,51 @@ namespace UnrealGameSyncCmd.Commands
 					}
 				}
 
+				// Validate no remaining enabled tool depends on an uninstalled tool
+				List<ToolInfo> toolsList = toolUpdateMonitor.GetTools().ToList();
+				foreach (string id in options.Uninstall.Select(id => id.Trim()))
+				{
+					if (Guid.TryParse(id, out Guid guid) && !newEnabledTools.Contains(guid) && tools.ContainsKey(guid))
+					{
+						HashSet<Guid> resolvedEnabled = new HashSet<Guid>();
+						ToolUpdateMonitor.FindEnabledTools(newEnabledTools, toolsList, resolvedEnabled);
+						if (resolvedEnabled.Contains(guid))
+						{
+							List<string> dependents = new List<string>();
+							foreach (Guid enabledId in newEnabledTools)
+							{
+								if (tools.TryGetValue(enabledId, out ToolInfo? t) && t.DependsOnToolIds.Contains(guid))
+								{
+									dependents.Add(t.Name);
+								}
+							}
+							logger.LogError("Cannot uninstall '{Name}': required by {Dependents}", tools[guid].Name, String.Join(", ", dependents));
+							newEnabledTools.Add(guid);
+						}
+					}
+				}
+
 				if (!newEnabledTools.SequenceEqual(globalSettings.EnabledTools))
 				{
 					globalSettings.EnabledTools.Clear();
 					globalSettings.EnabledTools.UnionWith(newEnabledTools);
 					globalSettings.Save(logger);
+
+					// Notify UGS GUI of changes via IPC
+					foreach (string id in options.Install.Select(id => id.Trim()))
+					{
+						if (Guid.TryParse(id, out Guid guid) && newEnabledTools.Contains(guid))
+						{
+							ToolUpdateRequestHelper.Send(new ToolUpdateRequest(guid.ToString(), ToolUpdateAction.Installed));
+						}
+					}
+					foreach (string id in options.Uninstall.Select(id => id.Trim()))
+					{
+						if (Guid.TryParse(id, out Guid guid) && !newEnabledTools.Contains(guid))
+						{
+							ToolUpdateRequestHelper.Send(new ToolUpdateRequest(guid.ToString(), ToolUpdateAction.Uninstalled));
+						}
+					}
 
 					logger.LogInformation("Updating tools");
 					await toolUpdateMonitor.UpdateToolsAsync();

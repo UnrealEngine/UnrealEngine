@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -40,6 +41,15 @@ namespace UnrealToolbox
 		{
 			if (sender is Border border && border.DataContext is ToolsWindowItemViewModel item)
 			{
+				// Ignore taps that originated from a child Button (e.g. pin or status badge)
+				for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
+				{
+					if (v is Button)
+					{
+						return;
+					}
+				}
+
 				if (item.ShowSecondaryBadge)
 				{
 					border.Opacity = 0.4;
@@ -49,6 +59,36 @@ namespace UnrealToolbox
 				else
 				{
 					item.StatusBadgeCommand();
+				}
+			}
+		}
+
+		void OnTilePointerEntered(object? sender, PointerEventArgs e)
+		{
+			if (sender is Control control)
+			{
+				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
+				{
+					if (parent is ContentPresenter cp)
+					{
+						cp.ZIndex = 100;
+						break;
+					}
+				}
+			}
+		}
+
+		void OnTilePointerExited(object? sender, PointerEventArgs e)
+		{
+			if (sender is Control control)
+			{
+				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
+				{
+					if (parent is ContentPresenter cp)
+					{
+						cp.ZIndex = 0;
+						break;
+					}
 				}
 			}
 		}

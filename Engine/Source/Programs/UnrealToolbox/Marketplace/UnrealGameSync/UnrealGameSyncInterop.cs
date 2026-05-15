@@ -17,7 +17,8 @@ namespace UnrealToolbox
 	/// <param name="Name">Display name</param>
 	/// <param name="Description">Description text</param>
 	/// <param name="Enabled">Whether the tool is currently enabled/installed in UGS</param>
-	record class ParsedToolInfo(ToolId Id, Guid ToolGuid, string Name, string Description, bool Enabled);
+	/// <param name="DependencyNames">Display names of tools this tool depends on</param>
+	record class ParsedToolInfo(ToolId Id, Guid ToolGuid, string Name, string Description, bool Enabled, IReadOnlyList<string> DependencyNames);
 
 	/// <summary>
 	/// Update information parsed from <c>ugs tools -CheckAvailableUpdates</c> output.
@@ -130,26 +131,45 @@ namespace UnrealToolbox
 			}
 		}
 
+		// Column indices for `ugs tools -List` output. Treated as a wire contract with the CLI;
+		// keep these in sync with ToolsCommand.cs's printf format string.
+		const int IdColumn = 0;
+		const int NameColumn = 1;
+		const int EnabledColumn = 2;
+		const int DescriptionColumn = 3;
+		const int DependenciesColumn = 4;
+		const int MinColumnsLegacyFormat = 4;
+		const int MinColumnsWithDependencies = 5;
+
 		/// <summary>
 		/// Parses the tabular output from <c>ugs tools -List</c>.
-		/// Each data row has the format: <c>  {Guid} | {Name} | {Enabled} | {Description}</c>
+		/// Each data row is tab-delimited: <c>{Guid}\t{Name}\t{Enabled}\t{Description}</c>
+		/// (legacy 4-column) or <c>{Guid}\t{Name}\t{Enabled}\t{Description}\t{DepName1,DepName2,...}</c>
+		/// (5-column with comma-separated dependency names introduced alongside dep enforcement).
+		/// Tab is used as the delimiter so '|' may appear inside Name/Description without
+		/// shifting columns.
 		/// </summary>
-		static List<ParsedToolInfo> ParseToolsListOutput(string output)
+		/// <remarks>
+		/// Visibility is <c>internal</c> so unit tests can exercise the parser directly without
+		/// spawning the <c>ugs</c> process. The format is a wire contract with the UGS CLI;
+		/// regressions here silently break the dependency UI.
+		/// </remarks>
+		internal static List<ParsedToolInfo> ParseToolsListOutput(string output)
 		{
 			List<ParsedToolInfo> tools = new List<ParsedToolInfo>();
 
 			foreach (string line in output.Split('\n'))
 			{
-				string[] parts = line.Split('|');
-				if (parts.Length < 4)
+				string[] parts = line.Split('\t');
+				if (parts.Length < MinColumnsLegacyFormat)
 				{
 					continue;
 				}
 
-				string idStr = parts[0].Trim();
-				string name = parts[1].Trim();
-				string enabledStr = parts[2].Trim();
-				string description = parts[3].Trim();
+				string idStr = parts[IdColumn].Trim();
+				string name = parts[NameColumn].Trim();
+				string enabledStr = parts[EnabledColumn].Trim();
+				string description = parts[DescriptionColumn].Trim();
 
 				if (!Guid.TryParse(idStr, out Guid guid))
 				{
@@ -165,7 +185,24 @@ namespace UnrealToolbox
 
 				bool enabled = String.Equals(enabledStr, "True", StringComparison.OrdinalIgnoreCase);
 
-				tools.Add(new ParsedToolInfo(toolId, guid, name, description, enabled));
+				List<string> dependencyNames = new List<string>();
+				if (parts.Length >= MinColumnsWithDependencies)
+				{
+					string depsStr = parts[DependenciesColumn].Trim();
+					if (!String.IsNullOrEmpty(depsStr))
+					{
+						foreach (string depStr in depsStr.Split(','))
+						{
+							string trimmed = depStr.Trim();
+							if (!String.IsNullOrEmpty(trimmed))
+							{
+								dependencyNames.Add(trimmed);
+							}
+						}
+					}
+				}
+
+				tools.Add(new ParsedToolInfo(toolId, guid, name, description, enabled, dependencyNames));
 			}
 
 			return tools;
@@ -173,16 +210,20 @@ namespace UnrealToolbox
 
 		/// <summary>
 		/// Parses the tabular output from <c>ugs tools -CheckAvailableUpdates</c>.
-		/// Each data row has the format: <c>  {Guid} | {Name} | {Status}</c>
+		/// Each data row is tab-delimited: <c>{Guid}\t{Name}\t{Status}</c>
 		/// where Status is "Not installed" or "Update available".
 		/// </summary>
-		static List<ParsedToolUpdateInfo> ParseCheckUpdatesOutput(string output)
+		/// <remarks>
+		/// Visibility is <c>internal</c> so unit tests can exercise the parser directly. See
+		/// <see cref="ParseToolsListOutput"/> for the rationale.
+		/// </remarks>
+		internal static List<ParsedToolUpdateInfo> ParseCheckUpdatesOutput(string output)
 		{
 			List<ParsedToolUpdateInfo> results = new List<ParsedToolUpdateInfo>();
 
 			foreach (string line in output.Split('\n'))
 			{
-				string[] parts = line.Split('|');
+				string[] parts = line.Split('\t');
 				if (parts.Length < 3)
 				{
 					continue;

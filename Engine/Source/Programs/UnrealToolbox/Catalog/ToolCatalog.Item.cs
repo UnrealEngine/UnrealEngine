@@ -9,7 +9,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolCatalogItem
@@ -24,6 +24,8 @@ namespace UnrealToolbox
 			public ToolSourceInfo? _mainThreadSource;
 			public bool _mainThreadIsPinned;
 			public int _mainThreadPinOrder;
+			public IReadOnlyList<string> _mainThreadDependencyNames = Array.Empty<string>();
+			public IReadOnlyList<string> _mainThreadRequiredByNames = Array.Empty<string>();
 
 			// Public properties only expose main thread data
 			string IToolCatalogItem.Name => _mainThreadState.Name;
@@ -32,6 +34,8 @@ namespace UnrealToolbox
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
+			IReadOnlyList<string> IToolCatalogItem.DependencyNames => _mainThreadDependencyNames;
+			IReadOnlyList<string> IToolCatalogItem.RequiredByNames => _mainThreadRequiredByNames;
 			bool IToolCatalogItem.IsPinned => _mainThreadIsPinned;
 			int IToolCatalogItem.PinOrder => _mainThreadPinOrder;
 
@@ -63,6 +67,7 @@ namespace UnrealToolbox
 				_mainThreadSource = _state.MarketplaceSource;
 				_mainThreadIsPinned = _state.IsPinned;
 				_mainThreadPinOrder = _state.PinOrder;
+				_mainThreadDependencyNames = _state.DependencyNames ?? Array.Empty<string>();
 			}
 
 			public void NotifyChanged()

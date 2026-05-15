@@ -118,7 +118,10 @@ namespace UnrealToolbox
 			}
 		}
 
-		void UpdateMainThread()
+		// internal so tests can flush the main-thread state synchronously after
+		// SetMarketplaceTools, bypassing PostMainThreadUpdate's SynchronizationContext-aware
+		// dispatch (which async-posts under xUnit's test runner sync context).
+		internal void UpdateMainThread()
 		{
 			bool updatedCollection = false;
 			List<Item> updatedItems = new List<Item>();
@@ -137,6 +140,37 @@ namespace UnrealToolbox
 					{
 						item.UpdateMainThreadState();
 						updatedItems.Add(item);
+					}
+				}
+
+				// Compute reverse dependency mapping: for each tool, which installed tools depend on it
+				Dictionary<ToolId, List<string>> requiredByMap = new Dictionary<ToolId, List<string>>();
+				foreach (Item item in _items.Values)
+				{
+					if (item._state.Current != null && item._state.DependencyIds != null)
+					{
+						foreach (ToolId depId in item._state.DependencyIds)
+						{
+							if (!requiredByMap.TryGetValue(depId, out List<string>? list))
+							{
+								list = new List<string>();
+								requiredByMap[depId] = list;
+							}
+							list.Add(item._state.Name);
+						}
+					}
+				}
+
+				foreach (Item item in _items.Values)
+				{
+					IReadOnlyList<string> newRequiredBy = requiredByMap.TryGetValue(item.Id, out List<string>? names) ? names : Array.Empty<string>();
+					if (!newRequiredBy.SequenceEqual(item._mainThreadRequiredByNames))
+					{
+						item._mainThreadRequiredByNames = newRequiredBy;
+						if (!updatedItems.Contains(item))
+						{
+							updatedItems.Add(item);
+						}
 					}
 				}
 			}
@@ -312,6 +346,12 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
+				if (item._mainThreadRequiredByNames.Count > 0)
+				{
+					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", item._mainThreadRequiredByNames));
+					return;
+				}
+
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
 				if (item._state.Current != null)
 				{
@@ -920,21 +960,46 @@ namespace UnrealToolbox
 			PostMainThreadUpdate();
 		}
 
-		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools)
+		// internal so tests can drive the reverse-dependency mapping computed in UpdateMainThread()
+		// without spinning up the background poll loop. Callers in production are still inside
+		// the catalog (OnMarketplaceChange / UpdateAsync paths).
+		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools)
 		{
+			// Build a ToolId-to-Name lookup for resolving dependency names
+			Dictionary<ToolId, string> toolIdToName = new Dictionary<ToolId, string>();
+			foreach (MarketplaceTool t in marketplaceTools)
+			{
+				toolIdToName[t.Id] = t.Name;
+			}
+
 			lock (_workerThreadLockObject)
 			{
 				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
 				foreach (MarketplaceTool tool in marketplaceTools)
 				{
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
+					List<string>? depNames = null;
+					if (tool.DependencyIds != null && tool.DependencyIds.Count > 0)
+					{
+						depNames = new List<string>();
+						foreach (ToolId depId in tool.DependencyIds)
+						{
+							if (toolIdToName.TryGetValue(depId, out string? depName))
+							{
+								depNames.Add(depName);
+							}
+						}
+					}
+
+					IReadOnlyList<ToolId>? depIds = tool.DependencyIds;
+
 					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
-						item._state = item._state with { Name = tool.Name, Description = tool.Description, MsiProductId = tool.MsiProductId, LatestMarketplace = latestDeployment, MarketplaceSource = tool.Source };
+						item._state = item._state with { Name = tool.Name, Description = tool.Description, MsiProductId = tool.MsiProductId, LatestMarketplace = latestDeployment, MarketplaceSource = tool.Source, DependencyNames = depNames, DependencyIds = depIds };
 					}
 					else
 					{
-						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source));
+						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds));
 						newItems[item.Id] = item;
 					}
 

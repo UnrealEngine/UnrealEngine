@@ -93,6 +93,19 @@ namespace UnrealToolbox
 			}
 		}
 
+		public void OpenSettings()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return;
+			}
+
+			// App.WaitForEvents owns this named event and opens the Settings window when signaled;
+			// going through the event avoids a direct dependency on App's internal OpenSettings.
+			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
+			settingsEvent.Set();
+		}
+
 		partial void OnSearchTextChanged(string value)
 		{
 			ApplyFilter();
@@ -175,6 +188,7 @@ namespace UnrealToolbox
 		void OnItemSourceMayHaveChanged()
 		{
 			RebuildSourceOptions();
+			ApplyFilter();
 		}
 
 		void RebuildSourceOptions()
@@ -295,16 +309,20 @@ namespace UnrealToolbox
 							availableCount++;
 						}
 
-						if (MatchesTab(itemViewModel))
-						{
-							matched.Add(itemViewModel);
-						}
+						itemViewModel.IsTabDimmed = !MatchesTab(itemViewModel);
+						matched.Add(itemViewModel);
 					}
 				}
 			}
 
 			matched.Sort((a, b) =>
 			{
+				// Active (matching tab) items first, dimmed items last
+				int dimCompare = a.IsTabDimmed.CompareTo(b.IsTabDimmed);
+				if (dimCompare != 0)
+				{
+					return dimCompare;
+				}
 				if (a.IsPinned != b.IsPinned)
 				{
 					return b.IsPinned.CompareTo(a.IsPinned);

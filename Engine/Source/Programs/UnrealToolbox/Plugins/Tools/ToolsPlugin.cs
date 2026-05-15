@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 
 namespace UnrealToolbox.Plugins.Tools
@@ -60,9 +61,12 @@ namespace UnrealToolbox.Plugins.Tools
 
 			if (_toolsWindow != null)
 			{
-				_toolsWindow.Close();
-				_toolsWindow.Dispose();
-				_toolsWindow = null;
+				await Dispatcher.UIThread.InvokeAsync(() =>
+				{
+					_toolsWindow.Close();
+					_toolsWindow.Dispose();
+					_toolsWindow = null;
+				});
 			}
 		}
 	}

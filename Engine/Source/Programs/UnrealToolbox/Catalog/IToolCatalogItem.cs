@@ -46,6 +46,17 @@ namespace UnrealToolbox
 		ToolSourceInfo? Source { get; }
 
 		/// <summary>
+		/// Display names of tools this tool depends on
+		/// </summary>
+		IReadOnlyList<string> DependencyNames { get; }
+
+		/// <summary>
+		/// Display names of installed tools that depend on this tool.
+		/// When non-empty, this tool cannot be uninstalled.
+		/// </summary>
+		IReadOnlyList<string> RequiredByNames { get; }
+
+		/// <summary>
 		/// Whether this tool is pinned by the user
 		/// </summary>
 		bool IsPinned { get; }

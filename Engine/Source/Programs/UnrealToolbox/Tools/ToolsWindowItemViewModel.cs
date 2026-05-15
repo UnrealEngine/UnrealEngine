@@ -95,19 +95,19 @@ namespace UnrealToolbox
 		static readonly SolidColorBrush s_runBrush = new SolidColorBrush(Color.Parse("#038387"));
 		static readonly SolidColorBrush s_transparentBrush = new SolidColorBrush(Colors.Transparent);
 		static readonly SolidColorBrush s_pinnedBrush = new SolidColorBrush(Color.Parse("#744DA9"));
-		static readonly SolidColorBrush s_unpinnedBrush = new SolidColorBrush(Color.Parse("#6B6B6B"));
-		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#2DD4BF"));
-		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#A78BFA"));
-		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
-		static readonly IBrush s_hordeTintBrush = CreateCornerGradient(Color.Parse("#802DD4BF"));
-		static readonly IBrush s_ugsTintBrush = CreateCornerGradient(Color.Parse("#80A78BFA"));
-		static readonly IBrush s_githubTintBrush = CreateCornerGradient(Color.Parse("#80FBBF24"));
+		static readonly SolidColorBrush s_unpinnedBrush = new SolidColorBrush(Color.Parse("#4A4A4A"));
+		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#0E9384"));
+		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#7C3AED"));
+		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#D97706"));
+		static readonly IBrush s_hordeTintBrush = CreateCornerGradient(Color.Parse("#A02DD4BF"));
+		static readonly IBrush s_ugsTintBrush = CreateCornerGradient(Color.Parse("#A0A78BFA"));
+		static readonly IBrush s_githubTintBrush = CreateCornerGradient(Color.Parse("#A0FBBF24"));
 
 		static LinearGradientBrush CreateCornerGradient(Color color)
 		{
 			LinearGradientBrush brush = new LinearGradientBrush();
 			brush.StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative);
-			brush.EndPoint = new RelativePoint(0.35, 0.35, RelativeUnit.Relative);
+			brush.EndPoint = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
 			brush.GradientStops.Add(new GradientStop(color, 0));
 			brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
 			return brush;
@@ -136,6 +136,18 @@ namespace UnrealToolbox
 		string _description = String.Empty;
 
 		[ObservableProperty]
+		string _dependencyText = String.Empty;
+
+		[ObservableProperty]
+		bool _showDependencies;
+
+		[ObservableProperty]
+		string _requiredByText = String.Empty;
+
+		[ObservableProperty]
+		bool _showRequiredBy;
+
+		[ObservableProperty]
 		string _status = String.Empty;
 
 		[ObservableProperty]
@@ -152,6 +164,12 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showRemove;
+
+		[ObservableProperty]
+		bool _canRemove = true;
+
+		[ObservableProperty]
+		string _removeTooltip = "Remove";
 
 		[ObservableProperty]
 		bool _showRun;
@@ -228,10 +246,28 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		bool _showGridBadge;
 
+		[ObservableProperty]
+		string _gridTooltip = String.Empty;
+
+		[ObservableProperty]
+		bool _isTabDimmed;
+
 		void UpdateFromModel()
 		{
 			Name = PreventHyphenBreak(SplitCamelCase(_item.Name));
 			Description = PreventHyphenBreak(_item.Description);
+
+			IReadOnlyList<string> depNames = _item.DependencyNames;
+			if (depNames.Count > 0)
+			{
+				DependencyText = "Requires: " + String.Join(", ", depNames.Select(n => SplitCamelCase(n)));
+				ShowDependencies = true;
+			}
+			else
+			{
+				DependencyText = String.Empty;
+				ShowDependencies = false;
+			}
 
 			PendingToolDeploymentInfo? pending = _item.Pending;
 			if (pending != null)
@@ -269,6 +305,21 @@ namespace UnrealToolbox
 			ShowAdd = _item.Latest != null && _item.Current == null;
 			ShowUpdate = _item.Latest != null && _item.Current != null && _item.Latest.Id != _item.Current.Id;
 			ShowRemove = _item.Current != null;
+			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
+			CanRemove = requiredBy.Count == 0;
+			RemoveTooltip = requiredBy.Count > 0
+				? "Required by " + String.Join(", ", requiredBy.Select(n => SplitCamelCase(n)))
+				: "Remove";
+			if (requiredBy.Count > 0)
+			{
+				RequiredByText = "Required by: " + String.Join(", ", requiredBy.Select(n => SplitCamelCase(n)));
+				ShowRequiredBy = true;
+			}
+			else
+			{
+				RequiredByText = String.Empty;
+				ShowRequiredBy = false;
+			}
 			ShowRun = _item.Current != null && _item.Current.Config.RunCommand != null;
 
 			ToolSourceInfo? source = _item.Source;
@@ -386,6 +437,21 @@ namespace UnrealToolbox
 			PinOrder = _item.PinOrder;
 			PinBadgeText = _item.IsPinned ? "Unpin" : "Pin";
 			PinBadgeBrush = _item.IsPinned ? s_pinnedBrush : s_unpinnedBrush;
+
+			// Build combined tooltip for grid tiles
+			StringBuilder tipBuilder = new StringBuilder();
+			tipBuilder.Append(Description);
+			if (ShowDependencies)
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append(DependencyText);
+			}
+			if (ShowRequiredBy)
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append(RequiredByText);
+			}
+			GridTooltip = tipBuilder.ToString();
 		}
 
 		string ComputeRawVersionText()
@@ -521,7 +587,12 @@ namespace UnrealToolbox
 			=> _item.Install();
 
 		public void Remove()
-			=> _item.Uninstall();
+		{
+			if (CanRemove)
+			{
+				_item.Uninstall();
+			}
+		}
 
 		public void Update()
 			=> _item.Install();

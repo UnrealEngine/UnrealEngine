@@ -19,6 +19,11 @@ namespace UnrealToolbox.Plugins.Tools
 			_autoUpdate = plugin?.ToolCatalog.AutoUpdate ?? true;
 		}
 
+		public void OpenTools()
+		{
+			_plugin?.OpenTools();
+		}
+
 		protected override void OnPropertyChanged(PropertyChangedEventArgs e)
 		{
 			base.OnPropertyChanged(e);

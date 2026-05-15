@@ -16,14 +16,16 @@ namespace UnrealToolbox
 	/// <see cref="IToolMarketplace"/> implementation that discovers tools
 	/// by delegating to the <c>ugs tools</c> CLI command.
 	/// </summary>
-	class UnrealGameSyncMarketplace : IToolMarketplace
+	class UnrealGameSyncMarketplace : IToolMarketplace, IAsyncDisposable
 	{
 		readonly UnrealGameSyncMarketplaceDeploySettings _deploySettings;
 		readonly UnrealGameSyncInterop _interop;
 		readonly JsonConfig<UnrealGameSyncMarketplaceSettings> _config;
 		readonly ILogger _logger;
+		readonly BackgroundTask _monitorTask;
 
 		List<ParsedToolInfo>? _cachedTools;
+		HashSet<Guid> _enabledToolGuids = new HashSet<Guid>();
 
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
@@ -50,6 +52,48 @@ namespace UnrealToolbox
 			_logger = logger;
 			_config = new JsonConfig<UnrealGameSyncMarketplaceSettings>(FileReference.Combine(Program.DataDir, "UnrealGameSyncMarketplace.json"));
 			_config.LoadSettings();
+			_monitorTask = BackgroundTask.StartNew(MonitorToolStatesAsync);
+		}
+
+		/// <inheritdoc/>
+		public async ValueTask DisposeAsync()
+		{
+			await _monitorTask.DisposeAsync();
+		}
+
+		async Task MonitorToolStatesAsync(CancellationToken cancellationToken)
+		{
+			while (!cancellationToken.IsCancellationRequested)
+			{
+				try
+				{
+					List<ParsedToolInfo> tools = await _interop.ListToolsAsync(cancellationToken);
+					HashSet<Guid> currentEnabled = new HashSet<Guid>();
+					foreach (ParsedToolInfo tool in tools)
+					{
+						if (tool.Enabled)
+						{
+							currentEnabled.Add(tool.ToolGuid);
+						}
+					}
+
+					if (!currentEnabled.SetEquals(_enabledToolGuids))
+					{
+						_enabledToolGuids = currentEnabled;
+						OnStateChanged?.Invoke();
+					}
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogDebug(ex, "Error monitoring UGS tool states: {Message}", ex.Message);
+				}
+
+				await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+			}
 		}
 
 		/// <summary>
@@ -77,6 +121,7 @@ namespace UnrealToolbox
 				if (tools.Count > 0)
 				{
 					_cachedTools = tools;
+					_enabledToolGuids = new HashSet<Guid>(tools.Where(t => t.Enabled).Select(t => t.ToolGuid));
 				}
 			}
 			catch (Exception ex)
@@ -172,7 +217,17 @@ namespace UnrealToolbox
 					currentDeployment = new CurrentToolDeploymentInfo(currentDeploymentId, info.ToolGuid.ToString(), toolDir, toolConfig);
 				}
 
-				result.Add(new MarketplaceTool(info.Id, info.Name, info.Description, null, deployment, source, currentDeployment));
+				List<ToolId> depIds = new List<ToolId>();
+				foreach (string depName in info.DependencyNames)
+				{
+					StringId sanitized = StringId.Sanitize(depName);
+					if (!sanitized.IsEmpty)
+					{
+						depIds.Add(new ToolId(sanitized));
+					}
+				}
+
+				result.Add(new MarketplaceTool(info.Id, info.Name, info.Description, null, deployment, source, currentDeployment, depIds));
 			}
 
 			return result;

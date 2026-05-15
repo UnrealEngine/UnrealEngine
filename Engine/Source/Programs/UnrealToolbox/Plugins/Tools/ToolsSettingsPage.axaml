@@ -15,7 +15,10 @@
 	<ScrollViewer>
 		<StackPanel Margin="20" Spacing="5">
 
-			<TextBlock Theme="{StaticResource SubtitleTextBlockStyle}" Margin="0 0 0 0">Tools</TextBlock>
+			<Grid ColumnDefinitions="*,Auto">
+				<TextBlock Grid.Column="0" Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center">Tools</TextBlock>
+				<Button Grid.Column="1" Command="{Binding OpenTools}" VerticalAlignment="Center">Open Tools Window...</Button>
+			</Grid>
 
 			<TextBlock Classes="SettingHeader">General</TextBlock>
 
