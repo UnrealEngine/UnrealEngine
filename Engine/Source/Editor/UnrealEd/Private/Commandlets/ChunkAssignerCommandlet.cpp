@@ -16,8 +16,6 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Internationalization/Internationalization.h"
-#include "IO/IoHash.h"
-#include "Memory/SharedBuffer.h"
 #include "Misc/App.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
@@ -26,194 +24,134 @@
 #include "Misc/Paths.h"
 #include "LocalizationChunkDataGenerator.h"
 #include "PipelineCacheUtilities.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
-#include "Serialization/CompactBinary.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Settings/ProjectPackagingSettings.h"
-#include "ZenStoreHttpClient.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChunkAssignerCommandlet)
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealChunkAssigner, Log, All);
 
-// Read the "ChunkAssignment" op out of the cook-platform's Zen oplog and resolve each
-// per-file IoChunkId back to a package name using the same oplog's packagedata / bulkdata
-// entries. The op writer (ChunkAssignmentJsonWriter::WriteOp) emits the IoChunkId per
-// file plus optional pkg/path overrides for loose files, so we walk the oplog once to
-// build a chunkid -> package-name map and use the inline pkg field when present.
-//
-// On-wire shape (see ChunkAssignmentJsonWriter.cs):
-//   Op entry: { key: "ChunkAssignment", value: <BinaryAttachment rawHash> }
-//   Attachment payload: { chunks: [ { id, name?, encguid?, files: [ { id?, pkg?, path? } ] } ] }
-//
-// Returns chunk-name (e.g. "pakchunk0") -> package names. Empty on any failure.
-static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromOplog(const FString& ProjectId, const FString& OplogId)
+static FName CookedPathToPackageName(const FString& Line)
+{
+	FString Path = Line.Replace(TEXT("\\"), TEXT("/"));
+
+	const FString ContentSeg = TEXT("/Content/");
+	int32 ContentIdx = Path.Find(ContentSeg, ESearchCase::IgnoreCase);
+	if (ContentIdx == INDEX_NONE)
+	{
+		return NAME_None;
+	}
+
+	// The local path inside the content dir, without extension
+	FString LocalPath = Path.Mid(ContentIdx + ContentSeg.Len());
+	int32 DotIdx;
+	if (LocalPath.FindLastChar('.', DotIdx))
+	{
+		LocalPath = LocalPath.Left(DotIdx);
+	}
+
+	// Determine mount point from the segment before /Content/
+	FString BeforeContent = Path.Left(ContentIdx);
+	const FString PluginsSeg = TEXT("/Plugins/");
+	int32 PluginsIdx = BeforeContent.Find(PluginsSeg, ESearchCase::IgnoreCase);
+	FString MountPoint;
+	if (PluginsIdx != INDEX_NONE)
+	{
+		int32 LastSlashIdx;
+		MountPoint = BeforeContent.FindLastChar('/', LastSlashIdx)
+			? BeforeContent.Mid(LastSlashIdx + 1)
+			: BeforeContent;
+	}
+	else if (Path.Contains(TEXT("Engine/Content"), ESearchCase::IgnoreCase))
+	{
+		MountPoint = TEXT("Engine");
+	}
+	else
+	{
+		MountPoint = TEXT("Game");
+	}
+
+	return FName(TEXT("/") + MountPoint + TEXT("/") + LocalPath);
+}
+
+// Read chunk_assignments.json produced by OplogChunkAssigner.
+// Returns a map of chunk-string (e.g. "pakchunk0") to the package names it contains.
+// Returns an empty map if the file does not exist or cannot be parsed.
+static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromJson(const FString& ChunkManifestDir)
 {
 	TMap<FString, TArray<FName>> Result;
 
-	if (ProjectId.IsEmpty() || OplogId.IsEmpty())
+	const FString JsonPath = ChunkManifestDir / TEXT("chunk_assignments.json");
+	if (!FPaths::FileExists(JsonPath))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: ProjectId/OplogId both required (got '%ls'/'%ls').",
-			*ProjectId, *OplogId);
 		return Result;
 	}
 
-	UE::FZenStoreHttpClient ZenStoreClient;
-	ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
-	if (!ZenStoreClient.IsConnected())
+	FString JsonContent;
+	if (!FFileHelper::LoadFileToString(JsonContent, *JsonPath))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to connect to Zen for %ls.%ls",
-			*ProjectId, *OplogId);
+		UE_LOG(LogUnrealChunkAssigner, Warning, TEXT("Failed to read %s"), *JsonPath);
 		return Result;
 	}
 
-	// Fetch the full oplog so we can both (a) locate the ChunkAssignment entry and
-	// (b) build an IoChunkId -> package-name lookup from every package entry.
-	TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog().Get();
-	if (!OplogStatus.IsOk())
+	TArray<TSharedPtr<FJsonValue>> RootArray;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonContent);
+	if (!FJsonSerializer::Deserialize(Reader, RootArray))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to fetch oplog from %ls.%ls",
-			*ProjectId, *OplogId);
+		UE_LOG(LogUnrealChunkAssigner, Warning, TEXT("Failed to parse JSON: %s"), *JsonPath);
 		return Result;
 	}
-	FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
 
-	TMap<FIoHash, FName> ChunkIdToPackageName;
-	ChunkIdToPackageName.Reserve(OplogObject["entries"].AsArrayView().Num() * 2 /*packagedata+bulkdata*/);
-	FIoHash ChunkAssignmentAttachmentHash;
-	bool bFoundChunkAssignment = false;
-
-	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
+	for (const TSharedPtr<FJsonValue>& ChunkVal : RootArray)
 	{
-		FCbObjectView EntryObj = EntryField.AsObjectView();
-
-		// Find the ChunkAssignment op while we are walking the entries.
-		if (!bFoundChunkAssignment && EntryObj["key"].AsString() == UTF8TEXTVIEW("ChunkAssignment"))
-		{
-			FCbFieldView ValueField = EntryObj["value"];
-			if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
-			{
-				ChunkAssignmentAttachmentHash = ValueField.AsHash();
-				bFoundChunkAssignment = true;
-			}
-		}
-
-		// Build the IoChunkId -> package name map from package entries. The "data" field on
-		// each packagedata / bulkdata sub-object is the IoChunkId (IoHash) we want.
-		FCbObjectView StoreEntry = EntryObj["packagestoreentry"].AsObjectView();
-		FUtf8StringView PackageNameView = StoreEntry["packagename"].AsString();
-		if (PackageNameView.IsEmpty())
+		const TSharedPtr<FJsonObject>* ChunkObjPtr;
+		if (!ChunkVal->TryGetObject(ChunkObjPtr))
 		{
 			continue;
 		}
-		const FName PackageName(PackageNameView);
+		const TSharedPtr<FJsonObject>& ChunkObj = *ChunkObjPtr;
 
-		auto AddChunkIds = [&ChunkIdToPackageName, &PackageName, &EntryObj](const char* FieldName)
+		FString ChunkName;
+		if (!ChunkObj->TryGetStringField(TEXT("pakchunk_name"), ChunkName) || ChunkName.IsEmpty())
 		{
-			for (FCbFieldView FileField : EntryObj[FieldName].AsArrayView())
-			{
-				FCbObjectView FileObj = FileField.AsObjectView();
-				FCbFieldView DataField = FileObj["data"];
-				if (!DataField.HasValue())
-				{
-					continue;
-				}
-				const FIoHash ChunkId = DataField.AsHash();
-				if (ChunkId.IsZero())
-				{
-					continue;
-				}
-				ChunkIdToPackageName.Emplace(ChunkId, PackageName);
-			}
-		};
-		AddChunkIds("packagedata");
-		AddChunkIds("bulkdata");
-	}
+			continue;
+		}
 
-	if (!bFoundChunkAssignment)
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: 'ChunkAssignment' op not found in %ls.%ls",
-			*ProjectId, *OplogId);
-		return Result;
-	}
-
-	// ReadChunk transparently downloads the compressed buffer and decompresses it, so the
-	// returned FIoBuffer already contains the raw CbObject payload bytes.
-	TIoStatusOr<FIoBuffer> ChunkResult = ZenStoreClient.ReadChunk(ChunkAssignmentAttachmentHash);
-	if (!ChunkResult.IsOk())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to read attachment %ls from %ls.%ls",
-			*LexToString(ChunkAssignmentAttachmentHash), *ProjectId, *OplogId);
-		return Result;
-	}
-
-	FIoBuffer PayloadBuffer = ChunkResult.ConsumeValueOrDie();
-	FCbObject Payload(FSharedBuffer::MakeView(PayloadBuffer.GetData(), PayloadBuffer.GetSize()));
-
-	int32 UnresolvedFiles = 0;
-	for (FCbFieldView ChunkField : Payload["chunks"].AsArrayView())
-	{
-		FCbObjectView ChunkObj = ChunkField.AsObjectView();
-		FString ChunkName(ChunkObj["name"].AsString());
-		if (ChunkName.IsEmpty())
+		const TArray<TSharedPtr<FJsonValue>>* FilesArray;
+		if (!ChunkObj->TryGetArrayField(TEXT("files"), FilesArray))
 		{
-			// Fall back to "pakchunk<id>" when only the numeric chunk id was emitted.
-			const int32 ChunkIdNum = (int32)ChunkObj["id"].AsInt64(INT64_MIN);
-			if (ChunkIdNum == INT64_MIN)
-			{
-				continue;
-			}
-			ChunkName = FString::Printf(TEXT("pakchunk%d"), ChunkIdNum);
+			continue;
 		}
 
 		TArray<FName>& Packages = Result.FindOrAdd(ChunkName);
-		for (FCbFieldView FileField : ChunkObj["files"].AsArrayView())
+		for (const TSharedPtr<FJsonValue>& FileVal : *FilesArray)
 		{
-			FCbObjectView FileObj = FileField.AsObjectView();
-
-			// Prefer the explicit pkg field when present (loose files / overrides).
-			FUtf8StringView PkgView = FileObj["pkg"].AsString();
-			if (!PkgView.IsEmpty())
+			const TSharedPtr<FJsonObject>* FileObjPtr;
+			if (!FileVal->TryGetObject(FileObjPtr))
 			{
-				Packages.Add(FName(PkgView));
 				continue;
 			}
 
-			// Otherwise resolve via IoChunkId.
-			FCbFieldView IdField = FileObj["id"];
-			if (!IdField.HasValue())
+			FString UfsPath;
+			if (!(*FileObjPtr)->TryGetStringField(TEXT("ufs_path"), UfsPath) || UfsPath.IsEmpty())
 			{
-				++UnresolvedFiles;
 				continue;
 			}
-			const FIoHash ChunkId = IdField.AsHash();
-			if (const FName* PackageNamePtr = ChunkIdToPackageName.Find(ChunkId))
+			FName PackageName = CookedPathToPackageName(UfsPath);
+			if (PackageName != NAME_None)
 			{
-				Packages.Add(*PackageNamePtr);
-			}
-			else
-			{
-				++UnresolvedFiles;
+				Packages.Add(PackageName);
 			}
 		}
 	}
 
-	if (UnresolvedFiles > 0)
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Warning,
-			"ReadChunkAssignmentsFromOplog: %d file entry(s) in 'ChunkAssignment' could not be resolved against packagedata/bulkdata in %ls.%ls",
-			UnresolvedFiles, *ProjectId, *OplogId);
-	}
-
-	UE_LOGF(LogUnrealChunkAssigner, Display,
-		"ReadChunkAssignmentsFromOplog: read %d chunk(s) from oplog %ls.%ls",
-		Result.Num(), *ProjectId, *OplogId);
+	UE_LOG(LogUnrealChunkAssigner, Display, TEXT("ReadChunkAssignmentsFromJson: read %d chunk(s) from %s"), Result.Num(), *JsonPath);
 	return Result;
 }
 
@@ -248,7 +186,7 @@ static int32 UpdateAssetRegistry(
 	const FAssetRegistryLoadOptions LoadOptions(LoadSerializationOptions);
 	if (!FAssetRegistryState::LoadFromDisk(*InputPath, LoadOptions, State))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to load asset registry: %ls", *InputPath);
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("Failed to load asset registry: %s"), *InputPath);
 		return 1;
 	}
 
@@ -301,11 +239,11 @@ static int32 UpdateAssetRegistry(
 	}
 	if (!bSuccessWrite)
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write asset registry: %ls", *OutputPath);
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("Failed to write asset registry: %s"), *OutputPath);
 		return 1;
 	}
 
-	UE_LOGF(LogUnrealChunkAssigner, Display, "Updated asset registry: %ls", *OutputPath);
+	UE_LOG(LogUnrealChunkAssigner, Display, TEXT("Updated asset registry: %s"), *OutputPath);
 	return 0;
 }
 
@@ -330,7 +268,7 @@ static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITa
 	}
 	if (LocalizationTargetsToChunk.IsEmpty())
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Display, "No localization targets to chunk; skipping GenerateLocalizationByChunk");
+		UE_LOG(LogUnrealChunkAssigner, Display, TEXT("No localization targets to chunk; skipping GenerateLocalizationByChunk"));
 		return 0;
 	}
 
@@ -357,7 +295,7 @@ static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITa
 	AllCulturesToCook.Sort();
 	if (AllCulturesToCook.IsEmpty())
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Warning, "No cultures discovered for localization chunking; skipping");
+		UE_LOG(LogUnrealChunkAssigner, Warning, TEXT("No cultures discovered for localization chunking; skipping"));
 		return 0;
 	}
 
@@ -373,7 +311,7 @@ static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITa
 		Generator.GenerateChunkDataFilesForPaths(ChunkId, PackageSet, TargetPlatform, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
 	}
 
-	UE_LOGF(LogUnrealChunkAssigner, Display, "GenerateLocalizationByChunk complete: %d chunks processed", ChunkPackages.Num());
+	UE_LOG(LogUnrealChunkAssigner, Display, TEXT("GenerateLocalizationByChunk complete: %d chunks processed"), ChunkPackages.Num());
 	return 0;
 }
 
@@ -382,14 +320,14 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 	FString CookDir;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("CookDir="), CookDir))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "-CookDir is required");
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("-CookDir is required"));
 		return 1;
 	}
 
 	FString PlatformName;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("Platform="), PlatformName))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "-Platform is required");
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("-Platform is required"));
 		return 1;
 	}
 
@@ -397,36 +335,23 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	if (!TPM)
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "ITargetPlatformManagerModule not available");
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("ITargetPlatformManagerModule not available"));
 		return 1;
 	}
 	const ITargetPlatform* TargetPlatform = TPM->FindTargetPlatform(PlatformName);
 	if (!TargetPlatform)
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "Unknown platform: %ls", *PlatformName);
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("Unknown platform: %s"), *PlatformName);
 		return 1;
 	}
 
-	// OplogChunkAssigner that produced the op supplies the
-	// Zen project / oplog IDs on the command line.
-	FString ProjectId;
-	FString OplogId;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ProjectId="), ProjectId) || ProjectId.IsEmpty())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "-ProjectId is required (Zen project id for the cook platform)");
-		return 1;
-	}
-	if (!FParse::Value(FCommandLine::Get(), TEXT("OplogId="), OplogId) || OplogId.IsEmpty())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "-OplogId is required (Zen oplog id for the cook platform)");
-		return 1;
-	}
+	const FString ChunkManifestDir = FPaths::Combine(CookDir, FApp::GetProjectName(), TEXT("Metadata"), TEXT("ChunkManifest"));
 
-	TMap<FString, TArray<FName>> ChunkPackages = ReadChunkAssignmentsFromOplog(ProjectId, OplogId);
+	// Prefer the JSON produced by OplogChunkAssigner; fall back to legacy pakchunkN.txt manifests.
+	TMap<FString, TArray<FName>> ChunkPackages = ReadChunkAssignmentsFromJson(ChunkManifestDir);
 	if (ChunkPackages.IsEmpty())
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"No chunk assignments found in oplog %ls.%ls", *ProjectId, *OplogId);
+		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("No chunk manifests found in %s"), *ChunkManifestDir);
 		return 0;
 	}
 

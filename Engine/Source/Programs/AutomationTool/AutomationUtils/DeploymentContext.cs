@@ -107,16 +107,6 @@ public class PackageStoreData
 	public string ManifestFullPath { get; set; }
 	public string MarkerFullPath { get; set; }
 	public IList<ZenCookedFile> ZenCookedFiles { get; set; }
-
-	/// <summary>
-	/// Cached parsed ChunkAssignment op from the cook oplog, populated by
-	/// ReadZenCookedFilesFromZenServer so downstream consumers (e.g. CreatePaksUsingChunkManifests)
-	/// can read pakchunk assignment without re-fetching the oplog. Null if the op
-	/// was absent or the oplog wasn't read with cooked-files loading enabled.
-	/// Stored as <c>object</c> so DeploymentContext doesn't have to take a dependency
-	/// on AutomationScripts.Oplog — cast to <c>ChunkAssignmentOp</c> at the use site.
-	/// </summary>
-	public object ChunkAssignment { get; set; }
 }
 
 public class DeploymentContext //: ProjectParams

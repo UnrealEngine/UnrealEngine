@@ -75,14 +75,12 @@ namespace AutomationScripts.Oplog
 
 			// --- Pass 2: resolve PackageId references to indices, build edge arrays ---
 			// Accumulate reverse edges during the forward pass.
-			var hardRefsAccumulator    = new List<int>[count];
-			var softRefsAccumulator    = new List<int>[count];
-			var runtimeRefsAccumulator = new List<int>[count];
+			var hardRefsAccumulator = new List<int>[count];
+			var softRefsAccumulator = new List<int>[count];
 			for (int i = 0; i < count; i++)
 			{
-				hardRefsAccumulator[i]    = new List<int>();
-				softRefsAccumulator[i]    = new List<int>();
-				runtimeRefsAccumulator[i] = new List<int>();
+				hardRefsAccumulator[i] = new List<int>();
+				softRefsAccumulator[i] = new List<int>();
 			}
 
 			for (int i = 0; i < count; i++)
@@ -90,10 +88,10 @@ namespace AutomationScripts.Oplog
 				var entry = PackageEntries[i];
 
 				PackageMetadata Metadata = data.Metadata[i];
-				// Hard dependencies — package-store imports plus optional-segment imports.
-				// Runtime dependencies are tracked separately so callers can opt out of them.
+				// Hard dependencies
 				var hardDeps = ResolveIds(entry.ImportedPackageIds, data.IndexById);
 				var optionalHardDeps = ResolveIds(entry.OptionalSegmentImportedPackageIds, data.IndexById);
+				var runtimeDeps = ResolveIds(entry.RuntimeDependencies, data.IndexByName);
 				foreach (int depIdx in hardDeps)
 				{
 					hardRefsAccumulator[depIdx].Add(i);
@@ -102,15 +100,11 @@ namespace AutomationScripts.Oplog
 				{
 					hardRefsAccumulator[depIdx].Add(i);
 				}
-				data.HardDeps[i] = new List<int>(hardDeps).Concat(optionalHardDeps).ToArray();
-
-				// Runtime dependencies (from cook.artifacts) — kept in their own category.
-				var runtimeDeps = ResolveIds(entry.RuntimeDependencies, data.IndexByName);
 				foreach (int depIdx in runtimeDeps)
 				{
-					runtimeRefsAccumulator[depIdx].Add(i);
+					hardRefsAccumulator[depIdx].Add(i);
 				}
-				data.RuntimeDeps[i] = runtimeDeps;
+				data.HardDeps[i] = new List<int>(hardDeps).Concat(optionalHardDeps).Concat(runtimeDeps).ToArray();
 
 				// Soft dependencies
 				var softDeps = ResolveIds(entry.SoftPackageReferences, data.IndexById);
@@ -124,9 +118,8 @@ namespace AutomationScripts.Oplog
 			// Materialize reverse-edge lists into arrays
 			for (int i = 0; i < count; i++)
 			{
-				data.HardRefs[i]    = hardRefsAccumulator[i].ToArray();
-				data.SoftRefs[i]    = softRefsAccumulator[i].ToArray();
-				data.RuntimeRefs[i] = runtimeRefsAccumulator[i].ToArray();
+				data.HardRefs[i] = hardRefsAccumulator[i].ToArray();
+				data.SoftRefs[i] = softRefsAccumulator[i].ToArray();
 			}
 
 			return new PackageGraph(data);
