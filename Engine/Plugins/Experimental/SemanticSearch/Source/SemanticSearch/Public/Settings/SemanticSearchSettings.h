@@ -45,7 +45,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "When true, automatically loads cached embeddings from DDC on editor startup, avoiding the need to manually refresh the index."))
-	bool bAutoIndexCachedOnStartup = true;
+	bool bAutoIndexCachedOnStartup = false;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "When true, assets without cached embeddings are sent to the backend during auto-indexing on startup. When false, only DDC-cached assets are loaded. Ignored if Auto Index Cached On Startup is disabled. WARNING: This can be slow for large projects with many uncached assets."))
