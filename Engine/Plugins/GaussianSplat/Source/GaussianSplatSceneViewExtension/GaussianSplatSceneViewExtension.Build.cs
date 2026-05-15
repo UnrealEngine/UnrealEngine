@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class GaussianSplatSceneViewExtension : ModuleRules
+	{
+		public GaussianSplatSceneViewExtension(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+			PublicDependencyModuleNames.AddRange(new[] { "Core" });
+
+			PrivateDependencyModuleNames.AddRange(
+				new[]
+				{
+					"CoreUObject",
+					"Engine",
+					"Renderer",
+					"RenderCore",
+					"RHI",
+					"Projects",
+					"GaussianSplat",
+					"GaussianSplatShader"
+				}
+			);
+		}
+	}
+}

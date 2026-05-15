@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+//static const float SPLAT_RADIUS = 1.0f;
+//static const float SPLAT_RADIUS = 2.0f;
+static const float SPLAT_RADIUS = 3.0f;
+static const float SPLAT_RADIUS_SQUARED = SPLAT_RADIUS * SPLAT_RADIUS;
+
+struct FShadedGaussianSplatData
+{
+	float4 Position;
+	float4 Axes;
+	float4 Color;
+};
+
+uint2 ComputeTile2D(float2 ScreenPos, uint2 TileSize)
+{
+	return ScreenPos / TileSize;
+}
+
+uint ComputeTileId(uint2 Tile2D, int2 TileDimension)
+{
+	return Tile2D.y * TileDimension.x + Tile2D.x;
+}
+
+float4 ComputeBBox(float2 P, float2 X, float2 Y)
+{
+#if 1
+	float2 HalfExtent = float2(
+		sqrt(X.x * X.x + Y.x * Y.x),
+		sqrt(X.y * X.y + Y.y * Y.y)
+	);
+	return float4(P - HalfExtent, P + HalfExtent);
+#else
+	float2 P00 = P - Y - X;
+	float2 P01 = P - Y + X;
+	float2 P10 = P + Y - X;
+	float2 P11 = P + X + Y;
+
+	float2 Min = min(min(P00, P01), min(P10, P11));
+	float2 Max = max(max(P00, P01), max(P10, P11));
+	return float4(Min, Max);
+#endif
+}

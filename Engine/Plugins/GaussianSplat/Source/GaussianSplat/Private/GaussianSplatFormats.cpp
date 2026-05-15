@@ -1,0 +1,268 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GaussianSplatFormats.h"
+
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+
+void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+{
+	if (Ar.IsLoading())
+	{
+		BaseData.SetNumUninitialized(NumSplats);
+		SHData.SetNumUninitialized(NumSplats * SHDimension);
+	}
+
+	if (NumSplats > 0)
+	{
+		Ar.SerializeCompressed(BaseData.GetData(), BaseData.Num() * BaseData.GetTypeSize(), NAME_Oodle);
+		Ar.SerializeCompressed(SHData.GetData(), SHData.Num() * SHData.GetTypeSize(), NAME_Oodle);
+	}
+}
+
+uint64 FGaussianSplatFormatFloat::CalculateMemoryUsage() const
+{
+	return BaseData.GetAllocatedSize() + SHData.GetAllocatedSize();
+}
+
+#if WITH_EDITORONLY_DATA
+void FGaussianSplatFormatFloat::DerivedDataWrite(FMemoryWriter& Writer)
+{
+	int32 BaseDataNum = BaseData.Num();
+	int32 SHDataNum = SHData.Num();
+
+	Writer << BaseDataNum;
+	Writer << SHDataNum;
+
+	Writer.Serialize(BaseData.GetData(), BaseDataNum * BaseData.GetTypeSize());
+	Writer.Serialize(SHData.GetData(), SHDataNum * SHData.GetTypeSize());
+}
+
+void FGaussianSplatFormatFloat::DerivedDataRead(FMemoryReader& Reader)
+{
+	int32 BaseDataNum = 0;
+	int32 SHDataNum = 0;
+
+	Reader << BaseDataNum;
+	Reader << SHDataNum;
+
+	BaseData.SetNumUninitialized(BaseDataNum);
+	Reader.Serialize(BaseData.GetData(), BaseDataNum* BaseData.GetTypeSize());
+
+	SHData.SetNumUninitialized(SHDataNum);
+	Reader.Serialize(SHData.GetData(), SHDataNum * SHData.GetTypeSize());
+}
+#endif
+
+void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+{
+	if (Ar.IsLoading())
+	{
+		Data.SetNumUninitialized(CalculateDataElements(NumSplats, SHDimension));
+	}
+
+	if (NumSplats > 0)
+	{
+		Ar.SerializeCompressed(Data.GetData(), Data.Num() * Data.GetTypeSize(), NAME_Oodle);
+	}
+
+	Ar << PositionScaleBias[0];
+	Ar << PositionScaleBias[1];
+	Ar << ScaleScaleBias[0];
+	Ar << ScaleScaleBias[1];
+	Ar << ColorScaleBias[0];
+	Ar << ColorScaleBias[1];
+	Ar << SHScaleBias[0];
+	Ar << SHScaleBias[1];
+}
+
+uint64 FGaussianSplatFormatQuantized::CalculateMemoryUsage() const
+{
+	return Data.GetAllocatedSize();
+}
+
+uint32 FGaussianSplatFormatQuantized::CalculateDataElements(int32 NumSplats, int32 SHDimension)
+{
+	// Position / Scale / Rotation + Coef count, where it will always be >= 1
+	uint32 DataSize;
+	DataSize = uint32(NumSplats) * (3u + uint32(SHDimension));
+	return DataSize;
+}
+
+#if WITH_EDITORONLY_DATA
+void FGaussianSplatFormatQuantized::DerivedDataWrite(FMemoryWriter& Writer)
+{
+	int32 DataNum = Data.Num();
+
+	Writer << DataNum;
+	Writer.Serialize(Data.GetData(), DataNum * Data.GetTypeSize());
+
+	Writer << PositionScaleBias[0];
+	Writer << PositionScaleBias[1];
+	Writer << ScaleScaleBias[0];
+	Writer << ScaleScaleBias[1];
+	Writer << ColorScaleBias[0];
+	Writer << ColorScaleBias[1];
+	Writer << SHScaleBias[0];
+	Writer << SHScaleBias[1];
+}
+
+void FGaussianSplatFormatQuantized::DerivedDataRead(FMemoryReader& Reader)
+{
+	int32 DataNum = 0;
+
+	Reader << DataNum;
+	Data.SetNumUninitialized(DataNum);
+	Reader.Serialize(Data.GetData(), DataNum * Data.GetTypeSize());
+
+	Reader << PositionScaleBias[0];
+	Reader << PositionScaleBias[1];
+	Reader << ScaleScaleBias[0];
+	Reader << ScaleScaleBias[1];
+	Reader << ColorScaleBias[0];
+	Reader << ColorScaleBias[1];
+	Reader << SHScaleBias[0];
+	Reader << SHScaleBias[1];
+}
+
+void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& FloatData, int32 NumSplats, int32 SHDimension)
+{
+	const uint32 ElementSize = CalculateDataElements(1, SHDimension);
+	Data.SetNumUninitialized(NumSplats * ElementSize);
+
+	// Gather bounds
+	{
+		FVector3f PositionMin = FVector3f(TNumericLimits<float>::Max());
+		FVector3f PositionMax = FVector3f(-TNumericLimits<float>::Max());
+		FVector3f ScaleMin = FVector3f(TNumericLimits<float>::Max());
+		FVector3f ScaleMax = FVector3f(-TNumericLimits<float>::Max());
+		FVector4f ColorMin = FVector4f(TNumericLimits<float>::Max());
+		FVector4f ColorMax = FVector4f(-TNumericLimits<float>::Max());
+		FVector3f SHMin = FVector3f(TNumericLimits<float>::Max());
+		FVector3f SHMax = FVector3f(-TNumericLimits<float>::Max());
+
+		for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatData.BaseData[iSplat];
+			const uint32 SHDataOffset = iSplat * SHDimension;
+			const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
+
+			PositionMin = PositionMin.ComponentMin(BaseData.Position);
+			PositionMax = PositionMax.ComponentMax(BaseData.Position);
+			ScaleMin = ScaleMin.ComponentMin(BaseData.Scale);
+			ScaleMax = ScaleMax.ComponentMax(BaseData.Scale);
+			ColorMin = ColorMin.ComponentMin(Color);
+			ColorMax = ColorMax.ComponentMax(Color);
+
+			// Note: not efficient we waste a byte per coef
+			for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
+			{
+				const FVector3f SHCoef = FloatData.SHData[SHDataOffset + iSHCoef];
+				SHMin = SHMin.ComponentMin(SHCoef);
+				SHMax = SHMax.ComponentMax(SHCoef);
+			}
+		}
+
+		PositionScaleBias[0] = PositionMax - PositionMin;
+		PositionScaleBias[1] = PositionMin;
+		ScaleScaleBias[0] = ScaleMax - ScaleMin;
+		ScaleScaleBias[1] = ScaleMin;
+		ColorScaleBias[0] = ColorMax - ColorMin;
+		ColorScaleBias[1] = ColorMin;
+		SHScaleBias[0] = SHMax - SHMin;
+		SHScaleBias[1] = SHMin;
+	}
+
+	// Helper functions
+	auto QuantizeFloat =
+		[](const uint32 NumBits, float Value, float RangeScale, float RangeBias, float& OutError) -> uint32
+		{
+			if (RangeScale == 0.0f)
+			{
+				return 0;
+			}
+
+			const uint32 iQ = (1 << NumBits) - 1;
+			const float Q = float(iQ);
+			const uint32 V = FMath::Clamp(FMath::RoundToInt((Value - RangeBias) / RangeScale * Q), 0, iQ);
+			const float R = ((float(V) / Q) * RangeScale) + RangeBias;
+			OutError = FMath::Max(OutError, FMath::Abs(R - Value));
+			return V;
+		};
+
+	auto QuantizeVec3 =
+		[&QuantizeFloat](const uint32 NumBits, const FVector3f& Value, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError) -> uint32
+		{
+			uint32 V;
+			V  = QuantizeFloat(NumBits, Value.X, RangeScale.X, RangeBias.X, OutError) << (NumBits * 2);
+			V |= QuantizeFloat(NumBits, Value.Y, RangeScale.Y, RangeBias.Y, OutError) << (NumBits * 1);
+			V |= QuantizeFloat(NumBits, Value.Z, RangeScale.Z, RangeBias.Z, OutError) << (NumBits * 0);
+			return V;
+		};
+
+	auto QuantizeVec4 =
+		[&QuantizeFloat](const uint32 NumBits, const FVector4f& Value, const FVector4f& RangeScale, const FVector4f& RangeBias, float& OutError) -> uint32
+		{
+			uint32 V;
+			V  = QuantizeFloat(NumBits, Value.X, RangeScale.X, RangeBias.X, OutError) << (NumBits * 3);
+			V |= QuantizeFloat(NumBits, Value.Y, RangeScale.Y, RangeBias.Y, OutError) << (NumBits * 2);
+			V |= QuantizeFloat(NumBits, Value.Z, RangeScale.Z, RangeBias.Z, OutError) << (NumBits * 1);
+			V |= QuantizeFloat(NumBits, Value.W, RangeScale.W, RangeBias.W, OutError) << (NumBits * 0);
+			return V;
+		};
+
+	auto QuantizeQuat =
+		[&QuantizeFloat](const FQuat4f& InValue, float& OutError) -> uint32
+		{
+			FQuat4f Value = InValue;
+			if (Value.W < 0.0f)
+			{
+				Value.X = -Value.X;
+				Value.Y = -Value.Y;
+				Value.Z = -Value.Z;
+				Value.W = -Value.W;
+			}
+			Value.Normalize();
+
+			uint32 V = 0;
+			V  = QuantizeFloat(11, Value.X, 2.0f, -1.0f, OutError) << 21;
+			V |= QuantizeFloat(11, Value.Y, 2.0f, -1.0f, OutError) << 10;
+			V |= QuantizeFloat(10, Value.Z, 2.0f, -1.0f, OutError) << 0;
+			return V;
+		};
+
+	// Write compressed data
+	float PositionError = 0.0f;
+	float ScaleError = 0.0f;
+	float ColorError = 0.0f;
+	float RotationError = 0.0f;
+	float SHError = 0.0f;
+
+	for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+	{
+		const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatData.BaseData[iSplat];
+		const uint32 SHDataOffset = iSplat * SHDimension;
+		const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
+
+		uint32 OutputOffset = iSplat * ElementSize;
+		Data[OutputOffset + 0] = QuantizeVec3(10, BaseData.Position, PositionScaleBias[0], PositionScaleBias[1], PositionError);
+		Data[OutputOffset + 1] = QuantizeVec3(10, BaseData.Scale, ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
+		Data[OutputOffset + 2] = QuantizeQuat(BaseData.Rotation, RotationError);
+		Data[OutputOffset + 3] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
+
+		// Note: not efficient we waste a byte per coef
+		for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
+		{
+			Data[(OutputOffset + 3) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
+		}
+	}
+
+	PositionScaleBias[0] = PositionScaleBias[0] / float((1 << 10) - 1);
+	ScaleScaleBias[0] = ScaleScaleBias[0] / float((1 << 10) - 1);
+	ColorScaleBias[0] = ColorScaleBias[0] / float((1 << 8) - 1);
+	SHScaleBias[0] = SHScaleBias[0] / float((1 << 8) - 1);
+
+	UE_LOGF(LogTemp, Log, "Quantization Errors: Position(%f) Scale(%f) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleError, ColorError, RotationError, SHError);
+}
+
+#endif

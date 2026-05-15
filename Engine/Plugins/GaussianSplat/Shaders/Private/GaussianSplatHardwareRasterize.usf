@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "GaussianSplatCommon.ush"
+
+StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+Buffer<uint> SortedIndexBuffer;
+
+static const float2 QuadCorners[4] =
+{
+	float2(-1, -1),
+	float2(+1, -1),
+	float2(-1, +1),
+	float2(+1, +1),
+};
+
+struct FVertexOutput
+{
+	float4 Position : SV_Position;
+	float2 LocalUV  : TEXCOORD0;
+	float4 Color    : TEXCOORD1;
+};
+
+FVertexOutput MainVS(uint VertexID : SV_VertexID, uint InstanceID : SV_InstanceID)
+{
+	FVertexOutput Output;
+
+	uint SplatIndex = SortedIndexBuffer[InstanceID];
+	FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[SplatIndex];
+
+	// Discard if behind camera
+	if (SplatData.Position.w <= 0.0f)
+	{
+		Output.Position = 0;
+		Output.LocalUV  = 0;
+		Output.Color    = 0;
+		return Output;
+	}
+
+	float2 Corner = QuadCorners[VertexID & 3];
+	Output.LocalUV = Corner * SPLAT_RADIUS;
+
+	float W = SplatData.Position.w;
+	float2 Axis0 = SplatData.Axes.xy * float2(1, -1);
+	float2 Axis1 = SplatData.Axes.zw * float2(1, -1);
+
+	float2 CornerOffsetPixels = Corner.x * SPLAT_RADIUS * Axis0 + Corner.y * SPLAT_RADIUS * Axis1;
+	float2 CornerOffsetNDC = CornerOffsetPixels * PrimaryView.ViewSizeAndInvSize.zw * float2(2, -2);
+
+	float2 CenterNDC = SplatData.Position.xy / W;
+	float2 CornerNDC = CenterNDC + CornerOffsetNDC;
+
+	// Clip-space position and color
+	Output.Position = float4(CornerNDC * W, SplatData.Position.z, W);
+	Output.Color    = SplatData.Color;
+
+	return Output;
+}
+
+void MainPS(FVertexOutput Input, out float4 OutColor : SV_Target0)
+{
+	float r2 = dot(Input.LocalUV, Input.LocalUV);
+	if (r2 >= SPLAT_RADIUS_SQUARED)
+	{
+		discard;
+	}
+
+	float SplatWeight = exp(-r2);
+	float SrcAlpha    = Input.Color.a * SplatWeight;
+
+	// Premultiplied alpha
+	OutColor = float4(Input.Color.rgb * SrcAlpha * View.PreExposure, SrcAlpha);
+}

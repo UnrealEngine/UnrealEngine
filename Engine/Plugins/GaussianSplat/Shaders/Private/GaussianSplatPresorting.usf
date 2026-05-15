@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "GaussianSplatCommon.ush"
+
+StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+RWBuffer<uint> RWSortKeys;
+RWBuffer<uint> RWSortValues;
+uint NumSplats;
+
+[numthreads(THREADGROUP_SIZE_1D, 1, 1)]
+void MainCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex
+)
+{
+	uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
+	if (DispatchThreadId >= NumSplats)
+	{
+		return;
+	}
+
+	// Back-to-front ordering, but move invalid splats to the end
+	float CameraDepth = ShadedGaussianSplatBuffer[DispatchThreadId].Position.w;
+	RWSortKeys[DispatchThreadId] = (CameraDepth <= 0.0f) ? 0xFFFFFFFF : ~asuint(CameraDepth);
+	RWSortValues[DispatchThreadId] = DispatchThreadId;
+}

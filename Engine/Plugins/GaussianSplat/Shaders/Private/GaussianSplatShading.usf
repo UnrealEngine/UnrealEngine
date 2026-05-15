@@ -1,0 +1,251 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+//#include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ColorSpace.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#define GaussianViewData PrimaryView
+#define GPU_SIMULATION 1
+#include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
+#include "/Plugin/GaussianSplat/Public/SphericalGaussianCommon.ush"
+
+#include "GaussianSplatCommon.ush"
+
+#ifndef COORDINATE_SPACE
+#define COORDINATE_SPACE COORDINATE_SPACE_LH_FRU
+#endif
+
+struct FGaussianSplatData
+{
+	float3 Position;
+	float3 Scale;
+	float4 Rotation;
+	float Opacity;
+};
+
+// Transform
+float4x4 LocalToWorld;
+float4x4 WorldToLocal;
+
+// Buffer
+int NumSplats;
+ByteAddressBuffer GaussianSplatBuffer;
+
+// Compression
+int BufferFormat;
+int BufferStride;
+float3 PositionScale;
+float3 PositionBias;
+float3 ScaleScale;
+float3 ScaleBias;
+float3 SHScale;
+float3 SHBias;
+float4 ColorScale;
+float4 ColorBias;
+
+// Lighting
+int SHDegree;
+
+// Output
+RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
+
+FGaussianSplatData UnpackFloatBufferData(int BufferIndex)
+{
+	FGaussianSplatData SplatData;
+
+	const uint ReadOffset = BufferIndex * BufferStride;
+	SplatData.Position = asfloat(GaussianSplatBuffer.Load3(ReadOffset + FGaussianSplatShared::EFloat_PositionOffset));
+	SplatData.Scale    = asfloat(GaussianSplatBuffer.Load3(ReadOffset + FGaussianSplatShared::EFloat_ScaleOffset));
+	SplatData.Rotation = asfloat(GaussianSplatBuffer.Load4(ReadOffset + FGaussianSplatShared::EFloat_RotationOffset));
+	SplatData.Opacity  = asfloat(GaussianSplatBuffer.Load (ReadOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset + 12u));
+	return SplatData;
+}
+
+FGaussianSplatData UnpackQuantizedBufferData(int BufferIndex)
+{
+	FGaussianSplatData SplatData;
+
+	const uint ReadOffset = BufferIndex * BufferStride;
+	const uint4 QuantizedData = GaussianSplatBuffer.Load4(ReadOffset);
+	SplatData.Position = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.x, PositionScale, PositionBias);
+	SplatData.Scale = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.y, ScaleScale, ScaleBias);
+	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.z);
+	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData.w, ColorScale, ColorBias).w;
+	return SplatData;
+}
+
+FGaussianSplatData UnpackGaussianSplatData(int BufferIndex)
+{
+	FGaussianSplatData SplatData;
+	if (BufferFormat == 0)
+	{
+		SplatData = UnpackFloatBufferData(BufferIndex);
+	}
+	else
+	{
+		SplatData = UnpackQuantizedBufferData(BufferIndex);
+	}
+	return SplatData;
+}
+
+float3x3 ComputeCovariance3D(const float4 Rotation, const float3 Scale)
+{
+	float3x3 R = QuaternionToFloat3x3(Rotation);
+	float3x3 M_Local = float3x3(R[0] * Scale.x, R[1] * Scale.y, R[2] * Scale.z);
+	const float3x3 M = mul(M_Local, (float3x3)LocalToWorld);
+	return mul(transpose(M), M);
+}
+
+bool ProjectGaussianSplat(
+	FGaussianSplatData SplatData,
+	out float4 ClipPosition,
+	out float2 Axis0,
+	out float2 Axis1
+)
+{
+	const FLWCVector3 LwcWorldPosition = MakeLWCVector3(PrimaryView.ViewTilePosition, SplatData.Position);
+	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(DFFromTileOffset_Hack(LwcWorldPosition), PrimaryView.PreViewTranslation);
+
+	ClipPosition = mul(float4(TranslatedWorldPosition, 1.0f), PrimaryView.TranslatedWorldToClip);
+	if (ClipPosition.w > 0.0f)
+	{
+		const float3x3 Covariance3D = ComputeCovariance3D(SplatData.Rotation, SplatData.Scale);
+		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D);
+		return SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */ true);
+	}
+
+	return false;
+}
+
+float3 CalculateColor(uint Index, float3 Direction)
+{
+	float3 Color = 0;
+
+#if COORDINATE_SPACE == COORDINATE_SPACE_RH_RUB
+	Direction = float3(Direction.y, Direction.z, -Direction.x);
+#elif COORDINATE_SPACE == COORDINATE_SPACE_RH_RDF
+	Direction = float3(Direction.y, -Direction.z, Direction.x);
+#else // COORDINATE_SPACE == COORDINATE_SPACE_LH_FRU
+#endif
+
+	const uint SHDimension = (SHDegree + 1) * (SHDegree + 1);
+	float3 Coefs[16];
+
+	uint ReadOffset = Index * BufferStride;
+	if (BufferFormat == 0)
+	{
+		const uint ColorOffset = ReadOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset;
+		Coefs[0] = asfloat(GaussianSplatBuffer.Load3(ColorOffset));
+
+		uint SHOffset = ReadOffset + FGaussianSplatShared::EFloat_Stride;
+		for (int i = 1; i < SHDimension; ++i)
+		{
+			Coefs[i] = asfloat(GaussianSplatBuffer.Load3(SHOffset));
+			SHOffset += 12u;
+		}
+	}
+	else
+	{
+		const uint ColorOffset = ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset;
+		Coefs[0] = FGaussianSplatShared::Unpack_8_8_8_8(GaussianSplatBuffer.Load(ColorOffset), ColorScale, ColorBias).xyz;
+
+		const float4 SHScale4 = float4(SHScale, 0.0f);
+		const float4 SHBias4 = float4(SHBias, 0.0f);
+
+		uint SHOffset = ReadOffset + FGaussianSplatShared::EQuantized_Stride;
+		for (uint i = 1; i < SHDimension; ++i)
+		{
+			const uint PackedSH = GaussianSplatBuffer.Load(SHOffset);
+			Coefs[i] = FGaussianSplatShared::Unpack_8_8_8_8(PackedSH, SHScale4, SHBias4).xyz;
+
+			SHOffset += 4u;
+		}
+	}
+
+	Color = FGaussianSplatSHConstants::SH_C0 * Coefs[0];
+	if (SHDegree >= 1)
+	{
+		const float X = Direction.x;
+		const float Y = Direction.y;
+		const float Z = Direction.z;
+
+		Color = Color
+			- FGaussianSplatSHConstants::SH_C1 * Y * Coefs[1]
+			+ FGaussianSplatSHConstants::SH_C1 * Z * Coefs[2]
+			- FGaussianSplatSHConstants::SH_C1 * X * Coefs[3]
+			;
+		if (SHDegree >= 2)
+		{
+			const float XX = X * X;
+			const float YY = Y * Y;
+			const float ZZ = Z * Z;
+			const float XY = X * Y;
+			const float XZ = X * Z;
+			const float YZ = Y * Z;
+
+			Color = Color
+				+ FGaussianSplatSHConstants::SH_C2_0 * XY * Coefs[4]
+				+ FGaussianSplatSHConstants::SH_C2_1 * YZ * Coefs[5]
+				+ FGaussianSplatSHConstants::SH_C2_2 * (2.0f * ZZ - XX - YY) * Coefs[6]
+				+ FGaussianSplatSHConstants::SH_C2_3 * XZ * Coefs[7]
+				+ FGaussianSplatSHConstants::SH_C2_4 * (XX - YY) * Coefs[8]
+				;
+
+			if (SHDegree >= 3)
+			{
+				Color = Color
+					+ FGaussianSplatSHConstants::SH_C3_0 * Y * (3.0f * XX - YY) * Coefs[9]
+					+ FGaussianSplatSHConstants::SH_C3_1 * XY * Z * Coefs[10]
+					+ FGaussianSplatSHConstants::SH_C3_2 * Y * (4.0f * ZZ - XX - YY) * Coefs[11]
+					+ FGaussianSplatSHConstants::SH_C3_3 * Z * (2.0f * ZZ - 3.0f * XX - 3.0f * YY) * Coefs[12]
+					+ FGaussianSplatSHConstants::SH_C3_4 * X * (4.0f * ZZ - XX - YY) * Coefs[13]
+					+ FGaussianSplatSHConstants::SH_C3_5 * Z * (XX - YY) * Coefs[14]
+					+ FGaussianSplatSHConstants::SH_C3_6 * X * (XX - 3.0f * YY) * Coefs[15]
+					;
+			}
+		}
+	}
+	
+	// Clamp to minimum positive denormal 
+	Color = max(Color + 0.5f, 6.10352e-5);
+	// Convert sRGB -> Linear
+	Color = select(Color > 0.04045f, pow(Color * (1.0f / 1.055f) + 0.0521327f, 2.4f), Color * (1.0f / 12.92f));
+	// Ensure that imported colors are brought to the working color space gamut
+	Color = SRGBColorToWorkingColorSpace(Color);
+
+	return Color;
+}
+
+[numthreads(THREADGROUP_SIZE_1D, 1, 1)]
+void MainCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex
+)
+{
+	uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
+	if (DispatchThreadId >= NumSplats)
+	{
+		return;
+	}
+
+	ResolvedView = ResolveView();
+
+	FShadedGaussianSplatData ShadedSplatData;
+	{
+		ShadedSplatData.Position = -FLOAT_MAX;
+		ShadedSplatData.Axes = 0;
+		ShadedSplatData.Color = 0;
+	}
+
+	FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
+	SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
+	if (ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw))
+	{
+		// Project color
+		float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
+		float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
+		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), SplatData.Opacity);
+	}
+
+	RWShadedGaussianSplatBuffer[DispatchThreadId] = ShadedSplatData;
+}

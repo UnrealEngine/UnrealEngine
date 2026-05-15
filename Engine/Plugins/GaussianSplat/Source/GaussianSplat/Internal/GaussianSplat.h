@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GaussianSplatCommon.h"
+#include "GaussianSplatFormats.h"
+
+#include "RenderCommandFence.h"
+#include "StructUtils/SharedStruct.h"
+
+#include "GaussianSplat.generated.h"
+
+#define UE_API GAUSSIANSPLAT_API
+
+struct FGaussianSplatBuilder;
+class FGaussianSplatRenderResource;
+class UAssetImportData;
+
+namespace GaussianSplat
+{
+	UE_API bool IsEnabled();
+}
+
+UCLASS(BlueprintType, MinimalAPI)
+class UGaussianSplat : public UObject
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITORONLY_DATA
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataChanged, UGaussianSplat*);
+#endif
+
+public:
+	// Begin: UObject Impl
+	virtual void PostInitProperties() override;
+	virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITORONLY_DATA
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#endif
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	virtual void BeginDestroy() override;
+	virtual bool IsReadyForFinishDestroy() override;
+	virtual void FinishDestroy() override;
+	// End: UObject Impl
+
+#if WITH_EDITORONLY_DATA
+	UE_API uint64 GetRawMemoryUsage() const;
+#endif
+	UE_API uint64 GetRuntimeMemoryUsage() const;
+
+	int32 GetNumSplats() const { return NumSplats; }
+
+	FBox3f GetBounds() const { return Bounds; }
+
+	int32 GetSHDegree() const { return SHDegree; }
+
+	UE_API int32 GetSHDimension() const;
+
+	EGaussianSplatCoordinateSpace GetSHCoordinateSpace() const { return SHCoordinateSpace; }
+
+	const UScriptStruct* GetRuntimeDataType() const { return RuntimeDataStruct.GetScriptStruct(); }
+	template<typename T> const T* GetRuntimeData() const { return RuntimeDataStruct.GetPtr<T>(); }
+
+	UE_API TSharedPtr<FGaussianSplatRenderResource> GetResource() const;
+
+#if WITH_EDITORONLY_DATA
+	// Get / set using quantized data or not
+	bool GetUseQuantizedFormat() const { return bUseQuantizedFormat; }
+	UE_API void SetUseQuantizedFormat(bool bValue);
+
+	// Set the gaussian data from the builder
+	// This will create any derived data / dirty the package / etc
+	UE_API void SetData(FGaussianSplatBuilder& InBuilder);
+
+	// Callback to notify any users that data has changed for a splat
+	UE_API static FOnDataChanged& GetOnDataChanged();
+
+	UAssetImportData* GetAssetImportData() { return AssetImportData; }
+#endif //WITH_EDITORONLY_DATA
+
+private:
+#if WITH_EDITORONLY_DATA
+	// Builds the key to look up into the derived data cache
+	FString BuildDerivedDataKey() const;
+
+	// Builds the derived data
+	void BuildDerivedData();
+
+	// Caches the derived data, it if exists otherwise builds it
+	void CacheDerivedData();
+
+	FGaussianSplatFormatFloat& GetEditorData() { return EditorDataStruct.Get<FGaussianSplatFormatFloat>(); }
+	const FGaussianSplatFormatFloat& GetEditorData() const { return EditorDataStruct.Get<FGaussianSplatFormatFloat>(); }
+#endif
+
+private:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
+	TObjectPtr<class UAssetImportData> AssetImportData;
+#endif
+
+	UPROPERTY()
+	FBox3f Bounds = FBox3f(EForceInit::ForceInit);
+
+	UPROPERTY()
+	int32 NumSplats = 0;
+
+	UPROPERTY()
+	int32 SHDegree = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Splat Data")
+	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	bool bUseQuantizedFormat = false;
+
+	// Always FGaussianSplatFormatFloat and uses custom serialization for performance
+	FSharedStruct EditorDataStruct;
+#endif
+	FSharedStruct RuntimeDataStruct;
+	mutable TSharedPtr<FGaussianSplatRenderResource> Resource;
+	FRenderCommandFence ReleaseResourcesFence;
+};
+
+#undef UE_API

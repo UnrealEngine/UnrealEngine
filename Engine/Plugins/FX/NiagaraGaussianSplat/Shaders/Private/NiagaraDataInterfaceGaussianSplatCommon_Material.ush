@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#define GaussianViewData ResolvedView
+#include "/Plugin/GaussianSplat/Public/SphericalGaussianCommon.ush"
+
+float3 SG_CalculateWPO(float3 TranslatedWorldPosition, float4 Rotation, float3 Scale, float2 TexCoord)
+{
+	const float4 ClipPosition = mul(float4(TranslatedWorldPosition, 1.0f), GaussianViewData.TranslatedWorldToClip);
+	if (ClipPosition.w > 0.0f)
+	{
+		const float3x3 Covariance3D = SG_ComputeCovariance3D(Rotation, Scale);
+		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D);
+		
+		float2 Axis0, Axis1;
+		if (SG_DecomposeCovariance(Covariance2D, Axis0, Axis1))
+		{
+			const float4x4 WorldToView = transpose(GaussianViewData.TranslatedWorldToView);
+			const float3 ViewPosition = mul(WorldToView, float4(TranslatedWorldPosition, 1.0f)).xyz;
+
+			const float Focal = GaussianViewData.ViewSizeAndInvSize.x * GaussianViewData.ViewToClip._m00 / 2.0f;
+
+			const float2 SpriteCoord = (TexCoord - 0.5f) * 2.0f * 3.0f;
+			float3 WPO = 0.0f;
+			WPO += ((Axis0.x * SpriteCoord.x) + (Axis1.x * SpriteCoord.y)) * GaussianViewData.ViewRight * ViewPosition.z / Focal;
+			WPO += ((Axis0.y * SpriteCoord.x) + (Axis1.y * SpriteCoord.y)) * GaussianViewData.ViewUp * ViewPosition.z / Focal;
+			
+			return WPO;
+		}
+	}
+
+	//-TODO: Invalid set to 0.0 to make degenerate
+	return 0.0f;
+}
+#undef GaussianViewData

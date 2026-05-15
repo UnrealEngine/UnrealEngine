@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "GaussianSplatCommon.generated.h"
+
+// Coordinate space used for SH evaluation.
+UENUM()
+enum class EGaussianSplatCoordinateSpace : uint8
+{
+	// Unreal's native space (Left Handed, X=Forward, Y=Right, Z=Up)
+	LH_FRU UMETA(DisplayName = "Unreal Native (LH X=Forward Y=Right Z=Up)"),
+
+	// Right Handed, X=Right, Y=Up, Z=Back. Generally from SPZ splat files.
+	RH_RUB UMETA(DisplayName = "Right Handed - X=Right Y=Up Z=Back"),
+
+	// Right Handed, X=Right, Y=Down, Z=Forward. Generally from COLMAP PLY splat files.
+	RH_RDF UMETA(DisplayName = "Right Handed - X=Right Y=Down Z=Forward"),
+};
+
+namespace GaussianSplatCommon
+{
+	static constexpr int32 MaxSupportedSHDegree = 3;
+
+	inline int32 GetSHDimension(int32 SHDegree)
+	{
+		check(SHDegree >= 0 && SHDegree <= MaxSupportedSHDegree);
+		return (SHDegree + 1) * (SHDegree + 1);
+	}
+}
