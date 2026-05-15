@@ -81,12 +81,15 @@ namespace uba
 		u32 WriteDirectoryEntries(StringKey dirKey, StringView dirPath, DirTableOffset* outTableOffset = nullptr);
 		void WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile);
 		bool WriteDirectoryEntriesInternal(DirTableOffset& outTableOffset, DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh);
+		
 		void EnsureDirectoryTableMemory(u64 neededSize);
 
 		virtual bool IsInTemp(StringView path);
 		virtual void FileEntryAdded(StringKey filePathKey, u64 lastWritten, u64 size);
 		virtual bool ShouldWriteToDisk(StringView filePath);
 		virtual void InvalidateCachedFileInfo(const StringKey& filePathKey);
+
+		bool WriteDirectoryTableToFile(StringView filePath);
 
 		bool m_runningRemote;
 
@@ -105,5 +108,18 @@ namespace uba
 	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath);
 	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath);
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+	struct DirSnapshotResult
+	{
+		FileMappingHandle handle = {};
+		u8* memory = nullptr;
+		DirectoryTable* table = nullptr;
+		u64 baseAddress = 0; // consumers must mmap at same VA — m_lookup buckets hold raw Node*
+		u32 size = 0;
+	};
+
+	bool CreateDirectoryTableSnapshot(DirSnapshotResult& out, u64 mappingSize,
+		const u8* prevSnapshot, u64 prevSnapshotSize,
+		const u8* mainMem, u32 mainSize,
+		const u8* overlayMem, u32 overlaySize,
+		const tchar* hint, Logger& logger);
 }

@@ -65,11 +65,20 @@ namespace uba
 	class DirectoryTable
 	{
 	public:
-		using EntryLookup = GrowingUnorderedMap<StringKey, DirTableOffset>;
+
+		// Special allocator that does not free buckets if part of memory block (came through a snapshot)
+		struct BucketAllocator : Allocator
+		{
+			void Deallocate(void* p, u64 size, u64 align) { if (p < m_block.memory || p >= m_block.memory + m_block.reserveSize) Allocator::Deallocate(p, size, align); }
+			BucketAllocator(MemoryBlock& b) : m_block(b) {}
+			MemoryBlock& m_block;
+		};
+
+		using EntryLookup = UnorderedMap<StringKey, DirTableOffset, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator>;
 
 		struct Directory
 		{
-			Directory(MemoryBlock& block) : files(block) {}
+			Directory(MemoryBlock& block) : files(block, block) {}
 			u32 latestOffset = InvalidTableOffset;
 			u32 populatedOffset = InvalidTableOffset;
 			u32 latestOverlayOffset = InvalidTableOffset;
@@ -78,6 +87,7 @@ namespace uba
 			ReaderWriterLock lock;
 		};
 
+		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator>;
 
 		inline void Init(const u8* mem, u32 tableCount, u32 tableSize);
 		inline void InitOverlay(const u8* mem, u32 tableSize);
@@ -138,7 +148,7 @@ namespace uba
 
 		MemoryBlock& m_memoryBlock;
 		ReaderWriterLock m_lookupLock;
-		GrowingUnorderedMap<StringKey, Directory> m_lookup;
+		DirLookup m_lookup;
 
 		ReaderWriterLock m_memoryLock;
 		const u8* m_memory = nullptr;
@@ -154,7 +164,7 @@ namespace uba
 	{
 		m_memory = mem;
 		m_lookup.reserve(tableCount + 100);
-		m_memoryBlock.CommitNoLock(tableCount*(sizeof(GrowingUnorderedMap<StringKey, Directory>::value_type)+16), TC(""));
+		m_memoryBlock.CommitNoLock(tableCount*(sizeof(DirLookup::value_type)+16), TC(""));
 		ParseDirectoryTable({tableSize, 0u});
 	}
 
@@ -305,7 +315,7 @@ namespace uba
 			readerOffsets[count++] = u32(reader.GetPosition());
 			if (count == sizeof_array(buffer))
 			{
-				readerOffsets = new u32[1024*1024]; // This sucks, but somethings the directory is huuuge. Ideally these files should be spread out over multiple directories
+				readerOffsets = new u32[1024*1024]; // This sucks, but sometimes the directory is huuuge. Ideally these files should be spread out over multiple directories
 				memcpy(readerOffsets, buffer, sizeof(buffer));
 			}
 		}
@@ -913,7 +923,7 @@ namespace uba
 
 	DirectoryTable::DirectoryTable(MemoryBlock& block)
 	:	m_memoryBlock(block)
-	,	m_lookup(block)
+	,	m_lookup(block, block)
 	{
 	}
 

@@ -1210,4 +1210,344 @@ namespace uba
 	void DirectoryTableHolder::InvalidateCachedFileInfo(const StringKey& filePathKey)
 	{
 	}
+
+	bool DirectoryTableHolder::WriteDirectoryTableToFile(StringView filePath)
+	{
+		FileAccessor fa(m_logger, filePath.CheckTerminated());
+		if (!fa.CreateWrite())
+			return false;
+
+		MemoryBlock memoryBlock(TC("WriteDirTableToFile"));
+		DirectoryTable dirTable(memoryBlock);
+		dirTable.Init(m_directoryTableMem, u32(m_directoryTable.m_lookup.size()), u32(m_directoryTable.m_memorySize));
+		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
+			{
+				char buf[512];
+				u32 len = fileName.Parse(buf, sizeof(buf));
+				UBA_ASSERT(len);
+				buf[len-1] = '\n';
+				fa.Write(buf, len);
+			});
+		return fa.Close();
+	}
+
+	#pragma pack(push, 8)
+	struct DirSnapshotMappingHeader
+	{
+		DirTableSize covered;
+		u64 magic;
+		u64 baseAddress;
+		u32 version;
+		u32 mappingSize;
+		u32 memoryBlockOffset;
+		u32 directoryTableOffset;
+		u32 allocPoolOffset;
+	};
+	#pragma pack(pop)
+
+	static constexpr u64 DirSnapshotMagic = 0x504E535444414255ull; // 'UBADTSNP'
+	static constexpr u32 DirSnapshotVersion = 2;
+
+	bool CreateDirectoryTableSnapshot(DirSnapshotResult& out, u64 mappingSize,
+		const u8* prevSnapshot, u64 prevSnapshotSize,
+		const u8* mainMem, u32 mainSize,
+		const u8* overlayMem, u32 overlaySize,
+		const tchar* hint, Logger& logger)
+	{
+		out = {};
+
+		auto AlignUpU32 = [](u32 v, u32 a) { return (v + a - 1) & ~(a - 1); };
+		u32 memoryBlockOffset    = AlignUpU32(u32(sizeof(DirSnapshotMappingHeader)), 64);
+		u32 directoryTableOffset = AlignUpU32(memoryBlockOffset + u32(sizeof(MemoryBlock)), 64);
+		u32 allocPoolOffset      = AlignUpU32(directoryTableOffset + u32(sizeof(DirectoryTable)), 64);
+
+		if (mappingSize < u64(allocPoolOffset) + 64*1024)
+			return logger.Error(TC("CreateDirectoryTableSnapshot: mappingSize %llu too small (need %u)"), mappingSize, allocPoolOffset + 64*1024);
+		if (mappingSize > u64(~u32(0)))
+			return logger.Error(TC("CreateDirectoryTableSnapshot: mappingSize %llu exceeds 4 GB"), mappingSize);
+
+		const DirSnapshotMappingHeader* prev = nullptr;
+		const DirectoryTable* prevTable = nullptr;
+		if (prevSnapshot && prevSnapshotSize >= sizeof(DirSnapshotMappingHeader))
+		{
+			prev = reinterpret_cast<const DirSnapshotMappingHeader*>(prevSnapshot);
+			if (prev->magic != DirSnapshotMagic)
+				return logger.Error(TC("CreateDirectoryTableSnapshot: prev bad magic (got 0x%llx)"), prev->magic);
+			if (prev->version != DirSnapshotVersion)
+				return logger.Error(TC("CreateDirectoryTableSnapshot: prev version %u unsupported"), prev->version);
+			if (prev->mappingSize > prevSnapshotSize)
+				return logger.Error(TC("CreateDirectoryTableSnapshot: prev truncated (mappingSize=%u given=%llu)"), prev->mappingSize, prevSnapshotSize);
+			// Prev's m_lookup holds raw Node* — only valid when prev is mapped at its original VA.
+			if (reinterpret_cast<u64>(prevSnapshot) != prev->baseAddress)
+				return logger.Error(TC("CreateDirectoryTableSnapshot: prev mapped at 0x%llx but baseAddress was 0x%llx"), reinterpret_cast<u64>(prevSnapshot), prev->baseAddress);
+			prevTable = reinterpret_cast<const DirectoryTable*>(prevSnapshot + prev->directoryTableOffset);
+		}
+
+		FileMappingHandle handle = FileMapping_Create(logger, PAGE_READWRITE, mappingSize, nullptr, hint ? hint : TC("DirSnapshot"));
+		if (!handle.IsValid())
+			return logger.Error(TC("CreateDirectoryTableSnapshot: FileMapping_Create failed (size=%llu)"), mappingSize);
+
+		u8* base = FileMapping_Map(logger, handle, FILE_MAP_WRITE, 0, mappingSize);
+		if (!base)
+		{
+			FileMapping_Close(logger, handle, TC("DirSnapshot"));
+			return logger.Error(TC("CreateDirectoryTableSnapshot: FileMapping_Map failed (size=%llu)"), mappingSize);
+		}
+
+		auto* hdr = reinterpret_cast<DirSnapshotMappingHeader*>(base);
+		hdr->covered.main         = mainSize;
+		hdr->covered.overlay      = overlaySize;
+		hdr->magic                = DirSnapshotMagic;
+		hdr->baseAddress          = reinterpret_cast<u64>(base);
+		hdr->version              = DirSnapshotVersion;
+		hdr->mappingSize          = u32(mappingSize);
+		hdr->memoryBlockOffset    = memoryBlockOffset;
+		hdr->directoryTableOffset = directoryTableOffset;
+		hdr->allocPoolOffset      = allocPoolOffset;
+
+		// 2-arg ctor only stamps `memory`; we fill the size fields by hand so AllocateNoLock
+		// bumps inside the FileMapping without ever calling VirtualAlloc/mmap. This MemoryBlock
+		// must NEVER have its destructor called — Deinit would VirtualFree/munmap the FileMapping.
+		MemoryBlock* mb = new (base + memoryBlockOffset) MemoryBlock(TC("DirSnapshotMem"), base + allocPoolOffset);
+		mb->reserveSize    = mappingSize - allocPoolOffset;
+		mb->committedSize  = mappingSize - allocPoolOffset;
+		mb->writtenSize    = 0;
+
+		DirectoryTable* table = new (base + directoryTableOffset) DirectoryTable(*mb);
+
+		u32 mainStart = 0;
+		u32 overlayStart = 0;
+		if (prevTable)
+		{
+			for (auto& kv : prevTable->m_lookup)
+			{
+				auto ins = table->m_lookup.try_emplace(kv.first, *mb);
+				DirectoryTable::Directory& d = ins.first->second;
+				d.latestOffset        = kv.second.latestOffset;
+				d.latestOverlayOffset = kv.second.latestOverlayOffset;
+			}
+			mainStart    = prev->covered.main;
+			overlayStart = prev->covered.overlay;
+			if (mainStart > mainSize)
+			{
+				logger.Warning(TC("CreateDirectoryTableSnapshot: prev covered.main %u > mainSize %u; clamping"), mainStart, mainSize);
+				mainStart = mainSize;
+			}
+			if (overlayStart > overlaySize)
+			{
+				logger.Warning(TC("CreateDirectoryTableSnapshot: prev covered.overlay %u > overlaySize %u; clamping"), overlayStart, overlaySize);
+				overlayStart = overlaySize;
+			}
+		}
+
+		// Reserve m_lookup to exact final size so try_emplace below never rehashes (rehash leaks the
+		// old bucket array into the bump pool — Free is a no-op for arena allocations).
+		auto CountFirstRecordsInRange = [](const u8* mem, u32 from, u32 to) -> u32
+		{
+			if (!mem || from >= to) return 0;
+			u32 count = 0;
+			BinaryReader reader(mem, from, to);
+			while (reader.GetPosition() < to)
+			{
+				u64 storageSize = reader.Read7BitEncoded();
+				u64 dataStart = reader.GetPosition();
+				reader.ReadStringKey();
+				if (reader.Read7BitEncoded() == InvalidTableOffset)
+					++count;
+				reader.SetPosition(dataStart + storageSize);
+			}
+			return count;
+		};
+
+		u32 lookupReserve = 0;
+		if (prevTable) lookupReserve += u32(prevTable->m_lookup.size());
+		lookupReserve += CountFirstRecordsInRange(mainMem,    mainStart,    mainSize);
+		lookupReserve += CountFirstRecordsInRange(overlayMem, overlayStart, overlaySize);
+		if (lookupReserve)
+			table->m_lookup.reserve(lookupReserve);
+
+		if (mainMem && mainSize > mainStart)
+			table->ParseDirectoryTableNoLock(mainMem, mainStart, mainSize, 0);
+		if (overlayMem && overlaySize > overlayStart)
+			table->ParseDirectoryTableNoLock(overlayMem, overlayStart, overlaySize, OverlayTableFlag);
+
+		// bit 30 — free between OverlayTableFlag (0x10000000) and DirectoryEntryFlag (0x80000000).
+		constexpr u32 IsDirBit = 0x40000000u;
+		static_assert(!(IsDirBit & OverlayTableFlag), "IsDirBit must not collide with OverlayTableFlag");
+
+		struct PopulateContext
+		{
+			DirectoryTable* table;
+			const u8* mainMem;
+			const u8* overlayMem;
+			UnorderedMap<StringKey, u32> temp;
+			Vector<u32> recOffsets;
+			StringBuffer<MaxPath> pathBuf;
+
+			void WalkChain(u32 latestOffset, u32 isOverlayFlag, const StringKeyHasher& parentHasher)
+			{
+				const u8* mem = isOverlayFlag ? overlayMem : mainMem;
+				if (latestOffset == InvalidTableOffset || !mem)
+					return;
+
+				recOffsets.clear();
+				u32 cur = latestOffset & ~isOverlayFlag;
+				while (true)
+				{
+					BinaryReader r(mem, cur);
+					u32 prev = u32(r.Read7BitEncoded());
+					recOffsets.push_back(u32(r.GetPosition()));
+					if (prev == InvalidTableOffset)
+						break;
+					cur = prev;
+				}
+
+				StringBuffer<> filename;
+				filename.Append(PathSeparator);
+				bool isFirstReplay = true;
+				// rbegin = oldest = chain root. Root record has dir-level fields before itemCount;
+				// non-root records jump straight to itemCount.
+				for (auto it = recOffsets.rbegin(); it != recOffsets.rend(); ++it)
+				{
+					BinaryReader r(mem, *it);
+					if (isFirstReplay)
+					{
+						isFirstReplay = false;
+						u32 dirAttr = r.ReadFileAttributes();
+						if (!dirAttr)
+							continue;
+						r.ReadVolumeSerial();
+						r.ReadFileIndex();
+					}
+					u64 itemCount = r.Read7BitEncoded();
+					while (itemCount--)
+					{
+						u32 itemOffset = u32(r.GetPosition());
+						filename.Resize(1);
+						r.ReadString(filename);
+						if (CaseInsensitiveFs)
+							filename.MakeLower();
+						u32 attr = r.ReadFileAttributes();
+						r.ReadVolumeSerial();
+						r.ReadFileIndex();
+						#if UBA_SUPPORT_SYMLINKS
+						if (IsSymlink(attr))
+							r.SkipString();
+						#endif
+						if (!IsDirectory(attr))
+						{
+							r.ReadFileTime();
+							r.ReadFileSize();
+						}
+						StringKey filenameKey = ToStringKey(parentHasher, filename.data, filename.count);
+
+						if (attr == 0)
+						{
+							if (!isOverlayFlag)
+							{
+								auto fit = temp.find(filenameKey);
+								if (fit != temp.end() && IsOverlayOffset(DirTableOffset{fit->second & ~IsDirBit}))
+									continue;
+							}
+							temp.erase(filenameKey);
+							continue;
+						}
+
+						auto ins = temp.try_emplace(filenameKey, 0u);
+						u32& slot = ins.first->second;
+						if (!isOverlayFlag && !ins.second && IsOverlayOffset(DirTableOffset{slot & ~IsDirBit}))
+							continue; // overlay wins over main
+						u32 v = itemOffset | isOverlayFlag;
+						if (IsDirectory(attr))
+							v |= IsDirBit;
+						slot = v;
+					}
+				}
+			}
+
+			void Populate()
+			{
+				StringKeyHasher pathHasher;
+				if (pathBuf.count)
+					pathHasher.Update(pathBuf.data, pathBuf.count);
+				StringKey dirKey = ToStringKey(pathHasher);
+
+				auto findIt = table->m_lookup.find(dirKey);
+				if (findIt == table->m_lookup.end())
+					return;
+				DirectoryTable::Directory& dir = findIt->second;
+				if (dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset)
+					return;
+
+				temp.clear();
+				WalkChain(dir.latestOffset,        0,                pathHasher);
+				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, pathHasher);
+
+				// Subdir list is stack-local — recursive Populate() clears temp.
+				Vector<u32> subdirOffsets;
+				subdirOffsets.reserve(8);
+				dir.files.reserve(temp.size());
+				for (auto& kv : temp)
+				{
+					u32 v = kv.second;
+					u32 cleanOffset = v & ~IsDirBit;
+					dir.files.try_emplace(kv.first, DirTableOffset{cleanOffset});
+					if (v & IsDirBit)
+						subdirOffsets.push_back(cleanOffset);
+				}
+				dir.populatedOffset        = dir.latestOffset;
+				dir.populatedOverlayOffset = dir.latestOverlayOffset;
+
+				u32 prePushLen = pathBuf.count;
+				for (u32 readerOffset : subdirOffsets)
+				{
+					BinaryReader r = table->GetReader(readerOffset);
+					if (prePushLen == 0 || pathBuf.data[prePushLen - 1] != PathSeparator)
+						pathBuf.Append(PathSeparator);
+					u32 nameStart = pathBuf.count;
+					r.ReadString(pathBuf);
+					if (CaseInsensitiveFs)
+						for (u32 i = nameStart; i < pathBuf.count; ++i)
+							pathBuf.data[i] = ToLower(pathBuf.data[i]);
+					Populate();
+					pathBuf.Resize(prePushLen);
+				}
+			}
+		};
+
+		// GetReader needs m_memory/m_overlayMemory; null them out before publish so consumers
+		// can wire up their own VA pointers to the journal mappings.
+		table->m_memory        = mainMem;
+		table->m_memorySize    = mainSize;
+		table->m_overlayMemory = overlayMem;
+		table->m_overlaySize   = overlaySize;
+
+		PopulateContext ctx;
+		ctx.table      = table;
+		ctx.mainMem    = mainMem;
+		ctx.overlayMem = overlayMem;
+		ctx.recOffsets.reserve(64);
+
+		#if PLATFORM_WINDOWS
+		for (tchar l = 'a'; l != 'z'; ++l)
+		{
+			ctx.pathBuf.Clear();
+			ctx.pathBuf.Append(l).Append(':');
+			ctx.Populate();
+		}
+		#else
+		ctx.pathBuf.Clear();
+		ctx.Populate();
+		#endif
+
+		table->m_memory        = nullptr;
+		table->m_overlayMemory = nullptr;
+
+		out.handle      = handle;
+		out.memory      = base;
+		out.table       = table;
+		out.baseAddress = reinterpret_cast<u64>(base);
+		out.size        = u32(mappingSize);
+		return true;
+	}
 }
