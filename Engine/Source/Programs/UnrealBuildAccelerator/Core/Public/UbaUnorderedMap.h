@@ -123,20 +123,9 @@ namespace uba
 		};
 
 		UnorderedMap() = default;
-
-		// Compatibility ctor: old GrowingUnorderedMap took a MemoryBlock& to
-		// feed its arena allocator. The new node-stable map allocates directly
-		// via the std allocator, so we just ignore the block.
 		explicit UnorderedMap(const NodeAlloc& na, const BucketAlloc& ba = {}) : m_nodeAlloc(na), m_bucketAlloc(ba) {}
-
-		// Compatibility ctor: allow `UnorderedMap(reserveCount)` style.
 		explicit UnorderedMap(size_type reserveCount) { if (reserveCount) reserve(reserveCount); }
-
-		UnorderedMap(const UnorderedMap& o)
-		{
-			for (const auto& kv : o) emplace(kv.first, kv.second);
-		}
-
+		UnorderedMap(const UnorderedMap& o) { for (const auto& kv : o) emplace(kv.first, kv.second); }
 		UnorderedMap(UnorderedMap&& o) noexcept { swap(o); }
 
 		~UnorderedMap()
@@ -497,19 +486,9 @@ namespace uba
 		using iterator = const_iterator; // set iterators expose const keys only
 
 		UnorderedSet() = default;
-
 		explicit UnorderedSet(const NodeAlloc& na, const BucketAlloc& ba = {}) : m_nodeAlloc(na), m_bucketAlloc(ba) {}
-
-		explicit UnorderedSet(size_type reserveCount)
-		{
-			if (reserveCount) reserve(reserveCount);
-		}
-
-		UnorderedSet(const UnorderedSet& o)
-		{
-			for (const auto& k : o) insert(k);
-		}
-
+		explicit UnorderedSet(size_type reserveCount) { if (reserveCount) reserve(reserveCount); }
+		UnorderedSet(const UnorderedSet& o) { for (const auto& k : o) insert(k); }
 		UnorderedSet(UnorderedSet&& o) noexcept { swap(o); }
 
 		~UnorderedSet()
