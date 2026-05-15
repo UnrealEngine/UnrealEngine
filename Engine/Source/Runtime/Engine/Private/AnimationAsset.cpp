@@ -299,6 +299,17 @@ void FAnimTickRecord::GatherContextData(const FAnimationUpdateContext& InContext
 //////////////////////////////////////////////////////////////////////////
 // UAnimationAsset
 
+#if WITH_EDITOR
+void UAnimationAsset::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+	{
+		AddDefaultAssetUserData();
+	}
+}
+#endif
 void UAnimationAsset::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Animation);
@@ -327,6 +338,7 @@ void UAnimationAsset::PostLoad()
 	check( Skeleton==NULL || SkeletonGuid.IsValid() );
 
 #if WITH_EDITOR
+	AddDefaultAssetUserData();
 	UpdateParentAsset();
 #endif // WITH_EDITOR
 }

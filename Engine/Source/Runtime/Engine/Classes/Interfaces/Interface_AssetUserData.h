@@ -77,6 +77,12 @@ class IInterface_AssetUserData
 
 	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
+#if WITH_EDITOR
+protected:
+	/** Iterates all UAssetUserData subclass CDOs and adds instances for any that report IsDefaultDataForAsset. */
+	ENGINE_API void AddDefaultAssetUserData();
+#endif
+
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7

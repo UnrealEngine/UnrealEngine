@@ -92,6 +92,11 @@ void UAnimationModifiersAssetUserData::PostEditChangeProperty(struct FPropertyCh
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+bool UAnimationModifiersAssetUserData::IsDefaultDataForAsset(const UObject* Outer) const
+{
+	return Outer && Outer->IsA<UAnimSequence>();
+}
+
 #if WITH_EDITOR
 void UAnimationModifiersAssetUserData::PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent)
 {

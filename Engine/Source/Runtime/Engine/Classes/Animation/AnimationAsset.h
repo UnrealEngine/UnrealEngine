@@ -1061,6 +1061,9 @@ public:
 	virtual float GetPlayLength() const { return 0.f; };
 
 	ENGINE_API void SetSkeleton(USkeleton* NewSkeleton);
+#if WITH_EDITOR
+	ENGINE_API virtual void PostInitProperties() override;
+#endif
 	ENGINE_API virtual void PostLoad() override;
 
 	/** Validate our stored data against our skeleton and update accordingly */

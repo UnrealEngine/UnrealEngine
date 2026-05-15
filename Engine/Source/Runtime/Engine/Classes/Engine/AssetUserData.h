@@ -14,7 +14,7 @@ class UAssetUserData
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
-
+	
 	/** used for debugging UAssetUserData data in editor */
 	virtual void Draw(class FPrimitiveDrawInterface* PDI, const class FSceneView* View) const {}
 
@@ -35,4 +35,9 @@ class UAssetUserData
 	{
 		return false;
 	}
+
+#if WITH_EDITOR
+	/** Called on the CDO to determine if an instance of this class should be automatically created for the given outer asset. */
+	virtual bool IsDefaultDataForAsset(const UObject* Outer) const { return false; }
+#endif
 };
