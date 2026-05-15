@@ -659,33 +659,6 @@ namespace UnrealBuildTool
 			{
 				Logger.LogError("Clang builtin headers not found");
 			}
-			
-			if (CompileEnvironment.Architectures.Contains(UnrealArch.Arm64))
-			{
-				// Portable clang defaults to ARMv8.4-A without BTI among other differences.
-				// Therefore, we need to set a few flags to get a better matching binary
-				
-				// Enable ARMv8.3 RCPC instructions (ldapr) instead of ARMv8.4 (ldapur)
-				Arguments.Add("-march=armv8.5-a+rcpc");
-				
-				// Disable ARMv8.4 RCPC "immediate offset" variants (ldapurb, stlurb) that Apple clang doesn't use
-				Arguments.Add("-Xclang -target-feature -Xclang -rcpc-immo");
-				
-				// Disable PAC/BTI instructions to match Apple clang
-				Arguments.Add("-mbranch-protection=none");
-				
-				// Vanilla clang inlines everything by default, so try to match apple clang behavior
-				if (CompileEnvironment.bPGOProfile)
-				{
-					Arguments.Add("-fbasic-block-sections=all");
-				}
-				else
-				{
-					Arguments.Add("-mllvm -hot-cold-split");
-				}
-				
-				Arguments.Add("-mllvm -inline-threshold=225");
-			}
 
 			// Apple OSS headers
 			Arguments.Add($"-isystem \"{NormalizeCommandLinePath(OSSHeadersDir,CompileEnvironment.RootPaths)}\"");
