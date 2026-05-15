@@ -47,28 +47,35 @@ namespace AutomationScripts.Oplog
 				{
 					foreach (string className in OplogEndCookMetadatas)
 					{
-						OplogEntry newOplogPackageMetadata = OplogEntry.CreateClass(className);
-						string newKey = newOplogPackageMetadata.GetKey();
-						if (_keyToOplogEntry.ContainsKey(newKey))
+						OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(className);
+						if (newOplogPackageMetadata != null)
 						{
-							OplogEntry existingOplogPackageMeta = _keyToOplogEntry[newKey];
-							throw new BuildException($"Existing OplogEndCookMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+							string newKey = newOplogPackageMetadata.GetKey();
+							if (_keyToOplogEntry.ContainsKey(newKey))
+							{
+								OplogEntry existingOplogPackageMeta = _keyToOplogEntry[newKey];
+								throw new BuildException($"Existing OplogEndCookMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+							}
+							_keyToOplogEntry.Add(newKey, newOplogPackageMetadata);
 						}
-						_keyToOplogEntry.Add(newKey, newOplogPackageMetadata);
 					}
 				}
+				PackageOplogEntry._keyToPackageOplogMeta.Clear();
 				if (gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogPackageMetadata", out List<string>? OplogPackageMetadatas))
 				{
 					foreach (string className in OplogPackageMetadatas)
 					{
-						OplogEntry newOplogPackageMetadata = OplogEntry.CreateClass(className);
-						string newKey = newOplogPackageMetadata.GetKey();
-						if (PackageOplogEntry._keyToPackageOplogMeta.ContainsKey(newKey))
+						OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(className);
+						if (newOplogPackageMetadata != null)
 						{
-							OplogEntry existingOplogPackageMeta = PackageOplogEntry._keyToPackageOplogMeta[newKey];
-							throw new BuildException($"Existing OplogPackageMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+							string newKey = newOplogPackageMetadata.GetKey();
+							if (PackageOplogEntry._keyToPackageOplogMeta.ContainsKey(newKey))
+							{
+								OplogEntry existingOplogPackageMeta = PackageOplogEntry._keyToPackageOplogMeta[newKey];
+								throw new BuildException($"Existing OplogPackageMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+							}
+							PackageOplogEntry._keyToPackageOplogMeta.Add(newKey, newOplogPackageMetadata);
 						}
-						PackageOplogEntry._keyToPackageOplogMeta.Add(newKey, newOplogPackageMetadata);
 					}
 				}
 			}
@@ -170,7 +177,12 @@ namespace AutomationScripts.Oplog
 				}
 				if (_keyToOplogEntry.ContainsKey(entryKey))
 				{
-					OplogEntry newEntry = OplogEntry.CreateClass(_keyToOplogEntry[entryKey].GetType().Name);
+					OplogEntry? newEntry = OplogEntry.CreateClass(_keyToOplogEntry[entryKey].GetType().Name);
+					if (newEntry == null)
+					{
+						Log.Logger.LogWarning($"Failed to create op for ({entryKey})");
+						return;
+					}
 					if (newEntry.ParseData(entryField, GetBaseOplogURL()))
 					{
 						results.Add(newEntry);
@@ -190,8 +202,19 @@ namespace AutomationScripts.Oplog
 			Log.Logger.LogInformation("Parsed {Count} package entries from oplog.", results.Count);
 			List<OplogEntry> returnResults = results.AsList();
 			returnResults.SortBy( entry => entry.GetKey() );
+
+			// The ChunkAssignment op stores only packagedata/bulkdata ids — resolve them
+			// to filenames against the package entries we just parsed before handing the
+			// entry list back to consumers.
+			foreach (OplogEntry entry in returnResults)
+			{
+				if (entry is ChunkAssignmentOp chunkAssignment)
+				{
+					chunkAssignment.ResolveFilenames(returnResults);
+				}
+			}
 			return returnResults;
-		}		
+		}
 	}
 #nullable disable
 }
