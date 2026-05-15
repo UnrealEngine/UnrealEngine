@@ -1164,6 +1164,20 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetInputsForMaterialExpres
 	return MaterialExpressions;
 }
 
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetInputsForMaterialFunctionExpression(UMaterialFunction* MaterialFunction, UMaterialExpression* MaterialExpression)
+{
+	TArray<UMaterialExpression*> MaterialExpressions;
+	if (MaterialFunction)
+	{
+		for (FExpressionInputIterator It{ MaterialExpression }; It; ++It)
+		{
+			MaterialExpressions.Add(It->Expression);
+		}
+	}
+
+	return MaterialExpressions;
+}
+
 bool UMaterialEditingLibrary::GetInputNodeOutputNameForMaterialExpression(UMaterialExpression* MaterialExpression, UMaterialExpression* InputNode, FString& OutputName)
 {
 	OutputName = TEXT("");

@@ -310,6 +310,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialExpression(UMaterial* Material, UMaterialExpression* MaterialExpression);
 
+	/** Get the set of nodes acting as inputs to a node in a material function graph */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialFunctionExpression(UMaterialFunction* MaterialFunction, UMaterialExpression* MaterialExpression);
+
 	/** Get the output name of input node connected to MaterialExpression from an active material editor */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API bool GetInputNodeOutputNameForMaterialExpression(UMaterialExpression* MaterialExpression, UMaterialExpression* InputNode, FString& OutputName);
