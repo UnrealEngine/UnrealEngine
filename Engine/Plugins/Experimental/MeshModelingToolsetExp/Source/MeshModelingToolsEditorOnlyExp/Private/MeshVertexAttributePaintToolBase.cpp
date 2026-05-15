@@ -730,6 +730,8 @@ void UMeshVertexAttributePaintToolBase::Setup()
 		MeshElementsDisplay->Settings->NormalSeamColor = ToolProperties->DisplayProperties.NormalSeamColor;
 		MeshElementsDisplay->Settings->TangentSeamColor = ToolProperties->DisplayProperties.TangentSeamColor;
 		MeshElementsDisplay->Settings->ColorSeamColor = ToolProperties->DisplayProperties.ColorSeamColor;
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = ToolProperties->DisplayProperties.bShowGroupBoundaries;
+		MeshElementsDisplay->Settings->GroupBoundaryColor = ToolProperties->DisplayProperties.GroupBoundaryColor;
 		MeshElementsDisplay->Settings->DepthBias = ToolProperties->DisplayProperties.DepthBias;
 		AddToolPropertySource(MeshElementsDisplay->Settings);
 	}
