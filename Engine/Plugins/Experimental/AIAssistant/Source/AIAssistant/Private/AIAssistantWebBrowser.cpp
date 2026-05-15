@@ -104,6 +104,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 				{
 					WebApplication->OnBeforeNavigation(Url, Request);
 				});
+			PageLoadState = EPageLoadState::Loading;
 			StartPageLoadTimer();
 			return bBlockNavigation;
 		})
@@ -144,6 +145,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		})
 		.OnLoadCompleted_Lambda([this]() -> void
 		{
+			PageLoadState = EPageLoadState::Loaded;
 			ResetPageLoadTimer();
 			WithWebApplication(
 				[this](TSharedRef<FWebApplication> WebApplication) -> void
@@ -223,6 +225,7 @@ void SAIAssistantWebBrowser::LoadMainUrl()
 void SAIAssistantWebBrowser::OnPageLoadError()
 {
 	UE_LOGF(LogAIAssistant, Error, "Load failed");
+	PageLoadState = EPageLoadState::Error;
 	if (WebConnectionWidget.IsValid())
 	{
 		UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
@@ -394,14 +397,27 @@ SAIAssistantWebConnectionWidget::EConnectionState SAIAssistantWebBrowser::GetCon
 {
 	SAIAssistantWebConnectionWidget::EConnectionState ConnectionState =
 		SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+	switch (PageLoadState)
+	{
+	case EPageLoadState::Loading:
+		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+		break;
+	case EPageLoadState::Loaded:
+		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+		break;
+	case EPageLoadState::NotLoaded:
+		[[fallthrough]];
+	case EPageLoadState::Error:
+		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+		break;
+	}
 	WithWebApplication(
 		[&ConnectionState](TSharedRef<FWebApplication> WebApplication) -> void
 		{
 			switch (WebApplication->GetLoadState())
 			{
 			case FWebApplication::ELoadState::NotLoaded:
-				ConnectionState =
-					SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+				// Report the page load state.
 				break;
 			case FWebApplication::ELoadState::Error:
 				ConnectionState =

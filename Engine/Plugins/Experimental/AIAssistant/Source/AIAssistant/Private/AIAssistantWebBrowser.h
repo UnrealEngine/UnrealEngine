@@ -47,6 +47,15 @@ class SAIAssistantWebBrowser :
 	public UE::AIAssistant::IWebJavaScriptExecutor
 {
 private:
+	// Page load state.
+	enum EPageLoadState
+	{
+		NotLoaded, // Browser is initialized but no pages have started loading.
+		Loading,   // A page has started loading.
+		Loaded,    // A page finished loading.
+		Error,     // A page finished loading with a failure.
+	};
+
 	// Manages load timeout state.
 	class FLoadTimeout
 	{
@@ -185,4 +194,7 @@ private:
 	// Handle to the page load ticker.
 	FTSTicker::FDelegateHandle PageLoadTickerHandle;
 	TOptional<FLoadTimeout> PageLoadTimeout;
+
+	// Page load state.
+	EPageLoadState PageLoadState = EPageLoadState::NotLoaded;
 };
