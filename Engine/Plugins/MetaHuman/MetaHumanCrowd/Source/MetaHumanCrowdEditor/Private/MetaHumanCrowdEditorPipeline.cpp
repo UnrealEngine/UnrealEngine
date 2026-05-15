@@ -219,6 +219,10 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 		InstancedBodyLODs.Add({ .SourceLOD = 3, .ScreenSize = 0.3f });
 	}
 
+	GroomPipelineClass = UMetaHumanCrowdGroomPipeline::StaticClass();
+	OutfitPipelineClass = UMetaHumanCrowdOutfitPipeline::StaticClass();
+	SkeletalClothingPipelineClass = UMetaHumanCrowdSkeletalClothingPipeline::StaticClass();
+
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 
 	{
@@ -2224,7 +2228,15 @@ bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
 	if (SourcePipeline->IsA<UMetaHumanGroomPipeline>()
 		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsGroomSlot(Spec, SlotName))
 	{
-		UMetaHumanCrowdGroomPipeline* NewPipeline = NewObject<UMetaHumanCrowdGroomPipeline>(NewWardrobeItem);
+		if (!GroomPipelineClass)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"Crowd pipeline {Pipeline} has no Groom Pipeline Class set; cannot import groom item.",
+				GetPathName());
+			return false;
+		}
+
+		UMetaHumanCrowdGroomPipeline* NewPipeline = NewObject<UMetaHumanCrowdGroomPipeline>(NewWardrobeItem, GroomPipelineClass);
 		NewPipeline->SetDefaultEditorPipeline();
 		NewPipeline->SourceGroomItem = SourceWardrobeItem;
 		NewWardrobeItem->SetPipeline(NewPipeline);
@@ -2232,7 +2244,15 @@ bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
 	else if (SourcePipeline->IsA<UMetaHumanOutfitPipeline>()
 		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
 	{
-		UMetaHumanCrowdOutfitPipeline* NewPipeline = NewObject<UMetaHumanCrowdOutfitPipeline>(NewWardrobeItem);
+		if (!OutfitPipelineClass)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"Crowd pipeline {Pipeline} has no Outfit Pipeline Class set; cannot import outfit item.",
+				GetPathName());
+			return false;
+		}
+
+		UMetaHumanCrowdOutfitPipeline* NewPipeline = NewObject<UMetaHumanCrowdOutfitPipeline>(NewWardrobeItem, OutfitPipelineClass);
 		NewPipeline->SetDefaultEditorPipeline();
 		NewPipeline->SourceOutfitItem = SourceWardrobeItem;
 		NewWardrobeItem->SetPipeline(NewPipeline);
@@ -2240,7 +2260,15 @@ bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
 	else if (SourcePipeline->IsA<UMetaHumanSkeletalMeshPipeline>()
 		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
 	{
-		UMetaHumanCrowdSkeletalClothingPipeline* NewPipeline = NewObject<UMetaHumanCrowdSkeletalClothingPipeline>(NewWardrobeItem);
+		if (!SkeletalClothingPipelineClass)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"Crowd pipeline {Pipeline} has no Skeletal Clothing Pipeline Class set; cannot import skeletal mesh clothing item.",
+				GetPathName());
+			return false;
+		}
+
+		UMetaHumanCrowdSkeletalClothingPipeline* NewPipeline = NewObject<UMetaHumanCrowdSkeletalClothingPipeline>(NewWardrobeItem, SkeletalClothingPipelineClass);
 		NewPipeline->SetDefaultEditorPipeline();
 		NewPipeline->SourceSkeletalClothingItem = SourceWardrobeItem;
 		NewWardrobeItem->SetPipeline(NewPipeline);

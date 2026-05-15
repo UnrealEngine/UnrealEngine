@@ -13,6 +13,8 @@ class USkeleton;
 class UMaterialInterface;
 class UMetaHumanCrowdAnimationConfig;
 class UDataflow;
+class UMetaHumanCrowdGroomPipeline;
+class UMetaHumanCrowdSkeletalClothingPipeline;
 
 /**
  * Per-slot face material override for the Crowd pipeline. When the slot name on the face
@@ -277,6 +279,18 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Face")
 	TSoftObjectPtr<UMaterialInterface> InvisibleMaterial;
+
+	/** Pipeline class used for imported groom wardrobe items. */
+	UPROPERTY(EditDefaultsOnly, Category = "Item Pipelines")
+	TSubclassOf<UMetaHumanCrowdGroomPipeline> GroomPipelineClass;
+
+	/** Pipeline class used for imported outfit wardrobe items. */
+	UPROPERTY(EditDefaultsOnly, Category = "Item Pipelines")
+	TSubclassOf<UMetaHumanCrowdOutfitPipeline> OutfitPipelineClass;
+
+	/** Pipeline class used for imported skeletal mesh clothing wardrobe items. */
+	UPROPERTY(EditDefaultsOnly, Category = "Item Pipelines")
+	TSubclassOf<UMetaHumanCrowdSkeletalClothingPipeline> SkeletalClothingPipelineClass;
 
 
 private:
