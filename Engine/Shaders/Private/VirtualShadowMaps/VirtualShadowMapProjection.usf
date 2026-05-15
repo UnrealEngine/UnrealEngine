@@ -753,6 +753,13 @@ void OutputVisualize(
 		In.NaniteOverdrawScale = 0;
 		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly != 0;
 
+		// Compute page offset for receiver mask lookup.
+		In.PageOffset = (FVSMPageOffset)0;
+		if (bValidPageAddress)
+		{
+			In.PageOffset = CalcPageOffset(int(pPageMeta.VirtualShadowMapId), pPageMeta.MipLevel, pPageMeta.PageAddress);
+		}
+
 		// Modes that don't need a postpass produce final color directly. Faster and more flexible.
 		float4 CurrentColor = GetVSMFalseColorForSample(VisualizeModeId, In);
 		float4 Accumulator = OutVisualize[PixelPos];
@@ -852,6 +859,12 @@ void VirtualShadowMapProjection(
 				int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
 
 				FLightShaderParameters Light = ConvertFromLocal(LightData);
+#if VISUALIZE_OUTPUT
+				if (bVisualizeOutput && VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
+				{
+					VSMCacheSliceOverride = VirtualShadowMap.StaticCachedArrayIndex;
+				}
+#endif
 				FVirtualShadowMapSampleResult Result = ProjectLight(
 					VirtualShadowMapId,
 					Light,
@@ -872,6 +885,9 @@ void VirtualShadowMapProjection(
 					OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
 				}
 				#endif // VISUALIZE_OUTPUT
+#if VISUALIZE_OUTPUT
+				VSMCacheSliceOverride = 0;
+#endif
 			}
 			else
 			{
@@ -901,6 +917,12 @@ void VirtualShadowMapProjection(
 		}
 #endif
 
+#if VISUALIZE_OUTPUT
+		if (bVisualizeOutput && VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
+		{
+			VSMCacheSliceOverride = VirtualShadowMap.StaticCachedArrayIndex;
+		}
+#endif
 		FVirtualShadowMapSampleResult Result = ProjectLight(
 			VirtualShadowMapId,
 			Light,
@@ -920,6 +942,9 @@ void VirtualShadowMapProjection(
 			OutputVisualize(VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result);
 		}
 		#endif // VISUALIZE_OUTPUT
+#if VISUALIZE_OUTPUT
+		VSMCacheSliceOverride = 0;
+#endif
 
 	}
 #endif // !ONE_PASS_PROJECTION || UBERSHADER

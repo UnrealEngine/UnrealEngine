@@ -157,9 +157,19 @@ FVirtualShadowMapSample InitVirtualShadowMapSample()
 	return Result;
 }
 
+#if VISUALIZE_OUTPUT
+// Array slice used for depth sampling. Normally 0 (merged).
+// Used to sample static-only depth for the static page visualization mode.
+static uint VSMCacheSliceOverride = 0;
+#endif
+
 float SampleVirtualShadowMapPhysicalDepth(uint2 PhysicalTexelAddress)
 {
+#if VISUALIZE_OUTPUT
+	return asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(PhysicalTexelAddress, VSMCacheSliceOverride, 0)));
+#else
 	return asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(PhysicalTexelAddress, 0, 0)));
+#endif
 }
 
 FVirtualShadowMapSample SampleVirtualShadowMapLevel(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, uint MipLevel)

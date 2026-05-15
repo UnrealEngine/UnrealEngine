@@ -105,6 +105,20 @@ void FVirtualShadowMapVisualizationData::Initialize()
 			FModeType::Advanced,
 			VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE);
 
+		AddVisualizationMode(
+			TEXT("receivermask"),
+			LOCTEXT("ReceiverMask", "Receiver Mask Coverage"),
+			LOCTEXT("ReceiverMaskDesc", "Per-page false color showing the percentage of the receiver mask in each page that is marked."),
+			FModeType::Advanced,
+			VIRTUAL_SHADOW_MAP_VISUALIZE_RECEIVER_MASK);
+
+		AddVisualizationMode(
+			TEXT("staticmask"),
+			LOCTEXT("StaticMask", "Static Page Shadow Mask"),
+			LOCTEXT("StaticMaskDesc", "Shadow factor from static geometry only, ignoring dynamic casters."),
+			FModeType::Advanced,
+			VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK);
+
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR);
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP);
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE);

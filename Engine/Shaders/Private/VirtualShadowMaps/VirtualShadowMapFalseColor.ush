@@ -44,6 +44,7 @@ struct FVSMVisualizationSampleData
 	float OccluderDistance;
 	float NaniteOverdrawScale;
 	bool bVisualizeCachedPagesOnly;
+	FVSMPageOffset PageOffset;
 };
 
 // Accumulated visualization data across multiple shadow maps, used as input to GetVSMFalseColorForAggregate.
@@ -105,6 +106,7 @@ struct FVSMVisualizationAggregateData
 		Data.OccluderDistance = 0.0f;
 		Data.NaniteOverdrawScale = NaniteOverdrawScale;
 		Data.bVisualizeCachedPagesOnly = false;
+		Data.PageOffset = (FVSMPageOffset)0;
 		return Data;
 	}
 };
@@ -188,6 +190,12 @@ float4 GetVSMFalseColorForSample(uint VisualizeModeId, FVSMVisualizationSampleDa
 		float4 Shadow = float4(0, 0, 0.5, 1);
 		Output = lerp(Shadow, Lit, In.ShadowFactor);
 	}
+	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
+	{
+		float4 Lit = float4(1, 1, 0, 1);
+		float4 Shadow = float4(0, 0, 0.5, 1);
+		Output = lerp(Shadow, Lit, In.ShadowFactor);
+	}
 	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP)
 	{
 		float3 Color = IntToColor(In.ClipmapOrMipLevel);
@@ -198,6 +206,17 @@ float4 GetVSMFalseColorForSample(uint VisualizeModeId, FVSMVisualizationSampleDa
 		float3 vPageColor = VSMGetVirtualPageColor(In.VirtualTexelAddress);
 		float3 MipColor = IntToColor(In.ClipmapOrMipLevel);
 		Output = float4(0.4f * vPageColor + 0.4f * MipColor + 0.2f * In.ShadowFactor.xxx, 1.0);
+	}
+	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_RECEIVER_MASK && In.bValidPageAddress)
+	{
+		uint2 ReceiverMaskBaseAddress = In.PageOffset.GetResourceAddress() * 2u;
+		uint ReceiverBitCount = countbits(VirtualShadowMap.PageReceiverMasks[ReceiverMaskBaseAddress + uint2(0, 0)] & 0xFFFFu)
+		                      + countbits(VirtualShadowMap.PageReceiverMasks[ReceiverMaskBaseAddress + uint2(1, 0)] & 0xFFFFu)
+		                      + countbits(VirtualShadowMap.PageReceiverMasks[ReceiverMaskBaseAddress + uint2(0, 1)] & 0xFFFFu)
+		                      + countbits(VirtualShadowMap.PageReceiverMasks[ReceiverMaskBaseAddress + uint2(1, 1)] & 0xFFFFu);
+		float3 HeatColor = ColorMapInferno(ReceiverBitCount / 64.0f);
+		float PageIntensity = VSMGrayscale(VSMGetVirtualPageColor(In.VirtualTexelAddress));
+		Output = float4(HeatColor /*+ 0.15f * PageIntensity*/, 1.0);
 	}
 	else if (VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT)
 	{
