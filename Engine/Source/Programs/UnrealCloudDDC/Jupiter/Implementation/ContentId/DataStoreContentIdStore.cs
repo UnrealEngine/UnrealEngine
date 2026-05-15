@@ -111,7 +111,7 @@ namespace Jupiter.Implementation
 				storagePool = NamespacePolicy.DefaultStoragePoolName;
 			}
 
-			return storagePool;
+			return KeyspaceId.FromStoragePool(storagePool);
 		}
 	}
 
