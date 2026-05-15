@@ -1648,6 +1648,11 @@ bool FBulkData::TryLoadDataIntoMemory(FIoBuffer Dest)
 		{
 			{
 				FArchive::FScopeSeekTo _(*Ar, BulkDataOffset);
+				
+#if UE_INTERNAL_LINKER_BOUNDS
+				FArchiveBoundsScope Bounds(Ar->SetBounds(Dest.GetSize()));
+#endif//UE_INTERNAL_LINKER_BOUNDS
+				
 				SerializeBulkData(*Ar, Dest.GetData(), Dest.GetSize(), BulkMeta.GetFlags());
 			}
 			Ar->FlushCache();

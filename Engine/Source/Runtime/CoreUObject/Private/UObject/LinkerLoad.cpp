@@ -8112,6 +8112,11 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		{
 			FArchive& Ar = *this;
 			FArchive::FScopeSeekTo _(Ar, Meta.GetOffset());
+			
+#if UE_INTERNAL_LINKER_BOUNDS
+			FArchiveBoundsScope Bounds(Ar.SetBounds(Meta.GetSize()));
+#endif//UE_INTERNAL_LINKER_BOUNDS
+
 			void* Payload = BulkData.ReallocateData(Meta.GetSize());
 			BulkData.SerializeBulkData(Ar, Payload, Meta.GetSize(), Meta.GetFlags());
 		}
