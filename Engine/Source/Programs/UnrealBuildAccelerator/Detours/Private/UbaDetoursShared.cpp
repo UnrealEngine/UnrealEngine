@@ -33,6 +33,7 @@ namespace uba
 	VARIABLE_MEM(DirectoryTable, g_directoryTable);
 	VARIABLE_MEM(MappedFileTable, g_mappedFileTable);
 	VARIABLE_MEM(ReaderWriterLock, g_consoleStringCs);
+	VARIABLE_MEM(ReaderWriterLock, g_vfsLock);
 	VARIABLE_MEM(Futex, g_trackInputsLock);
 
 	#if UBA_DEBUG_LOG_ENABLED
@@ -70,6 +71,7 @@ namespace uba
 	void* g_directoryTableStorage()         { return g_directoryTableMem.data; }
 	void* g_mappedFileTableStorage()        { return g_mappedFileTableMem.data; }
 	void* g_trackInputsLockStorage()        { return g_trackInputsLockMem.data; }
+	void* g_vfsLockStorage()                { return g_vfsLockMem.data; }
 	#if UBA_DEBUG_LOG_ENABLED
 	void* g_debugLogPathStorage()           { return g_debugLogPathMem.data; }
 	void* g_debugLogMutexStorage()          { return g_debugLogMutexMem.data; }
@@ -104,6 +106,7 @@ namespace uba
 		g_directoryTableMem.Create(g_memoryBlock);
 		g_mappedFileTableMem.Create(g_memoryBlock);
 		g_consoleStringCsMem.Create();
+		g_vfsLockMem.Create();
 
 		g_trackInputsLockMem.Create();
 	}
@@ -364,7 +367,7 @@ namespace uba
 		u32 pos = 0;
 		while (left)
 		{
-			RPC_MESSAGE(InputDependencies, log)
+			RPC_MESSAGE(InputDependencies, sendInput)
 			writer.Write7BitEncoded(reserveSize);
 			reserveSize = 0;
 			u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
@@ -423,11 +426,159 @@ namespace uba
 		return FixPath2(path.data, path.count, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
 	}
 
-	struct VfsEntry { StringView vfs; StringView local; VfsEntry() : vfs(NoInit), local(NoInit) {}; };
-	VfsEntry g_vfsEntries[32];
+	struct VfsEntry { StringView vfs; StringView local; bool fromHostInit; VfsEntry() : vfs(NoInit), local(NoInit), fromHostInit(false) {}; };
+	static VfsEntry g_vfsEntries[256];
+	static constexpr u32 kVfsBucketCount = 64; // power of 2; 6-bit hash
+	static constexpr u32 kVfsBucketMask = kVfsBucketCount - 1;
+	static u8  g_vfsBucketChain[256];               // entry indices, packed by bucket
+	static u16 g_vfsBucketStart[kVfsBucketCount + 1]; // [b]..[b+1] = bucket b's range
+	static u8  g_vfsRootEntries[8];                 // entries with vfs="/"
+	static u8  g_vfsRootEntryCount;
+	static u8  g_vfsBucketEntryCount;               // sum of all buckets
+	static u32 g_vfsBucketDiscOffset;               // LCP of bucketed entries
+	static const tchar* g_vfsBucketPrefix;          // first bucketed entry's vfs.data
+	static bool g_vfsIndexValid;                    // false → fall back to linear scan
+
+	static inline u32 VfsBucketHash(tchar c)
+	{
+		// Lowercase (StartsWith uses ignoreCase=true) → Knuth multiplicative → 6-bit bucket.
+		u8 lc = (u8)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+		return ((u32)lc * 2654435769u) >> (32 - 6);
+	}
+
+	// Caller holds g_vfsLock for write.
+	static void RecomputeVfsMatchingLength()
+	{
+		if (g_vfsEntryCount == 0) { g_vfsMatchingLength = 0; return; }
+		u32 shortest = g_vfsEntries[0].vfs.count;
+		for (u32 i = 1, e = g_vfsEntryCount; i != e; ++i)
+		{
+			VfsEntry& entry = g_vfsEntries[i];
+			u32 sh = Min(shortest, entry.vfs.count);
+			for (u32 k = 0; k != sh; ++k)
+				if (g_vfsEntries[0].vfs.data[k] != entry.vfs.data[k])
+					{ sh = k; break; }
+			shortest = sh;
+		}
+		g_vfsMatchingLength = shortest;
+	}
+
+	// Caller holds g_vfsLock for write. Called only on mutation.
+	static void RebuildVfsIndex()
+	{
+		g_vfsIndexValid = false;
+		g_vfsRootEntryCount = 0;
+		g_vfsBucketEntryCount = 0;
+		g_vfsBucketDiscOffset = 0;
+		g_vfsBucketPrefix = nullptr;
+		for (u32 b = 0; b <= kVfsBucketCount; ++b)
+			g_vfsBucketStart[b] = 0;
+		if (g_vfsEntryCount == 0)
+		{
+			g_vfsIndexValid = true;
+			return;
+		}
+
+		// Partition: root (vfs="/") vs bucketed.
+		u8 bucketed[256];
+		u8 bucketedCount = 0;
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			const VfsEntry& en = g_vfsEntries[i];
+			bool isRoot = (en.vfs.count == 1 && en.vfs.data[0] == '/');
+			if (isRoot)
+			{
+				if (g_vfsRootEntryCount < sizeof_array(g_vfsRootEntries))
+					g_vfsRootEntries[g_vfsRootEntryCount++] = (u8)i;
+				else
+					return; // root-list overflow: fall back to linear scan
+			}
+			else
+			{
+				bucketed[bucketedCount++] = (u8)i;
+			}
+		}
+		g_vfsBucketEntryCount = bucketedCount;
+
+		if (bucketedCount == 0)
+		{
+			g_vfsIndexValid = true;
+			return;
+		}
+
+		// Compute LCP of bucketed vfs paths.
+		const VfsEntry& first = g_vfsEntries[bucketed[0]];
+		g_vfsBucketPrefix = first.vfs.data;
+		u32 disc = first.vfs.count;
+		for (u32 j = 1; j != bucketedCount; ++j)
+		{
+			const VfsEntry& en = g_vfsEntries[bucketed[j]];
+			u32 sh = Min(disc, en.vfs.count);
+			u32 k = 0;
+			while (k != sh && first.vfs.data[k] == en.vfs.data[k])
+				++k;
+			disc = k;
+		}
+		// Need at least one byte past disc per entry; degenerate "two equal-prefix" entries → fallback.
+		u32 minLen = first.vfs.count;
+		for (u32 j = 1; j != bucketedCount; ++j)
+			minLen = Min(minLen, g_vfsEntries[bucketed[j]].vfs.count);
+		if (disc >= minLen)
+			return; // linear-scan fallback
+		g_vfsBucketDiscOffset = disc;
+
+		// First pass: count entries per bucket.
+		u16 counts[kVfsBucketCount] = {};
+		for (u32 j = 0; j != bucketedCount; ++j)
+		{
+			const VfsEntry& en = g_vfsEntries[bucketed[j]];
+			u32 b = VfsBucketHash(en.vfs.data[disc]) & kVfsBucketMask;
+			++counts[b];
+		}
+		// Compute prefix sums into g_vfsBucketStart.
+		u16 acc = 0;
+		for (u32 b = 0; b != kVfsBucketCount; ++b)
+		{
+			g_vfsBucketStart[b] = acc;
+			acc += counts[b];
+		}
+		g_vfsBucketStart[kVfsBucketCount] = acc;
+		// Second pass: place entries; sort each bucket by vfs.count DESC.
+		u16 cursors[kVfsBucketCount];
+		for (u32 b = 0; b != kVfsBucketCount; ++b)
+			cursors[b] = g_vfsBucketStart[b];
+		for (u32 j = 0; j != bucketedCount; ++j)
+		{
+			u8 idx = bucketed[j];
+			const VfsEntry& en = g_vfsEntries[idx];
+			u32 b = VfsBucketHash(en.vfs.data[disc]) & kVfsBucketMask;
+			g_vfsBucketChain[cursors[b]++] = idx;
+		}
+		// Insertion-sort each bucket by vfs.count DESC; bucket sizes are small (~8 in trusty).
+		for (u32 b = 0; b != kVfsBucketCount; ++b)
+		{
+			u16 lo = g_vfsBucketStart[b];
+			u16 hi = g_vfsBucketStart[b + 1];
+			for (u16 i = lo + 1; i < hi; ++i)
+			{
+				u8 cur = g_vfsBucketChain[i];
+				u32 curLen = g_vfsEntries[cur].vfs.count;
+				u16 k = i;
+				while (k > lo && g_vfsEntries[g_vfsBucketChain[k - 1]].vfs.count < curLen)
+				{
+					g_vfsBucketChain[k] = g_vfsBucketChain[k - 1];
+					--k;
+				}
+				g_vfsBucketChain[k] = cur;
+			}
+		}
+
+		g_vfsIndexValid = true;
+	}
 
 	void PopulateVfs(BinaryReader& vfsReader)
 	{
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
 		while (vfsReader.GetLeft())
 		{
 			vfsReader.ReadByte(); // Index, unused
@@ -447,6 +598,7 @@ namespace uba
 			UBA_ASSERT(index < sizeof_array(g_vfsEntries));
 			VfsEntry& vfsEntry = g_vfsEntries[index];
 			vfsEntry.vfs = g_memoryBlock.Strdup(str);
+			vfsEntry.fromHostInit = true;
 
 			if (index == 0)
 				g_vfsMatchingLength = vfsEntry.vfs.count;
@@ -465,6 +617,80 @@ namespace uba
 			vfsReader.ReadString(str.Clear());
 			vfsEntry.local = g_memoryBlock.Strdup(str);
 		}
+		RebuildVfsIndex();
+	}
+
+	// Caller holds g_vfsLock(write) and is responsible for RebuildVfsIndex (deferred for bulk adopt).
+	static bool AddVfsEntryLocked_NoIndex(StringView vfs, StringView local, bool dedup)
+	{
+		if (dedup)
+		{
+			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+			{
+				if (g_vfsEntries[i].vfs.Equals(vfs))
+				{
+					g_vfsEntries[i].local = g_memoryBlock.Strdup(local);
+					return true;
+				}
+			}
+		}
+		if (g_vfsEntryCount >= sizeof_array(g_vfsEntries))
+			return false;
+		u32 index = g_vfsEntryCount++;
+		VfsEntry& entry = g_vfsEntries[index];
+		entry.vfs = g_memoryBlock.Strdup(vfs);
+		entry.local = g_memoryBlock.Strdup(local);
+		if (index == 0)
+			g_vfsMatchingLength = entry.vfs.count;
+		else
+		{
+			u32 shortest = Min(g_vfsMatchingLength, entry.vfs.count);
+			u32 m = 0;
+			while (m != shortest && g_vfsEntries[0].vfs.data[m] == entry.vfs.data[m])
+				++m;
+			g_vfsMatchingLength = m;
+		}
+		return true;
+	}
+
+	bool AddVfsEntry(StringView vfs, StringView local)
+	{
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
+		bool ok = AddVfsEntryLocked_NoIndex(vfs, local, /*dedup=*/true);
+		RebuildVfsIndex();
+		return ok;
+	}
+
+	// Caller must invoke FinalizeVfsEntriesAfterBulk() once at end.
+	bool AddVfsEntryBulkNoDedup(StringView vfs, StringView local)
+	{
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
+		return AddVfsEntryLocked_NoIndex(vfs, local, /*dedup=*/false);
+	}
+
+	void FinalizeVfsEntriesAfterBulk()
+	{
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
+		RebuildVfsIndex();
+	}
+
+	// Returns true if found. Swap-to-end (order-loose).
+	bool RemoveVfsEntry(StringView vfs)
+	{
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			if (!g_vfsEntries[i].vfs.Equals(vfs))
+				continue;
+			if (i + 1 != e)
+				g_vfsEntries[i] = g_vfsEntries[e - 1];
+			g_vfsEntries[e - 1] = VfsEntry();
+			--g_vfsEntryCount;
+			RecomputeVfsMatchingLength();
+			RebuildVfsIndex();
+			return true;
+		}
+		return false;
 	}
 
 	bool IsVfsEnabled()
@@ -472,35 +698,170 @@ namespace uba
 		return g_vfsEntryCount > 0;
 	}
 
+	void Shared_BuildVfsEnv(StringBufferBase& out)
+	{
+		if (g_vfsEntryCount == 0)
+			return;
+		out.Append(TCV("UBA_VFS_OVERLAYS="));
+		u32 prefixLen = out.count;
+		SCOPED_READ_LOCK(g_vfsLock, lock);
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			VfsEntry& entry = g_vfsEntries[i];
+			if (entry.fromHostInit)
+				continue;
+			out.AppendValue((u64)entry.vfs.count).Append(':')
+			   .Append(entry.vfs.data, entry.vfs.count).Append(':')
+			   .AppendValue((u64)entry.local.count).Append(':')
+			   .Append(entry.local.data, entry.local.count).Append(';');
+		}
+		if (out.count == prefixLen)
+			out.Resize(0);
+	}
+
 	bool DevirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount)
 			return false;
 
-		if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), CaseInsensitiveFs))
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
+		if (!g_vfsEntryCount)
 			return false;
 
-		// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
-		if (path.count < g_vfsMatchingLength)
+		// Multi-pass for chained binds; per-entry applied[] caps each entry to one fire so the
+		// vfs="/" pivot can't ping-pong with a bind that resolves under it.
+		bool everSubstituted = false;
+		bool applied[256] = {};
+		for (u32 pass = 0, maxPasses = g_vfsEntryCount + 1; pass != maxPasses; ++pass)
 		{
-			path.Clear().Append(g_vfsEntries[0].local);
-			return true;
-		}
+			if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), CaseInsensitiveFs))
+				return everSubstituted;
 
-		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
-		{
-			VfsEntry& entry = g_vfsEntries[i];
-			if (!path.StartsWith(entry.vfs.data))
-				continue;
-			StringBuffer<MaxPath> temp2(path.data + entry.vfs.count);
-			path.Clear().Append(entry.local).Append(temp2);
-			return true;
+			// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
+			if (path.count < g_vfsMatchingLength)
+			{
+				path.Clear().Append(g_vfsEntries[0].local);
+				return true;
+			}
+
+			// Longest-match: overlapping binds (root-of-sandbox + specific subpath) need specific
+			// to win. vfs="/" only applies to NS-virtual paths — skipped when path starts with
+			// any other entry's local (those locals ARE the real-host root prefixes).
+			bool substituted = false;
+			u32 bestIdx = ~u32(0);
+			u32 bestLen = 0;
+
+			if (g_vfsIndexValid)
+			{
+				if (g_vfsBucketEntryCount != 0
+					&& path.count > g_vfsBucketDiscOffset
+					&& Equals(path.data, g_vfsBucketPrefix, g_vfsBucketDiscOffset, CaseInsensitiveFs))
+				{
+					u32 b = VfsBucketHash(path.data[g_vfsBucketDiscOffset]) & kVfsBucketMask;
+					u16 lo = g_vfsBucketStart[b];
+					u16 hi = g_vfsBucketStart[b + 1];
+					// Chain sorted by vfs.count DESC; first passing entry wins (longest match).
+					for (u16 k = lo; k < hi; ++k)
+					{
+						u8 idx = g_vfsBucketChain[k];
+						if (applied[idx])
+							continue;
+						VfsEntry& entry = g_vfsEntries[idx];
+						if (!path.StartsWith(entry.vfs.data))
+							continue;
+						if (path.StartsWith(entry.local.data))
+							continue;
+						bestLen = entry.vfs.count;
+						bestIdx = idx;
+						break;
+					}
+				}
+				// Root entries (vfs="/"): bucketed match always wins on length, so skip if found.
+				if (bestIdx == ~u32(0))
+				{
+					for (u8 r = 0; r < g_vfsRootEntryCount; ++r)
+					{
+						u8 idx = g_vfsRootEntries[r];
+						if (applied[idx])
+							continue;
+						VfsEntry& entry = g_vfsEntries[idx];
+						if (!path.StartsWith(entry.vfs.data))
+							continue;
+						if (path.StartsWith(entry.local.data))
+							continue;
+						// Skip vfs="/" if path already starts with any other entry's local (host-real).
+						bool isHostReal = false;
+						for (u32 j = 0, e2 = g_vfsEntryCount; j != e2 && !isHostReal; ++j)
+						{
+							if (j == idx) continue;
+							VfsEntry& other = g_vfsEntries[j];
+							if (other.local.count > 1 && path.StartsWith(other.local.data))
+								isHostReal = true;
+						}
+						if (isHostReal)
+							continue;
+						if (entry.vfs.count > bestLen)
+						{
+							bestLen = entry.vfs.count;
+							bestIdx = idx;
+						}
+					}
+				}
+			}
+			else
+			{
+				// Linear-scan fallback (index couldn't be built — degenerate duplicates / root overflow).
+				for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+				{
+					if (applied[i])
+						continue;
+					VfsEntry& entry = g_vfsEntries[i];
+					if (!path.StartsWith(entry.vfs.data))
+						continue;
+					if (path.StartsWith(entry.local.data))
+						continue;
+					if (entry.vfs.count == 1 && entry.vfs.data[0] == '/')
+					{
+						bool isHostReal = false;
+						for (u32 j=0; j!=g_vfsEntryCount && !isHostReal; ++j)
+						{
+							if (j == i) continue;
+							VfsEntry& other = g_vfsEntries[j];
+							if (other.local.count > 1 && path.StartsWith(other.local.data))
+								isHostReal = true;
+						}
+						if (isHostReal)
+							continue;
+					}
+					if (entry.vfs.count > bestLen)
+					{
+						bestLen = entry.vfs.count;
+						bestIdx = i;
+					}
+				}
+			}
+			if (bestIdx != ~u32(0))
+			{
+				VfsEntry& entry = g_vfsEntries[bestIdx];
+				// vfs="/": strip 0 chars to keep the leading slash on the remainder.
+				u32 stripCount = (entry.vfs.count == 1 && entry.vfs.data[0] == '/') ? 0 : entry.vfs.count;
+				StringBuffer<MaxPath> temp2(path.data + stripCount);
+				path.Clear().Append(entry.local).Append(temp2);
+				applied[bestIdx] = true;
+				substituted = true;
+				everSubstituted = true;
+			}
+			if (!substituted)
+				return everSubstituted;
 		}
-		return false;
+		return everSubstituted;
 	}
 
 	tchar DevirtualizeDrive(tchar drive)
 	{
+		if (!g_vfsEntryCount)
+			return '\0';
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
 		if (!g_vfsEntryCount)
 			return '\0';
 		return g_vfsEntries[0].local[0];
@@ -510,16 +871,224 @@ namespace uba
 	{
 		if (!g_vfsEntryCount)
 			return false;
-		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
+		// Multi-pass: chained binds (specific bind + root pivot) need two layers; applied[] caps each entry to one fire.
+		bool everSubstituted = false;
+		bool applied[256] = {};
+		for (u32 pass = 0, maxPasses = g_vfsEntryCount + 1; pass != maxPasses; ++pass)
 		{
-			VfsEntry& entry = g_vfsEntries[i];
-			if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+			bool substituted = false;
+			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+			{
+				if (applied[i]) continue;
+				VfsEntry& entry = g_vfsEntries[i];
+				if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+					continue;
+				StringBuffer<MaxPath> temp2(path.data + entry.local.count);
+				// vfs="/": skip leading slash so remainder doesn't produce "//..." (symmetric with DevirtualizePath).
+				bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
+				path.Clear();
+				if (!vfsIsRoot)
+					path.Append(entry.vfs);
+				path.Append(temp2);
+				applied[i] = true;
+				substituted = true;
+				everSubstituted = true;
+				break;
+			}
+			if (!substituted)
+				return everSubstituted;
+		}
+		return everSubstituted;
+	}
+
+	bool IsVfsParentDir(StringView path)
+	{
+		if (!g_vfsEntryCount || path.count == 0)
+			return false;
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
+		if (!g_vfsEntryCount)
+			return false;
+
+		// Bind-mount entries' vfs field is pre-pivot host form; callers see post-pivot. Prepend
+		// the "/" overlay's local (= host NS root) to normalize before the boundary check.
+		StringView nsRoot;
+		bool haveNsRoot = false;
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			if (g_vfsEntries[i].vfs.count == 1 && g_vfsEntries[i].vfs.data[0] == '/')
+			{
+				nsRoot = StringView(g_vfsEntries[i].local.data, g_vfsEntries[i].local.count);
+				haveNsRoot = true;
+				break;
+			}
+		}
+
+		StringBuffer<MaxPath> prePivot;
+		if (haveNsRoot && !path.StartsWith(nsRoot))
+			prePivot.Append(nsRoot);
+		prePivot.Append(path);
+		while (prePivot.count > 1 && prePivot.data[prePivot.count - 1] == '/')
+			prePivot.Resize(prePivot.count - 1);
+
+		// Equal-length matches count: path IS the bind-mount target is also a valid namespace dir.
+		// Boundary must be '/' or EOS. Skip vfs="/" — it matches everything.
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			const VfsEntry& entry = g_vfsEntries[i];
+			if (entry.vfs.count == 1 && entry.vfs.data[0] == '/')
 				continue;
-			StringBuffer<MaxPath> temp2(path.data + entry.local.count);
-			path.Clear().Append(entry.vfs).Append(temp2);
-			return true;
+			if (entry.vfs.count >= prePivot.count
+				&& (entry.vfs.count == prePivot.count || entry.vfs.data[prePivot.count] == '/')
+				&& Equals(prePivot.data, entry.vfs.data, prePivot.count, CaseInsensitiveFs))
+				return true;
 		}
 		return false;
+	}
+
+	// Pass-through subtrees: paths registered here + descendants bypass the detour (CanDetour2 false).
+	// Used by Shared_mount fstype-tmpfs (nsjail's in-NS tmpfs at /tmp). Reuses g_vfsLock.
+	struct PassThroughEntry { StringView root; };
+	static PassThroughEntry g_passThroughRoots[16];
+	static u8 g_passThroughRootCount;
+
+	bool AddPassThroughRoot(StringView root)
+	{
+		if (!root.count) return false;
+		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
+		for (u8 i = 0; i < g_passThroughRootCount; ++i) // dedup
+			if (g_passThroughRoots[i].root.Equals(root))
+				return true;
+		if (g_passThroughRootCount >= sizeof_array(g_passThroughRoots))
+			return false;
+		g_passThroughRoots[g_passThroughRootCount++].root = g_memoryBlock.Strdup(root);
+		return true;
+	}
+
+	bool IsUnderPassThroughRoot(StringView path)
+	{
+		if (!g_passThroughRootCount) // hot path: typically 0 outside nsjail edges
+			return false;
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
+
+		auto checkDirect = [&](StringView p) -> int {
+			u32 longestPtRootLen = 0;
+			for (u8 i = 0; i < g_passThroughRootCount; ++i)
+			{
+				StringView root = g_passThroughRoots[i].root;
+				if (p.count < root.count) continue;
+				if (!p.StartsWith(root.data)) continue;
+				if (p.count != root.count
+					&& p.data[root.count] != '/'
+					&& !(root.count > 0 && root.data[root.count - 1] == '/'))
+					continue;
+				if (root.count > longestPtRootLen) longestPtRootLen = root.count;
+			}
+			return (int)longestPtRootLen;
+		};
+		auto vfsCoversMoreSpecifically = [&](StringView p, u32 longestPtRootLen) -> bool {
+			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+			{
+				const VfsEntry& entry = g_vfsEntries[i];
+				if (entry.vfs.count == 1 && entry.vfs.data[0] == '/') continue;
+				if (entry.vfs.count <= longestPtRootLen) continue;
+				if (p.count < entry.vfs.count) continue;
+				if (!p.StartsWith(entry.vfs.data)) continue;
+				if (p.count != entry.vfs.count && p.data[entry.vfs.count] != '/') continue;
+				return true;
+			}
+			return false;
+		};
+
+		// 1) Direct (path is host pre-pivot form).
+		if (int n = checkDirect(path))
+			return !vfsCoversMoreSpecifically(path, (u32)n);
+
+		// 2) NS-virtual form: prepend nsRoot ("/" overlay's local) and re-check.
+		StringView nsRoot;
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			if (g_vfsEntries[i].vfs.count == 1 && g_vfsEntries[i].vfs.data[0] == '/')
+			{
+				nsRoot = StringView(g_vfsEntries[i].local.data, g_vfsEntries[i].local.count);
+				break;
+			}
+		}
+		if (!nsRoot.count || path.StartsWith(nsRoot))
+			return false;
+		// Reject prepend if path is already host-real (some vfs entry's LOCAL is a prefix).
+		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+		{
+			const VfsEntry& entry = g_vfsEntries[i];
+			if (entry.vfs.count == 1 && entry.vfs.data[0] == '/') continue;
+			if (path.count < entry.local.count) continue;
+			if (entry.local.count == 0) continue;
+			if (!path.StartsWith(entry.local.data)) continue;
+			if (path.count != entry.local.count && path.data[entry.local.count] != '/') continue;
+			return false;
+		}
+
+		StringBuffer<MaxPath> normalized;
+		normalized.Append(nsRoot);
+		normalized.Append(path);
+		StringView queryPath(normalized.data, normalized.count);
+		if (int n = checkDirect(queryPath))
+			return !vfsCoversMoreSpecifically(queryPath, (u32)n);
+		return false;
+	}
+
+	u32 BuildPassThroughRootsEnvValue(tchar* outBuf, u32 outCap)
+	{
+		if (!g_passThroughRootCount || !outBuf || outCap == 0)
+			return 0;
+		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
+		u32 written = 0;
+		for (u8 i = 0; i < g_passThroughRootCount; ++i)
+		{
+			StringView root = g_passThroughRoots[i].root;
+			// "<len>:<path>;" matches UBA_VFS_OVERLAYS framing; no partial entries.
+			tchar tmp[32];
+			int n = TSprintf_s(tmp, sizeof_array(tmp), TC("%u:"), root.count);
+			if (n < 0) return 0;
+			u32 need = (u32)n + root.count + 1; // +1 for ';'
+			if (written + need >= outCap)
+				return 0;
+			for (int k = 0; k < n; ++k) outBuf[written++] = tmp[k];
+			for (u32 k = 0; k < root.count; ++k) outBuf[written++] = root.data[k];
+			outBuf[written++] = ';';
+		}
+		if (written < outCap) outBuf[written] = 0;
+		return written;
+	}
+
+	// extern "C" forwarders for TestApp (LD_PRELOAD-only — stub linker script discards dynamics).
+	// Need default visibility because UBT builds libUbaDetours.so with -fvisibility=hidden globally.
+#if PLATFORM_LINUX && !UBA_STUB_BUILD
+	#define UBA_TEST_EXPORT __attribute__((visibility("default")))
+	extern "C" UBA_TEST_EXPORT int uba_AddPassThroughRoot(const char* path, unsigned int len)
+	{
+		return AddPassThroughRoot(StringView(path, len)) ? 1 : 0;
+	}
+	extern "C" UBA_TEST_EXPORT int uba_IsUnderPassThroughRoot(const char* path, unsigned int len)
+	{
+		return IsUnderPassThroughRoot(StringView(path, len)) ? 1 : 0;
+	}
+	// TestApp hook: register a vfs overlay in-process for mixed-config regression tests.
+	extern "C" UBA_TEST_EXPORT int uba_AddVfsEntry(const char* vfs, unsigned int vlen, const char* local, unsigned int llen)
+	{
+		return AddVfsEntry(StringView(vfs, vlen), StringView(local, llen)) ? 1 : 0;
+	}
+#endif
+
+	void Shared_BuildPassThroughEnv(StringBufferBase& out)
+	{
+		if (!g_passThroughRootCount) return;
+		out.Append("UBA_PASSTHROUGH_ROOTS=");
+		u32 startCount = out.count;
+		u32 written = BuildPassThroughRootsEnvValue(out.data + out.count, out.capacity - out.count - 1);
+		if (written == 0) { out.Resize(startCount - 22); return; } // roll back the prefix
+		out.count += written;
+		out.data[out.count] = 0;
 	}
 
 #if !UBA_STUB_BUILD
@@ -660,7 +1229,7 @@ namespace uba
 			return;
 		}
 
-		RPC_MESSAGE_NO_LOCK(ResolveCallstack, log)
+		RPC_MESSAGE_NO_LOCK(ResolveCallstack, callstack)
 		auto written = (u32*)writer.AllocWrite(4);
 		if (WriteCallstackInfo(writer, skipCallstackCount, context))
 		{
@@ -796,7 +1365,10 @@ namespace uba
 		outAttr.data.st_mtimespec = ToTimeSpec(info.lastWrite);
 		outAttr.data.st_mode = (mode_t)info.attributes;
 		outAttr.data.st_dev = info.volumeSerial;
-		outAttr.data.st_ino = info.fileIndex;
+		// st_ino from pathKey (XXH3-128), not info.fileIndex — info.fileIndex collides across unrelated paths
+		// (kernel inode reuse + dirtable caching). mkfs.erofs hardlink-dedups on (st_dev, st_ino), so collisions
+		// corrupt EROFS dirent topology. Same precedent: UbaDetoursFunctionsPosix.cpp:691 vfs-parent dirs.
+		outAttr.data.st_ino = (decltype(outAttr.data.st_ino))fileNameKey.a;
 		outAttr.data.st_size = fileSize;
 #if !UBA_STUB_BUILD
 		// getuid/getgid are libc; freestanding stub uses 0/0 (some tools like

@@ -35,9 +35,18 @@ namespace uba
 
 	void PopulateVfs(BinaryReader& vfsReader);
 	bool IsVfsEnabled();
+	bool AddVfsEntry(StringView vfs, StringView local); // vfs/local must be absolute FixPath'd paths
+	bool AddVfsEntryBulkNoDedup(StringView vfs, StringView local); // bulk fast path; caller MUST call FinalizeVfsEntriesAfterBulk()
+	void FinalizeVfsEntriesAfterBulk();
+	bool RemoveVfsEntry(StringView vfs);
 	bool DevirtualizePath(StringBufferBase& path);
 	tchar DevirtualizeDrive(tchar drive);
 	bool VirtualizePath(StringBufferBase& path);
+	bool IsVfsParentDir(StringView path); // True if path is an ancestor of any vfs entry; synthesizes "is a directory" for unbound bind-mount parents
+	bool AddPassThroughRoot(StringView root); // Roots + descendants bypass detour; used by tmpfs mounts the host DIRTABLE can't model
+	bool IsUnderPassThroughRoot(StringView path);
+	u32 BuildPassThroughRootsEnvValue(tchar* outBuf, u32 outCap); // Encode as "<len>:<path>;..."; returns bytes written
+	void Shared_BuildPassThroughEnv(StringBufferBase& out);
 	void LogHeader(StringView cmdLine);
 	void LogVfsInfo();
 
@@ -178,6 +187,7 @@ namespace uba
 	void* g_directoryTableStorage();
 	void* g_mappedFileTableStorage();
 	void* g_trackInputsLockStorage();
+	void* g_vfsLockStorage();
 	#if UBA_DEBUG_LOG_ENABLED
 	void* g_debugLogPathStorage();
 	void* g_debugLogMutexStorage();
@@ -199,6 +209,7 @@ namespace uba
 	#define g_directoryTable         (*static_cast<::uba::DirectoryTable*>(::uba::g_directoryTableStorage()))
 	#define g_mappedFileTable        (*static_cast<::uba::MappedFileTable*>(::uba::g_mappedFileTableStorage()))
 	#define g_trackInputsLock        (*static_cast<::uba::Futex*>(::uba::g_trackInputsLockStorage()))
+	#define g_vfsLock                (*static_cast<::uba::ReaderWriterLock*>(::uba::g_vfsLockStorage()))
 	#if UBA_DEBUG_LOG_ENABLED
 	#define g_debugLogPath           (*static_cast<::uba::StringBuffer<::uba::MaxPath>*>(::uba::g_debugLogPathStorage()))
 	#define g_debugLogMutex          (*static_cast<::uba::Futex*>(::uba::g_debugLogMutexStorage()))
@@ -208,11 +219,11 @@ namespace uba
 #endif
 
 	#define RPC_MESSAGE(messageName, timerName) \
-		RPC_MESSAGE2(MessageType_##messageName, #messageName, timerName)
+		RPC_MESSAGE2(MessageType_##messageName, #messageName, g_stats.timerName)
 
-	#define RPC_MESSAGE2(messageType, messageName, timerName) \
+	#define RPC_MESSAGE2(messageType, messageName, timer) \
 		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(messageName)); \
-		TimerScope ts(g_stats.timerName); \
+		TimerScope ts(timer); \
 		SCOPED_FUTEX(g_communicationLock, pcs); \
 		BinaryWriter writer(ProcessCommunication_Write); \
 		writer.WriteByte(messageType);
