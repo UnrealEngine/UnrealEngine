@@ -1525,9 +1525,6 @@ void USoundWave::Serialize( FArchive& Ar )
 	{
 		// For non-editor builds, we can immediately cache the sample rate.
 		SampleRate = GetSampleRateForCurrentPlatform();
-
-		// Refresh the FSoundWaveData broker now that the USoundWave's members reflect the deserialized state.
-		GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
 	}
 }
 
@@ -1682,10 +1679,6 @@ void USoundWave::PostInitProperties()
 	{
 		// Don't rebuild our streaming chunks yet because we may not have loaded the RawPCMData at this point.
 		InvalidateCompressedData(false, false);
-
-#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-		Proxy->Publish(WorkingSoundWaveData);
-#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	}
 
 	MaxDistance = ComputeMaxDistance();
