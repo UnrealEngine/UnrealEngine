@@ -817,8 +817,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			if (Thickness == 0.0f)
 			{
@@ -948,8 +947,7 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			const uint16 IntegerThickness = Thickness == 0.0f ? 0 : FMath::CeilToInt(FMath::Max(2.0f * Thickness, 0.0f));
 			FVisualLogShapeElement Element(TEXT(""), Color.ToFColor(false), IntegerThickness, VisualLoggerCategory);
@@ -996,8 +994,7 @@ void FDebugDrawer::VisualLoggerLogString(const FStringView String, const FLinear
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			CurrentEntry->LogLines.Add(FVisualLogLine(VisualLoggerCategory, VisualLoggerVerbosity, FString(String)));
 		}
@@ -1010,8 +1007,7 @@ void FDebugDrawer::VisualLoggerDrawString(const FStringView String, const FVecto
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			FVisualLogShapeElement Element(FString(String), Color.ToFColor(false), 0, VisualLoggerCategory);
 			Element.Type = EVisualLoggerShapeElement::SinglePoint;

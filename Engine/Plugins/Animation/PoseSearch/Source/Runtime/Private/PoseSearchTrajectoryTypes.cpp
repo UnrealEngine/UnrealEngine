@@ -167,9 +167,8 @@ void FPoseSearchQueryTrajectory::DebugDrawTrajectory(const UObject* Owner, const
 {
 #if ENABLE_VISUAL_LOG
 
-	UWorld* World = nullptr;
-	FVisualLogEntry* CurrentEntry = nullptr;
-	if (FVisualLogger::CheckVisualLogInputInternal(Owner, Category.GetCategoryName(), Verbosity, &World, &CurrentEntry) == false)
+	FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(Owner, Category.GetCategoryName(), Verbosity);
+	if (CurrentEntry == nullptr)
 	{
 		return;
 	}
