@@ -3758,9 +3758,10 @@ namespace UnrealBuildTool
 
 				if (BuildSettingsVersion.V7 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V7)
 				{
+					modifiedSettings.Add(Tuple.Create($"{nameof(FPSemantics)} = {nameof(FPSemanticsMode.Precise)}", "Updates default floating point semantics for Editor and Program targets to Precise for Microsoft platforms. Game, Client, & Server default remains Imprecise. (Previously: Imprecise for MSVC, Precise for Clang)"));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)} = WarningLevel.Error", "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.DanglingWarningLevel)} = WarningLevel.Error", "Enables clang warnings related possible dangling references or pointers. (Previously: Off for VCClang, Error for non-VC Clang)."));
-					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(CppCompileWarningSettings.UnreachableCodeWarningLevel)), "Enables compile-time validation of unreachable code. (Previously: Error for MSVC, Off for Clang)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.UnreachableCodeWarningLevel)} = WarningLevel.Error", "Enables compile-time validation of unreachable code. (Previously: Error for MSVC, Off for Clang)."));
 				}
 
 				if (modifiedSettings.Count > 0)
