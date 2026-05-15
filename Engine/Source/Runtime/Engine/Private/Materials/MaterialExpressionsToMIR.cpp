@@ -564,7 +564,17 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			// Preserve LWC scalar kind when the input value is LWC.
 			Type = Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
 		}
-		OutputValue = Em.Cast(OutputValue, Type);
+
+		// Compatibility profile: mirror legacy ValidCast() polymorphic scalar behavior. 
+		// Legacy translator types most scalar-producing expressions as MCT_Float (the bitmask of Float1|2|3|4), 
+		// so ValidCast to MCT_FloatN is a no-op and the scalar stays scalar through the function body. 
+		// The MIR strict cast MIR splats scalar -> vectorN instead.
+		// The different behavior can lead to downstream differences, and cause errors for MIR on legacy materials.
+		const bool bSkipPolymorphicScalarCast = Em.IsCompatibilityProfile() && OutputValue->Type.IsScalar() && Type.IsPrimitive() && Type.GetPrimitive().NumColumns > 1;
+		if (!bSkipPolymorphicScalarCast)
+		{
+			OutputValue = Em.Cast(OutputValue, Type);
+		}
 	}
 	else
 	{
