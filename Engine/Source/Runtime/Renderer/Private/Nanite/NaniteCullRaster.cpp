@@ -1196,7 +1196,8 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("FORCE_BATCHING"), 1);
+		const bool bForceBatching = !FDataDrivenShaderPlatformInfo::GetSupportsPrimitiveShaders(Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("FORCE_BATCHING"), bForceBatching ? 1 : 0);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FRasterBinBuild_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinBuild", SF_Compute);
@@ -2206,7 +2207,12 @@ public:
 		OutEnvironment.SetDefine(TEXT("SOFTWARE_RASTER"), 0);
 		OutEnvironment.SetDefine(TEXT("USE_ANALYTIC_DERIVATIVES"), 0);
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
-		OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
+
+		const bool bForceBatching = !FDataDrivenShaderPlatformInfo::GetSupportsPrimitiveShaders(Parameters.Platform);
+		if (bForceBatching || (PermutationVector.Get<FPrimShaderDim>() && PermutationVector.Get<FVertexProgrammableDim>()))
+		{
+			OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
+		}
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
