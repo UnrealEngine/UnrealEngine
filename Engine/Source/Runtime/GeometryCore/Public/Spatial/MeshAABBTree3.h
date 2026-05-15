@@ -1439,14 +1439,13 @@ public:
 			int r = ICount - 1;
 			while (l < r)
 			{
-				// TODO: is <= right here? if V.axis == midpoint, then this loop
-				//   can get stuck unless one of these has an equality test. But
-				//   I did not think enough about if this is the right thing to do...
-				while (Centers[IStart + l][axis] <= midpoint)
+				// Float rounding can collapse midpoint onto an extremum, in which case
+				// every value matches one of the conditions; the scans must be bounded.
+				while (l < ICount && Centers[IStart + l][axis] <= midpoint)
 				{
 					l++;
 				}
-				while (Centers[IStart + r][axis] > midpoint)
+				while (r >= 0 && Centers[IStart + r][axis] > midpoint)
 				{
 					r--;
 				}
@@ -1465,6 +1464,12 @@ public:
 
 			n0 = l;
 			n1 = ICount - n0;
+			if (n0 == 0 || n0 == ICount)
+			{
+				// Partition degenerated to a single side; fall back to half-split.
+				n0 = ICount / 2;
+				n1 = ICount - n0;
+			}
 			checkSlow(n0 >= 1 && n1 >= 1);
 		}
 		else
