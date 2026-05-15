@@ -7,6 +7,18 @@
 #include "Curves/KeyHandle.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/NumericLimits.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
+
+UObject* FCurveModel::GetOwningObjectOrOuter(UClass* Class) const
+{
+	UObject* Obj = GetOwningObject();
+	if (Obj && Class && Obj->IsA(Class))
+	{
+		return Obj;
+	}
+	return Obj ? Obj->GetTypedOuter(Class) : nullptr;
+}
 
 void FCurveModel::GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const
 {
