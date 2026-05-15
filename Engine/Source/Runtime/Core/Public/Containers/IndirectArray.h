@@ -4,10 +4,109 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
+
+
+template <typename ElementType, typename IteratorType>
+struct TDereferencingIterator
+{
+	[[nodiscard]] UE_REWRITE TDereferencingIterator() = default;
+
+	[[nodiscard]] UE_REWRITE explicit TDereferencingIterator(IteratorType InIter)
+		: Iter(InIter)
+	{
+	}
+
+	[[nodiscard]] UE_REWRITE ElementType* operator->() const
+	{
+		return (ElementType*)*Iter;
+	}
+
+	[[nodiscard]] UE_REWRITE ElementType& operator*() const
+	{
+		return *(ElementType*)*Iter;
+	}
+
+	UE_REWRITE TDereferencingIterator& operator++()
+	{
+		++Iter;
+		return *this;
+	}
+
+	UE_REWRITE TDereferencingIterator operator++(int)
+	{
+		TDereferencingIterator Result = *this;
+		++Iter;
+		return Result;
+	}
+
+	UE_REWRITE TDereferencingIterator& operator--()
+	{
+		--Iter;
+		return *this;
+	}
+
+	UE_REWRITE TDereferencingIterator operator--(int)
+	{
+		TDereferencingIterator Result = *this;
+		--Iter;
+		return Result;
+	}
+
+	[[nodiscard]] UE_REWRITE TDereferencingIterator operator+(ptrdiff_t N) const
+	{
+		TDereferencingIterator Result = *this;
+		Result.Iter += N;
+		return Result;
+	}
+
+	UE_REWRITE TDereferencingIterator& operator+=(ptrdiff_t N)
+	{
+		Iter += N;
+		return *this;
+	}
+
+	[[nodiscard]] UE_REWRITE TDereferencingIterator operator-(ptrdiff_t N) const
+	{
+		TDereferencingIterator Result = *this;
+		Result.Iter -= N;
+		return Result;
+	}
+
+	UE_REWRITE TDereferencingIterator& operator-=(ptrdiff_t N)
+	{
+		Iter -= N;
+		return *this;
+	}
+
+	[[nodiscard]] UE_REWRITE decltype(auto) operator-(const TDereferencingIterator& Rhs) const
+	{
+		return Iter - Rhs.Iter;
+	}
+
+	[[nodiscard]] UE_REWRITE ElementType& operator[](ptrdiff_t N) const
+	{
+		return *(ElementType*)(Iter[N]);
+	}
+
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(const TDereferencingIterator& Rhs) const
+	{
+		return Iter == Rhs.Iter;
+	}
+
+	[[nodiscard]] UE_REWRITE bool UEOpLessThan(const TDereferencingIterator& Rhs) const
+	{
+		return Iter < Rhs.Iter;
+	}
+
+private:
+	IteratorType Iter;
+};
+
 
 /*-----------------------------------------------------------------------------
 	Indirect array.
