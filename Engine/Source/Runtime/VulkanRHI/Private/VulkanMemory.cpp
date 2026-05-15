@@ -4884,7 +4884,7 @@ namespace VulkanRHI
 	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon* Context)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
-		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
+		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 
 		// Parallel scope: allocate in existing block from existing command buffer
 		{
