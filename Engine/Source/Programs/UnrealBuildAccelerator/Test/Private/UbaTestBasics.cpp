@@ -7,6 +7,7 @@
 #include "UbaFileMappingBuffer.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
+#include "UbaProcessStartInfoHolder.h"
 #include "UbaProcessUtils.h"
 #include "UbaEvent.h"
 #include "UbaFile.h"
@@ -446,6 +447,169 @@ namespace uba
 		UBA_TEST_CHECK(Equals(arguments12[1].data(), TC("CARGO=Alex d'Antras")), "ParseArguments 12 failed");
 		UBA_TEST_CHECK(Equals(arguments12[2].data(), TC("FOO=bar")), "ParseArguments 12 failed");
 		#endif
+		return true;
+	}
+
+	// Drive ProcessStartInfoHolder::Expand() against shell command-line shapes from real builds.
+	// Each row asserts whether Expand wraps to `sh -c '...'` and that the wrapped payload byte-exactly equals the original fullCmd.
+	bool TestProcessStartInfoExpand(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+	#if !PLATFORM_WINDOWS
+		struct Case
+		{
+			const tchar* label;
+			const tchar* app;        // empty → full cmdline in args
+			const tchar* args;
+			bool expectWrap;
+			const tchar* expectFull; // sh argv[2] after `'\''`-unescape (wrapped), or applicationStr + " " + argumentsStr (unwrapped)
+		};
+
+		const Case cases[] = {
+			{ TC("printf-glued-redirect"), TC(""), TC("/bin/printf '#!/bin/sh\\nexec foo $@\\n'> out/path.sh"), true, TC("/bin/printf '#!/bin/sh\\nexec foo $@\\n'> out/path.sh") },
+			{ TC("redirect-spaced"),       TC(""), TC("cmd arg > out"),      true, TC("cmd arg > out") },
+			{ TC("redirect-fused-right"),  TC(""), TC("cmd arg >out"),       true, TC("cmd arg >out") },
+			{ TC("redirect-fused-both"),   TC(""), TC("cmd>out"),            true, TC("cmd>out") },
+			{ TC("append-spaced"),         TC(""), TC("cmd >> out"),         true, TC("cmd >> out") },
+			{ TC("append-fused"),          TC(""), TC("cmd>>out"),           true, TC("cmd>>out") },
+			{ TC("stdin-spaced"),          TC(""), TC("cmd < in"),           true, TC("cmd < in") },
+			{ TC("stdin-fused"),           TC(""), TC("cmd <in"),            true, TC("cmd <in") },
+			{ TC("stderr-to-stdout"),      TC(""), TC("cmd 2>&1"),           true, TC("cmd 2>&1") },
+			{ TC("background"),            TC(""), TC("cmd &"),              true, TC("cmd &") },
+			{ TC("pipe-spaced"),           TC(""), TC("cmd | wc -l"),        true, TC("cmd | wc -l") },
+			{ TC("pipe-fused"),            TC(""), TC("cmd|wc"),             true, TC("cmd|wc") },
+			{ TC("andlist-spaced"),        TC(""), TC("cmd1 && cmd2"),       true, TC("cmd1 && cmd2") },
+			{ TC("andlist-fused"),         TC(""), TC("cmd1&&cmd2"),         true, TC("cmd1&&cmd2") },
+			{ TC("orlist-spaced"),         TC(""), TC("cmd1 || cmd2"),       true, TC("cmd1 || cmd2") },
+			{ TC("orlist-fused"),          TC(""), TC("cmd1||cmd2"),         true, TC("cmd1||cmd2") },
+			{ TC("seq-spaced"),            TC(""), TC("cmd1 ; cmd2"),        true, TC("cmd1 ; cmd2") },
+			{ TC("seq-fused"),             TC(""), TC("cmd1;cmd2"),          true, TC("cmd1;cmd2") },
+			{ TC("dollar-paren"),          TC(""), TC("echo $(date +%s)"),   true, TC("echo $(date +%s)") },
+			{ TC("backtick"),              TC(""), TC("echo `date +%s`"),    true, TC("echo `date +%s`") },
+			{ TC("if-keyword"),            TC(""), TC("if [ -f x ]; then echo; fi"), true, TC("if [ -f x ]; then echo; fi") },
+			{ TC("for-keyword"),           TC(""), TC("for i in a b c; do echo $i; done"), true, TC("for i in a b c; do echo $i; done") },
+			{ TC("cd-keyword"),            TC(""), TC("cd /tmp && ls"),      true, TC("cd /tmp && ls") },
+			{ TC("export-keyword"),        TC(""), TC("export X=1"),         true, TC("export X=1") },
+			{ TC("env-var-prefix"),        TC(""), TC("PWD=/proc/self/cwd /usr/bin/clang -c x.c"), true, TC("PWD=/proc/self/cwd /usr/bin/clang -c x.c") },
+			{ TC("subshell-leading"),      TC(""), TC("(cd /tmp; ls)"),      true, TC("(cd /tmp; ls)") },
+			{ TC("dotsh-application"),     TC("/usr/bin/setup.sh"), TC("--foo bar"), true, TC("/usr/bin/setup.sh --foo bar") },
+			{ TC("hash-comment-trailer"),  TC(""), TC("/bin/cmd arg # hash of input list: a b c"), true, TC("/bin/cmd arg # hash of input list: a b c") },
+
+			// Shouldn't wrap (no shell metachars outside quotes)
+			{ TC("plain-app-args"),        TC("/bin/echo"), TC("hello world"), false, TC("/bin/echo hello world") },
+			{ TC("plain-empty-app"),       TC(""), TC("/bin/echo hello"),     false, TC("/bin/echo hello") },
+			{ TC("gt-inside-singlequotes"),TC(""), TC("/bin/grep -e '^>' file"), false, TC("/bin/grep -e '^>' file") },
+			{ TC("gt-inside-doublequotes"),TC(""), TC("/bin/grep -e \">>>\" file"), false, TC("/bin/grep -e \">>>\" file") },
+			// Quoted single-char metachars become argLen==1 after ParseArguments strips quotes, so they still trigger wrap (safe — sh re-parses with quotes intact).
+			{ TC("semi-quoted-becomes-token"),TC(""), TC("/bin/grep ';' file"),  true, TC("/bin/grep ';' file") },
+			{ TC("gt-quoted-becomes-token"),  TC(""), TC("/bin/grep '>' file"),  true, TC("/bin/grep '>' file") },
+			{ TC("pipe-quoted-becomes-token"),TC(""), TC("/bin/grep '|' file"),  true, TC("/bin/grep '|' file") },
+			{ TC("hash-mid-token"),        TC(""), TC("/bin/grep arg#foo file"), false, TC("/bin/grep arg#foo file") },
+			// `if_something` starts with shell keyword as substring but tokLen
+			// differs — must not match.
+			{ TC("if-prefix-not-keyword"), TC(""), TC("if_check_thing -v"),     false, TC("if_check_thing -v") },
+		};
+
+		const u32 caseCount = sizeof(cases) / sizeof(cases[0]);
+		for (u32 ci = 0; ci < caseCount; ++ci)
+		{
+			const Case& c = cases[ci];
+
+			ProcessStartInfoHolder h;
+			h.applicationStr = c.app;
+			h.application = h.applicationStr.c_str();
+			h.argumentsStr = c.args;
+			h.arguments = h.argumentsStr.c_str();
+
+			h.Expand();
+
+			bool gotWrap = Equals(h.applicationStr.c_str(), TC("sh"));
+			UBA_TEST_CHECK(gotWrap == c.expectWrap,
+				"case[%u] %s: expected wrap=%i, got wrap=%i (app='%s', args='%s')",
+				ci, c.label, (int)c.expectWrap, (int)gotWrap,
+				h.applicationStr.c_str(), h.argumentsStr.c_str());
+
+			if (c.expectWrap)
+			{
+				// argumentsStr is `-c '<escaped>'`. Strip outer `-c '` and trailing `'`.
+				UBA_TEST_CHECK(h.argumentsStr.size() >= 5 &&
+					h.argumentsStr.compare(0, 4, TC("-c '")) == 0 &&
+					h.argumentsStr.back() == TC('\''),
+					"case[%u] %s: wrapped form not `-c '...'`: '%s'",
+					ci, c.label, h.argumentsStr.c_str());
+
+				// Reverse the `'\''` escape applied by Expand to recover the
+				// original fullCmd byte-for-byte.
+				TString recovered;
+				const tchar* p = h.argumentsStr.c_str() + 4; // after `-c '`
+				const tchar* end = h.argumentsStr.c_str() + h.argumentsStr.size() - 1; // strip trailing `'`
+				while (p < end)
+				{
+					if (end - p >= 4 && p[0] == TC('\'') && p[1] == TC('\\') &&
+						p[2] == TC('\'') && p[3] == TC('\''))
+					{
+						recovered += TC('\'');
+						p += 4;
+					}
+					else
+					{
+						recovered += *p++;
+					}
+				}
+				UBA_TEST_CHECK(Equals(recovered.c_str(), c.expectFull),
+					"case[%u] %s: wrapped payload mismatch\n  expected: %s\n  got:      %s",
+					ci, c.label, c.expectFull, recovered.c_str());
+			}
+			else
+			{
+				// Without wrap, applicationStr is the first argv and
+				// argumentsStr is the remainder. Compare the recomposed line.
+				TString full = h.applicationStr;
+				if (!h.argumentsStr.empty())
+				{
+					full += TC(" ");
+					full += h.argumentsStr;
+				}
+				UBA_TEST_CHECK(Equals(full.c_str(), c.expectFull),
+					"case[%u] %s: post-Expand recomposed line mismatch\n  expected: %s\n  got:      %s",
+					ci, c.label, c.expectFull, full.c_str());
+			}
+		}
+
+		// === idempotency: a second Expand() must be a no-op ===
+		// (Guaranteed by the `expanded` flag; verify the flag's behavior.)
+		{
+			ProcessStartInfoHolder h;
+			h.applicationStr = TC("");
+			h.application = h.applicationStr.c_str();
+			h.argumentsStr = TC("/bin/printf 'a'>out");
+			h.arguments = h.argumentsStr.c_str();
+			h.Expand();
+			TString afterFirstApp = h.applicationStr;
+			TString afterFirstArgs = h.argumentsStr;
+			bool secondReturn = h.Expand();
+			UBA_TEST_CHECK(!secondReturn, "second Expand() should return false (already expanded)");
+			UBA_TEST_CHECK(Equals(h.applicationStr.c_str(), afterFirstApp.c_str()),
+				"second Expand() must not change applicationStr ('%s' -> '%s')",
+				afterFirstApp.c_str(), h.applicationStr.c_str());
+			UBA_TEST_CHECK(Equals(h.argumentsStr.c_str(), afterFirstArgs.c_str()),
+				"second Expand() must not change argumentsStr");
+		}
+
+		// === single quote inside payload — `'\''` escaping ===
+		// Real-world: printf '...d'\''Antras...' must round-trip through the
+		// wrap and unwrap without corruption.
+		{
+			ProcessStartInfoHolder h;
+			h.applicationStr = TC("");
+			h.application = h.applicationStr.c_str();
+			h.argumentsStr = TC("/bin/echo 'has '\\''quote'\\'' inside' > out");
+			h.arguments = h.argumentsStr.c_str();
+			h.Expand();
+			UBA_TEST_CHECK(Equals(h.applicationStr.c_str(), TC("sh")),
+				"single-quote-in-payload: expected wrap to sh, got app='%s'",
+				h.applicationStr.c_str());
+		}
+	#endif
 		return true;
 	}
 

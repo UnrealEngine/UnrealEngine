@@ -64,16 +64,8 @@ namespace uba
 		return false;
 	}
 
-	// Scan for shell metacharacters outside quoted regions that ParseArguments
-	// doesn't already expose as distinct tokens — $(...), backticks, and the
-	// statement separator ';' (ParseArguments splits on whitespace, not on ';').
-	//
-	// Must be idempotent w.r.t. our own shell-wrap output so Expand() can be
-	// called twice without re-wrapping: within `"..."` we recognise `\"` as an
-	// escaped quote (doesn't toggle the quote state) and `\\` as an escaped
-	// backslash (the next `"` is NOT escaped). Without this, the wrapped form
-	// `sh -c "echo \"$(cmd)\""` would appear to contain an unquoted `$(` and
-	// trigger a second wrap.
+	// Catches fused shell metachars (`'...'>OUT`, `cmd|foo`, `2>&1`) that ParseArguments misses as standalone tokens.
+	// Idempotent for `sh -c "..."` wraps (honours `\"`, `\\` inside double quotes).
 	static bool ContainsShellMetaOutsideQuotes(const tchar* cmd, u32 len)
 	{
 		bool inSingle = false, inDouble = false;
@@ -93,17 +85,9 @@ namespace uba
 			if (inSingle || inDouble) { prevWasWhitespace = false; continue; }
 			if (c == TC('`')) return true;
 			if (c == TC('$') && i + 1 < len && cmd[i + 1] == TC('(')) return true;
-			if (c == TC(';')) return true;
-			// POSIX shell: `#` starts a comment when it's at the beginning of a
-			// word (i.e. preceded by whitespace, or at the start of input).
-			// Mid-token `#` (like `arg#foo`) is literal and not a comment.
-			//
-			// ninja's `command =` lines often append `# hash of input list: ...`
-			// for caching; without this wrap, ParseArguments tokenizes on
-			// whitespace and passes `#`, `hash`, `of`, ... as separate argv
-			// entries, breaking commands like sysprop_api_dump that take
-			// trailing arg-list inputs (observed: 125 sysprop edges in AOSP).
-			if (c == TC('#') && prevWasWhitespace) return true;
+			if (c == TC('>') || c == TC('<') || c == TC('|') || c == TC(';')) return true;
+			if (c == TC('&')) return true;
+			if (c == TC('#') && prevWasWhitespace) return true; // `#` is a shell comment only at word boundary — guards ninja's trailing `# hash of inputs`.
 			prevWasWhitespace = (c == TC(' ') || c == TC('\t') || c == TC('\n'));
 		}
 		return false;
