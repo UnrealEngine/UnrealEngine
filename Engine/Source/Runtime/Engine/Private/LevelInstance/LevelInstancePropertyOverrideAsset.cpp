@@ -49,6 +49,25 @@ struct FLevelInstancePropertyOverrideUtils
 	}
 };
 
+void ULevelInstancePropertyOverrideAsset::PruneStaleActorOverrides(const FActorContainerPath& InContainerPath, const TMap<FGuid, TSharedPtr<FWorldPartitionActorDesc>>& InActorDescs)
+{
+	// Remove actor overrides from the container when the GUID is no longer found in the actor descs
+	if (FContainerPropertyOverride* ContainerOverride = PropertyOverridesPerContainer.Find(InContainerPath))
+	{
+		for (TMap<FGuid, FActorPropertyOverride>::TIterator It = ContainerOverride->ActorOverrides.CreateIterator(); It; ++It)
+		{
+			if (!InActorDescs.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (ContainerOverride->ActorOverrides.IsEmpty())
+		{
+			PropertyOverridesPerContainer.Remove(InContainerPath);
+		}
+	}
+}
+
 bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreaming, AActor* InActor, bool bForReset, FActorPropertyOverride& OutActorPropertyOverrides, const TMap<UObject*, UObject*>* InInstanceToArchetypeMap, const TMap<UObject*, UObject*>* InArchetypeToInstanceMap)
 {
 	AActor* ActorArchetype = Cast<AActor>(InLevelStreaming->GetArchetypeForObject(InActor));

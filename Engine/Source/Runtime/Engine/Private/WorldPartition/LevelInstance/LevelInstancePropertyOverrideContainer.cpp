@@ -60,6 +60,9 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 		}
 	};
 
+	// Paths that are no longer valid, because for example an overridden sub-LI was removed from an overridden LI while the main level wasn't loaded.
+	TArray<FActorContainerPath> StalePaths;
+
 	TMap<FActorContainerPath, UActorDescContainer*> BaseContainers;
 	for (const auto& ActorDescsPerContainerElement : PropertyOverrideDesc->ActorDescsPerContainer)
 	{
@@ -67,6 +70,13 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 		UActorDescContainer* BaseContainer = const_cast<UActorDescContainer *>(PropertyOverrideDesc->GetBaseContainer(GetBaseContainer(), ContainerPath));
 		if (BaseContainer)
 		{
+			if (ActorDescsPerContainerElement.Value.IsEmpty())
+			{
+				// There were actors at this path before, but they were all removed
+				StalePaths.Add(ContainerPath);
+				continue;
+			}
+
 			check(BaseContainer->IsInitialized());
 			BaseContainers.Emplace(ContainerPath, BaseContainer);
 
@@ -100,8 +110,19 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 			// Saved container path no longer resolves against the live Level Instance hierarchy. This is a legitimate
 			// runtime occurrence (the referenced nested Level Instance was deleted, replaced, was switched away from Partitioned, etc.
 			// Skip the entry: bounds for actors under this stale path will not be updated, but the override remains queryable until it is re-saved.
-			UE_LOG(LogWorldPartition, Verbose, TEXT("[%s] Skipping property override entries with unresolved container path (%d nested level instance guid(s))."), *PropertyOverrideDesc->GetContainerName(), ContainerPath.ContainerGuids.Num());
+			StalePaths.Add(ContainerPath);
 		}
+	}
+
+	// Heal the in-memory desc so this session's WP runtime view doesn't carry stale entries. Also fixes the container so the next asset save
+	// can detect discrepancies without having to rewalk the container.
+	if (StalePaths.Num() > 0)
+	{
+		for (const FActorContainerPath& StalePath : StalePaths)
+		{
+			PropertyOverrideDesc->ActorDescsPerContainer.Remove(StalePath);
+		}
+		UE_LOG(LogWorldPartition, Verbose, TEXT("[%s] Healed %d stale path(s)."), *PropertyOverrideDesc->GetContainerName(), StalePaths.Num());
 	}
 
 	auto UpdateActorToWorld = [this, &OverrideDescToBaseContainer](const FGuid& InActorGuid, const FActorContainerPath& InContainerPath)
