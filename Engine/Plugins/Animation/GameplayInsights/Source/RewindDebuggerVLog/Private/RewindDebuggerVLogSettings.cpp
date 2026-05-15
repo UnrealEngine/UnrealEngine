@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebuggerVLogSettings.h"
 #include "Misc/CoreDelegates.h"
+#include "VisualLogger/VisualLoggerUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RewindDebuggerVLogSettings)
 
@@ -32,19 +33,9 @@ FName URewindDebuggerVLogSettings::GetCategoryName() const
 	return FName(TEXT("Plugins"));
 }
 
-void URewindDebuggerVLogSettings::ToggleCategory(FName Category)
+void URewindDebuggerVLogSettings::PostInitProperties()
 {
-	if (DisplayCategories.Remove(Category) == 0)
-	{
-		DisplayCategories.Add(Category);
-	}
-	Modify();
-	SaveConfig();
-}
-
-void URewindDebuggerVLogSettings::PostLoad()
-{
-	Super::PostLoad();
+	Super::PostInitProperties();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DisplayVerbosity != 0)
@@ -59,28 +50,54 @@ void URewindDebuggerVLogSettings::PostLoad()
 		DisplayVerbosity = 0;
 		SaveConfig();
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
-void URewindDebuggerVLogSettings::SetCategoryVerbosity(FName Category, ELogVerbosity::Type Verbosity)
-{
-	DisplayCategoryVerbosities.Add(Category, static_cast<uint8>(Verbosity));
-	Modify();
-	SaveConfig();
-}
+	// Migration to UVisualLoggerUserSettings::DisplayCategoryStates.
+	// Combines membership in DisplayCategories (the "should render" gate) and per-category verbosity from DisplayCategoryVerbosities into a single struct per category.
+	// The label gate (bRenderLabel) has no legacy source - so freshly-migrated rows leave it at the struct default (false).
+	// Migration does not overwrite entries already present in the new location so it is idempotent across reloads.
+	const bool bHasLegacyDisplayState = !DisplayCategories.IsEmpty()
+		|| !DisplayCategoryVerbosities.IsEmpty();
 
-ELogVerbosity::Type URewindDebuggerVLogSettings::GetCategoryVerbosity(FName Category) const
-{
-	if (const uint8* Verbosity = DisplayCategoryVerbosities.Find(Category))
+	if (bHasLegacyDisplayState)
 	{
-		return static_cast<ELogVerbosity::Type>(*Verbosity);
-	}
+		UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
 
-	return ELogVerbosity::Display;
+		TSet<FName> AllCategoryNames;
+		AllCategoryNames.Reserve(DisplayCategories.Num() + DisplayCategoryVerbosities.Num());
+		AllCategoryNames.Append(DisplayCategories);
+		for (const TPair<FName, uint8>& Pair : DisplayCategoryVerbosities)
+		{
+			AllCategoryNames.Add(Pair.Key);
+		}
+
+		// InCategoryName here (not CategoryName) to avoid shadowing UDeveloperSettings::CategoryName.
+		for (const FName& InCategoryName : AllCategoryNames)
+		{
+			if (VisLogSettings->DisplayCategoryStates.Contains(InCategoryName))
+			{
+				continue;
+			}
+
+			FVisualLoggerCategoryDisplayState NewState;
+			NewState.bShouldRender = DisplayCategories.Contains(InCategoryName);
+			if (const uint8* StoredVerbosity = DisplayCategoryVerbosities.Find(InCategoryName))
+			{
+				NewState.RenderingMaxVerbosity = *StoredVerbosity;
+			}
+			VisLogSettings->DisplayCategoryStates.Add(InCategoryName, NewState);
+		}
+
+		VisLogSettings->SaveConfig();
+		VisLogSettings->ApplySettings();
+
+		DisplayCategories.Reset();
+		DisplayCategoryVerbosities.Reset();
+		SaveConfig();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TNotNull<URewindDebuggerVLogSettings*> URewindDebuggerVLogSettings::Get()
 {
 	return GetMutableDefault<URewindDebuggerVLogSettings>();
 }
-

@@ -5,7 +5,6 @@
 #include "Application/ThrottleManager.h"
 #include "Common/ProviderLock.h"
 #include "Debug/DebugDrawService.h"
-#include "DebugDrawCVarNames.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -19,6 +18,9 @@
 #include "ToolMenus.h"
 #include "TraceServices/Model/Frames.h"
 #include "VisualLogEntryRenderer.h"
+#include "VisualLogger/VisualLogger.h"
+#include "VisualLogger/VisualLoggerSettings.h"
+#include "VisualLogger/VisualLoggerUserSettings.h"
 #include "VLogRenderingActor.h"
 #include "Widgets/LogCategoryVerbositySelector.h"
 
@@ -164,8 +166,35 @@ void FRewindDebuggerVLog::Initialize()
 
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	const TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
-	return Settings->DisplayCategories.Contains(CategoryName) && Verbosity <= Settings->GetCategoryVerbosity(CategoryName);
+#if UE_DEBUG_RENDERING_ENABLED
+	// Primary "Use display filters" toggle (FVisualLogger::bUseVerbosityFilterWhenRendering) is the process-wide kill-switch for the display side.
+	// When false, every per-category gate is bypassed and the trace-replay path renders everything
+	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
+	{
+		return true;
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
+	{
+		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
+	}
+	return false;
+}
+
+// Per-category gate for the formatted-label (description) text rendered alongside each shape during trace replay.
+// False suppresses the description; the shape itself still renders.
+// Categories absent from UVisualLoggerUserSettings::DisplayCategoryStates default to no label (matches the "missing-entry = off" semantics used everywhere else in the display side).
+bool ShouldRenderLabelForCategory(const FName& CategoryName)
+{
+#if UE_DEBUG_RENDERING_ENABLED
+	// Same primary-toggle bypass as MatchCategoryFilters: when the display side is disabled wholesale, labels are part of "everything" that gets rendered.
+	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
+	{
+		return true;
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+	const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName);
+	return State != nullptr && State->bRenderLabel;
 }
 
 void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas)
@@ -182,19 +211,25 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	else if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		UWorld* World = RewindDebugger->GetWorldToVisualize();
-		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
+		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, &ShouldRenderLabelForCategory, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
 	}
 }
 
 bool FRewindDebuggerVLog::IsCategoryActive(const FName& Category)
 {
-	return URewindDebuggerVLogSettings::Get()->DisplayCategories.Contains(Category);
+	const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(Category);
+	return State != nullptr && State->bShouldRender;
 }
 
 void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 {
-	URewindDebuggerVLogSettings::Get()->ToggleCategory(Category);
-
+	UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
+	bool bCurrentShouldRender = false;
+	if (const FVisualLoggerCategoryDisplayState* State = VisLogSettings->FindCategoryDisplayState(Category))
+	{
+		bCurrentShouldRender = State->bShouldRender;
+	}
+	VisLogSettings->SetCategoryShouldRender(Category, !bCurrentShouldRender);
 }
 
 void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)

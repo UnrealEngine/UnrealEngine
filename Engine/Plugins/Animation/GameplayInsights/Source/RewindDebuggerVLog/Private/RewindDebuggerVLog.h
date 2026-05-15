@@ -19,7 +19,6 @@ struct FRecordingControls;
 
 namespace UE::RewindDebugger
 {
-struct FLogCategoryVerbosity;
 struct FDebuggerRecordingControls;
 class SLogCategoryFilter;
 }

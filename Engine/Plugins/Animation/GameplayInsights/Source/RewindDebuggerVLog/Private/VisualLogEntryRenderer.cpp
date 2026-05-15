@@ -18,10 +18,19 @@ namespace
 {
 	constexpr int CircleSegments = 24;
 
-	// utility wrapper for drawing shape descriptions
-	void RenderDescription(UWorld* World, UCanvas* Canvas, const UFont* Font, const FVisualLogShapeElement* ElementToDraw, const FVector& Position, const FColor& Color, int Index, int Count)
+	// Utility wrapper for drawing shape descriptions
+	// bShouldRender is the per-category "render label" gate computed once per FVisualLogShapeElement in the outer loop (see RenderLogEntry).
+	// False means the user has unchecked the label column for this category in the RewindDebugger filter; the shape still renders but its label text is suppressed.
+	void RenderDescription(UWorld* World, UCanvas* Canvas
+		, const UFont* Font
+		, const FVisualLogShapeElement* ElementToDraw
+		, const FVector& Position
+		, const FColor& Color
+		, const int Index
+		, const int Count
+		, const bool bShouldRender)
 	{
-		if (Canvas == nullptr || ElementToDraw->Description.IsEmpty())
+		if (!bShouldRender || Canvas == nullptr || ElementToDraw->Description.IsEmpty())
 		{
 			return;
 		}
@@ -124,7 +133,9 @@ namespace
 	}
 }
 
-void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualLogEntry& Entry, TFunctionRef<bool (const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
+void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualLogEntry& Entry,
+	TFunctionRef<bool (const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
+	TFunctionRef<bool (const FName&)> ShouldRenderLabel,
 	UCanvas* Canvas, UFont* Font, UFont* MonospaceFont, int32& ScreenTextY)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_RewindDebugger_RenderLogEntry);
@@ -148,6 +159,10 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		{
 			continue;
 		}
+
+		// Per-category label gate, computed once per element.
+		// Threaded into every RenderDescription call below so each shape branch passes the same authority for this entry.
+		const bool bShouldRenderLabel = ShouldRenderLabel(ElementToDraw->Category);
 
 		// VLog shapes should respect world depth
 		using UE::DebugDraw::EDepthTest;
@@ -187,7 +202,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 					UE::DebugDraw::SolidSphere(Point, Radius, CircleSegments, Color, Depth);
 				}
 
-				RenderDescription(World, Canvas, Font, ElementToDraw, Point, Color, Index, NumPoints);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -252,7 +267,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
 				UE::DebugDraw::Line(Location[0], Location[1], Color, Thickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2);
+				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -291,7 +306,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				{
 					UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2);
+				RenderDescription(World, Canvas, Font, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -314,7 +329,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				{
 					UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -337,7 +352,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				{
 					UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -364,7 +379,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				{
 					UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -398,7 +413,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
 				UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2);
+				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -424,7 +439,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				{
 					RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, NumPoints / 3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -438,7 +453,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
 				const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
 				UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 			}
 		}
 		break;

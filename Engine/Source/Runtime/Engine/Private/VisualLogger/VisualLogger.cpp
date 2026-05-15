@@ -18,7 +18,6 @@
 #include "VisualLogger/VisualLoggerCustomVersion.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
 #include "VisualLogger/VisualLoggerImmediateRenderSink.h"
-#include "VisualLogger/VisualLoggerSettings.h"
 #include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #if WITH_EDITOR
@@ -37,37 +36,29 @@ DEFINE_LOG_CATEGORY(LogVisual);
 // Immediate-render machinery: callable in any build that compiles UE_DEBUG_RENDERING_ENABLED, including recording-disabled builds.
 // The static holds the runtime toggle; sinks are owned by their implementer modules and registered through IModularFeatures.
 // std::atomic with memory_order_relaxed: the toggle is a pure on/off switch; reads on the shape hot path do not need to synchronize anything else.
-// The atomic guarantees the int32 read is well-defined under concurrent writes (TSAN-clean, ARM-safe), which a plain int32 does not.
-std::atomic<int32> FVisualLogger::bImmediateRenderEnabled { 0 };
+// The atomic guarantees the int32 read is well-defined under concurrent writes, which a plain int32 does not.
+std::atomic<int32> FVisualLogger::bImmediateRenderEnabled{ 0 };
 
 void FVisualLogger::SetImmediateRenderEnabled(const bool bInImmediateRenderEnabled)
 {
 	bImmediateRenderEnabled.store(bInImmediateRenderEnabled ? 1 : 0, std::memory_order_relaxed);
 }
 
-namespace UE::VisualLogger
+// Immediate-render primary verbosity-filter toggle.
+// When false (default), ResolveAndCheckFilter ignores the per-category RenderingMaxVerbosity cap and dispatches every verbosity to the immediate-render sinks.
+// When true, the cap (seeded from FLogCategoryBase::GetVerbosity() at first touch) is honored.
+// bShouldRender and the legacy block-all/allow-list still apply in both states.
+std::atomic<bool> FVisualLogger::bUseVerbosityFilterWhenRenderingValue{ false };
+
+bool FVisualLogger::IsUsingVerbosityFilterWhenRendering()
 {
+	return bUseVerbosityFilterWhenRenderingValue.load(std::memory_order_relaxed);
+}
 
-// Runtime "immediate-render" mode: shape macros forward raw shape args to every registered IVisualLoggerImmediateRenderSink in addition to (or instead of) building an FVisualLogEntry.
-// "Immediate" because shapes draw as-they-happen rather than only during playback - the recording pipeline is unaffected and remains independently controllable, so the two modes compose.
-//
-// vislog.ImmediateRender is the single source of truth for the runtime toggle:
-//   - Settable from DefaultEngine.ini's [ConsoleVariables] section, autoexec.cfg, per-platform .ini files, the in-editor console, command-line -execcmds=, or programmatically.
-//   - No UPROPERTY mirror in UVisualLoggerSettings (intentional, to avoid splitting the configuration story across the [/Script/...] and [ConsoleVariables] ini sections).
-//   - For per-user persistence in editor workflows, add `vislog.ImmediateRender=1` to the user's autoexec.cfg or DefaultEngine.ini.
-TAutoConsoleVariable<bool> CVarImmediateRender(
-	TEXT("vislog.ImmediateRender"),
-	false,
-	TEXT("Enable the FVisualLogger immediate-render runtime mode.\n")
-	TEXT("When true, shape macros forward to every registered IVisualLoggerImmediateRenderSink in addition to (or instead of) the recording pipeline.\n")
-	TEXT("Independent of the recording state - the two compose."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var)
-		{
-			FVisualLogger::SetImmediateRenderEnabled(Var->GetBool());
-		}),
-	ECVF_Default);
-
-} // UE::VisualLogger
+void FVisualLogger::SetUseVerbosityFilterWhenRenderingState(const bool bUse)
+{
+	bUseVerbosityFilterWhenRenderingValue.store(bUse, std::memory_order_relaxed);
+}
 
 namespace UE::VisualLogger::Private
 {
@@ -175,36 +166,22 @@ private:
 
 #if (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)
 
-// Recording arm: build an FVisualLogEntry, dispatch to the registered FVisualLogDevice fan-out (file / trace / etc.).
+// Filter API (FVisualLogger::ResolveAndCheckFilter, SetCategory*, SetAll*, ApplyFilter*, Snapshot*) is implemented in VisualLoggerCategoryFilter.cpp.
+// Console commands (vislog.filter.*) live in VisualLoggerFilterConsoleCommands.cpp.
+
+// Recording path: build an FVisualLogEntry, dispatch to the registered FVisualLogDevice fan-out (file / trace / etc.).
 // Only compiled in when recording is enabled; otherwise expands to nothing so the *LogfImpl bodies still compile cleanly in render-only builds.
 #if UE_DEBUG_RECORDING_ENABLED
-bool FVisualLogger::bUseVerbosityFilterWhenRecording = false;
+std::atomic<bool> FVisualLogger::bUseVerbosityFilterWhenRecordingValue{ false };
 
-namespace UE::VisualLogger
+bool FVisualLogger::IsUsingVerbosityFilterWhenRecording()
 {
-FAutoConsoleCommandWithOutputDevice CmdActivateVerbosityFilterWhenRecording(
-	TEXT("vislog.ActivateVerbosityFilterWhenRecording"),
-	TEXT("Active log category verbosity will be used to filter out entries to record.\n"),
-	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
-		{
-			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(true);
-			check(FVisualLogger::bUseVerbosityFilterWhenRecording);
+	return bUseVerbosityFilterWhenRecordingValue.load(std::memory_order_relaxed);
+}
 
-			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'ACTIVE'"));
-		}),
-	ECVF_Default);
-
-FAutoConsoleCommandWithOutputDevice CmdDeactivateVerbosityFilterWhenRecording(
-	TEXT("vislog.DeactivateVerbosityFilterWhenRecording"),
-	TEXT("Log category verbosity is deactivated and everything is recorded.\n"),
-	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
-		{
-			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(false);
-			check(!FVisualLogger::bUseVerbosityFilterWhenRecording);
-
-			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'INACTIVE'"));
-		}),
-	ECVF_Default);
+void FVisualLogger::SetUseVerbosityFilterWhenRecordingState(const bool bUse)
+{
+	bUseVerbosityFilterWhenRecordingValue.store(bUse, std::memory_order_relaxed);
 }
 
 namespace UE::VisLog::Private
@@ -226,74 +203,93 @@ namespace UE::VisLog::Private
 
 DEFINE_STAT(STAT_VisualLog);
 
+// CollapsedLogfV expands the label format and forwards (CurrentEntry, Buffer) to the SerializeFunc lambda.
+// TStringBuilder<512> is skipped (saving the 512-byte stack frame and the AppendV varargs walk) when Fmt is null or empty: many call sites pass TEXT("")
+// AND the COLLAPSED_LOGF macro substitutes Fmt with TEXT("") when Flags.bRecordLabel is false.
+// Both label-suppression cases collapse to one Fmt[0] test.
+// Recording's gating on the global IsRecording() state has already been folded into Flags.bRecord by ResolveAndCheckFilter, so this helper is reached only when the entry should be recorded.
+template <typename SerializeFuncType, typename EntryType>
+static FORCEINLINE void CollapsedSerializeWithFormattedBuffer(const SerializeFuncType& SerializeFunc, EntryType* Entry, const TCHAR* Fmt, va_list Args)
+{
+	if (Fmt && Fmt[0] != TEXT('\0'))
+	{
+		SerializeFunc(Entry, TStringBuilder<512>().AppendV(Fmt, Args).ToString());
+	}
+	else
+	{
+		SerializeFunc(Entry, TEXT(""));
+	}
+}
+
 #if UE_DEBUG_RECORDING_USING_VLOG
 template <typename SerializeFuncType>
-static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
+void FVisualLogger::CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
 
+	// Caller already filtered via ResolveAndCheckFilter (its Flags.bRecord gates COLLAPSED_LOGF); ResolveWorldAndEntry only resolves the entry.
 	FVisualLogEntry* CurrentEntry = nullptr;
-	if (FVisualLogger::CheckVisualLogInputInternal(Object, CategoryName, Verbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+	if (ResolveWorldAndEntry(Object, /*OutWorld=*/ nullptr, &CurrentEntry))
 	{
-		SerializeFunc(CurrentEntry, TStringBuilder<512>().AppendV(Fmt, Args).ToString());
+		CollapsedSerializeWithFormattedBuffer(SerializeFunc, CurrentEntry, Fmt, Args);
 	}
 }
 #else
 template <typename SerializeFuncType>
-static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
+void FVisualLogger::CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
 
 	FVisualLogEntry NewEntry;
-	FVisualLogger::FObjectNames Names;
-	if (FVisualLogger::CreateEntryInternal(Object, NewEntry, Names))
+	FObjectNames Names;
+	if (CreateEntryInternal(Object, NewEntry, Names))
 	{
-		SerializeFunc(&NewEntry, TStringBuilder<512>().AppendV(Fmt, Args).ToString());
-
+		CollapsedSerializeWithFormattedBuffer(SerializeFunc, &NewEntry, Fmt, Args);
 		FVisualLoggerTraceDevice::Get().Serialize(Object, Names.Name, Names.DisplayName, Names.ClassName, NewEntry);
 	}
 }
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
+// COLLAPSED_LOGF gates on Flags.bRecord (passed in as a parameter to the enclosing *LogfImpl) instead of IsRecording().
+// The enclosing function receives Flags pre-computed by ResolveAndCheckFilter, which already folds the global recording state and the per-category filter together.
+// Flags.bRecordLabel is folded into the effective format by substituting TEXT("") when labels are suppressed, so CollapsedLogfV needs no additional parameter:
+// the same Fmt[0] check that handles empty-literal call sites also handles per-category label suppression.
 #define COLLAPSED_LOGF(SerializeSnippet) \
-	if (FVisualLogger::IsRecording()) \
+	if (Flags.bRecord) \
 	{ \
 		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Record); \
+		const TCHAR* EffectiveFmt = Flags.bRecordLabel ? (Fmt) : TEXT(""); \
 		va_list Args; \
 		va_start(Args, Fmt); \
 		auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
-		CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, Fmt, Args); \
+		/* Explicit FVisualLogger:: qualification: CollapsedLogfV is a private static member template defined out-of-line, and clang in some configurations refuses unqualified lookup of a static-member-template from a non-template enclosing member when the deduced template argument is a lambda type. The qualified call always resolves to the class-scope member. */ \
+		FVisualLogger::CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, EffectiveFmt, Args); \
 		va_end(Args); \
 	}
 #else // UE_DEBUG_RECORDING_ENABLED
 #define COLLAPSED_LOGF(SerializeSnippet)
 #endif // UE_DEBUG_RECORDING_ENABLED
 
-// Immediate-render arm: when the runtime "immediate-render" mode is on, forward raw shape args to every registered IVisualLoggerImmediateRenderSink.
+// Immediate-render path: when the runtime "immediate-render" mode is on AND the per-category filter allows rendering, forward args to registered IVisualLoggerImmediateRenderSink.
 // Skips entry construction, format buffer build, trace serialize, and file output.
-// Independent of the recording arm; both can fire on the same call.
+// Independent of recording; both can fire on the same call.
 // Only compiled in when rendering is enabled; otherwise expands to nothing so the *LogfImpl bodies still compile in recording-only builds.
 //
-// The category filter (PassesCategoryFilter) parallels the check the recording arm performs inside CheckVisualLogInputInternal.
-// Only available in the USING_VLOG=1 build (full pipeline); trace-only or render-only builds have no runtime category filter so the macro short-circuits to true.
-#if UE_DEBUG_RECORDING_USING_VLOG
-#define UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER FVisualLogger::Get().PassesCategoryFilter(CategoryName)
-#else
-#define UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER true
-#endif // UE_DEBUG_RECORDING_USING_VLOG
-
+// Flags.bRender is computed by ResolveAndCheckFilter and folds together:
+//  (a) IsImmediateRenderEnabled(),
+//  (b) the per-category bShouldRender bit
+//  (c) the per-category render verbosity cap
+//  (d) the legacy PassesCategoryFilter (block-all + allow-list).
+// The macro therefore reduces to a single Flags.bRender check; the impl never re-reads any of those.
 #if UE_DEBUG_RENDERING_ENABLED
 #define UE_PRIVATE_IMMEDIATE_RENDER(DrawSnippet) \
-	if (FVisualLogger::IsImmediateRenderEnabled()) \
+	if (Flags.bRender) \
 	{ \
 		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_ImmediateRender); \
-		if (UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER) \
+		const UE::VisualLogger::Private::FImmediateRenderSinkCache::FSinkSnapshot ActiveSinks = UE::VisualLogger::Private::FImmediateRenderSinkCache::Get().CopyActiveSinks(); \
+		for (IVisualLoggerImmediateRenderSink* RenderSink : ActiveSinks) \
 		{ \
-			const UE::VisualLogger::Private::FImmediateRenderSinkCache::FSinkSnapshot ActiveSinks = UE::VisualLogger::Private::FImmediateRenderSinkCache::Get().CopyActiveSinks(); \
-			for (IVisualLoggerImmediateRenderSink* RenderSink : ActiveSinks) \
-			{ \
-				RenderSink->DrawSnippet; \
-			} \
+			RenderSink->DrawSnippet; \
 		} \
 	}
 #else // UE_DEBUG_RENDERING_ENABLED
@@ -302,7 +298,7 @@ static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject
 
 #if UE_DEBUG_RECORDING_ENABLED
 // Text and histogram have no immediate-render counterpart; only compiled in when recording is enabled.
-void FVisualLogger::CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+void FVisualLogger::CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddText(Buffer, CategoryName, Verbosity);
@@ -319,7 +315,7 @@ static uint16 ThicknessToRecorded(const float ThicknessFloat)
 	return static_cast<uint16>(FMath::RoundToInt(Clamped));
 }
 
-void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
+void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawSegment(Object, CategoryName, Verbosity, Start, End, Color, Thickness));
 	COLLAPSED_LOGF(
@@ -327,7 +323,7 @@ void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& Category
 	);
 }
 
-void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...)
+void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawArrow(Object, CategoryName, Verbosity, Start, End, Color, Mag));
 	COLLAPSED_LOGF(
@@ -335,7 +331,7 @@ void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& Catego
 	);
 }
 
-void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawDisc(Object, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, bWireframe));
 	COLLAPSED_LOGF(
@@ -343,7 +339,7 @@ void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryNam
 	);
 }
 
-void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Location, float Thickness, const FColor& Color, const TCHAR* Fmt, ...)
+void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Location, float Thickness, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawLocation(Object, CategoryName, Verbosity, Location, Thickness, Color));
 	COLLAPSED_LOGF(
@@ -351,7 +347,7 @@ void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& Categor
 	);
 }
 
-void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawSphere(Object, CategoryName, Verbosity, Center, Radius, Color, bWireframe));
 	COLLAPSED_LOGF(
@@ -359,7 +355,7 @@ void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryN
 	);
 }
 
-void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawBox(Object, CategoryName, Verbosity, Box, Matrix, Color, bWireframe));
 	COLLAPSED_LOGF(
@@ -367,7 +363,7 @@ void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName
 	);
 }
 
-void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCone(Object, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, bWireframe));
 	COLLAPSED_LOGF(
@@ -375,7 +371,7 @@ void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryNam
 	);
 }
 
-void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCylinder(Object, CategoryName, Verbosity, Start, End, Radius, Color, bWireframe));
 	COLLAPSED_LOGF(
@@ -383,7 +379,7 @@ void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& Categor
 	);
 }
 
-void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCapsule(Object, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, bWireframe));
 	COLLAPSED_LOGF(
@@ -391,7 +387,7 @@ void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& Category
 	);
 }
 
-void FVisualLogger::PulledConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& ConvexPoints, float MinZ, float MaxZ, const FColor& Color, const TCHAR* Fmt, ...)
+void FVisualLogger::PulledConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& ConvexPoints, float MinZ, float MaxZ, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawPulledConvex(Object, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color));
 	COLLAPSED_LOGF(
@@ -399,7 +395,7 @@ void FVisualLogger::PulledConvexLogfImpl(const UObject* Object, const FName& Cat
 	);
 }
 
-void FVisualLogger::MeshLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const TCHAR* Fmt, ...)
+void FVisualLogger::MeshLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawMesh(Object, CategoryName, Verbosity, Vertices, Indices, Color));
 	COLLAPSED_LOGF(
@@ -407,7 +403,7 @@ void FVisualLogger::MeshLogfImpl(const UObject* Object, const FName& CategoryNam
 	);
 }
 
-void FVisualLogger::ConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Points, const FColor& Color, const TCHAR* Fmt, ...)
+void FVisualLogger::ConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& Points, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawConvex(Object, CategoryName, Verbosity, Points, Color));
 	COLLAPSED_LOGF(
@@ -416,7 +412,9 @@ void FVisualLogger::ConvexLogfImpl(const UObject* Object, const FName& CategoryN
 }
 
 #if UE_DEBUG_RECORDING_ENABLED
-void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...)
+// Flags.bRecordLabel is intentionally a no-op for histograms: AddHistogramData carries GraphName / DataName but no free-form label string, so the formatted Buffer would have nowhere to land in the entry.
+// COLLAPSED_LOGF still expands Buffer for symmetry with the other shape impls; the buffer is simply discarded.
+void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddHistogramData(Data, CategoryName, Verbosity, GraphName, DataName);
@@ -424,7 +422,7 @@ void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& Ca
 }
 #endif // UE_DEBUG_RECORDING_ENABLED
 
-void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
+void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCoordinateSystem(Object, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness));
 	COLLAPSED_LOGF(
@@ -434,10 +432,9 @@ void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName&
 
 #undef COLLAPSED_LOGF
 #undef UE_PRIVATE_IMMEDIATE_RENDER
-#undef UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER
 
 // Everything below this point is recording-side state machinery: world resolution, redirects, file output, trace dispatch, navigation data dump, FlushThreadsEntries, etc.
-// None of it is reachable from the immediate-render arm, so it's gated strictly on UE_DEBUG_RECORDING_ENABLED.
+// None of it is reachable from the immediate-render path, so it's gated strictly on UE_DEBUG_RECORDING_ENABLED.
 // The matching #endif pairs with the outer (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED) close.
 #if UE_DEBUG_RECORDING_ENABLED
 
@@ -447,7 +444,7 @@ namespace
 	{
 		UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(Object, EGetWorldErrorMode::ReturnNull) : nullptr;
 #if WITH_EDITOR
-		UEditorEngine *EEngine = Cast<UEditorEngine>(GEngine);
+		UEditorEngine* EEngine = Cast<UEditorEngine>(GEngine);
 		if (GIsEditor && EEngine != nullptr && World == nullptr)
 		{
 			// lets use PlayWorld during PIE/Simulate and regular world from editor otherwise, to draw debug information
@@ -478,20 +475,31 @@ FVisualLogger::FNavigationDataDump FVisualLogger::NavigationDataDumpDelegate;
 #if UE_DEBUG_RECORDING_USING_VLOG
 TMap<const UWorld*, FVisualLogger::FOwnerToChildrenRedirectionMap> FVisualLogger::WorldToRedirectionMap;
 
-bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
+// Deprecated wrapper kept for one version.
+// Forwards through GetEntryToWrite so the filter check is preserved (the old implementation only honored the legacy PassesCategoryFilter and silently skipped per-category state).
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_CheckInput);
-	if (IsRecording() == false || !Object || !GEngine || GEngine->bDisableAILogging || Object->HasAnyFlags(RF_ClassDefaultObject))
+	FVisualLogEntry* Entry = GetEntryToWrite(Object, CategoryName, Verbosity, OutWorld);
+	if (OutCurrentEntry)
+	{
+		*OutCurrentEntry = Entry;
+	}
+	return Entry != nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+// Reached only after the caller has confirmed via ResolveAndCheckFilter that the entry should be recorded; intentionally does NOT re-check IsRecording()
+// or the legacy block-list / allow-list (PassesCategoryFilter) because ResolveAndCheckFilter has already folded both into Flags.bRecord.
+bool FVisualLogger::ResolveWorldAndEntry(const UObject* Object, UWorld** OutWorld, FVisualLogEntry** OutEntry)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_ResolveWorldAndEntry);
+	if (!Object || !GEngine || GEngine->bDisableAILogging || Object->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return false;
 	}
 
 	FVisualLogger& VisualLogger = Get();
-
-	if (!VisualLogger.PassesCategoryFilter(CategoryName))
-	{
-		return false;
-	}
 
 	if (OutWorld)
 	{
@@ -502,10 +510,10 @@ bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FNa
 		}
 	}
 
-	if (OutCurrentEntry)
+	if (OutEntry)
 	{
-		*OutCurrentEntry = VisualLogger.GetEntryToWrite(Object, VisualLogger.GetTimeStampForObject(Object));
-		if (*OutCurrentEntry == nullptr)
+		*OutEntry = VisualLogger.GetEntryToWrite(Object, VisualLogger.GetTimeStampForObject(Object));
+		if (*OutEntry == nullptr)
 		{
 			return false;
 		}
@@ -590,15 +598,30 @@ void FVisualLogger::SetGetTimeStampFunc(const TFunction<double(const UObject*)> 
 }
 
 #if UE_DEBUG_RECORDING_USING_VLOG
-FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory)
+FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory, UWorld** OutWorld)
 {
-	FVisualLogEntry* LogEntry;
-	if (CheckVisualLogInputInternal(LogOwner, LogCategory.GetCategoryName(), ELogVerbosity::Log, /*OutWorld*/ nullptr, &LogEntry))
+	// Seed RecordingMaxVerbosity from the category's runtime verbosity (matches the FLogCategoryBase macro overload of ResolveAndCheckFilter).
+	UE::VisualLogger::FEmitFlags Flags;
+	if (!ResolveAndCheckFilter(LogCategory, ELogVerbosity::Log, Flags) || !Flags.bRecord)
 	{
-		return LogEntry;
+		return nullptr;
 	}
 
-	return nullptr;
+	FVisualLogEntry* LogEntry = nullptr;
+	return ResolveWorldAndEntry(LogOwner, OutWorld, &LogEntry) ? LogEntry : nullptr;
+}
+
+FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld)
+{
+	// FName overload has no FLogCategoryBase to seed RecordingMaxVerbosity from; falls back to ELogVerbosity::All (the ResolveAndCheckFilter default).
+	UE::VisualLogger::FEmitFlags Flags;
+	if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags) || !Flags.bRecord)
+	{
+		return nullptr;
+	}
+
+	FVisualLogEntry* LogEntry = nullptr;
+	return ResolveWorldAndEntry(LogOwner, OutWorld, &LogEntry) ? LogEntry : nullptr;
 }
 
 void FVisualLogger::AddClassToAllowList(UClass& InClass)
@@ -939,7 +962,7 @@ void FVisualLogger::Flush()
 
 	// Using the Write access since it might flush and reset entries.
 	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
-	for (auto &CurrentEntry : CurrentEntryPerObject)
+	for (auto& CurrentEntry : CurrentEntryPerObject)
 	{
 		if (CurrentEntry.Value.bIsInitialized)
 		{
@@ -1022,10 +1045,19 @@ void FVisualLogger::EventLog(const UObject* LogOwner, const FVisualLogEventBase&
 void FVisualLogger::EventLog(const UObject* Object, const FName EventTag1, const FVisualLogEventBase& Event, const FName EventTag2, const FName EventTag3, const FName EventTag4, const FName EventTag5, const FName EventTag6)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
-	UWorld *World = nullptr;
-	FVisualLogEntry *CurrentEntry = nullptr;
 	const FName CategoryName(*Event.Name);
-	if (CheckVisualLogInputInternal(Object, CategoryName, ELogVerbosity::Log, &World, &CurrentEntry) == false)
+
+	// Route through ResolveAndCheckFilter so EventLog honors per-category bShouldRecord, RecordingMaxVerbosity, and the legacy block-list - matching the macro path.
+	// The UE_VLOG_EVENT* macros only gate on IsRecording(), so without this check the per-category filter would be bypassed.
+	UE::VisualLogger::FEmitFlags Flags;
+	if (!ResolveAndCheckFilter(CategoryName, ELogVerbosity::Log, Flags) || !Flags.bRecord)
+	{
+		return;
+	}
+
+	UWorld* World = nullptr;
+	FVisualLogEntry* CurrentEntry = nullptr;
+	if (ResolveWorldAndEntry(Object, &World, &CurrentEntry) == false)
 	{
 		return;
 	}
@@ -1058,10 +1090,16 @@ void FVisualLogger::NavigationDataDump(const UObject* Object, const FName& Categ
 {
 	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
 
+	// Filter first, then resolve world + entry. Same rationale as EventLog above.
+	UE::VisualLogger::FEmitFlags Flags;
+	if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags) || !Flags.bRecord)
+	{
+		return;
+	}
+
 	UWorld* World = nullptr;
 	FVisualLogEntry* CurrentEntry = nullptr;
-	if (CheckVisualLogInputInternal(Object, CategoryName, Verbosity, &World, &CurrentEntry) == false
-		|| CurrentEntry == nullptr)
+	if (ResolveWorldAndEntry(Object, &World, &CurrentEntry) == false || CurrentEntry == nullptr)
 	{
 		return;
 	}

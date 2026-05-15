@@ -18,16 +18,19 @@ public:
 	virtual void RecordingStarted() override;
 	virtual void RecordingStopped() override;
 
-#if UE_DEBUG_RECORDING_ENABLED
+	/**
+	 * Both registrations live outside the inner UE_DEBUG_RECORDING_ENABLED guard so render-only remotes
+	 * (UE_DEBUG_RECORDING_ENABLED=0, UE_DEBUG_RENDERING_ENABLED=1) still publish the wire types and answer the controller's snapshot request.
+	 */
 	virtual void RegisterMessageHandlers(const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpointBuilder&) override;
 	virtual void RegisterMessageTypes(const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpoint&) override;
 
 private:
+#if UE_DEBUG_RECORDING_ENABLED
 	bool bWasRecording = false;
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
-private:
 	bool bWasImmediateRenderEnabled = false;
 #endif // UE_DEBUG_RENDERING_ENABLED
 };

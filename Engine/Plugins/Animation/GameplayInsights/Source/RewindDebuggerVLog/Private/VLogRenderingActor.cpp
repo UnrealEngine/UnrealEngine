@@ -3,6 +3,8 @@
 #include "VLogRenderingActor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RewindDebuggerVLogSettings.h"
+#include "VisualLogger/VisualLogger.h"
+#include "VisualLogger/VisualLoggerUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VLogRenderingActor)
 
@@ -36,7 +38,18 @@ void AVLogRenderingActor::IterateDebugShapes(TFunction<void(const AVisualLoggerR
 
 bool AVLogRenderingActor::MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity) const
 {
-	TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
-	return Settings->DisplayCategories.Contains(CategoryName) && Verbosity <= Settings->GetCategoryVerbosity(CategoryName);
+#if UE_DEBUG_RENDERING_ENABLED
+	// See RewindDebuggerVLog.cpp::MatchCategoryFilters - the primary "Use display filters" atomic is the
+	// process-wide kill-switch for the display side; bypass per-category state entirely when it is false.
+	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
+	{
+		return true;
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
+	{
+		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
+	}
+	return false;
 }
 
