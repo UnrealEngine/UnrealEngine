@@ -644,12 +644,12 @@ namespace UE::CoreUObject::Private::MigrationTest
 // for FnA but the FunctionName now points at FnB.  This state could never arise from legitimate
 // bind machinery (BindDynamic verifies signature compatibility), but it's exactly what a
 // real saved-then-loaded delegate looks like when the bound UFunction's signature changed in the
-// codebase between save and load: the serialised payload describes the *old* shape and the
+// codebase between save and load: the serialized payload describes the *old* shape and the
 // FunctionName resolves to a UFunction with the *new* shape.
 //
 // When we then Save the inconsistent delegate, the stream contains:
 //   - FunctionName = FnB (the "after" shape's identity)
-//   - serialised payload schema + values matching FnA's tail (the "before" shape)
+//   - serialized payload schema + values matching FnA's tail (the "before" shape)
 //
 // On Load, the framing resolves FunctionName→FnB at the loaded class, builds LoadedSchema from
 // FnB, then runs the migration against the FnA-shaped saved payload.  Exactly the cross-version
@@ -940,6 +940,72 @@ TEST_CASE_NAMED(DynamicDelegateMigrationTest, "UE::CoreUObject::DynamicDelegateT
 	RUN_MIGRATION_TESTS_FOR_TYPE(TestObjPtr,   const UDynamicDelegateTestObject*)
 	RUN_MIGRATION_TESTS_FOR_TYPE(WeakObjPtr,   TWeakObjectPtr<UDynamicDelegateTestObject>)
 	RUN_MIGRATION_TESTS_FOR_TYPE(SoftClassPtr, TSoftClassPtr<UObject>)
+
+	// ==== Test 9: Tail param type changed (convertible) — FString → FName ====
+	//
+	// Save bound to (int32 Int, FString ArgA) with payload "Hello"; swap FunctionName to
+	// (int32 Int, FName ArgA).  CreateForMigration's prefix check passes (the [int32 Int] prefix is
+	// identical).  At the tail, target ArgA is FNameProperty, saved ArgA is FStrProperty — different
+	// FFieldClass but same FName.  CopyOrConvertPropertyValue's same-class/weak-to-strong gate fails,
+	// so the migration falls through to FProperty::ConvertFromType, which FNameProperty handles for
+	// NAME_StrProperty by constructing FName(*Str).  Resulting payload has ArgA == FName("Hello").
+	SECTION("Convertible type change (FString -> FName)")
+	{
+		FTestDynamicDelegateMigration Delegate;
+		Delegate.BindDynamic(TestObj, &UDynamicDelegateTestObject::MigrationFunc_Int_TailA_Str, FString("Hello"));
+		Delegate.BindUFunction(TestObj, "MigrationFunc_Int_TailA_Name");
+
+		TArray<uint8> Bytes;
+		UE::CoreUObject::Private::MigrationTest::Save(Delegate, Bytes);
+
+		FTestDynamicDelegateMigration Loaded;
+		const UE::Core::Private::FDelegatePayloadSchema Target = UE::CoreUObject::Private::MigrationTest::Schema_Int<int32>();
+		UE::CoreUObject::Private::MigrationTest::Load(Loaded, Bytes, &Target);
+
+		CHECK(Loaded.IsBound());
+		CHECK(Loaded.GetFunctionName() == "MigrationFunc_Int_TailA_Name");
+		REQUIRE(Loaded.GetPayloadForTest() != nullptr);
+
+		TMigrationCallRecord<FName>& NameRecord = MigrationCallRecord<FName>();
+		NameRecord = {};
+		Loaded.Execute(42);
+		CHECK(NameRecord.bCalled);
+		CHECK(NameRecord.FunctionName == "MigrationFunc_Int_TailA_Name");
+		CHECK(NameRecord.Int == 42);
+		CHECK(NameRecord.ArgA == FName("Hello"));
+	}
+
+	// ==== Test 10: Tail param type changed (not convertible) — FString → int16 ====
+	//
+	// Same save shape as test 9 (FString ArgA), load shape changed to (int32 Int, int16 ArgA).
+	// FInt16Property::ConvertFromType has no branch for NAME_StrProperty (its switch only handles
+	// arithmetic source types + bool/enum), so it returns UseSerializeItem.  TryConvertPropertyValueViaTag
+	// reports failure and the migration loop leaves ArgA at its default-init value (0).
+	SECTION("Non-convertible type change (FString -> int16)")
+	{
+		FTestDynamicDelegateMigration Delegate;
+		Delegate.BindDynamic(TestObj, &UDynamicDelegateTestObject::MigrationFunc_Int_TailA_Str, FString("Hello"));
+		Delegate.BindUFunction(TestObj, "MigrationFunc_Int_TailA_Int16");
+
+		TArray<uint8> Bytes;
+		UE::CoreUObject::Private::MigrationTest::Save(Delegate, Bytes);
+
+		FTestDynamicDelegateMigration Loaded;
+		const UE::Core::Private::FDelegatePayloadSchema Target = UE::CoreUObject::Private::MigrationTest::Schema_Int<int32>();
+		UE::CoreUObject::Private::MigrationTest::Load(Loaded, Bytes, &Target);
+
+		CHECK(Loaded.IsBound());
+		CHECK(Loaded.GetFunctionName() == "MigrationFunc_Int_TailA_Int16");
+		REQUIRE(Loaded.GetPayloadForTest() != nullptr);
+
+		TMigrationCallRecord<int16>& Int16Record = MigrationCallRecord<int16>();
+		Int16Record = {};
+		Loaded.Execute(42);
+		CHECK(Int16Record.bCalled);
+		CHECK(Int16Record.FunctionName == "MigrationFunc_Int_TailA_Int16");
+		CHECK(Int16Record.Int == 42);
+		CHECK(Int16Record.ArgA == 0);
+	}
 }
 
 #undef RUN_MIGRATION_TESTS_FOR_TYPE

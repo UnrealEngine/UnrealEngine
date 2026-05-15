@@ -6,12 +6,16 @@
 
 #include "Misc/ScopeExit.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/StructuredArchiveAdapters.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/PropertyTag.h"
 #include "UObject/PropertyTypeToFName.h"
 #include "UObject/ScriptDelegates.h"
 #include "UObject/StrProperty.h"
@@ -99,6 +103,33 @@ namespace UE::CoreUObject::Private
 		{
 			checkf(false, TEXT("Unsupported property conversion from %s to %s"), *SrcProp->GetClass()->GetName(), *DstProp->GetClass()->GetName());
 		}
+	}
+
+	// Last-chance bridge for same-name / different-FFieldClass payload fields during migration.
+	// Serializes the saved value through the source property's SerializeItem into a temp buffer,
+	// then hands those bytes to the destination property's ConvertFromType — the same path that
+	// CoreUObject's tagged-property loader uses for runtime type promotion (FString->FName,
+	// integer widening, struct upgrades registered by CoreRedirects, etc.).  Returns true when
+	// the destination accepted the value (Converted or Serialized); on any other result the
+	// destination's container is left untouched so the migration loop keeps its default-init.
+	static bool TryConvertPropertyValueViaTag(FProperty* DstProp, uint8* DstContainer, FProperty* SrcProp, const uint8* SrcContainer)
+	{
+		uint8* SrcValue = const_cast<uint8*>(SrcContainer) + SrcProp->GetOffset_ForInternal();
+
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		{
+			TMemoryWriterBase<TInlineAllocator<64>> Writer(Buffer);
+			FStructuredArchiveFromArchive StructuredWriter(Writer);
+			SrcProp->SerializeItem(StructuredWriter.GetSlot(), SrcValue);
+		}
+
+		FMemoryReaderView Reader(MakeMemoryView(Buffer));
+		FStructuredArchiveFromArchive StructuredReader(Reader);
+
+		FPropertyTag SourceTag(SrcProp, 0, SrcValue);
+
+		const EConvertFromTypeResult Result = DstProp->ConvertFromType(SourceTag, StructuredReader.GetSlot(), DstContainer, nullptr, nullptr);
+		return Result == EConvertFromTypeResult::Converted || Result == EConvertFromTypeResult::Serialized;
 	}
 
 	void FDynamicDelegatePropertyPayload::ProcessEvent(FWeakObjectPtr ObjectPtr, UFunction* Function, void* Parameters) const
@@ -733,9 +764,7 @@ namespace UE::CoreUObject::Private
 				// Migration path: TargetPayload was built by CreateForMigration with the loaded
 				// function's tail-slice schema and default-init data.  Populate its data buffer from
 				// the saved values, matched by FName.  Non-matching saved fields are dropped; target
-				// fields with no name match stay default-init.  Type mismatches at matching names also
-				// stay default-init in 3b — the FProperty::ConvertFromType bridge for convertible
-				// types lands in Step 3c.
+				// fields with no name match stay default-init.
 				FDynamicDelegatePropertyPayload& Target = static_cast<FDynamicDelegatePropertyPayload&>(*TargetPayload);
 				checkSlow(Target.Struct);
 				checkSlow(Target.Data);
@@ -758,6 +787,13 @@ namespace UE::CoreUObject::Private
 					if (bSameClass || bWeakToStrong)
 					{
 						CopyOrConvertPropertyValue(DstProp, Target.Data, SrcProp, PayloadData);
+					}
+					else
+					{
+						// Cross-type bridge: route through FProperty::ConvertFromType, which is the
+						// same migration path tagged-property loading uses for runtime type promotion.
+						// Failure leaves the target field default-initialized.
+						TryConvertPropertyValueViaTag(DstProp, Target.Data, SrcProp, PayloadData);
 					}
 				}
 				// PayloadStruct/PayloadData are released by ON_SCOPE_EXIT; Target owns the final state.
