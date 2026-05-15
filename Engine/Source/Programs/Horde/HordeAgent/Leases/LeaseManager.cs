@@ -344,7 +344,7 @@ namespace HordeAgent.Leases
 				if (workingDiskMetrics != null)
 				{
 					updateSessionRequest.CapabilityOverrides ??= new RpcAgentCapabilities();
-					updateSessionRequest.CapabilityOverrides.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={workingDiskMetrics.FreeSpace}");
+					updateSessionRequest.CapabilityOverrides.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, workingDiskMetrics.FreeSpace));
 				}
 
 				// Complete the wait task if we subsequently stop

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Agents;
-using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Projects;
@@ -188,5 +187,4 @@ public class PoolUpdateServiceTest : BuildTestSetup
 		Assert.IsNotNull(pool);
 		Assert.AreEqual(1, pool.Workspaces.Count);
 	}
-
 }

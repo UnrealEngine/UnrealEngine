@@ -156,7 +156,8 @@ public sealed class LeaseManagerTests
 	public async Task UpdateSession_SendsDiskFreeSpaceInCapabilitiesAsync()
 	{
 		using CancellationTokenSource cts = new(5000);
-		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = 2000 };
+		const long DiskFreeBytes = 8L << 30;
+		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = DiskFreeBytes };
 		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
 		LeaseManager leaseManager = CreateLeaseManager(server.GetHordeClient(), systemMetrics: fakeMetrics);
 		leaseManager.TerminateSessionAfterLease = true;
@@ -166,17 +167,19 @@ public sealed class LeaseManagerTests
 
 		List<RpcUpdateSessionRequest> requests = await server.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
 		RpcUpdateSessionRequest request = requests.Last();
-		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=2000", request.CapabilityOverrides.Properties, StringComparer.Ordinal);
+		Assert.Contains(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, DiskFreeBytes), request.CapabilityOverrides.Properties, StringComparer.Ordinal);
 	}
 
 	[TestMethod]
 	public async Task UpdateSession_SendsDiskFreeSpaceInCapabilityOverridesAsync()
 	{
 		using CancellationTokenSource cts = new(5000);
-		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = 2000 };
+		const long CapabilitiesBytes = 4L << 30;
+		const long OverrideBytes = 8L << 30;
+		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = OverrideBytes };
 		FakeCapabilitiesService capsService = new()
 		{
-			Capabilities = new RpcAgentCapabilities { Properties = { $"{KnownPropertyNames.WorkingDiskFreeSpace}=1000" } }
+			Capabilities = new RpcAgentCapabilities { Properties = { KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, CapabilitiesBytes) } }
 		};
 
 		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
@@ -188,8 +191,8 @@ public sealed class LeaseManagerTests
 
 		List<RpcUpdateSessionRequest> requests = await server.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
 		RpcUpdateSessionRequest request = requests.Last();
-		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=1000", request.Capabilities.Properties, StringComparer.Ordinal);
-		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=2000", request.CapabilityOverrides.Properties, StringComparer.Ordinal);
+		Assert.Contains(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, CapabilitiesBytes), request.Capabilities.Properties, StringComparer.Ordinal);
+		Assert.Contains(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, OverrideBytes), request.CapabilityOverrides.Properties, StringComparer.Ordinal);
 	}
 
 	[TestMethod]

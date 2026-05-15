@@ -117,4 +117,17 @@ public static class KnownPropertyNames
 	/// ID of current lease
 	/// </summary>
 	public const string LeaseId = "LeaseId";
+
+	// 4 GiB buckets - stops per-heartbeat churn while staying finer than typical conform thresholds.
+	const int DiskFreeSpaceShift = 32;
+
+	/// <summary>
+	/// Formats a disk-free-space property as <c>{name}={bytes}</c>, flooring the byte count to a 4 GiB bucket.
+	/// </summary>
+	/// <remarks>
+	/// Quantizing keeps the per-heartbeat property string stable so the server-side SequenceEqual check
+	/// on Properties skips the DB write when only the live disk free space has drifted.
+	/// </remarks>
+	public static string FormatDiskFreeSpace(string propertyName, long bytes)
+		=> $"{propertyName}={(bytes >> DiskFreeSpaceShift) << DiskFreeSpaceShift}";
 }

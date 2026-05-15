@@ -382,28 +382,31 @@ public class AgentCollectionTests : ComputeTestSetup
 	[TestMethod]
 	public async Task UpdateSession_CapabilityOverridesReplacesExistingPropertyAsync()
 	{
+		const long InitialBytes = 4L << 30;
+		const long OverrideBytes = 12L << 30;
+
 		// Boot with initial WorkingDiskFreeSpace in capabilities
-		List<string> initialProps = [$"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, InitialBytes)];
 		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
-		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+		Assert.AreEqual(InitialBytes, agent.GetDiskFreeSpace());
 
 		// Update replaces (not duplicates) the property via CapabilityOverrides
-		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250"]);
+		RpcAgentCapabilities overrides = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, OverrideBytes)]);
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 		Assert.HasCount(1, agent.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
 
 		// Re-read from DB to verify replacement persisted
 		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 		Assert.HasCount(1, agentFromDb.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
 
 		// Update without CapabilityOverrides preserves existing value
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Status = AgentStatus.Ok }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 
 		agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 	}
 
 	[TestMethod]
@@ -455,22 +458,25 @@ public class AgentCollectionTests : ComputeTestSetup
 	[TestMethod]
 	public async Task UpdateSession_CapabilityOverridesReplacesMultiPropertiesAsync()
 	{
+		const long InitialBytes = 4L << 30;
+		const long OverrideBytes = 12L << 30;
+
 		// Boot with multiple properties
-		List<string> initialProps = ["OSFamily=Windows", "OsVersion=10.0", $"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		List<string> initialProps = ["OSFamily=Windows", "OsVersion=10.0", KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, InitialBytes)];
 		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
-		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+		Assert.AreEqual(InitialBytes, agent.GetDiskFreeSpace());
 		Assert.HasCount(1, agent.GetPropertyValues("OSFamily"));
 
 		// Override WorkingDiskFreeSpace and OSFamily, leave OsVersion unchanged
-		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250", "OSFamily=Linux"]);
+		RpcAgentCapabilities overrides = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, OverrideBytes), "OSFamily=Linux"]);
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 		Assert.AreEqual("Linux", agent.GetPropertyValues("OSFamily").First());
 		Assert.AreEqual("10.0", agent.GetPropertyValues("OsVersion").First());
 
 		// Re-read from DB to verify
 		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 		Assert.AreEqual("Linux", agentFromDb.GetPropertyValues("OSFamily").First());
 		Assert.AreEqual("10.0", agentFromDb.GetPropertyValues("OsVersion").First());
 	}
@@ -516,6 +522,46 @@ public class AgentCollectionTests : ComputeTestSetup
 		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
 		Assert.AreEqual(32, agentFromDb.Resources["LogicalCores"]);
 		Assert.IsFalse(agentFromDb.Resources.ContainsKey("Gpu"));
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesSkipsDbWrite_WhenDiskFreeSpaceWithinSameBucketAsync()
+	{
+		const long BucketBytes = 4L << 30;
+		long bytesA = (5L * BucketBytes) + 1;
+		long bytesB = (5L * BucketBytes) + BucketBytes - 1;
+
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+
+		RpcAgentCapabilities overridesA = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesA }));
+		uint baseline = agent.UpdateIndex;
+
+		RpcAgentCapabilities overridesB = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesB)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesB }));
+
+		Assert.AreEqual(baseline, agent.UpdateIndex);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesWritesDb_WhenDiskFreeSpaceCrossesBucketBoundaryAsync()
+	{
+		const long BucketBytes = 4L << 30;
+		long bytesA = 5L * BucketBytes;
+		long bytesB = 9L * BucketBytes;
+
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+
+		RpcAgentCapabilities overridesA = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesA }));
+		uint baseline = agent.UpdateIndex;
+
+		RpcAgentCapabilities overridesB = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesB)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesB }));
+
+		Assert.AreNotEqual(baseline, agent.UpdateIndex);
 	}
 
 	[TestMethod]

@@ -418,7 +418,7 @@ namespace HordeAgent.Services
 				if (systemDriveName != null)
 				{
 					DriveInfo systemInfo = new DriveInfo(systemDriveName);
-					capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskFreeSpace}={systemInfo.AvailableFreeSpace}");
+					capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.SystemDiskFreeSpace, systemInfo.AvailableFreeSpace));
 					capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskTotalSize}={systemInfo.TotalSize}");
 				}
 			}
@@ -446,7 +446,7 @@ namespace HordeAgent.Services
 					try
 					{
 						DriveInfo info = new DriveInfo(driveName);
-						capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={info.AvailableFreeSpace}");
+						capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, info.AvailableFreeSpace));
 						capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskTotalSize}={info.TotalSize}");
 					}
 					catch (Exception ex)
