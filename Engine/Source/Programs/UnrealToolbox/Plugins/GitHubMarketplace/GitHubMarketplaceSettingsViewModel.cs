@@ -13,20 +13,18 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 		readonly SettingsContext _context;
 		readonly GitHubMarketplacePlugin? _plugin;
 
+		internal SettingsContext Context => _context;
+		internal GitHubMarketplacePlugin? Plugin => _plugin;
+
 		public ObservableCollection<GitHubMarketplaceEntryViewModel> Marketplaces { get; } = new ObservableCollection<GitHubMarketplaceEntryViewModel>();
 
 		[ObservableProperty]
 		bool _hasNoMarketplaces = true;
 
-		[ObservableProperty]
-		bool _isGhCliMissing;
-
 		public GitHubMarketplaceSettingsViewModel(SettingsContext context, GitHubMarketplacePlugin? plugin)
 		{
 			_context = context;
 			_plugin = plugin;
-
-			_isGhCliMissing = !GitHubToolMarketplace.IsGhCliAvailable();
 
 			if (_plugin != null)
 			{
@@ -54,6 +52,11 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 
 			TextBox serverUrlTextBox = new TextBox();
 			serverUrlTextBox.Watermark = "Leave empty for github.com";
+			string defaultServerUrl = _plugin?.DeploySettings.DefaultServerUrl ?? String.Empty;
+			if (!String.IsNullOrEmpty(defaultServerUrl))
+			{
+				serverUrlTextBox.Text = defaultServerUrl;
+			}
 
 			TextBox indexRepoTextBox = new TextBox();
 			indexRepoTextBox.Watermark = "e.g. myorg/tool-index";
@@ -89,8 +92,45 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				return;
 			}
 
-			// Check access before adding
-			string? accessError = await GitHubToolMarketplace.CheckAccessAsync(serverUrl, indexRepo);
+			// Add is an explicit retry — bypass any null cached from an earlier cancellation.
+			_plugin?.Marketplace.InvalidateAuth(serverUrl);
+
+			StackPanel progressContent = new StackPanel
+			{
+				Orientation = Avalonia.Layout.Orientation.Horizontal,
+				Spacing = 12
+			};
+			progressContent.Children.Add(new ProgressRing { Width = 24, Height = 24 });
+			progressContent.Children.Add(new TextBlock
+			{
+				Text = "Checking access...",
+				VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+			});
+
+			ContentDialog progressDialog = new ContentDialog()
+			{
+				Title = "Connecting to GitHub",
+				Content = progressContent
+			};
+			Task<ContentDialogResult> progressTask = progressDialog.ShowAsync(_context.SettingsWindow);
+
+			string? accessError;
+			try
+			{
+				accessError = _plugin != null ? await _plugin.Marketplace.CheckAccessAsync(serverUrl, indexRepo) : "Plugin not available.";
+			}
+			catch (Exception ex)
+			{
+				// CheckAccessAsync's internal try/catch returns string errors for HTTP/repo issues,
+				// but earlier resolution steps (token resolver, process I/O) could surface unexpected
+				// exceptions. Convert to a visible error so the user isn't left with a silent dismiss.
+				accessError = $"Access check failed: {ex.Message}";
+			}
+			finally
+			{
+				progressDialog.Hide();
+				await progressTask;
+			}
 			if (accessError != null)
 			{
 				ContentDialog errorDialog = new ContentDialog()
@@ -164,6 +204,8 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			entryVm.UpdateFrom(updatedEntry);
 			SaveSettings();
 
+			// Server URL may have changed; invalidate so we re-resolve against the new host.
+			_plugin?.Marketplace.InvalidateAuth(updatedEntry.ServerUrl);
 			_ = entryVm.CheckAccessAsync();
 		}
 
@@ -211,6 +253,12 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 		[ObservableProperty]
 		bool _accessOk;
 
+		[ObservableProperty]
+		string _authStatus = String.Empty;
+
+		[ObservableProperty]
+		bool _isAuthenticated;
+
 		public string ServerUrl { get; set; } = String.Empty;
 
 		public GitHubMarketplaceEntryViewModel(GitHubMarketplaceSettingsViewModel parent, GitHubMarketplaceEntry entry)
@@ -235,19 +283,143 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			AccessStatus = "Checking...";
 			AccessOk = false;
 
+			if (_parent.Plugin == null)
+			{
+				AccessStatus = "Plugin not available.";
+				return;
+			}
+
 			string? serverUrl = String.IsNullOrEmpty(ServerUrl) ? null : ServerUrl;
-			string? error = await GitHubToolMarketplace.CheckAccessAsync(serverUrl, IndexRepo);
+			string? error = await _parent.Plugin.Marketplace.CheckAccessAsync(serverUrl, IndexRepo);
 
 			if (error == null)
 			{
 				AccessStatus = "Connected";
 				AccessOk = true;
+				AuthStatus = "Authenticated";
+				IsAuthenticated = true;
 			}
 			else
 			{
 				AccessStatus = error;
 				AccessOk = false;
+				UpdateAuthStatus();
 			}
+		}
+
+		void UpdateAuthStatus()
+		{
+			GitHubTokenStore? tokenStore = _parent.Plugin?.TokenStore;
+			if (tokenStore != null)
+			{
+				string hostname = GitHubTokenResolver.GetHostname(ServerUrl);
+
+				if (tokenStore.TryGetToken(hostname, out _))
+				{
+					AuthStatus = "Token stored";
+					IsAuthenticated = true;
+					return;
+				}
+			}
+
+			AuthStatus = String.Empty;
+			IsAuthenticated = false;
+		}
+
+		[RelayCommand]
+		async Task EnterTokenAsync()
+		{
+			GitHubTokenStore? tokenStore = _parent.Plugin?.TokenStore;
+			if (tokenStore == null)
+			{
+				return;
+			}
+
+			TextBox tokenTextBox = new TextBox();
+			tokenTextBox.Watermark = "ghp_...";
+			tokenTextBox.PasswordChar = '\u2022';
+
+			StackPanel panel = new StackPanel();
+			panel.Spacing = 10;
+			panel.Children.Add(new TextBlock() { Text = "Enter a GitHub Personal Access Token (PAT) for this marketplace.", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+			panel.Children.Add(tokenTextBox);
+
+			ContentDialog dialog = new ContentDialog()
+			{
+				Title = "Enter Token",
+				Content = panel,
+				PrimaryButtonText = "Save",
+				CloseButtonText = "Cancel"
+			};
+
+			ContentDialogResult result = await dialog.ShowAsync(_parent.Context.SettingsWindow);
+			if (result == ContentDialogResult.None)
+			{
+				return;
+			}
+
+			string? token = tokenTextBox.Text?.Trim();
+			if (String.IsNullOrEmpty(token))
+			{
+				return;
+			}
+
+			// Reject obvious copy/paste damage — internal whitespace or control characters mean
+			// the user pasted something that isn't a clean token. Don't enforce a format pattern
+			// because GHE deployments (especially older versions / SSO setups) issue tokens that
+			// don't match github.com's gh*_ prefixes.
+			string? validationError = ValidateTokenShape(token);
+			if (validationError != null)
+			{
+				ContentDialog invalidDialog = new ContentDialog()
+				{
+					Title = "Invalid Token",
+					Content = validationError,
+					CloseButtonText = "OK"
+				};
+				await invalidDialog.ShowAsync(_parent.Context.SettingsWindow);
+				return;
+			}
+
+			string hostname = GitHubTokenResolver.GetHostname(ServerUrl);
+
+			tokenStore.SaveToken(hostname, token);
+			_parent.Plugin?.Marketplace.InvalidateAuth(ServerUrl);
+			_ = CheckAccessAsync();
+		}
+
+		static string? ValidateTokenShape(string token)
+		{
+			foreach (char c in token)
+			{
+				if (Char.IsWhiteSpace(c))
+				{
+					return "Token contains whitespace. Re-copy the token without surrounding text.";
+				}
+				if (Char.IsControl(c))
+				{
+					return "Token contains a control character. Re-copy the token cleanly.";
+				}
+			}
+			return null;
+		}
+
+		[RelayCommand]
+		void ClearToken()
+		{
+			GitHubTokenStore? tokenStore = _parent.Plugin?.TokenStore;
+			if (tokenStore == null)
+			{
+				return;
+			}
+
+			string hostname = GitHubTokenResolver.GetHostname(ServerUrl);
+
+			tokenStore.RemoveToken(hostname);
+			_parent.Plugin?.Marketplace.InvalidateAuth(ServerUrl);
+			AuthStatus = String.Empty;
+			IsAuthenticated = false;
+			_ = CheckAccessAsync();
 		}
 
 		[RelayCommand]

@@ -9,13 +9,19 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 	{
 		public GitHubToolMarketplace Marketplace { get; }
 
+		public GitHubTokenStore TokenStore { get; }
+
+		public GitHubMarketplaceDeploySettings DeploySettings { get; }
+
 		public override string Name => "GitHub Marketplaces";
 
 		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Globe };
 
-		public GitHubMarketplacePlugin(GitHubToolMarketplace marketplace)
+		public GitHubMarketplacePlugin(GitHubToolMarketplace marketplace, GitHubTokenStore tokenStore, GitHubMarketplaceDeploySettings deploySettings)
 		{
 			Marketplace = marketplace;
+			TokenStore = tokenStore;
+			DeploySettings = deploySettings;
 		}
 
 		public override bool HasSettingsPage()

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,10 +16,11 @@ namespace UnrealToolbox
 	/// <see cref="IToolMarketplace"/> implementation that discovers tools from a GitHub index repository.
 	/// The index repo contains per-tool JSON files under a tools/ directory. Each tool points to another
 	/// GitHub repo whose latest release provides the installable artifact.
-	/// Authentication is resolved via the gh CLI OAuth token.
+	/// Authentication is resolved via git credential manager or a manually entered PAT.
 	/// </summary>
 	class GitHubToolMarketplace : IToolMarketplace
 	{
+		readonly GitHubTokenResolver _tokenResolver;
 		readonly JsonConfig<GitHubMarketplaceSettings> _config;
 		readonly ILogger _logger;
 
@@ -34,8 +34,9 @@ namespace UnrealToolbox
 		/// </summary>
 		public GitHubMarketplaceSettings Settings => _config.Current;
 
-		public GitHubToolMarketplace(ILogger<GitHubToolMarketplace> logger)
+		public GitHubToolMarketplace(GitHubTokenResolver tokenResolver, ILogger<GitHubToolMarketplace> logger)
 		{
+			_tokenResolver = tokenResolver;
 			_logger = logger;
 			_config = new JsonConfig<GitHubMarketplaceSettings>(FileReference.Combine(Program.DataDir, "GitHubMarketplace.json"));
 			_config.LoadSettings();
@@ -52,6 +53,11 @@ namespace UnrealToolbox
 			{
 				OnStateChanged?.Invoke();
 			}
+		}
+
+		public void InvalidateAuth(string? serverUrl)
+		{
+			_tokenResolver.Invalidate(serverUrl);
 		}
 
 		/// <summary>
@@ -149,10 +155,10 @@ namespace UnrealToolbox
 				return Array.Empty<MarketplaceTool>();
 			}
 
-			string? token = ResolveGhCliToken(entry.ServerUrl);
+			string? token = await _tokenResolver.ResolveTokenAsync(entry.ServerUrl, cancellationToken);
 			if (String.IsNullOrEmpty(token))
 			{
-				_logger.LogWarning("gh CLI token not available for marketplace '{Name}'. Run 'gh auth login' to authenticate.", entry.Name);
+				_logger.LogWarning("No authentication token available for marketplace '{Name}'. Configure authentication in Settings.", entry.Name);
 				return Array.Empty<MarketplaceTool>();
 			}
 
@@ -358,80 +364,15 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Checks whether the gh CLI is installed and available on PATH.
-		/// </summary>
-		public static bool IsGhCliAvailable()
-		{
-			try
-			{
-				ProcessStartInfo startInfo = new ProcessStartInfo("gh", "version");
-				startInfo.RedirectStandardOutput = true;
-				startInfo.RedirectStandardError = true;
-				startInfo.UseShellExecute = false;
-				startInfo.CreateNoWindow = true;
-
-				using Process? process = Process.Start(startInfo);
-				if (process == null)
-				{
-					return false;
-				}
-
-				process.WaitForExit();
-				return process.ExitCode == 0;
-			}
-			catch
-			{
-				return false;
-			}
-		}
-
-		/// <summary>
-		/// Resolves an OAuth token from the gh CLI for the given server URL.
-		/// Returns null if the gh CLI is not installed or not authenticated for the given host.
-		/// </summary>
-		public static string? ResolveGhCliToken(string? serverUrl)
-		{
-			try
-			{
-				string hostname = String.IsNullOrEmpty(serverUrl) ? "github.com" : new Uri(serverUrl).Host;
-				ProcessStartInfo startInfo = new ProcessStartInfo("gh", $"auth token --hostname {hostname}");
-				startInfo.RedirectStandardOutput = true;
-				startInfo.RedirectStandardError = true;
-				startInfo.UseShellExecute = false;
-				startInfo.CreateNoWindow = true;
-
-				using Process? process = Process.Start(startInfo);
-				if (process == null)
-				{
-					return null;
-				}
-
-				string output = process.StandardOutput.ReadToEnd().Trim();
-				process.WaitForExit();
-
-				if (process.ExitCode == 0 && !String.IsNullOrEmpty(output))
-				{
-					return output;
-				}
-			}
-			catch
-			{
-				// gh CLI not installed or not on PATH
-			}
-			return null;
-		}
-
-		/// <summary>
-		/// Checks whether the gh CLI can access the given index repo on the given server.
+		/// Checks whether the current authentication can access the given index repo on the given server.
 		/// Returns null on success, or an error message on failure.
 		/// </summary>
-		public static async Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo)
+		public async Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo)
 		{
-			string? token = ResolveGhCliToken(serverUrl);
+			string? token = await _tokenResolver.ResolveTokenAsync(serverUrl, CancellationToken.None);
 			if (String.IsNullOrEmpty(token))
 			{
-				string hostname = String.IsNullOrEmpty(serverUrl) ? "github.com" : new Uri(serverUrl).Host;
-				return $"Not authenticated. Run 'gh auth login --hostname {hostname}'.";
+				return "Not authenticated. Configure authentication in Settings.";
 			}
 
 			string[] repoParts = indexRepo.Split('/');
@@ -448,7 +389,7 @@ namespace UnrealToolbox
 			}
 			catch (GitHubNotFoundException)
 			{
-				return "Repository not found or no 'tools/' directory. Check the repo path and your gh CLI permissions.";
+				return "Repository not found or no 'tools/' directory. Check the repo path and your permissions.";
 			}
 			catch (Exception ex)
 			{

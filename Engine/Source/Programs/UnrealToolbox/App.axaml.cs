@@ -90,6 +90,9 @@ namespace UnrealToolbox
 
 			if (deployConfig.Current.GitHubMarketplace.Enabled)
 			{
+				serviceCollection.AddSingleton(deployConfig.Current.GitHubMarketplace);
+				serviceCollection.AddSingleton<GitHubTokenStore>();
+				serviceCollection.AddSingleton<GitHubTokenResolver>();
 				serviceCollection.AddSingleton<GitHubToolMarketplace>();
 				serviceCollection.AddSingleton<IToolMarketplace>(sp => sp.GetRequiredService<GitHubToolMarketplace>());
 				serviceCollection.AddSingleton<IToolboxPlugin, GitHubMarketplacePlugin>();

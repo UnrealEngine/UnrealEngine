@@ -10,6 +10,7 @@ namespace UnrealToolbox
 	class GitHubMarketplaceDeploySettings
 	{
 		public bool Enabled { get; set; } = false;
+		public string DefaultServerUrl { get; set; } = String.Empty;
 	}
 
 	class UnrealGameSyncMarketplaceDeploySettings
