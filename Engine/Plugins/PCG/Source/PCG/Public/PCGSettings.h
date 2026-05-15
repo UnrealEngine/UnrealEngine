@@ -287,10 +287,10 @@ public:
 	UE_API virtual UPCGNode* CreateNode() const;
 	
 #if WITH_EDITOR
-	UE_API bool IsNodeToolActive() const { return bNodeToolActive; }
-	UE_API void SetNodeToolActive(bool InActive) { bNodeToolActive = InActive; }
-	
-	UE_API virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const { return EPCGNodeToolStartBehavior::OnToolStartButton; }
+	bool IsNodeToolActive() const { return bNodeToolActive; }
+	void SetNodeToolActive(bool InActive) { bNodeToolActive = InActive; }
+
+	virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const { return EPCGNodeToolStartBehavior::OnToolStartButton; }
 #endif // WITH_EDITOR
 	
 	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */
@@ -640,6 +640,9 @@ public:
 
 	/** Whether to display GPU execution option in node settings UI. */
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
+
+	/** Whether this node is GPU-friendly: either it has a GPU execution backend, or it runs on CPU but does not force GPU data readbacks or uploads. */
+	UE_API virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const;
 #endif
 
 // Execution Dependency section

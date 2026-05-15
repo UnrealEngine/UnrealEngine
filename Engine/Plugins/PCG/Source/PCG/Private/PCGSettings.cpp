@@ -1127,6 +1127,11 @@ bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
 
 	return DisplayExecuteOnGPUSetting();
 }
+
+bool UPCGSettings::IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo) const
+{
+	return DisplayExecuteOnGPUSetting() || GetType() == EPCGSettingsType::GPU;
+}
 #endif // WITH_EDITOR
 
 bool UPCGSettings::ShouldExecuteOnGPU() const

@@ -66,6 +66,18 @@ UPCGWorldRaycastElementSettings::UPCGWorldRaycastElementSettings()
 }
 
 #if WITH_EDITOR
+bool UPCGWorldRaycastElementSettings::IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo) const
+{
+	// Only the Line Trace preconfigured variant has a GPU-friendly backend currently. When no preconfig is provided
+	// (e.g. the non-preconfigured palette entry) we report friendly, since the user may configure the instance as a line trace.
+	if (!PreconfiguredInfo || PreconfiguredInfo->PreconfiguredIndex == INDEX_NONE)
+	{
+		return true;
+	}
+
+	return PreconfiguredInfo->PreconfiguredIndex == PCGWorldRaycastElement::Constants::Preconfiguration::LineTraceIndex;
+}
+
 FText UPCGWorldRaycastElementSettings::GetDefaultNodeTitle() const
 {
 	return PCGWorldRaycastElement::Constants::DefaultNodeTitle;
