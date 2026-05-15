@@ -264,6 +264,16 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 					}
 				}
 			}
+
+			// Nudge the user to resave so the freshly baked transforms and the new ConfigHash persist on disk.
+			// Typically needed after an OpenColorIO library upgrade: the library version is folded into the
+			// hash, so any update forces a slow regeneration on every load until the asset is resaved.
+			// In the editor the dirty flag does the nudging; during cook MarkPackageDirty is suppressed, so
+			// the log line below carries the message instead.
+			if (!MarkPackageDirty())
+			{
+				UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
+			}
 		}
 		else
 		{
@@ -276,11 +286,6 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 		DesiredDisplayViews.Reset();
 		ColorTransforms.Reset();
 		ConfigHash.Empty();
-	}
-
-	if (!MarkPackageDirty())
-	{
-		UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
 	}
 #endif
 }
@@ -609,6 +614,13 @@ namespace OpenColorIOConfiguration
 void UOpenColorIOConfiguration::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
+
+	// Refresh ConfigHash so freshly authored assets serialize a valid hash and skip regeneration on next load.
+	FString NewConfigHash;
+	if (GetHash(NewConfigHash))
+	{
+		ConfigHash = NewConfigHash;
+	}
 
 	OpenColorIOConfiguration::SendAnalytics(TEXT("Usage.OpenColorIO.ConfigAssetSaved"), DesiredColorSpaces);
 }
