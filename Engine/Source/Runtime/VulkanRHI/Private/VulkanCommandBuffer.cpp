@@ -53,6 +53,7 @@ void FVulkanCommandBuffer::AllocMemory()
 	bHasViewport = 0;
 	bHasScissor = 0;
 	bHasStencilRef = 0;
+	bHasBoundDescriptorHeap = 0;
 	State = EState::ReadyForBegin;
 
 	ResetCurrentState();
@@ -303,11 +304,13 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 		{
 			const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
 			BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
+			bHasBoundDescriptorHeap = true;
 		}
 		else if (BindlessDescriptorManager->UseDescriptorHeaps() && !bIsSecondaryCommandBuffer)
 		{
 			VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
 			VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
+			bHasBoundDescriptorHeap = true;
 		}
 	}
 
@@ -416,6 +419,7 @@ void FVulkanCommandBuffer::Reset()
 		bHasViewport = false;
 		bHasScissor = false;
 		bHasStencilRef = false;
+		bHasBoundDescriptorHeap = false;
 
 		ResetCurrentState();
 
@@ -430,12 +434,38 @@ void FVulkanCommandBuffer::Reset()
 	}
 }
 
-void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle)
+void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless)
 {
 	if (PipelineHandle != CurrentPipelineHandle)
 	{
 		VulkanRHI::vkCmdBindPipeline(CommandBufferHandle, BindPoint, PipelineHandle);
 		CurrentPipelineHandle = PipelineHandle;
+	}
+
+	if (bBindless && Device.SupportsBindless())
+	{
+		if (!bHasBoundDescriptorHeap)
+		{
+			FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+			const bool bIsSecondaryCommandBuffer = GetCommandBufferType() == EVulkanCommandBufferType::Secondary;
+			if (BindlessDescriptorManager->UseDescriptorBuffers())
+			{
+				const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
+				BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
+				bHasBoundDescriptorHeap = true;
+			}
+			else if (BindlessDescriptorManager->UseDescriptorHeaps() && !bIsSecondaryCommandBuffer)
+			{
+				VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
+				VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
+				bHasBoundDescriptorHeap = true;
+			}
+		}
+	}
+	else
+	{
+		// Using regular pipelines invalidates heap bindings
+		bHasBoundDescriptorHeap = false;
 	}
 }
 

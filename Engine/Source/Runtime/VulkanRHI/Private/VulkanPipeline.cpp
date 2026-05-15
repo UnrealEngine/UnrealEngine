@@ -3383,7 +3383,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 	}
 	else
 	{
-		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
+		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline, UsesBindless());
 	}
 }
 
@@ -3397,7 +3397,7 @@ void FVulkanComputePipeline::Bind(FVulkanCommandBuffer& CommandBuffer)
 	}
 	else
 	{
-		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
+		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline, UsesBindless());
 	}
 }
 

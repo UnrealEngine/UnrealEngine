@@ -115,6 +115,7 @@ public:
 	uint8 bHasViewport					: 1 = 0;
 	uint8 bHasScissor					: 1 = 0;
 	uint8 bHasStencilRef				: 1 = 0;
+	uint8 bHasBoundDescriptorHeap		: 1 = 0;
 
 	uint8 CurrentMultiViewCount = 0;
 
@@ -167,7 +168,7 @@ public:
 
 	void SetUnusedGraphicsDynamicStates();
 
-	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle);
+	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless);
 	void BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader);
 
