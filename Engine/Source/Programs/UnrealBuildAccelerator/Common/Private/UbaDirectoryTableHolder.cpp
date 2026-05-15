@@ -3,6 +3,7 @@
 #include "UbaDirectoryTableHolder.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaEnvironment.h"
+#include "UbaFileAccessor.h"
 #include "UbaFileMapping.h"
 #include "UbaProtocol.h"
 
@@ -605,7 +606,7 @@ namespace uba
 			{
 				if (insres.second)
 					dir.files.erase(insres.first);
-				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s)"), filePath.count, filePath.data, LastErrorToText().data);
+				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s) [size=%llu lastWriteTime=%llu attributes=0x%x newEntry=%i]"), filePath.count, filePath.data, LastErrorToText().data, (unsigned long long)fileSize, (unsigned long long)lastWriteTime, (unsigned)attributes, insres.second ? 1 : 0);
 			}
 
 			attributes = info.attributes;
@@ -1121,11 +1122,13 @@ namespace uba
 
 		written = memoryWriter.GetPosition();
 
-		u64 storageSize = sizeof(StringKey) + Get7BitEncodedCount(dir.latestOffset) + Get7BitEncodedCount(itemCount) + written;
+		u64 storageSizeBase = sizeof(StringKey) + Get7BitEncodedCount(itemCount) + written;
 
 		u32 tableOffset;
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		u32 snapshotLatestOffset = dir.latestOffset;
+		u64 storageSize = storageSizeBase + Get7BitEncodedCount(snapshotLatestOffset);
 		u32 writePos = dirTable.m_memorySize;
 		EnsureDirectoryTableMemory(writePos + 128 + storageSize);
 		BinaryWriter tableWriter(m_directoryTableMem + dirTable.m_memorySize);
@@ -1135,7 +1138,7 @@ namespace uba
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.latestOffset);
+			tableWriter.Write7BitEncoded(snapshotLatestOffset);
 		}
 		else
 		{
@@ -1143,7 +1146,7 @@ namespace uba
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.latestOffset);
+			tableWriter.Write7BitEncoded(snapshotLatestOffset);
 			tableWriter.WriteFileAttributes(dirAttributes);
 			tableWriter.WriteVolumeSerial(volumeSerialIndex);
 			tableWriter.WriteFileIndex(fileIndex);
@@ -1153,6 +1156,7 @@ namespace uba
 		u32 filesOffset = writePos + u32(tableWriter.GetPosition());
 		tableWriter.WriteBytes(memoryBlock.data(), written);
 		dirTable.m_memorySize += u32(tableWriter.GetPosition());
+		dir.latestOffset = tableOffset;
 
 		memoryLock.Leave();
 
@@ -1166,7 +1170,6 @@ namespace uba
 		}
 
 		outTableOffset = {tableOffset};
-		dir.latestOffset = tableOffset;
 		return true;
 	}
 
