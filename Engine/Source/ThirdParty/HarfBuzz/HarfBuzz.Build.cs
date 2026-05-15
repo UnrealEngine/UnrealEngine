@@ -8,26 +8,19 @@ public class HarfBuzz : ModuleRules
 	protected virtual string HarfBuzzVersion {
 		get
 		{
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			if (Target.Platform == UnrealTargetPlatform.IOS ||
+				Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Android) ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)
+				)
 			{
-				return "harfbuzz-12.2.0";
+				return "harfbuzz-2.4.0";
 			}
-			else if (Target.Platform == UnrealTargetPlatform.Mac ||
-				Target.Platform == UnrealTargetPlatform.IOS ||
-				Target.Platform == UnrealTargetPlatform.TVOS)
+			else
 			{
-				return "harfbuzz-12.2.0";
+				return "harfbuzz-1.2.4";
 			}
-			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
-			{
-				return "harfbuzz-12.2.0";
-			}
-			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
-			{
-				return "harfbuzz-12.2.0";
-			}
-
-			return "harfbuzz-1.2.4";
 		}
 	}
 
@@ -80,14 +73,10 @@ public class HarfBuzz : ModuleRules
 		get
 		{
 			string LibPath = Path.Combine(LibRootDirectory, "HarfBuzz", HarfBuzzVersion);
-			// @TODOHarfBuzz: Remove after HB is upgraded and the lib directory split is no longer necessary
+			// @TODOHarfBuzz: Remove after HB is upgraded and the lib directory split is no longer necessary 
 			if (HarfBuzzVersion == "harfbuzz-2.4.0")
 			{
 				LibPath = Path.Combine(LibPath, UseICU78Libs ? "lib-icu78" : "lib");
-			}
-			else if (HarfBuzzVersion == "harfbuzz-12.2.0")
-			{
-				LibPath = Path.Combine(LibPath, "lib");
 			}
 			return LibPath;
 		}
@@ -109,12 +98,6 @@ public class HarfBuzz : ModuleRules
 			PublicDefinitions.Add("WITH_HARFBUZZ_V24=1"); // TODO: Remove this once everything is using HarfBuzz 2.4.0
 			PublicDefinitions.Add("WITH_HARFBUZZ=1");
 		}
-		else if (HarfBuzzVersion == "harfbuzz-12.2.0")
-		{
-			PublicDefinitions.Add("WITH_HARFBUZZ_V1220=1");
-			PublicDefinitions.Add("WITH_HARFBUZZ_V24=1"); // HB 12 is API-compatible with the 2.4.0 surface UE uses; remove once V24 gating is migrated.
-			PublicDefinitions.Add("WITH_HARFBUZZ=1");
-		}
 		else
 		{
 			PublicDefinitions.Add("WITH_HARFBUZZ=0");
@@ -132,12 +115,7 @@ public class HarfBuzz : ModuleRules
 		// Libs
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			if (HarfBuzzVersion == "harfbuzz-12.2.0")
-			{
-				// HB 12.2.0 layout: lib/Win64/{x64|arm64}/{Config}/harfbuzz.lib
-				LibPath = Path.Combine(HarfBuzzLibPath, Target.Architecture.WindowsLibDir);
-			}
-			else if (UseICU78Libs)
+			if (UseICU78Libs)
 			{
 				// BuildCMakeLib layout: lib-icu78/Win64/{x64|arm64}/{Config}/harfbuzz.lib
 				LibPath = Path.Combine(HarfBuzzLibPath, Target.Architecture.WindowsLibDir);
@@ -157,39 +135,18 @@ public class HarfBuzz : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			if (HarfBuzzVersion == "harfbuzz-12.2.0" || UseICU78Libs)
-			{
-				// HB 12.2.0 and HB 2.4.0 lib-icu78 share layout: lib(-icu78)/Mac/{Debug|Release}/libharfbuzz.a
-				PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, BuildTypeFolderName, "libharfbuzz.a"));
-			}
-			else
-			{
-				// HB 2.4.0 legacy layout: lib/Mac/libharfbuzz{d}.a (debug suffix in filename, no config subdir)
-				LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
-					? "libharfbuzzd.a"
-					: "libharfbuzz.a";
-				PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, LibPath));
-			}
+			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
+				? "libharfbuzzd.a"
+				: "libharfbuzz.a";
+			PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, LibPath));
 		}
-		else if (Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.TVOS)
+		else if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
-			if (HarfBuzzVersion == "harfbuzz-12.2.0" || UseICU78Libs)
+			if (Target.Architecture == UnrealArch.IOSSimulator)
 			{
-				// HB 12.2.0 and HB 2.4.0 lib-icu78 share layout: lib(-icu78)/<Plat>/[Simulator/]{Debug|Release}/libharfbuzz.a
-				string SubPath = (Target.Architecture == UnrealArch.IOSSimulator)
-					? Path.Combine("Simulator", BuildTypeFolderName)
-					: BuildTypeFolderName;
-				PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, SubPath, "libharfbuzz.a"));
+				BuildTypeFolderName = "Simulator";
 			}
-			else
-			{
-				// HB 2.4.0 legacy: lib/IOS/{Config}/libharfbuzz.a or lib/IOS/Simulator/libharfbuzz.a (Simulator has no Debug/Release subdir)
-				if (Target.Architecture == UnrealArch.IOSSimulator)
-				{
-					BuildTypeFolderName = "Simulator";
-				}
-				PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, BuildTypeFolderName, "libharfbuzz.a"));
-			}
+			PublicAdditionalLibraries.Add(Path.Combine(HarfBuzzLibPath, BuildTypeFolderName, "libharfbuzz.a"));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 		{
@@ -207,14 +164,13 @@ public class HarfBuzz : ModuleRules
 				throw new BuildException(Err);
 			}
 
-			if (HarfBuzzVersion == "harfbuzz-12.2.0" || UseICU78Libs)
+			if (UseICU78Libs)
 			{
-				// HB 12.2.0 and HB 2.4.0 lib-icu78 share the same layout: lib/Unix/<linuxname>/{Debug|Release}/libharfbuzz.a
+				// lib-icu78 layout: lib-icu78/Unix/<linuxname>/<Release|Debug>/libharfbuzz.a
 				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, BuildTypeFolderName, "libharfbuzz.a"));
 			}
 			else
 			{
-				// HB 2.4.0 legacy layout: lib/Unix/<linuxname>/libharfbuzz{d}_fPIC.a
 				LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT ? "libharfbuzzd_fPIC.a" : "libharfbuzz_fPIC.a";
 				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, LibPath));
 			}
