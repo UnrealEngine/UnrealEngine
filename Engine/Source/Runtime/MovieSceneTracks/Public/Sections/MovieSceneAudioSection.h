@@ -187,7 +187,6 @@ public:
 	/** ~UObject interface */
 	MOVIESCENETRACKS_API virtual void Serialize(FArchive& Ar) override;
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
-	MOVIESCENETRACKS_API virtual bool IsPostLoadThreadSafe() const override;
 	MOVIESCENETRACKS_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
 	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
