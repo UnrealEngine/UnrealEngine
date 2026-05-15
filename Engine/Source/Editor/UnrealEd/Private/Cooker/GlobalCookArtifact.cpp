@@ -326,27 +326,23 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 
 	static const FName MetadataKey = TEXT("meta.cook.package");
 
-	if (UObject* Asset = Context.Package->FindAssetInPackage())
-	{
-		FString ClassPath;
-		if (UClass* AssetAsClass = Cast<UClass>(Asset))
-		{
-			// Blueprint/cooked case: the asset is the generated class itself
-			ClassPath = AssetAsClass->GetClassPathName().ToString();   // -> /Game/Foo.Foo_C
-		}
-		else if (Asset->GetClass())
-		{
-			ClassPath = Asset->GetClass()->GetClassPathName().ToString();
-		}
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
 
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssetsByPackageName(Context.Package->GetFName(), Assets);
+	if (Assets.Num() > 0)
+	{
 		FCbWriter Writer;
 		Writer.BeginObject();
 
+		const FString ClassPath = Assets[0].AssetClassPath.ToString();
 		if (!ClassPath.IsEmpty())
 		{
 			Writer << "class" << ClassPath;
 		}
-		if (Asset->IsA(UPrimaryDataAsset::StaticClass()))
+		UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+		if (Class && Class->GetDefaultObject()->IsA(UPrimaryDataAsset::StaticClass()))
 		{
 			Writer << "isprimaryasset" << true;
 		}
