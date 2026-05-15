@@ -858,7 +858,19 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 	bool bCondition = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
 	UE_MIR_CHECKPOINT(Em); // Make sure that the bCondition value was available and didn't raise an error
 
-	Em.Output(0, Em.Input(bCondition ? &A : &B));
+	FExpressionInput* ActiveInput = bCondition ? &A : &B;
+
+	// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+	if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
+	{
+		FExpressionInput* const OtherInput = bCondition ? &B : &A;
+		if (OtherInput->IsConnected())
+		{
+			ActiveInput = OtherInput;
+		}
+	}
+
+	Em.Output(0, Em.Input(ActiveInput));
 }
 
 FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
@@ -870,7 +882,19 @@ FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEm
 		return nullptr;
 	}
 
-	return bValue ? &A : &B;
+	FExpressionInput* EffectiveInput = bValue ? &A : &B;
+
+	// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+	if (Em.IsCompatibilityProfile() && !EffectiveInput->IsConnected())
+	{
+		FExpressionInput* const OtherInput = bValue ? &B : &A;
+		if (OtherInput->IsConnected())
+		{
+			EffectiveInput = OtherInput;
+		}
+	}
+
+	return EffectiveInput;
 }
 
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
