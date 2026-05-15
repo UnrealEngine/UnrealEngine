@@ -110,8 +110,17 @@ namespace HoleFillUtil
 	{
 		if (Mesh.HasAttributes() && Mesh.Attributes()->HasPrimaryColors())
 		{
-			FillOverlayElements<FDynamicMeshColorOverlay>(Mesh, Mesh.Attributes()->PrimaryColors(), 
-				[HoleEdges](TFunctionRef<void(int32)> ProcessEID) {for (int32 EID : HoleEdges) { ProcessEID(EID); }},
+			FillOverlayElements<FDynamicMeshColorOverlay>(Mesh, Mesh.Attributes()->PrimaryColors(),
+				[&Mesh, HoleEdges](TFunctionRef<void(int32)> ProcessEID)
+				{
+					for (int32 EID : HoleEdges)
+					{
+						if (Mesh.IsEdge(EID))
+						{
+							ProcessEID(EID);
+						}
+					}
+				},
 				NewTriangles, NewVertex);
 		}
 	}
