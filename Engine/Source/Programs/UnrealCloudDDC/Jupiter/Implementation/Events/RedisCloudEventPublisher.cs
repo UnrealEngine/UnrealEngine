@@ -30,7 +30,7 @@ public class RedisCloudEventPublisher : ICloudEventPublisher
 		}
 
 		string channelName = messageAttribute.ChannelName;
-		byte[] data = JsonSerializer.SerializeToUtf8Bytes(message);
+		string data = JsonSerializer.Serialize(message);
 
 		_logger.LogDebug("Publishing message {@Message} on channel {Channel}", message, channelName);
 
