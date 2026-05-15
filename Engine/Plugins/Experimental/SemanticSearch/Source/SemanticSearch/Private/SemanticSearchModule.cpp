@@ -373,7 +373,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 			{
 				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 				UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-				TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
+				TriggerIndexing(AssetData, Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 				return;
 			}
 
@@ -397,7 +397,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 
 					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 					UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-					TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
+					TriggerIndexing(AssetData, Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 				});
 		});
 }
@@ -890,9 +890,9 @@ void FSemanticSearchModule::OnFilesLoaded()
 
 	// Auto-index on startup if enabled
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	if (Settings && Settings->bAutoIndexCachedOnStartup)
+	if (Settings && Settings->ShouldAutoIndexCachedOnStartup())
 	{
-		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->bAutoIndexUncachedOnStartup);
+		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->ShouldAutoIndexUncachedOnStartup());
 		IndexAllAssets(/*bForceBuild=*/false);
 	}
 }
@@ -1228,7 +1228,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->bAutoIndexUncachedOnStartup);
+	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 
 	// Filter to supported, indexed assets
 	TArray<FAssetData> AssetsToIndex;
