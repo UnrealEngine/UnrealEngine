@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/TrajectoryTypes.h"
 
@@ -168,8 +168,9 @@ void UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(const FTransformT
 {
 #if ENABLE_VISUAL_LOG
 
-	FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(Owner, Category.GetCategoryName(), Verbosity);
-	if (CurrentEntry == nullptr)
+	UWorld* World = nullptr;
+	FVisualLogEntry* CurrentEntry = nullptr;
+	if (FVisualLogger::CheckVisualLogInputInternal(Owner, Category.GetCategoryName(), Verbosity, &World, &CurrentEntry) == false)
 	{
 		return;
 	}

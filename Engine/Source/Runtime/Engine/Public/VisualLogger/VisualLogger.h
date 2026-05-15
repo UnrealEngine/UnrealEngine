@@ -18,7 +18,6 @@
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/ObjectKey.h"
-#include "VisualLogger/VisualLoggerCategoryFilter.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
 #include <atomic>
@@ -39,26 +38,6 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 
 #if (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)
 
-/**
- * Resolve the macro's category symbol to a value the FVisualLogger *Logf overloads can consume.
- *
- *   - Normal builds: pass the FLogCategoryBase symbol through unchanged so the FLogCategoryBase& overload is selected.
- *     FCategoryFilterRegistry::ResolveOrRegisterFilter then seeds the new filter row from Category.GetVerbosity() on first touch,
- *     letting categories pick up runtime "Log <Cat> <Verb>" tuning automatically.
- *
- *   - NO_LOGGING builds: the category symbol is FNoLoggingCategory (an empty struct from LogCategory.h with no GetCategoryName()
- *     and no inheritance from FLogCategoryBase, so the FLogCategoryBase& overload cannot bind.
- *     Stringify the macro argument at the call site, cache the result in a per-call-site static FName, and dispatch through the FName& overload of *Logf.
- *     The runtime verbosity command does not exist in NO_LOGGING, so the FName overload's default seed (ELogVerbosity::All) loses no information.
- *
- * The lambda + static pattern keeps the name-table lookup to once per call site rather than once per call.
- */
-#if NO_LOGGING
-#define UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName) ([]() -> const FName& { static const FName _VLogCatName(TEXT(#CategoryName)); return _VLogCatName; }())
-#else
-#define UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName) (CategoryName)
-#endif
-
 // Recording-only macros: text logging, redirects, conditional execution.
 // These have no rendering equivalent so they stay gated strictly on UE_DEBUG_RECORDING_ENABLED
 // (and decay to empty / plain UE_LOG when recording is off).
@@ -68,10 +47,10 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #define REDIRECT_OBJECT_TO_VLOG(Src, Dest) FVisualLogger::Redirect(Src, Dest)
 
 // Text, regular log
-#define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...) if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__)
+#define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...) if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Format, ##__VA_ARGS__)
 #define UE_CVLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) if (FVisualLogger::IsRecording() && Condition) { UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
 // Text, log with output to regular unreal logs too.
-#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
 
 #else // UE_DEBUG_RECORDING_ENABLED
 
@@ -85,7 +64,7 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 // Shape gate: shape macros fire when recording (full pipeline) or when immediate-render is on (immediate debug-draw via the FVisualLogger direct-draw sink).
-// Either output (recording, immediate-render) or both may be compiled out depending on the build flags; the dispatch macro reflects that so the runtime check is exactly the live output(s) and nothing more.
+// One arm or both may be compiled out depending on the build flags; the dispatch macro reflects that so the runtime check is exactly the live arm(s) and nothing more.
 #if UE_DEBUG_RECORDING_ENABLED && UE_DEBUG_RENDERING_ENABLED
 #define UE_PRIVATE_VLOG_DISPATCH (FVisualLogger::IsRecording() || FVisualLogger::IsImmediateRenderEnabled())
 #elif UE_DEBUG_RECORDING_ENABLED
@@ -95,54 +74,54 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #endif
 
 // Segment shape
-#define UE_VLOG_SEGMENT(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SegmentLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, 0, Format, ##__VA_ARGS__)
+#define UE_VLOG_SEGMENT(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SegmentLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, 0, Format, ##__VA_ARGS__)
 #define UE_CVLOG_SEGMENT(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_SEGMENT(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ##__VA_ARGS__);}
 // Segment shape
-#define UE_VLOG_SEGMENT_THICK(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SegmentLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ##__VA_ARGS__)
+#define UE_VLOG_SEGMENT_THICK(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SegmentLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ##__VA_ARGS__)
 #define UE_CVLOG_SEGMENT_THICK(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_SEGMENT_THICK(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Thickness, Format, ##__VA_ARGS__);}
 // Localization as sphere shape
-#define UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::LocationLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Thickness, Color, Format, ##__VA_ARGS__)
+#define UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::LocationLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Location, Thickness, Color, Format, ##__VA_ARGS__)
 #define UE_CVLOG_LOCATION(Condition, LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ##__VA_ARGS__);}
 // Sphere shape
-#define UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SphereLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Radius, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SphereLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Location, Radius, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_SPHERE(Condition, LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ##__VA_ARGS__);}
 // Wire sphere shape
-#define UE_VLOG_WIRESPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SphereLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Radius, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRESPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SphereLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Location, Radius, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRESPHERE(Condition, LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRESPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ##__VA_ARGS__);}
 // Box shape
-#define UE_VLOG_BOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Box, FMatrix::Identity, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_BOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Box, FMatrix::Identity, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_BOX(Condition, LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_BOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ##__VA_ARGS__);}
 // Wire box shape
-#define UE_VLOG_WIREBOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Box, FMatrix::Identity, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIREBOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Box, FMatrix::Identity, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIREBOX(Condition, LogOwner, CategoryName, Verbosity, Box, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIREBOX(LogOwner, CategoryName, Verbosity, Box, Color, Format, ##__VA_ARGS__);}
 // Oriented box shape
-#define UE_VLOG_OBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Box, Matrix, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_OBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Box, Matrix, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_OBOX(Condition, LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_OBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ##__VA_ARGS__);}
 // Wire oriented box shape
-#define UE_VLOG_WIREOBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Box, Matrix, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIREOBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::BoxLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Box, Matrix, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIREOBOX(Condition, LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIREOBOX(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, Format, ##__VA_ARGS__);}
 // Cone shape
-#define UE_VLOG_CONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConeLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Origin, Direction, Length, Angle, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_CONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConeLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Origin, Direction, Length, Angle, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CONE(Condition, LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ##__VA_ARGS__);}
 // Wire cone shape
-#define UE_VLOG_WIRECONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConeLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Origin, Direction, Length, Angle, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRECONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConeLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Origin, Direction, Length, Angle, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRECONE(Condition, LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRECONE(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, Format, ##__VA_ARGS__);}
 // Cylinder shape
-#define UE_VLOG_CYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CylinderLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Start, End, Radius, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_CYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CylinderLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Start, End, Radius, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CYLINDER(Condition, LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ##__VA_ARGS__);}
 // Wire cylinder shape
-#define UE_VLOG_WIRECYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CylinderLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Start, End, Radius, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRECYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CylinderLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Start, End, Radius, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRECYLINDER(Condition, LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRECYLINDER(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, Format, ##__VA_ARGS__);}
 // Capsule shape
-#define UE_VLOG_CAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CapsuleLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Base, HalfHeight, Radius, Rotation, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_CAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CapsuleLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Base, HalfHeight, Radius, Rotation, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CAPSULE(Condition, LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ##__VA_ARGS__);}
 // Wire capsule shape
-#define UE_VLOG_WIRECAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CapsuleLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Base, HalfHeight, Radius, Rotation, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRECAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CapsuleLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Base, HalfHeight, Radius, Rotation, Color, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRECAPSULE(Condition, LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRECAPSULE(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, Format, ##__VA_ARGS__);}
 
 // Histogram data for 2d graphs (recording-only - no immediate-render counterpart)
 #if UE_DEBUG_RECORDING_ENABLED
-#define UE_VLOG_HISTOGRAM(LogOwner, CategoryName, Verbosity, GraphName, DataName, Data) if(FVisualLogger::IsRecording()) FVisualLogger::HistogramDataLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, GraphName, DataName, Data, FColor::White, TEXT(""))
+#define UE_VLOG_HISTOGRAM(LogOwner, CategoryName, Verbosity, GraphName, DataName, Data) if(FVisualLogger::IsRecording()) FVisualLogger::HistogramDataLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, GraphName, DataName, Data, FColor::White, TEXT(""))
 #define UE_CVLOG_HISTOGRAM(Condition, LogOwner, CategoryName, Verbosity, GraphName, DataName, Data) if(FVisualLogger::IsRecording() && Condition) {UE_VLOG_HISTOGRAM(LogOwner, CategoryName, Verbosity, GraphName, DataName, Data);}
 #else // UE_DEBUG_RECORDING_ENABLED
 #define UE_VLOG_HISTOGRAM(LogOwner, CategoryName, Verbosity, GraphName, DataName, Data)
@@ -150,34 +129,34 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 // NavArea or vertically pulled convex shape
-#define UE_VLOG_PULLEDCONVEX(LogOwner, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::PulledConvexLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ##__VA_ARGS__)
+#define UE_VLOG_PULLEDCONVEX(LogOwner, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::PulledConvexLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ##__VA_ARGS__)
 #define UE_CVLOG_PULLEDCONVEX(Condition, LogOwner, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_PULLEDCONVEX(LogOwner, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color, Format, ##__VA_ARGS__);}
 // regular 3d mesh shape to log
-#define UE_VLOG_MESH(LogOwner, CategoryName, Verbosity, Vertices, Indices, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::MeshLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Vertices, Indices, Color, Format, ##__VA_ARGS__)
+#define UE_VLOG_MESH(LogOwner, CategoryName, Verbosity, Vertices, Indices, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::MeshLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Vertices, Indices, Color, Format, ##__VA_ARGS__)
 #define UE_CVLOG_MESH(Condition, LogOwner, CategoryName, Verbosity, Vertices, Indices, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_MESH(LogOwner, CategoryName, Verbosity, Vertices, Indices, Color, Format, ##__VA_ARGS__);}
 // 2d convex poly shape
-#define UE_VLOG_CONVEXPOLY(LogOwner, CategoryName, Verbosity, Points, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConvexLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Points, Color, Format, ##__VA_ARGS__)
+#define UE_VLOG_CONVEXPOLY(LogOwner, CategoryName, Verbosity, Points, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ConvexLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Points, Color, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CONVEXPOLY(Condition, LogOwner, CategoryName, Verbosity, Points, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CONVEXPOLY(LogOwner, CategoryName, Verbosity, Points, Color, Format, ##__VA_ARGS__);}
 // Segment with an arrowhead
-#define UE_VLOG_ARROW(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ArrowLineLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, 0, Format, ##__VA_ARGS__)
+#define UE_VLOG_ARROW(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ArrowLineLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, 0, Format, ##__VA_ARGS__)
 #define UE_CVLOG_ARROW(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_ARROW(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Format, ##__VA_ARGS__);}
 // Segment with an arrowhead with a custom arrow size
-#define UE_VLOG_ARROW_MAG(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ArrowLineLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ##__VA_ARGS__)
+#define UE_VLOG_ARROW_MAG(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::ArrowLineLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ##__VA_ARGS__)
 #define UE_CVLOG_ARROW_MAG(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_ARROW_MAG(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Mag, Format, ##__VA_ARGS__);}
 // Circle shape
-#define UE_VLOG_CIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, 0, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_CIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, 0, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CIRCLE(Condition, LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ##__VA_ARGS__);}
 // Circle shape
-#define UE_VLOG_CIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, Thickness, /*bWireframe = */false, Format, ##__VA_ARGS__)
+#define UE_VLOG_CIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, Thickness, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_CIRCLE_THICK(Condition, LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_CIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ##__VA_ARGS__);}
 // Wire circle shape
-#define UE_VLOG_WIRECIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, 0, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRECIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, 0, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRECIRCLE(Condition, LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRECIRCLE(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Format, ##__VA_ARGS__);}
 // Wire circle shape
-#define UE_VLOG_WIRECIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, Thickness, /*bWireframe = */true, Format, ##__VA_ARGS__)
+#define UE_VLOG_WIRECIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::DiscLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Center, UpAxis, Radius, Color, Thickness, /*bWireframe = */true, Format, ##__VA_ARGS__)
 #define UE_CVLOG_WIRECIRCLE_THICK(Condition, LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WIRECIRCLE_THICK(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, Format, ##__VA_ARGS__);}
 // Coordinate system
-#define UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CoordinateSystemLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ##__VA_ARGS__)
+#define UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::CoordinateSystemLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ##__VA_ARGS__)
 #define UE_CVLOG_COORDINATESYSTEM(Condition, LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ##__VA_ARGS__);}
 
 #else // (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)
@@ -290,398 +269,282 @@ class FVisualLogger : public FOutputDevice
 class FVisualLogger
 #endif // UE_DEBUG_RECORDING_ENABLED
 {
-	//~ *LogfImpl signatures: Flags.bRecord/bRender gate recording vs immediate rendering;
-	//~ Flags.bRecordLabel/bRenderLabel suppress label allocation per output.
-	//~ The struct is pre-computed by ResolveAndCheckFilter from the dedicated category filter AND'd with the global IsRecording() / IsImmediateRenderEnabled() state, so the impl never re-reads them.
 	//~ Text and histogram have no immediate-render counterpart; only available when recording is enabled.
 #if UE_DEBUG_RECORDING_ENABLED
-	static UE_API void CategorizedLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TCHAR* Fmt, ...);
-	static UE_API void HistogramDataLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...);
+	static UE_API void CategorizedLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
+	static UE_API void HistogramDataLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...);
 #endif // UE_DEBUG_RECORDING_ENABLED
-	//~ Thickness / Mag take float here even though FVisualLogShapeElement stores uint16: callers can pass full DrawDebugLine-style precision (e.g. 0.7f) and the recorded path quantizes at the FVisualLogEntry boundary while the immediate sink receives the full-precision value.
-	//~ Existing macro callers passing integer literals get implicit promotion - no behavior change for them.
-	static UE_API void SegmentLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...);
-	static UE_API void LocationLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Thickness, const FColor& Color, const TCHAR* Fmt, ...);
-	static UE_API void SphereLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void BoxLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void ConeLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void CylinderLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void CapsuleLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void PulledConvexLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& ConvexPoints, float MinZ, float MaxZ, const FColor& Color, const TCHAR* Fmt, ...);
-	static UE_API void MeshLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const TCHAR* Fmt, ...);
-	static UE_API void ConvexLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TArray<FVector>& Points, const FColor& Color, const TCHAR* Fmt, ...);
-	static UE_API void ArrowLineLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...);
-	static UE_API void DiscLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...);
-	static UE_API void CoordinateSystemLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...);
+	// Thickness / Mag take float here even though FVisualLogShapeElement stores uint16: callers can pass full DrawDebugLine-style precision (e.g. 0.7f) and the recorded path quantizes at the FVisualLogEntry boundary while the immediate sink receives the full-precision value.
+	// Existing macro callers passing integer literals get implicit promotion - no behavior change for them.
+	static UE_API void SegmentLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...);
+	static UE_API void LocationLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, float Thickness, const FColor& Color, const TCHAR* Fmt, ...);
+	static UE_API void SphereLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void BoxLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void ConeLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void CylinderLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void CapsuleLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void PulledConvexLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& ConvexPoints, float MinZ, float MaxZ, const FColor& Color, const TCHAR* Fmt, ...);
+	static UE_API void MeshLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const TCHAR* Fmt, ...);
+	static UE_API void ConvexLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Points, const FColor& Color, const TCHAR* Fmt, ...);
+	static UE_API void ArrowLineLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...);
+	static UE_API void DiscLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...);
+	static UE_API void CoordinateSystemLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...);
 
-#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	/**
-	 * Resolve the dedicated VLog category filter for CategoryName, decode the four flags into OutFlags, and return whether either recording or rendering is enabled.
-	 *
-	 * Used by every FVisualLogger::*Logf template overload as the single per-call gate.
-	 * Both the FName and FLogCategoryBase entry points resolve to the same registry row.
-	 *
-	 * SeedVerbosity is used only on the very first touch of CategoryName;
-	 * it caps the new entry's recording and rendering verbosity at the matching LogCategory's runtime verbosity so VLog inherits the user's "Log <Cat> <Verb>" state without an explicit bulk-apply.
-	 * The FLogCategoryBase overload passes Category.GetVerbosity(); the FName overload defaults to ELogVerbosity::All.
+	 * Filter semantics:
+	 *   REC=1, bUseVerbosityFilterWhenRecording=false (default): nothing is filtered.
+	 *   REC=1, bUseVerbosityFilterWhenRecording=true           : filter on compile-time verbosity AND Category.IsSuppressed.
+	 *   REC=0 (REND-only build)                                : nothing is filtered; immediate render fires on every shape macro regardless of category state. The recording-only opt-in does not apply because there is no recording pipeline to drive it.
 	 */
-	static UE_API bool ResolveAndCheckFilter(const FName& CategoryName, ELogVerbosity::Type Verbosity, UE::VisualLogger::FEmitFlags& OutFlags, ELogVerbosity::Type SeedVerbosity = ELogVerbosity::All);
-	static bool ResolveAndCheckFilter(const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, UE::VisualLogger::FEmitFlags& OutFlags)
+	static bool IsFilteredOut(const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity)
 	{
-		return ResolveAndCheckFilter(Category.GetCategoryName(), Verbosity, OutFlags, Category.GetVerbosity());
+#if UE_DEBUG_RECORDING_ENABLED
+		return bUseVerbosityFilterWhenRecording
+			&& ((Verbosity & ELogVerbosity::VerbosityMask) > Category.GetCompileTimeVerbosity()
+				|| Category.IsSuppressed(Verbosity));
+#else
+		(void)Category;
+		(void)Verbosity;
+		return false;
+#endif // UE_DEBUG_RECORDING_ENABLED
 	}
-#endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 
 public:
 #if UE_DEBUG_RECORDING_ENABLED
-	/**
-	 * Recording-side primary verbosity-filter toggle.
-	 *   false (default): recording ignores the per-category RecordingMaxVerbosity cap and records every verbosity (legacy behavior).
-	 *   true           : recording honors RecordingMaxVerbosity, which is seeded from FLogCategoryBase::GetVerbosity() at first touch.
-	 * Independent of bShouldRecord and the legacy block-all/allow-list (those still apply in both states).
-	 * Backed by a std::atomic<bool> mutated from the message-bus handler / settings / console commands and read on the VLog hot path; the accessors below hide the atomic from callers so the storage type can evolve without churn.
-	 */
-	static UE_API bool IsUsingVerbosityFilterWhenRecording();
-	static UE_API void SetUseVerbosityFilterWhenRecordingState(bool bUse);
+	UE_API static bool bUseVerbosityFilterWhenRecording;
 #endif // UE_DEBUG_RECORDING_ENABLED
 
-#if UE_DEBUG_RENDERING_ENABLED
-	/**
-	 * Immediate-render primary verbosity-filter toggle.
-	 *   false (default): immediate-render ignores the per-category RenderingMaxVerbosity cap and dispatches every verbosity to sinks.
-	 *   true           : immediate-render honors RenderingMaxVerbosity (seeded from FLogCategoryBase::GetVerbosity() at first touch).
-	 */
-	static UE_API bool IsUsingVerbosityFilterWhenRendering();
-	static UE_API void SetUseVerbosityFilterWhenRenderingState(bool bUse);
-#endif // UE_DEBUG_RENDERING_ENABLED
-
-#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
-	/**
-	 * Per-output setters used by the console commands, settings UI, and message-bus handlers.
-	 * Each is a thin wrapper around UE::VisualLogger::FCategoryFilterRegistry::ApplyPerCategory and registers the category on first touch.
-	 * @note Safe to call from any thread, but NOT from inside a closed AutoRTFM transaction - the underlying registry mutation is not transactionally rollback-safe.
-	 *       AUTORTFM_DISABLE is applied per-declaration (AUTORTFM_DISABLE_BEGIN expands to a clang pragma that cannot appear inside a class body); a closed-code call fails at runtime via AutoRTFM::Unreachable rather than silently corrupting state on abort.
-	 *       Callers reachable from closed code (e.g. UE_VLOG_* macros via Verse) must go through FVisualLogger::ResolveAndCheckFilter, which wraps the registry access in UE_AUTORTFM_OPEN.
-	 */
-	AUTORTFM_DISABLE static UE_API void SetCategoryShouldRecord(FName CategoryName, bool bShouldRecord);
-	AUTORTFM_DISABLE static UE_API void SetCategoryShouldRender(FName CategoryName, bool bShouldRender);
-	AUTORTFM_DISABLE static UE_API void SetCategoryRecordingVerbosity(FName CategoryName, ELogVerbosity::Type MaxVerbosity);
-	AUTORTFM_DISABLE static UE_API void SetCategoryRenderingVerbosity(FName CategoryName, ELogVerbosity::Type MaxVerbosity);
-	AUTORTFM_DISABLE static UE_API void SetCategoryRecordLabel(FName CategoryName, bool bRecordLabel);
-	AUTORTFM_DISABLE static UE_API void SetCategoryRenderLabel(FName CategoryName, bool bRenderLabel);
-
-	/** Bulk setters that touch every registered category. Intended for the legacy global toggle and reset paths. Same AutoRTFM contract as the per-output setters above. */
-	AUTORTFM_DISABLE static UE_API void SetAllCategoriesRecordingVerbosity(ELogVerbosity::Type MaxVerbosity);
-	AUTORTFM_DISABLE static UE_API void SetAllCategoriesRenderingVerbosity(ELogVerbosity::Type MaxVerbosity);
-	AUTORTFM_DISABLE static UE_API void ResetAllCategoryFiltersToDefault();
-
-	/**
-	 * Generic per-category and bulk apply helpers to ship arbitrary field combinations in one call without exposing UE::VisualLogger::FCategoryFilterRegistry directly.
-	 * @param NewPackedState the desired field values
-	 * @param FieldMask (UE::VisualLogger::EFilterField bits) selects which fields are authoritative
-	 * @note All other fields are preserved inside the registry.
-	 * @note Same AutoRTFM contract as SetCategoryShouldRecord above.
-	 */
-	AUTORTFM_DISABLE static UE_API void ApplyFilterToCategory(FName CategoryName, uint32 NewPackedState, uint16 FieldMask);
-	AUTORTFM_DISABLE static UE_API void ApplyFilterToAllCategories(uint32 NewPackedState, uint16 FieldMask);
-
-	/** Snapshot every registered filter row's (CategoryName, PackedState). Same AutoRTFM contract as SetCategoryShouldRecord. */
-	AUTORTFM_DISABLE static UE_API void SnapshotCategoryFilters(TArray<TPair<FName, uint32>>& OutSnapshot);
-
-	/**
-	 * Read the PackedState for a single category.
-	 * @return false (and leaves OutPackedState untouched) if the category has not yet been registered with the filter registry.
-	 * @note Acquires the registry read lock; same AutoRTFM contract as SetCategoryShouldRecord above.
-	 */
-	AUTORTFM_DISABLE static UE_API bool ReadCategoryFilterPackedState(FName CategoryName, uint32& OutPackedState);
-#endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
-
 #if UE_DEBUG_RECORDING_ENABLED
-	//~ Regular text log. Text has no immediate-render output; only Flags.bRecord and Flags.bRecordLabel are read by the impl.
+	// Regular text log
 	template <typename FmtType, typename... Types>
 	static void CategorizedLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CategorizedLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags) || !Flags.bRecord)
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		CategorizedLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+		CategorizedLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void CategorizedLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CategorizedLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags) || !Flags.bRecord)
-		{
-			return;
-		}
-		CategorizedLogfImpl(LogOwner, CategoryName, Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+
+		CategorizedLogfImpl(LogOwner, CategoryName, Verbosity, (const TCHAR*)Fmt, Args...);
 	}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
-	//~ Segment log
+	// Segment log
 	template <typename FmtType, typename... Types>
 	static void SegmentLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::SegmentLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		SegmentLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Start, End, Color, Thickness, (const TCHAR*)Fmt, Args...);
+		SegmentLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Start, End, Color, Thickness, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void SegmentLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::SegmentLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		SegmentLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Start, End, Color, Thickness, (const TCHAR*)Fmt, Args...);
+
+		SegmentLogfImpl(LogOwner, CategoryName, Verbosity, Start, End, Color, Thickness, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Arrow
+	// Arrow
 	template <typename FmtType, typename... Types>
 	static void ArrowLineLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ArrowLineLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		ArrowLineLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Start, End, Color, Mag, (const TCHAR*)Fmt, Args...);
+		ArrowLineLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Start, End, Color, Mag, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void ArrowLineLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ArrowLineLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		ArrowLineLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Start, End, Color, Mag, (const TCHAR*)Fmt, Args...);
+
+		ArrowLineLogfImpl(LogOwner, CategoryName, Verbosity, Start, End, Color, Mag, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Disc/circle log
+	// Disc/circle log
 	template <typename FmtType, typename... Types>
 	static void DiscLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::DiscLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		DiscLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Center, UpAxis, Radius, Color, Thickness, bWireframe, (const TCHAR*)Fmt, Args...);
+		DiscLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Center, UpAxis, Radius, Color, Thickness, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void DiscLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::DiscLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		DiscLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Center, UpAxis, Radius, Color, Thickness, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		DiscLogfImpl(LogOwner, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Location log
+	// Location log
 	template <typename FmtType, typename... Types>
 	static void LocationLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Location, const float Thickness, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::LocationLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		LocationLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Location, Thickness, Color, (const TCHAR*)Fmt, Args...);
+		LocationLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Location, Thickness, Color, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void LocationLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Location, const float Thickness, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::LocationLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		LocationLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Location, Thickness, Color, (const TCHAR*)Fmt, Args...);
+
+		LocationLogfImpl(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Sphere log
+	// Sphere log
 	template <typename FmtType, typename... Types>
 	static void SphereLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Location, const float Radius, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert(TAnd<TIsValidVariadicFunctionArg<Types>...>::Value, "Invalid argument(s) passed to FVisualLogger::SphereLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		SphereLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Location, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+		SphereLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Location, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void SphereLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Location, const float Radius, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert(TAnd<TIsValidVariadicFunctionArg<Types>...>::Value, "Invalid argument(s) passed to FVisualLogger::SphereLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		SphereLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Location, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		SphereLogfImpl(LogOwner, CategoryName, Verbosity, Location, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Box log
+	// Box log
 	template <typename FmtType, typename... Types>
 	static void BoxLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::BoxLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		BoxLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Box, Matrix, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+		BoxLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Box, Matrix, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void BoxLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::BoxLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		BoxLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Box, Matrix, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		BoxLogfImpl(LogOwner, CategoryName, Verbosity, Box, Matrix, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Cone log
+	// Cone log
 	template <typename FmtType, typename... Types>
 	static void ConeLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ConeLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		ConeLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Origin, Direction, Length, Angle, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+		ConeLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Origin, Direction, Length, Angle, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void ConeLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ConeLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		ConeLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Origin, Direction, Length, Angle, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		ConeLogfImpl(LogOwner, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Cylinder log
+	// Cylinder log
 	template <typename FmtType, typename... Types>
 	static void CylinderLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CylinderLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		CylinderLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Start, End, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+		CylinderLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Start, End, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void CylinderLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CylinderLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		CylinderLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Start, End, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		CylinderLogfImpl(LogOwner, CategoryName, Verbosity, Start, End, Radius, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ Capsule log
+	// Capsule log
 	template <typename FmtType, typename... Types>
 	static void CapsuleLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CapsuleLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		CapsuleLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Base, HalfHeight, Radius, Rotation, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+		CapsuleLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Base, HalfHeight, Radius, Rotation, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void CapsuleLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CapsuleLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		CapsuleLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Base, HalfHeight, Radius, Rotation, Color, bWireframe, (const TCHAR*)Fmt, Args...);
+
+		CapsuleLogfImpl(LogOwner, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, bWireframe, (const TCHAR*)Fmt, Args...);
 	}
 
-	//~ NavArea/Extruded convex log
+	// NavArea/Extruded convex log
 	template <typename FmtType, typename... Types>
 	static void PulledConvexLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::PulledConvexLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		PulledConvexLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, ConvexPoints, MinZ, MaxZ, Color, (const TCHAR*)Fmt, Args...);
+		PulledConvexLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, ConvexPoints, MinZ, MaxZ, Color, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void PulledConvexLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::PulledConvexLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		PulledConvexLogfImpl(LogOwner, CategoryName, Verbosity, Flags, ConvexPoints, MinZ, MaxZ, Color, (const TCHAR*)Fmt, Args...);
+
+		PulledConvexLogfImpl(LogOwner, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color, (const TCHAR*)Fmt, Args...);
 	}
 
 	// 3d Mesh log
@@ -690,24 +553,19 @@ public:
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::MeshLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		MeshLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Vertices, Indices, Color, (const TCHAR*)Fmt, Args...);
+		MeshLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Vertices, Indices, Color, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void MeshLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::MeshLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		MeshLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Vertices, Indices, Color, (const TCHAR*)Fmt, Args...);
+
+		MeshLogfImpl(LogOwner, CategoryName, Verbosity, Vertices, Indices, Color, (const TCHAR*)Fmt, Args...);
 	}
 
 	// 2d Convex shape
@@ -716,78 +574,63 @@ public:
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ConvexLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		ConvexLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Points, Color, (const TCHAR*)Fmt, Args...);
+		ConvexLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Points, Color, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void ConvexLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const TArray<FVector>& Points, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::ConvexLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
-		{
-			return;
-		}
-		ConvexLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Points, Color, (const TCHAR*)Fmt, Args...);
+
+		ConvexLogfImpl(LogOwner, CategoryName, Verbosity, Points, Color, (const TCHAR*)Fmt, Args...);
 	}
 
 #if UE_DEBUG_RECORDING_ENABLED
-	//~ Histogram data. Histogram has no immediate-render output; only Flags.bRecord and Flags.bRecordLabel are read by the impl.
+	//Histogram data
 	template <typename FmtType, typename... Types>
 	static void HistogramDataLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FName GraphName, const FName DataName, const FVector2D& Data, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::HistogramDataLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags) || !Flags.bRecord)
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		HistogramDataLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, GraphName, DataName, Data, Color, (const TCHAR*)Fmt, Args...);
+		HistogramDataLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, GraphName, DataName, Data, Color, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void HistogramDataLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FName GraphName, const FName DataName, const FVector2D& Data, const FColor& Color, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::HistogramDataLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags) || !Flags.bRecord)
-		{
-			return;
-		}
-		HistogramDataLogfImpl(LogOwner, CategoryName, Verbosity, Flags, GraphName, DataName, Data, Color, (const TCHAR*)Fmt, Args...);
+
+		HistogramDataLogfImpl(LogOwner, CategoryName, Verbosity, GraphName, DataName, Data, Color, (const TCHAR*)Fmt, Args...);
 	}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
-	//~ Coordinate System
+	// Coordinate System
 	template <typename FmtType, typename... Types>
 	static void CoordinateSystemLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CoordinateSystemDataLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		if (IsFilteredOut(Category, Verbosity))
 		{
 			return;
 		}
-		CoordinateSystemLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, AxisLoc, AxisRot, Scale, Color, Thickness, (const TCHAR*)Fmt, Args...);
+		CoordinateSystemLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, (const TCHAR*)Fmt, Args...);
 	}
 	template <typename FmtType, typename... Types>
 	static void CoordinateSystemLogf(const UObject* LogOwner, const FName& Category, const ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CoordinateSystemDataLogf");
-		UE::VisualLogger::FEmitFlags Flags;
-		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
-		{
-			return;
-		}
-		CoordinateSystemLogfImpl(LogOwner, Category, Verbosity, Flags, AxisLoc, AxisRot, Scale, Color, Thickness, (const TCHAR*)Fmt, Args...);
+
+		CoordinateSystemLogfImpl(LogOwner, Category, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, (const TCHAR*)Fmt, Args...);
 	}
 
 #if UE_DEBUG_RECORDING_ENABLED
@@ -811,7 +654,7 @@ public:
 	UE_API void SetIsRecordingToTrace(const bool bInIsRecording);
 #else // UE_DEBUG_RECORDING_ENABLED
 	/**
-	 * Constant-false shim so shape-macro dispatch (UE_PRIVATE_VLOG_DISPATCH) and any *LogfImpl recording-side guards still compile in render-only builds.
+	 * Constant-false shim so shape-macro dispatch (UE_PRIVATE_VLOG_DISPATCH) and any *LogfImpl recording-arm guards still compile in render-only builds.
 	 * The compiler folds the `if (false)` away.
 	 */
 	static constexpr bool IsRecording()
@@ -840,7 +683,7 @@ public:
 	static UE_API void SetImmediateRenderEnabled(bool bInImmediateRenderEnabled);
 #else // UE_DEBUG_RENDERING_ENABLED
 	/**
-	 * Constant-false shim so shape-macro dispatch and any *LogfImpl direct-draw guards still compile in recording-only builds.
+	 * Constant-false shim so shape-macro dispatch and any *LogfImpl direct-draw-arm guards still compile in recording-only builds.
 	 */
 	static constexpr bool IsImmediateRenderEnabled()
 	{
@@ -1004,13 +847,12 @@ public:
 	/**
 	 * Runtime category filter check used on the record path.
 	 * Returns true when the category passes the current allow-list (category allow-list when blocked, otherwise allowed).
-	 * Now folded into ResolveAndCheckFilter (one of the AND'd terms that produce Flags.bRecord/bRender);
-	 * IsCategoryLogged exposes the same predicate for external callers that want a cheap "would this log?" probe.
+	 * Shared by CheckVisualLogInputInternal and IsCategoryLogged so the rule is defined in one place.
 	 * Not intended for the analyzer / playback side: that filter is driven by the capture being analyzed, not by the live recorder's state.
 	 */
 	bool PassesCategoryFilter(const FName& Name) const
 	{
-		if (IsBlockedForAllCategories() && !IsCategoryAllowed(Name))
+		if (bBlockedAllCategories && !IsCategoryAllowed(Name))
 		{
 			return false;
 		}
@@ -1023,23 +865,11 @@ public:
 	UE_DEPRECATED_FORGAME(5.4, "Use the static GetEntryToWrite instead because this TimeStamp is inconsistent across multiple instances (or threads in Editor).  This function will be made private/protected.")
 	UE_API FVisualLogEntry* GetEntryToWrite(const UObject* Object, double TimeStamp, ECreateIfNeeded ShouldCreate = ECreateIfNeeded::Create);
 
-	/**
-	 * Returns the current (or new) entry for the given object, or nullptr if the visual logger filter rejects the call.
-	 * The filter check folds IsRecording(), the per-category bShouldRecord bit, RecordingMaxVerbosity (when bUseVerbosityFilterWhenRecording is on),
-	 * and the legacy block-all + allow-list - i.e. the same gating the UE_VLOG_* macros run through ResolveAndCheckFilter.
-	 *
-	 * @param LogOwner    The UObject the entries describe; becomes the row in the timeline.
-	 * @param LogCategory Seeds RecordingMaxVerbosity from LogCategory.GetVerbosity() at first touch; the filter check itself uses ELogVerbosity::Log.
-	 *                    If the caller logs at a different verbosity, use the FName/Verbosity overload below.
-	 * @param OutWorld    Optional out-param: when non-null, receives the world resolved from LogOwner and the call returns nullptr if no world can be resolved.
+	/** Returns  the current (or new) entry for the given object; alternatively nullptr if we aren't allowed to vlog with the given parameters.
+	 * @param LogOwner - The UObject (typically an AActor) we are going to write log entries about.  This becomes the row in the Visual Logger timeline.
+	 * @param LogCategory - The LogCategory we are logging about.  This function will only return a valid log entry if the visual logging is enabled for the category.
 	 */
-	[[nodiscard]] static UE_API FVisualLogEntry* GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory, UWorld** OutWorld = nullptr);
-
-	/**
-	 * FName + explicit verbosity variant for callers that do not have an FLogCategoryBase in scope.
-	 * Drives RecordingMaxVerbosity against the explicit verbosity instead of the implicit ELogVerbosity::Log used by the overload above.
-	 */
-	[[nodiscard]] static UE_API FVisualLogEntry* GetEntryToWrite(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld = nullptr);
+	[[nodiscard]] static UE_API FVisualLogEntry* GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory);
 
 	/**
 	 * Executes the provided function using the last used entry for given UObject if any.
@@ -1086,12 +916,7 @@ public:
 		return AllExtensions;
 	}
 
-	/**
-	 * Legacy "filter + resolve world + resolve entry" API kept for one version to give licensees a migration path.
-	 * New code should use GetEntryToWrite instead - it has the same filter semantics, returns the entry directly,
-	 * and takes an optional UWorld** out-param when the caller also needs the world.
-	 */
-	UE_DEPRECATED(5.9, "Use GetEntryToWrite (which folds the filter check) instead.")
+	/** internal check for each usage of visual logger */
 	static UE_API bool CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry);
 
 	typedef TMap<FObjectKey, TArray<TWeakObjectPtr<const UObject>>> FOwnerToChildrenRedirectionMap;
@@ -1136,19 +961,11 @@ private:
 	/** Figure out all conditions if this entry is allowed to log */
 	UE_API void CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object) const;
 
-	/**
-	 * Slim world + entry resolver used by the *LogfImpl macro path (via CollapsedLogfV) and by the public non-macro entry points
-	 * (GetEntryToWrite, EventLog, NavigationDataDump) once they have already filtered via ResolveAndCheckFilter.
-	 * Does NOT re-apply the filter; callers must have computed FEmitFlags first.
-	 * @return true if both OutWorld (when requested) and OutEntry (when requested) were resolved.
-	 */
-	static UE_API bool ResolveWorldAndEntry(const UObject* Object, UWorld** OutWorld, FVisualLogEntry** OutEntry);
-
 protected:
 
 	/**
 	 * Serializes a single entry and resets it.
-	 * Method expects an initialized entry and will ensure otherwise.
+	 * Method expects an initialized entry and will ensure otherwise. 
 	 */
 	UE_API void FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectKey);
 
@@ -1223,9 +1040,8 @@ protected:
 
 	/**
 	 * Not used when UE_DEBUG_RECORDING_USING_VLOG is not enabled; debug macros use CreateEntryInternal instead.
-	 * Stub kept for one version so external code that still references this symbol keeps linking.
+	 * @note Method is still implemented to allow existing code to compile but will no longer produce logging.
 	 */
-	UE_DEPRECATED(5.9, "Use GetEntryToWrite (which folds the filter check) instead.")
 	static bool CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
 	{
 		return false;
@@ -1302,12 +1118,7 @@ protected:
 	{
 	}
 
-	static FVisualLogEntry* GetEntryToWrite(const UObject*, const FLogCategoryBase&, UWorld** = nullptr)
-	{
-		return nullptr;
-	}
-
-	static FVisualLogEntry* GetEntryToWrite(const UObject*, const FName&, ELogVerbosity::Type, UWorld** = nullptr)
+	static FVisualLogEntry* GetEntryToWrite(const UObject*, const FLogCategoryBase&)
 	{
 		return nullptr;
 	}
@@ -1343,17 +1154,6 @@ protected:
 
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
-	/**
-	 * COLLAPSED_LOGF helper: expand the label format into a TStringBuilder<512> (only when Fmt[0] != '\0' to skip the buffer cost when Flags.bRecordLabel substituted in TEXT("")) and forward to SerializeFunc.
-	 * Two flavors gated on UE_DEBUG_RECORDING_USING_VLOG in the cpp:
-	 *  - file-route uses the private ResolveWorldAndEntry against the live entry map;
-	 *  - trace-only-route builds a transient FVisualLogEntry via the protected CreateEntryInternal and serializes it through FVisualLoggerTraceDevice.
-	 * Declared outside the UE_DEBUG_RECORDING_USING_VLOG branch above so the out-of-line definition in either cpp branch (USING_VLOG=1 or =0, i.e. SHIPPING/TEST) sees a matching in-class declaration.
-	 * Private static member template so the private ResolveWorldAndEntry can stay private; defined out-of-line in VisualLogger.cpp where every *LogfImpl instantiates it.
-	 */
-	template <typename SerializeFuncType>
-	static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args);
-
 private:
 	/** controls how we generate log names. When set to TRUE there's a lower
 	 * chance of name conflict, but it's more expensive
@@ -1383,12 +1183,6 @@ private:
 	/** if set we are recording and collecting all vlog data */
 	static UE_API int32 bIsRecording;
 
-	/**
-	 * Backing storage for IsUsingVerbosityFilterWhenRecording / SetUseVerbosityFilterWhenRecordingState.
-	 * Atomic so the VLog hot-path read and the settings/console/message-bus writes don't race.
-	 */
-	static UE_API std::atomic<bool> bUseVerbosityFilterWhenRecordingValue;
-
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
@@ -1397,12 +1191,6 @@ private:
 	 * Independent of bIsRecording so the four user-visible modes (off / immediate-render / record / record+immediate-render) all fall out of the cross-product.
 	 */
 	static UE_API std::atomic<int32> bImmediateRenderEnabled;
-
-	/**
-	 * Backing storage for IsUsingVerbosityFilterWhenRendering / SetUseVerbosityFilterWhenRenderingState.
-	 * Same threading contract as bUseVerbosityFilterWhenRecordingValue.
-	 */
-	static UE_API std::atomic<bool> bUseVerbosityFilterWhenRenderingValue;
 #endif // UE_DEBUG_RENDERING_ENABLED
 };
 

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -16,7 +16,7 @@ UCLASS(Config=EditorPerProjectUserSettings, meta=(DisplayName="Rewind Debugger -
 class URewindDebuggerVLogSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
-
+	
 public:
 	URewindDebuggerVLogSettings();
 
@@ -26,18 +26,19 @@ public:
 #endif
 
 	virtual FName GetCategoryName() const override;
-	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
+	void ToggleCategory(FName Category);
 
 	UE_DEPRECATED(5.8, "Use DisplayCategoryVerbosities via Get/SetCategoryVerbosity instead.")
 	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use DisplayCategoryVerbosities instead."))
 	uint8 DisplayVerbosity = ELogVerbosity::Display;
 
-	UE_DEPRECATED(5.9, "Use UVisualLoggerUserSettings::DisplayCategoryStates instead.")
-	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use UVisualLoggerUserSettings::DisplayCategoryStates instead."))
+	/** Display Visual Logger shapes in these categories. */
+	UPROPERTY(EditAnywhere, Config, Category = VisualLogger)
 	TSet<FName> DisplayCategories;
 
-	UE_DEPRECATED(5.9, "Use UVisualLoggerUserSettings::DisplayCategoryStates instead.")
-	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use UVisualLoggerUserSettings::DisplayCategoryStates instead."))
+	/** Per-category display verbosity. Categories without an entry default to ELogVerbosity::Display. */
+	UPROPERTY(EditAnywhere, Config, Category = VisualLogger)
 	TMap<FName, uint8> DisplayCategoryVerbosities;
 
 	/**
@@ -46,6 +47,9 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Selected Objects Only"))
 	bool bSelectedObjectsOnly = true;
+
+	void SetCategoryVerbosity(FName Category, ELogVerbosity::Type Verbosity);
+	ELogVerbosity::Type GetCategoryVerbosity(FName Category) const;
 
 	static TNotNull<URewindDebuggerVLogSettings*> Get();
 };

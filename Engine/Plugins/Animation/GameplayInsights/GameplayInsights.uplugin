@@ -19,10 +19,6 @@
 		{
 			"Name": "DebugDraw",
 			"Enabled": true
-		},
-		{
-			"Name": "UdpMessaging",
-			"Enabled": true
 		}
 	],
 	"Modules": [

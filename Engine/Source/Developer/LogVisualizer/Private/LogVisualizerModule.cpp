@@ -18,8 +18,6 @@
 
 #if WITH_EDITOR
 #include "ISettingsModule.h"
-#include "PropertyEditorModule.h"
-#include "VisualLoggerCategoryStateCustomization.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #endif // WITH_EDITOR
@@ -69,24 +67,6 @@ void FLogVisualizerModule::StartupModule()
 			ULogVisualizerSettings::StaticClass()->GetDefaultObject()
 			);
 	}
-
-	// Register inline single-row customizations for the two per-category state structs that back the VLog filtering UI.
-	// Both fields declared as uint8 because ELogVerbosity::Type is a non-reflected C++ enum; the customization surfaces them as named-verbosity comboboxes
-	// alongside the bool fields on a single row, so the TMap views render as compact category tables (Name | Should* | *Label | MaxVerbosity).
-	// One customization class handles both struct types; the per-side differences (field names, "Render" vs "Record" label, tooltips)
-	// live in the FCategoryStateLayoutConfig the factory functions build.
-	// GetModulePtr (not LoadModuleChecked): LogVisualizer is a Developer module, and even though this block is under WITH_EDITOR,
-	// prefer the soft handling to match the ISettingsModule lookup above and the symmetric unregister path in ShutdownModule.
-	// Missing PropertyEditor is a no-op, not an assertion.
-	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
-	{
-		PropertyModule->RegisterCustomPropertyTypeLayout(
-			TEXT("VisualLoggerCategoryDisplayState"),
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVisualLoggerCategoryStateCustomization::MakeDisplayInstance));
-		PropertyModule->RegisterCustomPropertyTypeLayout(
-			TEXT("VisualLoggerCategoryRecordingState"),
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVisualLoggerCategoryStateCustomization::MakeRecordingInstance));
-	}
 }
 
 void FLogVisualizerModule::ShutdownModule()
@@ -99,13 +79,6 @@ void FLogVisualizerModule::ShutdownModule()
 	if (SettingsModule != nullptr)
 	{
 		SettingsModule->UnregisterSettings("Editor", "General", "VisualLogger");
-	}
-
-	// Match the StartupModule registration. LoadModulePtr (not LoadModuleChecked) here because the PropertyEditor module may already be torn down during late-shutdown; missing-module is a no-op, not a fatal.
-	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
-	{
-		PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("VisualLoggerCategoryDisplayState"));
-		PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("VisualLoggerCategoryRecordingState"));
 	}
 
 	FVisualLoggerFilters::Shutdown();

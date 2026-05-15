@@ -186,11 +186,14 @@ inline void UEnvQueryDebugHelpers::LogQuery(FEnvQueryInstance& Query, const FLog
 
 inline void UEnvQueryDebugHelpers::LogQuery(FEnvQueryInstance& Query, const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	UWorld* World = nullptr;
-	if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(Query.Owner.Get(), CategoryName, Verbosity, &World))
+	UWorld *World = nullptr;
+	FVisualLogEntry *CurrentEntry = nullptr;
+	if (FVisualLogger::CheckVisualLogInputInternal(Query.Owner.Get(), CategoryName, Verbosity, &World, &CurrentEntry) == false)
 	{
-		LogQueryInternal(Query, CategoryName, Verbosity, World->TimeSeconds, CurrentEntry);
+		return;
 	}
+
+	LogQueryInternal(Query, CategoryName, Verbosity, World->TimeSeconds, CurrentEntry);
 }
 #endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
 
