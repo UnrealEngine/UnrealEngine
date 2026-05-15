@@ -79,6 +79,11 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix)
 	{
+		if (string.IsNullOrEmpty(keyspaceId.ToString()))
+		{
+			throw new ArgumentException("Keyspace was null or empty, default keyspace should needs to have been changed to \"default\" before calling this.", nameof(keyspaceId));
+		}
+
 		switch (_globalSettings.CurrentValue.DataStoreImplementation)
 		{
 			case UnrealCloudDDCSettings.DataStoreImplementations.Filesystem:

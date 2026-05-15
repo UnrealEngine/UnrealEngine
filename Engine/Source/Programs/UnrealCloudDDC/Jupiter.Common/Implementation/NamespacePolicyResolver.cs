@@ -112,7 +112,7 @@ namespace Jupiter.Common
 				return _internalNamespacePolicy;
 			}
 
-			throw new NamespaceNotFoundException(ns, $"Unable to find a valid policy for namespace {ns}");
+			throw new NamespaceNotFoundException(ns, $"Unable to find a valid policy for namespace \"{ns}\"");
 		}
 	}
 }
