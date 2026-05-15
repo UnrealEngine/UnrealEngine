@@ -113,6 +113,56 @@ static FAutoConsoleVariableRef CVarShaderComplexityBaselineDeferredUnlitPS(
 	ECVF_Default
 );
 
+// Mobile specific
+// Those numbers are taken from a simple material where common inputs are bound to vector parameters (to prevent constant optimizations).
+int32 GShaderComplexityBaselineMobileForwardVS = 134;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardVS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.VS"),
+	GShaderComplexityBaselineMobileForwardVS,
+	TEXT("Minimum number of instructions for vertex shaders in Mobile forward shading (default=134)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileForwardPS = 143;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.PS"),
+	GShaderComplexityBaselineMobileForwardPS,
+	TEXT("Minimum number of instructions for pixel shaders in Mobile forward shading (default=143)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileForwardUnlitPS = 6;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileForwardUnlitPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileForward.UnlitPS"),
+	GShaderComplexityBaselineMobileForwardUnlitPS,
+	TEXT("Minimum number of instructions for unlit material pixel shaders in Mobile forward shading (default=6)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredVS = 134;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredVS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.VS"),
+	GShaderComplexityBaselineMobileDeferredVS,
+	TEXT("Minimum number of instructions for vertex shaders in MObile deferred shading (default=134)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredPS = 50;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.PS"),
+	GShaderComplexityBaselineMobileDeferredPS,
+	TEXT("Minimum number of instructions for pixel shaders in Mobile deferred shading (default=50)"),
+	ECVF_Default
+);
+
+int32 GShaderComplexityBaselineMobileDeferredUnlitPS = 9;
+static FAutoConsoleVariableRef CVarShaderComplexityBaselineMobileDeferredUnlitPS(
+	TEXT("r.ShaderComplexity.Baseline.MobileDeferred.UnlitPS"),
+	GShaderComplexityBaselineMobileDeferredUnlitPS,
+	TEXT("Minimum number of instructions for unlit material pixel shaders in Mobile deferred shading (default=9)"),
+	ECVF_Default
+);
+
 float GShaderComplexityMobileMaskedCostMultiplier = 1.5f;
 static FAutoConsoleVariableRef CVarShaderComplexityMobileMaskedCostMultiplier(
 	TEXT("r.ShaderComplexity.MobileMaskedCostMultiplier"),
@@ -686,10 +736,10 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 
 	if (Scene)
 	{
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
+		
 		if (Scene->GetShadingPath() == EShadingPath::Deferred)
 		{
-			const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
-
 			FMaterialShaderTypes ShaderTypes;
 			ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>>();
 
@@ -726,7 +776,17 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 				OutShaderElementData.NumCSInstructions = 0;
 			}
 
-			const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
+			if (IsMobileDeferredShadingEnabled(ShaderPlatform) == false)
+			{
+				OutShaderElementData.NumVSInstructions -= GShaderComplexityBaselineMobileForwardVS - GShaderComplexityBaselineMobileDeferredVS;
+				OutShaderElementData.NumPSInstructions -= InBatchMaterial->GetShadingModels().IsLit() ?
+					(GShaderComplexityBaselineMobileForwardPS - GShaderComplexityBaselineMobileDeferredPS) : 
+					(GShaderComplexityBaselineMobileForwardUnlitPS - GShaderComplexityBaselineMobileDeferredUnlitPS);
+
+				OutShaderElementData.NumVSInstructions = FMath::Max(OutShaderElementData.NumVSInstructions, 0);
+				OutShaderElementData.NumPSInstructions = FMath::Max(OutShaderElementData.NumPSInstructions, 0);
+			}
+
 			if (IsMaskedBlendMode(*InBatchMaterial) && !MaskedInEarlyPass(ShaderPlatform))
 			{
 				OutShaderElementData.NumPSInstructions *= GShaderComplexityMobileMaskedCostMultiplier;
