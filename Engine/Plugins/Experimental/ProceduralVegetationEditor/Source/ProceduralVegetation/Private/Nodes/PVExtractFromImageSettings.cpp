@@ -360,7 +360,11 @@ FText UPVExtractFromImageSettings::GetDefaultNodeTitle() const
 
 FText UPVExtractFromImageSettings::GetNodeTooltipText() const
 {
-	return FText::GetEmpty();
+	return LOCTEXT("NodeTooltip",
+		"Derive a plant skeleton from a 2D image. Works best with a black and white mask"
+		"\n\n"
+		"Traces the outline of a 2D texture (e.g. a hand-drawn plant skeleton) and extracts a branch skeleton from it. Useful for quick sketch-to-3D plant authoring, or for creating stylized plants matching a concept image."
+	);
 }
 #endif
 

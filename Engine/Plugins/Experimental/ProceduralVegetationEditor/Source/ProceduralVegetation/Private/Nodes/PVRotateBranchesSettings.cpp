@@ -30,9 +30,10 @@ FText UPVRotateBranchesSettings::GetDefaultNodeTitle() const
 FText UPVRotateBranchesSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"Rotates the axillary branches around the apical direction of its parent branch."
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+		"Rotate branches around their parent's growth direction."
+		"\n\n"
+		"Rotates the axillary branches around the apical direction of its parent branch. Use to spread or twist branches independently of the original phyllotaxy. Combine ramp curves to vary the rotation along plant or branch length."
+	);
 }
 #endif
 

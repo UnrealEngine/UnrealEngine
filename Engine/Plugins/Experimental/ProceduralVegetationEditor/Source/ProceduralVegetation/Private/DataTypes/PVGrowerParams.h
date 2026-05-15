@@ -54,7 +54,7 @@ struct FPVGrowerGravityParams
 	UPROPERTY(EditAnywhere , Category = "Basic", meta=(Tooltip="What happens when a drooping branch touches the ground.\n\nKill = remove the branch. Deflect = redirect along the ground. Ignore = let it pass through. Use Kill for clean pruning, Deflect for creeping vines, Ignore for purely artistic ground-following."))
 	EPVHitGroundBehaviour HitGroundBehaviour = EPVHitGroundBehaviour::Kill;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Determines how much a branch need to face upwards upon birth to be spawned"))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Determines how much a branch needs to face upwards upon birth to be spawned."))
 	float MinGravitationalDot = 0.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Extra stiffness applied to the main trunk.\n\nOverride for the physics: higher values keep the trunk vertical regardless of mass calculations. Useful when the simulated bend is unrealistic — e.g. for stout, mature trees that physics would otherwise show as bending excessively."))
@@ -84,7 +84,7 @@ struct FPVFoliageParams
 	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.001f, UIMax=5.0f, ClampMin=0.001f, Tooltip="Final leaf scale once fully grown.\n\nScale a leaf reaches once it has accumulated enough ethylene to be fully mature. Functions as the upper bounds for how large leaf can get during its life span."))
 	float EndScale = 0.8f;
 
-	UPROPERTY(EditAnywhere, Category = "Basic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, ToolTip="Fraction of total cycles for a leaf to reach full scale.\n\n0 = leaves spawn at `EndScale` immediately. 1 = leaves take all `GrowthCycles` to reach `EndScale`. Useful when modeling young saplings (low value) or simulating short summer-only growth (high value)."))
+	UPROPERTY(EditAnywhere, Category = "Basic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Fraction of total cycles for a leaf to reach full scale.\n\n0 = leaves spawn at `EndScale` immediately. 1 = leaves take all `GrowthCycles` to reach `EndScale`. Useful when modeling young saplings (low value) or simulating short summer-only growth (high value)."))
 	float DevelopmentTime = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0, UIMax=5, ClampMin=0, ClampMax=10, Tooltip="Leaf density multiplier.\n\nHigher = more leaves per branch point. Affects gravity load (heavier canopy = more sag) and light occlusion (denser canopy = more shade on lower branches)."))
@@ -99,7 +99,7 @@ struct FPVFoliageParams
 	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="Stress-driven random leaf shedding.\n\nIndependent of ethylene. Each cycle, this fraction of leaves is randomly removed regardless of phyllotaxy. Use to simulate stressed plants (drought, salt) or to artistically thin the canopy."))
 	float AbscisicAcid = 0;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="High amounts of auxin conteracts the effect of ethylene-driven shedding.\n\nHigher = leaves cling longer despite ethylene buildup. Useful for plants where leaves persist through stress."))
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, ClampMax=1.0f, Tooltip="High amounts of auxin counteracts the effect of ethylene-driven shedding.\n\nHigher = leaves cling longer despite ethylene buildup. Useful for plants where leaves persist through stress."))
 	float AuxinRetention = 0.0;
 };
 
@@ -220,7 +220,7 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=360.0f, Tooltip="Extra rotation added to each node's phyllotaxy angle.\n\nAdds to the base angle picked by `Type`/`Formation`. E.g., Octastichous base = 135°; with AdditionalAngle = 10°, effective per-node rotation = 145°. Used to break perfect regularity or to author Parastichous patterns (where base = 0°, so this drives the entire rotation)."))
 	float AdditionalAngle = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=360.0f, Tooltip="Initial rotation of the phyllotaxy pattern.\n\nPhase-shifts the whole spiral. Doesn't change per-node spacing, just where the first bud starts. Useful for an overall offest without other changes to the phyllotaxy."))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=360.0f, Tooltip="Initial rotation of the phyllotaxy pattern.\n\nPhase-shifts the whole spiral. Doesn't change per-node spacing, just where the first bud starts. Useful for an overall offset without other changes to the phyllotaxy."))
 	float Offset = 0.0f;
 
 	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Flatten the 3D phyllotaxy onto a 2D plane.\n\nAt 0, the phyllotaxy spirals fully in 3D. At 1, branches flattens out relative to the branches up direction. Useful for plants that have a spiral phyllotaxy but appears to flatten out."))
@@ -235,7 +235,7 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY()
 	int32 ShowReset = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(EditCondition="ShowReset > 0", EditConditionHides, Tooltip="Reset phyllotaxy at each branch boundary.\n\nWhen enabled, each new branch starts its phyllotaxy fresh relative to the branch up direction. When disabled, the rotation is sucessivly inherited from its prveious generation and resumes its rotation from that point"))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(EditCondition="ShowReset > 0", EditConditionHides, Tooltip="Reset phyllotaxy at each branch boundary.\n\nWhen enabled, each new branch starts its phyllotaxy fresh relative to the branch up direction. When disabled, the rotation is successively inherited from its previous generation and resumes its rotation from that point."))
 	bool bReset = false;
 };
 
@@ -244,7 +244,7 @@ struct FPVGrowerBifurcationParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere , Category = "Basic", meta=(Tooltip="Enable tip splitting (bifurcation).\n\nWhen enabled, branch tips can split into multiple branches when cytokinin builds up. Common in birch, spruce and most fommon fruit trees. When disabled, growth is purely apical-axillary."))
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(Tooltip="Enable tip splitting (bifurcation).\n\nWhen enabled, branch tips can split into multiple branches when cytokinin builds up. Common in birch, spruce and most common fruit trees. When disabled, growth is purely apical-axillary."))
 	bool bEnableBifurcation = false;
 
 	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true", UIMin=0.0f, UIMax=90.0f, ClampMin=-90.0f, ClampMax=90.0f, Tooltip="Angle between bifurcated branches in degrees.\n\nWhen a tip splits, new branches are spaced this many degrees apart. 60° = wide V-split; 180° = horizontal split; 30° = narrow split. Combine with `SplitBias` to asymmetrize."))
@@ -439,7 +439,7 @@ struct FPVAgeSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(ToolTip = "Reset branch age when resuming growth from an input skeleton.\n\nWhen chaining Growers, this controls whether inherited branches start aging fresh (true) or continue from where they left off (false). Use false for true 'resumed growth'; use true when chaining for stylistic effect without aging continuity."))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(Tooltip = "Reset branch age when resuming growth from an input skeleton.\n\nWhen chaining Growers, this controls whether inherited branches start aging fresh (true) or continue from where they left off (false). Use false for true 'resumed growth'; use true when chaining for stylistic effect without aging continuity."))
 	bool bResetOnResumeGrowth = true;
 	
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision", meta=(Tooltip="How aged branches are removed: Degrade (gradual) or Kill (instant).\n\nDegrade = the branch's brittleness increases each cycle until a gravity break occurs (natural-looking). Kill = the branch is fully removed after the senescence delay (clean and predictable)."))
@@ -448,7 +448,7 @@ struct FPVAgeSenescenceParams
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50, Tooltip="Cycle age after which branches become vulnerable to age-abscission.\n\nBranches younger than this are immune. After this age, they enter the senescent state and are subject to `DegradationAmount` (Degrade mode) or `SenescenceMin/Max` countdown (Kill mode)."))
 	int SenescenceAge = 20;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade", Tooltip="How much a senescent branch weakens each cycle.\n\nEach cycle past `SenescenceAge`, the branch's britteness increaeses by this amount. Eventually the branch becomes more suseptible to break under gravity. Higher = faster weakening. 0 = no degradation (branch lingers indefinitely)."))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f, ClampMin=0.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade", Tooltip="How much a senescent branch weakens each cycle.\n\nEach cycle past `SenescenceAge`, the branch's brittleness increases by this amount. Eventually the branch becomes more susceptible to break under gravity. Higher = faster weakening. 0 = no degradation (branch lingers indefinitely)."))
 	float DegradationAmount = 0;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0, EditCondition = "Mode == EPVAbscissionMode::Kill", Tooltip="Minimum random range of cycles a senescent branch survives before removal.\n\nAfter `SenescenceAge`, a random duration between Min and Max is rolled per branch. The branch survives that many additional cycles, then is removed."))

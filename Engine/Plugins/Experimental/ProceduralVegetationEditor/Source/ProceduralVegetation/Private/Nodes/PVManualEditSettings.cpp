@@ -24,7 +24,11 @@ FName UPVManualEditSettings::GetDefaultNodeName() const
 
 FText UPVManualEditSettings::GetNodeTooltipText() const
 {
-	return FText::FromString("Manual Edit");
+	return LOCTEXT("NodeTooltip",
+		"Hand-edit individual skeleton points and branches in the viewport."
+		"\n\n"
+		"Provides interactive editing of a grown plant: translate/rotate selected points, or remove branches by clicking them. Useful for fine artistic adjustments that procedural rules can't easily express. Edits are stored as transforms on top of the original skeleton, so the source is non-destructively preserved."
+	);
 }
 
 FLinearColor UPVManualEditSettings::GetNodeTitleColor() const

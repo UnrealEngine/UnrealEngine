@@ -32,18 +32,13 @@ FText UPVExportSettings::GetDefaultNodeTitle() const
 		: FText::FromName(ExportSettings.MeshName);
 }
 
-FText UPVExportSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"This node allows the user to save the output of the graph as:\n"
-		"- Static Mesh\n"
-		"- Static Mesh with Nanite Foliage enabled\n"
-		"- Skeletal Mesh\n"
-		"- Skeletal Mesh with Nanite Foliage enabled\n\n"
-
-		"If the foliage meshes do not contain skeletal data and Skeletal mesh export is selected, it will build the skeletal data for foliage meshes"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+FText UPVExportSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
+		"Export the built mesh as a Static Mesh or Skeletal Mesh asset on disk."
+		"\n\n"
+		"Writes the final mesh to a content folder. Supports Static Mesh (with optional Nanite foliage support) or Skeletal Mesh (with optional bones + wind animation). If foliage meshes don't already have skeletal data and Skeletal Mesh export is selected, the node builds bone data for them."
+	);
 }
 #endif
 

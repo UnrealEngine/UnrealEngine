@@ -67,7 +67,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, Tooltip="Random seed for graft placement.\n\nIndependent of the Grower's RandomSeed. Same seed = identical graft layout."))
 	int32 RandomSeed = 123456;
 
-	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, Tooltip="Recompute per-bud light after grafts are placed.\n\nWhen enabled, grafts contribute to light occlusion calculations affecting downstream nodes. Useful if you have additional Foliage Distributors or Senescence-aware nodes after the Grafter. Off = grafts will retian their incoming light data and will not consider its context after distribution"))
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, Tooltip="Recompute per-bud light after grafts are placed.\n\nWhen enabled, grafts contribute to light occlusion calculations affecting downstream nodes. Useful if you have additional Foliage Distributors or Senescence-aware nodes after the Grafter. Off = grafts will retain their incoming light data and will not consider its context after distribution."))
 	bool bRecomputeLight = true;
 };
 

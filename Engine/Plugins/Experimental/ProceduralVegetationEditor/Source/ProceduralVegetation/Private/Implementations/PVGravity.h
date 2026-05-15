@@ -27,7 +27,7 @@ struct FPVGravityParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ToolTip="Gravity (downward pull) or Phototropic (growth toward light/up).\n\nGravity = branches bend in the `Direction` vector (default downward). Phototropic = branches bend upward toward the sky."))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(Tooltip="Gravity (downward pull) or Phototropic (growth toward light/up).\n\nGravity = branches bend in the `Direction` vector (default downward). Phototropic = branches bend upward toward the sky."))
 	EGravityMode Mode = EGravityMode::Gravity;
 
 	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Strength of the gravity / phototropic effect.\n\nHigher values yield more pronounced curvature. 0 = no effect."))
