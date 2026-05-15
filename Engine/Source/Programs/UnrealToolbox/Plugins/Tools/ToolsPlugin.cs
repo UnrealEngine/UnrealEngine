@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
@@ -11,6 +12,7 @@ namespace UnrealToolbox.Plugins.Tools
 		readonly IServiceProvider _serviceProvider;
 		readonly IToolCatalog _toolCatalog;
 
+		[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Avalonia Window has UI-thread affinity; Dispose must run inside Dispatcher.UIThread.InvokeAsync in DisposeAsync, which the analyzer's flow analysis can't see through.")]
 		ToolsWindow? _toolsWindow;
 
 		public override string Name => "Tools";
