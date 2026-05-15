@@ -171,6 +171,26 @@ void FBehaviorTreeEditor::RefreshBlackboardViewsAssociatedObject()
 	}
 }
 
+void FBehaviorTreeEditor::SyncBlackboardEditingObject(UBlackboardData* NewBlackboard)
+{
+	// The base FAssetEditorToolkit::SaveAsset_Execute only writes packages of objects in EditingObjects.
+	// Keep the editing list in sync with the BT's BlackboardAsset so the Save button persists in-editor changes.
+	const TArray<UObject*>* EditedObjects = GetObjectsCurrentlyBeingEdited();
+
+	if (BlackboardData != nullptr && BlackboardData != NewBlackboard
+		&& EditedObjects != nullptr && EditedObjects->Contains(BlackboardData))
+	{
+		RemoveEditingObject(BlackboardData);
+	}
+
+	BlackboardData = NewBlackboard;
+
+	if (NewBlackboard != nullptr && (EditedObjects == nullptr || !EditedObjects->Contains(NewBlackboard)))
+	{
+		AddEditingObject(NewBlackboard);
+	}
+}
+
 void FBehaviorTreeEditor::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
@@ -195,9 +215,9 @@ void FBehaviorTreeEditor::NotifyPostChange( const FPropertyChangedEvent& Propert
 {
 	if(PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
-		if(PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetFName() == TEXT("BlackboardAsset"))
+		if(PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetFName() == TEXT("BlackboardAsset") && BehaviorTree != nullptr)
 		{
-			BlackboardData = BehaviorTree->BlackboardAsset;
+			SyncBlackboardEditingObject(BehaviorTree->BlackboardAsset);
 		}
 
 		RefreshBlackboardViewsAssociatedObject();
@@ -1929,7 +1949,7 @@ void FBehaviorTreeEditor::CreateNewBlackboard()
 
 		UE_CLOGF(BehaviorTree->BlackboardAsset != nullptr, LogBehaviorTreeEditor, Log, "Blackboard data asset %ls has been replaced by %ls", *GetNameSafe(BlackboardData), *GetNameSafe(NewAsset));
 		BehaviorTree->BlackboardAsset = NewAsset;
-		BlackboardData = NewAsset;
+		SyncBlackboardEditingObject(NewAsset);
 
 		RefreshBlackboardViewsAssociatedObject();
 	}
