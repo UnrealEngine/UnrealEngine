@@ -12,6 +12,25 @@ FTimeWarpChannelCurveModel::FTimeWarpChannelCurveModel(TMovieSceneChannelHandle<
 {
 }
 
+UObject* FTimeWarpChannelCurveModel::GetOwningObjectOrOuter(UClass* Class) const
+{
+	if (UObject* Result = FDoubleChannelCurveModel::GetOwningObjectOrOuter(Class))
+	{
+		return Result;
+	}
+	// The time warp getter is sequence-outered, so a UMovieSceneSection isn't in the outer
+	// chain. Fall back to our directly-stored section when the caller is looking for one
+	// (or any base of UMovieSceneSection).
+	if (UMovieSceneSection* Section = WeakSection.Get())
+	{
+		if (Class && Section->IsA(Class))
+		{
+			return Section;
+		}
+	}
+	return nullptr;
+}
+
 
 void FTimeWarpChannelCurveModel::SetCurveAttributes(const FCurveAttributes& InCurveAttributes)
 {
