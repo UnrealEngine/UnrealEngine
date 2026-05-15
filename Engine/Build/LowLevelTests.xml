@@ -79,7 +79,7 @@
 
 	<Option Name="BuildProject" DefaultValue="" Description="Root relative path to Unreal Project used for build."/>
 
-	<Property Name="Catch2LatestVersion" Value="v3.4.0"/>
+	<Property Name="Catch2LatestVersion" Value="v3.11.0"/>
 	<Option Name="Catch2VersionBuild" DefaultValue="$(Catch2LatestVersion)" Description="Which version of Catch2 to build" />
 
 	<!-- Check if this is a release branch -->
@@ -302,6 +302,11 @@
 						<Do If="'$(Platform)' == 'Android'">
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=arm64"/>
 						</Do>
+						<Do If="'$(Platform)' == 'IOS'">
+							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=x86_64"/>
+							<Property Name="Generator" Value="Xcode"/>
+							<Property Name="TargetConfigs" Value="Debug+Release"/>
+						</Do>
 						<Do If="'$(Platform)' == 'Linux'">
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=x86_64-unknown-linux-gnu"/>
 						</Do>
@@ -324,9 +329,9 @@
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=aarch64-unknown-linux-gnueabi"/>
 						</Do>
 						<Do If="'$(Platform)' == 'Win64'">
-							<Property Name="Generator" Value="VS2019"/>
-							<Do If="'$(Catch2LibVariation)' == 'VS2022'">
-								<Property Name="Generator" Value="VS2022"/>
+							<Property Name="Generator" Value="VS2022"/>
+							<Do If="'$(Catch2LibVariation)' == 'VS2026'">
+								<Property Name="Generator" Value="VS2026"/>
 							</Do>
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=$(ArchitectureWin64)"/>
 						</Do>
@@ -337,7 +342,7 @@
 								 Arguments="-CMakeGenerator=$(Generator) -MakeTarget=Catch2 -TargetLib=Catch2 -TargetLibVersion=$(Catch2VersionBuild) -BinOutputPath=Binaries -LibOutputPath=$(LibOutputPath) -TargetPlatform=$(TargetPlatform) -TargetConfigs=$(TargetConfigs) -SkipCreateChangelist $(ExtraCMakeArgs) -CMakeAdditionalArguments=&quot;$(CommonExtraCmakeArgs) $(CMakeAdditionalArgs)&quot;"/>
 						<Property Name="ArtifactBaseDir" Value="$(RootDir)/Engine/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/$(LibOutputPath)/$(TargetPlatform)" If="ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
 						<Property Name="ArtifactBaseDir" Value="$(RootDir)/Engine/Platforms/$(TargetPlatform)/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/$(LibOutputPath)" If="!ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
-						<CreateArtifact Name="catch2-libs-$(Platform)-$(Variant)" Type="ugs-pcb" Description="Catch2 Built Libraries - $(Platform) - $(Variant)" BaseDir="$(ArtifactBaseDir)" Files="..."/>
+						<CreateArtifact Name="catch2-libs-$(Platform)-$(Variant)" Type="ugs-pcb" Description="Catch2 Built Libraries - $(Platform) - $(Variant)" BaseDir="$(ArtifactBaseDir)" Files="..." If="$(IsBuildMachine)"/>
 					</Node>
 					<Property Name="Catch2BuildNodes" Value="$(Catch2BuildNodes);Catch2 Build Library $(Platform) $(Variant)" If="$(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform))"/>
 				</ForEach>
