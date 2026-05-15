@@ -30,21 +30,6 @@ using FOnLegacyCacheDeleteComplete = TUniqueFunction<void (FLegacyCacheDeleteRes
 class ILegacyCacheStore : public ICacheStore
 {
 public:
-	void LegacyPut(
-		TConstArrayView<FLegacyCachePutRequest> Requests,
-		IRequestOwner& Owner,
-		FOnLegacyCachePutComplete&& OnComplete);
-
-	void LegacyGet(
-		TConstArrayView<FLegacyCacheGetRequest> Requests,
-		IRequestOwner& Owner,
-		FOnLegacyCacheGetComplete&& OnComplete);
-
-	void LegacyDelete(
-		TConstArrayView<FLegacyCacheDeleteRequest> Requests,
-		IRequestOwner& Owner,
-		FOnLegacyCacheDeleteComplete&& OnComplete);
-
 	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) = 0;
 
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const { }

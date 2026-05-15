@@ -261,6 +261,76 @@ FCacheGetChunkResponse FCacheGetChunkRequest::MakeResponse(const EStatus Status)
 namespace UE::DerivedData::Private
 {
 
+static void LegacyPut(
+	ICacheStore& Cache,
+	const TConstArrayView<FLegacyCachePutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnLegacyCachePutComplete&& OnComplete)
+{
+	struct FKeyWithUserData
+	{
+		FLegacyCacheKey Key;
+		uint64 UserData;
+	};
+
+	TArray<FKeyWithUserData, TInlineAllocator<1>> LegacyRequests;
+	TArray<FCachePutValueRequest, TInlineAllocator<1>> ValueRequests;
+	LegacyRequests.Reserve(Requests.Num());
+	ValueRequests.Reserve(Requests.Num());
+
+	uint64 RequestIndex = 0;
+	for (const FLegacyCachePutRequest& Request : Requests)
+	{
+		LegacyRequests.Add({Request.Key, Request.UserData});
+		ValueRequests.Add({Request.Name, Request.Key.GetKey(), Request.Value.GetValue(), Request.Policy, RequestIndex++});
+	}
+
+	Cache.PutValue(ValueRequests, Owner, [LegacyRequests = MoveTemp(LegacyRequests), OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
+	{
+		const FKeyWithUserData& LegacyRequest = LegacyRequests[int32(Response.UserData)];
+		OnComplete({Response.Name, LegacyRequest.Key, LegacyRequest.UserData, Response.Status});
+	});
+}
+
+static void LegacyGet(
+	ICacheStore& Cache,
+	const TConstArrayView<FLegacyCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnLegacyCacheGetComplete&& OnComplete)
+{
+	struct FKeyWithUserData
+	{
+		FLegacyCacheKey Key;
+		uint64 UserData;
+	};
+
+	TArray<FKeyWithUserData, TInlineAllocator<1>> LegacyRequests;
+	TArray<FCacheGetValueRequest, TInlineAllocator<1>> ValueRequests;
+	LegacyRequests.Reserve(Requests.Num());
+	ValueRequests.Reserve(Requests.Num());
+
+	uint64 RequestIndex = 0;
+	for (const FLegacyCacheGetRequest& Request : Requests)
+	{
+		LegacyRequests.Add({Request.Key, Request.UserData});
+		ValueRequests.Add({Request.Name, Request.Key.GetKey(), Request.Policy, RequestIndex++});
+	}
+
+	Cache.GetValue(ValueRequests, Owner, [LegacyRequests = MoveTemp(LegacyRequests), OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
+	{
+		const FKeyWithUserData& LegacyRequest = LegacyRequests[int32(Response.UserData)];
+		OnComplete({Response.Name, LegacyRequest.Key, FLegacyCacheValue(Response.Value), LegacyRequest.UserData, Response.Status});
+	});
+}
+
+static void LegacyDelete(
+	const TConstArrayView<FLegacyCacheDeleteRequest> Requests,
+	IRequestOwner& Owner,
+	FOnLegacyCacheDeleteComplete&& OnComplete)
+{
+	CompleteWithStatus(Requests, OnComplete, EStatus::Error);
+}
+
 class FLegacyFetchOrBuildTask
 {
 public:
@@ -341,7 +411,7 @@ private:
 			FLegacyCacheGetRequest Request;
 			Request.Name = DebugContext;
 			Request.Key = FLegacyCacheKey(CacheKey);
-			Backend->GetRoot().LegacyGet({Request}, Owner,
+			LegacyGet(Backend->GetRoot(), {Request}, Owner,
 				[this](FLegacyCacheGetResponse&& Response)
 				{
 					const uint64 RawSize = Response.Value.GetRawSize();
@@ -501,7 +571,7 @@ private:
 			Request.Key = FLegacyCacheKey(CacheKey);
 			Request.Value = FLegacyCacheValue(FCompositeBuffer(FSharedBuffer::Clone(MakeMemoryView(Data))));
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().LegacyPut({Request}, AsyncOwner, [](auto&&) {});
+			LegacyPut(Backend->GetRoot(), {Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime, Owner.GetPriority() == EPriority::Blocking ? (float)ThisTime : 0.0f);
@@ -710,7 +780,7 @@ public:
 			LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 			LegacyRequest.Value = FLegacyCacheValue(FCompositeBuffer(FSharedBuffer::Clone(MakeMemoryView(Data))));
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().LegacyPut({LegacyRequest}, AsyncOwner, [](auto&&){});
+			LegacyPut(Backend->GetRoot(), {LegacyRequest}, AsyncOwner, [](auto&&){});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime,(float)ThisTime);
@@ -725,7 +795,7 @@ public:
 		LegacyRequest.Name = LegacyRequest.Key.GetFullKey();
 		LegacyRequest.bTransient = true;
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Backend->GetRoot().LegacyDelete({LegacyRequest}, BlockingOwner, [](auto&&){});
+		LegacyDelete({LegacyRequest}, BlockingOwner, [](auto&&){});
 		BlockingOwner.Wait();
 	}
 
@@ -742,7 +812,7 @@ public:
 			LegacyRequest.Name = LegacyRequest.Key.GetFullKey();
 			LegacyRequest.Policy = ECachePolicy::Query | ECachePolicy::SkipData;
 			FRequestOwner BlockingOwner(EPriority::Blocking);
-			Backend->GetRoot().LegacyGet({LegacyRequest}, BlockingOwner,
+			LegacyGet(Backend->GetRoot(), {LegacyRequest}, BlockingOwner,
 				[&bResult](FLegacyCacheGetResponse&& Response) { bResult = Response.Status == EStatus::Ok; });
 			BlockingOwner.Wait();
 		}
@@ -773,7 +843,7 @@ public:
 					++Index;
 				}
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Backend->GetRoot().LegacyGet(LegacyRequests, BlockingOwner,
+				LegacyGet(Backend->GetRoot(), LegacyRequests, BlockingOwner,
 					[&Result, &ResultMutex](FLegacyCacheGetResponse&& Response)
 					{
 						// Lock because it is not safe to write bits in the same word from different threads.
@@ -813,7 +883,7 @@ public:
 			}
 			std::atomic<bool> bOk = true;
 			FRequestOwner BlockingOwner(EPriority::Blocking);
-			Backend->GetRoot().LegacyGet(LegacyRequests, BlockingOwner,
+			LegacyGet(Backend->GetRoot(), LegacyRequests, BlockingOwner,
 				[&bOk](FLegacyCacheGetResponse&& Response)
 				{
 					if (Response.Status != EStatus::Ok)
