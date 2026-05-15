@@ -34,7 +34,7 @@ namespace UE::Mass::Debug
 			: DebugFragmentsView(InContext.GetFragmentView<FMassDebugLogFragment>())
 			, EntityListView(InContext.GetEntities())
 			, bLogEverythingWhenRecording(bInLogEverythingWhenRecording)
-		{	
+		{
 		}
 
 		inline bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
@@ -72,7 +72,7 @@ namespace UE::Mass::Debug
 #else
 
 		explicit FLoggingContext(const FMassExecutionContext& Context, bool bInCheckVisualLoggerForRecording = true)
-		{	
+		{
 		}
 
 		bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const

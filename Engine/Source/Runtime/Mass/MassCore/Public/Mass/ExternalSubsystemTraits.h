@@ -8,8 +8,8 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 /**
- * Traits describing how a given piece of code can be used by Mass. We require author or user of a given subsystem to 
- * define its traits. To do it add the following in an accessible location. 
+ * Traits describing how a given piece of code can be used by Mass. We require author or user of a given subsystem to
+ * define its traits. To do it add the following in an accessible location.
  *
  * template<>
  * struct TMassExternalSubsystemTraits<UMyCustomManager>
@@ -35,7 +35,7 @@ struct TMassExternalSubsystemTraits final
 	};
 };
 
-/** 
+/**
  * Shared Fragment traits.
  * @see TMassExternalSubsystemTraits
  */
@@ -49,7 +49,7 @@ struct TMassSharedFragmentTraits final
 	};
 };
 
-/** 
+/**
  * Fragment traits.
  * @see TMassExternalSubsystemTraits
  */
@@ -60,8 +60,8 @@ struct TMassFragmentTraits final
 	{
 		// Fragment types are best kept trivially copyable for performance reasons.
 		// To enforce that we test this trait when checking if a given type is a valid fragment type.
-		// This test can be skipped by specifically opting out, which also documents that 
-		// making the given type non-trivially-copyable was a deliberate decision. 
+		// This test can be skipped by specifically opting out, which also documents that
+		// making the given type non-trivially-copyable was a deliberate decision.
 		AuthorAcceptsItsNotTriviallyCopyable = false
 	};
 };

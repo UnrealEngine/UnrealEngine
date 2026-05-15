@@ -86,7 +86,7 @@ namespace UE::Mass::Debug
 	};
 	bool FNoDebuggerNotification::bDebuggerPresent = false;
 	bool FNoDebuggerNotification::bUserNotified = false;
-	
+
 
 	FString DebugGetFragmentAccessString(EMassFragmentAccess Access)
 	{
@@ -152,7 +152,7 @@ namespace UE::Mass::Debug
 					UE_LOGF(LogConsoleResponse, Display, "Error: first parameter must be an integer");
 					return;
 				}
-			
+
 				if (!LexTryParseString<int32>(LastID, *Args[1]))
 				{
 					UE_LOGF(LogConsoleResponse, Display, "Error: second parameter must be an integer");
@@ -187,12 +187,12 @@ namespace UE::Mass::Debug
 		OutEnd = DebugEntityEnd;
 		return DebugEntityBegin != INDEX_NONE && DebugEntityEnd != INDEX_NONE && DebugEntityBegin <= DebugEntityEnd;
 	}
-	
+
 	bool IsDebuggingEntity(FMassEntityHandle Entity, FColor* OutEntityColor)
 	{
 		const int32 EntityIdx = Entity.Index;
 		const bool bIsDebuggingEntity = (DebugEntityBegin != INDEX_NONE && DebugEntityEnd != INDEX_NONE && DebugEntityBegin <= EntityIdx && EntityIdx <= DebugEntityEnd);
-	
+
 		if (bIsDebuggingEntity && OutEntityColor != nullptr)
 		{
 			*OutEntityColor = GetEntityDebugColor(Entity);
@@ -348,7 +348,7 @@ namespace UE::Mass::Debug
 			})
 	);
 
-	// @todo these console commands will be reparented to "massentities" domain once we rename and shuffle the modules around 
+	// @todo these console commands will be reparented to "massentities" domain once we rename and shuffle the modules around
 	FAutoConsoleCommandWithWorld RecacheQueries(
 		TEXT("mass.RecacheQueries"),
 		TEXT("Forces EntityQueries to recache their valid archetypes"),
@@ -692,7 +692,7 @@ uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeData& ArchetypeDat
 }
 
 uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle)
-{ 
+{
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 	return GetArchetypeTraceID(ArchetypeData);
 }
@@ -793,7 +793,7 @@ FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMa
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 	return FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeData.GetCompositionBitSet());
 }
-	
+
 FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassElementBitSet& ArchetypeCompositionBitSet)
 {
 	FStringOutputDevice OutDescription;
@@ -928,12 +928,12 @@ void FMassDebugger::OutputEntityDescription(FOutputDevice& Ar, const FMassEntity
 		Ar.Logf(ELogVerbosity::Log, TEXT("Unable to list fragments values for out of range index in EntityManager owned by %s"), *GetPathNameSafe(EntityManager.GetOwner()));
 		return;
 	}
-	
+
 	if (!EntityManager.DebugGetEntityStorageInterface().IsValid(EntityIndex))
 	{
 		Ar.Logf(ELogVerbosity::Log, TEXT("Unable to list fragments values for invalid entity in EntityManager owned by %s"), *GetPathNameSafe(EntityManager.GetOwner()));
 	}
-	
+
 	FMassEntityHandle Entity;
 	Entity.Index = EntityIndex;
 	Entity.SerialNumber = EntityManager.DebugGetEntityStorageInterface().GetSerialNumber(EntityIndex);
@@ -1015,7 +1015,7 @@ void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
 	if (EntityManager.DoesSharedInstanceExist())
 	{
 		UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
-		const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element) 
+		const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
 		{
 			return Element.EntityManager == WeakManager;
 		});
@@ -1040,7 +1040,7 @@ void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSha
 	int32 Index;
 	{
 		UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
-		Index = ActiveEnvironments.IndexOfByPredicate([WeakEntityManager = EntityManager->AsWeak()](const FEnvironment& Element) 
+		Index = ActiveEnvironments.IndexOfByPredicate([WeakEntityManager = EntityManager->AsWeak()](const FEnvironment& Element)
 		{
 			return Element.EntityManager == WeakEntityManager;
 		});
@@ -1049,7 +1049,7 @@ void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSha
 		{
 			Index = RegisterEntityManager(*EntityManager);
 		}
-	
+
 		ActiveEnvironments[Index].ProcessorProviders.FindOrAdd(ProviderName, ProviderFunction);
 	}
 	OnProcessorProviderRegistered.Broadcast(ActiveEnvironments[Index]);
@@ -1091,7 +1091,7 @@ UE::Mass::Debug::FBreakpointHandle FMassDebugger::ShouldProcessorBreak(const FMa
 	}
 
 	const bool ProcessorHasBreakpoint = ActiveEnvironment.ProcessorsWithBreakpoints.Contains(Processor);
-	
+
 	if (ProcessorHasBreakpoint)
 	{
 		UE::Mass::Debug::FBreakpointHandle FoundHandle = 0;
@@ -1395,7 +1395,7 @@ void FMassDebugger::ClearAllEntityBreakpoints(const FMassEntityManager& EntityMa
 
 	OnBreakpointsChangedDelegate.Broadcast();
 }
- 
+
 void FMassDebugger::BreakOnFragmentWriteForSelectedEntity(FName FragmentName)
 {
 	for (FEnvironment& Environment : ActiveEnvironments)
@@ -1463,7 +1463,7 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 			{
 				FName StructName = Composition.DebugGetFragments().DebugGetStructTypeName(*It);
 				const UScriptStruct* StructType = Composition.DebugGetFragments().GetTypeAtIndex(*It);
-				
+
 				FragmentsByName.Add(StructName, StructType);
 				++It;
 			}
@@ -1536,7 +1536,7 @@ bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, con
 			{
 				OutStructData->Initialize(FragmentType);
 			}
-			
+
 			CastChecked<UScriptStruct>(OutStructData->GetStruct())->CopyScriptStruct(OutStructData->GetStructMemory(), FragmentData);
 			return true;
 		}
@@ -1554,7 +1554,7 @@ const FMassArchetypeSharedFragmentValues& FMassDebugger::GetSharedFragmentValues
 			return Archetype->GetSharedFragmentValues(Entity);
 		}
 	}
-	
+
 	static FMassArchetypeSharedFragmentValues Dummy;
 	return Dummy;
 }

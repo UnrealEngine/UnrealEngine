@@ -83,10 +83,10 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	}
 
 	check(PhaseProcessor);
-	
+
 	FMassEntityManager& EntityManager = PhaseManager->GetEntityManagerRef();
 
-	bIsDuringMassProcessing = true;	
+	bIsDuringMassProcessing = true;
 
 	if (UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
 	{
@@ -122,7 +122,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 					ObserversLockPtr = nullptr;
 				};
 
-			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), 
+			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context),
 				OnProcessingDone, CurrentThread, OnPreCommandFlush);
 			if (PipelineCompletionEvent.IsValid())
 			{
@@ -146,7 +146,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 			// the main EntityManager's command buffer to flush
 			FMassProcessingContext Context(EntityManager, DeltaTime);
 			UE::Mass::Executor::Run(*PhaseProcessor, Context);
-			
+
 			// release the observer lock before the FMassProcessingContext is destroyed and commands are flushed
 			ObserversLockPtr = nullptr;
 
@@ -250,7 +250,7 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 	{
 		TmpPipeline.RemoveProcessor(*ProcessorOrderInfo.Processor);
 	}
-	
+
 	if (TmpPipeline.Num())
 	{
 		UE_VLOG_UELOG(&PhaseProcessor, LogMass, Verbose, TEXT("Discarding processors due to not having anything to do (no relevant Archetypes):"));
@@ -284,7 +284,7 @@ void FMassProcessingPhaseManager::FPhaseGraphBuildState::Reset()
 //----------------------------------------------------------------------//
 // FMassProcessingPhaseManager
 //----------------------------------------------------------------------//
-FMassProcessingPhaseManager::FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags) 
+FMassProcessingPhaseManager::FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags)
 	: ProcessorExecutionFlags(InProcessorExecutionFlags)
 {
 #if WITH_MASSENTITY_DEBUG
@@ -304,13 +304,13 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	const uint8 SupportedTickTypes = UE::Mass::Utils::DetermineProcessorSupportedTickTypes(World);
 
 	for (int32 PhaseAsInt = 0; PhaseAsInt < static_cast<int32>(EMassProcessingPhase::MAX); ++PhaseAsInt)
-	{		
+	{
 		const EMassProcessingPhase Phase = static_cast<EMassProcessingPhase>(PhaseAsInt);
 		FMassProcessingPhase& ProcessingPhase = ProcessingPhases[PhaseAsInt];
 
 		UMassCompositeProcessor* PhaseProcessor = NewObject<UMassCompositeProcessor>(&InOwner, UMassCompositeProcessor::StaticClass()
 			, *FString::Printf(TEXT("ProcessingPhase_%s"), *UEnum::GetDisplayValueAsText(Phase).ToString()));
-	
+
 		check(PhaseProcessor);
 		ProcessingPhase.Initialize(*this, Phase, UE::Mass::Private::PhaseToTickingGroup[PhaseAsInt], *PhaseProcessor);
 		ProcessingPhase.SupportedTickTypes = SupportedTickTypes;
@@ -349,7 +349,7 @@ void FMassProcessingPhaseManager::Deinitialize()
 	// FMassProcessingPhaseManager instance is getting destroyed right after this call
 	FDynamicProcessorOperation DummyElement;
 	for (TMpscQueue<FDynamicProcessorOperation>& Queue : PendingDynamicProcessors)
-	{	
+	{
 		while (Queue.Dequeue(DummyElement))
 		{
 			// empty on purpose
@@ -495,7 +495,7 @@ void FMassProcessingPhaseManager::Stop()
 		EntityManager->GetOnNewArchetypeEvent().Remove(OnNewArchetypeHandle);
 		EntityManager.Reset();
 	}
-	
+
 	for (FMassProcessingPhase& Phase : ProcessingPhases)
 	{
 		Phase.SetTickFunctionEnable(false);
@@ -506,7 +506,7 @@ void FMassProcessingPhaseManager::Stop()
 		UWorld* World = LocalOwner->GetWorld();
 		if (World && World->IsGameWorld())
 		{
-			// not logging this in editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp) 
+			// not logging this in editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
 			UE_VLOG_UELOG(LocalOwner, LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been stopped")
 				, *GetNameSafe(LocalOwner), *GetName());
 		}
@@ -554,7 +554,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Resumed"));
 	}
 
-	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up	
+	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up
 	if (Phase.IsConfiguredForParallelMode() != UE::Mass::Tweakables::bFullyParallel)
 	{
 		if (UE::Mass::Tweakables::bFullyParallel)
@@ -581,13 +581,13 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 	if (Owner.IsValid()
 		&& ensure(Phase.Phase != EMassProcessingPhase::MAX)
 		&& (ProcessingGraphBuildStates[PhaseAsInt].bNewArchetypes || ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild)
-		// if not a valid index then we're not able to recalculate dependencies 
+		// if not a valid index then we're not able to recalculate dependencies
 		&& ensure(ProcessingPhasesConfig.IsValidIndex(PhaseAsInt)))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass Rebuild Phase Graph");
 
 		FPhaseGraphBuildState& GraphBuildState = ProcessingGraphBuildStates[PhaseAsInt];
-		if (GraphBuildState.bInitialized == false 
+		if (GraphBuildState.bInitialized == false
 			|| ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild
 			|| FMassProcessorDependencySolver::IsResultUpToDate(GraphBuildState.LastResult, EntityManager) == false)
 		{
@@ -741,12 +741,12 @@ void FMassProcessingPhaseManager::OnNewArchetype(const FMassArchetypeHandle& New
 #if WITH_MASSENTITY_DEBUG
 void FMassProcessingPhaseManager::OnDebugEntityManagerInitialized(const FMassEntityManager& InEntityManager)
 {
-	
+
 }
 
 void FMassProcessingPhaseManager::OnDebugEntityManagerDeinitialized(const FMassEntityManager& InEntityManager)
 {
-	
+
 }
 #endif // WITH_MASSENTITY_DEBUG
 

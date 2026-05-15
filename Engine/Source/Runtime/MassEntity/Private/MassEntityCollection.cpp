@@ -20,7 +20,7 @@ namespace UE::Mass
 
 	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles)
 		: EntityHandles(InEntityHandles)
-	{	
+	{
 	}
 
 	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles, FMassArchetypeEntityCollection&& InEntityCollection)

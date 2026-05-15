@@ -45,7 +45,7 @@ namespace UE::Mass::Private
 UMassEntitySubsystem::UMassEntitySubsystem()
 	: EntityManager(MakeShareable(new FMassEntityManager(this)))
 {
-	
+
 }
 
 void UMassEntitySubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -76,7 +76,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	
+
 	EntityManager->Initialize(InitializationParams);
 	HandleLateCreation();
 

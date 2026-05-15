@@ -77,11 +77,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (CurrentSerialNumber != 0)
 		{
 			return Entities[Index].CurrentArchetype.Get()
-				? EEntityState::Created 
+				? EEntityState::Created
 				: EEntityState::Reserved;
 		}
 
-		return EEntityState::Free;	
+		return EEntityState::Free;
 	}
 
 	int32 FSingleThreadedEntityStorage::GetSerialNumber(int32 Index) const
@@ -187,7 +187,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				++DeallocateCount;
 			}
 		}
-	
+
 		return DeallocateCount;
 	}
 
@@ -240,7 +240,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		return SerialNumber != 0 && CurrentArchetype.IsValid();
 	}
-	
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//-----------------------------------------------------------------------------
@@ -262,7 +262,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const uint64 EntityPageSize = sizeof(void*) * PagePointerCount;
 		EntityPages = static_cast<FEntityData**>(FMemory::Malloc(EntityPageSize, alignof(FEntityData**)));
-		FMemory::Memzero(EntityPages, EntityPageSize);	
+		FMemory::Memzero(EntityPages, EntityPageSize);
 	}
 
 	FConcurrentEntityStorage::~FConcurrentEntityStorage()
@@ -316,7 +316,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		//  |  nullptr   |      0       |  Free     |
 		//  |  nullptr   |      1       |  Reserved |
 		//  | !nullptr   |      1       |  Created  |
-		//	
+		//
 		if (EntityData.CurrentArchetype != nullptr)
 		{
 			return EEntityState::Created;
@@ -377,7 +377,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const uint32 MaxEntities = 1 << MaximumEntityCountShift;
 		const uint32 MaxPageCount = (MaxEntities / MaxEntitiesPerPage);
 		const SIZE_T PagePointerArraySizeBytes = MaxPageCount * sizeof(FEntityData**);
-	
+
 		return PageAllocatedSizeBytes + PagePointerArraySizeBytes + EntityFreeListSizeBytes;
 	}
 
@@ -398,7 +398,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const uint64 PageSize = ComputePageSize();
 		FEntityData* Page = static_cast<FEntityData*>(FMemory::Malloc(PageSize, alignof(FEntityData)));
-		
+
 		if (Page == nullptr)
 		{
 			return false;
@@ -429,7 +429,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			SentinelEntity->bIsAllocated = 1;
 			++SentinelEntity->GenerationId;
 		}
-		
+
 		const int32 NewEntityIndexEnd = (NewPageIndex + 1) << MaxEntitiesPerPageShift;
 
 		EntityFreeIndexList.Reserve(NewEntityIndexEnd - NewEntityIndexStart);
@@ -449,7 +449,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		int32 EntityIndex;
 		{
 			UE::TUniqueLock FreeListLock(FreeListMutex);
-		
+
 			if (UNLIKELY(EntityFreeIndexList.IsEmpty()))
 			{
 				AddPage();
@@ -510,7 +510,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				OutEntityHandles[CurrentEntityHandleIndex++] = { EntityIndex, SerialNumber };
 			}
-			
+
 			CountAdded += CountToProcess;
 			EntityCount += CountToProcess;
 			CountLeft -= CountToProcess;
@@ -523,7 +523,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		int32 DeallocateCount = 0;
-	
+
 		int32 BeginHandlesIndexToFree = 0;
 		int32 AllocatedRunLength = 0;
 
@@ -543,7 +543,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BeginHandlesIndexToFree += (AllocatedRunLength + 1); // +1 to skip to next iteration
 			AllocatedRunLength = 0;
 		};
-	
+
 		for (int32 Index = 0, End = Handles.Num(); Index < End; ++Index)
 		{
 			const FMassEntityHandle& Handle = Handles[Index];
@@ -551,11 +551,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (EntityData.GetSerialNumber() == Handle.SerialNumber)
 			{
 				++AllocatedRunLength;
-			
+
 				++EntityData.GenerationId;
 				EntityData.bIsAllocated = 0;
 				EntityData.CurrentArchetype.Reset();
-			
+
 				++DeallocateCount;
 			}
 			else
@@ -574,7 +574,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UE::TUniqueLock FreeListLock(FreeListMutex);
 			EntityCount -= DeallocateCount;
 		}
-	
+
 		return DeallocateCount;
 	}
 
@@ -587,7 +587,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		// ForceRelease assumes the caller knows all handles are allocated
-		// no need to have complexity of tracking "runs" of handles 
+		// no need to have complexity of tracking "runs" of handles
 		for (const FMassEntityHandle& Handle : Handles)
 		{
 			FEntityData& EntityData = LookupEntity(Handle.Index);
@@ -656,7 +656,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_MASSENTITY_DEBUG
 	bool FConcurrentEntityStorage::DebugAssumptionsSelfTest()
 	{
-		// future proofing in case FEntityData's or TSharedPtr's internals change and make MemZero-ing not produce 
+		// future proofing in case FEntityData's or TSharedPtr's internals change and make MemZero-ing not produce
 		// the same results as default FEntityData's constructor
 		FEntityData DefaultData;
 		FEntityData ZeroedData;

@@ -10,9 +10,9 @@ namespace UE::Mass
 {
 	/**
 	 * Type represents a collection of arbitrary EntityHandles. Under the hood the type stores also
-	 * an array of FMassArchetypeEntityCollection instances. These cached collections can be tested for 
+	 * an array of FMassArchetypeEntityCollection instances. These cached collections can be tested for
 	 * being up to date, and re-created on demand, based on stored entity handles.
-	 * 
+	 *
 	 * The type is intended to be used to collect entities available through different means: individual
 	 * handles, handle arrays and or FMassArchetypeEntityCollection instances. Such accumulated handles
 	 * can at any moment be turned into an array of up-to-date FMassArchetypeEntityCollection instance,
@@ -48,7 +48,7 @@ namespace UE::Mass
 		 * The second parameter is relevant if, at the moment of calling, the cached FMassArchetypeEntityCollection instances
 		 * are in sync with stored entity handles (meaning all entities stored in EntityHandles are also captured by one of
 		 * FMassArchetypeEntityCollection). If that's the case then the InEntityCollection gets stored along with
-		 * existing collections. Otherwise, InEntityCollection will be ignored. 
+		 * existing collections. Otherwise, InEntityCollection will be ignored.
 		 */
 		MASSENTITY_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles, FMassArchetypeEntityCollection&& InEntityCollection);
 
@@ -63,7 +63,7 @@ namespace UE::Mass
 		MASSENTITY_API void AddHandle(FMassEntityHandle Handle);
 
 		/**
-		 * Based on the provided FMassArchetypeEntityCollection creates an array of entity handles and stores them. 
+		 * Based on the provided FMassArchetypeEntityCollection creates an array of entity handles and stores them.
 		 * If up to this point the cached FMassArchetypeEntityCollection-s are consistent with stored EntityHandles
 		 * then InEntityCollection gets stored as well, and stored collections are not marked as dirty.
 		 */
@@ -85,12 +85,12 @@ namespace UE::Mass
 		/**
 		 * Results in duplicate handles being removed from EntityHandles, the cached collections being up-to-date
 		 * and CollectionCreationDuplicatesHandling being set to FMassArchetypeEntityCollection::NoDuplicates
-		 * 
+		 *
 		 * @param bForceOperation by default the entity handles will be re-exported only if
 		 *	CollectionCreationDuplicatesHandling == FMassArchetypeEntityCollection::FoldDuplicates
 		 *	(which means we cannot rule out that there are duplicates). Using bForceOperation = true
 		 *	will perform the operation regardless.
-		 *	
+		 *
 		 * @return whether any duplicates were detected
 		 */
 		MASSENTITY_API bool UpdateAndRemoveDuplicates(const FMassEntityManager& EntityManager, bool bForceOperation = false);

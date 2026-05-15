@@ -57,10 +57,10 @@ TNotNull<uint8*> FSparseElementsStorage::FTypePool::Add(const uint32 EntityIndex
 	{
 		uint8* Memory = PackedData.Add(ElementIndex, Config.GetElementSize());
 		Config.GetType()->InitializeDefaultValue(Memory);
-		++NumElements; 
+		++NumElements;
 		return Memory;
 	}
-	
+
 	return PackedData.GetElementUnsafe(ElementIndex, Config.GetElementSize());
 }
 
@@ -81,7 +81,7 @@ TNotNull<uint8*> FSparseElementsStorage::FTypePool::AddMove(const uint32 EntityI
 }
 
 FStructView FSparseElementsStorage::FTypePool::Add_GetView(const uint32 EntityIndex)
-{	
+{
 	return { Config.GetType(), Add(EntityIndex) };
 }
 
@@ -96,7 +96,7 @@ bool FSparseElementsStorage::FTypePool::Remove(const uint32 EntityIndex)
 		{
 			Config.GetType()->DestroyStruct(Memory);
 			FMemory::Memzero(Memory, Config.GetElementSize());
-			--NumElements; 
+			--NumElements;
 			return true;
 		}
 	}
@@ -166,7 +166,7 @@ FSparseElementsStorage::FTypePool& FSparseElementsStorage::FTypePool::GetDummyPo
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElementsStorage::FSparseElementIterator 
+// FSparseElementsStorage::FSparseElementIterator
 //-----------------------------------------------------------------------------
 FMassEntityHandle FSparseElementIterator::GetEntityHandle(const FMassEntityManager& EntityManager) const
 {
@@ -299,7 +299,7 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	{
 		TypePool.Add(InEntityHandles[Index].Index, FragmentInstance.GetMemory());
 	}
-}	
+}
 
 int32 FSparseElementsStorage::BatchRemoveElementFromEntities(TArray<FMassEntityHandle>& InOutEntityHandles, TNotNull<const UScriptStruct*> ElementType)
 {

@@ -39,7 +39,7 @@ namespace UE::Mass::Relations
 	{
 		No,
 		Yes,
-		Default = Yes, 
+		Default = Yes,
 	};
 
 	enum class ERelationRole : uint8
@@ -60,14 +60,14 @@ namespace UE::Mass::Relations
 
 	struct FRoleTraits
 	{
-		/** 
-		 * The element type that will be added to the participating entity. Can remain empty. 
+		/**
+		 * The element type that will be added to the participating entity. Can remain empty.
 		 * Every entity will get the relation tag as well, the FRelationTypeTraits.RelationTagType
 		 */
 		const UScriptStruct* Element = nullptr;
 
 		/**
-		 * What to do when entities serving this role are destroyed. This value affects the whole relation, including other participants. 
+		 * What to do when entities serving this role are destroyed. This value affects the whole relation, including other participants.
 		 */
 		ERemovalPolicy DestructionPolicy = ERemovalPolicy::Default;
 
@@ -83,7 +83,7 @@ namespace UE::Mass::Relations
 		 * mechanism for mapping other roles for entities serving as this role, the role these traits affect.
 		 * It essentially answers whether this role needs the system to find other relation participants (`Yes`)
 		 * or it can handle the task with custom code (like via the Element, option `No`).
-		 * 
+		 *
 		 * Defaulting to `Yes` to provide reliable, out-of-the-box functionality required for
 		 * fetching participants of relation instances. Set to `No` if you want to save memory by
 		 * not automatically populating and utilizing FRelationData.RoleMap.
@@ -158,7 +158,7 @@ namespace UE::Mass::Relations
 		 * These will get auto-created only if RegisterObserversDelegate is empty or returns `true`
 		 * The default values point to generic observer classes that implement the generic policies and behavior.
 		 * Nulling-out any of these member variables will result in the given functionality not being implemented
-		 * by the system and makes the user responsible for supplying it. 
+		 * by the system and makes the user responsible for supplying it.
 		 */
 		TWeakObjectPtr<UClass> RelationEntityCreationObserverClass;
 		TWeakObjectPtr<UClass> RelationEntityDestructionObserverClass;
@@ -258,13 +258,13 @@ struct alignas(8) FMassRelationRoleInstanceHandle
 		return ReturnHandle;
 	}
 
-	int32 GetRoleEntityIndex() const 
+	int32 GetRoleEntityIndex() const
 	{
 		return (RoleEntity & EntityIndexMask);
 	}
 	MASSENTITY_API FMassEntityHandle GetRoleEntityHandle(const FMassEntityManager& EntityManager) const;
 
-	int32 GetRelationEntityIndex() const 
+	int32 GetRelationEntityIndex() const
 	{
 		return (RelationEntity & EntityIndexMask);
 	}
@@ -292,7 +292,7 @@ struct alignas(8) FMassRelationRoleInstanceHandle
 	{
 		FMassRelationRoleInstanceHandleFinder(const FMassEntityHandle EntityHandle)
 			: EntityIndex(EntityHandle.Index)
-		{	
+		{
 		}
 
 		bool operator()(const FMassRelationRoleInstanceHandle& Element) const

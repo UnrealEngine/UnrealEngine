@@ -64,4 +64,4 @@ void FMassEntityModule::ShutdownModule()
 	UE::Mass::FElementBitSet::OnModuleShutdown();
 }
 
-#undef LOCTEXT_NAMESPACE 
+#undef LOCTEXT_NAMESPACE

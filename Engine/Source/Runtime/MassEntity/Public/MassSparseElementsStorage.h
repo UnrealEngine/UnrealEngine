@@ -43,7 +43,7 @@ struct FSparseElementIterator;
  * calls to the entity manager.
  */
 struct FSparseElementsStorage
-{	
+{
 private:
 	friend FSparseElementIterator;
 	struct FTypePool;
@@ -63,7 +63,7 @@ public:
 			return AllocSizePerElement;
 		}
 
-		const UScriptStruct* GetType() const 
+		const UScriptStruct* GetType() const
 		{
 			return ElementType;
 		}
@@ -84,14 +84,14 @@ public:
 			return ElementsPerChunk;
 		}
 
-		uint32 GetChunkIndexShift() const 
-		{ 
-			return ChunkIndexShift; 
+		uint32 GetChunkIndexShift() const
+		{
+			return ChunkIndexShift;
 		}
 
-		uint32 GetElementsPerChunk() const 
-		{ 
-			return ElementsPerChunk; 
+		uint32 GetElementsPerChunk() const
+		{
+			return ElementsPerChunk;
 		}
 
 	private:
@@ -129,9 +129,9 @@ private:
 
 		FPackedStructDataChunk& operator=(FPackedStructDataChunk&& Other)
 		{
-			if (this != &Other) 
+			if (this != &Other)
 			{
-				if (RawMemory) 
+				if (RawMemory)
 				{
 					FMemory::Free(RawMemory);
 				}
@@ -139,7 +139,7 @@ private:
 				RawMemory = Other.RawMemory;
 				OccupationMask = MoveTemp(Other.OccupationMask);
 				NumElements = Other.NumElements;
-			
+
 				Other.RawMemory = nullptr;
 				Other.NumElements = 0;
 			}
@@ -303,7 +303,7 @@ public:
 	}
 
 	/**
-	 * @param InOutEntityHandles may get modified by the function - sorted and invalid handles removed 
+	 * @param InOutEntityHandles may get modified by the function - sorted and invalid handles removed
 	 */
 	void BatchAddElementToEntities(TArray<FMassEntityHandle>& InOutEntityHandles, TNotNull<const UScriptStruct*> ElementType, TArray<FStructView>* OutAddedElements = nullptr);
 	void BatchAddElementToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, TNotNull<const UScriptStruct*> ElementType, TArray<FStructView>* OutAddedElements = nullptr);
@@ -322,7 +322,7 @@ public:
 	void BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, FConstStructView FragmentInstance);
 
 	/**
-	 * @param InOutEntityHandles may get modified by the function - sorted and invalid handles removed 
+	 * @param InOutEntityHandles may get modified by the function - sorted and invalid handles removed
 	 * @return num element instances actually removed
 	 */
 	int32 BatchRemoveElementFromEntities(TArray<FMassEntityHandle>& InOutEntityHandles, TNotNull<const UScriptStruct*> ElementType);
@@ -389,7 +389,7 @@ private:
 };
 
 /** To iterate over continuous lists of sparse elements of specific types */
-struct FSparseElementIterator 
+struct FSparseElementIterator
 {
 	FSparseElementIterator()
 		: Pool(FSparseElementsStorage::FTypePool::GetDummyPool())
@@ -404,7 +404,7 @@ private:
 		++(*this);
 	}
 public:
-	bool IsValid() const 
+	bool IsValid() const
 	{
 		return Pool.Chunks.IsValidIndex(ChunkIndex)
 			&& ElementIndex < Pool.Config.GetElementsPerChunk();
@@ -417,7 +417,7 @@ public:
 
 	void operator++()
 	{
-		while (ChunkIndex < Pool.Chunks.Num()) 
+		while (ChunkIndex < Pool.Chunks.Num())
 		{
 			const FSparseElementsStorage::FPackedStructDataChunk& Chunk = Pool.Chunks[ChunkIndex];
 			if (Chunk.IsInitialized())
@@ -425,9 +425,9 @@ public:
 				checkfSlow(Chunk.OccupationMask.IsEmpty() == false, TEXT("Initialized chunks are expected to have their OccupationMask filled with data."));
 				// Find next bit set
 				TBitArray<>::FConstIterator It(Chunk.OccupationMask, ElementIndex + 1);
-				while (static_cast<uint32>(It.GetIndex()) < Pool.Config.GetElementsPerChunk()) 
+				while (static_cast<uint32>(It.GetIndex()) < Pool.Config.GetElementsPerChunk())
 				{
-					if (It.GetValue()) 
+					if (It.GetValue())
 					{
 						ElementIndex = It.GetIndex();
 						return;
@@ -441,7 +441,7 @@ public:
 		}
 	}
 
-	FStructView GetElementView() const 
+	FStructView GetElementView() const
 	{
 		checkSlow(IsValid());
 		const FSparseElementsStorage::FPackedStructDataChunk& Chunk = Pool.Chunks[ChunkIndex];

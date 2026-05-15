@@ -127,6 +127,6 @@ bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, con
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 	return Archetype
-		&& (Archetype->HasElement(ElementType) 
+		&& (Archetype->HasElement(ElementType)
 			|| (IncludeSparseElements == UE::Mass::EIncludeSparseElements::Yes && Archetype->HasSparseElementForEntity(ElementType, EntityDataHandle)));
 }

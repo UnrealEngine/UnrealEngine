@@ -44,7 +44,7 @@ struct FScopedEntityQueryContext
 	{
 		// callback might pause execution until resources are available, must be made first
 		ExecutionContext.PreQueryCallback(&InQuery);
-		
+
 		CachedExecutionContext.PushQuery(InQuery);
 
 		// Setup output device to collect errors that can be reported by CacheSubsystemRequirements
@@ -141,7 +141,7 @@ void FMassEntityQuery::CacheArchetypes()
 
 	const uint32 InEntityManagerHash = PointerHash(CachedEntityManager.Get());
 
-	// Do an incremental update if the last updated archetype data version is different 
+	// Do an incremental update if the last updated archetype data version is different
     bool bUpdateArchetypes = CachedEntityManager->GetArchetypeDataVersion() != LastUpdatedArchetypeDataVersion;
 
 	// Force a full update if the entity system changed or if the requirements changed
@@ -169,7 +169,7 @@ void FMassEntityQuery::CacheArchetypes()
 			}
 		}
 	}
-	
+
 	// Process any new archetype that is newer than the LastUpdatedArchetypeDataVersion
 	if (bUpdateArchetypes)
 	{
@@ -283,7 +283,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-			
+
 			if (ExecutionContext.HasChunkQueueFunc())
 			{
 				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
@@ -332,9 +332,9 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			ExecutionContext.ApplyFragmentRequirements(*this);
 
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-			
+
 			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
-			
+
 			if (ExecutionContext.HasChunkQueueFunc())
 			{
 				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
@@ -356,7 +356,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 					, ExecutionContext.GetEntityCollection().GetRanges()
 					, ExecutionFilter);
 			}
-			
+
 		}
 		else
 		{
@@ -517,7 +517,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 				bLooped = true;
 			}
 		}
-		
+
 	} while (Limiter.EntityCountRemaining > 0 && !bDone);
 }
 
@@ -533,7 +533,7 @@ void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FM
 
 	ParallelFor(EntityCollections.Num(), [this, &ExecutionContext, &ExecuteFunction, &EntityCollections, Flags](const int32 JobIndex)
 	{
-		FMassExecutionContext LocalExecutionContext = ExecutionContext; 
+		FMassExecutionContext LocalExecutionContext = ExecutionContext;
 		LocalExecutionContext.SetEntityCollection(EntityCollections[JobIndex]);
 		ParallelForEachEntityChunk(LocalExecutionContext, ExecuteFunction, Flags);
 	});
@@ -593,7 +593,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 	else
 	{
 
-		// note that the following function will usualy only resort to verifying that the data is up to date by
+		// note that the following function will usually only resort to verifying that the data is up to date by
 		// checking the version number. In rare cases when it would result in non trivial cost we actually
 		// do need those calculations.
 		CacheArchetypes();
@@ -643,9 +643,9 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 
 	if (Jobs.Num())
 	{
-		const EParallelForFlags ParallelForFlags = 
+		const EParallelForFlags ParallelForFlags =
 			EnumHasAnyFlags(Flags, EParallelExecutionFlags::AutoBalance) ? EParallelForFlags::Unbalanced : EParallelForFlags::None;
-		
+
 		if (ExecutionContext.HasChunkQueueFunc())
 		{
 			for (FChunkJob& Job : Jobs)

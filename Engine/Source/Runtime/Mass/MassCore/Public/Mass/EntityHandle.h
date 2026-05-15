@@ -18,10 +18,10 @@ struct alignas(8) FMassEntityHandle
 		: Index(InIndex), SerialNumber(InSerialNumber)
 	{
 	}
-	
+
 	UPROPERTY(VisibleAnywhere, Category = "Mass|Debug", Transient)
 	int32 Index = 0;
-	
+
 	UPROPERTY(VisibleAnywhere, Category = "Mass|Debug", Transient)
 	int32 SerialNumber = 0;
 
@@ -41,7 +41,7 @@ struct alignas(8) FMassEntityHandle
 		return Index < Other.Index;
 	}
 
-	/** Note that this function is merely checking if Index and SerialNumber are set. There's no way to validate if 
+	/** Note that this function is merely checking if Index and SerialNumber are set. There's no way to validate if
 	 *  these indicate a valid entity in an EntitySubsystem without asking the system. */
 	bool IsSet() const
 	{

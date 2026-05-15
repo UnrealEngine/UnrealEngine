@@ -30,8 +30,8 @@ void UMassSettings::RegisterModuleSettings(UMassModuleSettings& SettingsCDO)
 	FName EntryName = SettingsCDO.GetClass()->GetFName();
 
 #if WITH_EDITOR
-	static const FName DisplayNameMeta("DisplayName"); 
-	// try reading better name from meta data, available only in editor. Besides, we don't really care about this out 
+	static const FName DisplayNameMeta("DisplayName");
+	// try reading better name from meta data, available only in editor. Besides, we don't really care about this out
 	// side of editor. We could even skip populating ModuleSettings but we'll leave it as is for now.
 	const FString& DisplayNameValue = SettingsCDO.GetClass()->GetMetaData(DisplayNameMeta);
 	if (DisplayNameValue.Len())

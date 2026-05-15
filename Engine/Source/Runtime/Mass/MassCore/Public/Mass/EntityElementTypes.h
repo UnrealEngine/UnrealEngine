@@ -81,7 +81,7 @@ namespace UE::Mass
 	template<>
 	inline bool IsA<FMassElement>(const UStruct* Struct)
 	{
-		// @todo check that it's not any of the directly inherited types (that are "abstract" in their nature until inherited from themselves). 
+		// @todo check that it's not any of the directly inherited types (that are "abstract" in their nature until inherited from themselves).
 		return Struct && Struct->IsChildOf(FMassElement::StaticStruct());
 	}
 

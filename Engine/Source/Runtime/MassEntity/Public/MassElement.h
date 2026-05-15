@@ -56,12 +56,12 @@ namespace UE::Mass
 
 		// @todo this is a temporary construct, until shared fragments get removed as a concept
 		bool HasAnySharedElements() const;
-		
+
 		bool ContainsOnlyTagsAndFragments() const;
 		FElementBitSet GetFragmentsAndTags() const;
 		FElementBitSet GetSparseElements() const;
 		FElementBitSet GetSharedFragments() const;
-	
+
 		static EElementType DetermineElementType(const TNotNull<const UStruct*> ElementType)
 		{
 			if (UE::Mass::IsA<FMassFragment>(ElementType))
@@ -128,7 +128,7 @@ namespace UE::Mass
 		 * Fetches FElementBitSetBase containing all known specific element types
 		 */
 		static FElementBitSetBase& GetTypeBitArray(const EElementType ElementType)
-		{	
+		{
 			return ElementTypeBitArrays[static_cast<uint8>(ElementType)];
 		}
 	};

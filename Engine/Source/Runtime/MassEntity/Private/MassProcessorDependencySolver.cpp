@@ -224,22 +224,22 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 
 	// for every bit set in TestedRequirements we do the following:
 	// 1. For every read-only requirement we make InOutNode depend on the currently stored Writer of this resource
-	//    - note that this operation is not destructive, meaning we don't destructively consume the data, since all 
+	//    - note that this operation is not destructive, meaning we don't destructively consume the data, since all
 	//      subsequent read access to the given resource will also depend on the Writer
 	//    - note 2: we also fine tune what we store as a dependency for InOutNode by checking if InOutNode's archetype
-	//      overlap with whoever the current Writer is 
-	//    - this will result in InOutNode wait for the current Writer to finish before starting its own work and 
+	//      overlap with whoever the current Writer is
+	//    - this will result in InOutNode wait for the current Writer to finish before starting its own work and
 	//      that's exactly what we need to do to avoid accessing data while it's potentially being written
-	// 2. For every read-write requirement we make InOutNode depend on all the readers and writers currently stored. 
-	//    - once that's done we clean currently stored Readers and Writers since every subsequent operation on this 
+	// 2. For every read-write requirement we make InOutNode depend on all the readers and writers currently stored.
+	//    - once that's done we clean currently stored Readers and Writers since every subsequent operation on this
 	//      resource will be blocked by currently considered InOutNode (as the new Writer)
 	//    - again, we do check corresponding archetype collections overlap
-	//    - similarly to the read operation waiting on write operations in pt 1. we want to hold off the write 
-	//      operations to be performed by InOutNode until all currently registered (and conflicting) writers and readers 
-	//      are done with their operations 
+	//    - similarly to the read operation waiting on write operations in pt 1. we want to hold off the write
+	//      operations to be performed by InOutNode until all currently registered (and conflicting) writers and readers
+	//      are done with their operations
 	// 3. For all accessed resources we store information that InOutNode is accessing it
-	//    - we do this so that the following nodes know that they'll have to wait for InOutNode if an access 
-	//      conflict arises. 
+	//    - we do this so that the following nodes know that they'll have to wait for InOutNode if an access
+	//      conflict arises.
 
 	// 1. For every read only requirement we make InOutNode depend on the currently stored Writer of this resource
 	for (auto It = TestedRequirements.Read.GetIndexIterator(); It; ++It)
@@ -253,14 +253,14 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		}
 	}
 
-	// 2. For every read-write requirement we make InOutNode depend on all the readers and writers currently stored. 
+	// 2. For every read-write requirement we make InOutNode depend on all the readers and writers currently stored.
 	for (auto It = TestedRequirements.Write.GetIndexIterator(); It; ++It)
 	{
 		for (int32 i = ElementAccess.Read.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Read.Access[*It].Users[i];
 			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
-			{	
+			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
 			}
@@ -293,9 +293,9 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 template<typename TBitSet>
 bool FMassProcessorDependencySolver::FResourceUsage::CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements)
 {
-	// see if there's an overlap of tested write operations with existing read & write operations, as well as 
+	// see if there's an overlap of tested write operations with existing read & write operations, as well as
 	// tested read operations with existing write operations
-	
+
 	return !(
 		// if someone's already writing to what I want to write
 		TestedElements.Write.HasAny(StoredElements.Write)
@@ -311,11 +311,11 @@ bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(TMassE
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
 
 	// this function is being run when we've already determined there's an access conflict on given ElementsAccess,
-	// meaning whoever's asking is trying to access Elements that are already being used. We can still grant access 
-	// though provided that none of the current users of Element access the same archetypes the querier does (as provided 
+	// meaning whoever's asking is trying to access Elements that are already being used. We can still grant access
+	// though provided that none of the current users of Element access the same archetypes the querier does (as provided
 	// by InArchetypes).
 	// @todo this operation could be even more efficient and precise if we tracked which operation (read/write) and which
-	// specific Element were conflicting and the we could limit the check to that. That would however significantly 
+	// specific Element were conflicting and the we could limit the check to that. That would however significantly
 	// complicate the code and would require a major refactor to keep things clean.
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
@@ -407,7 +407,7 @@ void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 Node
 bool FMassProcessorDependencySolver::FNode::IncreaseWaitingNodesCount(TArrayView<FMassProcessorDependencySolver::FNode> InAllNodes
 	, const int32 IterationsLimit, TArray<int32>& OutCycleIndices)
 {
-	// cycle-protection check. If true it means we have a cycle and the whole algorithm result will be unreliable 
+	// cycle-protection check. If true it means we have a cycle and the whole algorithm result will be unreliable
 	if (IterationsLimit < 0)
 	{
 		OutCycleIndices.Add(NodeIndex);
@@ -432,7 +432,7 @@ bool FMassProcessorDependencySolver::FNode::IncreaseWaitingNodesCount(TArrayView
 bool FMassProcessorDependencySolver::FNode::IncreaseWaitingNodesCountAndPriority(TArrayView<FNode> InAllNodes, const int32 IterationsLimit
 	, TArray<int32>& OutCycleIndices, const int32 InChildPriority)
 {
-	// cycle-protection check. If true it means we have a cycle and the whole algorithm result will be unreliable 
+	// cycle-protection check. If true it means we have a cycle and the whole algorithm result will be unreliable
 	if (IterationsLimit < 0)
 	{
 		OutCycleIndices.Add(NodeIndex);
@@ -483,10 +483,10 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 			else if (FallbackAcceptedNodeIndex == INDEX_NONE)
 			{
 				// if none of the nodes left can "cleanly" execute (i.e. without conflicting with already stored nodes)
-				// we'll just pick this one up and go with it. 
+				// we'll just pick this one up and go with it.
 				FallbackAcceptedNodeIndex = NodeIndex;
 			}
-			else if (UE::Mass::Private::bPickHigherPriorityNodesRegardlessOfRequirements 
+			else if (UE::Mass::Private::bPickHigherPriorityNodesRegardlessOfRequirements
 				&& AllNodes[NodeIndex].MaxExecutionPriority < HighestPriority)
 			{
 				// subsequent nodes are of lower execution priority, we break now and will use FallbackAcceptedNodeIndex
@@ -504,10 +504,10 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 
 		FNode& Node = AllNodes[NodeIndex];
 
-		// Note that this is not an unexpected event and will happen during every dependency solving. It's a part 
-		// of the algorithm. We initially look for all the things we can run without conflicting with anything else. 
-		// But that can't last forever, at some point we'll end up in a situation where every node left waits for 
-		// something that has been submitted already. Then we just pick one of the waiting ones (the one indicated by 
+		// Note that this is not an unexpected event and will happen during every dependency solving. It's a part
+		// of the algorithm. We initially look for all the things we can run without conflicting with anything else.
+		// But that can't last forever, at some point we'll end up in a situation where every node left waits for
+		// something that has been submitted already. Then we just pick one of the waiting ones (the one indicated by
 		// FallbackAcceptedNodeIndex), "run it" and proceed.
 		UE_CLOGF(AcceptedNodeIndex == INDEX_NONE, LogMassDependencies, Verbose, "No dependency-free node can be picked, due to resource requirements. Picking %ls as the next node."
 			, *Node.Name.ToString());
@@ -525,7 +525,7 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 		{
 			AllNodes[RemainingNodeIndex].TransientDependencies.RemoveSingleSwap(NodeIndex, EAllowShrinking::No);
 		}
-		
+
 		return true;
 	}
 
@@ -546,7 +546,7 @@ void FMassProcessorDependencySolver::CreateSubGroupNames(FName InGroupName, TArr
 		SubGroupNames.Add(TopGroupName);
 	}
 	SubGroupNames.Add(GroupNameAsString);
-	
+
 	for (int i = 1; i < SubGroupNames.Num(); ++i)
 	{
 		SubGroupNames[i] = FString::Printf(TEXT("%s.%s"), *SubGroupNames[i - 1], *SubGroupNames[i]);
@@ -557,8 +557,8 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 {
 	check(Processor.GetClass());
 	// for processors supporting multiple instances we use processor name rather than processor's class name for
-	// dependency calculations. This makes the user responsible for fine-tuning per-processor dependencies. 
-	const FName ProcName = Processor.ShouldAllowMultipleInstances() 
+	// dependency calculations. This makes the user responsible for fine-tuning per-processor dependencies.
+	const FName ProcName = Processor.ShouldAllowMultipleInstances()
 		? Processor.GetFName()
 		: Processor.GetClass()->GetFName();
 
@@ -566,7 +566,7 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 	{
 		if (Processor.ShouldAllowMultipleInstances())
 		{
-			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls, name %ls, already registered. This processor class does suport duplicates, but individual instances need to have a unique name."
+			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls, name %ls, already registered. This processor class does support duplicates, but individual instances need to have a unique name."
 				, __FUNCTION__, *Processor.GetFullName(), *ProcName.ToString());
 		}
 		else
@@ -586,7 +586,7 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 	{
 		TArray<FString> AllGroupNames;
 		CreateSubGroupNames(ExecutionOrder.ExecuteInGroup, AllGroupNames);
-	
+
 		check(AllGroupNames.Num() > 0);
 
 		for (const FString& GroupName : AllGroupNames)
@@ -609,7 +609,7 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 				ParentGroupNodeIndex = NewGroupNodeIndex;
 			}
 			else
-			{	
+			{
 				ParentGroupNodeIndex = *LocalGroupIndex;
 			}
 
@@ -642,7 +642,7 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 
 void FMassProcessorDependencySolver::BuildDependencies()
 {
-	// at this point we have collected all the known processors and groups in AllNodes so we can transpose 
+	// at this point we have collected all the known processors and groups in AllNodes so we can transpose
 	// A.ExecuteBefore(B) type of dependencies into B.ExecuteAfter(A)
 	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
 	{
@@ -653,10 +653,10 @@ void FMassProcessorDependencySolver::BuildDependencies()
 			int32* DependentNodeIndexPtr = NodeIndexMap.Find(BeforeDependencyName);
 			if (DependentNodeIndexPtr == nullptr)
 			{
-				// missing dependency. Adding a "dummy" node representing those to still support ordering based on missing groups or processors 
-				// For example, if Processor A and B declare dependency, respectively, "Before C" and "After C" we still 
+				// missing dependency. Adding a "dummy" node representing those to still support ordering based on missing groups or processors
+				// For example, if Processor A and B declare dependency, respectively, "Before C" and "After C" we still
 				// expect A to come before B regardless of whether C exists or not.
-				
+
 				DependentNodeIndex = AllNodes.Num();
 				NodeIndexMap.Add(BeforeDependencyName, DependentNodeIndex);
 				AllNodes.Add({ BeforeDependencyName, nullptr, DependentNodeIndex });
@@ -683,7 +683,7 @@ void FMassProcessorDependencySolver::BuildDependencies()
 	//	if Name represents a processor, add it as "original dependency"
 	//	else, if Name represents a group:
 	//		- append all group's child node names to ExecuteAfter
-	// 
+	//
 	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
 	{
 		for (int i = 0; i < AllNodes[NodeIndex].ExecuteAfter.Num(); ++i)
@@ -694,8 +694,8 @@ void FMassProcessorDependencySolver::BuildDependencies()
 
 			if (PrerequisiteNodeIndexPtr == nullptr)
 			{
-				// missing dependency. Adding a "dummy" node representing those to still support ordering based on missing groups or processors 
-				// For example, if Processor A and B declare dependency, respectively, "Before C" and "After C" we still 
+				// missing dependency. Adding a "dummy" node representing those to still support ordering based on missing groups or processors
+				// For example, if Processor A and B declare dependency, respectively, "Before C" and "After C" we still
 				// expect A to come before B regardless of whether C exists or not.
 
 				PrerequisiteNodeIndex = AllNodes.Num();
@@ -805,7 +805,7 @@ void FMassProcessorDependencySolver::Solve(TArray<FMassProcessorOrderInfo>& OutR
 
 	TArray<int32> IndicesRemaining;
 	// @todo code duplication in this if-else block is temporary, will be reduced to one or the other
-	// once the bProcessorExecutionPriorityEnabled feature is accepted or removed. 
+	// once the bProcessorExecutionPriorityEnabled feature is accepted or removed.
 	if (UE::Mass::Private::bProcessorExecutionPriorityEnabled)
 	{
 		IndicesRemaining.Reserve(AllNodes.Num());
@@ -920,8 +920,8 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	AllNodes.Reset();
 	NodeIndexMap.Reset();
 	// as the very first node we add a "root" node that represents the "top level group" and also simplifies the rest
-	// of the lookup code - if a processor declares it's in group None or depends on Node it we don't need to check that 
-	// explicitly. 
+	// of the lookup code - if a processor declares it's in group None or depends on Node it we don't need to check that
+	// explicitly.
 	AllNodes.Add(FNode(FName(), nullptr, 0));
 	NodeIndexMap.Add(FName(), 0);
 
@@ -929,10 +929,10 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	if (bCreateVirtualArchetypes)
 	{
 		// create FMassEntityManager instance that we'll use to sort out processors' overlaps
-		// the idea for this is that for every processor we have we create an archetype matching given processor's requirements. 
-		// Once that's done we have a collection of "virtual" archetypes our processors expect. Then we ask every processor 
-		// to cache the archetypes they'd accept, using processors' owned queries. The idea is that some of the nodes will 
-		// end up with more than just the virtual archetype created for that specific node. The practice proved the idea correct. 
+		// the idea for this is that for every processor we have we create an archetype matching given processor's requirements.
+		// Once that's done we have a collection of "virtual" archetypes our processors expect. Then we ask every processor
+		// to cache the archetypes they'd accept, using processors' owned queries. The idea is that some of the nodes will
+		// end up with more than just the virtual archetype created for that specific node. The practice proved the idea correct.
 		EntityManager = MakeShareable(new FMassEntityManager());
 	}
 
@@ -951,7 +951,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 		if (bCreateVirtualArchetypes)
 		{
-			// this line is a part of a nice trick we're doing here utilizing EntityManager's archetype creation based on 
+			// this line is a part of a nice trick we're doing here utilizing EntityManager's archetype creation based on
 			// what each processor expects, and EntityQuery's capability to cache archetypes matching its requirements (used below)
 			EntityManager->CreateArchetype(AllNodes[ProcessorNodeIndex].Requirements.AsCompositionDescriptor());
 
@@ -984,8 +984,8 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// using this information for the dependency calculations, regardless of ShouldAllowQueryBasedPruning
 			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum() || Node.Processor->HasEntityCreationRequirements())
 			{
-				// for each processor-representing node we cache information on which archetypes among the once we've created 
-				// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor. 
+				// for each processor-representing node we cache information on which archetypes among the once we've created
+				// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor.
 				Node.Processor->GetArchetypesMatchingOwnedQueries(*EntityManager.Get(), Node.ValidArchetypes);
 				Node.Processor->ExportArchetypesCreated(Node.ValidArchetypes);
 			}
@@ -1006,7 +1006,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 					InOutOptionalResult->PrunedProcessors.Add(Node.Processor);
 				}
 
-				// clearing out the processor will result in the rest of the algorithm to treat it as a group - we still 
+				// clearing out the processor will result in the rest of the algorithm to treat it as a group - we still
 				// want to preserve the configured ExecuteBefore and ExecuteAfter dependencies
 				Node.Processor = nullptr;
 				++PrunedProcessorsCount;
@@ -1021,8 +1021,8 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 	BuildDependencies();
 
-	// now none of the processor nodes depend on groups - we replaced these dependencies with depending directly 
-	// on individual processors. However, we keep the group nodes around since we store the dependencies via index, so 
+	// now none of the processor nodes depend on groups - we replaced these dependencies with depending directly
+	// on individual processors. However, we keep the group nodes around since we store the dependencies via index, so
 	// removing nodes would mess that up. Solve below ignores group nodes and OutResult will not have any groups once its done.
 
 	Solve(OutResult);

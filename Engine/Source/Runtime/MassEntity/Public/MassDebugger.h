@@ -147,7 +147,7 @@ namespace UE::Mass::Debug
 			/*EMassDebugMessageSeverity::Warning=*/EMessageSeverity::Warning,
 			/*EMassDebugMessageSeverity::Info=*/EMessageSeverity::Info
 		};
-		return MassSeverity == EMassDebugMessageSeverity::Default 
+		return MassSeverity == EMassDebugMessageSeverity::Default
 			? OriginalSeverity
 			: ConversionMap[static_cast<int32>(MassSeverity)];
 	}
@@ -210,7 +210,7 @@ struct FMassDebugger
 
 	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData);
 	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle);
-	
+
 	static MASSENTITY_API TConstArrayView<FMassEntityHandle> GetEntitiesViewOfArchetype(
 		const FMassArchetypeData& ArchetypeData,
 		const FMassArchetypeChunk& Chunk);
@@ -224,7 +224,7 @@ struct FMassDebugger
 
 	static MASSENTITY_API TConstArrayView<UMassCompositeProcessor::FDependencyNode> GetProcessingGraph(const UMassCompositeProcessor& GraphOwner);
 	static MASSENTITY_API TConstArrayView<TObjectPtr<UMassProcessor>> GetHostedProcessors(const UMassCompositeProcessor& GraphOwner);
-	
+
 	static MASSENTITY_API FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription& Requirement);
 	static MASSENTITY_API FString GetRequirementsDescription(const FMassFragmentRequirements& Requirements);
 	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeHandle& ArchetypeHandle);
@@ -252,7 +252,7 @@ struct FMassDebugger
 	static MASSENTITY_API FOnEnvironmentEvent OnProcessorProviderRegistered;
 
 	static MASSENTITY_API FOnDebugEvent OnDebugEvent;
-	
+
 	static void DebugEvent(const FName EventName, FConstStructView Payload, const EMassDebugMessageSeverity SeverityOverride = EMassDebugMessageSeverity::Default)
 	{
 		OnDebugEvent.Broadcast(EventName, Payload, SeverityOverride);
@@ -271,7 +271,7 @@ struct FMassDebugger
 	 */
 	static MASSENTITY_API int32 RegisterEntityManager(FMassEntityManager& EntityManager);
 	static MASSENTITY_API void UnregisterEntityManager(FMassEntityManager& EntityManager);
-	
+
 	/**
 	 * Confirms that the initialization state of the EntityManager is Initialized.
 	 * @return true if EntityManager is initialized, false otherwise
@@ -373,7 +373,7 @@ struct FMassDebugger
 	 * Clears a fragment write breakpoint for a given fragment type and entity.
 	 */
 	static MASSENTITY_API void ClearFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
-	
+
 	/**
 	 * Clears all write breakpoints set for a given fragment type.
 	 */
@@ -409,7 +409,7 @@ struct FMassDebugger
 	 * Get the shared fragment value container for this entity
 	 */
 	static MASSENTITY_API const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
-	
+
 	/**
 	 * Finds the shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
@@ -419,7 +419,7 @@ struct FMassDebugger
 	 * Finds the shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
 	static MASSENTITY_API bool GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
-	
+
 	/**
 	 * Finds the const shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
@@ -444,7 +444,7 @@ struct FMassDebugger
 	 * Destroy all debug environments and shutdown cleanly.
 	 */
 	static void ShutdownDebugger();
-	
+
 private:
 	// @todo: contain static data in an instanced struct and setup/teardown in startup/shutdown module
 	static MASSENTITY_API TArray<FEnvironment> ActiveEnvironments;

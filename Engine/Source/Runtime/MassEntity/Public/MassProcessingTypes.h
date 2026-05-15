@@ -52,7 +52,7 @@ struct FMassProcessingContext_DEPRECATED
 	FInstancedStruct AuxData;
 
 	UPROPERTY()
-	bool bFlushCommandBuffer = true; 
+	bool bFlushCommandBuffer = true;
 };
 
 namespace UE::Mass
@@ -61,7 +61,7 @@ namespace UE::Mass
 } // namespace UE::Mass
 using FMassProcessingContext = UE::Mass::FProcessingContext;
 
-/** 
+/**
  *  Runtime-usable array of MassProcessor copies
  */
 USTRUCT()
@@ -82,7 +82,7 @@ public:
 
 	UE_API void Reset();
 	UE_API void Initialize(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
-	
+
 	/** Copies the given array over to this FMassRuntimePipeline instance. */
 	UE_API void SetProcessors(TArrayView<UMassProcessor*> InProcessors);
 
@@ -94,8 +94,8 @@ public:
 
 	/** Calls CreateFromArray and calls Initialize on all processors afterwards. */
 	UE_API void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
-	
-	/** Creates runtime instances of UMassProcessors for each processor class given via InProcessorClasses. 
+
+	/** Creates runtime instances of UMassProcessors for each processor class given via InProcessorClasses.
 	 *  The instances will be created with InOwner as outer. */
 	UE_API void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
 
@@ -104,7 +104,7 @@ public:
 	UE_API void AppendOrOverrideRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
 
 	/** Creates a runtime instance of every processors in the given array if there's no processor of that class in Processors already.
-	 *  Call this function when adding processors to an already configured FMassRuntimePipeline instance. If you're creating 
+	 *  Call this function when adding processors to an already configured FMassRuntimePipeline instance. If you're creating
 	 *  one from scratch calling any of the InitializeFrom* methods will be more efficient (and will produce same results)
 	 *  or call AppendOrOverrideRuntimeProcessorCopies.
 	 *	NOTE: there's a change in functionality since 5.6 - the function will no longer create duplicates for processors returning true from ShouldAllowMultipleInstances
@@ -158,7 +158,7 @@ public:
 
 	UE_DEPRECATED(5.6, "This flavor of InitializeFromArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
 	UE_API void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
-	
+
 	UE_DEPRECATED(5.6, "This flavor of InitializeFromClassArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
 	UE_API void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner);
 
@@ -204,7 +204,7 @@ struct FMassProcessorOrderInfo
 inline FMassRuntimePipeline::FMassRuntimePipeline(EProcessorExecutionFlags WorldExecutionFlags)
 	: ExecutionFlags(WorldExecutionFlags)
 {
-	
+
 }
 
 inline bool FMassRuntimePipeline::IsEmpty() const

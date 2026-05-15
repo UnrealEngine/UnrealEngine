@@ -19,7 +19,7 @@ struct FMassEntityQuery;
 struct FMassArchetypeData;
 struct FMassArchetypeHandle;
 struct FMassArchetypeCompositionDescriptor;
-class UMassProcessor;	
+class UMassProcessor;
 
 UE_TRACE_CHANNEL_EXTERN(MassChannel, MASSENTITY_API);
 

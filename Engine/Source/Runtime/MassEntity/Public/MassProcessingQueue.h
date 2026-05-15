@@ -107,7 +107,7 @@ namespace UE::Mass
 
 		/** Tracks active global contention */
 		FActiveContentionTracker ActiveContentionTracker{ ContentionMatrix };
-		
+
 		FContentionMatrix ChunkContentionMatrix;
 		/** Only tracks possible contention of direct chunk access (i.e. contention that can only occur accessing the same chunk) */
 		FActiveChunkTracker ActiveChunkContentionTracker;

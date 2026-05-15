@@ -9,7 +9,7 @@
 #define UE_API MASSENTITY_API
 
 // Default cap on concurrently-active Mass chunks tracked by FActiveChunkTracker.
-// Can be overridden via *.Build.cs 
+// Can be overridden via *.Build.cs
 #ifndef UE_MASS_MAX_ACTIVE_CHUNKS
 #define UE_MASS_MAX_ACTIVE_CHUNKS 512
 #endif
@@ -865,13 +865,13 @@ namespace UE::Mass
 	struct FQueryInfo
 	{
 		bool bChunksRequireGameThread = false;
-		
+
 		/** Contention index to run the query (gather chunks but not execute) */
 		int32 QueryContentionIndex = INDEX_NONE;
-		
+
 		/** Contention index for cross-chunk contention on each chunk processed */
 		int32 ChunkGlobalContentionIndex = INDEX_NONE;
-		
+
 		/** Contention index for direct chunk contention on each chunk processed */
 		int32 ChunkContentionIndex = INDEX_NONE;
 
@@ -957,7 +957,7 @@ namespace UE::Mass
 
 		/** Multithreading access detector to ensure ChunkQueue is not altered concurrently */
 		UE_MT_DECLARE_RW_ACCESS_DETECTOR(ChunkQueueAccessDetector);
-		
+
 		/** Chunks that could not be executed immediately during the query and were queued. */
 		TArray<FQueuedChunk> ChunkQueue;
 
@@ -992,7 +992,7 @@ namespace UE::Mass
 		void ProcessChunks();
 		void Cleanup();
 		void ChunkDone(FQueuedChunk* InChunk);
-		
+
 		FProcessingQueue& OwningQueue;
 		const FMassExecutionContext& GlobalExecutionContext;
 		bool bInlineExecution = false;

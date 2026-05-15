@@ -33,7 +33,7 @@ namespace UE::Mass
 		 *
 		 * Note that the type contains information necessary to sent our notification. In case of "Remove" notifications the
 		 * operations has already been performed, and the data being removed is no longer available to the observers, and
-		 * instances of FBufferedNotification do not host this information either. 
+		 * instances of FBufferedNotification do not host this information either.
 		 */
 		struct FBufferedNotification
 		{
@@ -153,10 +153,10 @@ namespace UE::Mass
 			}
 
 		private:
-			template<typename TEntities> 
+			template<typename TEntities>
 			FEntityCollection& ConvertStoredHandleToCollection(TEntities&& InEntities)
 			{
-				// AffectedEntities holds a single handle. We need to extract it and emplace a FEntityCollection instance 
+				// AffectedEntities holds a single handle. We need to extract it and emplace a FEntityCollection instance
 				const FMassEntityHandle StoredHandle = AffectedEntities.Get<FMassEntityHandle>();
 				AffectedEntities.Emplace<FEntityCollection>(Forward<TEntities>(InEntities));
 				FEntityCollection& StoredEntities = AffectedEntities.Get<FEntityCollection>();
@@ -185,7 +185,7 @@ namespace UE::Mass
 			 * set upon creation to the value of LockedNotificationSerialNumber.
 			 * This property's value is checked when the creation handle gets "released" via
 			 * FMassObserverManager::ReleaseCreationHandle
-			 */ 
+			 */
 			uint32 SerialNumber = 0;
 
 			int32 OpIndex = INDEX_NONE;
@@ -196,12 +196,12 @@ namespace UE::Mass
 		 * observers and instead buffer all the notifications to be sent.
 		 * Once the FObserverLock gets released it will call MassObserverManager.ResumeExecution
 		 * that will send out all the buffered notifications.
-		 * 
+		 *
 		 * @note that due to the buffering, all the "Remove" operation observers will be sent out later
 		 * than usually - without locking those observers get triggered before the removal operation is
 		 * performed, and as such have access to the data "about to be removed". Removal observers sent out
 		 * after lock release won't have access to that information.
-		 * 
+		 *
 		 * There's a special path for freshly created entities, see FCreationContext for more details.
 		 */
 		struct FObserverLock
@@ -233,7 +233,7 @@ namespace UE::Mass
 			{
 				return NotificationLock;
 			}
-			
+
 		private:
 			UE_API explicit FObserverLock(FMassObserverManager& ObserverManager);
 
@@ -261,7 +261,7 @@ namespace UE::Mass
 					CreationNotificationIndex = INDEX_NONE;
 					return true;
 				}
-				// else 
+				// else
 				ensureMsgf(CreationHandle == CreationNotificationIndex, TEXT("Given creation handle doesn't match this Lock's data"));
 				return false;
 			}
@@ -358,7 +358,7 @@ namespace UE::Mass
 			UE_API void ForceUpdateCurrentThreadID();
 
 			/**
-			 * Identifies the thread where given FObserverLock instance was created. All subsequent operations are 
+			 * Identifies the thread where given FObserverLock instance was created. All subsequent operations are
 			 * expected to be run in the same thread.
 			 */
 			uint32 OwnerThreadId;
@@ -379,8 +379,8 @@ namespace UE::Mass
 		};
 
 		/**
-		 * A dedicated structure for ensuring the "on entities creation" observers get notified only once all other 
-		 * initialization operations are done and this creation context instance gets released. 
+		 * A dedicated structure for ensuring the "on entities creation" observers get notified only once all other
+		 * initialization operations are done and this creation context instance gets released.
 		 */
 		struct FCreationContext
 		{
@@ -403,7 +403,7 @@ namespace UE::Mass
 			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>);
 			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
 			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&);
-			
+
 			/**
 			 *	Called in response to composition mutating operation - these operations invalidate stored collections
 			 */
@@ -418,7 +418,7 @@ namespace UE::Mass
 
 			FCreationContext(TSharedRef<FObserverLock>&& InLock)
 				: Lock(Forward<TSharedRef<FObserverLock>>(InLock))
-			{	
+			{
 			}
 			FCreationContext(const TSharedRef<FObserverLock>& InLock)
 				: Lock(InLock)

@@ -9,10 +9,10 @@
 #define UE_API MASSENTITY_API
 
 
-/** 
+/**
  * The sole responsibility of this world subsystem class is to host the default instance of FMassEntityManager
- * for a given UWorld. All the gameplay-related use cases of Mass (found in MassGameplay and related plugins) 
- * use this by default. 
+ * for a given UWorld. All the gameplay-related use cases of Mass (found in MassGameplay and related plugins)
+ * use this by default.
  */
 UCLASS(MinimalAPI)
 class UMassEntitySubsystem : public UMassSubsystemBase

@@ -51,9 +51,9 @@ namespace UE::Mass::Executor
 	/** Executes given Processors array view. This function gets called under the hood by the rest of Run* functions */
 	MASSENTITY_API void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections = {});
 
-	/** 
-	 *  Triggers tasks executing Processor (and potentially it's children) and returns the task graph event representing 
-	 *  the task (the event will be "completed" once all the processors finish running). 
+	/**
+	 *  Triggers tasks executing Processor (and potentially it's children) and returns the task graph event representing
+	 *  the task (the event will be "completed" once all the processors finish running).
 	 *  @param OnDoneNotification will be called after all the processors are done, just after flushing the command buffer.
 	 *  @param OnPreCommandFlushNotification will be called after all the processors are done, just before flushing the command buffer.
 	 */

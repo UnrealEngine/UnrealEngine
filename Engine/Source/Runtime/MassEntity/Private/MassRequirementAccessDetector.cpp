@@ -9,7 +9,7 @@
 namespace UE::Mass::Private
 {
 	bool bTrackRequirementsAccess = false;
-	
+
 	FAutoConsoleVariableRef CVarTrackRequirementsAccess(TEXT("mass.debug.TrackRequirementsAccess"), bTrackRequirementsAccess
 		, TEXT("Enables Mass processing debugging mode where we monitor thread-safety of query requirements access."));
 } // namespace UE::Mass::Private
@@ -38,7 +38,7 @@ void FMassRequirementAccessDetector::RequireAccess(const FMassEntityQuery& Query
 	{
 		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::AcquireReadAccess);
 		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::AcquireWriteAccess);
-		
+
 		Acquire(Query.FragmentRequirements);
 		Acquire(Query.ChunkFragmentRequirements);
 		Acquire(Query.ConstSharedFragmentRequirements);

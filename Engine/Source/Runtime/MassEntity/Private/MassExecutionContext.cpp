@@ -191,8 +191,8 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 }
 
 UWorld* FMassExecutionContext::GetWorld() const
-{ 
-	return EntityManager->GetWorld(); 
+{
+	return EntityManager->GetWorld();
 }
 
 bool FMassExecutionContext::BindLinkedEntity()
@@ -263,7 +263,7 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 	FMassEntityManager& EntityManagerRef = GetEntityManagerChecked();
 
 	RuntimeData.bCheckProcessorBreaks = FMassDebugger::HasAnyProcessorBreakpoints(EntityManagerRef, DebugGetProcessor());
-	
+
 	if (UNLIKELY(FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef)))
 	{
 		auto CheckFragmentRequirement = [&RuntimeData, &EntityManagerRef](TConstArrayView<FMassFragmentRequirementDescription> Requirements) -> void
@@ -273,7 +273,7 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 					if (Req.AccessMode == EMassFragmentAccess::ReadWrite &&
 						FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef, Req.StructType))
 					{
-						if (ensureMsgf(RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxFragmentBreakpointCount, 
+						if (ensureMsgf(RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxFragmentBreakpointCount,
 							TEXT("Fragment write breakpoint count limit exceeded for this query.")))
 						{
 							RuntimeData.FragmentTypesToBreakOn[RuntimeData.BreakFragmentsCount++] = Req.StructType;
@@ -421,14 +421,14 @@ FMassExecutionContext::FEntityIterator::FEntityIterator()
 	: ExecutionContext(FMassExecutionContext::GetDummyInstance())
 	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
 {
-	
+
 }
 
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext)
 	: ExecutionContext(InExecutionContext)
 	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
 {
-	
+
 }
 
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime)

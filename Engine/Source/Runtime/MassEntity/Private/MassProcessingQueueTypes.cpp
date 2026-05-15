@@ -127,7 +127,7 @@ namespace UE::Mass
 		{
 			DataAccess.IndirectWritesElements += Composition;
 		}
-		
+
 		DataAccess.WritesSubsystems = Processor->GetProcessorRequirements().GetRequiredMutableSubsystems();
 		DataAccess.ReadsSubsystems = Processor->GetProcessorRequirements().GetRequiredConstSubsystems() + DataAccess.WritesSubsystems;
 
@@ -141,7 +141,7 @@ namespace UE::Mass
 			QueryInfos[QueryIndex].DataAccess.IndirectReadsElements = Processor->OwnedQueries[QueryIndex]->GetIndirectReadOnlyFragments() + QueryInfos[QueryIndex].DataAccess.IndirectWritesElements;
 			QueryInfos[QueryIndex].DataAccess.WritesSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredMutableSubsystems();
 			QueryInfos[QueryIndex].DataAccess.ReadsSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredConstSubsystems() + QueryInfos[QueryIndex].DataAccess.WritesSubsystems;
-			
+
 			if (bAggregateRequirements)
 			{
 				DataAccess.Add(QueryInfos[QueryIndex].DataAccess);
@@ -589,7 +589,7 @@ namespace UE::Mass
 
 		LOG_PROC_WORKER(TEXT("ExecuteProcessor: Processor CallExecute complete. Proc=%p"), RunningProcessor);
 		check(ChunksRemaining.load() == 0);
-		
+
 		FQueuedProcessor* CompletedProcessor = RunningProcessor;
 #if WITH_MASSENTITY_DEBUG
 		DebugCurrentExecutionContext = nullptr;
@@ -697,7 +697,7 @@ namespace UE::Mass
 		}
 
 		LOG_PROC_WORKER(TEXT("ProcessChunks: Chunks complete, waiting for main processor resource lock. Proc=%p"), RunningProcessor);
-		
+
 		// Chunks are all processed, so re-acquire lock for processor requirements
 		if (GlobalChunkContentionIndex == INDEX_NONE)
 		{
@@ -708,7 +708,7 @@ namespace UE::Mass
 			OwningQueue.ReleaseAndReserve(GlobalChunkContentionIndex, RunningProcessor->ContentionIndex);
 			GlobalChunkContentionIndex = INDEX_NONE;
 		}
-		
+
 		if (!bInlineExecution)
 		{
 			// Chunk workers might have run on a different thread using this command buffer.
@@ -790,7 +790,7 @@ namespace UE::Mass
 		Other.QueryInfo = nullptr;
 		Other.OwningProcessorWorker = nullptr;
 	}
-	
+
 	void FProcessorWorker::AssignProcessor(FQueuedProcessor* QueuedProcessor)
 	{
 		LOG_PROC_WORKER(TEXT("Processor Assigned: Processor=%s"), *QueuedProcessor->Processor->GetProcessorName());

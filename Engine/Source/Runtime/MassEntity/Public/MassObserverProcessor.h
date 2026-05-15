@@ -15,7 +15,7 @@ namespace UE::Mass::ObserverManager
 
 /**
  * Instances of the type will be fed into FMassRuntimePipeline.AuxData and at execution time will
- * be available to observer processors via FMassExecutionContext.GetAuxData() 
+ * be available to observer processors via FMassExecutionContext.GetAuxData()
  */
 USTRUCT()
 struct FMassObserverExecutionContext
@@ -25,7 +25,7 @@ struct FMassObserverExecutionContext
 	FMassObserverExecutionContext() = default;
 	FMassObserverExecutionContext(const EMassObservedOperation InOperation, const TArrayView<const UScriptStruct*> InTypesInOperation)
 		: Operation(InOperation), TypesInOperation(InTypesInOperation)
-	{	
+	{
 	}
 
 	EMassObservedOperation GetOperationType() const

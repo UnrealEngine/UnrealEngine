@@ -28,7 +28,7 @@ namespace UE::Mass
 
 	namespace Private
 	{
-		/** 
+		/**
 		 * A helper function calling PostInitialize and OnWorldBeginPlay for the given subsystem, provided the world has already begun play.
 		 * @see UMassSubsystemBase::HandleLateCreation for more detail
 		 */
@@ -72,7 +72,7 @@ bool UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(UObject* Outer)
 	return UE::Mass::Private::bRuntimeSubsystemsEnabled;
 }
 
-bool UMassSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const 
+bool UMassSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(Outer) && Super::ShouldCreateSubsystem(Outer);
 }

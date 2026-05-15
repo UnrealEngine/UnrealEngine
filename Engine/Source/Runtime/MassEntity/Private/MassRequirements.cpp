@@ -237,7 +237,7 @@ FORCEINLINE void FMassFragmentRequirements::CacheProperties() const
 			&& RequiredOptionalSharedFragments.IsEmpty()
 			&& RequiredOptionalConstSharedFragments.IsEmpty());
 
-		bHasSparseRequirements = !(RequiredAllSparseElements.IsEmpty() 
+		bHasSparseRequirements = !(RequiredAllSparseElements.IsEmpty()
 			&& RequiredAnySparseElements.IsEmpty()
 			&& RequiredNoneSparseElements.IsEmpty());
 
@@ -295,7 +295,7 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchet
 
 	return DoesArchetypeMatchRequirements(Archetype->GetCompositionBitSet());
 }
-	
+
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const
 {
 	CacheProperties();
@@ -310,7 +310,7 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElemen
 			return ArchetypeCompositionBitSet.HasAll(RequiredAllFragments)
 				&& ArchetypeCompositionBitSet.HasAll(RequiredAllTags)
 				&& ArchetypeCompositionBitSet.HasAll(RequiredAllChunkFragments | RequiredAllSharedFragments | RequiredAllConstSharedFragments)
-				&& ((RequiredAnyFragments.IsEmpty() && RequiredAnyTags.IsEmpty()) 
+				&& ((RequiredAnyFragments.IsEmpty() && RequiredAnyTags.IsEmpty())
 					|| ArchetypeCompositionBitSet.HasAny(RequiredAnyFragments | RequiredAnyTags));
 		}
 		else if (bHasOptionalRequirements)
@@ -340,7 +340,7 @@ void FMassFragmentRequirements::ExportRequirements(FMassExecutionRequirements& O
 	OutRequirements.RequiredNoneTags += RequiredNoneTags;
 	// not exporting optional tags by design
 
-	// we treat all sparse elements access as ReadWrite, at the moment. 
+	// we treat all sparse elements access as ReadWrite, at the moment.
 	OutRequirements.SparseElements.Write += RequiredAllSparseElements;
 	OutRequirements.SparseElements.Write += RequiredAnySparseElements;
 	OutRequirements.SparseElements.Write += RequiredOptionalSparseElements;

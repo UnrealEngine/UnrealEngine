@@ -57,7 +57,7 @@ private:
 	TMap<TObjectPtr<const UScriptStruct>, FMassRuntimePipeline> Container;
 };
 
-/** 
+/**
  * A type that encapsulates logic related to notifying interested parties of entity composition changes. Upon creation it
  * reads information from UMassObserverRegistry and instantiates processors interested in handling given fragment
  * type addition or removal.
@@ -138,13 +138,13 @@ struct FMassObserverManager
 	/** @return whether there are observers watching affected elements */
 	bool OnPreCompositionRemoved(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
-		return OnPreCompositionRemoved(Entity, Composition.GetElementsBitSet()); 
+		return OnPreCompositionRemoved(Entity, Composition.GetElementsBitSet());
 	}
 
 protected:
 	/**
 	 * helper struct for holding either a single entity handle or an archetype collection reference.
-	 * The type is highly transient, do not store instances of it. Its only function is to 
+	 * The type is highly transient, do not store instances of it. Its only function is to
 	 * allow us to have a single OnCompositionChange implementation rather than having two separate
 	 * implementations, one for entity handle, the other for archetype collection.
 	 */
@@ -156,12 +156,12 @@ protected:
 		explicit FCollectionRefOrHandle(FMassEntityHandle InEntityHandle)
 			: EntityHandle(InEntityHandle)
 			, EntityCollection(DummyCollection)
-		{	
+		{
 		}
 
 		explicit FCollectionRefOrHandle(const FMassArchetypeEntityCollection& InEntityCollection)
 			: EntityCollection(InEntityCollection)
-		{	
+		{
 		}
 
 		FMassEntityHandle EntityHandle;
@@ -239,7 +239,7 @@ protected:
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	TSharedPtr<FCreationContext> GetCreationContext() const;
-	
+
 	//-----------------------------------------------------------------------------
 	// Observers locking logic
 	//-----------------------------------------------------------------------------
@@ -248,10 +248,10 @@ protected:
 	/**
 	 * Resumes observer triggering. All notifications collected in lock's BufferedNotifications will be processed at this point.
 	 *
-	 * Note that due to all the notifications being sent our are being sent post-factum the "OnPreRemove" 
+	 * Note that due to all the notifications being sent our are being sent post-factum the "OnPreRemove"
 	 * observers won't be able to access the data being removed, since the remove operation has already been performed.
 	 * All the instances of removal-observers being triggered will be logged.
-	 * 
+	 *
 	 * Intended to be called automatically by ~FObserverLock
 	 */
 	MASSENTITY_API void ResumeExecution(FObserverLock& LockBeingReleased);
@@ -272,9 +272,9 @@ protected:
 
 	FDelegateHandle ModulesUnloadedHandle;
 
-	/** 
-	 * The owning EntityManager. No need for it to be a UPROPERTY since by design we don't support creation of 
-	 * FMassObserverManager outside a FMassEntityManager instance 
+	/**
+	 * The owning EntityManager. No need for it to be a UPROPERTY since by design we don't support creation of
+	 * FMassObserverManager outside a FMassEntityManager instance
 	 */
 	FMassEntityManager& EntityManager;
 

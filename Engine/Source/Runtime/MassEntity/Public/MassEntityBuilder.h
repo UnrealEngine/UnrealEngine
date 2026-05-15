@@ -36,7 +36,7 @@ namespace UE::Mass
  * 		FEntityBuilder Builder(EntityManager);
  * 		Builder.Add<FTransformFragment>(FTransform(FVector(100, 200, 300)))
  * 			.Commit();	// the entity gets reserved and built by this call
- * } 
+ * }
  *
  * {
  *     FEntityBuilder Builder(EntityManager);
@@ -99,7 +99,7 @@ struct FEntityBuilder
 
 	/**
 	 * Finalizes the creation of the entity with the specified fragments and configurations.
-	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
+	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction.
 	 */
 	UE_API FMassEntityHandle Commit();
 
@@ -153,7 +153,7 @@ struct FEntityBuilder
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
-	 * If a fragment of the given type already exists then it will be overriden and its reference returned.
+	 * If a fragment of the given type already exists then it will be overridden and its reference returned.
 	 * @return A reference to the added fragment.
 	 */
 	template<typename T, typename... TArgs>
@@ -286,27 +286,27 @@ private:
 	/** stores optional FMassArchetypeCreationParams, that will be used if the target archetype doesn't exist yet */
 	FMassArchetypeCreationParams ArchetypeCreationParams;
 
-	template<CFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
-	{ 
-		return Fragments; 
+	template<CFragment T>
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal()
+	{
+		return Fragments;
 	}
 
-	template<CSharedFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
+	template<CSharedFragment T>
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal()
 	{
-		// Resetting the cached shared values because this function is always called 
+		// Resetting the cached shared values because this function is always called
 		// with the intent to modify the contents of SharedFragments, invalidating the
-		// cached data anyway 
+		// cached data anyway
 		CachedSharedFragmentValues.Reset();
-		return SharedFragments; 
+		return SharedFragments;
 	}
 
-	template<CConstSharedFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
+	template<CConstSharedFragment T>
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal()
 	{
 		CachedSharedFragmentValues.Reset();
-		return ConstSharedFragments; 
+		return ConstSharedFragments;
 	}
 
 	/** Releases reserved handle if it has not been committed yet */
@@ -343,7 +343,7 @@ struct FScopedEntityBuilder : FEntityBuilder
 	template<typename... TArgs>
 	FScopedEntityBuilder(TArgs&&... InArgs)
 		: FEntityBuilder(Forward<TArgs>(InArgs)...)
-	{	
+	{
 	}
 
 	~FScopedEntityBuilder()

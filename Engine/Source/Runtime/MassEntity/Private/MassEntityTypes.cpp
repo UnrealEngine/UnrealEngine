@@ -51,7 +51,7 @@ int32 FMassArchetypeCompositionDescriptor::CountStoredTypes() const
 
 void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& Ar) const
 {
-#if WITH_MASSENTITY_DEBUG 
+#if WITH_MASSENTITY_DEBUG
 	if (ElementsBitSet.IsEmpty())
 	{
 		Ar.Logf(TEXT("Empty"));
@@ -143,7 +143,7 @@ uint32 FMassArchetypeSharedFragmentValues::CalculateHash() const
 		return 0;
 	}
 
-	// Fragments are not part of the uniqueness 
+	// Fragments are not part of the uniqueness
 	uint32 Hash = 0;
 	for (const FConstSharedStruct& Fragment : ConstSharedFragments)
 	{

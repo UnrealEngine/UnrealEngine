@@ -8,7 +8,7 @@
 #define UE_API MASSENTITY_API
 
 
-/** 
+/**
  * A common parent for Mass's per-module settings.
  * Classes extending this class will automatically get registered
  * with the Mass Settings and show under its section in Project Settings.

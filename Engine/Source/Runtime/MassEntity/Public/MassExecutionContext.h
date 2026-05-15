@@ -48,7 +48,7 @@ private:
 	friend FMassArchetypeData;
 
 	template< typename ViewType >
-	struct TFragmentView 
+	struct TFragmentView
 	{
 		FMassFragmentRequirementDescription Requirement;
 		ViewType FragmentView;
@@ -93,11 +93,11 @@ private:
 	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment.
 	TSharedPtr<FMassCommandBuffer> DeferredCommandBuffer;
 	TArrayView<FMassEntityHandle> EntityListView;
-	
-	/** If set this indicates the exact archetype and its chunks to be processed. 
+
+	/** If set this indicates the exact archetype and its chunks to be processed.
 	 *  @todo this data should live somewhere else, preferably be just a parameter to Query.ForEachEntityChunk function */
 	FMassArchetypeEntityCollection EntityCollection;
-	
+
 	/** @todo rename to "payload" */
 	FInstancedStruct AuxData;
 	float DeltaTimeSeconds = 0.0f;
@@ -141,7 +141,7 @@ private:
 
 	EMassExecutionContextType ExecutionType = EMassExecutionContextType::Local;
 
-	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism 
+	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism
 	 * is mainly utilized to avoid numerous small flushes in favor of fewer larger ones. */
 	bool bFlushDeferredCommands = true;
 
@@ -284,7 +284,7 @@ public:
 		{
 			++EntityIndex;
 #if WITH_MASSENTITY_DEBUG
-			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0) 
+			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0)
 				&& EntityIndex < NumEntities)
 			{
 				TestBreakpoints();
@@ -317,7 +317,7 @@ public:
 		FEntityIterator& operator=(FEntityIterator&&) = delete;
 		/**
 		 * Iterator copying is disabled to avoid additional checks to detect if entity chunk being iterated on changed.
-		 * This decision is to be reconsidered when valid iterator-copying scenarios emerge. 
+		 * This decision is to be reconsidered when valid iterator-copying scenarios emerge.
 		 */
 		FEntityIterator(const FEntityIterator&) = delete;
 
@@ -375,7 +375,7 @@ public:
 			} while (EntityIndex < NumEntities && ExecutionContext.ExecuteSparseElementsFilter(*this) == false);
 
 #if WITH_MASSENTITY_DEBUG
-			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0) 
+			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0)
 				&& EntityIndex < NumEntities)
 			{
 				TestBreakpoints();
@@ -543,7 +543,7 @@ public:
 		MASS_CHECK_IF_READWRITE(FoundChunkFragmentData);
 		return FoundChunkFragmentData ? FoundChunkFragmentData->FragmentView.GetPtr<T>() : static_cast<T*>(nullptr);
 	}
-	
+
 	template<typename T>
 	T& GetMutableChunkFragment()
 	{
@@ -561,7 +561,7 @@ public:
 		const FChunkFragmentView* FoundChunkFragmentData = ChunkFragmentViews.FindByPredicate([Type](const FChunkFragmentView& Element) { return Element.Requirement.StructType == Type; } );
 		return FoundChunkFragmentData ? FoundChunkFragmentData->FragmentView.GetPtr<T>() : static_cast<const T*>(nullptr);
 	}
-	
+
 	template<typename T>
 	const T& GetChunkFragment() const
 	{
@@ -576,7 +576,7 @@ public:
 		const FConstSharedFragmentView* FoundSharedFragmentData = ConstSharedFragmentViews.FindByPredicate([&SharedFragmentType](const FConstSharedFragmentView& Element) { return Element.Requirement.StructType == &SharedFragmentType; });
 		return FoundSharedFragmentData ? FoundSharedFragmentData->FragmentView.GetMemory() : nullptr;
 	}
-	
+
 	template<typename T>
 	const T* GetConstSharedFragmentPtr() const
 	{
@@ -656,7 +656,7 @@ public:
 		return TConstArrayView<FMassFragment>(static_cast<const FMassFragment*>(View->FragmentView.GetData()), View->FragmentView.Num());
 	}
 
-	TArrayView<FMassFragment> GetMutableFragmentView(const UScriptStruct* FragmentType) 
+	TArrayView<FMassFragment> GetMutableFragmentView(const UScriptStruct* FragmentType)
 	{
 		const FFragmentView* View = FragmentViews.FindByPredicate([FragmentType](const FFragmentView& Element) { return Element.Requirement.StructType == FragmentType; });
 		MASS_CHECK_IF_VALID(View, FragmentType);
@@ -803,7 +803,7 @@ public:
 
 		FStructView SparseElementView = GetSparseElementInternal(ElementType, EntityIterator.GetEntityHandle());
 		return SparseElementView.GetPtr<TFragmentBase>();
-	}	
+	}
 
 	FStructView GetMutableSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
 	{
@@ -862,7 +862,7 @@ public:
 	{
 		return AuxData;
 	}
-	
+
 	template<typename TFragment>
 	bool ValidateAuxDataType() const
 	{
@@ -887,7 +887,7 @@ public:
 
 	/**
 	* Validates creation request by the active FMassEntityCreationRequirements and creates an entity
-	* of the declared archetype. Will assert on validation failure. 
+	* of the declared archetype. Will assert on validation failure.
 	*/
 	MASSENTITY_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
 	MASSENTITY_API void BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
@@ -913,13 +913,13 @@ public:
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
-	/** 
+	/**
 	 * Processes SubsystemRequirements to fetch and cache all the indicated subsystems. If a UWorld is required to fetch
 	 * a specific subsystem then the one associated with the stored EntityManager will be used.
 	 *
-	 * @param SubsystemRequirements indicates all the subsystems that are expected to be accessed. Requesting a subsystem 
+	 * @param SubsystemRequirements indicates all the subsystems that are expected to be accessed. Requesting a subsystem
 	 *	not indicated by the SubsystemRequirements will result in a failure.
-	 * 
+	 *
 	 * @return `true` if all required subsystems have been found, `false` otherwise.
 	 */
 	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);

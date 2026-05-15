@@ -8,7 +8,7 @@
 #include "MassChildOf.generated.h"
 
 #define UE_API MASSENTITY_API
- 
+
 namespace UE::Mass::Relations
 {
 	extern UE_API FTypeHandle ChildOfHandle;

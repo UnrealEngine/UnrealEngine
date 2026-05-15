@@ -130,7 +130,7 @@ struct FMassPhaseProcessorConfigurationHelper
 	{
 	}
 
-	/** 
+	/**
 	 * @param InWorldExecutionFlags - provide EProcessorExecutionFlags::None to let underlying code decide
 	 */
 	MASSENTITY_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
@@ -153,13 +153,13 @@ struct FMassPhaseProcessorConfigurationHelper
 		, FMassProcessorDependencySolver::FResult* OutOptionalResult = nullptr);
 };
 
-/** 
+/**
  * MassProcessingPhaseManager owns separate FMassProcessingPhase instances for every ETickingGroup. When activated
- * via Start function it registers and enables the FMassProcessingPhase instances which themselves are tick functions 
- * that host UMassCompositeProcessor which they trigger as part of their Tick function. 
+ * via Start function it registers and enables the FMassProcessingPhase instances which themselves are tick functions
+ * that host UMassCompositeProcessor which they trigger as part of their Tick function.
  * MassProcessingPhaseManager serves as an interface to said FMassProcessingPhase instances and allows initialization
- * with collections of processors (via Initialize function) as well as registering arbitrary functions to be called 
- * when a particular phase starts or ends (via GetOnPhaseStart and GetOnPhaseEnd functions). 
+ * with collections of processors (via Initialize function) as well as registering arbitrary functions to be called
+ * when a particular phase starts or ends (via GetOnPhaseStart and GetOnPhaseEnd functions).
  */
 struct FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
 {
@@ -189,7 +189,7 @@ public:
 		return ProcessingPhases[static_cast<uint8>(Phase)].OnPhaseEnd;
 	}
 
-	/** 
+	/**
 	 *  Populates hosted FMassProcessingPhase instances with Processors read from MassEntitySettings configuration.
 	 *  Calling this function overrides previous configuration of Phases.
 	 */
@@ -201,11 +201,11 @@ public:
 	MASSENTITY_API const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent
 		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
 
-	/** 
+	/**
 	 *  Stores EntityManager associated with given world's MassEntitySubsystem and kicks off phase ticking.
 	 */
 	MASSENTITY_API void Start(UWorld& World);
-	
+
 	/**
 	 *  Stores InEntityManager as the entity manager. It also kicks off phase ticking if the given InEntityManager is tied to a UWorld.
 	 */
@@ -218,10 +218,10 @@ public:
 
 	/**
 	 * Determine if this Phase Manager is currently paused.
-	 * 
+	 *
 	 * While paused, phases will transition as usual, but processors
 	 * will not be executed.
-	 * 
+	 *
 	 * @return True if this PhaseManager is currently paused; else False
 	 */
 	bool IsPaused() const;
@@ -294,7 +294,7 @@ protected:
 
 	friend FMassProcessingPhase;
 
-	/** 
+	/**
 	 *  Called by the given Phase at the very start of its execution function (the FMassProcessingPhase::ExecuteTick),
 	 *  even before the FMassProcessingPhase.OnPhaseStart broadcast delegate
 	 */
@@ -370,7 +370,7 @@ inline TConstArrayView<FMassProcessingPhaseManager::FPhaseGraphBuildState> FMass
 }
 #endif // WITH_MASSENTITY_DEBUG
 
-inline bool FMassProcessingPhaseManager::IsPaused() const 
+inline bool FMassProcessingPhaseManager::IsPaused() const
 {
-	return bIsPaused; 
+	return bIsPaused;
 }

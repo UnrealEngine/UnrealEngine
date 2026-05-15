@@ -114,7 +114,7 @@ void CreateEntityCollections(const FMassEntityManager& EntityManager, const TCon
 				Archetype = LocalArchetype;
 				PerArchetypeEntities = &ArchetypeToEntities.FindOrAdd(Archetype);
 			}
-			
+
 			PerArchetypeEntities->Add(Entity);
 		}
 	}

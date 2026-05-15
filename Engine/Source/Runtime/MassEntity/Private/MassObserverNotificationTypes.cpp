@@ -53,7 +53,7 @@ namespace UE::Mass::ObserverManager
 	//-----------------------------------------------------------------------------
 	FCreationContext::FCreationContext()
 		: Lock(Private::GetDummyObserverLock())
-	{	
+	{
 	}
 
 	FCreationContext::~FCreationContext()
@@ -100,8 +100,8 @@ namespace UE::Mass::ObserverManager
 		return OutCollections;
 	}
 
-	bool FCreationContext::DebugAreEntityCollectionsUpToDate() const 
-	{ 
+	bool FCreationContext::DebugAreEntityCollectionsUpToDate() const
+	{
 		if (CreationHandle.IsSet())
 		{
 			const FBufferedNotification& Notification = Lock->GetCreationNotification(CreationHandle);

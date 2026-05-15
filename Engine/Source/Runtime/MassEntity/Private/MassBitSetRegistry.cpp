@@ -11,7 +11,7 @@ namespace UE::Mass
 				{
 					return UE::Mass::IsA<FMassFragment>(Struct);
 				})
-	{	
+	{
 	}
 
 	template<>
@@ -21,6 +21,6 @@ namespace UE::Mass
 				{
 					return UE::Mass::IsA<FMassTag>(Struct);
 				})
-	{	
+	{
 	}
 } // namespace UE::Mass

@@ -24,7 +24,7 @@ namespace UE::Mass
 		explicit FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		explicit FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		MASSENTITY_API ~FProcessingContext();
-		
+
 		[[nodiscard]] FMassExecutionContext& GetExecutionContext() &;
 		[[nodiscard]] FMassExecutionContext&& GetExecutionContext() &&;
 		bool GetWillFlushCommands() const;
@@ -43,12 +43,12 @@ namespace UE::Mass
 
 		FInstancedStruct AuxData;
 
-		/** 
-		 * If set to "true" the MassExecutor will flush commands at the end of given execution function. 
+		/**
+		 * If set to "true" the MassExecutor will flush commands at the end of given execution function.
 		 * If "false" the caller is responsible for manually flushing the commands.
 		 */
 		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext.bFlushCommandBuffer has been deprecated. Set it via the constructor instead, read via the GetWillFlushCommands getter.")
-		bool bFlushCommandBuffer = true; 
+		bool bFlushCommandBuffer = true;
 
 		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext's CommandBuffer has been deprecated. Use SetCommandBuffer()")
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
@@ -74,7 +74,7 @@ namespace UE::Mass
 		, DeltaSeconds(InDeltaSeconds)
 		, bFlushCommandBuffer(bInFlushCommandBuffer)
 	{
-		
+
 	}
 
 	inline FProcessingContext::FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds, const bool bInFlushCommandBuffer)
@@ -82,13 +82,13 @@ namespace UE::Mass
 		, DeltaSeconds(InDeltaSeconds)
 		, bFlushCommandBuffer(bInFlushCommandBuffer)
 	{
-		
+
 	}
 
 	inline FProcessingContext::FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds, const bool bInFlushCommandBuffer)
 		: FProcessingContext(InEntityManager.ToSharedRef(), InDeltaSeconds, bInFlushCommandBuffer)
 	{
-		
+
 	}
 
 	inline FMassExecutionContext& FProcessingContext::GetExecutionContext() &
@@ -103,7 +103,7 @@ namespace UE::Mass
 			}
 
 			ExecutionContextPtr->SetDeferredCommandBuffer(CommandBuffer);
-			
+
 			ExecutionContextPtr->SetFlushDeferredCommands(false);
 			ExecutionContextPtr->SetAuxData(AuxData);
 			ExecutionContextPtr->SetExecutionType(EMassExecutionContextType::Processor);

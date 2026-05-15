@@ -24,7 +24,7 @@ FORCEINLINE void ExecuteProcessors(FMassEntityManager& EntityManager, TArrayView
 
 void Run(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext)
 {
-	if (!ensure(ProcessingContext.GetDeltaSeconds() >= 0.f) 
+	if (!ensure(ProcessingContext.GetDeltaSeconds() >= 0.f)
 		|| !ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE))
 	{
 		return;
@@ -149,7 +149,7 @@ struct FMassExecutorDoneTask
 		{
 			OnPreCommandFlushNotification();
 		}
-		
+
 		ExecutionContext.SetFlushDeferredCommands(true);
 		ExecutionContext.FlushDeferred();
 		OnDoneNotification();
@@ -224,7 +224,7 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 	TSharedPtr<FMassEntityManager> EntityManager = ProcessingContext.EntityManager;
 
 	// We need to transfer ProcessingContext's ExecutionContext - otherwise ProcessingContext's destructor will attempt
-	// flushing stored commands. 
+	// flushing stored commands.
 	FMassExecutionContext ExecutionContext = MoveTemp(ProcessingContext).GetExecutionContext();
 
 	FGraphEventRef DispatchEvent;

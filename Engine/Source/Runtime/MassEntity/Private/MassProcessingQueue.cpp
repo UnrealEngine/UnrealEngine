@@ -164,7 +164,7 @@ namespace UE::Mass
 		}
 
 		//@todo: Command buffers need to be merged to sort them, but it would probably be faster to
-			//	 sort them in place and process the commands directly. This would need a multi-container 
+			//	 sort them in place and process the commands directly. This would need a multi-container
 			//	 sort method.
 		if (&ExecutionContext.Defer() != &EntityManager.Defer())
 		{
@@ -295,7 +295,7 @@ namespace UE::Mass
 		// Calculated from "ProcessChunksBefore" or "ProcessChunksAfter"
 		if (InChunk.RemainingDependencyCount > 0)
 		{
-			return false; 
+			return false;
 		}
 
 		const bool bActive = ActiveChunkContentionTracker.TryAcquireAccess(InChunk, DirectChunkContentionIndex);
@@ -584,7 +584,7 @@ namespace UE::Mass
 		for (int32 ProcessorIndex = 0; ProcessorIndex < ProcessorQueue.Num(); ++ProcessorIndex)
 		{
 			UMassProcessor* const Processor = ProcessorQueue[ProcessorIndex].Processor;
-			
+
 			const FMassProcessorExecutionOrder& Order = Processor->GetExecutionOrder();
 			for (const FName& BeforeName : Order.ExecuteBefore)
 			{
@@ -714,7 +714,7 @@ namespace UE::Mass
 					for (int32 QueryIndexB = 0; QueryIndexB < QueuedProcessorB.QueryCount; ++QueryIndexB)
 					{
 						// init mutual cross-chunk contention for each query owned by ProcessorB vs each query owned by ProcessorA
-						// "cross-chunk contention" means there's contention even if the chunks are different (indirect access, subsytems, etc)
+						// "cross-chunk contention" means there's contention even if the chunks are different (indirect access, subsystems, etc)
 						QueuedProcessorA.InitCrossChunkWriteContention(ContentionMatrix, QueryIndexA, QueuedProcessorB, QueryIndexB);
 
 						// init mutual chunk contention for each query owned by ProcessorB vs each query owned by ProcessorA

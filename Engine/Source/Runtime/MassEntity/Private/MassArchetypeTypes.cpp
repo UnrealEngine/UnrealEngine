@@ -42,7 +42,7 @@ bool FMassArchetypeVersionedHandle::IsUpToDate() const
 }
 
 //-----------------------------------------------------------------------------
-// FMassArchetypeEntityCollection 
+// FMassArchetypeEntityCollection
 //-----------------------------------------------------------------------------
 FORCEINLINE FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeEntityCollection::CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
 {
@@ -77,7 +77,7 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 
 	const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(InArchetype);
 
-	// InEntities has a real chance of not being sorted by AbsoluteIndex. We gotta fix that to optimize how we process the data 
+	// InEntities has a real chance of not being sorted by AbsoluteIndex. We gotta fix that to optimize how we process the data
 	TArray<int32> TrueIndices;
 	TrueIndices.AddUninitialized(InEntities.Num());
 	int32 NumValidEntities = 0;
@@ -114,7 +114,7 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 #if DO_GUARD_SLOW
 	if (DuplicatesHandling == NoDuplicates)
 	{
-		// ensure there are no duplicates. 
+		// ensure there are no duplicates.
 		int32 PrevIndex = TrueIndices[0];
 		for (int j = 1; j < TrueIndices.Num(); ++j)
 		{
@@ -140,7 +140,7 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 				const int32 Num = TrueIndices.Num();
 				int Skip = 0;
 				while ((j + ++Skip) < Num && TrueIndices[j + Skip] == PrevIndex);
-				
+
 				TrueIndices.RemoveAt(j, Skip, EAllowShrinking::No);
 				--j;
 				continue;
@@ -155,13 +155,13 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
 	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
 	, Archetype(InArchetype)
-{	
+{
 }
 
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle)
 	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
 	, Archetype(MoveTemp(InArchetype))
-{	
+{
 }
 
 void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32> TrueIndices)
@@ -171,7 +171,7 @@ void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32>
 	const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(Archetype);
 	const int32 NumEntitiesPerChunk = ArchetypeData ? ArchetypeData->GetNumEntitiesPerChunk() : MAX_int32;
 
-	// the following block of code is splitting up sorted AbsoluteIndices into 
+	// the following block of code is splitting up sorted AbsoluteIndices into
 	// continuous chunks
 	int32 ChunkEnd = INDEX_NONE;
 	FArchetypeEntityRange DummyChunk;
@@ -180,7 +180,7 @@ void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32>
 	int32 PrevAbsoluteIndex = INDEX_NONE;
 	for (const int32 Index : TrueIndices)
 	{
-		// if run across a chunk border or run into an index discontinuity 
+		// if run across a chunk border or run into an index discontinuity
 		if (Index >= ChunkEnd || Index != (PrevAbsoluteIndex + 1))
 		{
 			SubChunkPtr->Length = SubchunkLen;
@@ -211,7 +211,7 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(TSharedPtr<FMassArchetypeData>& InArchetype, const EInitializationType Initialization)
 	: Archetype(FMassArchetypeHelper::ArchetypeHandleFromData(InArchetype))
-{	
+{
 	if (Initialization == EInitializationType::GatherAll)
 	{
 		check(InArchetype.IsValid());
@@ -271,7 +271,7 @@ bool FMassArchetypeEntityCollection::ExportEntityHandles(TArray<FMassEntityHandl
 
 bool FMassArchetypeEntityCollection::DoesContainOverlappingRanges(FConstEntityRangeArrayView Ranges)
 {
-	for (int RangeIndex = 1; RangeIndex < Ranges.Num(); ++RangeIndex) 
+	for (int RangeIndex = 1; RangeIndex < Ranges.Num(); ++RangeIndex)
 	{
 		if (Ranges[RangeIndex-1].IsOverlapping(Ranges[RangeIndex]))
 		{
@@ -367,10 +367,10 @@ void FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(co
 			// using Unsafe since we just checked that the entity is valid
 			const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntityUnsafe(Entity);
 			const FMassArchetypeData* ArchetypePtr = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle);
-		
+
 			// @todo if FMassArchetypeHandle used indices the look up would be a lot faster
 			int32 ArchetypeIndex = INDEX_NONE;
-		
+
 			if (Archetypes.Find(FArchetypeInfo{ ArchetypeHandle, 0 }, ArchetypeIndex) == false)
 			{
 				ArchetypeIndex = Archetypes.Add({ ArchetypeHandle, 0 });
@@ -380,9 +380,9 @@ void FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(co
 		}
 		else
 		{
-			// for invalid entities we create an entry that will result in all of them batched together 
-			// (due to having the same archetype index, INDEX_NONE). Since the main logic loop below relies on entries 
-			// in Archetypes and the "invalid" EntityData doesn't correspond to any, all the invalid entities 
+			// for invalid entities we create an entry that will result in all of them batched together
+			// (due to having the same archetype index, INDEX_NONE). Since the main logic loop below relies on entries
+			// in Archetypes and the "invalid" EntityData doesn't correspond to any, all the invalid entities
 			// will be silently filtered out.
 			EntityData[i] = FEntityInArchetype();
 			UE_LOGF(LogMass, Warning, "%s: Invalid entity handle passed in. Ignoring it, but check your code to make sure you don't mix synchronous entity-mutating Mass API function calls with Mass commands"
@@ -422,18 +422,18 @@ void FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(co
 
 	if (bDuplicatesFound && (DuplicatesHandling == FMassArchetypeEntityCollection::FoldDuplicates))
 	{
-		// we cannot remove elements from Payload, since it's a view to existing data, we need to sort the data in 
+		// we cannot remove elements from Payload, since it's a view to existing data, we need to sort the data in
 		// such a way that all the duplicates end up at the end of the view. We can then ignore the appropriate
 		// number of elements.
-		
+
 		// processing Num - 1 elements since there's no point in checking the last one - there's nothing to compare it against
 		for (int32 EntryIndex = 0; EntryIndex < EntityData.Num() - 1; ++EntryIndex)
-		{	
+		{
 			FEntityInArchetype& Entry = EntityData[EntryIndex];
 			if (Entry.ArchetypeIndex == INDEX_NONE)
 			{
 				// we're reached INDEX_NONE archetypes, which are at the end of EntityData
-				// breaking since there's nothing more to process. 
+				// breaking since there's nothing more to process.
 				break;
 			}
 			else if (Entry != EntityData[EntryIndex + 1])

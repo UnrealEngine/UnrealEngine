@@ -82,15 +82,15 @@ namespace UE::Mass
 
 /**
  * The type responsible for hosting Entities managing Archetypes.
- * Entities are stored as FEntityData entries in a chunked array. 
- * Each valid entity is assigned to an Archetype that stored fragments associated with a given entity at the moment. 
- * 
+ * Entities are stored as FEntityData entries in a chunked array.
+ * Each valid entity is assigned to an Archetype that stored fragments associated with a given entity at the moment.
+ *
  * FMassEntityManager supplies API for entity creation (that can result in archetype creation) and entity manipulation.
- * Even though synchronized manipulation methods are available in most cases the entity operations are performed via a command 
+ * Even though synchronized manipulation methods are available in most cases the entity operations are performed via a command
  * buffer. The default command buffer can be obtained with a Defer() call. @see FMassCommandBuffer for more details.
- * 
- * FMassEntityManager are meant to be stored with a TSharedPtr or TSharedRef. Some of Mass API pass around 
- * FMassEntityManager& but programmers can always use AsShared() call to obtain a shared ref for a given manager instance 
+ *
+ * FMassEntityManager are meant to be stored with a TSharedPtr or TSharedRef. Some of Mass API pass around
+ * FMassEntityManager& but programmers can always use AsShared() call to obtain a shared ref for a given manager instance
  * (as supplied by deriving from TSharedFromThis<FMassEntityManager>).
  * IMPORTANT: if you create your own FMassEntityManager instance remember to call Initialize() before using it.
  */
@@ -105,7 +105,7 @@ struct FMassEntityManager : public TSharedFromThis<FMassEntityManager>, public F
 private:
 	// Index 0 is reserved so we can treat that index as an invalid entity handle
 	constexpr static int32 NumReservedEntities = 1;
-	
+
 public:
 	struct FScopedProcessing
 	{
@@ -155,9 +155,9 @@ public:
 	UE_API void PostInitialize();
 	UE_API void Deinitialize();
 
-	/** 
-	 * A special, relaxed but slower version of CreateArchetype functions that allows FragmentAngTagsList to contain 
-	 * both fragments and tags. 
+	/**
+	 * A special, relaxed but slower version of CreateArchetype functions that allows FragmentAngTagsList to contain
+	 * both fragments and tags.
 	 */
 	UE_API FMassArchetypeHandle CreateArchetype(TConstArrayView<const UScriptStruct*> FragmentsAndTagsList, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
@@ -165,22 +165,22 @@ public:
 	 * A special, relaxed but slower version of CreateArchetype functions that allows FragmentAngTagsList to contain
 	 * both fragments and tags. This version takes an original archetype and copies it layout, then appends any fragments and tags from the
 	 * provided list if they're not already in the original archetype.
-	 * 
+	 *
 	 * @param SourceArchetype The archetype where the composition will be copied from.
 	 * @param FragmentsAndTagsList The list of fragments and tags to add to the copied composition.
 	 */
 	UE_API FMassArchetypeHandle CreateArchetype(FMassArchetypeHandle SourceArchetype, TConstArrayView<const UScriptStruct*> FragmentsAndTagsList);
-	
+
 	/**
 	 * A special, relaxed but slower version of CreateArchetype functions that allows FragmentAngTagsList to contain
 	 * both fragments and tags. This version takes an original archetype and copies it layout, then appends any fragments and tags from the
 	 * provided list if they're not already in the original archetype.
-	 * 
+	 *
 	 * @param SourceArchetype The archetype where the composition will be copied from.
 	 * @param FragmentsAndTagsList The list of fragments and tags to add to the copied composition.
 	 * @param CreationParams Additional arguments used to create the new archetype.
 	 */
-	UE_API FMassArchetypeHandle CreateArchetype(FMassArchetypeHandle SourceArchetype, TConstArrayView<const UScriptStruct*> FragmentsAndTagsList, 
+	UE_API FMassArchetypeHandle CreateArchetype(FMassArchetypeHandle SourceArchetype, TConstArrayView<const UScriptStruct*> FragmentsAndTagsList,
 		const FMassArchetypeCreationParams& CreationParams);
 
 	/**
@@ -188,7 +188,7 @@ public:
 	 *
 	 * @param Composition of fragment, tag and chunk fragment types
 	 * @param CreationParams Parameters used during archetype construction
-	 * @return a handle of a new archetype 
+	 * @return a handle of a new archetype
 	 */
 	UE_API FMassArchetypeHandle CreateArchetype(const FMassArchetypeCompositionDescriptor& Composition, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
@@ -212,11 +212,11 @@ public:
 	 *   family is recommended.
 	 */
 	UE_API FMassArchetypeHandle CreateArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassFragmentBitSet& InFragments);
-	
-	/** 
-	 *  Creates an archetype like SourceArchetype + InFragments. 
-	 *  @param SourceArchetype the archetype used to initially populate the list of fragments of the archetype being created. 
-	 *  @param InFragments list of unique fragments to add to fragments fetched from SourceArchetype. Note that 
+
+	/**
+	 *  Creates an archetype like SourceArchetype + InFragments.
+	 *  @param SourceArchetype the archetype used to initially populate the list of fragments of the archetype being created.
+	 *  @param InFragments list of unique fragments to add to fragments fetched from SourceArchetype. Note that
 	 *   adding an empty list is not supported and doing so will result in failing a `check`
 	 *  @param CreationParams Parameters used during archetype construction
 	 *  @return a handle of a new archetype
@@ -224,14 +224,14 @@ public:
 	 *   types that SourceArchetype doesn't already have. If the caller cannot guarantee it use of AddFragment functions
 	 *   family is recommended.
 	 */
-	UE_API FMassArchetypeHandle CreateArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassFragmentBitSet& InFragments, 
+	UE_API FMassArchetypeHandle CreateArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassFragmentBitSet& InFragments,
 		const FMassArchetypeCreationParams& CreationParams);
 
-	/** 
+	/**
 	 * A helper function to be used when creating entities with shared fragments provided, or when adding shared fragments
 	 * to existing entities
 	 * @param ArchetypeHandle that's the assumed target archetype. But we'll be making sure its composition matches SharedFragmentsBitSet
-	 * @param SharedFragmentBitSet indicates which shared fragments we want the target archetype to have. If ArchetypeHandle 
+	 * @param SharedFragmentBitSet indicates which shared fragments we want the target archetype to have. If ArchetypeHandle
 	 *	doesn't have these a new archetype will be created.
 	 */
 	UE_API FMassArchetypeHandle GetOrCreateSuitableArchetype(const FMassArchetypeHandle& ArchetypeHandle
@@ -258,7 +258,7 @@ public:
 	 */
 	UE_API void GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes) const;
 
-	/** 
+	/**
 	 * Method to iterate on all the element (fragments, tags, etc.) types of an archetype.
 	 * Note that sparse elements are not archetype characteristics and therefore not included in this call.
 	 */
@@ -293,18 +293,18 @@ public:
 	using FEntityCreationContext = UE::Mass::ObserverManager::FCreationContext;
 
 	/**
-	 * The main use-case for this function is to create a blank FEntityCreationContext and hold on to it while creating 
+	 * The main use-case for this function is to create a blank FEntityCreationContext and hold on to it while creating
 	 * a bunch of entities (with multiple calls to BatchCreate* and/or BatchBuild*) and modifying them (with mutating batched API)
-	 * while not causing multiple Observers to trigger. All the observers will be triggered at one go, once the FEntityCreationContext 
+	 * while not causing multiple Observers to trigger. All the observers will be triggered at one go, once the FEntityCreationContext
 	 * instance gets destroyed.
-	 * 
+	 *
 	 * !Important note: the "Creation Context" is a specialized wrapper for an "Observers Lock" (@see GetOrMakeObserversLock).
 	 * As long as the creation context is alive all the operations will be assumed to affect the newly created entities.
 	 * The consequence of that is operations performed on already existing entities won't be tracked, as long
 	 * as the creation context is alive.
 	 * Note that you can hold a FMassObserverManager::FObserverLock instance while the creation lock gets destroyed, the
 	 * observers lock is a lower-level concept than the creation context.
-	 * 
+	 *
 	 * @return the existing (if valid) or a newly created creation context
 	 */
 	UE_API TSharedRef<FEntityCreationContext> GetOrMakeCreationContext();
@@ -420,9 +420,9 @@ public:
 	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FragmentType);
 	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FragmentType, const FStructInitializationCallback& Initializer);
 
-	/** 
-	 *  Ensures that only unique fragments are added. 
-	 *  @note It's caller's responsibility to ensure EntityHandle's and FragmentList's validity. 
+	/**
+	 *  Ensures that only unique fragments are added.
+	 *  @note It's caller's responsibility to ensure EntityHandle's and FragmentList's validity.
 	 */
 	UE_API void AddFragmentListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<const UScriptStruct*> FragmentList);
 
@@ -508,7 +508,7 @@ public:
 	}
 
 	/**
-	 * Adds a new const shared fragment to the given entity if it doesn't have a shared fragment of the given type, 
+	 * Adds a new const shared fragment to the given entity if it doesn't have a shared fragment of the given type,
 	 * moves it to its new archetype and notify observers.
 	 * In case a fragment of that type is already present, then it replaces it,
 	 * moves the entity to its new chunk within the archetype and notifies the observers.
@@ -516,7 +516,7 @@ public:
 	 */
 	UE_API bool SwapConstSharedFragmentForEntity(const FMassEntityHandle EntityHandle, const FConstSharedStruct& InConstSharedFragment);
 
-	/** 
+	/**
 	 * Adds a new const shared fragment to the given entity. Note that it only works if the given entity doesn't have
 	 * a shared fragment of the given type. The function will give a soft "pass" if the entity has the shared fragment
 	 * of the same value. Setting shared fragment value (i.e. changing) is not supported and the function will log
@@ -584,7 +584,7 @@ public:
 	 * @return a view into InOutEntities containing only the freshly reserved entities
 	 */
 	UE_API TConstArrayView<FMassEntityHandle> BatchReserveEntities(const int32 Count, TArray<FMassEntityHandle>& InOutEntities);
-	
+
 	/**
 	 * Reserves number of entities corresponding to number of entries in the provided array view InOutEntities.
 	 * As a result InOutEntities gets filled with handles of reserved entities
@@ -684,7 +684,7 @@ public:
 
 	/**
 	 * Adds elements indicated by InOutDescriptor to the entity indicated by EntityHandle. The function also figures out which elements
-	 * in InOutDescriptor are missing from the current composition of the given entity and then returns the resulting 
+	 * in InOutDescriptor are missing from the current composition of the given entity and then returns the resulting
 	 * delta via InOutDescriptor.
 	 * If InOutDescriptor indicates shared fragments to be added the caller is required to provide matching values for the indicated
 	 * shared fragment types, via AddedSharedFragmentValues.
@@ -694,16 +694,16 @@ public:
 
 	UE_API FMassArchetypeCompositionDescriptor GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle) const;
 
-	/** 
+	/**
 	 * Moves an entity over to a new archetype by copying over fragments common to both archetypes
-	 * @param EntityHandle indicates the entity to move 
+	 * @param EntityHandle indicates the entity to move
 	 * @param NewArchetypeHandle the handle to the new archetype
 	 * @param SharedFragmentValuesOverride if provided will override all given entity's shared fragment values
 	 */
 	UE_API void MoveEntityToAnotherArchetype(FMassEntityHandle EntityHandle, FMassArchetypeHandle NewArchetypeHandle, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesOverride = nullptr);
 
-	/** 
-	 *  Copies values from FragmentInstanceList over to target entity's fragment. Caller is responsible for ensuring that 
+	/**
+	 *  Copies values from FragmentInstanceList over to target entity's fragment. Caller is responsible for ensuring that
 	 *  the given entity does have given fragments. Failing this assumption will cause a check-fail.
 	 *  @param EntityHandle indicates the target entity
 	 */
@@ -712,8 +712,8 @@ public:
 	template<UE::Mass::CStructType TStruct>
 	void SetEntityFragmentValues(FMassEntityHandle EntityHandle, TConstArrayView<TStruct> FragmentInstanceList);
 
-	/** Copies values from FragmentInstanceList over to fragments of given entities collection. The caller is responsible 
-	 *  for ensuring that the given entity archetype (FMassArchetypeEntityCollection .Archetype) does have given fragments. 
+	/** Copies values from FragmentInstanceList over to fragments of given entities collection. The caller is responsible
+	 *  for ensuring that the given entity archetype (FMassArchetypeEntityCollection .Archetype) does have given fragments.
 	 *  Failing this assumption will cause a check-fail. */
 	void BatchSetEntityFragmentValues(const FMassArchetypeEntityCollection& SparseEntities, TArrayView<const FInstancedStruct> FragmentInstanceList);
 
@@ -897,10 +897,10 @@ public:
 		return FScopedProcessing(ProcessingScopeCount);
 	}
 
-	/** 
-	 * Indicates whether there are processors out there performing operations on this instance of MassEntityManager. 
-	 * Used to ensure that mutating operations (like entity destruction) are not performed while processors are running, 
-	 * which rely on the assumption that the data layout doesn't change during calculations. 
+	/**
+	 * Indicates whether there are processors out there performing operations on this instance of MassEntityManager.
+	 * Used to ensure that mutating operations (like entity destruction) are not performed while processors are running,
+	 * which rely on the assumption that the data layout doesn't change during calculations.
 	 */
 	bool IsProcessing() const
 	{
@@ -911,17 +911,17 @@ public:
 	{
 		return *DeferredCommandBuffers[OpenedCommandBufferIndex].Get();
 	}
-	/** 
-	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already 
-	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer 
+	/**
+	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already
+	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer
 	 *		will be queued itself.
 	 */
 	UE_API void FlushCommands(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer);
 
 	UE_API void FlushCommands();
 
-	/** 
-	 * Depending on the current state of Manager's command buffer the function will either move all the commands out of 
+	/**
+	 * Depending on the current state of Manager's command buffer the function will either move all the commands out of
 	 * InOutCommandBuffer into the main command buffer or append it to the list of command buffers waiting to be flushed.
 	 * @note as a consequence of the call InOutCommandBuffer can get its contents emptied due some of the underlying code using Move semantics
 	 */
@@ -966,9 +966,9 @@ private:
 		return ConstSharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
 	}
 
-	/** 
+	/**
 	 * Creates UE::Mass::FSparseElementIterator instance that can be used to iterate over all instances of a given sparse element fragment
-	 * Note: works only for sparse fragments, as tags contain no data. 
+	 * Note: works only for sparse fragments, as tags contain no data.
 	 */
 	UE::Mass::FSparseElementIterator CreateSparseElementsIterator(TNotNull<const UScriptStruct*> ElementType)
 	{
@@ -993,7 +993,7 @@ private:
 	 * @return FMassEntityHandle id of the newly created entity
 	 */
 	UE_API FMassEntityHandle CreateEntityAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
-	
+
 	/**
 	 * Fully buils an entity with a reserved handle ready to be used by the subsystem
 	 * Does not check for synchronous execution and should only be used by processors through the execution context
@@ -1175,7 +1175,7 @@ public:
 	 * FSharedStruct SharedStruct = EntityManager.GetOrCreateConstSharedFragment(*StructView.GetScriptStruct(), StructView.GetMemory());
 	 *
 	 * @params InScriptStruct Reflection data structure associated to the desired fragment type
-	 * @params InStructMemory Actual data of the desired fragment type 
+	 * @params InStructMemory Actual data of the desired fragment type
 	 * @return FConstSharedStruct to the matching, or newly created shared fragment
 	 */
 	const FConstSharedStruct& GetOrCreateConstSharedFragment(const UScriptStruct& InScriptStruct, const uint8* InStructMemory)
@@ -1195,7 +1195,7 @@ public:
 	 * FSharedStruct SharedStruct = EntityManager.GetOrCreateSharedFragment(*StructView.GetScriptStruct(), StructView.GetMemory());
 	 *
 	 * @params InScriptStruct Reflection data structure associated to the desired fragment type
-	 * @params InStructMemory Actual data of the desired fragment type 
+	 * @params InStructMemory Actual data of the desired fragment type
 	 * @return FSharedStruct to the matching, or newly created shared fragment
 	 */
 	const FSharedStruct& GetOrCreateSharedFragment(const UScriptStruct& InScriptStruct, const uint8* InStructMemory)
@@ -1346,8 +1346,8 @@ public:
 	{
 		return OnNewArchetypeEvent;
 	}
-	/** 
-	 * Fetches the world associated with the Owner. 
+	/**
+	 * Fetches the world associated with the Owner.
 	 * @note that it's ok for a given EntityManager to not have an owner or the owner not being part of a UWorld, depending on the use case
 	 */
 	UWorld* GetWorld() const
@@ -1405,10 +1405,10 @@ protected:
 	UE_API void OnPostFork(EForkProcessRole Role);
 
 	UE_API void GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes, const uint32 FromArchetypeDataVersion) const;
-	
-	/** 
-	 * A "similar" archetype is an archetype exactly the same as SourceArchetype except for one composition aspect 
-	 * like Fragments or "Tags" 
+
+	/**
+	 * A "similar" archetype is an archetype exactly the same as SourceArchetype except for one composition aspect
+	 * like Fragments or "Tags"
 	 */
 	UE_API FMassArchetypeHandle InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, FMassElementBitSet&& NewCompositionBitSet);
 	UE_API FMassArchetypeHandle InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const UE::Mass::FArchetypeGroups& GroupsOverride);
@@ -1427,13 +1427,13 @@ private:
 	void InternalBuildEntity(FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues);
 	void InternalReleaseEntity(FMassEntityHandle EntityHandle);
 
-	/** 
+	/**
 	 *  Adds fragments in FragmentList to the entity indicated by EntityHandle. Only the unique fragments will be added.
 	 *  @return Bitset for the added fragments (might be empty or a subset of `InFragments` depending on the current archetype fragments)
 	 */
 	FMassElementBitSet InternalAddFragmentListToEntityChecked(FMassEntityHandle EntityHandle, const FMassElementBitSet& FragmentList);
 
-	/** 
+	/**
 	 *  Similar to InternalAddFragmentListToEntity but expects NewFragmentList not overlapping with current entity's
 	 *  fragment list. It's callers responsibility to ensure that's true. Failing this will cause a `check` fail.
 	 */
@@ -1477,13 +1477,13 @@ private:
 		UE::Mass::IEntityStorageInterface* Interface = Visit(StorageSelector{}, EntityStorage);
 
 		return *Interface;
-#else	
+#else
 		return EntityStorage.Get<UE::Mass::FSingleThreadedEntityStorage>();
 #endif
 	}
 
 	bool DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const;
-		
+
 private:
 
 	friend struct UE::Mass::Private::FEntityStorageInitializer;
@@ -1509,8 +1509,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Map to list of archetypes that contain the specified fragment type
 	TMap<const UScriptStruct*, TArray<TSharedPtr<FMassArchetypeData>>> FragmentTypeToArchetypeMap;
 
-	// Contains all archetypes ever created. The array always growing and a given archetypes remains at a given index 
-	// throughout its lifetime, and the index is never reused for another archetype. 
+	// Contains all archetypes ever created. The array always growing and a given archetypes remains at a given index
+	// throughout its lifetime, and the index is never reused for another archetype.
 	TArray<TSharedPtr<FMassArchetypeData>> AllArchetypes;
 
 	/**
@@ -1580,7 +1580,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			TArray<TSharedStructType>& InstancesOfType = TypeToInstanceMap.FindOrAdd(SharedStruct.GetScriptStruct(), {});
 			const int32 Index = Instances.Add(Forward<TSharedStructType>(SharedStruct));
-			// note that even though we're copying the input F[Const]SharedStruct instance it's perfectly fine since 
+			// note that even though we're copying the input F[Const]SharedStruct instance it's perfectly fine since
 			// F[Const]SharedStruct does guarantee there's not going to be data duplication (via a member shared pointer to hosted data)
 			InstancesOfType.Add(Instances[Index]);
 			return Index;
@@ -1621,7 +1621,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FDelegateHandle OnPostForkHandle;
 
 	/**
-	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place 
+	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place
 	 * in the game thread and pushing commands to the buffer fetched by Defer() is only supported also on the game thread
 	 * (due to checking the cached thread ID).
 	 * The whole CL aims to support non-mass code trying to push commands while the flushing is going on (as triggered

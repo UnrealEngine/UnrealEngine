@@ -52,7 +52,7 @@ struct TMassExecutionAccess
 	}
 };
 
-/** 
+/**
  * TMassExecutionAccess specialization for FMassConstSharedFragmentBitSet to enforce lack of access (not needed) and
  * no "Write" component (conceptually doesn't make sense).
  */
@@ -139,9 +139,9 @@ struct FMassProcessorDependencySolver
 		 * when propagating priorities in UpdateExecutionPriority.
 		 */
 		int32 MaxExecutionPriority = 0;
-		/** 
-		 * indicates how deep within dependencies graph this give node is, or in other words, what's the longest sequence 
-		 * from this node to a dependency-less "parent" node 
+		/**
+		 * indicates how deep within dependencies graph this give node is, or in other words, what's the longest sequence
+		 * from this node to a dependency-less "parent" node
 		 */
 		int32 SequencePositionIndex = 0;
 		TArray<int32> SubNodeIndices;
@@ -161,12 +161,12 @@ private:
 		{
 			TArray<int32> Users;
 		};
-		
+
 		struct FResourceAccess
 		{
 			TArray<FResourceUsers> Access;
 		};
-		
+
 		FMassExecutionRequirements Requirements;
 		TMassExecutionAccess<FResourceAccess> FragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> IndirectFragmentsAccess;
@@ -188,7 +188,7 @@ private:
 	};
 
 public:
-	/** Optionally returned by ResolveDependencies and contains information about processors that have been pruned and 
+	/** Optionally returned by ResolveDependencies and contains information about processors that have been pruned and
 	 *  other potentially useful bits. To be used in a transient fashion. */
 	struct FResult
 	{
@@ -224,13 +224,13 @@ protected:
 	// note that internals are protected rather than private to support unit testing
 
 	/**
-	 * Traverses InOutIndicesRemaining in search of the first RootNode's node that has no dependencies left. Once found 
-	 * the node's index gets added to OutNodeIndices, removed from dependency lists from all other nodes and the function 
+	 * Traverses InOutIndicesRemaining in search of the first RootNode's node that has no dependencies left. Once found
+	 * the node's index gets added to OutNodeIndices, removed from dependency lists from all other nodes and the function
 	 * quits.
 	 * @return 'true' if a dependency-less node has been found and added to OutNodeIndices; 'false' otherwise.
 	 */
 	bool PerformSolverStep(FResourceUsage& ResourceUsage, TArray<int32>& InOutIndicesRemaining, TArray<int32>& OutNodeIndices);
-	
+
 	int32 CreateNodes(UMassProcessor& Processor);
 	void BuildDependencies();
 	void Solve(TArray<FMassProcessorOrderInfo>& OutResult);
@@ -238,14 +238,14 @@ protected:
 
 	/** Finds out which subsystems handle multithreaded RW operations, and caches the result in MultiThreadedSystemsBitSet */
 	void GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager);
-	
+
 	TArrayView<UMassProcessor* const> Processors;
 
 	/**
 	 * indicates whether we're generating processor order to be run in single-threaded or multithreaded environment (usually
 	 * this means Dedicated Server vs Any other configuration). In Single-Threaded mode we can skip a bunch of expensive,
 	 * fine-tuning tests.
-	 * @Note currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's 
+	 * @Note currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's
 	 * nothing inherently stopping us from letting users configure it.
 	 */
 	const bool bSingleThreadTarget = !MASS_DO_PARALLEL;

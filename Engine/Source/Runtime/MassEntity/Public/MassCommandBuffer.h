@@ -136,9 +136,9 @@ struct FMassCommandBuffer
 	/**
 	 * Ordinary PushCommand calls try to reuse existing command instances (as stored in CommandInstances)
 	 * based on their type.
-	 * This command lets callers add a manually configured command instance, that 
+	 * This command lets callers add a manually configured command instance, that
 	 * might not be distinguishable from other commands based solely on its type.
-	 * For example, when you implement a command type that has member properties that 
+	 * For example, when you implement a command type that has member properties that
 	 * control how the given command works or what exactly it does.
 	 */
 	FMassBatchedCommand& PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&& CommandInstance)
@@ -343,14 +343,14 @@ struct FMassCommandBuffer
 
 	MASSENTITY_API SIZE_T GetAllocatedSize() const;
 
-	/** 
+	/**
 	 * Appends the commands from the passed buffer into this one
-	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be 
+	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be
 	 *	emptied due to the function using Move semantics
 	 */
 	MASSENTITY_API void MoveAppend(FMassCommandBuffer& InOutOther);
 
-	bool HasPendingCommands() const 
+	bool HasPendingCommands() const
 	{
 		return ActiveCommandsCounter > 0;
 	}
@@ -409,8 +409,8 @@ private:
 		return static_cast<T&>(*CommandInstances[Index].Get());
 	}
 
-	/** 
-	 * Executes all accumulated commands. 
+	/**
+	 * Executes all accumulated commands.
 	 * @return whether any commands have actually been executed
 	 */
 	bool Flush(FMassEntityManager& EntityManager);
@@ -419,14 +419,14 @@ private:
 	FTransactionallySafeCriticalSection AppendingCommandsCS;
 
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PendingBatchCommandsDetector);
-	/** 
-	 * Commands created for this specific command buffer. All commands in the array are unique (by type) and reusable 
+	/**
+	 * Commands created for this specific command buffer. All commands in the array are unique (by type) and reusable
 	 * with subsequent PushCommand calls
 	 */
 	TArray<TUniquePtr<FMassBatchedCommand>> CommandInstances;
-	/** 
+	/**
 	 * Commands appended to this command buffer (via FMassCommandBuffer::MoveAppend). These commands are just naive list
-	 * of commands, potentially containing duplicates with multiple MoveAppend calls. Once appended these commands are 
+	 * of commands, potentially containing duplicates with multiple MoveAppend calls. Once appended these commands are
 	 * not being reused and consumed, destructively, during flushing
 	 */
 	TArray<TUniquePtr<FMassBatchedCommand>> AppendedCommandInstances;
@@ -436,7 +436,7 @@ private:
 	/** Indicates that this specific MassCommandBuffer is currently flushing its contents */
 	bool bIsFlushing = false;
 
-	/** 
+	/**
 	 * Identifies the thread where given FMassCommandBuffer instance was created. Adding commands from other
 	 * threads is not supported and we use this value to check that.
 	 * Note that it could be const since we set it in the constructor, but we need to recache on server forking.

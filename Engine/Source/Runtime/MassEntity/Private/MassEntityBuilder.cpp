@@ -119,7 +119,7 @@ namespace UE::Mass
 			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetElementsBitSet(), LogOwner);
 			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetElementsBitSet(), LogOwner);
 			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetElementsBitSet(), LogOwner);
-			
+
 			return !bIssuesFound;
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -131,14 +131,14 @@ namespace UE::Mass
 FEntityBuilder::FEntityBuilder(FMassEntityManager& InEntityManager)
 	: EntityManager(InEntityManager.AsShared())
 	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
-{	
+{
 }
 
 FEntityBuilder::FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager)
 	: EntityManager(InEntityManager)
 	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
 {
-	
+
 }
 
 FEntityBuilder::FEntityBuilder(const FEntityBuilder& Other)
@@ -159,13 +159,13 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 			ConditionallyReleaseEntityHandle();
 			EntityManager = Other.EntityManager;
 		}
-		// we also reset the handle if this builder has already committed its entity - the entity needs to 
+		// we also reset the handle if this builder has already committed its entity - the entity needs to
 		// be forgotten by this builder, it's "out in the wild" now and should be safe from accidental destruction.
 		else if (State == EState::Committed)
 		{
 			EntityHandle.Reset();
 		}
-			
+
 		Composition = Other.Composition;
 		Fragments = Other.Fragments;
 		SharedFragments = Other.SharedFragments;
@@ -412,7 +412,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 	}
 	if (State == EState::Empty)
 	{
-		// copying is significantly more efficient (no lookups for existing data) 
+		// copying is significantly more efficient (no lookups for existing data)
 		return CopyDataFromEntity(SourceEntityHandle, IncludeSparseElements);
 	}
 
@@ -443,7 +443,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 					continue;
 				}
 			}
-			
+
 			Fragments.Emplace(FragmentInstance);
 		}
 		Composition.GetElementsBitSet() += SparseElements;
@@ -472,7 +472,7 @@ bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHand
 	}
 
 	Reset(/*bReleaseEntityHandleIfReserved=*/false);
-	
+
 	const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(SourceEntityHandle);
 	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager->GetArchetypeComposition(ArchetypeHandle);
 
@@ -646,7 +646,7 @@ FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 		State = EState::ReadyToCommit;
 		CachedArchetypeHandle = FMassArchetypeHandle();
 	}
-	
+
 	return *this;
 }
 

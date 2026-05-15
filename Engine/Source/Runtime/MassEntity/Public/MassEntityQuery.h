@@ -24,7 +24,7 @@
 #ifndef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
 #define MASS_ACHETYPE_OVERRIDE_MAX_SIZE 16
 #endif
-	
+
 #ifndef MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT
 #define MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT 8
 #endif
@@ -39,26 +39,26 @@ concept TArchetypeMatchOverrideConcept = requires(const FMassArchetypeCompositio
 
 struct FMassEntityManager;
 
-/** 
- *  FMassEntityQuery is a structure that is used to trigger calculations on cached set of valid archetypes as described 
- *  by requirements. See the parent classes FMassFragmentRequirements and FMassSubsystemRequirements for setting up the 
+/**
+ *  FMassEntityQuery is a structure that is used to trigger calculations on cached set of valid archetypes as described
+ *  by requirements. See the parent classes FMassFragmentRequirements and FMassSubsystemRequirements for setting up the
  *	required fragments and subsystems.
- * 
- *  A query to be considered valid needs declared at least one EMassFragmentPresence::All, EMassFragmentPresence::Any 
+ *
+ *  A query to be considered valid needs declared at least one EMassFragmentPresence::All, EMassFragmentPresence::Any
  *  EMassFragmentPresence::Optional fragment requirement.
  */
 struct FMassEntityQuery : public FMassFragmentRequirements, public FMassSubsystemRequirements
 {
 	static constexpr int32 ArchetypeMatchOverrideSize = MASS_ACHETYPE_OVERRIDE_MAX_SIZE;
 	static constexpr uint32 ArchetypeMatchOverrideAlignment = MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT;
-	
+
 	friend struct FMassDebugger;
 
 private:
 	struct FArchetypeMatchOverride
     {
 		using MatchFunction = bool (*)(const void* /*Context*/, const FMassArchetypeCompositionDescriptor&);
-		
+
 		MatchFunction Match = nullptr;
     	TAlignedBytes<ArchetypeMatchOverrideSize, ArchetypeMatchOverrideAlignment> Data;
     };
@@ -96,7 +96,7 @@ public:
 	 * Identical to the unlimited version if the Limit exceeds the number of applicable entities.
 	 */
 	UE_API void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, UE::Mass::FExecutionLimiter& Limiter, const FMassExecuteFunction& ExecuteFunction);
-	
+
 	/**
 	 * Executes provided ExecuteFunction for entities in EntityCollection. If EntityCollection's archetype
 	 * doesn't match the query's requirements then ExecuteFunction won't be executed.
@@ -121,7 +121,7 @@ public:
 		, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);
 
 	/** Will gather all archetypes from InEntityManager matching this->Requirements.
-	 *  Note that no work will be done if the cached data is up to date (as tracked by EntitySubsystemHash and 
+	 *  Note that no work will be done if the cached data is up to date (as tracked by EntitySubsystemHash and
 	 *	ArchetypeDataVersion properties). */
 	UE_API void CacheArchetypes();
 
@@ -146,11 +146,11 @@ public:
 		FMassSubsystemRequirements::AddSubsystemRequirement(SubsystemClass, AccessMode, CachedEntityManager.ToSharedRef());
 		return *this;
 	}
-	
-	bool DoesRequireGameThreadExecution() const 
-	{ 
-		return FMassFragmentRequirements::DoesRequireGameThreadExecution() 
-			|| FMassSubsystemRequirements::DoesRequireGameThreadExecution() 
+
+	bool DoesRequireGameThreadExecution() const
+	{
+		return FMassFragmentRequirements::DoesRequireGameThreadExecution()
+			|| FMassSubsystemRequirements::DoesRequireGameThreadExecution()
 			|| bRequiresMutatingWorldAccess;
 	}
 
@@ -165,8 +165,8 @@ public:
 	}
 
 	const TArray<FMassArchetypeHandle>& GetArchetypes() const
-	{ 
-		return ValidArchetypes; 
+	{
+		return ValidArchetypes;
 	}
 
 	/**
@@ -175,7 +175,7 @@ public:
 	 * by having the entity order changed.
 	 */
 	UE_API uint64 CalculateArchetypeEntityOrderHash();
-	
+
 	/**
 	 * Calculates a hash of the version of all archetypes. If returned value ever differs from
 	 * a previous call it indicates that one or more archetypes associated with this query have been updated
@@ -183,15 +183,15 @@ public:
 	 */
 	UE_API uint64 CalculateArchetypeVersionHash();
 
-	/** 
+	/**
 	 * Goes through ValidArchetypes and sums up the number of entities contained in them.
-	 * Note that the function is not const because calling it can result in re-caching of ValidArchetypes 
+	 * Note that the function is not const because calling it can result in re-caching of ValidArchetypes
 	 * @return the number of entities this given query would process if called "now"
 	 */
 	UE_API int32 GetNumMatchingEntities();
 
-	/** 
-	 * Sums the entity range lengths for each collection in EntityCollections, where the collection's 
+	/**
+	 * Sums the entity range lengths for each collection in EntityCollections, where the collection's
 	 * archetype matches the query's requirements.
 	 * @return the number of entities this given query would process if called "now" for EntityCollections
 	 */
@@ -215,8 +215,8 @@ public:
 	 */
 	UE_API TArray<FMassEntityHandle> GetMatchingEntityHandles();
 
-	/** 
-	 * Sets a chunk filter condition that will be applied to each chunk of all valid archetypes. Note 
+	/**
+	 * Sets a chunk filter condition that will be applied to each chunk of all valid archetypes. Note
 	 * that this condition won't be applied when a specific entity collection is used (via FMassArchetypeEntityCollection )
 	 * The value returned by InFunction controls whether to allow execution (true) or block it (false).
 	 */
@@ -252,7 +252,7 @@ public:
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate);
 	UE_API void ResetGrouping();
 
-	/** 
+	/**
 	 * @return whether the query is configured to use archetype group information to group and sort
 	 *		archetypes to be processed.
 	 */
@@ -265,7 +265,7 @@ public:
 
 	const TSharedPtr<FMassEntityManager>& GetEntityManager() const;
 
-	/** 
+	/**
 	 * If ArchetypeHandle is among ValidArchetypes then the function retrieves requirements mapping cached for it,
 	 * otherwise an empty mapping will be returned (and the requirements binding will be done the slow way).
 	 */
@@ -273,7 +273,7 @@ public:
 
 	UE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
-	/** 
+	/**
 	 * Controls whether ParallelForEachEntityChunk creates separate command buffers for each job.
 	 * @see bAllowParallelCommands for more details
 	 */
@@ -314,7 +314,7 @@ private:
 	 * and have it reflect the order of ValidArchetypes.
 	 */
 	void BuildOrderedArchetypeIndices(const int32 FirstNewArchetypeIndex = 0);
-	
+
 	/**
 	 * Internal function to hash any value for all archetypes associated with this query.
 	 */
@@ -344,13 +344,13 @@ private:
 
 	FMassEntityCreationRequirements EntityCreationRequirements;
 
-	/** 
-	 * Controls whether ParallelForEachEntityChunk created dedicated command buffer for each job. This is required 
-	 * to ensure thread safety. Disable by calling SetParallelCommandBufferEnabled(false) if execution function doesn't 
+	/**
+	 * Controls whether ParallelForEachEntityChunk created dedicated command buffer for each job. This is required
+	 * to ensure thread safety. Disable by calling SetParallelCommandBufferEnabled(false) if execution function doesn't
 	 * issue commands. Disabling will save some performance since it will avoid dynamic allocation of command buffers.
-	 * 
+	 *
 	 * @Note that disabling parallel commands will result in no command buffer getting passed to execution which in turn
-	 *	will cause crashes if the underlying code does try to issue commands. 
+	 *	will cause crashes if the underlying code does try to issue commands.
 	 */
 	uint8 bAllowParallelCommands : 1 = true;
 	uint8 bRequiresMutatingWorldAccess : 1 = false;
@@ -386,7 +386,7 @@ public:
 
 	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
 	UE_API void ForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
-	
+
 	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
 	UE_API void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager& EntityManager
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
@@ -434,7 +434,7 @@ void FMassEntityQuery::SetArchetypeMatchOverride(const T& Context)
 	ArchetypeMatchOverride.Match = [](const void* TypeErasedContext, const FMassArchetypeCompositionDescriptor& Descriptor)->bool
 	{
 		const T* Context = static_cast<const T*>(TypeErasedContext);
-		return Context->Match(Descriptor);	
+		return Context->Match(Descriptor);
 	};
 	FMemory::Memcpy(&ArchetypeMatchOverride.Data, &Context, sizeof(T));
 }
@@ -459,4 +459,4 @@ inline const TSharedPtr<FMassEntityManager>& FMassEntityQuery::GetEntityManager(
 #undef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
 #undef MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT
 
-#undef UE_API 
+#undef UE_API

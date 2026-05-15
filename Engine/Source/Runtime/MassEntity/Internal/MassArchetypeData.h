@@ -70,7 +70,7 @@ namespace UE::Mass
 		{
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				if (PerEntityElements.IsValidIndex(IndexWithinChunk + Index) 
+				if (PerEntityElements.IsValidIndex(IndexWithinChunk + Index)
 					&& PerEntityElements[IndexWithinChunk + Index].IsEmpty() == false)
 				{
 					return true;
@@ -176,14 +176,14 @@ private:
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	TArray<uint16, TInlineAllocator<256>> ElementTypeCounts;
 	UE::Mass::FChunkSparseElements SparseElements;
-	
+
 public:
 	explicit FMassArchetypeChunk(const SIZE_T InAllocSize, TConstArrayView<FInstancedStruct> InChunkFragmentTemplates, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues)
 		: AllocSize(InAllocSize)
 		, ChunkFragmentData(InChunkFragmentTemplates)
 		, SharedFragmentValues(InSharedFragmentValues)
 	{
-		
+
 		LLM_SCOPE_BYNAME(TEXT("Mass/ArchetypeChunk"));
 		RawMemory = static_cast<uint8*>(FMemory::Malloc(AllocSize));
 	}
@@ -330,7 +330,7 @@ public:
 		SerialModificationNumber++;
 		ChunkFragmentData = InChunkFragmentsTemplate;
 		SharedFragmentValues = InSharedFragmentValues;
-		
+
 		// If this chunk previously had entity and it does not anymore, we might have to reallocate the memory as it was freed to save memory
 		if (RawMemory == nullptr)
 		{
@@ -383,19 +383,19 @@ private:
 
 	/** OR-folded 64-bit signature of CompositionBitSet for fast pre-filtering in query matching. */
 	uint64 CompositionSignature = 0;
-	
+
 	// Pre-created default chunk fragment templates
 	TArray<FInstancedStruct> ChunkFragmentsTemplate;
 
 	TArray<FMassArchetypeFragmentConfig, TInlineAllocator<16>> FragmentConfigs;
-	
+
 	TArray<FMassArchetypeChunk> Chunks;
 
 	// Entity ID to index within archetype
 	//@TODO: Could be folded into FEntityData in the entity manager at the expense of a bit
 	// of loss of encapsulation and extra complexity during archetype changes
 	TMap<int32, int32> EntityMap;
-	
+
 	TMap<const UScriptStruct*, int32> FragmentIndexMap;
 
 	UE::Mass::FArchetypeGroups Groups;
@@ -409,7 +409,7 @@ private:
 	 * Note that it's set once and never changed afterward.
 	 */
 	uint32 CreatedArchetypeDataVersion = 0;
-	
+
 	/**
 	 * The current version of this archetype, this value is incremented whenever an entity is added to or removed from this archetype and when
 	 * any operation modifies the order of hosted entities (e.g compaction). This value can be checked to see if the archetype has changed in
@@ -499,7 +499,7 @@ public:
 #endif // UE_MASS_TRACE_ENABLED
 
 	FORCEINLINE const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(int32 EntityIndex) const
-	{ 
+	{
 		const int32 AbsoluteIndex = EntityMap.FindChecked(EntityIndex);
 		const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
 
@@ -522,7 +522,7 @@ public:
 	 */
 	bool HasFragmentType(const UScriptStruct* FragmentType) const
 	{
-		return UE::Mass::IsA<FMassFragment>(FragmentType) 
+		return UE::Mass::IsA<FMassFragment>(FragmentType)
 			&& CompositionBitSet.Contains(FragmentType);
 	}
 
@@ -553,7 +553,7 @@ public:
 	void Initialize(const FMassEntityManager& EntityManager, const FMassElementBitSet& InCompositionBitSet
 		, const uint32 ArchetypeDataVersion, UE::Mass::FSparseElementsStorage& InSparseElementsStorage);
 
-	/** 
+	/**
 	 * A special way of initializing an archetype resulting in a copy of BaseArchetype's setup with OverrideTags
 	 * replacing original tags of BaseArchetype
 	 */
@@ -634,7 +634,7 @@ public:
 	{
 		return EntityRange.Length > 0
 			? EntityRange.Length
-			: (Chunk.GetNumInstances() - EntityRange.SubchunkStart);	
+			: (Chunk.GetNumInstances() - EntityRange.SubchunkStart);
 	}
 
 	int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange) const
@@ -714,7 +714,7 @@ public:
 
 	/** Copies debug names from another archetype data. */
 	void CopyDebugNamesFrom(const FMassArchetypeData& Other)
-	{ 
+	{
 #if WITH_MASSENTITY_DEBUG
 		DebugNames = Other.DebugNames;
 #endif // WITH_MASSENTITY_DEBUG
@@ -753,7 +753,7 @@ public:
 	void DebugPrintArchetype(FOutputDevice& Ar);
 
 	/**
-	 * Prints out fragment's values for the specified entity. 
+	 * Prints out fragment's values for the specified entity.
 	 * @param Entity The entity for which we want to print fragment values
 	 * @param Ar The output device
 	 * @param InPrefix Optional prefix to remove from fragment names
@@ -798,13 +798,13 @@ public:
 	{
 		const int32 AbsoluteIndex = EntityMap.FindChecked(EntityIndex);
 		const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	
+
 		return FMassRawEntityInChunkData(Chunks[ChunkIndex].GetRawMemory(), AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex));
 	}
 
 	FORCEINLINE FMassRawEntityInChunkData MakeRawEntityHandle(const FMassEntityHandle Entity) const
 	{
-		return MakeRawEntityHandle(Entity.Index); 
+		return MakeRawEntityHandle(Entity.Index);
 	}
 
 	FORCEINLINE FMassEntityInChunkDataHandle MakeEntityHandle(int32 EntityIndex) const
@@ -820,7 +820,7 @@ public:
 
 	FORCEINLINE FMassEntityInChunkDataHandle MakeEntityHandle(const FMassEntityHandle Entity) const
 	{
-		return MakeEntityHandle(Entity.Index); 
+		return MakeEntityHandle(Entity.Index);
 	}
 
 	bool IsInitialized() const
@@ -833,7 +833,7 @@ public:
 	void BatchDestroyEntityChunks(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, TArray<FMassEntityHandle>& OutEntitiesRemoved);
 	void BatchAddEntities(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues
 		, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>& OutNewRanges);
-	/** 
+	/**
 	 * @param SharedFragmentValuesOverride if provided will override shared fragment values for the entities being moved
 	 */
 	void BatchMoveEntitiesToAnotherArchetype(const FMassArchetypeEntityCollection& EntityCollection, FMassArchetypeData& NewArchetype
@@ -906,7 +906,7 @@ protected:
 	void BindSharedFragmentRequirements(FMassExecutionContext& RunContext, FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassFragmentIndicesMapping& ChunkFragmentsMapping);
 
 	FMassArchetypeChunk& GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk);
-	
+
 private:
 	/** Handles per-chunk bind/check/execute for a single subchunk range.
 	 *  Returns the number of entities actually executed (for limiter budget).
@@ -1049,7 +1049,7 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 			const int32 FragmentTypeSize = FragmentType->GetStructureSize();
 			const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
 			check(FragmentSourceMemory);
-	
+
 			for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 			{
 				uint8* FragmentMemory = static_cast<uint8*>(FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart));

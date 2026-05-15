@@ -162,7 +162,7 @@ struct FMassSubsystemAccess
 		else if constexpr (TIsDerivedFrom<T, ULocalPlayerSubsystem>::IsDerived)
 		{
 			// note that this default implementation will work only for the first player in a local-coop game
-			// to customize this behavior specialize the FetchSubsystemInstance template function for the type you need. 
+			// to customize this behavior specialize the FetchSubsystemInstance template function for the type you need.
 			return ULocalPlayer::GetSubsystem<T>(World->GetFirstLocalPlayerFromController());
 		}
 		else
@@ -170,7 +170,7 @@ struct FMassSubsystemAccess
 			checkf(false, TEXT("FMassSubsystemAccess::FetchSubsystemInstance: Unhandled world-related USubsystem class %s"), *T::StaticClass()->GetName());
 		}
 	}
-	
+
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	static T* FetchSubsystemInstance()
 	{

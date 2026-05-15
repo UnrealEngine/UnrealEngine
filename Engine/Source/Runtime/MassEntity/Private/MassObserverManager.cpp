@@ -43,7 +43,7 @@ namespace UE::Mass::ObserverManager
 			for (auto It : RegisteredObserverTypes)
 			{
 				const UObject* Type = It.Key.ResolveObjectPtr();
-				
+
 				if (Type == nullptr || It.Value.Num() == 0)
 				{
 					continue;
@@ -75,7 +75,7 @@ namespace UE::Mass::ObserverManager
 					Pipeline.AppendProcessors(MoveTemp(ObserverProcessors));
 					Pipeline.SortByExecutionPriority();
 					Pipeline.Initialize(Owner, EntityManager.AsShared());
-					
+
 					InOutObservedBitSet.Add(StructType);
 				}
 			}
@@ -309,7 +309,7 @@ bool FMassObserverManager::OnPreEntitiesDestroyed(const FMassArchetypeEntityColl
 bool FMassObserverManager::OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnPreEntitiesDestroyed")
-	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager.GetArchetypeComposition(EntityCollection.GetArchetype());	
+	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager.GetArchetypeComposition(EntityCollection.GetArchetype());
 	return OnCompositionChanged(EntityCollection, ArchetypeComposition, EMassObservedOperation::DestroyEntity, &ProcessingContext);
 }
 
@@ -404,7 +404,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 
 				OverlapBitSet.ExportTypes(ObservedTypesOverlap);
 				HandleElementsImpl(*LocalProcessingContext, {Collection}, {Operation, ObservedTypesOverlap}, ElementObservers[OperationIndex]);
-				
+
 				if (ProcessingContext == nullptr)
 				{
 					LocalProcessingContext->~FProcessingContext();
@@ -466,7 +466,7 @@ bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext
 
 void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer)
-{	
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleElementsImpl);
 
 	check(ObserverContext.GetTypesInOperation().Num());
@@ -474,7 +474,7 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 
 	FMassEntityManager::FScopedProcessing ProcessingScope = ProcessingContext.EntityManager->NewProcessingScope();
 
-	// @todo maybe we could make this type configurable, so that project-specific code can extend it? 
+	// @todo maybe we could make this type configurable, so that project-specific code can extend it?
 	FMassObserverExecutionContext& RuntimeObserverContext = ProcessingContext.AuxData.InitializeAs<FMassObserverExecutionContext>(MoveTemp(ObserverContext));
 
 	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
@@ -521,7 +521,7 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 			if (Pipeline.AppendUniqueProcessor(*ObserverProcessor) && !bInitializeCalled)
 			{
 				if (UObject* Owner = EntityManager.GetOwner())
-				{	
+				{
 					ObserverProcessor->CallInitialize(Owner, EntityManager.AsShared());
 					bInitializeCalled = true;
 				}
@@ -723,12 +723,12 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 						, {Op.Type, ObservedTypesOverlap}
 						, NotificationContext.ObserverManager.ElementObservers[static_cast<uint8>(Op.Type)]);
 				}
-				else 
+				else
 				{
 					const FMassEntityHandle EntityHandle = Op.AffectedEntities.Get<FMassEntityHandle>();
 					ObservedTypesOverlap.Reset();
 					Op.CompositionChange.ExportTypes(ObservedTypesOverlap);
-					
+
 					FMassArchetypeHandle ArchetypeHandle = NotificationContext.ObserverManager.GetEntityManager().GetArchetypeForEntity(EntityHandle);
 					FMassArchetypeEntityCollection AsEntityCollection(MoveTemp(ArchetypeHandle), EntityHandle);
 

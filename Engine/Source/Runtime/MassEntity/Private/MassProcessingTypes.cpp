@@ -18,7 +18,7 @@ FMassRuntimePipeline::FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProce
 	: Processors(SeedProcessors)
 	, ExecutionFlags(WorldExecutionFlags)
 {
-	
+
 }
 
 FMassRuntimePipeline::FMassRuntimePipeline(TConstArrayView<UMassProcessor*> SeedProcessors, const EProcessorExecutionFlags WorldExecutionFlags)
@@ -34,7 +34,7 @@ void FMassRuntimePipeline::Reset()
 
 void FMassRuntimePipeline::Initialize(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	// having nulls in Processors should be rare so we run the "remove all nulls" operation below only if we know 
+	// having nulls in Processors should be rare so we run the "remove all nulls" operation below only if we know
 	// for sure that there are any nulls to be removed
 	bool bNullsFound = false;
 
@@ -122,7 +122,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 	const UWorld* World = InOwner.GetWorld();
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, ExecutionFlags);
 	const int32 StartingCount = Processors.Num();
-		
+
 	for (const UMassProcessor* Proc : InProcessors)
 	{
 		if (Proc && Proc->ShouldExecute(WorldExecutionFlags)
@@ -151,7 +151,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 	{
 		UMassProcessor* Proc = Processors[NewProcIndex];
 		check(Proc);
-		
+
 		if (Proc->IsInitialized() == false)
 		{
 			REDIRECT_OBJECT_TO_VLOG(Proc, &InOwner);
@@ -178,7 +178,7 @@ void FMassRuntimePipeline::AppendOrOverrideRuntimeProcessorCopies(TConstArrayVie
 				// we don't care if there are instances of this class in Processors already
 				Processors.Add(ProcCopy);
 			}
-			else 
+			else
 			{
 				const UClass* TestClass = Proc->GetClass();
 				TObjectPtr<UMassProcessor>* PrevProcessor = Processors.FindByPredicate([TestClass, ProcCopy](const UMassProcessor* Proc) {
@@ -242,7 +242,7 @@ bool FMassRuntimePipeline::RemoveProcessor(const UMassProcessor& InProcessor)
 {
 	return Processors.RemoveAll([Processor = &InProcessor](const TObjectPtr<UMassProcessor>& Element)
 		{
-			return Element == Processor;	
+			return Element == Processor;
 		}) > 0;
 }
 
@@ -267,8 +267,8 @@ void FMassRuntimePipeline::SortByExecutionPriority()
 	}
 
 	Processors.RemoveAllSwap([](const UMassProcessor* Processor)
-	{ 
-		return Processor == nullptr; 
+	{
+		return Processor == nullptr;
 	});
 	Processors.Sort([](const UMassProcessor& ProcessorA, const UMassProcessor& ProcessorB)
 	{
@@ -277,7 +277,7 @@ void FMassRuntimePipeline::SortByExecutionPriority()
 }
 
 uint32 GetTypeHash(const FMassRuntimePipeline& Instance)
-{ 
+{
 	uint32 Hash = 0;
 	for (const UMassProcessor* Proc : Instance.Processors)
 	{
@@ -313,7 +313,7 @@ void FMassRuntimePipeline::InitializeFromClassArray(TConstArrayView<TSubclassOf<
 	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
 	{
 		InitializeFromClassArray(InProcessorClasses,  InOwner, EntityManager->AsShared());
-	}	
+	}
 }
 
 void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner)
@@ -322,7 +322,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
 	{
 		AppendUniqueRuntimeProcessorCopies(InProcessors, InOwner, EntityManager->AsShared());
-	}	
+	}
 }
 
 void FMassRuntimePipeline::SetProcessors(TArray<UMassProcessor*>&& InProcessors)

@@ -76,7 +76,7 @@ std::atomic<uint32> FMassBatchedCommand::CommandsCounter;
 //-----------------------------------------------------------------------------
 FMassCommandBuffer::FMassCommandBuffer()
 	: OwnerThreadId(FPlatformTLS::GetCurrentThreadId())
-{	
+{
 }
 
 FMassCommandBuffer::~FMassCommandBuffer()
@@ -124,7 +124,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 	 * Before the change, every removal-observer gets notified before the data is actually removed,
 	 * which means the observer can access the data-about-to-be-removed. Now, if removal happens while
 	 * an observer lock is active, then the removal-observers will get notified after the fact.
-	 * For now we're going to support the old behavior. 
+	 * For now we're going to support the old behavior.
 	 */
 	constexpr int32 CommandTypeGroupToReleaseObserverLock = FMath::Min3(
 		CommandTypeOrder[static_cast<uint8>(EMassCommandOperationType::Remove)]
@@ -150,7 +150,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 			return GroupOrder < Other.GroupOrder;
 		}
 	};
-		
+
 	TArray<FBatchedCommandsSortedIndex> CommandsOrder;
 	const int32 OwnedCommandsCount = CommandInstances.Num();
 
@@ -169,7 +169,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 
 	TSharedPtr<FMassObserverManager::FObserverLock> ObserverLock;
 	TSharedPtr<FMassObserverManager::FCreationContext> CreationLock;
-	if (UE::Mass::Command::bLockObserversDuringFlushing 
+	if (UE::Mass::Command::bLockObserversDuringFlushing
 		&& CommandsOrder[0].GroupOrder < CommandTypeGroupToReleaseObserverLock)
 	{
 		ObserverLock = EntityManager.GetOrMakeObserversLock();
@@ -224,7 +224,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 
 	return true;
 }
- 
+
 void FMassCommandBuffer::CleanUp()
 {
 	CommandInstances.Reset();
@@ -263,7 +263,7 @@ SIZE_T FMassCommandBuffer::GetAllocatedSize() const
 	}
 
 	TotalSize += CommandInstances.GetAllocatedSize();
-	
+
 	return TotalSize;
 }
 

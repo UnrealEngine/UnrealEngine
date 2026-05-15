@@ -391,7 +391,7 @@ namespace UE::Mass::Debug
 			{
 				continue;
 			}
-			
+
 			if (TSharedPtr<const FMassEntityManager> ManagerPtr = Env.EntityManager.Pin())
 			{
 				if (Env.FragmentsWithBreakpoints.Contains(TObjectKey<const UScriptStruct>(ElementType)))

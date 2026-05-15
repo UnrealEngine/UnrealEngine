@@ -225,7 +225,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return OperationType;
 	}
-	
+
 	template<typename T>
 	AUTORTFM_OPEN
 	static uint32 GetCommandIndex()
@@ -305,7 +305,7 @@ protected:
 	}
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
-	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(EntitiesAccessDetector); 
+	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(EntitiesAccessDetector);
 	TArray<FMassEntityHandle> TargetEntities;
 };
 

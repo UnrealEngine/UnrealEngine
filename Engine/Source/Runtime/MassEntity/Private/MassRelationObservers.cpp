@@ -90,7 +90,7 @@ void UMassRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMa
 {
 	/*
 	// here's example code showing how the freshly-created relation entity can be utilized.
-	// at the current state of MassRelations implementation we don't need to do anything here. 
+	// at the current state of MassRelations implementation we don't need to do anything here.
 
 	struct FRelationInstanceRegistration
 	{
@@ -359,7 +359,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 						// @todo optimize array allocations here - we could create the arrays outside and re-use
 						TArray<FMassEntityHandle> SubjectEntities = DestroyRelationEntitiesAndGetRoleEntities(ExecutionContext, RelationManager, *InstanceData, UE::Mass::ERelationRole::Subject);
 						TArray<FMassEntityHandle> ObjectEntities = DestroyRelationEntitiesAndGetRoleEntities(ExecutionContext, RelationManager, *InstanceData, UE::Mass::ERelationRole::Object);
-						
+
 						RelationManager.CreateRelationInstances(InRegisteredTypeHandle, MakeArrayView(SubjectEntities), MakeArrayView(ObjectEntities));
 					}
 				}

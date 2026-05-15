@@ -12,7 +12,7 @@
 template <typename TBaseType>
 struct TTypeBitSetTraits final
 {
-	/** 
+	/**
 	 * Static constexpr boolean to verify if a tested type is valid.
 	 * Ensures that the tested type is derived from the base type.
 	 */
@@ -86,7 +86,7 @@ public:
 	{
 	}
 
-private:	
+private:
 	/**
 	 * Private constructor used internally to initialize with a specific bit index.
 	 * @param InStructTracker the struct tracker to use.
@@ -97,7 +97,7 @@ private:
 		: Super(const_cast<FBitSet&>(Source))
 		, StructTracker(InStructTracker)
 	{
-		StructTypesBitArray.AddAtIndex(BitToSet); 
+		StructTypesBitArray.AddAtIndex(BitToSet);
 	}
 
 public:
@@ -110,7 +110,7 @@ public:
 	TTypeBitSetBuilder& operator=(const TTypeBitSetBuilder& Source)
 	{
 		ensureMsgf(&Source.StructTracker == &StructTracker, TEXT("Assignment is only allowed between two instances created with the same StructTracker."));
-		StructTypesBitArray = Source.StructTypesBitArray; 
+		StructTypesBitArray = Source.StructTypesBitArray;
 		return *this;
 	}
 
@@ -199,7 +199,7 @@ public:
 		static const int32 TypeIndex = GetTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
-	
+
 	/**
 	 * Template method to create a bitset for a specific C++ type.
 	 * @param T the C++ type.
@@ -222,7 +222,7 @@ public:
 	{
 		return Cast<const TUStructType>(StructTracker.GetStructType(Index));
 	}
-	
+
 	/**
 	 * Template method to add a struct type to the bitset.
 	 * @param T the C++ type to add.
@@ -233,7 +233,7 @@ public:
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
-		StructTypesBitArray.AddAtIndex(StructTypeIndex); 
+		StructTypesBitArray.AddAtIndex(StructTypeIndex);
 		return StructTypeIndex;
 	}
 
@@ -247,7 +247,7 @@ public:
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
-		StructTypesBitArray.RemoveAtIndex(StructTypeIndex); 
+		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
 		return StructTypeIndex;
 	}
 
@@ -371,8 +371,8 @@ public:
 	 * Checks if the bitset is empty.
 	 * @return True if empty; false otherwise.
 	 */
-	bool IsEmpty() const 
-	{ 
+	bool IsEmpty() const
+	{
 		return StructTypesBitArray.IsEmpty();
 	}
 
@@ -400,7 +400,7 @@ public:
 	 * @return The maximum number of types.
 	 */
 	int32 GetMaxNum() const
-	{		
+	{
 		return StructTracker.Num();
 	}
 
@@ -410,7 +410,7 @@ public:
 	 * @return The maximum number of types.
 	 */
 	static int32 GetMaxNum(const FStructTracker& StructTracker)
-	{		
+	{
 		return StructTracker.Num();
 	}
 
@@ -583,14 +583,14 @@ public:
 
 protected:
 	/** For unit testing purposes only */
-	const TBitArray<>& DebugGetStructTypesBitArray() const 
-	{ 
-		return StructTypesBitArray; 
+	const TBitArray<>& DebugGetStructTypesBitArray() const
+	{
+		return StructTypesBitArray;
 	}
 
-	TBitArray<>& DebugGetMutableStructTypesBitArray() 
-	{ 
-		return StructTypesBitArray; 
+	TBitArray<>& DebugGetMutableStructTypesBitArray()
+	{
+		return StructTypesBitArray;
 	}
 #endif // WITH_STRUCTUTILS_DEBUG
 
@@ -605,9 +605,9 @@ protected:
 	}
 
 private:
-	/** 
-	 * Reference to the struct tracker used. It's TTypeBitSetBuilder's instance creator responsibility 
+	/**
+	 * Reference to the struct tracker used. It's TTypeBitSetBuilder's instance creator responsibility
 	 * to ensure that the instance doesn't outlive the referenced object.
 	 */
-	FStructTracker& StructTracker; 
+	FStructTracker& StructTracker;
 };

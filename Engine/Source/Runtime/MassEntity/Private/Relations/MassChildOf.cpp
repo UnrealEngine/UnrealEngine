@@ -40,7 +40,7 @@ namespace UE::Mass
 
 				ChildOfRelation.bHierarchical = true;
 				ChildOfRelation.RelationName = TEXT("ChildOf");
-				
+
 				ChildOfRelation.RegisteredGroupType = InOutTypeManager.GetEntityManager().FindOrAddArchetypeGroupType(ChildOfRelation.RelationName);
 
 				ChildOfRelation.RelationEntityCreationObserverClass = UMassChildOfRelationEntityCreation::StaticClass();

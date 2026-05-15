@@ -15,9 +15,9 @@ struct FMassEntityManager;
 struct FMassArchetypeData;
 struct FMassArchetypeHandle;
 
-/** 
- * The type representing a single entity in a single archetype. It's of a very transient nature so we guarantee it's 
- * validity only within the scope it has been created in. Don't store it. 
+/**
+ * The type representing a single entity in a single archetype. It's of a very transient nature so we guarantee it's
+ * validity only within the scope it has been created in. Don't store it.
  */
 USTRUCT()
 struct FMassEntityView
@@ -26,22 +26,22 @@ struct FMassEntityView
 
 	FMassEntityView() = default;
 
-	/** 
+	/**
 	 *  Resolves Entity against ArchetypeHandle. Note that this approach requires the caller to ensure that Entity
-	 *  indeed belongs to ArchetypeHandle. If not the call will fail a check. As a remedy calling the 
+	 *  indeed belongs to ArchetypeHandle. If not the call will fail a check. As a remedy calling the
 	 *  FMassEntityManager-flavored constructor is recommended since it will first find the appropriate archetype for
-	 *  Entity. 
+	 *  Entity.
 	 */
 	UE_API FMassEntityView(const FMassArchetypeHandle& ArchetypeHandle, FMassEntityHandle Entity);
 
-	/** 
+	/**
 	 *  Finds the archetype Entity belongs to and then resolves against it. The caller is responsible for ensuring
-	 *  that the given Entity is in fact a valid ID tied to any of the archetypes 
+	 *  that the given Entity is in fact a valid ID tied to any of the archetypes
 	 */
 	UE_API FMassEntityView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
-	/** 
-	 * If the given handle represents a valid entity the function will create a FMassEntityView just like a constructor 
+	/**
+	 * If the given handle represents a valid entity the function will create a FMassEntityView just like a constructor
 	 * would. If the entity is not valid the produced view will be "unset".
 	 */
 	static UE_API FMassEntityView TryMakeView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);

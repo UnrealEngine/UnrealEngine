@@ -70,7 +70,7 @@ namespace UE::Mass
 	FTypeHandle::FTypeHandle(TObjectKey<const UStruct> InTypeKey)
 		: TypeKey(InTypeKey)
 	{
-		
+
 	}
 
 	//-----------------------------------------------------------------------------
@@ -183,7 +183,7 @@ namespace UE::Mass
 		}
 
 		FTypeInfo* ExistingData = TypeDataMap.Find(FTypeHandle(InType));
-		
+
 		if (!testableEnsureMsgf(bBuiltInTypesRegistered == false || ExistingData == nullptr
 			, TEXT("Modifying relationship after registration done is not supported")))
 		{
@@ -219,7 +219,7 @@ namespace UE::Mass
 		const bool bValidRelationshipType = UE::Mass::IsA<FMassRelation>(RelationOrElementType);
 		ensureMsgf(bValidRelationshipType, TEXT("%s is not a valid relationship type"), *RelationOrElementType->GetName());
 
-		return UE::Mass::IsA<FMassRelation>(RelationOrElementType) 
+		return UE::Mass::IsA<FMassRelation>(RelationOrElementType)
 			? FTypeHandle(RelationOrElementType)
 			: FTypeHandle();
 	}
