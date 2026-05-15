@@ -465,7 +465,7 @@ namespace EpicGames.OIDC
 			return tokenInfo;
 		}
 
-		private async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
+		public virtual async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
 		{
 			// setup a local http server to listen for the result of the login
 			LoginResult? loginResult = null;

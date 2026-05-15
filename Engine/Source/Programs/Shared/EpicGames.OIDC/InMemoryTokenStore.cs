@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 
 namespace EpicGames.OIDC;
@@ -7,12 +8,12 @@ namespace EpicGames.OIDC;
 /// <summary>
 /// An in-memory token store without encryption, intended for testing
 /// </summary>
-internal sealed class InMemoryTokenStore : ITokenStore
+public class InMemoryTokenStore : ITokenStore
 {
 	private readonly Dictionary<string, string> _providerToRefreshToken = [];
 
 	/// <inheritdoc/>
-	public bool TryGetRefreshToken(string oidcProvider, out string refreshToken)
+	public virtual bool TryGetRefreshToken(string oidcProvider, out string refreshToken)
 	{
 		if (!_providerToRefreshToken.TryGetValue(oidcProvider, out string? result))
 		{
@@ -25,14 +26,33 @@ internal sealed class InMemoryTokenStore : ITokenStore
 	}
 
 	/// <inheritdoc/>
-	public void AddRefreshToken(string oidcProvider, string refreshToken)
+	public virtual void AddRefreshToken(string oidcProvider, string refreshToken)
 	{
 		_providerToRefreshToken[oidcProvider] = refreshToken;
 	}
 
 	/// <inheritdoc/>
+	public virtual void Save()
+	{
+		// No need - data exists only in-memory
+	}
+
+	/// <summary>
+	/// Dispose method
+	/// </summary>
+	/// <param name="disposing"></param>
+	protected virtual void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			// no resources to release
+		}
+	}
+
+	/// <inheritdoc/>
 	public void Dispose()
 	{
-		// No unmanaged resources; required by ITokenStore (IDisposable)
+		Dispose(true);
+		GC.SuppressFinalize(this);
 	}
 }

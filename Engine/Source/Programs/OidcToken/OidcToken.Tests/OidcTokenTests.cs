@@ -188,7 +188,7 @@ namespace OidcToken.Tests
 				TokenService tokenService = host.Services.GetService<TokenService>()!;
 				Assert.IsNotNull(tokenService);
 
-				await Assert.ThrowsExceptionAsync<LoginFailedException>(async () =>
+				await Assert.ThrowsAsync<LoginFailedException>(async () =>
 				{
 					await tokenService.Main();
 				});
