@@ -777,11 +777,13 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchGetRequests()
 
 	if (const int32 NodeRequestsCount = NodeRequests.Num())
 	{
+		Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
 		Invoke(Get(), Node.Cache, NodeRequests, BatchOwner,
 			[State = TRefCountPtr(this)](FGetResponse&& Response)
 			{
 				State->CompleteGetRequest(MoveTemp(Response));
+				State->Hierarchy.AddToAsyncTaskCounter(-1);
 			});
 		return !RemainingRequestCount.Signal();
 	}
@@ -839,19 +841,25 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 		++RequestIndex;
 	}
 
-	if (!AsyncNodeRequests.IsEmpty())
+	if (const int32 AsyncNodeRequestsCount = AsyncNodeRequests.Num())
 	{
 		FRequestBarrier Barrier(AsyncOwner);
-		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
+		Hierarchy.AddToAsyncTaskCounter(AsyncNodeRequestsCount);
+		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this)](auto&&)
+		{
+			State->Hierarchy.AddToAsyncTaskCounter(-1);
+		});
 	}
 
 	if (const int32 NodeRequestsCount = NodeRequests.Num())
 	{
+		Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
 		Invoke(Put(), Node.Cache, NodeRequests, BatchOwner,
 			[State = TRefCountPtr(this)](FPutResponse&& Response)
 			{
 				State->CompletePutRequest(MoveTemp(Response));
+				State->Hierarchy.AddToAsyncTaskCounter(-1);
 			});
 		return !RemainingRequestCount.Signal();
 	}
@@ -1054,20 +1062,26 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 			}
 		}
 
-		if (!AsyncNodeRequests.IsEmpty())
+		if (const int32 AsyncNodeRequestsCount = AsyncNodeRequests.Num())
 		{
 			FRequestBarrier AsyncBarrier(AsyncOwner);
-			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [](auto&&){});
+			Hierarchy.AddToAsyncTaskCounter(AsyncNodeRequestsCount);
+			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this)](auto&&)
+			{
+				State->Hierarchy.AddToAsyncTaskCounter(-1);
+			});
 			AsyncNodeRequests.Reset();
 		}
 
 		if (const int32 NodeRequestsCount = NodeRequests.Num())
 		{
+			Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
 			Invoke(Get(), Node.Cache, NodeRequests, Owner,
 				[State = TRefCountPtr(this)](FGetResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));
+					State->Hierarchy.AddToAsyncTaskCounter(-1);
 				});
 			NodeRequests.Reset();
 			if (!RemainingRequestCount.Signal())
@@ -1527,11 +1541,13 @@ void FCacheStoreHierarchy::FGetChunksBatch::DispatchRequests()
 
 		if (const int32 NodeRequestsCount = NodeRequests.Num())
 		{
+			Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
 			Node.Cache->GetChunks(NodeRequests, Owner,
 				[State = TRefCountPtr(this)](FCacheGetChunkResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));
+					State->Hierarchy.AddToAsyncTaskCounter(-1);
 				});
 			NodeRequests.Reset();
 			if (!RemainingRequestCount.Signal())
