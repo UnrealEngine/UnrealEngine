@@ -10,10 +10,108 @@
 #include "Misc/Paths.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineDataTypes.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "SampleBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphVideoOutputNode)
+
+namespace MovieRenderGraph::Audio
+{
+	void WriteShotAudioSamples(
+		const MoviePipeline::FAudioState& InAudioData,
+		const TMap<int32, IVideoCodecWriter::FLightweightSourceData>& InLightweightSourceData,
+		const FFrameRate& InOutputFrameRate,
+		TFunctionRef<void(TArrayView<int16>)> InWriteSampleCallback)
+	{
+		// TMap iteration is unordered; sort keys so shots are processed in order.
+		TArray<int32> SortedShotKeys;
+		InLightweightSourceData.GetKeys(SortedShotKeys);
+		SortedShotKeys.Sort();
+
+		struct FShotAudioWork
+		{
+			int32 NumChannels = 0;
+			int32 SampleRate = 0;
+			int32 ExpectedSampleCount = 0;  // interleaved sample count
+			::Audio::AlignedFloatBuffer Data;
+		};
+		TArray<FShotAudioWork> Shots;
+		Shots.Reserve(SortedShotKeys.Num());
+
+		for (const int32 ShotKey : SortedShotKeys)
+		{
+			if (!InAudioData.FinishedSegments.IsValidIndex(ShotKey))
+			{
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid shot index was requested for audio data, skipping audio writes.");
+				continue;
+			}
+
+			const IVideoCodecWriter::FLightweightSourceData& SourceData = InLightweightSourceData[ShotKey];
+			const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = InAudioData.FinishedSegments[ShotKey];
+
+			// ToDo: truncates fractional samples when sample rate isn't evenly divisible by frame rate (e.g. 48 kHz / 29.97 fps).
+			const int32 SamplesPerFrame = AudioSegment.SampleRate * InOutputFrameRate.AsInterval();
+
+			FShotAudioWork& Shot = Shots.AddDefaulted_GetRef();
+			Shot.NumChannels = AudioSegment.NumChannels;
+			Shot.SampleRate = AudioSegment.SampleRate;
+			Shot.ExpectedSampleCount = SourceData.SubmittedFrameCount * SamplesPerFrame * AudioSegment.NumChannels;
+			Shot.Data = AudioSegment.SegmentData;
+		}
+
+		// Snapshot each shot's *original* recorded length so the borrow decision uses each shot's real overflow,
+		// not the residual after earlier iterations have already moved samples around (which is what caused the
+		// shortfall to cascade across all shots in remote renders).
+		TArray<int32> OriginalRecordedSampleCount;
+		OriginalRecordedSampleCount.Reserve(Shots.Num());
+		for (const FShotAudioWork& Shot : Shots)
+		{
+			OriginalRecordedSampleCount.Add(Shot.Data.Num());
+		}
+
+		// Submix recording latency typically makes shot N short by ~24 ms while shot N+1's first ~24 ms is
+		// actually shot N's spilled-over tail. The remote/new-process render path has effectively zero submix
+		// tail latency: shot N+1's head is its own legitimate audio, not spillover from N. Borrowing in that
+		// regime shifts audio relative to picture and creates an audible cut at every shot boundary.
+		// Gate the borrow on shot N+1's *original* overflow above its expected length: only that overflow can
+		// plausibly be spillover from shot N. If shot N+1 has no overflow, shot N stays short here and is
+		// padded with leading silence in the next loop.
+		for (int32 i = 0; i + 1 < Shots.Num(); ++i)
+		{
+			const int32 Shortfall = Shots[i].ExpectedSampleCount - Shots[i].Data.Num();
+			if (Shortfall <= 0 || Shots[i].NumChannels <= 0)
+			{
+				continue;
+			}
+
+			const int32 NextShotOriginalOverflow = OriginalRecordedSampleCount[i + 1] - Shots[i + 1].ExpectedSampleCount;
+			if (NextShotOriginalOverflow <= 0)
+			{
+				continue;
+			}
+
+			// Snap to a whole multi-channel frame; splitting one across the boundary would
+			// channel-misalign the rest of shot[i+1] and decode as noise.
+			const int32 NextShotAvailable = Shots[i + 1].Data.Num();
+			int32 BorrowCount = FMath::Min3(Shortfall, NextShotOriginalOverflow, NextShotAvailable);
+			BorrowCount -= BorrowCount % Shots[i].NumChannels;
+			if (BorrowCount > 0)
+			{
+				Shots[i].Data.Append(Shots[i + 1].Data.GetData(), BorrowCount);
+				Shots[i + 1].Data.RemoveAt(0, BorrowCount, EAllowShrinking::No);
+			}
+		}
+
+		for (const FShotAudioWork& Shot : Shots)
+		{
+			const int32 WriteCount = FMath::Min(Shot.ExpectedSampleCount, Shot.Data.Num());
+			::Audio::TSampleBuffer<int16> SampleBuffer(Shot.Data.GetData(), WriteCount, Shot.NumChannels, Shot.SampleRate);
+			InWriteSampleCallback(SampleBuffer.GetArrayView());
+		}
+	}
+}
 
 UMovieGraphVideoOutputNode::UMovieGraphVideoOutputNode()
 	: bHasError(false)

@@ -865,9 +865,13 @@ void UMovieGraphPipeline::StopUnrealInsightsCapture()
 
 void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
 {
-	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
+	BeginShotSetup(InShot);
+	FinishShotSetup(InShot);
+}
 
-	ExecutePreShotScripts(InShot);
+void UMovieGraphPipeline::BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
+{
+	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
 
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
@@ -911,6 +915,15 @@ void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>
 	CVarManager->AddShot(InShot);
 	CVarManager->ApplyAllCVars();
 	CVarManager->RunStartConsoleCommands();
+
+}
+
+void UMovieGraphPipeline::FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
+{
+	const FMovieGraphTimeStepData& TimeStepData = GetTimeStepInstance()->GetCalculatedTimeData();
+	UMovieGraphEvaluatedConfig* EvaluatedConfig = TimeStepData.EvaluatedConfig;
+
+	ExecutePreShotScripts(InShot);
 
 	// Setup required rendering architecture for all passes in this shot.
 	GraphRendererInstance->SetupRenderingPipelineForShot(InShot);
@@ -1097,13 +1110,11 @@ void UMovieGraphPipeline::SetSoloShot(const TObjectPtr<UMoviePipelineExecutorSho
 		const FFrameRate TickResolution = GetDataSourceInstance()->GetTickResolution();
 
 		
-		UMovieGraphWarmUpSettingNode* WarmUpNode = Config->GetSettingForBranch<UMovieGraphWarmUpSettingNode>(UMovieGraphSettingNode::GlobalsPinName);
-
 		// Expand the shot to encompass handle frames (+warmup, etc.). This will modify the sections required for expansion, etc.
 		const bool bIsPrePass = false;
 		const bool bExpandForTemporalSubSample = GetTimeStepInstance()->IsExpansionForTSRequired(Config);
 		
-		ExpandShot(InShot, OutputNode->HandleFrameCount, bExpandForTemporalSubSample, bIsPrePass, FinalFrameRate, TickResolution, WarmUpNode->NumWarmUpFrames);
+		ExpandShot(InShot, OutputNode->HandleFrameCount, bExpandForTemporalSubSample, bIsPrePass, FinalFrameRate, TickResolution, InShot->ShotInfo.NumEngineWarmUpFramesRemaining);
 	}
 }
 
@@ -1171,7 +1182,7 @@ void UMovieGraphPipeline::OnEngineTickEndFrame()
 	// Don't try to submit anything to the renderer if the shot isn't initialized yet, or has
 	// finished. We tick the engine when transitioning between shot states.
 	EMovieRenderShotState CurrentShotState = GetActiveShotList()[GetCurrentShotIndex()]->ShotInfo.State;
-	if (CurrentShotState == EMovieRenderShotState::Uninitialized || 
+	if (CurrentShotState == EMovieRenderShotState::Uninitialized ||
 		CurrentShotState == EMovieRenderShotState::Finished)
 	{
 		return;

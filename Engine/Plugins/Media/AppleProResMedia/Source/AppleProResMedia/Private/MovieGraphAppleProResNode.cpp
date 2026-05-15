@@ -223,33 +223,14 @@ void UMovieGraphAppleProResNode::BeginFinalize_EncodeThread(MovieRenderGraph::IV
 		return;
 	}
 
-	for (const TPair<int32, MovieRenderGraph::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
-	{
-		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
+	MovieRenderGraph::Audio::WriteShotAudioSamples(
+		AudioData,
+		CodecWriter->LightweightSourceData,
+		CodecWriter->Writer->GetOptions().FrameRate,
+		[&](TArrayView<int16> InSamples)
 		{
-			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid shot index was requested for audio data, skipping audio writes.");
-			continue;
-		}
-
-		// Look up the audio segment for this shot
-		const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = AudioData.FinishedSegments[SourceData.Key];
-
-		// Audio data isn't very sample accurate at this point, so we may have generated slightly more (or less) audio than we expect for
-		// the number of frames, so we're actually going to trim down the view of data we provide to match the number of frames rendered,
-		// to avoid any excess audio after the end of the video.
-		const int32 NumFrames = SourceData.Value.SubmittedFrameCount;
-
-		// ToDo: This is possibly dropping fractions of a sample (ie: 1/48,000th) if the audio sample rate can't be evenly divisible by
-		// the frame rate.
-		const int32 SamplesPerFrame = AudioSegment.SampleRate * CodecWriter->Writer->GetOptions().FrameRate.AsInterval();
-		int32 ExpectedSampleCount = NumFrames * SamplesPerFrame * AudioSegment.NumChannels;
-
-		ExpectedSampleCount = FMath::Min(ExpectedSampleCount, AudioSegment.SegmentData.Num());
-		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), ExpectedSampleCount, AudioSegment.NumChannels, AudioSegment.SampleRate);
-
-		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView();
-		CodecWriter->Writer->WriteAudioSample(SampleData);
-	}
+			CodecWriter->Writer->WriteAudioSample(InSamples);
+		});
 }
 
 

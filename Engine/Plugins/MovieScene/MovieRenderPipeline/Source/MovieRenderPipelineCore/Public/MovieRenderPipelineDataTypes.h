@@ -1336,6 +1336,7 @@ namespace MoviePipeline
 			, PrevUnfocusedAudioMultiplier(1.f)
 			, PrevRenderEveryTickValue(1)
 			, PrevNeverMuteNRTAudioValue(0)
+			, PrevAudioLatencyCompensationFrames(0)
 			, bPrevAllowBackgroundAudio(false)
 		{}
 
@@ -1344,6 +1345,7 @@ namespace MoviePipeline
 		float PrevUnfocusedAudioMultiplier;
 		int32 PrevRenderEveryTickValue;
 		int32 PrevNeverMuteNRTAudioValue;
+		int32 PrevAudioLatencyCompensationFrames;
 
 		/** The previous value of ULevelEditorMiscSettings::bAllowBackgroundAudio. */
 		bool bPrevAllowBackgroundAudio;

@@ -92,6 +92,12 @@ public:
 	
 	/** Called by the TimeStepInstance when it's time to set up for another shot. Don't call this unless you know what you're doing. */
 	UE_API void SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+
+	/** Prepares shot hierarchy and per-shot settings before the shot's first data source evaluation. */
+	UE_API void BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+
+	/** Initializes render resources that require the shot's data source to have evaluated at least once. */
+	UE_API void FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
 	/** Called by the TimeStepInstance when it's time to tear down the current shot. Don't call this unless you know what you're doing. */
 	UE_API void TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
