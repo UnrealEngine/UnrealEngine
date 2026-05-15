@@ -6030,10 +6030,10 @@ void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef OutputValues[] = 
+	FValueRef OutputValues[] =
 	{
-		Em.CastToFloat(Em.Input(&MeanFreePath), 3),
-		Em.CastToFloat(Em.Input(&ScatteringDistribution), 1),
+		Em.CastToFloat(Em.TryInput(&MeanFreePath), 3),
+		Em.CastToFloat(Em.TryInput(&ScatteringDistribution), 1),
 	};
 	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
