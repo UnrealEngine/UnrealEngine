@@ -3,12 +3,16 @@
 #include "AIAssistantToolset.h"
 
 #include "BlueprintEditor.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
 #include "EdGraphUtilities.h"
 #include "IMaterialEditor.h"
 #include "IPythonScriptPlugin.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
 #include "UObject/ObjectPtr.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #include "AIAssistant.h"
@@ -104,7 +108,23 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
 								FAIAssistantDockContext AssetInfo;
 								AssetInfo.Asset = ThisEditedAsset;
 								FGraphPanelSelectionSet SelectedNodes;
-								if (ThisEditedAsset->IsA<UBlueprint>())
+								if (UWidgetBlueprint* WidgetBP = Cast<UWidgetBlueprint>(ThisEditedAsset))
+								{
+									FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(ThisEditor);
+									AssetInfo.Graph = WidgetEditor->GetFocusedGraph();
+									SelectedNodes = WidgetEditor->GetSelectedNodes();
+									for (const FWidgetReference& Ref : WidgetEditor->GetSelectedWidgets())
+									{
+										if (Ref.IsValid())
+										{
+											if (UWidget* Template = Ref.GetTemplate())
+											{
+												AssetInfo.SelectedWidgets.Add(Template);
+											}
+										}
+									}
+								}
+								else if (ThisEditedAsset->IsA<UBlueprint>())
 								{
 									FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(ThisEditor);
 									AssetInfo.Graph = BlueprintEditor->GetFocusedGraph();

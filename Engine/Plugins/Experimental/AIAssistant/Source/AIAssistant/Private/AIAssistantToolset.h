@@ -10,6 +10,7 @@
 
 class UEdGraph;
 class UEdGraphNode;
+class UWidget;
 
 UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Epic Developer Assistant"))
 class UAIAssistantContextUser : public UDeveloperSettings
@@ -71,6 +72,10 @@ public:
 	/// The list of selected graph nodes edited (if any).
 	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
 	TArray<TObjectPtr<UEdGraphNode>> SelectedNodes;
+
+	/// The list of selected UMG widgets in the Designer (if the docked editor is a Widget Blueprint).
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	TArray<TObjectPtr<UWidget>> SelectedWidgets;
 };
 
 /// These functions help the AI assistant inspect its state as it relates to the larger Unreal Editor.

@@ -60,6 +60,7 @@ public class AIAssistant : ModuleRules
                 "GraphEditor",
                 "PropertyEditor",
 				"UMG",
+				"UMGEditor",
 				"ContentBrowser",
 				"AssetRegistry",
 				"LevelEditor",
