@@ -261,12 +261,14 @@ bool UText3DProjectSettings::GetDebugMode() const
 {
 	return bDebugMode;
 }
+#endif
 
 bool UText3DProjectSettings::ShouldForceDisableTextCollision() const
 {
 	return ForceDisableTextCollision.load(std::memory_order_relaxed);
 }
 
+#if WITH_EDITOR
 void UText3DProjectSettings::OpenEditorSettingsWindow() const
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
