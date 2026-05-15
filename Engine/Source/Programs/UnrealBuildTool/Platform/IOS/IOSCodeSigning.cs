@@ -1207,12 +1207,11 @@ namespace UnrealBuildTool
 			}
 
 			// Key: DeveloperCertificates, Array<Data> (uuencoded)
-			string CertificatePassword = "";
 			List<string> CertificateList = Data.GetArray("DeveloperCertificates", "data");
 			foreach (string EncodedCert in CertificateList)
 			{
 				byte[] RawCert = Convert.FromBase64String(EncodedCert);
-				DeveloperCertificates.Add(X509CertificateLoader.LoadPkcs12(RawCert, CertificatePassword));
+				DeveloperCertificates.Add(X509CertificateLoader.LoadCertificate(RawCert));
 			}
 
 			// Key: Name, String
