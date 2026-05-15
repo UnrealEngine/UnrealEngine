@@ -2714,132 +2714,6 @@ namespace {
             F);
     }
 
-    using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
-
-    /// Require `Type1` to be a subtype of `Type2`
-    /// @returns false if `Type1` cannot be constrained to be a subtype of `Type2`
-    bool Constrain(
-        const CTypeBase* Type1,
-        const CTypeBase* Type2,
-        const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited);
-
-    bool Constrain(
-        const CTypeBase& Type1,
-        const CTypeBase& Type2,
-        const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
-    {
-        if (Contains(Visited, SConstrainedTypes{&Type1, &Type2}))
-        {
-            return true;
-        }
-        Visited.Add({&Type1, &Type2});
-        if (const CFlowType* FlowType1 = Type1.AsFlowType())
-        {
-            ULANG_ASSERTF(FlowType1->Polarity() == ETypePolarity::Positive, "`Type1` must be positive");
-            if (const CFlowType* FlowType2 = Type2.AsFlowType())
-            {
-                ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-                if (!Constrain(FlowType1->GetChild(), FlowType2->GetChild(), UploadedAtFnVersion, Visited))
-                {
-                    return false;
-                }
-                for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
-                {
-                    MergeNegative(*NegativeFlowType1, *FlowType2, UploadedAtFnVersion);
-                }
-                for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
-                {
-                    MergePositive(*PositiveFlowType2, *FlowType1, UploadedAtFnVersion);
-                }
-                return true;
-            }
-            if (!Constrain(FlowType1->GetChild(), &Type2, UploadedAtFnVersion, Visited))
-            {
-                return false;
-            }
-            for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
-            {
-                MergeNegativeChild(*NegativeFlowType1, &Type2, UploadedAtFnVersion);
-            }
-            return true;
-        }
-        else if (const CFlowType* FlowType2 = Type2.AsFlowType())
-        {
-            ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-            if (!Constrain(&Type1, FlowType2->GetChild(), UploadedAtFnVersion, Visited))
-            {
-                return false;
-            }
-            for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
-            {
-                MergePositiveChild(*PositiveFlowType2, &Type1, UploadedAtFnVersion);
-            }
-            return true;
-        }
-        const CNormalType& NormalType1 = Type1.GetNormalType();
-        const CNormalType& NormalType2 = Type2.GetNormalType();
-        return Match(
-            NormalType1, ETypePolarity::Positive, nullptr,
-            NormalType2, ETypePolarity::Negative, nullptr,
-            UploadedAtFnVersion,
-            [&](const CTypeBase* ElementType1, auto, auto, const CTypeBase* ElementType2, auto, auto) {
-                return Constrain(ElementType1, ElementType2, UploadedAtFnVersion, Visited);
-            });
-    }
-
-    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
-    {
-        ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
-        ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
-        return Constrain(*Type1, *Type2, UploadedAtFnVersion, Visited);
-    }
-
-    using SSubsumedTypes = TPair<const CTypeBase*, const CTypeBase*>;
-
-    /// @returns true if all instances of `Type1` ignoring flow types are subtypes of `Type2`
-    /// @see Algebraic Subtyping, chapter 8
-    template <typename TType1Type2, typename TType2Type1>
-    bool Subsumes(
-        const CTypeBase& Type1, ETypePolarity Type1Polarity, TType1Type2& Type1Type2,
-        const CTypeBase& Type2, ETypePolarity Type2Polarity, TType2Type1& Type2Type1,
-        const uint32_t UploadedAtFnVersion)
-    {
-        if (Contains(Type1Type2, SSubsumedTypes{&Type1, &Type2}))
-        {
-            return true;
-        }
-        Type1Type2.Add({&Type1, &Type2});
-        const CNormalType& NormalType1 = Type1.GetNormalType();
-        const CNormalType& NormalType2 = Type2.GetNormalType();
-        return Match(
-            NormalType1, Type1Polarity, Type1Type2,
-            NormalType2, Type2Polarity, Type2Type1,
-            UploadedAtFnVersion,
-            [&](const CTypeBase* ElementType1, ETypePolarity Type1Polarity, auto& Type1Type2,
-                const CTypeBase* ElementType2, ETypePolarity Type2Polarity, auto& Type2Type1) {
-                return Subsumes(
-                    *ElementType1, Type1Polarity, Type1Type2,
-                    *ElementType2, Type2Polarity, Type2Type1,
-                    UploadedAtFnVersion);
-            });
-    }
-
-    template <typename TNegativeFlowTypes, typename TPositiveFlowTypes>
-    bool Subsumes(
-        const CTypeBase& Type1,
-        const CTypeBase& Type2,
-        const uint32_t UploadedAtFnVersion,
-        TNegativeFlowTypes& NegativeFlowTypes,
-        TPositiveFlowTypes& PositiveFlowTypes)
-    {
-        return Subsumes(
-            Type1, ETypePolarity::Positive, PositiveFlowTypes,
-            Type2, ETypePolarity::Positive, NegativeFlowTypes,
-            UploadedAtFnVersion);
-    }
-
     bool ConnectedFlowTypes(const CTypeBase& Type1, const CTypeBase& Type2)
     {
         if (const CFlowType* FlowType1 = Type1.AsFlowType())
@@ -2920,6 +2794,171 @@ namespace {
             }
         }
         return true;
+    }
+
+    void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
+    {
+        const CTypeBase* Child = FlowType.GetChild();
+        TSet<const CFlowType*>& NegativeFlowTypes = FlowType.FlowEdges();
+        TArrayG<const CFlowType*, TInlineElementAllocator<16>> ToRemove;
+        TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
+        for (const CFlowType* NegativeFlowType : NegativeFlowTypes)
+        {
+            const CTypeBase* NegativeChild = NegativeFlowType->GetChild();
+            Visited.Reset();
+            bool bAdmissable;
+            switch (Polarity)
+            {
+            case ETypePolarity::Negative:
+                bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
+                break;
+            case ETypePolarity::Positive:
+                bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
+                break;
+            default:
+                ULANG_UNREACHABLE();
+            }
+            if (bAdmissable)
+            {
+                ToRemove.Add(NegativeFlowType);
+            }
+        }
+        for (const CFlowType* NegativeFlowType : ToRemove)
+        {
+            NegativeFlowType->FlowEdges().Remove(&FlowType);
+            NegativeFlowTypes.Remove(NegativeFlowType);
+        }
+    }
+
+    using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
+
+    /// Require `Type1` to be a subtype of `Type2`
+    /// Runs in O(n^2) relative to the number of flow types, due to RemoveAdmissableFlowEdges.
+    /// @returns false if `Type1` cannot be constrained to be a subtype of `Type2`
+    bool Constrain(
+        const CTypeBase* Type1,
+        const CTypeBase* Type2,
+        const uint32_t UploadedAtFnVersion,
+        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited);
+
+    bool Constrain(
+        const CTypeBase& Type1,
+        const CTypeBase& Type2,
+        const uint32_t UploadedAtFnVersion,
+        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+    {
+        if (Contains(Visited, SConstrainedTypes{&Type1, &Type2}))
+        {
+            return true;
+        }
+        Visited.Add({&Type1, &Type2});
+        if (const CFlowType* FlowType1 = Type1.AsFlowType())
+        {
+            ULANG_ASSERTF(FlowType1->Polarity() == ETypePolarity::Positive, "`Type1` must be positive");
+            if (const CFlowType* FlowType2 = Type2.AsFlowType())
+            {
+                ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
+                if (!Constrain(FlowType1->GetChild(), FlowType2->GetChild(), UploadedAtFnVersion, Visited))
+                {
+                    return false;
+                }
+                RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
+                RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
+                for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
+                {
+                    MergeNegative(*NegativeFlowType1, *FlowType2, UploadedAtFnVersion);
+                }
+                for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
+                {
+                    MergePositive(*PositiveFlowType2, *FlowType1, UploadedAtFnVersion);
+                }
+                return true;
+            }
+            if (!Constrain(FlowType1->GetChild(), &Type2, UploadedAtFnVersion, Visited))
+            {
+                return false;
+            }
+            RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
+            for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
+            {
+                MergeNegativeChild(*NegativeFlowType1, &Type2, UploadedAtFnVersion);
+            }
+            return true;
+        }
+        else if (const CFlowType* FlowType2 = Type2.AsFlowType())
+        {
+            ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
+            if (!Constrain(&Type1, FlowType2->GetChild(), UploadedAtFnVersion, Visited))
+            {
+                return false;
+            }
+            RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
+            for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
+            {
+                MergePositiveChild(*PositiveFlowType2, &Type1, UploadedAtFnVersion);
+            }
+            return true;
+        }
+        const CNormalType& NormalType1 = Type1.GetNormalType();
+        const CNormalType& NormalType2 = Type2.GetNormalType();
+        return Match(
+            NormalType1, ETypePolarity::Positive, nullptr,
+            NormalType2, ETypePolarity::Negative, nullptr,
+            UploadedAtFnVersion,
+            [&](const CTypeBase* ElementType1, auto, auto, const CTypeBase* ElementType2, auto, auto) {
+                return Constrain(ElementType1, ElementType2, UploadedAtFnVersion, Visited);
+            });
+    }
+
+    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+    {
+        ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
+        ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
+        return Constrain(*Type1, *Type2, UploadedAtFnVersion, Visited);
+    }
+
+    using SSubsumedTypes = TPair<const CTypeBase*, const CTypeBase*>;
+
+    /// @returns true if all instances of `Type1` ignoring flow types are subtypes of `Type2`
+    /// @see Algebraic Subtyping, chapter 8
+    template <typename TType1Type2, typename TType2Type1>
+    bool Subsumes(
+        const CTypeBase& Type1, ETypePolarity Type1Polarity, TType1Type2& Type1Type2,
+        const CTypeBase& Type2, ETypePolarity Type2Polarity, TType2Type1& Type2Type1,
+        const uint32_t UploadedAtFnVersion)
+    {
+        if (Contains(Type1Type2, SSubsumedTypes{&Type1, &Type2}))
+        {
+            return true;
+        }
+        Type1Type2.Add({&Type1, &Type2});
+        const CNormalType& NormalType1 = Type1.GetNormalType();
+        const CNormalType& NormalType2 = Type2.GetNormalType();
+        return Match(
+            NormalType1, Type1Polarity, Type1Type2,
+            NormalType2, Type2Polarity, Type2Type1,
+            UploadedAtFnVersion,
+            [&](const CTypeBase* ElementType1, ETypePolarity Type1Polarity, auto& Type1Type2,
+                const CTypeBase* ElementType2, ETypePolarity Type2Polarity, auto& Type2Type1) {
+                return Subsumes(
+                    *ElementType1, Type1Polarity, Type1Type2,
+                    *ElementType2, Type2Polarity, Type2Type1,
+                    UploadedAtFnVersion);
+            });
+    }
+
+    template <typename TNegativeFlowTypes, typename TPositiveFlowTypes>
+    bool Subsumes(
+        const CTypeBase& Type1,
+        const CTypeBase& Type2,
+        const uint32_t UploadedAtFnVersion,
+        TNegativeFlowTypes& NegativeFlowTypes,
+        TPositiveFlowTypes& PositiveFlowTypes)
+    {
+        return Subsumes(
+            Type1, ETypePolarity::Positive, PositiveFlowTypes,
+            Type2, ETypePolarity::Positive, NegativeFlowTypes,
+            UploadedAtFnVersion);
     }
 
     /// @returns true if all instances of `Type1` are subtypes of `Type2`
@@ -3044,41 +3083,6 @@ bool SemanticTypeUtils::Matches(const CTypeBase* Type1, const CTypeBase* Type2, 
 }
 
 namespace {
-void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
-    const CTypeBase* Child = FlowType.GetChild();
-    TSet<const CFlowType*>& NegativeFlowTypes = FlowType.FlowEdges();
-    auto Last = NegativeFlowTypes.end();
-    for (auto I = NegativeFlowTypes.begin(); I != Last;)
-    {
-        const CFlowType* NegativeFlowType = *I;
-        const CTypeBase* NegativeChild = NegativeFlowType->GetChild();
-        bool bAdmissable;
-        switch (Polarity)
-        {
-        case ETypePolarity::Negative:
-            bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
-            break;
-        case ETypePolarity::Positive:
-            bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
-            break;
-        default:
-            ULANG_UNREACHABLE();
-        }
-        if (bAdmissable)
-        {
-            NegativeFlowType->FlowEdges().Remove(&FlowType);
-            NegativeFlowTypes.Remove(NegativeFlowType);
-            // Rely on backwards shifting of elements in `TSet`.
-        }
-        else
-        {
-            ++I;
-        }
-    }
-}
-
 const CTypeBase* SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
 const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
