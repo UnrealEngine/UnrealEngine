@@ -2061,13 +2061,14 @@ struct FTextureStreamingMarkup
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
-			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
-			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
+			const MIR::FValue* Texture = Printer.Arg(1);
+			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
+			check(UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
 		}
 	};
 
-	// Emits MaterialStoreTexSample()" after the sample.
+	// Emits MaterialStoreTexSample() after the sample.
 	struct FStoreTexSampleExtern
 	{
 		MIR::FExternInfo GetInfo() const
@@ -2081,16 +2082,17 @@ struct FTextureStreamingMarkup
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
-			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
-			Printer << TEXT("MaterialStoreTexSample(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
+			const MIR::FValue* Texture = Printer.Arg(1);
+			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
+			check(UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexSample(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
 		}
 	};
 
 	// Wraps a texture read value with StoreTexCoordScale (pre-sample) and StoreTexSample (post-sample) markup for the pixel stage only.
 	static FValueRef Emit(MIR::FEmitter& Em, FValueRef Texture, FValueRef TexCoords, FValueRef TextureRead)
 	{
-		if (!TextureRead || !Texture->As<MIR::FTextureUniform>())
+		if (!Texture || !TexCoords || !TextureRead || !Texture->GetTextureObject())
 		{
 			return TextureRead;
 		}
