@@ -67,10 +67,7 @@
 		},
 		{
 			"Name": "MeshPartition",
-			"Enabled": true,
-			"TargetAllowList": [
-				"Editor"
-			]
+			"Enabled": true
 		}
 	]
 }
