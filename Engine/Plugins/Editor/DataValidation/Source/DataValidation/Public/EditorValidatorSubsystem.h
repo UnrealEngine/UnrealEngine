@@ -35,12 +35,18 @@ namespace EMessageSeverity
 
 DECLARE_LOG_CATEGORY_EXTERN(LogContentValidation, Log, All);
 
+
+USTRUCT(BlueprintType)
 struct FValidateAssetsExternalObject
 {
+	GENERATED_BODY()
+
 	/** Package Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName PackageName;
 
 	/** Asset Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName AssetName;
 };
 
@@ -50,24 +56,30 @@ struct FValidateAssetsDetails
 	GENERATED_BODY()
 
 	/** Package Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName PackageName;
 
 	/** Asset Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName AssetName;
 
 	/** Validation Result */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	EDataValidationResult Result = EDataValidationResult::Valid;
 
 	/** Validation Errors */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FText> ValidationErrors;
 
 	/** Validation Warnings */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FText> ValidationWarnings;
 	
 	/** Rich validation messages including tokens that can generate images or hyperlinks */
 	TArray<TSharedRef<FTokenizedMessage>> ValidationMessages;
 
 	/** List of external objects for this asset*/
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FValidateAssetsExternalObject> ExternalObjects;
 };
 
