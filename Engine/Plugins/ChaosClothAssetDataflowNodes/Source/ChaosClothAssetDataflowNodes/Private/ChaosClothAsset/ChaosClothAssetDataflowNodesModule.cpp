@@ -11,6 +11,8 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothCollectionAttribute.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
+#include "ChaosClothAsset/LegacyClothConversionHook.h"
+#include "ChaosClothAsset/LegacyConverter.h"
 #include "ChaosClothAsset/ClothCollectionToDynamicMeshNode.h"
 #include "ChaosClothAsset/ClothCollectionQueryNode.h"
 #include "ChaosClothAsset/ClothRenderableTypes.h"
@@ -517,11 +519,27 @@ namespace UE::Chaos::ClothAsset
 			Private::RegisterRenderingCallbacks();
 
 			FDataflowAddScalarVertexPropertyCallbackRegistry::Get().RegisterCallbacks(MakeUnique<Private::FClothCollectionAddScalarVertexPropertyCallbacks>());
+
+			// Install the legacy → ChaosClothAsset conversion hook used by the right-click
+			// "Export to Chaos Cloth Asset" exporter that lives in ChaosClothAssetTools.
+			// ChaosClothAssetTools cannot call into us directly (it sits below this module in the
+			// dependency graph), so it invokes us through this function-pointer hook.
+			UE::Chaos::ClothAsset::GConvertLegacyClothingAssetIntoChaosClothAsset =
+				[](const UClothingAssetCommon* Source, UChaosClothAsset* Target) -> bool
+				{
+					const FChaosClothAssetLegacyConverterResult HookResult =
+						FChaosClothAssetLegacyConverter::ConvertInto(Source, Target);
+					return HookResult.CreatedAsset != nullptr;
+				};
 		}
 
 		virtual void ShutdownModule() override
 		{
 			Private::DeregisterRenderingCallbacks();
+
+			// Uninstall the legacy conversion hook so the exporter falls back to its in-tree
+			// flat-mesh path if it is invoked after we unload.
+			UE::Chaos::ClothAsset::GConvertLegacyClothingAssetIntoChaosClothAsset = nullptr;
 
 			// Unregister type customizations
 			if (UObjectInitialized() && !IsEngineExitRequested())
