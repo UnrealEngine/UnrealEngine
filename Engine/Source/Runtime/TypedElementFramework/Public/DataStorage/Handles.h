@@ -16,7 +16,7 @@ namespace UE::Editor::DataStorage
 	static constexpr RowHandle InvalidRowHandle = 0;
 
 	using QueryHandle = uint64;
-	static constexpr QueryHandle InvalidQueryHandle = TNumericLimits<QueryHandle>::Max();
+	static constexpr QueryHandle InvalidQueryHandle = 0;
 
 	/**
 	 * Handle to a registered relation type.

@@ -120,11 +120,18 @@ namespace UE::Editor::DataStorage
 			Data.Reserve(NewSize);
 			Generations.Reserve(NewSize);
 
+			const bool bFirstAllocation = (Data.Num() == 0);
 			for (uint32 Index = Data.Num(); Index < NewSize; ++Index)
 			{
 				Data.AddZeroed();
 				Generations.AddZeroed();
 				RecycleBin.EmplaceLast(Index);
+			}
+			if (bFirstAllocation)
+			{
+				// start generation at idx=0, Gen=1
+				// Slot 0 with Gen=0 packs to 0, which is reserved as the InvalidQueryHandle sentinel.
+				Generations[0].Generation = 1;
 			}
 		}
 
