@@ -4469,6 +4469,13 @@ static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView
 		const FString& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeIds[i]);
 		if (Aggregate->FindAttributeIndexByName(*AttributeName) == INDEX_NONE)
 		{
+			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap but were dropped from MaterialAttributesAggregate.
+			// The legacy translator silently no-ops them so mirror that in Compatibility profile. Strict profile still errors so authors fix stale slots.
+			// MIREmitter::Aggregate drops unknown-name assignments at lowering, so a continue here is enough.
+			if (Em.IsCompatibilityProfile())
+			{
+				continue;
+			}
 			Em.Errorf(TEXT("Unknown material attribute '%s' on Get/SetMaterialAttributes pin %d."), *AttributeName, i);
 			return;
 		}
