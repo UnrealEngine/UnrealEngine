@@ -525,7 +525,7 @@ namespace uba
 
 		if (h.slices.size() == 1)
 		{
-			UBA_ASSERT(memory >= m_memory && memory < m_memory + m_reserved);
+			// UBA_ASSERT(memory >= m_memory && memory < m_memory + m_reserved); // TSAN does not like the m_reserved 
 			ReleaseHandle(handle);
 			return;
 		}

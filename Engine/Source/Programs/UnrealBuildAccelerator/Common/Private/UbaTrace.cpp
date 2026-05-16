@@ -377,10 +377,11 @@ namespace uba
 				GetMemoryInfo(m_logger, memAvail, memTotal);
 				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, cpuLoad);
 			}
+			u32 threadIntervalMs = m_threadIntervalMs;
 			lock.Leave();
 
 
-			if (m_threadEvent.IsSet(m_threadIntervalMs))
+			if (m_threadEvent.IsSet(threadIntervalMs))
 				break;
 		}
 	}

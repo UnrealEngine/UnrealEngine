@@ -16,6 +16,8 @@
 
 namespace uba
 {
+	static_assert(sizeof(Atomic<u16>) == sizeof(u16));
+
 	constexpr u32 CasTableVersionWithoutIsExecutable = 34;
 
 	constexpr u32 CasTableVersion = IsWindows ? 32 : 35;
