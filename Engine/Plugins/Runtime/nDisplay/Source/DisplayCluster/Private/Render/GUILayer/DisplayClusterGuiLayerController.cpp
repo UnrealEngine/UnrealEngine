@@ -185,7 +185,7 @@ bool FDisplayClusterGuiLayerController::IsEnabled() const
 FIntPoint FDisplayClusterGuiLayerController::GetGuiLayerTextureSize() const
 {
 	// Is completely disabled
-	if (!bEnabled)
+	if (!IsEnabled())
 	{
 		return FIntPoint::ZeroValue;
 	}
@@ -193,12 +193,12 @@ FIntPoint FDisplayClusterGuiLayerController::GetGuiLayerTextureSize() const
 	// Game thread data
 	if (IsInGameThread())
 	{
-		return (OutputMode != EGuiOutputMode::Disabled) ? TextureResolution : FIntPoint::ZeroValue;
+		return TextureResolution;
 	}
 	// Render thread data
 	else if (IsInRenderingThread())
 	{
-		return (OutputModeRT != EGuiOutputMode::Disabled) ? TextureResolutionRT : FIntPoint::ZeroValue;
+		return TextureResolutionRT;
 	}
 	// AnyThread is not expected
 	else
@@ -234,15 +234,10 @@ FRDGTextureRef FDisplayClusterGuiLayerController::ProcessFinalTexture_RenderThre
 	}
 
 	// Conditionally draw the GUI on top of the scene view
-	if (OutputMode == EGuiOutputMode::Whole)
+	if (OutputModeRT == EGuiOutputMode::Whole)
 	{
-		if (!TextureGUI.IsValid())
-		{
-			return FinalTexture;
-		}
-
 		// Prepare textures for drawing
-		FRDGTextureRef GUITexture  = RegisterExternalTexture(GraphBuilder, TextureGUI, TEXT("nD.TextureGUI"));
+		FRDGTextureRef GUITexture  = FinalTexture;
 		FRDGTextureRef TempTexture = CreateTextureFrom_RenderThread(GraphBuilder, Output, TEXT("nD.TextureTemp"), Output->Desc.Extent);
 
 		// Make a copy to the input texture
@@ -382,7 +377,7 @@ void FDisplayClusterGuiLayerController::HandleSlatePreTick(float InDeltaTime)
 
 	// Read cvar values once per frame
 	OutputMode = ExtractOutputModeFromCvar();
-	TextureResolution = UE::nDisplay::Core::GUILayer::Private::CurrentResolution;
+	TextureResolution = ComputeGuiTextureSize();
 
 	ENQUEUE_RENDER_COMMAND(FlushCanvasRT)(
 		[this, NewOutputMode = OutputMode, NewResolution = TextureResolution](FRHICommandListImmediate& RHICmdList)
@@ -428,6 +423,27 @@ void FDisplayClusterGuiLayerController::HandleSlatePreTick(float InDeltaTime)
 		});
 }
 
+FIntPoint FDisplayClusterGuiLayerController::ComputeGuiTextureSize() const
+{
+	checkSlow(IsInGameThread());
+
+	// Get UE viewport size
+	FIntPoint GameViewportSize = FIntPoint::ZeroValue;
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		GameViewportSize = GEngine->GameViewport->Viewport->GetSize();
+	}
+
+	// Ensure the texture is large enough. Its size must not be smaller than the user-requested value (CVar).
+	const FIntPoint GuiTextureSize =
+	{
+		FMath::Max(GameViewportSize.X, UE::nDisplay::Core::GUILayer::Private::CurrentResolution.X),
+		FMath::Max(GameViewportSize.Y, UE::nDisplay::Core::GUILayer::Private::CurrentResolution.Y)
+	};
+
+	return GuiTextureSize;
+}
+
 FTextureRHIRef FDisplayClusterGuiLayerController::GetViewportRTT_RenderThread()
 {
 	checkSlow(IsInRenderingThread());
@@ -468,13 +484,8 @@ void FDisplayClusterGuiLayerController::UpdateTempTexture_RenderThread(
 		return;
 	}
 
-	// Get size of the internal GUI texture
-	const FIntPoint DesiredSize = (OutputModeRT != EGuiOutputMode::Disabled)
-		? GetGuiLayerTextureSize() // user settings (from cvar)
-		: FromTexture->GetDesc().Extent; // reference texture size
-
 	// Don't allow invalid texture size
-	if (DesiredSize.GetMin() < 1)
+	if (TextureResolution.GetMin() < 1)
 	{
 		return;
 	}
@@ -482,13 +493,13 @@ void FDisplayClusterGuiLayerController::UpdateTempTexture_RenderThread(
 	// Create new one if not exists
 	if (!StorageTexture.IsValid())
 	{
-		StorageTexture = CreateTextureFrom_RenderThread(RHICmdList, Name, PixelFormat, DesiredSize);
+		StorageTexture = CreateTextureFrom_RenderThread(RHICmdList, Name, PixelFormat, TextureResolution);
 	}
 
 	// Re-create if different size
-	if (StorageTexture->GetDesc().Extent != DesiredSize)
+	if (StorageTexture->GetDesc().Extent != TextureResolution)
 	{
-		StorageTexture = CreateTextureFrom_RenderThread(RHICmdList, Name, PixelFormat, DesiredSize);
+		StorageTexture = CreateTextureFrom_RenderThread(RHICmdList, Name, PixelFormat, TextureResolution);
 	}
 }
 
@@ -499,8 +510,7 @@ FTextureRHIRef FDisplayClusterGuiLayerController::CreateTextureFrom_RenderThread
 		FRHITextureCreateDesc::Create2D(Name, InSize.X, InSize.Y, PixelFormat)
 		.SetClearValue(FClearValueBinding::Transparent)
 		.SetNumMips(1)
-		.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable)
-		.SetInitialState(ERHIAccess::SRVMask);
+		.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable);
 
 	// Create texture
 	return RHICmdList.CreateTexture(Desc);
