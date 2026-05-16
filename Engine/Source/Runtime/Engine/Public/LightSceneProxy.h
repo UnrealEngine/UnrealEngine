@@ -7,6 +7,7 @@
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
 #include "LightComponentId.h"
+#include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 
 class ULightComponent;
@@ -180,6 +181,38 @@ public:
 
 	virtual bool ShouldCreateRayTracedCascade(ERHIFeatureLevel::Type Type, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const { return false; }
 
+	/** 
+	 *	Explicit-view CSM shadow-depth freeze. Driven via FSceneInterface::UpdateLightProxy; read by
+	 *	the freeze gate in ShouldCSMRenderDepthThisFrame and the directional cascade math in
+	 *	FDirectionalLightSceneProxy::GetSplitDistance / GetShadowSplitBoundsDepthRange. 
+	 */
+	struct FShadowDepthCaptureViewOverride
+	{
+		FMatrix WorldToView;
+		FMatrix ViewToClip;
+		FVector ViewOrigin;
+		float   NearClippingDistance;
+	};
+
+	/** 
+	 * Forces the next CSM render to capture from the supplied view
+	 * @param InOverride FShadowDepthCaptureViewOverride to set (pass nullopt to clear the override and return to rendering shadow depths every frame)
+	 */
+	ENGINE_API void SetShadowDepthCaptureViewOverride(TOptional<FShadowDepthCaptureViewOverride> InOverride);
+
+	bool IsShadowDepthFrozen() const { return bShadowDepthFrozen; }
+
+	/**
+	 *	Read-only access to the override. Used by shadow caster gathering to expand primitive
+	 *	relevance to the captured view's frustum so the atlas content stays view-independent.
+	 */
+	const TOptional<FShadowDepthCaptureViewOverride>& GetShadowDepthCaptureOverride() const { return ShadowDepthCaptureOverride; }
+
+	/**
+	 *	Called by ShadowDepthRendering after a successful CSM atlas write. Transitions pending->frozen.
+	 */
+	ENGINE_API void OnCSMDepthRendered();
+
 	// Accessors.
 	float GetUserShadowBias() const { return ShadowBias; }
 	float GetUserShadowSlopeBias() const { return ShadowSlopeBias; }
@@ -334,6 +367,10 @@ protected:
 	friend class FScene;
 	friend class FSceneRenderer;
 	friend class FLightSceneInfo;
+
+	/** Explicit-view CSM freeze state. Read by FDirectionalLightSceneProxy cascade math */
+	TOptional<FShadowDepthCaptureViewOverride> ShadowDepthCaptureOverride;
+	bool bShadowDepthFrozen = false;
 
 	/** The light component. (Only necessary for FScene::GetRelevantLights) */
 	const ULightComponent* LightComponent;

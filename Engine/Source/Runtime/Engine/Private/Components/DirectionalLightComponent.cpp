@@ -789,7 +789,7 @@ private:
 		uint32 NumNearCascades = GetNumShadowMappedCascades(View.MaxShadowCascades, bPrecomputedLightingIsValid);
 
 		float CascadeDistanceWithoutFar = GetCSMMaxDistance(bPrecomputedLightingIsValid, View.MaxShadowCascades);
-		float ShadowNear = View.NearClippingDistance;
+		float ShadowNear = ShadowDepthCaptureOverride.IsSet() ? ShadowDepthCaptureOverride->NearClippingDistance : View.NearClippingDistance;
 		const float EffectiveCascadeDistributionExponent = GetEffectiveCascadeDistributionExponent(bPrecomputedLightingIsValid);
 
 		// non near cascades are split differently for distance field shadow
@@ -819,6 +819,12 @@ private:
 	{
 		const FVector LightDirection = -GetDirection();
 
+		// When ShadowDepthCaptureOverride is set, use its ViewOrigin
+		if (ShadowDepthCaptureOverride.IsSet())
+		{
+			ViewOrigin = ShadowDepthCaptureOverride->ViewOrigin;
+		}
+
 		if (View.bIsSceneCaptureCube && IsSceneCaptureCubeShareCascadesEnabled(View.GetShaderPlatform()))
 		{
 			if (OutCascadeSettings)
@@ -842,17 +848,18 @@ private:
 			return FSphere(ViewOrigin, Sqrt3 * SplitFar);
 		}
 
+		// When a shadow-depth capture is pending, run cascade fitting against the captured pose's matrices instead of the camera's
 		const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
-
-		const FMatrix& ViewMatrix = ViewMatrices.GetWorldToView();
-		const FMatrix& ProjectionMatrix = ViewMatrices.GetViewToClipNoAA();
+		const FMatrix& ViewMatrix       = ShadowDepthCaptureOverride.IsSet() ? ShadowDepthCaptureOverride->WorldToView : ViewMatrices.GetWorldToView();
+		const FMatrix& ProjectionMatrix = ShadowDepthCaptureOverride.IsSet() ? ShadowDepthCaptureOverride->ViewToClip  : ViewMatrices.GetViewToClipNoAA();
 
 		const FVector CameraDirection = ViewMatrix.GetColumn(2);
 
 		// Support asymmetric projection
 		// Get FOV and AspectRatio from the view's projection matrix.
 		float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
-		bool bIsPerspectiveProjection = ViewMatrices.IsPerspectiveProjection();
+		// ShadowDepthCaptureOverride is constructed via FPerspectiveMatrix. Default path checks the view flag
+		bool bIsPerspectiveProjection = ShadowDepthCaptureOverride.IsSet() ? true : ViewMatrices.IsPerspectiveProjection();
 
 		// Build the camera frustum for this cascade
 		float HalfHorizontalFOV = bIsPerspectiveProjection ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : UE_PI / 4.0f;

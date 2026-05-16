@@ -166,6 +166,21 @@ bool FLightSceneProxy::GetScissorRect(FIntRect& ScissorRect, const FSceneView& V
 	return false;
 }
 
+void FLightSceneProxy::SetShadowDepthCaptureViewOverride(TOptional<FShadowDepthCaptureViewOverride> InOverride)
+{
+	ShadowDepthCaptureOverride = MoveTemp(InOverride);
+	bShadowDepthFrozen = false;
+}
+
+void FLightSceneProxy::OnCSMDepthRendered()
+{
+	if (ShadowDepthCaptureOverride.IsSet())
+	{
+		ShadowDepthCaptureOverride.Reset();
+		bShadowDepthFrozen = true;
+	}
+}
+
 void FLightSceneProxy::SetTransform(const FMatrix& InLightToWorld, const FVector4& InPosition)
 {
 	LightToWorld = InLightToWorld;
