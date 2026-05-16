@@ -1232,35 +1232,35 @@ float3 GetPathTracingShadingModelColor(uint PathTracingShadingModelID)
 bool DebugModeRequiresFakeShading()
 {
     // Does this debug mode require a bit of "fake" shading to enhance readability?
-    switch (DebugMode)
-    {
-        case PATH_TRACER_DEBUG_VIZ_SHADING_MODEL:
-        case PATH_TRACER_DEBUG_VIZ_LIGHTING_CHANNEL_MASK:
-        case PATH_TRACER_DEBUG_VIZ_WORLD_POSITION:
-        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT:
-        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
-        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH:
-        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH:
-        case PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT:
-        case PATH_TRACER_DEBUG_VIZ_HITKIND:
-        case PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT:
-        case PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL:
-        case PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID:
-        case PATH_TRACER_DEBUG_VIZ_INSTANCE_ID:
-        case PATH_TRACER_DEBUG_VIZ_CLUSTER_ID:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_COLOR:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_RMS:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK:
-        case PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER:
-            return true;
-    }
-    return false;
+
+	// Get around shader compilation issue UE-379245
+	const uint64_t FakeShadingBitMask =
+        (1ull << PATH_TRACER_DEBUG_VIZ_SHADING_MODEL           ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHTING_CHANNEL_MASK   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_WORLD_POSITION          ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT        ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS         ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR     ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT        ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS		   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT      ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_HITKIND                 ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT      ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL       ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID             ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_INSTANCE_ID			   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_CLUSTER_ID			   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE		   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_COLOR			   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL            ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_RMS			   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE          ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK     ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER       ) ;
+
+    return ((1ull << DebugMode) & FakeShadingBitMask) != 0;
 }
 
 FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
