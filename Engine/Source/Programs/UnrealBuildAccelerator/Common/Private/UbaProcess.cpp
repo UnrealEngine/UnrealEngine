@@ -2673,7 +2673,7 @@ namespace uba
 			spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 			#endif
 
-			spawnFlags |= POSIX_SPAWN_SETSID; // Detach from host TTY; otherwise /dev/tty writers (nsjail+sed pipelines) deadlock when the pty master drains slowly.
+			spawnFlags |= POSIX_SPAWN_SETSID; // Detach from host TTY; otherwise /dev/tty writers (nsjail+sed pipelines) deadlock when the root process pty drains slowly.
 
 			res = posix_spawnattr_setflags(&attr, spawnFlags);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));

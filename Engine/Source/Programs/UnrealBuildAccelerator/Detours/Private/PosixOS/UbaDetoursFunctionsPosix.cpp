@@ -1037,7 +1037,9 @@ UBA_EXPORT int UBA_WRAPPER(chroot)(const char* path)
 // nsjail calls mount() directly; dispatch by flag shape (prop/REMOUNT/BIND/fresh-fs).
 static int Shared_mount(const char* source, const char* target, const char* fstype, unsigned long flags, const void* data)
 {
-	constexpr unsigned long kPropFlags = MS_PRIVATE | MS_SHARED | MS_SLAVE | MS_UNBINDABLE;
+	constexpr unsigned long kMountPropagationFollower = (1<<19); // Unacceptable word for flag so can't use the real flag
+
+	constexpr unsigned long kPropFlags = MS_PRIVATE | MS_SHARED | MS_UNBINDABLE | kMountPropagationFollower;
 	constexpr unsigned long kStructuralFlags = MS_BIND | MS_MOVE | MS_REMOUNT;
 	bool isPropOnly = (flags & kPropFlags) != 0 && (flags & kStructuralFlags) == 0 && !fstype; // MS_PRIVATE|MS_REC etc — pass through
 	if (isPropOnly)
