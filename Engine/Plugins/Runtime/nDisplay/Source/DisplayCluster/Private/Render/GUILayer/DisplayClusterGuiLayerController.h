@@ -90,6 +90,9 @@ private:
 	 */
 	void HandleSlatePreTick(float InDeltaTime);
 
+	/** Computes the size of the UI layer texture */
+	FIntPoint ComputeGuiTextureSize() const;
+
 private:
 
 	/** Returns current game viewport buffer */
@@ -106,8 +109,7 @@ private:
 	 * @param FromTexture    - The referenced texture
 	 * @param Name           - Name of the new texture
 	 * @param PixelFormat    - Pixel format of the new texture
-	 *
-	*/
+	 */
 	void UpdateTempTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& StorageTexture, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat);
 
 	/** Auxiliary function to create an RHI texture. */
