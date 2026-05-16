@@ -213,7 +213,13 @@ namespace UnrealToolbox
 			}
 			catch
 			{
-				try { File.Delete(tempPath); } catch { }
+				try
+				{
+					File.Delete(tempPath);
+				}
+				catch
+				{
+				}
 				throw;
 			}
 		}
