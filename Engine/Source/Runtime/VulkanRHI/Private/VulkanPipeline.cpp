@@ -394,9 +394,27 @@ bool FVulkanPipelineStateCacheManager::Load(const TArray<FString>& CacheFilename
 	{
 		double BeginTime = FPlatformTime::Seconds();
 		FString BinaryCacheFilename = FVulkanPlatform::CreatePSOBinaryCacheFilename(Device, CacheFilename);
+		FString BinaryCacheLoadingFilename = BinaryCacheFilename + TEXT(".temp");
+
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		if (PlatformFile.FileExists(*BinaryCacheLoadingFilename))
+		{
+			PlatformFile.DeleteFile(*BinaryCacheLoadingFilename);
+		}
+
+		if (!PlatformFile.FileExists(*BinaryCacheFilename))
+		{
+			UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Binary pipeline cache '%ls' not found.", *BinaryCacheFilename);
+			continue;
+		}
+		if (!PlatformFile.MoveFile(*BinaryCacheLoadingFilename, *BinaryCacheFilename))
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "FVulkanPipelineStateCacheManager: Failed to rename '%ls' to '%ls' before load. Skipping.", *BinaryCacheFilename, *BinaryCacheLoadingFilename);
+			continue;
+		}
 
 		TArray<uint8> DeviceCache;
-		if (FFileHelper::LoadFileToArray(DeviceCache, *BinaryCacheFilename, FILEREAD_Silent))
+		if (FFileHelper::LoadFileToArray(DeviceCache, *BinaryCacheLoadingFilename, FILEREAD_Silent))
 		{
 			if (FVulkanPlatform::PSOBinaryCacheMatches(Device, DeviceCache))
 			{
@@ -405,33 +423,64 @@ bool FVulkanPipelineStateCacheManager::Load(const TArray<FString>& CacheFilename
 				PipelineCacheInfo.initialDataSize = DeviceCache.Num();
 				PipelineCacheInfo.pInitialData = DeviceCache.GetData();
 
+				VkResult LoadResult = VK_SUCCESS;
 				if (PipelineCacheExclusive.Get() == VK_NULL_HANDLE)
 				{
-					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+					LoadResult = VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get());
+					// Overkill - spec says the out handle is VK_NULL_HANDLE on failure, but if anything is left make sure its gone.
+					if (LoadResult != VK_SUCCESS && !ensure(PipelineCacheExclusive.Get() == VK_NULL_HANDLE))
+					{
+						UE_LOGF(LogVulkanRHI, Warning, "FVulkanPipelineStateCacheManager: received cache after error.");
+						VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
+						PipelineCacheExclusive.Get() = VK_NULL_HANDLE;
+					}
 				}
 				else
 				{
 					//TODO: assert on reopening the same cache twice?!
 					// if we have one already, create a temp one and merge it
-					VkPipelineCache TempPipelineCache;
-					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &TempPipelineCache));
-					VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), PipelineCacheExclusive.Get(), 1, &TempPipelineCache));
-					VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), TempPipelineCache, VULKAN_CPU_ALLOCATOR);
+					VkPipelineCache TempPipelineCache = VK_NULL_HANDLE;
+					LoadResult = VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &TempPipelineCache);
+					if (LoadResult == VK_SUCCESS)
+					{
+						// if the merge fails then we discard the file. take no risks.
+						LoadResult = VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), PipelineCacheExclusive.Get(), 1, &TempPipelineCache);
+					}
+					if (TempPipelineCache != VK_NULL_HANDLE)
+					{
+						VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), TempPipelineCache, VULKAN_CPU_ALLOCATOR);
+					}
 				}
 
-				double EndTime = FPlatformTime::Seconds();
-				UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Loaded binary pipeline cache %ls in %.3f seconds", *BinaryCacheFilename, (float)(EndTime - BeginTime));
-				bResult = true;
+				if (LoadResult == VK_SUCCESS)
+				{
+					// Restore the original name so the next run reuses the cache.
+					if (!PlatformFile.MoveFile(*BinaryCacheFilename, *BinaryCacheLoadingFilename))
+					{
+						// This shouldn't happen. nothing should occupy BinaryCacheFilename at this point.
+						UE_LOGF(LogVulkanRHI, Warning, "FVulkanPipelineStateCacheManager: Failed to rename back to '%ls' after successful load. '%ls' will be removed.", *BinaryCacheFilename, *BinaryCacheLoadingFilename);
+					}
+					double EndTime = FPlatformTime::Seconds();
+					UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Loaded binary pipeline cache %ls in %.3f seconds", *BinaryCacheFilename, (float)(EndTime - BeginTime));
+					bResult = true;
+				}
+				else
+				{
+					UE_LOGF(LogVulkanRHI, Warning, "FVulkanPipelineStateCacheManager: failed to load pipeline cache %ls (VkResult=%d).", *BinaryCacheFilename, (int32)LoadResult);
+				}
 			}
 			else
 			{
-				UE_LOGF(LogVulkanRHI, Error, "FVulkanPipelineStateCacheManager: Mismatched binary pipeline cache %ls", *BinaryCacheFilename);
+				UE_LOGF(LogVulkanRHI, Error, "FVulkanPipelineStateCacheManager: Mismatched binary pipeline cache %ls.", *BinaryCacheFilename);
 			}
 		}
 		else
 		{
-			UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Binary pipeline cache '%ls' not found.", *BinaryCacheFilename);
+			UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Binary pipeline cache '%ls' could not be loaded.", *BinaryCacheLoadingFilename);
 		}
+
+		// delete any renamed file that still remains, it cant be used.
+		PlatformFile.DeleteFile(*BinaryCacheLoadingFilename);
 	}
 
 	//TODO: how to load LRU cache as it will have info about PSOs from multiple caches
