@@ -118,8 +118,10 @@ static TAutoConsoleVariable<int32> GCaptureVisualsDebug(
 	TEXT("Set to 1 to save all scoring and render images to Saved/CaptureVisuals/<timestamp>/. "
 		 "All candidate angles are rendered in debug mode regardless of NumShots."));
 
-const FString DEBUG_ROOT =
-	FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CaptureVisuals"));
+static const FString GetDebugRoot()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CaptureVisuals"));
+}
 
 FString MakeDebugDir(const FString& RootOverride = FString())
 {
@@ -127,7 +129,7 @@ FString MakeDebugDir(const FString& RootOverride = FString())
 	// When a root is provided (e.g. CaptureVisualsTest's SaveDir) it is already timestamped —
 	// use it directly. Otherwise create a fresh timestamp subfolder under DEBUG_ROOT.
 	const FString Dir = RootOverride.IsEmpty()
-		? FPaths::Combine(DEBUG_ROOT, FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")))
+		? FPaths::Combine(GetDebugRoot(), FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")))
 		: RootOverride;
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	return Dir;
