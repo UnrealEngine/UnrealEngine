@@ -16,6 +16,7 @@
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheUsageStats.h"
+#include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataPluginInterface.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
@@ -262,7 +263,7 @@ namespace UE::DerivedData::Private
 {
 
 static void LegacyPut(
-	ICacheStore& Cache,
+	ICache& Cache,
 	const TConstArrayView<FLegacyCachePutRequest> Requests,
 	IRequestOwner& Owner,
 	FOnLegacyCachePutComplete&& OnComplete)
@@ -293,7 +294,7 @@ static void LegacyPut(
 }
 
 static void LegacyGet(
-	ICacheStore& Cache,
+	ICache& Cache,
 	const TConstArrayView<FLegacyCacheGetRequest> Requests,
 	IRequestOwner& Owner,
 	FOnLegacyCacheGetComplete&& OnComplete)

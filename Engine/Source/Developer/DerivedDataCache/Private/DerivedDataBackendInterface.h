@@ -7,12 +7,15 @@
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Stats/Stats.h"
 
 class FDerivedDataCacheUsageStats;
 class FDerivedDataCacheStatsNode;
+struct FDerivedDataCacheResourceStat;
+struct FDerivedDataCacheVerificationStats;
 
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Gets"),STAT_DDC_NumGets,STATGROUP_DDC, );
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Puts"),STAT_DDC_NumPuts,STATGROUP_DDC, );
@@ -63,7 +66,7 @@ public:
 	 * Singleton to retrieve the root cache
 	 * @return Reference to the global cache root
 	 */
-	virtual ILegacyCacheStore& GetRoot() = 0;
+	virtual ICache& GetRoot() = 0;
 
 	//--------------------
 	// System Interface, copied from FDerivedDataCacheInterface

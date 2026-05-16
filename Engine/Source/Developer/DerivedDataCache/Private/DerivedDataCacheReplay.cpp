@@ -10,7 +10,8 @@
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMethod.h"
 #include "DerivedDataCachePrivate.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
 #include "DerivedDataValue.h"
@@ -67,11 +68,11 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreReplay final : public ILegacyCacheStore
+class FCacheStoreReplay final : public ICache
 {
 public:
 	FCacheStoreReplay(
-		ILegacyCacheStore* InnerCache,
+		ICache* InnerCache,
 		FCacheKeyFilter KeyFilter,
 		FCacheMethodFilter MethodFilter,
 		FString&& ReplayPath,
@@ -100,12 +101,14 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
+
 	void SetReader(FCacheReplayReader&& Reader)
 	{
 		ReplayReader = MoveTemp(Reader);
 	}
 
-	ICacheStore* GetInnerCache() const
+	ICache* GetInnerCache() const
 	{
 		return InnerCache;
 	}
@@ -122,7 +125,7 @@ private:
 	void WriteToArchive(FCbWriter& Writer);
 	void FlushToArchive();
 
-	ILegacyCacheStore* InnerCache;
+	ICache* InnerCache;
 	FCacheKeyFilter KeyFilter;
 	FCacheMethodFilter MethodFilter;
 	FString ReplayPath;
@@ -162,7 +165,7 @@ struct TCacheStoreReplayBatch
 	EPriority Priority;
 
 	explicit TCacheStoreReplayBatch(
-		ICacheStore& InCacheStore,
+		ICache& InCache,
 		ICacheReplayWriter& InReplayWriter,
 		const FCacheKeyFilter& InKeyFilter,
 		TConstArrayView<FRequest> InRequests,
@@ -184,7 +187,7 @@ struct TCacheStoreReplayBatch
 			Request.UserData = Index++;
 		}
 
-		(InCacheStore.*CacheStoreFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
+		(InCache.*CacheFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
 		{
 			const int32 Index = int32(Response.UserData);
 			Response.UserData = Requests[Index].UserData;
@@ -214,7 +217,7 @@ struct TCacheStoreReplayBatch
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCacheStoreReplay::FCacheStoreReplay(
-	ILegacyCacheStore* InInnerCache,
+	ICache* InInnerCache,
 	FCacheKeyFilter InKeyFilter,
 	FCacheMethodFilter InMethodFilter,
 	FString&& InReplayPath,
@@ -813,7 +816,7 @@ public:
 	static_assert(uint8(EPriority::Highest) == 4);
 	static_assert(uint8(EPriority::Blocking) == 5);
 
-	ILegacyCacheStore* TargetCache = nullptr;
+	ICache* TargetCache = nullptr;
 	FCacheKeyFilter KeyFilter;
 	FCacheMethodFilter MethodFilter;
 	ECachePolicy PolicyFlagsToAdd = ECachePolicy::None;
@@ -945,7 +948,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 		{
 			// Owners with non-blocking priority can execute the request directly because it will be async.
 			FRequestBarrier Barrier(Owner);
-			Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
+			Invoke(CacheFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
 		}
 		else
 		{
@@ -953,7 +956,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 			BlockingTasks.Add(Tasks::Launch(TEXT("CacheReplayTask"), [this, Requests = MoveTemp(FilteredRequests)]
 			{
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
+				Invoke(CacheFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
 				BlockingOwner.Wait();
 			}));
 		}
@@ -1013,7 +1016,7 @@ bool FCacheReplayReader::FState::ReadFromObject(const FCbObjectView Object)
 	return SerializeBatch(Object);
 }
 
-FCacheReplayReader::FCacheReplayReader(ILegacyCacheStore* const TargetCache)
+FCacheReplayReader::FCacheReplayReader(ICache* const TargetCache)
 	: State(MakePimpl<FState>())
 {
 	State->TargetCache = TargetCache;
@@ -1138,7 +1141,7 @@ static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheRep
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner)
+ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner)
 {
 	const TCHAR* const CommandLine = FCommandLine::Get();
 	const bool bHasReplayLoad = String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) != INDEX_NONE;
@@ -1149,8 +1152,8 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 		return nullptr;
 	}
 
-	ILegacyCacheStore* ReplayTarget = InnerCache;
-	FCacheStoreReplay* ReplayStore = nullptr;
+	ICache* ReplayTarget = InnerCache;
+	FCacheStoreReplay* ReplayCache = nullptr;
 
 	const FCacheKeyFilter KeyFilter = ParseReplayKeyFilter(CommandLine);
 	const FCacheMethodFilter MethodFilter = ParseReplayMethodFilter(CommandLine);
@@ -1159,12 +1162,12 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 	{
 		// Create the replay cache store to save requests that pass the filters.
 		const uint64 BlockSize = FParse::Param(CommandLine, TEXT("DDC-ReplayNoCompress")) ? 0 : GCacheReplayCompressionBlockSize;
-		ReplayTarget = ReplayStore = new FCacheStoreReplay(InnerCache, KeyFilter, MethodFilter, MoveTemp(ReplaySavePath), BlockSize);
+		ReplayTarget = ReplayCache = new FCacheStoreReplay(InnerCache, KeyFilter, MethodFilter, MoveTemp(ReplaySavePath), BlockSize);
 	}
 	else
 	{
 		// Create a replay store to own the reader without saving a new replay.
-		ReplayStore = new FCacheStoreReplay(InnerCache, {}, {}, {}, {});
+		ReplayCache = new FCacheStoreReplay(InnerCache, {}, {}, {}, {});
 	}
 
 	// Load every cache replay file that was requested on the command line.
@@ -1199,10 +1202,10 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 			Reader.WaitForAsyncReads();
 		}
 
-		ReplayStore->SetReader(MoveTemp(Reader));
+		ReplayCache->SetReader(MoveTemp(Reader));
 	}
 
-	return ReplayStore;
+	return ReplayCache;
 }
 
 } // UE::DerivedData

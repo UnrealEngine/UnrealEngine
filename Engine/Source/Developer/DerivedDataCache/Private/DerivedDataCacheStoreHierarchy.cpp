@@ -17,7 +17,6 @@
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
-#include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/PlatformAtomics.h"
@@ -40,12 +39,11 @@ namespace UE::DerivedData
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner, public ICacheStoreMaintainer
+class FCacheStoreHierarchy final : public ICache, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
 	explicit FCacheStoreHierarchy(
 		ICacheStoreOwner*& OutOwner,
-		ICacheStoreMaintainer*& OutMaintainer,
 		TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 	~FCacheStoreHierarchy() final;
 
@@ -76,7 +74,7 @@ public:
 	bool IsIdle() const final;
 	void BoostPriority() final;
 
-	// ICacheStore Interface
+	// ICache Interface
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -103,11 +101,18 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreMaintainer& GetMaintainer() final { return *this; }
+
 	template <typename PutRequestType, typename GetRequestType> struct TBatchParams;
 	using FCacheRecordBatchParams = TBatchParams<FCachePutRequest, FCacheGetRequest>;
 	using FCacheValueBatchParams = TBatchParams<FCachePutValueRequest, FCacheGetValueRequest>;
 
 private:
+	using ERequestOp = ECacheStoreRequestOp;
+	using ERequestType = ECacheStoreRequestType;
+	using FRequestStats = FCacheStoreRequestStats;
+	using FRequestTimer = FCacheStoreRequestTimer;
+
 	// Caller must hold a write lock on CacheStoresLock.
 	void UpdateNodeFlags();
 
@@ -286,12 +291,10 @@ ENUM_CLASS_FLAGS(FCacheStoreHierarchy::ECacheStoreNodeFlags);
 
 FCacheStoreHierarchy::FCacheStoreHierarchy(
 	ICacheStoreOwner*& OutOwner,
-	ICacheStoreMaintainer*& OutMaintainer,
 	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
 	// Assign OutOwner before MemoryCache in case the creator depends on the owner.
 	OutOwner = this;
-	OutMaintainer = this;
 	MemoryCacheCreator(MemoryCache);
 }
 
@@ -1722,12 +1725,11 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ILegacyCacheStore* CreateCacheStoreHierarchy(
+ICache* CreateCacheStoreHierarchy(
 	ICacheStoreOwner*& OutOwner,
-	ICacheStoreMaintainer*& OutMaintainer,
 	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
-	return new FCacheStoreHierarchy(OutOwner, OutMaintainer, MemoryCacheCreator);
+	return new FCacheStoreHierarchy(OutOwner, MemoryCacheCreator);
 }
 
 } // UE::DerivedData

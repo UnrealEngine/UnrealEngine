@@ -4,7 +4,6 @@
 #include "DerivedDataBackendInterface.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValueId.h"
 #include "Memory/SharedBuffer.h"
@@ -20,10 +19,10 @@ namespace UE::DerivedData
  *
  * Puts can be stored in a memory cache while they are in flight.
  */
-class FCacheStoreAsync final : public ILegacyCacheStore
+class FCacheStoreAsync final : public ICache
 {
 public:
-	FCacheStoreAsync(ICacheStoreOwner& StoreOwner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+	FCacheStoreAsync(ICacheStoreOwner& StoreOwner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 	~FCacheStoreAsync() final;
 
 	virtual void Put(
@@ -39,11 +38,11 @@ public:
 				{
 					MemoryCache->Delete(Response.Record.GetKey(), Response.Name);
 					OnComplete(MoveTemp(Response));
-				}, &ICacheStore::Put);
+				}, &ICache::Put);
 		}
 		else
 		{
-			Execute(Requests, Owner, MoveTemp(OnComplete), &ICacheStore::Put);
+			Execute(Requests, Owner, MoveTemp(OnComplete), &ICache::Put);
 		}
 	}
 
@@ -52,7 +51,7 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) override
 	{
-		Execute(Requests, Owner, MoveTemp(OnComplete), &ICacheStore::Get);
+		Execute(Requests, Owner, MoveTemp(OnComplete), &ICache::Get);
 	}
 
 	virtual void PutValue(
@@ -68,11 +67,11 @@ public:
 				{
 					MemoryCache->DeleteValue(Response.Key, Response.Name);
 					OnComplete(MoveTemp(Response));
-				}, &ICacheStore::PutValue);
+				}, &ICache::PutValue);
 		}
 		else
 		{
-			Execute(Requests, Owner, MoveTemp(OnComplete), &ICacheStore::PutValue);
+			Execute(Requests, Owner, MoveTemp(OnComplete), &ICache::PutValue);
 		}
 	}
 
@@ -81,7 +80,7 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) override
 	{
-		Execute(Requests, Owner, MoveTemp(OnComplete), &ICacheStore::GetValue);
+		Execute(Requests, Owner, MoveTemp(OnComplete), &ICache::GetValue);
 	}
 
 	virtual void GetChunks(
@@ -89,8 +88,10 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) override
 	{
-		Execute(Requests, Owner, MoveTemp(OnComplete), &ICacheStore::GetChunks);
+		Execute(Requests, Owner, MoveTemp(OnComplete), &ICache::GetChunks);
 	}
+
+	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
 
 private:
 	template <typename RequestType, typename OnCompleteType, typename OnExecuteType>
@@ -101,12 +102,12 @@ private:
 		OnExecuteType&& OnExecute);
 
 	ICacheStoreOwner& StoreOwner;
-	ILegacyCacheStore* InnerCache;
+	ICache* InnerCache;
 	IMemoryCacheStore* MemoryCache;
 	bool bDeleteInnerCache;
 };
 
-FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner& InStoreOwner, ILegacyCacheStore* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
+FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner& InStoreOwner, ICache* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
 	: StoreOwner(InStoreOwner)
 	, InnerCache(InInnerCache)
 	, MemoryCache(InMemoryCache)
@@ -164,7 +165,7 @@ void FCacheStoreAsync::Execute(
 		});
 }
 
-ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
+ICache* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
 {
 	return new FCacheStoreAsync(Owner, InnerCache, MemoryCache, bDeleteInnerCache);
 }

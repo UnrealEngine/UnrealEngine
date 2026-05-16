@@ -10,6 +10,7 @@
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheReplay.h"
 #include "DerivedDataCacheStore.h"
+#include "DerivedDataCacheStoreVerify.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataRequestOwner.h"
@@ -54,12 +55,12 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, ICacheStoreMaintainer*& OutMaintainer, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICache* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ICache* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner);
+IVerifyCacheStore* CreateCacheStoreVerify(ICache* InnerCache, bool bPutOnError);
+ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner);
 
 ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -112,10 +113,10 @@ protected:
 	{
 		delete RootCache;
 		RootCache = nullptr;
+		VerifyCache = nullptr;
 		MemoryCache = nullptr;
 		WritePakCache = nullptr;
 		Hierarchy = nullptr;
-		Maintainer = nullptr;
 		ReadPakCache.Empty();
 		ActiveGraphName.Empty();
 	}
@@ -135,11 +136,12 @@ protected:
 			{
 				IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("VerifyDDC/")), /*bRequireExists*/ false, /*bTree*/ true);
 			}
-			RootCache = CreateCacheStoreVerify(RootCache, /*bPutOnError*/ false);
+			VerifyCache = CreateCacheStoreVerify(RootCache, /*bPutOnError*/ false);
+			RootCache = VerifyCache;
 		}
 
 		// Create a Replay node when requested on the command line.
-		if (ILegacyCacheStore* ReplayNode = TryCreateCacheStoreReplay(RootCache, *Hierarchy))
+		if (ICache* ReplayNode = TryCreateCacheStoreReplay(RootCache, *Hierarchy))
 		{
 			RootCache = ReplayNode;
 		}
@@ -283,7 +285,7 @@ private:
 
 		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", GraphNameOrConfig);
 
-		RootCache = CreateCacheStoreHierarchy(Hierarchy, Maintainer, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
+		RootCache = CreateCacheStoreHierarchy(Hierarchy, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
 
 		TStringBuilder<256> GraphConfig;
 		if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
@@ -420,7 +422,7 @@ protected:
 		return !!RootCache;
 	}
 
-	ILegacyCacheStore& GetRoot() final
+	ICache& GetRoot() final
 	{
 		check(RootCache);
 		return *RootCache;
@@ -554,9 +556,9 @@ private:
 
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
 	{
-		if (RootCache)
+		if (VerifyCache)
 		{
-			RootCache->GatherVerificationStats(OutStats);
+			VerifyCache->GatherVerificationStats(OutStats);
 		}
 	}
 
@@ -609,8 +611,8 @@ private:
 
 	ICacheStoreMaintainer& GetMaintainer() final
 	{
-		check(Maintainer);
-		return *Maintainer;
+		check(RootCache);
+		return RootCache->GetMaintainer();
 	}
 
 	FString											ActiveGraphName;
@@ -618,13 +620,13 @@ private:
 	FString											WritePakFilename;
 
 	/** Root of the graph */
-	ILegacyCacheStore* RootCache = nullptr;
+	ICache* RootCache = nullptr;
+	IVerifyCacheStore* VerifyCache = nullptr;
 
 	/** Instances of backend interfaces which exist in only one copy */
 	IMemoryCacheStore* MemoryCache = nullptr;
 	IPakFileCacheStore* WritePakCache = nullptr;
 	ICacheStoreOwner* Hierarchy = nullptr;
-	ICacheStoreMaintainer* Maintainer = nullptr;
 	/** Support for multiple read only pak files. */
 	TArray<IPakFileCacheStore*> ReadPakCache;
 

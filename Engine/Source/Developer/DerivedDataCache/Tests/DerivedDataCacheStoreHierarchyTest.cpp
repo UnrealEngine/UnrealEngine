@@ -13,7 +13,7 @@ namespace UE::DerivedData
 {
 
 class IMemoryCacheStore;
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, ICacheStoreMaintainer*& OutMaintainer, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICache* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 
 static FValue CreateHierarchyTestValue(uint32 Value)
 {
@@ -23,8 +23,7 @@ static FValue CreateHierarchyTestValue(uint32 Value)
 TEST_CASE("DerivedData::Cache::Hierarchy::PartialRecordPropagation", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	ICacheStoreMaintainer* Maintainer = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
 	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
@@ -133,8 +132,7 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialRecordPropagation", "[DerivedDa
 TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagation", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	ICacheStoreMaintainer* Maintainer = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
 	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
@@ -276,8 +274,7 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagati
 TEST_CASE("DerivedData::Cache::Hierarchy::BlockingRequestOwner", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	ICacheStoreMaintainer* Maintainer = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
 	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async | ETestCacheStoreFlags::Wait);
 	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);

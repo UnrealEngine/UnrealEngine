@@ -8,9 +8,6 @@
 #include "Templates/RefCounting.h"
 #include <atomic>
 
-class FDerivedDataCacheStatsNode;
-struct FDerivedDataCacheVerificationStats;
-
 namespace UE::DerivedData { class FLegacyCacheKey; }
 namespace UE::DerivedData { struct FLegacyCacheDeleteRequest; }
 namespace UE::DerivedData { struct FLegacyCacheDeleteResponse; }
@@ -26,12 +23,6 @@ namespace UE::DerivedData
 using FOnLegacyCachePutComplete = TUniqueFunction<void (FLegacyCachePutResponse&& Response)>;
 using FOnLegacyCacheGetComplete = TUniqueFunction<void (FLegacyCacheGetResponse&& Response)>;
 using FOnLegacyCacheDeleteComplete = TUniqueFunction<void (FLegacyCacheDeleteResponse&& Response)>;
-
-class ILegacyCacheStore : public ICacheStore
-{
-public:
-	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const { }
-};
 
 class FLegacyCacheKey
 {

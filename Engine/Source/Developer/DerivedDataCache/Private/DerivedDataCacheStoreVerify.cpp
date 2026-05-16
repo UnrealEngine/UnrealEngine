@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DerivedDataCacheStoreVerify.h"
+
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Set.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheKeyFilter.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -28,10 +31,10 @@ namespace UE::DerivedData
  *
  * This wraps a cache store and fails every get until a matching put occurs, then compares the derived data.
  */
-class FCacheStoreVerify final : public ILegacyCacheStore
+class FCacheStoreVerify final : public IVerifyCacheStore
 {
 public:
-	FCacheStoreVerify(ILegacyCacheStore* InInnerCache, bool bInPutOnError)
+	FCacheStoreVerify(ICache* InInnerCache, bool bInPutOnError)
 		: InnerCache(InInnerCache)
 		, bPutOnError(bInPutOnError)
 	{
@@ -99,6 +102,8 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
+
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const final;
 
 private:
@@ -165,7 +170,7 @@ private:
 
 private:
 	FTrackedEntryStats BucketStats;
-	ILegacyCacheStore* InnerCache;
+	ICache* InnerCache;
 	FCriticalSection AlreadyTestedLock;
 	TSet<FCacheKey> AlreadyTested;
 	FCacheKeyFilter KeyFilter;
@@ -781,7 +786,7 @@ void FCacheStoreVerify::GatherVerificationStats(FDerivedDataCacheVerificationSta
 	}
 }
 
-ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError)
+IVerifyCacheStore* CreateCacheStoreVerify(ICache* InnerCache, bool bPutOnError)
 {
 	return new FCacheStoreVerify(InnerCache, bPutOnError);
 }

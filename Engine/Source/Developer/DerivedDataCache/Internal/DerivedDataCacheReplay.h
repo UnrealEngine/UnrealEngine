@@ -17,8 +17,8 @@ class FCbWriter;
 
 namespace UE::DerivedData { class FCacheKeyFilter; }
 namespace UE::DerivedData { class FCacheMethodFilter; }
+namespace UE::DerivedData { class ICache; }
 namespace UE::DerivedData { class ICacheStoreOwner; }
-namespace UE::DerivedData { class ILegacyCacheStore; }
 namespace UE::DerivedData { enum class ECachePolicy : uint32; }
 namespace UE::DerivedData { enum class EPriority : uint8; }
 
@@ -116,7 +116,7 @@ class FCacheReplayReader
 public:
 	static constexpr uint64 DefaultScratchSize = 1024;
 
-	UE_API explicit FCacheReplayReader(ILegacyCacheStore* TargetCache);
+	UE_API explicit FCacheReplayReader(ICache* TargetCache);
 
 	UE_API void SetKeyFilter(FCacheKeyFilter KeyFilter);
 	UE_API void SetMethodFilter(FCacheMethodFilter MethodFilter);
