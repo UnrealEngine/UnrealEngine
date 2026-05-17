@@ -102,11 +102,8 @@ namespace UnrealToolbox
 				string? updateVersion = _config.Current.UpdateVersion;
 				if (!String.IsNullOrEmpty(updateVersion))
 				{
-					if (!String.IsNullOrEmpty(_config.Current.LatestVersion))
-					{
-						UpdateState(x => x.LatestVersion = null);
-						FileUtils.ForceDeleteDirectory(LatestDir);
-					}
+					UpdateState(x => x.LatestVersion = null);
+					ClearLatestDir();
 
 					UpdateState(x => x.UpdateVersion = null);
 					DirectoryReference.Move(UpdateDir, LatestDir);
@@ -132,6 +129,21 @@ namespace UnrealToolbox
 				}
 			}
 			return false;
+		}
+
+		void ClearLatestDir()
+		{
+			if (DirectoryReference.Exists(LatestDir))
+			{
+				FileUtils.ForceDeleteDirectory(LatestDir);
+				return;
+			}
+
+			FileReference asFile = new FileReference(LatestDir.FullName);
+			if (FileReference.Exists(asFile))
+			{
+				FileReference.Delete(asFile);
+			}
 		}
 
 		static bool TryParseVersion(string? version, [NotNullWhen(true)] out VersionNumber? versionNumber)
