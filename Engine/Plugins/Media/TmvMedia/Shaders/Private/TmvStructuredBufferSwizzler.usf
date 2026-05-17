@@ -79,6 +79,10 @@ float AlphaScale;
 
 float4 MipTint;
 
+/** Tile-border overlay (driven by TmvConverter.TileBorderOpacity). rgb = color, a = blend; a == 0 disables. */
+float4 TileBorder;
+int TileBorderThickness;
+
 /** Vertex Shader. */
 void MainVS(
 	in float4 InPosition : ATTRIBUTE0,
@@ -226,6 +230,18 @@ half4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0) : SV_Target0
 	{
 		Color.rgb = ApplyColorTransformRGB(Color.rgb, ColorSpaceMatrix, EOTF);
 	}
-	
+
+	// Tile-border overlay: paint a TileBorderThickness-pixel band at the left/top edge of every
+	// tile. Applied after the color transform so the overlay color isn't attenuated by EOTF /
+	// color-space conversion for HDR sources.
+	if (TileBorder.a > 0.0f && TileBorderThickness > 0 && TileSize.x > 0 && TileSize.y > 0)
+	{
+		int2 TileMod = int2(PixelPos.x % TileSize.x, PixelPos.y % TileSize.y);
+		if (TileMod.x < TileBorderThickness || TileMod.y < TileBorderThickness)
+		{
+			Color.rgb = lerp(Color.rgb, TileBorder.rgb, TileBorder.a);
+		}
+	}
+
 	return Color;
 }

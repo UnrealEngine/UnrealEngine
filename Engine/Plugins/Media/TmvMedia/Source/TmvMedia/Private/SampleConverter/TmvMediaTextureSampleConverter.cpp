@@ -21,7 +21,21 @@ static bool bTmvConverterTintMipmaps = false;
 static FAutoConsoleVariableRef CVarTmvConverterTintMipmaps(
 	TEXT("TmvConverter.TintMipmaps"),
 	bTmvConverterTintMipmaps,
-	TEXT("The TMV sample converter will tint the mipmaps for visualizing (0-Red, 1-Green, 2-blue, 3-Yellow, 4+Pink).\n"),
+	TEXT("The TMV sample converter will tint the mipmaps for visualizing (0-Red, 1-Green, 2-Blue, 3-Yellow, 4+Purple).\n"),
+	ECVF_RenderThreadSafe);
+
+static float GTmvConverterTileBorderOpacity = 0.0f;
+static FAutoConsoleVariableRef CVarTmvConverterTileBorderOpacity(
+	TEXT("TmvConverter.TileBorderOpacity"),
+	GTmvConverterTileBorderOpacity,
+	TEXT("Opacity [0..1] of the tile-border debug overlay drawn on top of each decoded mip. 0 disables. Border color matches the TmvConverter.TintMipmaps palette so the grid lines up visually with the mip tint.\n"),
+	ECVF_RenderThreadSafe);
+
+static int32 GTmvConverterTileBorderThickness = 4;
+static FAutoConsoleVariableRef CVarTmvConverterTileBorderThickness(
+	TEXT("TmvConverter.TileBorderThickness"),
+	GTmvConverterTileBorderThickness,
+	TEXT("Thickness in destination-mip pixels of the tile-border overlay drawn by TmvConverter.TileBorderOpacity. Bump this for high-resolution content viewed scaled-down (e.g., 16+ for 16K viewed fit-to-window).\n"),
 	ECVF_RenderThreadSafe);
 
 namespace UE::TmvMedia::Converter
@@ -165,7 +179,28 @@ namespace UE::TmvMedia::Converter
 			OutColorParams.MipTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.0f);
 		}
 	}
-	
+
+	// Border color tracks the MipmapColorizing palette so it lines up visually with TintMipmaps.
+	// Alpha is the opacity CVar clamped to [0, 1]; 0 disables the overlay in the shader.
+	void SetupTileBorder(int32 InMipLevel, FTmvMediaShaderColorParameters& OutColorParams)
+	{
+		const float Opacity = FMath::Clamp(GTmvConverterTileBorderOpacity, 0.0f, 1.0f);
+		if (Opacity > 0.0f)
+		{
+			const int32 TintIdx = FMath::Min(NumMipColors - 1, InMipLevel);
+			const FLinearColor MipColor = MipmapColorizing[TintIdx];
+			OutColorParams.TileBorder = FLinearColor(MipColor.R, MipColor.G, MipColor.B, Opacity);
+		}
+		else
+		{
+			OutColorParams.TileBorder = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		}
+	}
+
+	int32 GetTileBorderThickness()
+	{
+		return (GTmvConverterTileBorderOpacity > 0.0f) ? FMath::Max(1, GTmvConverterTileBorderThickness) : 0;
+	}
 
 	void SetupYuvColorParams( 
 		const FTmvMediaFrameMipInfo& InMipInfo,
@@ -279,7 +314,11 @@ namespace UE::TmvMedia::Converter
 		SetupYuvColorParams(MipInfo, EDataRangeType::UNorm, Parameters.ColorParams);
 		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
 		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
-		
+		SetupTileBorder(TextureMipLevel, Parameters.ColorParams);
+		Parameters.TileBorderThickness = GetTileBorderThickness();
+		Parameters.TileSize = ConverterParams.TileDimWithBorders;
+		Parameters.DestTextureSize = TextureSize;
+
 		Parameters.InPlaneTexture0 = BufferData->GetShaderResourceView(0);
 		Parameters.InPlaneTexture1 = BufferData->GetShaderResourceView(1);
 		Parameters.InPlaneTexture2 = BufferData->GetShaderResourceView(2);
@@ -387,7 +426,9 @@ namespace UE::TmvMedia::Converter
 		SetupYuvColorParams(MipInfo, EDataRangeType::UInt, Parameters.ColorParams);
 		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
 		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
-	
+		SetupTileBorder(TextureMipLevel, Parameters.ColorParams);
+		Parameters.TileBorderThickness = GetTileBorderThickness();
+
 		if (ConverterParams.bHasTiles)
 		{
 			Parameters.NumTiles = FIntPoint(FMath::CeilToInt(float(SampleSize.X) / ConverterParams.TileDimWithBorders.X), FMath::CeilToInt(float(SampleSize.Y) / ConverterParams.TileDimWithBorders.Y));

@@ -25,6 +25,10 @@ class FTmvTextureBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture2)
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture3)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InPlaneTextureSampler)
+		// Tile-border overlay (driven by TmvConverter.TileBorderOpacity).
+		SHADER_PARAMETER(FIntPoint, TileSize)
+		SHADER_PARAMETER(FIntPoint, DestTextureSize)
+		SHADER_PARAMETER(int32, TileBorderThickness)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTmvMediaShaderColorParameters, ColorParams)
 	END_SHADER_PARAMETER_STRUCT()
 };

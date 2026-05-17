@@ -59,6 +59,7 @@ class FTmvStructuredBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, TileSize)
 		SHADER_PARAMETER(FIntPoint, NumTiles)
 		SHADER_PARAMETER(int32, TileBufferFullStride)
+		SHADER_PARAMETER(int32, TileBorderThickness)
 		SHADER_PARAMETER(FIntVector4, TileBufferOffsets)
 		SHADER_PARAMETER(FIntVector4, TileBufferStrides)
 		SHADER_PARAMETER(FIntVector4, PlaneBufferOffsets)
