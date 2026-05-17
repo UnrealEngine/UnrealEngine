@@ -381,44 +381,55 @@ extern "C" int* __errno_location()
     static int errval = 0;
     return &errval;
 }
-// __tls_get_addr — per-thread TLS for the tiny .tbss the stub really uses
-// (ParkingLot::parkingLotExecutingFunction, ThreadLocalData + its guard,
-// getCurrentThreadId::threadId + its guard — total 0x25 bytes per thread).
-//
-// Why we need a real implementation instead of a shared scratch buffer:
-//   getCurrentThreadId() caches its tid in TLS. With shared scratch, the
-//   first thread's tid leaks to every other thread, and CriticalSection /
-//   ParkingLot reentrance checks fire incorrectly. ParkingLot's slow path
-//   would also corrupt across threads. The "we never reach the slow
-//   path" claim only held for trivial single-threaded targets like
-//   `qemu --help`; a real workload reaches it.
-//
-// Implementation: a tiny tid-keyed hash table with linear probing. 64
-// slots × 64 bytes = 4 KB total. The .tbss is 0x25 bytes so 64 is more
-// than enough; if the table ever fills we fall back to a shared buffer
-// (degenerate but no worse than the old behaviour). Slot ownership is
-// claimed via a single atomic CAS on `ownerTid`. After ownership the
-// thread reads/writes its 64-byte block without further synchronization.
+// Stub-side __tls_get_addr. Needed because the linker script drops .tbss and
+// the patched binary has no ld.so to set up TCBs, but clang still emits
+// `callq __tls_get_addr` (GD model) for thread_locals in UbaParkingLot.cpp /
+// UbaSynchronization.cpp. We claim %gs (unused by Go and glibc on Linux
+// x86_64 — both use %fs) and arch_prctl-install a per-thread block whose
+// first u32 is the owner tid; mismatch means the child of a fork inherited
+// %gs from the parent, so we allocate fresh. Separate arena (not the main
+// StubAllocator) so TLS allocation can never recurse into anything that
+// itself needs TLS.
+#define ARCH_SET_GS 0x1001
+#define ARCH_GET_GS 0x1004
+
 namespace
 {
-    constexpr int kTlsSlots   = 64;
-    constexpr int kTlsBufSize = 64;   // total .tbss is 0x25; 64 leaves headroom
+    constexpr u32 kStubTlsBlockSize  = 256;
+    constexpr u32 kStubTlsHeaderSize = 8; // owner tid lives here
+    constexpr u64 kStubTlsArenaSize  = 128 * 1024;
+    static u8*       g_stubTlsArenaBase = nullptr;
+    static std::atomic<u32> g_stubTlsArenaPos { 0 };
+    // arch_prctl-blocked sandboxes fall back here; shared, wrong with >1 thread.
+    alignas(64) static u8 g_stubTlsFallback[kStubTlsBlockSize] = {};
+}
 
-    struct alignas(64) StubTlsSlot
+static u8* stub_tls_arena_alloc()
+{
+    u8* base = __atomic_load_n(&g_stubTlsArenaBase, __ATOMIC_ACQUIRE);
+    if (!base)
     {
-        // 0 = unowned. Set once via CAS to the syscall-returned tid.
-        u32  ownerTid;
-        // 64-byte per-thread block; offsets handed out match .tbss layout
-        // (parkingLotExecutingFunction at 0x0, threadLocalData at 0x8, ...).
-        char data[kTlsBufSize];
-    };
-
-    static StubTlsSlot g_tlsSlots[kTlsSlots] = {};
-
-    // Last-resort fallback when all slots are owned by other threads.
-    // Used only if tens of threads churn through the stub — shared, so
-    // hitting it is observably wrong, but better than crashing.
-    static char g_tlsFallback[kTlsBufSize];
+        u8* fresh = (u8*)mmap(nullptr, kStubTlsArenaSize,
+                              PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (fresh == MAP_FAILED)
+            return nullptr;
+        u8* expected = nullptr;
+        if (__atomic_compare_exchange_n(&g_stubTlsArenaBase, &expected, fresh,
+                false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            base = fresh;
+        }
+        else
+        {
+            munmap(fresh, kStubTlsArenaSize);
+            base = expected;
+        }
+    }
+    u32 off = g_stubTlsArenaPos.fetch_add(kStubTlsBlockSize, std::memory_order_acq_rel);
+    if (off + kStubTlsBlockSize > kStubTlsArenaSize)
+        return nullptr;
+    return base + off;
 }
 
 extern "C" void* __tls_get_addr(void* arg)
@@ -426,37 +437,33 @@ extern "C" void* __tls_get_addr(void* arg)
     struct TlsIndex { unsigned long mod; unsigned long off; };
     auto*     idx = (TlsIndex*)arg;
     const u64 off = idx ? idx->off : 0;
-    if (off >= kTlsBufSize)
-        return &g_tlsFallback[0]; // unexpected oversize TLS — degrade safely
+    if (off + kStubTlsHeaderSize >= kStubTlsBlockSize)
+        STUB_NOT_REACHED("stub __tls_get_addr: TLS offset overflow");
 
     const u32 tid = (u32)raw_syscall0(186 /* SYS_gettid */);
-    const u32 hash = tid % kTlsSlots;
 
-    for (int probe = 0; probe < kTlsSlots; ++probe)
+    u64 gs_base = 0;
+    s64 r = raw_syscall3(158 /* SYS_arch_prctl */,
+                        (s64)ARCH_GET_GS, (s64)&gs_base, 0);
+    if (r >= 0 && gs_base != 0)
     {
-        const int slot = (hash + probe) % kTlsSlots;
-        u32 cur = __atomic_load_n(&g_tlsSlots[slot].ownerTid, __ATOMIC_ACQUIRE);
-        if (cur == tid)
-            return &g_tlsSlots[slot].data[off];
-        if (cur == 0)
-        {
-            u32 expected = 0;
-            if (__atomic_compare_exchange_n(&g_tlsSlots[slot].ownerTid,
-                    &expected, tid, false,
-                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-            {
-                // Fresh slot — already zero-initialized via BSS, no work.
-                return &g_tlsSlots[slot].data[off];
-            }
-            // Lost the CAS race. Re-read this slot below.
-            cur = expected;
-            if (cur == tid) return &g_tlsSlots[slot].data[off];
-        }
-        // owned by someone else — keep probing
+        u32 owner = __atomic_load_n((u32*)gs_base, __ATOMIC_ACQUIRE);
+        if (owner == tid)
+            return (void*)(gs_base + kStubTlsHeaderSize + off);
     }
 
-    // Table saturated. Old shared-scratch behaviour.
-    return &g_tlsFallback[off];
+    u8* block = stub_tls_arena_alloc();
+    if (!block)
+        return &g_stubTlsFallback[kStubTlsHeaderSize + off];
+
+    for (u32 i = 0; i < kStubTlsBlockSize; ++i) block[i] = 0;
+    __atomic_store_n((u32*)block, tid, __ATOMIC_RELEASE);
+
+    s64 setRet = raw_syscall3(158, (s64)ARCH_SET_GS, (s64)block, 0);
+    if (setRet < 0)
+        return &g_stubTlsFallback[kStubTlsHeaderSize + off];
+
+    return (void*)(block + kStubTlsHeaderSize + off);
 }
 // __cxa_thread_atexit is emitted for thread_local destructors. We never
 // exit threads cleanly (the process just dies), so make it a no-op.
