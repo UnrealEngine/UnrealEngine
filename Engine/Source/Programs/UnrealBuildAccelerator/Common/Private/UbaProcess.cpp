@@ -1648,11 +1648,14 @@ namespace uba
 			return true;
 		}
 
-		while (u32 closeId = reader.ReadU32())
 		{
-			auto findIt = m_shared.activeFiles.find(closeId);
-			UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
-			++findIt->second.refCount;
+			SCOPED_FUTEX(m_shared.activeFilesLock, lock);
+			while (u32 closeId = reader.ReadU32())
+			{
+				auto findIt = m_shared.activeFiles.find(closeId);
+				UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
+				++findIt->second.refCount;
+			}
 		}
 
 		m_childProcesses.push_back(h);
