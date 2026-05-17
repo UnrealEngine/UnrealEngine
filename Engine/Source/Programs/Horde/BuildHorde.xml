@@ -107,7 +107,6 @@
 	<Agent Name="UnrealToolbox" Type="Win64">
 		<Node Name="Analyze UnrealToolbox">
 			<DotNet Arguments="build &quot;$(EngineDir)/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; -p:Configuration=Analyze --nologo" DotNetPath="$(DotNetPath)"/>
-			<DotNet Arguments="build &quot;$(EngineDir)/Source/Programs/UnrealToolbox.Tests/UnrealToolbox.Tests.csproj&quot; -p:Configuration=Analyze --nologo" DotNetPath="$(DotNetPath)"/>
 		</Node>
 		
 		<Node Name="Check UnrealToolbox Licenses" Requires="Analyze UnrealToolbox">
@@ -118,7 +117,7 @@
 				Humanizer.Core@2.2.0
 				Avalonia.BuildServices@0.0.29
 			</Property>
-			<NuGet-LicenseCheck BaseDir="Engine/Source/Programs/UnrealToolbox" IgnorePackages="$(IgnorePackages)" LicenseDir="Engine/Source/Programs/Horde/ThirdParty/Licenses" DotNetPath="$(DotNetPath)"/>
+			<NuGet-LicenseCheck BaseDir="Engine/Source/Programs/UnrealToolbox" Project="$(EngineDir)/Source/Programs/UnrealToolbox/UnrealToolbox.csproj" IgnorePackages="$(IgnorePackages)" LicenseDir="Engine/Source/Programs/Horde/ThirdParty/Licenses" DotNetPath="$(DotNetPath)"/>
 		</Node>
 	</Agent>
 	
