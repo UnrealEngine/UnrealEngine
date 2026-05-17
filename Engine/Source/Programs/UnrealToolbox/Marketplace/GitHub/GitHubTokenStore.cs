@@ -135,7 +135,7 @@ namespace UnrealToolbox
 		}
 
 		// Bounded wait; a local-file mutex should never be held longer than a brief write, so
-		// 5s is generous. AbandonedMutexException means the prior holder died — we still own
+		// 5s is generous. AbandonedMutexException means the prior holder died - we still own
 		// the mutex and can proceed.
 		bool TryAcquireMutex(Mutex mutex, string hostname)
 		{

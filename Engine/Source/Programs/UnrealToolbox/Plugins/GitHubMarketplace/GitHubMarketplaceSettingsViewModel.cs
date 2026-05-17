@@ -92,7 +92,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				return;
 			}
 
-			// Add is an explicit retry — bypass any null cached from an earlier cancellation.
+			// Add is an explicit retry - bypass any null cached from an earlier cancellation.
 			_plugin?.Marketplace.InvalidateAuth(serverUrl);
 
 			StackPanel progressContent = new StackPanel
@@ -364,7 +364,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				return;
 			}
 
-			// Reject obvious copy/paste damage — internal whitespace or control characters mean
+			// Reject obvious copy/paste damage - internal whitespace or control characters mean
 			// the user pasted something that isn't a clean token. Don't enforce a format pattern
 			// because GHE deployments (especially older versions / SSO setups) issue tokens that
 			// don't match github.com's gh*_ prefixes.

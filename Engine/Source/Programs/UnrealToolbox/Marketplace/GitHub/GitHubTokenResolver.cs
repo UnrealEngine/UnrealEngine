@@ -283,7 +283,7 @@ namespace UnrealToolbox
 			{
 				// Raw-input fallback keeps store-side and resolver-side keys aligned, but
 				// reject characters that would break the git-credential line protocol
-				// (newline, CR, '=') — defaulting to github.com is safer than emitting
+				// (newline, CR, '=') - defaulting to github.com is safer than emitting
 				// a host= line that could be reparsed as multiple protocol fields.
 				if (serverUrl.IndexOfAny(new[] { '\n', '\r', '=' }) >= 0)
 				{
