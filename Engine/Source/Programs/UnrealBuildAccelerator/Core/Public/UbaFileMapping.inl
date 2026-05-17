@@ -261,6 +261,11 @@ bool GarbageCollectFileMappings(Logger& logger)
 #endif // !UBA_USE_MEMFD
 #endif // !PLATFORM_WINDOWS
 
+// Host-side functions — gated out of the static-stub build. The stub only needs
+// FileMapping_MapFromHost / FileMapping_MapFromHost2 (memfd path uses RawSyscallDirect,
+// no glibc, no Logger). Gating these out avoids unresolved Logger:: symbols at stub link.
+#if !UBA_STUB_BUILD
+
 FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint)
 {
 #if PLATFORM_WINDOWS
@@ -271,7 +276,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	UBA_ASSERT((flProtect & (~u32(PAGE_READWRITE | SEC_RESERVE))) == 0);
 
 #if UBA_USE_MEMFD
-	static const char s_memfdName[] = "uba"; // memfd_create requires a non-null name; not user-visible.
+	alignas(16) static const char s_memfdName[] = "uba"; // memfd_create requires a non-null name; not user-visible.
 	auto rc = RawSyscallDirect(UBA_NR_MEMFD_CREATE, (long)s_memfdName, UBA_MFD_CLOEXEC, 0);
 	int shmFd = (int)rc.r1;
 	if (shmFd < 0)
@@ -593,6 +598,8 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 	return true;
 #endif
 }
+
+#endif // !UBA_STUB_BUILD — host-side Logger/FileHandle-using functions end here.
 
 void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity)
 {

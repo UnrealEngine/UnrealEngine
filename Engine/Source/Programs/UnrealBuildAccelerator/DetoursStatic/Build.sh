@@ -28,6 +28,7 @@ engine_root=$(cd -- "$script_dir/../../../../.." && pwd)
 
 src_s="$script_dir/UbaStaticStub.S"
 src_cpp="$script_dir/UbaStaticStubCore.cpp"
+src_filemap="$script_dir/UbaStubFileMapping.cpp"
 # Linker script routes GlibcHandlerTable into .text.uba_handlers; patcher locates it via kGlibcHandlerTableMagic.
 src_glibc="$script_dir/UbaGlibc.cpp"
 core_private="$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Core/Private"
@@ -85,6 +86,7 @@ fi
 
 obj_s="$tmp/stub_entry.o"
 obj_cpp="$tmp/stub_core.o"
+obj_filemap="$tmp/stub_filemap.o"
 obj_hash="$tmp/uba_hash.o"
 obj_glibc="$tmp/uba_glibc.o"
 elf="$tmp/stub.elf"
@@ -123,6 +125,9 @@ UBA_INCLUDES=(
 )
 "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror -c "$src_cpp" -o "$obj_cpp"
 
+echo "=== compile UbaStubFileMapping.cpp (memfd FileMapping_MapFromHost) ==="
+"$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror -c "$src_filemap" -o "$obj_filemap"
+
 echo "=== compile UbaHash.cpp (shared) ==="
 "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror -c "$src_hash" -o "$obj_hash"
 
@@ -152,7 +157,7 @@ echo "=== link (self-contained shared + custom script) ==="
     -shared -Bsymbolic --no-dynamic-linker -nostdlib -z noexecstack \
     -e 0 \
     -T "$script_dir/UbaStaticStub.ld" \
-    -o "$elf" "$obj_s" "$obj_cpp" "$obj_hash" "$obj_glibc" \
+    -o "$elf" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \
     "${shared_core_objs[@]}" "${blake3_objs[@]}"
 
 echo "=== verify uba_detour_init at offset 0 within .text ==="

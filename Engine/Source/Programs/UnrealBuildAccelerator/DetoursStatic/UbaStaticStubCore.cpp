@@ -14,6 +14,7 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDirectoryTable.h"
 #include "UbaEvent.h"
+#include "UbaFileMapping.h"
 #include "UbaMemory.h"
 #include "UbaProcessStats.h"
 #include "UbaProtocol.h"
@@ -66,7 +67,6 @@ STUB_STR(s_envPrefix,    "UBA_COMID=");
 STUB_STR(s_envLogPrefix, "UBA_LOGFILE=");
 STUB_STR(s_envCwdPrefix, "UBA_CWD=");
 STUB_STR(s_envRemotePrefix, "UBA_REMOTE=");
-STUB_STR(s_shmPrefix,    "/dev/shm/uba_");
 STUB_STR(s_msgNoEnv,    "[uba_stub] no UBA_COMID; pass-through\n");
 STUB_STR(s_msgBadVal,   "[uba_stub] UBA_COMID malformed (expected <uid>+<offset>)\n");
 STUB_STR(s_msgOpenFail, "[uba_stub] shm openat failed\n");
@@ -949,25 +949,6 @@ static int parse_u64_dec(const char** p, u64* out_val)
     return 1;
 }
 
-// Exactly matches uba::ValueToString. Writes pairs of hex chars per byte
-// (high-nibble first within each byte, little-endian across bytes),
-// skipping any whole high-order zero bytes. Returns the number of chars
-// written. Caller must ensure `out` has room for up to 16 chars + NUL.
-static u32 stub_hex_uba(char* out, u64 v)
-{
-    static const char hex[] __attribute__((section(".text"), used)) = "0123456789abcdef";
-    char* it = out;
-    for (int i = 0; i != 8; ++i)
-    {
-        *it++ = hex[(v >> 4) & 0xf];
-        *it++ = hex[ v       & 0xf];
-        v >>= 8;
-        if (!v) break;
-    }
-    *it = 0;
-    return (u32)(it - out);
-}
-
 // Writes 16 hex digits (0-padded, MSB first) for the given 64-bit value.
 // Used for dumping diagnostic addresses — deterministic layout regardless
 // of the value. Does NOT match uba::ValueToString's byte-swapped format.
@@ -1295,15 +1276,6 @@ static void b_dec(char** out, u64 v)
         v /= 10;
     }
     while (n--) b_push(out, tmp[n]);
-}
-
-// Append signed decimal. Small negative values (like AT_FDCWD = -100)
-// come through as huge unsigned bit patterns; render them as "-N".
-static void b_sdec(char** out, u64 v)
-{
-    s64 s = (s64)v;
-    if (s < 0) { b_push(out, '-'); b_dec(out, (u64)(-s)); }
-    else        { b_dec(out, (u64)s); }
 }
 
 // Append a C-string (reading from the target's memory). Stops at NUL
@@ -3110,48 +3082,12 @@ static void install_vfork_hook(void)
     STUB_INIT_LOG(m, sizeof(m) - 1);
 }
 
-// Open a session-owned shm region by its FileMappingHandle uid (e.g. 2, 3, 6)
-// and mmap `size` bytes of it read-only. Mirrors FileMapping_MapFromHost in
-// UbaFileMapping.inl:598. Returns the mapped address on success, nullptr on
-// failure (fd or mmap error).
-static u8* open_table_shm(u64 uid, u64 size, const char* hint)
+// Thin wrapper around the shared FileMapping_MapFromHost (memfd path: pidfd_open +
+// pidfd_getfd + mmap via RawSyscallDirect). Compiled body lives in UbaStubFileMapping.cpp
+// which includes UbaFileMapping.inl. handleInternal is (creatorPid<<32)|creatorFd.
+static u8* open_table_shm(u64 handleInternal, u64 size, const char* hint)
 {
-    char path[64];
-    size_t pathLen = sizeof(s_shmPrefix) - 1;
-    for (size_t i = 0; i < pathLen; ++i) path[i] = s_shmPrefix[i];
-    pathLen += stub_hex_uba(path + pathLen, uid);
-    path[pathLen] = 0;
-
-    s64 fd = raw_syscall3(SYS_openat, (s64)AT_FDCWD, (s64)path, (s64)O_RDONLY);
-    if (fd < 0)
-    {
-        char line[96]; char* p = line;
-        // SIGSEGV-bait: at -O2 clang's loop-idiom recognition converts the
-        // byte-copy loop into a memcpy intrinsic that emits movaps for the
-        // 16-byte chunks. -fno-vectorize / -fno-slp-vectorize don't disable
-        // loop-idiom. Without 16-byte alignment on the source const, movaps
-        // faults. Observed: stub-patched AOSP clang/clang++ wrappers SIGSEGV
-        // at this exact site in every soong invocation.  Force alignment so
-        // compiler-emitted aligned SSE loads land on a valid boundary.
-        alignas(16) static const char pre[] = "[uba_stub] table open failed (";
-        for (size_t i = 0; i < sizeof(pre) - 1; ++i) *p++ = pre[i];
-        for (; *hint; ++hint) *p++ = *hint;
-        alignas(16) static const char mid[] = ") path=";
-        for (size_t i = 0; i < sizeof(mid) - 1; ++i) *p++ = mid[i];
-        for (size_t i = 0; i < pathLen; ++i) *p++ = path[i];
-        *p++ = ' '; *p++ = 'e'; *p++ = '=';
-        b_sdec(&p, (u64)fd);
-        *p++ = '\n';
-        stub_write(2, line, (size_t)(p - line));
-        return 0;
-    }
-
-    s64 mmapRet = raw_syscall6(SYS_mmap,
-        0, (s64)size, (s64)PROT_READ, (s64)MAP_SHARED, fd, 0);
-    raw_syscall1(SYS_close, fd); // mmap keeps a vma reference; fd not needed.
-    if ((void*)mmapRet == MAP_FAILED)
-        return 0;
-    return (u8*)mmapRet;
+    return uba::FileMapping_MapFromHost(uba::FileMappingHandle::FromU64(handleInternal), size, 0, /*writable*/false, hint);
 }
 
 // Open the directory / mapped-file / overlay tables using handles supplied
@@ -3777,38 +3713,19 @@ void uba_detour_core(char** envp)
         return;
     }
 
-    // Build "/dev/shm/uba_<hex uid>"
-    char path[64];
-    size_t pathLen = sizeof(s_shmPrefix) - 1;
-    for (size_t i = 0; i < pathLen; ++i) path[i] = s_shmPrefix[i];
-    pathLen += stub_hex_uba(path + pathLen, uid);
-    path[pathLen] = 0;
-
-    // openat(AT_FDCWD, path, O_RDWR)
-    s64 fd = raw_syscall3(SYS_openat, (s64)AT_FDCWD, (s64)path, (s64)O_RDWR);
-    if (fd < 0)
+    // Comm shm attach: call into the shared FileMapping_MapFromHost (memfd path uses
+    // pidfd_open + pidfd_getfd + mmap via RawSyscallDirect — see UbaFileMapping.inl).
+    u8* rptr = uba::FileMapping_MapFromHost(uba::FileMappingHandle::FromU64(uid), UBA_COMM_MEM_SIZE, offset, /*writable*/true, "Communication");
+    if (!rptr)
     {
-        stub_write(2, s_msgOpenFail, sizeof(s_msgOpenFail) - 1);
-        return;
-    }
-
-    // mmap(NULL, size, PROT_RW, MAP_SHARED, fd, offset)
-    s64 mmapRet = raw_syscall6(SYS_mmap,
-        0, (s64)UBA_COMM_MEM_SIZE, (s64)(PROT_READ | PROT_WRITE),
-        (s64)MAP_SHARED, fd, (s64)offset);
-    if ((void*)mmapRet == MAP_FAILED)
-    {
-        raw_syscall1(SYS_close, fd);
         stub_write(2, s_msgMapFail, sizeof(s_msgMapFail) - 1);
         return;
     }
 
-    uba::g_comFd = (int)fd;
-    g_shmMem     = (void*)mmapRet;
+    g_shmMem = (void*)rptr;
 
-    // Report success: "attached to /dev/shm/uba_<hex>" (verbose-only)
+    // Report success (verbose-only)
     STUB_INIT_LOG(s_msgAttached, sizeof(s_msgAttached) - 1);
-    STUB_INIT_LOG(path, pathLen);
     STUB_INIT_LOG(s_nl, 1);
 
     // log_event_tags() disabled — triggered SEGV on Go `compile` and `link`
