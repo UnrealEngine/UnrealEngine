@@ -73,6 +73,7 @@ int UnixKillTcpHogs(unsigned short port)
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/uio.h>
+#include <sys/syscall.h>  // SYS_openat, SYS_mmap, etc.
 #include "../Core/Public/UbaBase.h"
 #include "../Common/Public/UbaSocket.h"
 
@@ -90,6 +91,7 @@ namespace uba
 	template<typename Type> using Atomic = std::atomic<Type>;
 	void SetLastError(int err) {}
 	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
+	void FatalError(u32 code, const tchar* format, ...) { _exit(code); }
 
 	#include "../Core/Public/UbaFileMapping.inl"
 

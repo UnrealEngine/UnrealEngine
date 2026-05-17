@@ -5,6 +5,7 @@
 #include "UbaDetoursShared.h"
 #include "UbaEvent.h"
 #include "UbaProcessStats.h"
+#include "UbaFileMapping.h"
 
 namespace uba { extern bool g_parentInNonInitNs; }
 
@@ -25,7 +26,6 @@ using namespace uba;
 
 namespace uba
 {
-	int g_comFd = -1;
 	int g_sessionPid = -1;
 	SharedEvent* g_cancelEvent;
 	SharedEvent* g_readEvent;
@@ -121,23 +121,12 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	u32 comIdOffset = strtoul(plusIndex + 1, nullptr, 10);
 	unsetenv("UBA_COMID");
 
-	comIdName.Clear();
-	GetMappingHandleName(comIdName, comIdUid);
-
-	g_comFd = shm_open(comIdName.data, O_RDWR, S_IRUSR | S_IWUSR);
-
-	if (g_comFd == -1)
+	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+	if (!rptr)
 	{
-		printf("UbaDetours: Failed to open shared mem: %s\n", comIdName.data);
+		printf("UbaDetours: Failed to mmap fd: %llu\n", comIdUid);
 		return;
 	}
-	u8* rptr = (u8*)mmap(NULL, CommunicationMemSize, PROT_READ | PROT_WRITE, MAP_SHARED, g_comFd, s64(comIdOffset));
-	if (rptr == MAP_FAILED)
-	{
-		printf("UbaDetours: Failed to mmap fd: %u\n", g_comFd);
-		return;
-	}
-	fcntl(g_comFd, F_SETFD, FD_CLOEXEC); // Don't let grandchild processes inherit this fd
 
 	g_messageMappingMem = rptr;
 
@@ -303,7 +292,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 void CloseCom()
 {
-	if (g_comFd == -1)
+	if (!g_messageMappingMem)
 		return;
 	void* mem = g_messageMappingMem;
 	if (UseSemaphoreForSharedEvents())
@@ -321,8 +310,6 @@ void CloseCom()
 	g_writeEvent = nullptr;
 	g_messageMappingMem = nullptr;
 	munmap(mem, CommunicationMemSize);
-	close(g_comFd);
-	g_comFd = -1;
 }
 
 static void __attribute__((destructor(102))) InitDtor()

@@ -234,3 +234,7 @@ extern "C" u8* WINAPI FileMapping_MapFromHost(FileMappingHandle handle, u64 size
 {
 	return uba::FileMapping_MapFromHost(handle, size, offset, writable, hint);
 }
+extern "C" u8* WINAPI FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint)
+{
+	return uba::FileMapping_MapFromHost2(handle, size, offset, mapType, targetAddress, hint);
+}

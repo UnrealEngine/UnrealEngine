@@ -4,6 +4,8 @@
 
 // No includes in this file!
 
+#define UBA_USE_MEMFD PLATFORM_LINUX
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if 0
@@ -59,7 +61,25 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	}
 #endif
 }
-#else
+#else  // !PLATFORM_WINDOWS
+
+#if UBA_USE_MEMFD
+	#if defined(__x86_64__)
+		#define UBA_NR_MEMFD_CREATE 319
+		#define UBA_NR_PIDFD_OPEN   434
+		#define UBA_NR_PIDFD_GETFD  438
+	#elif defined(__aarch64__)
+		#define UBA_NR_MEMFD_CREATE 279
+		#define UBA_NR_PIDFD_OPEN   434
+		#define UBA_NR_PIDFD_GETFD  438
+	#else
+		#error "UbaFileMapping.inl: unsupported Linux architecture for memfd_create"
+	#endif
+	#ifndef MFD_CLOEXEC
+		#define MFD_CLOEXEC 0x0001U
+	#endif
+#else // !UBA_USE_MEMFD
+
 Atomic<u64> g_mappingUidCounter = 0;
 static pthread_mutex_t g_mappingUidCounterLock = PTHREAD_MUTEX_INITIALIZER;
 void AppendPrefixAndValue(char* out, const char* prefix, u64 value, bool addSeparatorAfterPrefix = false)
@@ -217,7 +237,8 @@ bool GarbageCollectFileMappings(Logger& logger)
 		logger.Info("Starting shared memory files at %u", g_mappingUidCounter.load());
 	return true;
 }
-#endif
+#endif // !UBA_USE_MEMFD
+#endif // !PLATFORM_WINDOWS
 
 FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint)
 {
@@ -228,6 +249,30 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	UBA_ASSERT(!name);
 	UBA_ASSERT((flProtect & (~u32(PAGE_READWRITE | SEC_RESERVE))) == 0);
 
+#if UBA_USE_MEMFD
+	int shmFd = (int)syscall(UBA_NR_MEMFD_CREATE, "uba", MFD_CLOEXEC);
+	if (shmFd == -1)
+	{
+		SetLastError(errno);
+		UBA_ASSERTF(false, "memfd_create failed for %s (%s)", hint, strerror(errno));
+		return {};
+	}
+	if (maxSize != 0)
+	{
+		if (ftruncate(shmFd, (s64)maxSize) == -1)
+		{
+			SetLastError(errno);
+			close(shmFd);
+			return {};
+		}
+	}
+	SetLastError(0);
+	FileMappingHandle h;
+	h.internal = (u64(u32(getpid())) << 32) | u64(u32(shmFd)); // (creatorPid, creatorFd) — recipient does pidfd_open+pidfd_getfd
+	h.shmFd = shmFd;
+	h.lockFd = -1;
+	return h;
+#else // !UBA_USE_MEMFD
 	pthread_mutex_lock(&g_mappingUidCounterLock);
 	if (!g_mappingUidCounter)
 		if (!GarbageCollectFileMappings(logger))
@@ -321,7 +366,8 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	h.shmFd = shmFd;
 	h.lockFd = lockFd;
 	return h;
-#endif
+#endif // !UBA_USE_MEMFD
+#endif // !PLATFORM_WINDOWS
 }
 
 FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 protect, u64 maxSize, const fmchar* hint)
@@ -465,7 +511,14 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 
 #if PLATFORM_WINDOWS
 	return ::CloseHandle(AsHANDLE(h));
-#else
+#elif UBA_USE_MEMFD
+	// memfd: kernel reclaims when last fd ref drops across all processes. No name to unlink.
+	// internal == ~0ull marks a FileMapping_CreateFromFile handle whose fd is caller-owned.
+	if (h.shmFd != -1 && h.internal != ~0ull)
+		if (close(h.shmFd) != 0)
+			UBA_ASSERTF(false, "Failed to close memfd (%s)", strerror(errno));
+	return true;
+#else // !UBA_USE_MEMFD
 	if (h.shmFd != -1 && h.internal != ~0ull)
 		if (close(h.shmFd) != 0)
 			UBA_ASSERTF(false, "Failed to close file mapping (%s)", strerror(errno));
@@ -601,13 +654,34 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 		return {};
 	}
 	return FileMappingHandle(u64(realHandle));
-#else
+#elif UBA_USE_MEMFD
+	u32 creatorPid = u32(handle.internal >> 32);
+	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
+	int pidfd = (int)syscall(UBA_NR_PIDFD_OPEN, (pid_t)creatorPid, 0u);
+	if (pidfd == -1)
+	{
+		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (%s)", creatorPid, hint, strerror(errno));
+		return {};
+	}
+	int shmFd = (int)syscall(UBA_NR_PIDFD_GETFD, pidfd, (int)creatorFd, 0u);
+	int savedErrno = errno;
+	close(pidfd);
+	if (shmFd == -1)
+	{
+		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (%s)", creatorPid, creatorFd, hint, strerror(savedErrno));
+		return {};
+	}
+	FileMappingHandle newHandle = handle;
+	newHandle.shmFd = shmFd;
+	return newHandle;
+#else // !UBA_USE_MEMFD
 	char uidName[128];
 	GetMappingHandleName(uidName, handle.internal);
 	int shmFd = shm_open(uidName, O_RDWR, S_IRUSR | S_IWUSR);
 	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s (%s)", hint, uidName, strerror(errno));
 	if (shmFd == -1)
 		return {};
+	fcntl(shmFd, F_SETFD, FD_CLOEXEC);
 	FileMappingHandle newHandle = handle;
 	newHandle.shmFd = shmFd;
 	return newHandle;
@@ -616,26 +690,72 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 
 u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint)
 {
+	MemoryMapType mapType = writable ? MemoryMapType_ReadWrite : MemoryMapType_ReadOnly;
+	return FileMapping_MapFromHost2(handle, size, offset, mapType, nullptr, hint);
+}
+
+u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint)
+{
 #if PLATFORM_WINDOWS
 	DWORD dwDesiredAccess = FILE_MAP_READ;
-	if (writable)
+	if (mapType == MemoryMapType_ReadWrite)
 		dwDesiredAccess |= FILE_MAP_WRITE;
+	else if (mapType == MemoryMapType_CopyOnWrite)
+		dwDesiredAccess = FILE_MAP_COPY;
 	LARGE_INTEGER li;
 	li.QuadPart = (LONGLONG)offset;
 	//TimerScope ts(g_kernelStats.mapViewOfFile);
-	u8* mem = (u8*)::MapViewOfFile(AsHANDLE(handle), dwDesiredAccess, li.HighPart, li.LowPart, size);
+	u8* mem = (u8*)::MapViewOfFileEx(AsHANDLE(handle), dwDesiredAccess, li.HighPart, li.LowPart, size, targetAddress);
 	UBA_ASSERT(mem);
 	::CloseHandle(AsHANDLE(handle));
 	return mem;
-#else
+#elif UBA_USE_MEMFD
+	u32 creatorPid = u32(handle.internal >> 32);
+	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
+	int pidfd = (int)syscall(UBA_NR_PIDFD_OPEN, (pid_t)creatorPid, 0u);
+	if (pidfd == -1)
+	{
+		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (%s)", creatorPid, hint, strerror(errno));
+		return nullptr;
+	}
+	int shmFd = (int)syscall(UBA_NR_PIDFD_GETFD, pidfd, (int)creatorFd, 0u);
+	int savedErrno = errno;
+	close(pidfd);
+	if (shmFd == -1)
+	{
+		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (%s)", creatorPid, creatorFd, hint, strerror(savedErrno));
+		return nullptr;
+	}
+	int prot = PROT_READ;
+	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
+		prot |= PROT_WRITE;
+	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
+	if (targetAddress)
+		mmapFlags |= MAP_FIXED_NOREPLACE;
+	u8* mem = (u8*)mmap(targetAddress, size, prot, mmapFlags, shmFd, (off_t)offset);
+	close(shmFd);
+	if (mem != MAP_FAILED)
+		return mem;
+	UBA_ASSERTF(false, "mmap failed for %s (%s)", hint, strerror(errno));
+	return nullptr;
+#else // !UBA_USE_MEMFD
 	char uidName[128];
 	GetMappingHandleName(uidName, handle.internal);
-	int shmFd = shm_open(uidName, O_RDONLY, S_IRUSR | S_IWUSR);
+	int openFlags = (mapType == MemoryMapType_ReadWrite) ? O_RDWR : O_RDONLY;
+	int shmFd = shm_open(uidName, openFlags, S_IRUSR | S_IWUSR);
 	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s (%s)", hint, uidName, strerror(errno));
-	u8* mem = (u8*)mmap(NULL, size, PROT_READ, MAP_SHARED, shmFd, 0);
-	UBA_ASSERTF(mem != MAP_FAILED, "mmap failed (%s)", strerror(errno));
+	int prot = PROT_READ;
+	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
+		prot |= PROT_WRITE;
+	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
+	if (targetAddress)
+		mmapFlags |= MAP_FIXED_NOREPLACE;
+	u8* mem = (u8*)mmap(targetAddress, size, prot, mmapFlags, shmFd, (off_t)offset);
 	close(shmFd);
-	return mem;
+	if (mem != MAP_FAILED)
+		return mem;
+	UBA_ASSERTF(false, "mmap failed for %s (%s)", hint, strerror(errno));
+	return nullptr;
 #endif
 }
 

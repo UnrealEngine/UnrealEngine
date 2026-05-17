@@ -47,6 +47,7 @@ namespace uba
 
 	FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint);
 	u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
+	u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

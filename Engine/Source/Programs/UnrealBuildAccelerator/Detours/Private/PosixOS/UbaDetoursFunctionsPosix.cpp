@@ -63,7 +63,6 @@ namespace uba
 	SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
 	u8* g_sharedMemory;
 
-	extern int g_comFd;
 	extern SharedEvent* g_cancelEvent;
 	extern SharedEvent* g_readEvent;
 	extern SharedEvent* g_writeEvent;
@@ -4160,21 +4159,12 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 					comIdName[idx] = 0;
 				}
 
-				g_comFd = uba_real_shm_open(comIdName, O_RDWR, S_IRUSR | S_IWUSR);
-				if (g_comFd == -1)
+				u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+				if (!rptr)
 				{
-					DEBUG_LOG(TC("clone3-NS: shm_open failed for %s"), comIdName);
+					DEBUG_LOG(TC("clone3-NS: mmap failed for %llu"), comIdUid);
 					return -1;
 				}
-
-				u8* rptr = (u8*)uba_real_mmap_shared(g_comFd, CommunicationMemSize, (off_t)comIdOffset);
-				if (rptr == MAP_FAILED)
-				{
-					DEBUG_LOG(TC("clone3-NS: mmap failed for fd=%d"), g_comFd);
-					return -1;
-				}
-
-				uba_real_fcntl_setfd(g_comFd, FD_CLOEXEC);
 
 				g_messageMappingMem = rptr;
 				g_cancelEvent = ((SharedEvent*)rptr);

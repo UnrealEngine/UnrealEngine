@@ -44,3 +44,4 @@ EXPORTS
 	FileMapping_UnmapPlaceholder
 	FileMapping_DuplicateFromHost
 	FileMapping_MapFromHost
+	FileMapping_MapFromHost2

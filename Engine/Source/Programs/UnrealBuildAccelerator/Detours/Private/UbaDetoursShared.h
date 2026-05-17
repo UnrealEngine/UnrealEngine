@@ -20,6 +20,7 @@ namespace uba
 {
 	class DirectoryTable;
 	class MappedFileTable;
+	struct FileMappingHandle;
 
 	#if PLATFORM_WINDOWS
 	DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer);
