@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -202,10 +203,14 @@ namespace UnrealToolbox
 			{
 				marketplace.OnStateChanged += OnMarketplaceChange;
 			}
+
+			NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 		}
 
 		public async Task StopAsync(CancellationToken cancellationToken)
 		{
+			NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+
 			foreach (IToolMarketplace marketplace in _marketplaces)
 			{
 				marketplace.OnStateChanged -= OnMarketplaceChange;
@@ -236,6 +241,14 @@ namespace UnrealToolbox
 		void OnMarketplaceChange()
 		{
 			_updateEvent.Pulse();
+		}
+
+		void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+		{
+			if (e.IsAvailable)
+			{
+				_updateEvent.Pulse();
+			}
 		}
 
 		static DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
