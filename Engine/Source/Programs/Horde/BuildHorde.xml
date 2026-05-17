@@ -107,7 +107,8 @@
 	<Agent Name="UnrealToolbox" Type="Win64">
 		<Node Name="Analyze UnrealToolbox">
 			<DotNet Arguments="build &quot;$(EngineDir)/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; -p:Configuration=Analyze --nologo" DotNetPath="$(DotNetPath)"/>
-		</Node>	
+			<DotNet Arguments="build &quot;$(EngineDir)/Source/Programs/UnrealToolbox.Tests/UnrealToolbox.Tests.csproj&quot; -p:Configuration=Analyze --nologo" DotNetPath="$(DotNetPath)"/>
+		</Node>
 		
 		<Node Name="Check UnrealToolbox Licenses" Requires="Analyze UnrealToolbox">
 			<Property Name="IgnorePackages">
