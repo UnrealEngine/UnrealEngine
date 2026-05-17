@@ -84,6 +84,7 @@ int UnixKillTcpHogs(unsigned short port)
 #include "../Core/Public/UbaFileHandle.h"
 #include "../Core/Public/UbaFileMappingHandle.h"
 #include "../Core/Public/UbaFileMapping.h"
+#include "../Core/Public/UbaLinuxRawsysCall.h"
 
 namespace uba
 {
