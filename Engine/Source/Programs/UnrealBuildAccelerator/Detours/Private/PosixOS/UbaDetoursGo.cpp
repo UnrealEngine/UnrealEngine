@@ -77,6 +77,7 @@
 #if UBA_SUPPORTS_GO
 
 #include "UbaDetoursShared.h"
+#include "UbaLinuxRawSyscall.h"
 #include <atomic>
 #include <elf.h>
 #include <fcntl.h>

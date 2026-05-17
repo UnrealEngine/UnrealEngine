@@ -2,8 +2,8 @@
 
 #include "UbaDetoursSharedPosix.h" // Must be first
 
-#include "UbaDetoursGoPosix.h"
 #include "UbaFileMapping.h"
+#include "UbaLinuxRawSyscall.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
 #include "UbaProcessUtils.h"
