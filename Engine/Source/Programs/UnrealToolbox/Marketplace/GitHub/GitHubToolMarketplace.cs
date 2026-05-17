@@ -185,6 +185,12 @@ namespace UnrealToolbox
 				_logger.LogWarning("Index repo '{IndexRepo}' has no tools/ directory.", entry.IndexRepo);
 				return Array.Empty<MarketplaceTool>();
 			}
+			catch (GitHubUnauthorizedException)
+			{
+				_logger.LogWarning("Authentication invalidated for marketplace '{Name}'. Will re-resolve on next poll.", entry.Name);
+				_tokenResolver.Invalidate(entry.ServerUrl);
+				return Array.Empty<MarketplaceTool>();
+			}
 
 			List<MarketplaceTool> result = new List<MarketplaceTool>();
 			foreach (GitHubContentItem content in contents)
@@ -390,6 +396,11 @@ namespace UnrealToolbox
 			catch (GitHubNotFoundException)
 			{
 				return "Repository not found or no 'tools/' directory. Check the repo path and your permissions.";
+			}
+			catch (GitHubUnauthorizedException)
+			{
+				_tokenResolver.Invalidate(serverUrl);
+				return "Authentication failed. Re-enter your token in Settings or re-authenticate via the OAuth prompt.";
 			}
 			catch (Exception ex)
 			{

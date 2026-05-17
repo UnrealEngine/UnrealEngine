@@ -65,6 +65,10 @@ namespace UnrealToolbox
 			{
 				throw new GitHubNotFoundException($"Not found: {requestPath}");
 			}
+			if (response.StatusCode == HttpStatusCode.Unauthorized)
+			{
+				throw new GitHubUnauthorizedException($"Unauthorized: {requestPath}");
+			}
 			response.EnsureSuccessStatusCode();
 
 			return await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -94,6 +98,10 @@ namespace UnrealToolbox
 			{
 				throw new GitHubNotFoundException($"Not found: {requestPath}");
 			}
+			if (response.StatusCode == HttpStatusCode.Unauthorized)
+			{
+				throw new GitHubUnauthorizedException($"Unauthorized: {requestPath}");
+			}
 			response.EnsureSuccessStatusCode();
 
 			byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -110,6 +118,10 @@ namespace UnrealToolbox
 			if (response.StatusCode == HttpStatusCode.NotFound)
 			{
 				throw new GitHubNotFoundException($"Not found: {path}");
+			}
+			if (response.StatusCode == HttpStatusCode.Unauthorized)
+			{
+				throw new GitHubUnauthorizedException($"Unauthorized: {path}");
 			}
 			response.EnsureSuccessStatusCode();
 
@@ -129,6 +141,17 @@ namespace UnrealToolbox
 	class GitHubNotFoundException : Exception
 	{
 		public GitHubNotFoundException(string message) : base(message)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Exception thrown when a GitHub API request returns 401 Unauthorized.
+	/// The server did not accept the supplied credential.
+	/// </summary>
+	class GitHubUnauthorizedException : Exception
+	{
+		public GitHubUnauthorizedException(string message) : base(message)
 		{
 		}
 	}
