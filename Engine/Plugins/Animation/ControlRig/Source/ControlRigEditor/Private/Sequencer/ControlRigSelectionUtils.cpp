@@ -5,6 +5,8 @@
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "Internationalization/Text.h"
+#include "IKeyArea.h"
 #include "ISequencer.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
@@ -16,7 +18,6 @@
 
 namespace UE::ControlRig
 {
-
 bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode)
 {
 	UAnimDetailsProxyManager* DetailsProxyManager = InControlMode.GetAnimDetailsProxyManager();
@@ -27,74 +28,113 @@ bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode)
 	return bIsDetailsChangingSelection;
 }
 
-static void EnumerateSiblingsIfUnderControlRigTrack(const Sequencer::FViewModelPtr& InSelected
-	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback
-	, TArray<Sequencer::FViewModelPtr>& InOutAlreadyVisited)
+namespace ParentControlDetail
+{
+static void AppendGroups(const Sequencer::FViewModelPtr& InViewModel, TArray<FString>& OutGroups)
+{
+	using namespace Sequencer;
+	
+	const TViewModelPtr<FChannelGroupOutlinerModel> ChannelModel = CastViewModel<FChannelGroupOutlinerModel>(InViewModel);
+	if (ChannelModel)
+	{
+		for (TSharedPtr<IKeyArea> KeyArea : ChannelModel->GetAllKeyAreas())
+		{
+			const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+			OutGroups.AddUnique(MetaData->Group.ToString());
+		}
+	}
+}
+
+/** @return Mapping of root view models (that corresponds to a control rig), to groups found walking up the hierarchy chain (usually just leaf node has an assigned group). */
+static TMap<Sequencer::FViewModelPtr, TArray<FString>> FindSelectedGroups(const TSharedPtr<Sequencer::FSequencerSelection>& InSequencerSelection)
+{
+	using namespace Sequencer;
+	TArray<FViewModelPtr> AlreadyVisited;
+	TMap<FViewModelPtr, TArray<FString>> ViewModelsToGroups;
+	for (const FViewModelPtr& Selected : InSequencerSelection->Outliner)
+	{
+		TArray<FString> GroupsForSelected;
+		for (const FViewModelPtr& Parent : FParentModelIterator(Selected, true))
+		{
+			if (AlreadyVisited.Contains(Parent))
+			{
+				break;
+			}
+			AlreadyVisited.Add(Parent);
+
+			ParentControlDetail::AppendGroups(Parent, GroupsForSelected);
+			
+			const TViewModelPtr<FTrackModel> TrackModel = CastViewModel<FTrackModel>(Parent);
+			if (!TrackModel.IsValid())
+			{
+				continue;
+			}
+
+			// We've collected groups thus far. If it turns out the hierarchy is not part of any control rig stuff, the work was for nothing.
+			UMovieSceneControlRigParameterTrack* const ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(TrackModel->GetTrack());
+			if (ControlRigTrack)
+			{
+				TArray<FString>& GroupsInControl = ViewModelsToGroups.FindOrAdd(Parent);
+				for (const FString& Group : GroupsForSelected)
+				{
+					GroupsInControl.AddUnique(Group);
+				}
+				break;
+			}
+		}
+	}
+	
+	return ViewModelsToGroups;
+}
+
+/** Walks down the root items and invokes InCallback for every node that has is in the same group. */
+static void EnumerateViewModelsWithMatchingGroups(
+	const TMap<Sequencer::FViewModelPtr, TArray<FString>>& ControlRigToSelectedGroups, 
+	TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback
+	)
 {
 	using namespace UE::Sequencer;
-
-	// Skip if "Dragon.ChestCtrl" was selected. If "Dragon.ChestCtrl.Location.X" was selected, proceed.
-	const bool bIsUnderControl = CastViewModel<FChannelGroupModel>(InSelected) != nullptr
-		|| CastViewModel<FChannelModel>(InSelected) != nullptr;
-	if (!bIsUnderControl)
+	
+	for (const TPair<FViewModelPtr, TArray<FString>>& Pair : ControlRigToSelectedGroups)
 	{
-		return;
-	}
-
-	for (const FViewModelPtr& Current : FParentModelIterator(InSelected, true))
-	{
-		// This avoids reiterating the same subhierarchy when siblings such as "Location.X" and "Location.Y" are both selected.
-		if (InOutAlreadyVisited.Contains(Current))
+		for (const FViewModelPtr& Child : FParentFirstChildIterator(Pair.Key, true))
 		{
-			return;
-		}
-		InOutAlreadyVisited.Add(Current);
-
-		const FViewModelPtr Parent = Current->GetParent();
-		const TViewModelPtr<FTrackModel> TrackModel = CastViewModel<FTrackModel>(Parent);
-		if (!TrackModel.IsValid())
-		{
-			continue;
-		}
-
-		UMovieSceneControlRigParameterTrack* const ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(TrackModel->GetTrack());
-		if (!ControlRigTrack)
-		{
-			continue;
-		}
-
-		for (const FViewModelPtr& Child : FParentFirstChildIterator(Current))
-		{
-			if (!InCallback(Child))
+			const TArray<FString>& GroupsToSelect = Pair.Value;
+			
+			TArray<FString> CurrentGroups;
+			ParentControlDetail::AppendGroups(Child, CurrentGroups);
+		
+			const bool bContainsGroup = Algo::AnyOf(GroupsToSelect, [&CurrentGroups](const FString& SelectedGroup)
 			{
-				return;
+				return CurrentGroups.Contains(SelectedGroup);
+			});
+			
+			if (bContainsGroup && !InCallback(Child))
+			{
+				break;
 			}
 		}
 	}
 }
+}
 
-void EnumerateParentControlChildren(const ISequencer& InSequencer
-	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
+void EnumerateParentControlChildren(const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
 {
 	using namespace UE::Sequencer;
 
 	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
-	if (!ViewModel.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
+	const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel ? ViewModel->GetSelection() : nullptr;
 	if (!SequencerSelection.IsValid())
 	{
 		return;
 	}
-
-	TArray<FViewModelPtr> AlreadyVisited;
-	for (const FViewModelPtr& Selected : SequencerSelection->Outliner)
-	{
-		EnumerateSiblingsIfUnderControlRigTrack(Selected, InCallback, AlreadyVisited);
-	}
+	
+	// For each selected FVieModel, walk up the parent chain and determine the groups that are selected. This will produce ControlRig -> Groups map.
+	const TMap<FViewModelPtr, TArray<FString>> ControlRigToSelectedGroups = ParentControlDetail::FindSelectedGroups(SequencerSelection);
+	
+	// For every ControlRig FViewModel, iterate all children an include those that are in the same group as the selected groups.
+	// Example: User selects "root_ctrl.Location.X". "Location.X" has group root_ctrl. 
+	// "Location.Y" would get included even though it's not explicitly selected because it also has group "root_ctrl".
+	ParentControlDetail::EnumerateViewModelsWithMatchingGroups(ControlRigToSelectedGroups, InCallback);
 }
-
 } // namespace UE::ControlRig
