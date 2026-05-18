@@ -54,6 +54,7 @@
 #import <StoreKit/StoreKit.h>
 #endif
 
+#import <AVFoundation/AVFoundation.h>
 #import <UserNotifications/UserNotifications.h>
 
 #include <sys/sysctl.h> // sysctlbyname
