@@ -160,7 +160,8 @@ namespace UE::Mutable::Private
     public:
 
         CodeGenerator( CompilerOptions::Private*, TFunction<void()>& InWaitCallback );
-
+    	~CodeGenerator();
+    	
         //! Data will be stored in States
         void GenerateRoot( const Ptr<const Node> );
 
