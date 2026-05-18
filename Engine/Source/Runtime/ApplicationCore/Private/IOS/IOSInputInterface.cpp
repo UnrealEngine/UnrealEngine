@@ -431,6 +431,16 @@ void FIOSInputInterface::SetMessageHandler(const TSharedRef<FGenericApplicationM
 	MouseController->SetMessageHandler(InMessageHandler);
 }
 
+TArray<TSharedPtr<IInputDevice>> FIOSInputInterface::GetAllInputDevices() const
+{
+	// The array lives on FIOSApplication; reach it via the IOSAppDelegate's cached pointer.
+	if (FIOSApplication* App = [IOSAppDelegate GetDelegate].IOSApplication)
+	{
+		return App->GetExternalInputDevices();
+	}
+	return {};
+}
+
 void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents)
 {
     FScopeLock Lock(&CriticalSection);

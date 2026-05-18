@@ -5,8 +5,11 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Math/Color.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/CoreReflectedTypeAccessors.h"
+
+class IInputDevice;
 
 
 // General identifiers for potential force feedback channels. These will be mapped according to the
@@ -368,4 +371,21 @@ public:
 	 * Resets the light color for the given controller.  Ignored if controller does not support a color.
 	 */
 	virtual void ResetLightColor(int32 ControllerId) = 0;
+
+	/**
+	 * Return an array of every external IInputDevice registered with this input interface.
+	 *
+	 * The returned array is a snapshot. Treat it (and its TSharedPtrs) as
+	 * snapshot-scoped: don't cache across frames or store into member fields.
+	 *
+	 * External input devices are owned by plugin modules that may unload at any time.
+	 * A retained TSharedPtr keeps the device object's memory alive past plugin
+	 * unload, but the underlying code (vtable) goes with the module — the next
+	 * virtual call on the held device will crash. A stale pointer can also outlive
+	 * the registry's "live" view of the device, so callers operating on it would be
+	 * acting on something no other system considers active.
+	 *
+	 * Iterate, dispatch, and drop within the same call.
+	 */
+	virtual TArray<TSharedPtr<IInputDevice>> GetAllInputDevices() const { return {}; }
 };

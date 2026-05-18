@@ -309,6 +309,9 @@ public:
 
 	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
 
+	/** Returns a snapshot of every registered external IInputDevice. */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
 	const TSharedPtr< ICursor > GetCursor() const { return Cursor; }
 	
 private:

@@ -340,6 +340,11 @@ void FAndroidInputInterface::AddExternalInputDevice(TSharedPtr<IInputDevice> Inp
 	}
 }
 
+TArray<TSharedPtr<IInputDevice>> FAndroidInputInterface::GetAllInputDevices() const
+{
+	return ExternalInputDevices;
+}
+
 void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDescriptor, EInputDeviceConnectionState State)
 {
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();

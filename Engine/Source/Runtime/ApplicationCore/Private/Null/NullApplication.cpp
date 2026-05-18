@@ -246,6 +246,11 @@ void FNullApplication::PollGameDeviceState(const float TimeDelta)
 	}
 }
 
+TArray<TSharedPtr<IInputDevice>> FNullApplication::GetAllInputDevices() const
+{
+	return ExternalInputDevices;
+}
+
 FModifierKeysState FNullApplication::GetModifierKeys() const
 {
 	return FModifierKeysState();

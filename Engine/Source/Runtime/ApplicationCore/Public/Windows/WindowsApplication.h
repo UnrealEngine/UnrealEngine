@@ -394,6 +394,9 @@ public:
 
 	APPLICATIONCORE_API virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
 
+	/** Returns a snapshot of every registered external IInputDevice. */
+	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
 	APPLICATIONCORE_API virtual void FinishedInputThisFrame() override;
 public:
 

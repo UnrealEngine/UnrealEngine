@@ -132,6 +132,9 @@ public:
 	virtual void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &values) override;
 
+	/** Returns a snapshot of the external IInputDevices registered with FIOSApplication. */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
 	static APPLICATIONCORE_API void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
 	static APPLICATIONCORE_API void QueueGestureInput(const TArray<GestureInput>& InGestureInputs);
 

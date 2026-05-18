@@ -4366,6 +4366,11 @@ void FWindowsApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputD
 	}
 }
 
+TArray<TSharedPtr<IInputDevice>> FWindowsApplication::GetAllInputDevices() const
+{
+	return ExternalInputDevices;
+}
+
 void FWindowsApplication::FinishedInputThisFrame()
 {
 

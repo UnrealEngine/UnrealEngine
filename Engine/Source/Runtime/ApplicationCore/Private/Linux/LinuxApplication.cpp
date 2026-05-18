@@ -1428,6 +1428,11 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 	}
 }
 
+TArray<TSharedPtr<IInputDevice>> FLinuxApplication::GetAllInputDevices() const
+{
+	return ExternalInputDevices;
+}
+
 TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, bool& bOutWindowlessEvent)
 {
 	uint32 WindowID = 0;

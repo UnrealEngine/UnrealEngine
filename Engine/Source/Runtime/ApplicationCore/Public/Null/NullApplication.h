@@ -129,6 +129,8 @@ public:
 	virtual void SetLightColor(int32 ControllerId, FColor Color) override {}
 	virtual void ResetLightColor(int32 ControllerId) override {}
 
+	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
 private:
 	TArray<TSharedRef<FNullWindow>> Windows;
 

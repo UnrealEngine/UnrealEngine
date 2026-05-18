@@ -99,6 +99,9 @@ public:
 	virtual void ResetLightColor(int32 ControllerId) override;
 	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
 
+	/** FAppleControllerInterface owns no external device list; subclasses (e.g. FIOSInputInterface) override. */
+	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override { return {}; }
+
 	/** Returns true when the controller bound to ControllerId exposes a non-nil GCDeviceHaptics. */
 	bool ControllerHasHaptics(int32 ControllerId) const;
 

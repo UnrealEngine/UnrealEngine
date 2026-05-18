@@ -422,6 +422,11 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 	}
 }
 
+TArray<TSharedPtr<IInputDevice>> FMacApplication::GetAllInputDevices() const
+{
+	return ExternalInputDevices;
+}
+
 void FMacApplication::PumpMessages(const float TimeDelta)
 {
 	FPlatformApplicationMisc::PumpMessages(true);
