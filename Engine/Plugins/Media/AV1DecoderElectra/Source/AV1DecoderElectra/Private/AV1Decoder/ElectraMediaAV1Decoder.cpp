@@ -17,16 +17,6 @@
 #include "Containers/Queue.h"
 #include <Stats/Stats.h>
 
-
-#define ENABLE_GPU_BUFFER_HELPER 1
-
-#if ENABLE_GPU_BUFFER_HELPER
-#include "ElectraDecodersPlatformResources.h"
-#include COMPILED_PLATFORM_HEADER(ElectraTextureSampleGPUBufferHelper.h)
-#else
-#define ELECTRA_MEDIAGPUBUFFER_DX12 0
-#endif
-
 #ifndef WITH_LIBDAV1D_AV1_DECODER
 #define WITH_LIBDAV1D_AV1_DECODER 0
 #endif
@@ -60,7 +50,7 @@ DECLARE_CYCLE_STAT(TEXT("ElectraDecoder ConvertOutput"), STAT_ElectraDecoder_Con
 class FVideoDecoderAV1Electra;
 
 
-class FVideoDecoderOutputAV1Electra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputImageBuffers
+class FVideoDecoderOutputAV1Electra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputYUVAPlanes
 {
 public:
 	virtual ~FVideoDecoderOutputAV1Electra()
@@ -97,74 +87,19 @@ public:
 	{ OutExtraValues = ExtraValues; }
 	void* GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType InTypeOfHandle) const override
 	{
-		if (InTypeOfHandle == EElectraDecoderPlatformOutputHandleType::ImageBuffers)
+		if (InTypeOfHandle == EElectraDecoderPlatformOutputHandleType::YUVAPlanes)
 		{
-			return static_cast<IElectraDecoderVideoOutputImageBuffers*>(const_cast<FVideoDecoderOutputAV1Electra*>(this));
+			return static_cast<IElectraDecoderVideoOutputYUVAPlanes*>(const_cast<FVideoDecoderOutputAV1Electra*>(this));
 		}
 		return nullptr;
 	}
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
 	{ return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported; }
 
-	// Methods from IElectraDecoderVideoOutputImageBuffers
-	uint32 GetCodec4CC() const override
-	{ return Codec4CC; }
-	int32 GetNumberOfBuffers() const override
+	// IElectraDecoderVideoOutputYUVAPlanes
+	TOptional<FElectraTextureSampleYUVAPlaneDesc> GetYUVAPlaneDesc() override
 	{
-		return NumBuffers;
-	}
-	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return ColorBuffer;
-		}
-		return nullptr;
-	}
-	void* GetBufferTextureByIndex(int32 InBufferIndex) const override
-	{
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-		if (InBufferIndex == 0)
-		{
-			return GPUBuffer.Resource.GetReference();
-		}
-#endif
-		return nullptr;
-	}
-	virtual bool GetBufferTextureSyncByIndex(int32 InBufferIndex, FElectraDecoderOutputSync& SyncObject) const override
-	{
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-		if (InBufferIndex == 0)
-		{
-			SyncObject = { GPUBuffer.Fence.GetReference(), GPUBuffer.FenceValue };
-			return true;
-		}
-#endif
-		return false;
-	}
-	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return ColorBufferFormat;
-		}
-		return EPixelFormat::PF_Unknown;
-	}
-	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return ColorBufferEncoding;
-		}
-		return EElectraTextureSamplePixelEncoding::Native;
-	}
-	int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return ColorPitch;
-		}
-		return 0;
+		return TOptional<FElectraTextureSampleYUVAPlaneDesc>(MoveTemp(Bufs));
 	}
 
 public:
@@ -183,15 +118,7 @@ public:
 	int32 FrameRateD = 0;
 	TMap<FString, FVariant> ExtraValues;
 
-	uint32 Codec4CC = 0;
-	int32 NumBuffers = 0;
-	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> ColorBuffer;
-	EPixelFormat ColorBufferFormat;
-	EElectraTextureSamplePixelEncoding ColorBufferEncoding;
-	int32 ColorPitch = 0;
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData GPUBuffer;
-#endif
+	mutable FElectraTextureSampleYUVAPlaneDesc Bufs;
 };
 
 
@@ -274,7 +201,6 @@ private:
 		GotEOS
 	};
 	EConvertResult ConvertDecoderOutput(Dav1dPicture* InDecodedImage);
-	bool ConvertDecodedImageToNV12orP010(FVideoDecoderOutputAV1Electra* InNewOutput, const Dav1dPicture* InDecodedImage, void* PlatformDevice, int32 PlatformDeviceVersion) const;
 
 	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
@@ -296,9 +222,6 @@ private:
 	uint32 MaxWidth;
 	uint32 MaxHeight;
 	uint32 MaxOutputBuffers;
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
-#endif
 };
 
 /*********************************************************************************************************************/
@@ -404,9 +327,6 @@ FVideoDecoderAV1Electra::FVideoDecoderAV1Electra(const Electra::FCodecTypeFormat
 	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_width"), 1920), 2);
 	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_height"), 1080), 2);
 	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), 5);
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	MaxOutputBuffers += kElectraDecoderPipelineExtraFrames;
-#endif
 }
 
 FVideoDecoderAV1Electra::~FVideoDecoderAV1Electra()
@@ -489,14 +409,6 @@ IElectraDecoder::EDecoderError FVideoDecoderAV1Electra::DecodeAccessUnit(const F
 	{
 		return IElectraDecoder::EDecoderError::NoBuffer;
 	}
-
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	// If we will create a new resource pool or we have still buffers in an existing one, we can proceed, else we'd have no resources to output the data
-	if (D3D12ResourcePool.IsValid() && !D3D12ResourcePool->BufferAvailable())
-	{
-		return IElectraDecoder::EDecoderError::NoBuffer;
-	}
-#endif
 
 	// CSD only buffer is not handled at the moment.
 	check((InInputAccessUnit.Flags & EElectraDecoderFlags::InitCSDOnly) == EElectraDecoderFlags::None);
@@ -750,41 +662,77 @@ FVideoDecoderAV1Electra::EConvertResult FVideoDecoderAV1Electra::ConvertDecoderO
 	TSharedPtr<FVideoDecoderOutputAV1Electra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputAV1Electra>();
 	NewOutput->PTS = In->AccessUnit.PTS;
 	NewOutput->UserValue = In->AccessUnit.UserValue;
-	NewOutput->Width = InDecodedImage->p.w;
-	NewOutput->Height = InDecodedImage->p.h;
+	NewOutput->Width = NewOutput->DecodedWidth = InDecodedImage->p.w;
+	NewOutput->Height = NewOutput->DecodedHeight = InDecodedImage->p.h;
 	NewOutput->NumBits = InDecodedImage->p.bpc;
 	NewOutput->AspectW = 1;
 	NewOutput->AspectH = 1;
 
-	void* PlatformDevice = nullptr;
-	int32 PlatformDeviceVersion = 0;
-	bool bUseGPUBuffers = false;
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&PlatformDevice, &PlatformDeviceVersion);
-	bUseGPUBuffers = (PlatformDevice && PlatformDeviceVersion >= 12000);
-#endif
-
 	if (InDecodedImage->p.layout == Dav1dPixelLayout::DAV1D_PIXEL_LAYOUT_I420)
 	{
-		NewOutput->NumBuffers = 1;
-		NewOutput->ColorBufferFormat = NewOutput->NumBits == 8 ? EPixelFormat::PF_NV12 : EPixelFormat::PF_P010;
-		NewOutput->ColorBufferEncoding = EElectraTextureSamplePixelEncoding::Native;
-		NewOutput->DecodedWidth = NewOutput->Width;
-		NewOutput->DecodedHeight = bUseGPUBuffers ? NewOutput->Height : (NewOutput->Height * 3 / 2);
-		if (!ConvertDecodedImageToNV12orP010(NewOutput.Get(), InDecodedImage, PlatformDevice, PlatformDeviceVersion))
+		auto CopyWithStride = [](uint8* Dest, uint32 DstStr, const void* Src, uint32 SrcStr, uint32 Height) -> void
 		{
-			PostError(0, FString::Printf(TEXT("Failed to convert decoded image")), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
-			return EConvertResult::Failure;
-		}
-		// dav1d returns the output in the lower bits, but the output pipe expects it in the upper bits. Post scale to compensate!
-		if (NewOutput->NumBits == 10)
+			const uint8* SrcData = reinterpret_cast<const uint8*>(Src);
+			for(uint32 h=0; h<Height; ++h)
+			{
+				FMemory::Memcpy(Dest, SrcData, DstStr);
+				Dest += DstStr;
+				SrcData += SrcStr;
+			}
+		};
+
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Ypl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::Y]);
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Upl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::U]);
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Vpl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::V]);
+
+		const int32 BytesPerPixel = InDecodedImage->p.bpc > 8 ? 2 : 1;
+		const float ScaleFactor = InDecodedImage->p.bpc == 10 ? 64.0f : InDecodedImage->p.bpc == 12 ? 16.0f : 1.0f;
+		Ypl.BitDepth = Upl.BitDepth = Vpl.BitDepth = (uint8)InDecodedImage->p.bpc;
+		Ypl.BytesPerPixel = Upl.BytesPerPixel = Vpl.BytesPerPixel = (uint8)BytesPerPixel;
+		Ypl.BytesPerRow = InDecodedImage->p.w * BytesPerPixel;
+		Upl.BytesPerRow = Vpl.BytesPerRow = (InDecodedImage->p.w + 1) / 2 * BytesPerPixel;
+		Ypl.ScaleFactor = Upl.ScaleFactor = Vpl.ScaleFactor = ScaleFactor;
+		Ypl.Dimension.X = InDecodedImage->p.w;
+		Ypl.Dimension.Y = InDecodedImage->p.h;
+		Upl.Dimension.X = Vpl.Dimension.X = (InDecodedImage->p.w + 1) / 2;
+		Upl.Dimension.Y = Vpl.Dimension.Y = (InDecodedImage->p.h + 1) / 2;
+
+		uint32 YSize = InDecodedImage->p.w * InDecodedImage->p.h * BytesPerPixel;
+		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> OutY = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
+		OutY->AddUninitialized(YSize);
+		if (Ypl.BytesPerRow == InDecodedImage->stride[0])
 		{
-			NewOutput->ExtraValues.Emplace(TEXT("pix_datascale"), FVariant(64.0));
+			FMemory::Memcpy(OutY->GetData(), InDecodedImage->data[0], YSize);
 		}
-		else if (NewOutput->NumBits == 12)
+		else
 		{
-			NewOutput->ExtraValues.Emplace(TEXT("pix_datascale"), FVariant(16.0));
+			CopyWithStride(OutY->GetData(), Ypl.BytesPerRow, InDecodedImage->data[0], InDecodedImage->stride[0], InDecodedImage->p.h);
 		}
+
+		uint32 UVSize = (InDecodedImage->p.w + 1) / 2 * (InDecodedImage->p.h + 1) / 2 * BytesPerPixel;
+		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> OutU = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
+		OutU->AddUninitialized(UVSize);
+		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> OutV = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
+		OutV->AddUninitialized(UVSize);
+		if (Upl.BytesPerRow == InDecodedImage->stride[1])
+		{
+			FMemory::Memcpy(OutU->GetData(), InDecodedImage->data[1], UVSize);
+			FMemory::Memcpy(OutV->GetData(), InDecodedImage->data[2], UVSize);
+		}
+		else
+		{
+			CopyWithStride(OutU->GetData(), Upl.BytesPerRow, InDecodedImage->data[1], InDecodedImage->stride[1], (InDecodedImage->p.h + 1) / 2);
+			CopyWithStride(OutV->GetData(), Vpl.BytesPerRow, InDecodedImage->data[2], InDecodedImage->stride[1], (InDecodedImage->p.h + 1) / 2);
+		}
+
+		Ypl.Buffer = MoveTemp(OutY);
+		Ypl.Address = Ypl.Buffer->GetData();
+		Upl.Buffer = MoveTemp(OutU);
+		Upl.Address = Upl.Buffer->GetData();
+		Vpl.Buffer = MoveTemp(OutV);
+		Vpl.Address = Vpl.Buffer->GetData();
+
+		NewOutput->ExtraValues.Emplace(TEXT("pix_datascale"), FVariant((double)ScaleFactor));
 	}
 	else
 	{
@@ -797,149 +745,5 @@ FVideoDecoderAV1Electra::EConvertResult FVideoDecoderAV1Electra::ConvertDecoderO
 	CurrentOutput = MoveTemp(NewOutput);
 	return EConvertResult::Success;
 }
-
-bool FVideoDecoderAV1Electra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutputAV1Electra* InNewOutput, const Dav1dPicture* InDecodedImage, void* PlatformDevice, int32 PlatformDeviceVersion) const
-{
-	const bool bIsNV12 = InDecodedImage->p.bpc == 8;
-
-	const int32 w = InDecodedImage->p.w;
-	const int32 h = InDecodedImage->p.h;
-	const int32 aw = Align(w, 2);
-	const int32 ah = Align(h, 2);
-
-	const uint8* SrcY = (const uint8*)InDecodedImage->data[0];
-	const uint8* SrcU = (const uint8*)InDecodedImage->data[1];
-	const uint8* SrcV = (const uint8*)InDecodedImage->data[2];
-	const int32 PitchY = InDecodedImage->stride[0];
-	const int32 PitchU = InDecodedImage->stride[1];
-	const int32 PitchV = InDecodedImage->stride[1];
-	if (!SrcY || !SrcU || !SrcV)
-	{
-		return false;
-	}
-
-	uint8* DstY = nullptr;
-	uint8* DstUV = nullptr;
-	uint32 DstPitch = 0;
-
-	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe>& OutNV12Buffer = InNewOutput->ColorBuffer;
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	if (!PlatformDevice || PlatformDeviceVersion < 12000)
-#endif
-	{
-		uint32 Pitch = bIsNV12 ? aw : (aw * 2);
-		int32 AllocSize = Pitch * (ah * 3 / 2);
-
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-		InNewOutput->GPUBuffer.Resource = nullptr;
-		InNewOutput->GPUBuffer.Fence = nullptr;
-#endif
-
-		OutNV12Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
-		OutNV12Buffer->AddUninitialized(AllocSize);
-		DstY = OutNV12Buffer->GetData();
-		DstUV = DstY + Pitch * ah;
-		DstPitch = Pitch;
-	}
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	else
-	{
-		TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
-		HRESULT Result;
-		FString ResultMsg;
-
-		OutNV12Buffer.Reset();
-		InNewOutput->GPUBuffer.Resource = nullptr;
-
-		// Create the resource pool as needed...
-		if (!D3D12ResourcePool)
-		{
-			D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, MaxWidth, MaxHeight * 3 / 2, bIsNV12 ? 1 : 2);
-		}
-
-		// Request resource and fence...
-		uint32 BufferPitch;
-		if (D3D12ResourcePool->AllocateOutputDataAsBuffer(Result, ResultMsg, InNewOutput->GPUBuffer, BufferPitch))
-		{
-			// Correct pitch to reflect resource's setup
-			InNewOutput->ColorPitch = BufferPitch;
-
-			// Map the buffer so we can get a CPU address to the WC configured buffer
-			Result = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&DstY);
-			if (FAILED(Result))
-			{
-				return false;
-			}
-			DstUV = DstY + BufferPitch * ah;
-			DstPitch = BufferPitch;
-		}
-		else
-		{
-			return false;
-		}
-	}
-#endif // ELECTRA_MEDIAGPUBUFFER_DX12
-
-	InNewOutput->ColorPitch = DstPitch;
-
-	if (bIsNV12)
-	{
-		for (int32 y = 0; y < h; ++y)
-		{
-			FMemory::Memcpy(DstY, SrcY, w);
-			SrcY += PitchY;
-			DstY += DstPitch;
-		}
-		for (int32 v = 0; v < h / 2; ++v)
-		{
-			uint8* DstUVLine = DstUV;
-			for (int32 u = 0; u < w / 2; ++u)
-			{
-				*DstUVLine++ = SrcU[u];
-				*DstUVLine++ = SrcV[u];
-			}
-			SrcU += PitchU;
-			SrcV += PitchV;
-			DstUV += DstPitch;
-		}
-	}
-	else
-	{
-		// note: data is delivered in the lower 10-bits, but expected in the upper
-		// -> instead of processing the data here, we provide a "data scale" attribute to be applied on conversion from YUV to RGB
-		for (int32 y = 0; y < h; ++y)
-		{
-			FMemory::Memcpy(DstY, SrcY, int64(w) << 1);
-			SrcY += PitchY;
-			DstY += DstPitch;
-		}
-		for (int32 v = 0; v < h / 2; ++v)
-		{
-			uint16* DstUVLine = (uint16*)DstUV;
-			const uint16* SrcU16 = (const uint16*)SrcU;
-			const uint16* SrcV16 = (const uint16*)SrcV;
-			for (int32 u = 0; u < w / 2; ++u)
-			{
-				*DstUVLine++ = SrcU16[u];
-				*DstUVLine++ = SrcV16[u];
-			}
-			SrcU += PitchU;
-			SrcV += PitchV;
-			DstUV += DstPitch;
-		}
-	}
-
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	if (InNewOutput->GPUBuffer.Resource.IsValid())
-	{
-		InNewOutput->GPUBuffer.Resource->Unmap(0, nullptr);
-		// To be compatible with implementations that might do the copy into the resource async, we also signal a fence
-		// (strictly speaking we would not need to as this is all 100% synchronous and done before the GPU ever attempts to read from the resource)
-		InNewOutput->GPUBuffer.Fence->Signal(InNewOutput->GPUBuffer.FenceValue);
-	}
-#endif
-	return true;
-}
-
 
 #endif // WITH_LIBDAV1D_AV1_DECODER

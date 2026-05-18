@@ -17,19 +17,6 @@ namespace UnrealBuildTool.Rules
 					"ElectraDecoders",
 					"LibVpx"
                 });
-
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				PublicDependencyModuleNames.Add("DirectX");
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
-			}
 		}
 	}
 }

@@ -40,7 +40,7 @@ PRAGMA_DEFAULT_VISIBILITY_END
 class FVideoDecoderAPVElectra;
 
 
-class FVideoDecoderOutputAPVElectra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputImageBuffers
+class FVideoDecoderOutputAPVElectra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputYUVAPlanes
 {
 public:
 	virtual ~FVideoDecoderOutputAPVElectra()
@@ -107,9 +107,9 @@ public:
 	}
 	void* GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType InTypeOfHandle) const override
 	{
-		if (InTypeOfHandle == EElectraDecoderPlatformOutputHandleType::ImageBuffers)
+		if (InTypeOfHandle == EElectraDecoderPlatformOutputHandleType::YUVAPlanes)
 		{
-			return static_cast<IElectraDecoderVideoOutputImageBuffers*>(const_cast<FVideoDecoderOutputAPVElectra*>(this));
+			return static_cast<IElectraDecoderVideoOutputYUVAPlanes*>(const_cast<FVideoDecoderOutputAPVElectra*>(this));
 		}
 		return nullptr;
 	}
@@ -118,71 +118,10 @@ public:
 		return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported;
 	}
 
-	// Methods from IElectraDecoderVideoOutputImageBuffers
-	uint32 GetCodec4CC() const override
+	// IElectraDecoderVideoOutputYUVAPlanes
+	TOptional<FElectraTextureSampleYUVAPlaneDesc> GetYUVAPlaneDesc() override
 	{
-		return Codec4CC;
-	}
-	int32 GetNumberOfBuffers() const override
-	{
-		return NumBuffers;
-	}
-	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return Buffers[EBufferType::Buffer_Color].Buffer;
-		}
-		else if (InBufferIndex == 1)
-		{
-			return Buffers[EBufferType::Buffer_Alpha].Buffer;
-		}
-		return nullptr;
-	}
-	void* GetBufferTextureByIndex(int32 InBufferIndex) const override
-	{
-		return nullptr;
-	}
-	bool GetBufferTextureSyncByIndex(int32 InBufferIndex, FElectraDecoderOutputSync& SyncObject) const override
-	{
-		return false;
-	}
-
-	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return Buffers[EBufferType::Buffer_Color].BufferFormat;
-		}
-		else if (InBufferIndex == 1)
-		{
-			return Buffers[EBufferType::Buffer_Alpha].BufferFormat;
-		}
-		return EPixelFormat::PF_Unknown;
-	}
-	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return Buffers[EBufferType::Buffer_Color].BufferEncoding;
-		}
-		else if (InBufferIndex == 1)
-		{
-			return Buffers[EBufferType::Buffer_Alpha].BufferEncoding;
-		}
-		return EElectraTextureSamplePixelEncoding::Native;
-	}
-	int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
-	{
-		if (InBufferIndex == 0)
-		{
-			return Buffers[EBufferType::Buffer_Color].Pitch;
-		}
-		else if (InBufferIndex == 1)
-		{
-			return Buffers[EBufferType::Buffer_Alpha].Pitch;
-		}
-		return 0;
+		return TOptional<FElectraTextureSampleYUVAPlaneDesc>(MoveTemp(Bufs));
 	}
 
 public:
@@ -201,23 +140,7 @@ public:
 	int32 FrameRateD = 0;
 	TMap<FString, FVariant> ExtraValues;
 
-	uint32 Codec4CC = 0;
-	int32 NumBuffers = 0;
-
-	enum EBufferType
-	{
-		Buffer_Color = 0,
-		Buffer_Alpha = 1
-	};
-
-	struct FBufferInfo
-	{
-		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
-		EPixelFormat BufferFormat;
-		EElectraTextureSamplePixelEncoding BufferEncoding;
-		int32 Pitch = 0;
-	};
-	FBufferInfo Buffers[2];
+	mutable FElectraTextureSampleYUVAPlaneDesc Bufs;
 };
 
 
@@ -499,52 +422,106 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 			PostError(0, TEXT("Failed to parse first APV frame PBU in access unit"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
-		if (FrameInfo.BitDepthMinus8 != 2 || FrameInfo.ChromaFormatIDC != 2)
+		if (FrameInfo.BitDepthMinus8 != 2 && FrameInfo.BitDepthMinus8 != 4)
 		{
-			PostError(0, TEXT("Unsupported APV frame format (bitdepth or chroma format)"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			PostError(0, TEXT("Unsupported APV frame format (bitdepth)"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
+		}
+
+		TSharedPtr<FVideoDecoderOutputAPVElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputAPVElectra>();
+		NewOutput->PTS = InInputAccessUnit.PTS;
+		NewOutput->UserValue = InInputAccessUnit.UserValue;
+
+		NewOutput->Width = NewOutput->DecodedWidth = FrameInfo.FrameWidth;
+		NewOutput->Height = NewOutput->DecodedHeight = FrameInfo.FrameHeight;
+		if (AspectW && AspectH)
+		{
+			NewOutput->AspectW = AspectW;
+			NewOutput->AspectH = AspectH;
+		}
+		NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("apv")));
+		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(InitialCodecFormat.FourCC));
+
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Ypl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::Y]);
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Upl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::U]);
+		FElectraTextureSampleYUVAPlaneDesc::FPlane& Vpl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::V]);
+		//FElectraTextureSampleYUVAPlaneDesc::FPlane& Apl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::A]);
+		Ypl.BytesPerPixel = Upl.BytesPerPixel = Vpl.BytesPerPixel = (FrameInfo.BitDepthMinus8 ? 2 : 1);
+		Ypl.BitDepth = Upl.BitDepth = Vpl.BitDepth = 8 + FrameInfo.BitDepthMinus8;
+		Ypl.ScaleFactor = Upl.ScaleFactor = Vpl.ScaleFactor = (FrameInfo.BitDepthMinus8 == 2 ? 64.0f :	FrameInfo.BitDepthMinus8 == 4 ? 16.0f : 1.0f);
+		Ypl.Dimension.X = FrameInfo.FrameWidth;
+		Ypl.Dimension.Y = FrameInfo.FrameHeight;
+		int32 cs = 0;
+
+		NewOutput->NumBits = Ypl.BitDepth;
+		NewOutput->ExtraValues.Emplace(TEXT("pix_datascale"), FVariant((double)Ypl.ScaleFactor));
+
+		switch(FrameInfo.ChromaFormatIDC)
+		{
+			case 1:		// OAPV_CF_YCBCR420
+			{
+				Upl.Dimension.X = Vpl.Dimension.X = (FrameInfo.FrameWidth + 1) / 2;
+				Upl.Dimension.Y = Vpl.Dimension.Y = (FrameInfo.FrameHeight + 1) / 2;
+				cs = OAPV_CS_SET(OAPV_CF_YCBCR420, Ypl.BitDepth, 0);
+				break;
+			}
+			case 2:		// OAPV_CF_YCBCR422
+			{
+				Upl.Dimension.X = Vpl.Dimension.X = (FrameInfo.FrameWidth + 1) / 2;
+				Upl.Dimension.Y = Vpl.Dimension.Y = FrameInfo.FrameHeight;
+				cs = OAPV_CS_SET(OAPV_CF_YCBCR422, Ypl.BitDepth, 0);
+				break;
+			}
+			case 3:		// OAPV_CF_YCBCR444
+			{
+				Upl.Dimension.X = Vpl.Dimension.X = FrameInfo.FrameWidth;
+				Upl.Dimension.Y = Vpl.Dimension.Y = FrameInfo.FrameHeight;
+				cs = OAPV_CS_SET(OAPV_CF_YCBCR444, Ypl.BitDepth, 0);
+				break;
+			}
+			default:	// all others
+			{
+				PostError(0, TEXT("Unsupported APV frame format (chroma format)"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				return IElectraDecoder::EDecoderError::Error;
+			}
 		}
 
 		oapv_frms_t OutFrames;
 		FMemory::Memzero(OutFrames);
 		OutFrames.num_frms = 1;
 		oapv_frm_t* of = &OutFrames.frm[0];
-
-		// FIXME: We ignore the encoded color space and ask to get the output as 2 planes for now (see below)
-		int ColorSpace = OAPV_CS_SET(OAPV_CF_PLANAR2, 10, 0);
-
-		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> DecodedP010Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
-		int32 OutputW = Align(FrameInfo.FrameWidth, OAPV_MB_W);
-		int32 OutputH = Align(FrameInfo.FrameHeight, OAPV_MB_H);
-		DecodedP010Buffer->AddUninitialized(OutputW * OutputH * sizeof(uint16) * 2);
-
 		oapv_imgb_t ib;
-		FMemory::Memzero(ib);
-		ib.w[0] = FrameInfo.FrameWidth;
-		ib.h[0] = FrameInfo.FrameHeight;
-		int bd = OAPV_CS_GET_BYTE_DEPTH(ColorSpace);
-		// Setup for 2 planes
-		ib.w[1] = ib.w[0];
-		ib.h[1] = ib.h[0];
-		ib.np = 2;
-		uint8* P010Destination = DecodedP010Buffer->GetData();
-		for(int32 i=0; i<ib.np; ++i)
-		{
-			ib.aw[i] = Align(ib.w[i], OAPV_MB_W);
-			ib.ah[i] = Align(ib.h[i], OAPV_MB_H);
-			ib.s[i] = ib.aw[i] * bd;
-			ib.e[i] = ib.ah[i];
-			ib.bsize[i] = ib.s[i] * ib.e[i];
-			ib.a[i] = ib.baddr[i] = P010Destination;
-			P010Destination += ib.bsize[i];
-		}
-		ib.cs = ColorSpace;
 		of->imgb = &ib;
-		if (!of->imgb)
+		FMemory::Memzero(ib);
+		for(int32 i=0; i<4; ++i)
 		{
-			PostError(0, TEXT("APV decoding failed, out of memory"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
-			return IElectraDecoder::EDecoderError::Error;
+			FElectraTextureSampleYUVAPlaneDesc::FPlane& Pl(NewOutput->Bufs.Planes[i]);
+			if (Pl.Dimension.X == 0)
+			{
+				continue;
+			}
+			const uint32 OutputW = Align(Pl.Dimension.X, OAPV_MB_W);
+			const uint32 OutputH = Align(Pl.Dimension.Y, OAPV_MB_H);
+			const uint32 PSize = OutputW * OutputH * Pl.BytesPerPixel;
+			Pl.Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
+			Pl.Buffer->AddUninitialized(PSize);
+			Pl.Address = Pl.Buffer->GetData();
+			Pl.BytesPerRow = OutputW * Pl.BytesPerPixel;
+
+			ib.w[ib.np] = Pl.Dimension.X;
+			ib.h[ib.np] = Pl.Dimension.Y;
+			ib.aw[ib.np] = OutputW;
+			ib.ah[ib.np] = ib.e[ib.np] = OutputH;
+			ib.s[ib.np] = Pl.BytesPerRow;
+			ib.bsize[ib.np] = PSize;
+			ib.a[ib.np] = ib.baddr[ib.np] = Pl.Address;
+			++ib.np;
 		}
+		ib.cs = cs;
+		ib.refcnt = 1;
+		ib.addref = [](oapv_imgb_t* InImg) { return ++InImg->refcnt; };
+		ib.getref = [](oapv_imgb_t* InImg) { return InImg->refcnt; };
+		ib.release = [](oapv_imgb_t* InImg) { return --InImg->refcnt; };
 
 		oapv_bitb_t InputBS;
 		FMemory::Memzero(InputBS);
@@ -590,6 +567,13 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 			PostError(Result, TEXT("APV decoding failed"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
+		
+		// We need to have the decoder not retain any references to the image!
+		if (ib.refcnt != 1)
+		{
+			PostError(Result, TEXT("APV decoding failed, image is still referenced"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			return IElectraDecoder::EDecoderError::Error;
+		}
 
 		// Handle metadata
 		int num_plds = 0; // number of metadata payload
@@ -618,48 +602,6 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 				delete [] pld;
 			}
 		}
-
-		int32 DisplayWidth = (int32)FrameInfo.FrameWidth;
-		int32 DisplayHeight = (int32)FrameInfo.FrameHeight;
-
-		TSharedPtr<FVideoDecoderOutputAPVElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputAPVElectra>();
-		NewOutput->PTS = InInputAccessUnit.PTS;
-		NewOutput->UserValue = InInputAccessUnit.UserValue;
-
-		NewOutput->DecodedWidth = OutputW;
-		NewOutput->DecodedHeight = OutputH * 3/2;
-		NewOutput->Width = DisplayWidth;
-		NewOutput->Height = DisplayHeight;
-
-		NewOutput->Crop.Right = OutputW - DisplayWidth;
-		NewOutput->Crop.Bottom = OutputH - DisplayHeight;
-
-		if (AspectW && AspectH)
-		{
-			NewOutput->AspectW = AspectW;
-			NewOutput->AspectH = AspectH;
-		}
-
-		NewOutput->NumBits = 10;
-
-		// FIXME: For now we remove every other line in the UV plane to convert from 4:2:2 (P210) to 4:2:0 (P010)
-		uint8* const UVPlane = DecodedP010Buffer->GetData() + OutputW * OutputH * 2;
-		for(int32 v=1; v<OutputH / 2; ++v)
-		{
-			const uint8* SrcUV = UVPlane + v * 2 * OutputW * sizeof(uint16);
-			uint8* DstUV = UVPlane + v * OutputW * sizeof(uint16);
-			FMemory::Memcpy(DstUV, SrcUV, OutputW * sizeof(uint16));
-		}
-
-		NewOutput->NumBuffers = 1;
-		NewOutput->Buffers[0].Buffer = MoveTemp(DecodedP010Buffer);
-		NewOutput->Buffers[0].BufferFormat = EPixelFormat::PF_P010;
-		NewOutput->Buffers[0].BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
-		NewOutput->Buffers[0].Pitch = OutputW * sizeof(uint16);
-
-		NewOutput->Codec4CC = InitialCodecFormat.FourCC;
-		NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("apv")));
-		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(InitialCodecFormat.FourCC));
 
 		CurrentOutput = MoveTemp(NewOutput);
 	}
