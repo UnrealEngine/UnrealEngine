@@ -197,6 +197,7 @@ namespace UnrealGameSync
 		public FileReference SelectedFileName => ProjectInfo.LocalFileName;
 		string SelectedProjectIdentifier => ProjectInfo.ProjectIdentifier;
 		public DirectoryReference BranchDirectoryName => ProjectInfo.LocalRootPath;
+		string BranchRootPrefix => BranchDirectoryName.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 		public string? StreamName => ProjectInfo.StreamName;
 		public string ClientName => ProjectInfo.ClientName;
 
@@ -7326,15 +7327,19 @@ namespace UnrealGameSync
 				RecentMenu.Items.RemoveAt(2);
 			}
 
+			List<UserSelectedProjectSettings> filteredProjects = _settings.FilterProjectsByWorkspace
+				? _settings.RecentProjects.Where(p => p.LocalPath != null && p.LocalPath.StartsWith(BranchRootPrefix, StringComparison.OrdinalIgnoreCase)).ToList()
+				: _settings.RecentProjects;
+
 #pragma warning disable CA2000 //  warning CA2000: Call System.IDisposable.Dispose on object created by 'new ToolStripMenuItem(recentProject.ToString(), null, new EventHandler((o, e) => _owner.RequestProjectChange(this, recentProject, true)))' before all references to it are out of scope
-			foreach (UserSelectedProjectSettings recentProject in _settings.RecentProjects)
+			foreach (UserSelectedProjectSettings recentProject in filteredProjects)
 			{
 				ToolStripMenuItem item = new ToolStripMenuItem(recentProject.ToString(), null, new EventHandler((o, e) => _owner.RequestProjectChange(this, recentProject, true)));
 				RecentMenu.Items.Insert(RecentMenu.Items.Count - 2, item);
 			}
 #pragma warning restore CA2000
 
-			RecentMenu_Separator.Visible = (_settings.RecentProjects.Count > 0);
+			RecentMenu_Separator.Visible = (filteredProjects.Count > 0);
 			RecentMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
 			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(RecentMenu);
 		}
@@ -7346,7 +7351,15 @@ namespace UnrealGameSync
 
 		private void RecentMenu_ClearList_Click(object sender, EventArgs e)
 		{
-			_settings.RecentProjects.Clear();
+			if (_settings.FilterProjectsByWorkspace)
+			{
+				_settings.RecentProjects.RemoveAll(p => p.LocalPath != null && p.LocalPath.StartsWith(BranchRootPrefix, StringComparison.OrdinalIgnoreCase));
+			}
+			else
+			{
+				_settings.RecentProjects.Clear();
+			}
+
 			_settings.Save(_logger);
 		}
 
