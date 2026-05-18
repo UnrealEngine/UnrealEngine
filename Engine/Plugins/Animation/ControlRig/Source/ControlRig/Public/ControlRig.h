@@ -608,8 +608,6 @@ private:
 	/** Remove a transient / temporary control used to interact with a node */
 	CONTROLRIG_API FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
-	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
-
 	/** Sets the value of a transient control based on a bone */
 	CONTROLRIG_API bool SetTransientControlValue(const FRigElementKey& InElement);
 
@@ -625,19 +623,28 @@ private:
 	static CONTROLRIG_API FRigElementKey GetElementKeyFromTransientControl(const FRigElementKey& InKey);
 	CONTROLRIG_API bool CanAddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget, FString* OutFailureReason);
 
-	/** Removes all  transient / temporary control used to interact with pins */
-	CONTROLRIG_API void ClearTransientControls();
-
 	UAnimPreviewInstance* PreviewInstance;
 
 	// this is needed because PreviewInstance->ModifyBone(...) cannot modify user created bones,
 	TMap<FName, FTransform> TransformOverrideForUserCreatedBones;
-	
+
 public:
-	
+
+	//~ Editor-only surface for external tooling (PoseBuilder, details customizations).
+	//  FORT-1086773.
+
+	/** Add a transient control bound to a hierarchy element (viewport gizmo). */
+	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
+
+	/** Remove all transient controls. */
+	CONTROLRIG_API void ClearTransientControls();
+
+	/** Preview anim instance for pose-editing pins (ModifyBone / RemoveBoneModification). May be null. */
+	UAnimPreviewInstance* GetEditorPreviewInstance() const { return PreviewInstance; }
+
 	CONTROLRIG_API void ApplyTransformOverrideForUserCreatedBones();
 	CONTROLRIG_API void ApplySelectionPoseForConstructionMode(const FName& InEventName);
-	
+
 #endif
 
 protected:
