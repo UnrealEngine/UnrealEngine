@@ -10,6 +10,7 @@
 #include "TransformInteraction.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContextObjectStore.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/GameViewportClient.h"
@@ -1028,4 +1029,26 @@ void UXRCreativeITFComponent::SetCurrentTransformGizmoMode(EToolContextTransform
 {
 	CurrentTransformGizmoMode = GizmoMode;
 	TransformInteraction->ForceUpdateGizmoState();
+}
+
+
+void UXRCreativeITFComponent::RecreateActorPhysicsState(AActor* Actor)
+{
+#if WITH_EDITOR
+	if (!Actor)
+	{
+		return;
+	}
+
+	for (UActorComponent* Comp : Actor->GetComponents())
+	{
+		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Comp))
+		{
+			if (PrimComp->IsRegistered() && PrimComp->IsPhysicsStateCreated())
+			{
+				PrimComp->RecreatePhysicsState();
+			}
+		}
+	}
+#endif
 }

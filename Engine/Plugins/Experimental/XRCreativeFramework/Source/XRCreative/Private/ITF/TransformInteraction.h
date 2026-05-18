@@ -6,6 +6,7 @@
 #include "TransformInteraction.generated.h"
 
 
+class AActor;
 class FCombinedTransformGizmoActorFactory;
 class FXRCreativeTransformGizmoActorFactory;
 class UTransformProxy;
@@ -66,7 +67,17 @@ protected:
 
 	TSharedPtr<FCombinedTransformGizmoActorFactory> GizmoActorFactory;
 
+	// Actors driven by TransformProxy. Notified via PostEditMove so the editor world's
+	// scene-query acceleration structure (used by ECC_Visibility line traces) stays in
+	// sync with their moved collision after a gizmo drag.
+	TArray<TWeakObjectPtr<AActor>> ManipulatedActors;
+
+	FDelegateHandle EndTransformEditHandle;
+	FDelegateHandle TransformChangedUndoRedoHandle;
+
 	void UpdateGizmoTargets(const UTypedElementSelectionSet* InSelectionSet);
+
+	void NotifyActorsMoved(bool bFinished);
 
 	bool bEnableScaling = true;
 	bool bEnableNonUniformScaling = true;
