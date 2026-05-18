@@ -69,6 +69,7 @@ namespace UnrealBuildTool
 		/// files (local) from portable files (remote). Requires Auto SDK (UE_SDKS_ROOT).
 		/// </summary>
 		[CommandLine("-UsePortableToolchain")]
+		[CommandLine("-NoPortableToolchain", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
 		public bool bUsePortableToolchain = false;
