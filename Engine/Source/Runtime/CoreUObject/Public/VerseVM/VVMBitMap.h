@@ -123,7 +123,7 @@ struct VBitMap
 		}
 	}
 
-	bool IsZero()
+	AUTORTFM_DISABLE bool IsZero()
 	{
 		return Storage.Get().IsZero();
 	}
@@ -164,7 +164,7 @@ private:
 	}
 };
 
-inline uint32 GetTypeHash(const VBitMap& BitMap)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(const VBitMap& BitMap)
 {
 	return GetTypeHash(BitMap.Storage);
 }

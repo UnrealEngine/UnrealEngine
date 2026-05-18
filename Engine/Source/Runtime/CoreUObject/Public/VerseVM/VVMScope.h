@@ -21,10 +21,10 @@ struct VScope : VCell
 	const uint32 NumCaptures;
 	TWriteBarrier<VValue> Captures[];
 
-	static VScope& New(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
-	static VScope& New(FAllocationContext, VArchetype& Archetype);
-	static VScope& New(FAllocationContext Context);
-	static VScope& NewUninitialized(FAllocationContext, uint32 NumCaptures);
+	AUTORTFM_DISABLE static VScope& New(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
+	AUTORTFM_DISABLE static VScope& New(FAllocationContext, VArchetype& Archetype);
+	AUTORTFM_DISABLE static VScope& New(FAllocationContext Context);
+	AUTORTFM_DISABLE static VScope& NewUninitialized(FAllocationContext, uint32 NumCaptures);
 
 	VScope& GetRootScope();
 
@@ -34,7 +34,7 @@ struct VScope : VCell
 private:
 	static size_t NumBytes(uint32 NumCaptures);
 
-	VScope(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
+	AUTORTFM_DISABLE VScope(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

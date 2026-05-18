@@ -76,7 +76,7 @@ consteval uint32 Pow(uint32 Left, uint32 Right)
 	return Result;
 }
 
-VHeapInt& Parse(FAllocationContext Context, FUtf8StringView Text)
+AUTORTFM_DISABLE VHeapInt& Parse(FAllocationContext Context, FUtf8StringView Text)
 {
 	Text = Text.TrimStartAndEnd();
 

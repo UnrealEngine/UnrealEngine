@@ -130,7 +130,7 @@ inline bool VShape::operator==(const VShape& Other) const
 	return Fields.OrderIndependentCompareEqual(Other.Fields);
 }
 
-inline uint32 GetTypeHash(const VShape::VEntry& Field)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(const VShape::VEntry& Field)
 {
 	switch (Field.Type)
 	{
@@ -146,7 +146,7 @@ inline uint32 GetTypeHash(const VShape::VEntry& Field)
 	}
 }
 
-inline uint32 GetTypeHash(const VShape& Shape)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(const VShape& Shape)
 {
 	uint32 Hash = 0;
 	for (const auto& It : Shape.Fields)

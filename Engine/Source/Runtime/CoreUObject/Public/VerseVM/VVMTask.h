@@ -268,7 +268,7 @@ struct VSemaphore : VCell
 
 	TWriteBarrier<VTask> Await;
 
-	static VSemaphore& New(FAllocationContext Context)
+	AUTORTFM_DISABLE static VSemaphore& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VSemaphore))) VSemaphore(Context);
 	}
@@ -286,7 +286,7 @@ struct VSemaphore : VCell
 	}
 
 private:
-	VSemaphore(FAllocationContext Context)
+	AUTORTFM_DISABLE VSemaphore(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

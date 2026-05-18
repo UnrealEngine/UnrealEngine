@@ -39,7 +39,7 @@ struct VRational : VHeapValue
 	AUTORTFM_DISABLE COREUOBJECT_API VInt Floor(FAllocationContext Context) const;
 	AUTORTFM_DISABLE COREUOBJECT_API VInt Ceil(FAllocationContext Context) const;
 
-	bool IsZero() const { return Numerator.Get().IsZero(); }
+	AUTORTFM_DISABLE bool IsZero() const { return Numerator.Get().IsZero(); }
 
 	AUTORTFM_DISABLE static VRational& New(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
 	{
@@ -48,7 +48,7 @@ struct VRational : VHeapValue
 
 	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
-	COREUOBJECT_API uint32 GetTypeHashImpl();
+	AUTORTFM_DISABLE COREUOBJECT_API uint32 GetTypeHashImpl();
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 

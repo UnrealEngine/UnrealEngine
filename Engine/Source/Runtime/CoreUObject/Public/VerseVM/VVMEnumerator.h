@@ -36,7 +36,7 @@ struct VEnumerator : VHeapValue
 		return Name.Get();
 	}
 
-	static VEnumerator& New(FAllocationContext Context, VUniqueString* InName, int32 IntValue)
+	AUTORTFM_DISABLE static VEnumerator& New(FAllocationContext Context, VUniqueString* InName, int32 IntValue)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context, InName, IntValue);
 	}
@@ -49,7 +49,7 @@ struct VEnumerator : VHeapValue
 private:
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	VEnumerator(FAllocationContext Context, VUniqueString* InName, int32 InIntValue)
+	AUTORTFM_DISABLE VEnumerator(FAllocationContext Context, VUniqueString* InName, int32 InIntValue)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Name(Context, InName)
 		, IntValue(InIntValue)

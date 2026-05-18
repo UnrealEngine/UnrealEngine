@@ -755,7 +755,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	};
 
-	class FSyncObject
+	class AUTORTFM_DISABLE FSyncObject
 	{
 	public:
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)

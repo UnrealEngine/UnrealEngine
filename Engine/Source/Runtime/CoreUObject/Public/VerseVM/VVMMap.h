@@ -117,7 +117,7 @@ public:
 
 	AUTORTFM_DISABLE void Add(FAllocationContext Context, VValue Key, VValue Value);
 
-	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
+	AUTORTFM_DISABLE void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
 

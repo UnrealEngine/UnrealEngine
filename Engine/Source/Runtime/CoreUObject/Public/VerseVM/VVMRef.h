@@ -188,7 +188,7 @@ private:
 	VRestValue Value;
 	TWriteBarrier<VRefRareData> RareData;
 
-	explicit VRef(FAllocationContext Context, VValue Domain)
+	AUTORTFM_DISABLE explicit VRef(FAllocationContext Context, VValue Domain)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		// TODO: Figure out what split depth meets here.
 		, Value{0}
@@ -237,12 +237,12 @@ struct VBatchedRefs : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VBatchedRefs& New(FAllocationContext Context)
+	AUTORTFM_DISABLE static VBatchedRefs& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VBatchedRefs))) VBatchedRefs(Context);
 	}
 
-	void Add(FAllocationContext Context, VRef& BatchedRef)
+	AUTORTFM_DISABLE void Add(FAllocationContext Context, VRef& BatchedRef)
 	{
 		V_DIE_IF(BatchNestingDepth == 0);
 		BatchedRefs->AddValueTransactionally(Context, BatchedRef);
@@ -286,13 +286,13 @@ struct VBatchedRefs : VHeapValue
 		return false;
 	}
 
-	void Reset(FAllocationContext Context)
+	AUTORTFM_DISABLE void Reset(FAllocationContext Context)
 	{
 		BatchedRefs->ResetTransactionally(Context);
 	}
 
 private:
-	explicit VBatchedRefs(FAllocationContext Context)
+	AUTORTFM_DISABLE explicit VBatchedRefs(FAllocationContext Context)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		, BatchedRefs{Context, VMutableArray::New(Context)}
 	{

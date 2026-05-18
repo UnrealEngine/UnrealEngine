@@ -17,6 +17,9 @@
 
 namespace Verse
 {
+
+AUTORTFM_OPEN uint32 GetTypeHash(VInt Int);
+
 struct AUTORTFM_DISABLE VInt : VValue
 {
 	// Be careful using this! Only classes expecting a uninitialized int should use this such as:

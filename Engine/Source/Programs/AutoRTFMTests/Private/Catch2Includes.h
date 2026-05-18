@@ -29,6 +29,7 @@ namespace Catch::Benchmark
 
     struct AUTORTFM_DISABLE Benchmark;
     struct AUTORTFM_DISABLE Chronometer;
+    struct AUTORTFM_DISABLE ExecutionPlan;
 
     namespace Detail { struct AUTORTFM_DISABLE BenchmarkFunction; }
 }

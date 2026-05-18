@@ -108,7 +108,7 @@ struct VBuffer : TAux<void>
 		}
 	}
 
-	VBuffer(FAllocationContext Context, uint32 NumValues, EArrayType Type)
+	AUTORTFM_DISABLE VBuffer(FAllocationContext Context, uint32 NumValues, EArrayType Type)
 		: VBuffer(Context, NumValues, NumValues, Type)
 	{
 	}
@@ -284,7 +284,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType ArrayType, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType ArrayType, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		SetIsDeeplyMutable();
@@ -307,7 +307,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, std::initializer_list<VValue> InitList, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, std::initializer_list<VValue> InitList, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		SetIsDeeplyMutable();
@@ -325,7 +325,7 @@ protected:
 	}
 
 	template <typename InitIndexFunc, typename = std::enable_if_t<std::is_same_v<VValue, std::invoke_result_t<InitIndexFunc, uint32>>>>
-	VArrayBase(FAllocationContext Context, uint32 NumValues, InitIndexFunc&& InitFunc, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, uint32 NumValues, InitIndexFunc&& InitFunc, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
@@ -364,7 +364,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, FUtf8StringView String, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, FUtf8StringView String, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 		, Buffer(Context, VBuffer(Context, String.Len(), EArrayType::Char8))
 	{
@@ -516,7 +516,7 @@ public:
 
 	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
-	COREUOBJECT_API uint32 GetTypeHashImpl();
+	AUTORTFM_DISABLE COREUOBJECT_API uint32 GetTypeHashImpl();
 
 	AUTORTFM_DISABLE COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 

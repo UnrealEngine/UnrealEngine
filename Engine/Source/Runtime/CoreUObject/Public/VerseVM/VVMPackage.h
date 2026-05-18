@@ -47,7 +47,7 @@ struct VPackage : VCell
 	uint32 NumDefinitions() const { return Definitions.Num(); }
 	VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
 	VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
-	void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
+	AUTORTFM_DISABLE void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
 	VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
 	template <typename CellType>
 	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }

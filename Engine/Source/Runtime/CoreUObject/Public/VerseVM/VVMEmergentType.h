@@ -66,7 +66,7 @@ struct VEmergentType final : VCell
 
 	AUTORTFM_DISABLE static bool Equals(FAllocationContext Context, const VEmergentType& EmergentType, const VEmergentType* Other, const VBitMap* InCreatedFields);
 
-	friend uint32 GetTypeHash(const VEmergentType& EmergentType)
+	AUTORTFM_DISABLE friend uint32 GetTypeHash(const VEmergentType& EmergentType)
 	{
 		uint32 Hash = HashCombineFast(::GetTypeHash(EmergentType.Shape.Get()), ::GetTypeHash(EmergentType.Type.Get()));
 		Hash = HashCombineFast(Hash, ::GetTypeHash(EmergentType.CppClassInfo));

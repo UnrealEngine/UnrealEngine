@@ -25,7 +25,7 @@ struct VProgram : VCell
 	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
 	AUTORTFM_DISABLE COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
-	COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
+	AUTORTFM_DISABLE COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
 
@@ -45,7 +45,7 @@ struct VProgram : VCell
 	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
 	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
 
-	COREUOBJECT_API void Reset(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	AUTORTFM_DISABLE static VProgram& New(FAllocationContext Context, uint32 Capacity)
 	{

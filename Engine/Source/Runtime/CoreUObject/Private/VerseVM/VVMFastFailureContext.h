@@ -50,7 +50,7 @@ struct VFastFailureContext : VCell
 	// This is the effect token we unify with after running the then/else.
 	VRestValue DoneEffectToken{0};
 
-	VFastFailureContext(FAllocationContext Context)
+	AUTORTFM_DISABLE VFastFailureContext(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
@@ -60,7 +60,7 @@ struct VFastFailureContext : VCell
 		return !!DonePC;
 	}
 
-	static VFastFailureContext& New(FAllocationContext Context)
+	AUTORTFM_DISABLE static VFastFailureContext& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFastFailureContext))) VFastFailureContext(Context);
 	}

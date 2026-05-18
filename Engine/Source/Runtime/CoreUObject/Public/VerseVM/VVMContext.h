@@ -328,7 +328,7 @@ class FPackageScope
 	};
 
 public:
-	FPackageScope(FInitializer Initializer)
+	AUTORTFM_DISABLE FPackageScope(FInitializer Initializer)
 		: Impl(Initializer.Impl)
 		, OldPackage(Impl->SetCurrentPackage(Initializer.NewPackage))
 	{
@@ -339,7 +339,7 @@ public:
 	FPackageScope(FPackageScope&&) = delete;
 	FPackageScope& operator=(FPackageScope&& Other) = delete;
 
-	~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
+	AUTORTFM_DISABLE ~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
 };
 
 // Our barriers need to be able to run without being passed an FAccessContext in some cases, like copy constructors and operator=.

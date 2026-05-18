@@ -17,7 +17,7 @@ struct VFloatType : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VFloatType& New(FAllocationContext Context, VFloat InMin, VFloat InMax)
+	AUTORTFM_DISABLE static VFloatType& New(FAllocationContext Context, VFloat InMin, VFloat InMax)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFloatType))) VFloatType(Context, InMin, InMax);
 	}
@@ -52,7 +52,7 @@ struct VFloatType : VType
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
 
 private:
-	explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
+	AUTORTFM_DISABLE explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Min(InMin)
 		, Max(InMax)

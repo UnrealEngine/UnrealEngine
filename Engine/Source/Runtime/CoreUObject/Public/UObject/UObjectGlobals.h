@@ -1306,6 +1306,9 @@ ENUM_CLASS_FLAGS(EObjectInitializerOptions)
 
 class FGCObject;
 
+template<class T>
+AUTORTFM_INFER void InternalConstructor( const FObjectInitializer& X );
+
 /**
  * Internal class to finalize UObject creation (initialize properties) after the real C++ constructor is called.
  **/

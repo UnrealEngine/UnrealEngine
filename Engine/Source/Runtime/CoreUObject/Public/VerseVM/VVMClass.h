@@ -135,14 +135,14 @@ struct VArchetype : VCell
 	AUTORTFM_DISABLE COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
-	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
+	AUTORTFM_DISABLE static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
 	{
 		size_t NumBytes = offsetof(VArchetype, Entries) + InNumEntries * sizeof(Entries[0]);
 		return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InNumEntries);
 	}
 
-	VArchetype(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
-	VArchetype(FAllocationContext Context, const uint32 InNumEntries);
+	AUTORTFM_DISABLE VArchetype(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	AUTORTFM_DISABLE VArchetype(FAllocationContext Context, const uint32 InNumEntries);
 
 	friend struct VClass;
 };
@@ -228,7 +228,7 @@ struct VClass : VNamedType
 	   @param InArchetype           The sequence of fields and blocks in the class body.
 	   @param InConstructor         The class body's bytecode that initializes its fields.
 	 */
-	static VClass& New(
+	AUTORTFM_DISABLE static VClass& New(
 		FAllocationContext Context,
 		VPackage* InPackageScope,
 		VArray* InRelativePath,

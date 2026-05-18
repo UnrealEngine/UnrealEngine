@@ -156,7 +156,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool EnsureTlsCleanupValidated()
 #define FINISH_WINAPI_INSTRUMENTATION() \
 	Context.WinInstrumentationDepth--;
 
-struct FInstrumentedStartThreadArgs {
+struct AUTORTFM_DISABLE FInstrumentedStartThreadArgs {
 	SAFE_OPERATOR_NEW_DELETE()
 
 	LPVOID RealThreadParameter;

@@ -274,7 +274,7 @@ private:
 	EType Type;
 };
 
-struct FTrailLog : FWriteLog<FTrailLogEntry>
+struct AUTORTFM_DISABLE FTrailLog : FWriteLog<FTrailLogEntry>
 {
 	void Add(FAllocationContext Context, VPlaceholder::EMode& Mode)
 	{
@@ -292,7 +292,7 @@ struct FTrailLog : FWriteLog<FTrailLogEntry>
 	}
 };
 
-struct FTrail
+struct AUTORTFM_DISABLE FTrail
 {
 	FTrail(FTrail* Parent)
 		: Parent(Parent)

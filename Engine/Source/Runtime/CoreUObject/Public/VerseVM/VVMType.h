@@ -92,7 +92,7 @@ private:                                                                        
 		}                                                                                                                                                                                                                 \
                                                                                                                                                                                                                           \
 	private:                                                                                                                                                                                                              \
-		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                                                 \
+		AUTORTFM_DISABLE V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                                \
 			: V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM), &GlobalTrivialEmergentType.Get(Context))                                                                                                         \
 		{                                                                                                                                                                                                                 \
 		}                                                                                                                                                                                                                 \
@@ -168,7 +168,7 @@ struct VMapType : VWeakMapType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VWeakMapType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VMapType& New(FAllocationContext Context, VValue KeyType, VValue ValueType)
+	AUTORTFM_DISABLE static VMapType& New(FAllocationContext Context, VValue KeyType, VValue ValueType)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VMapType))) VMapType(Context, KeyType, ValueType);
 	}
@@ -181,7 +181,7 @@ struct VMapType : VWeakMapType
 	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	VMapType(FAllocationContext& Context, VValue KeyType, VValue ValueType)
+	AUTORTFM_DISABLE VMapType(FAllocationContext& Context, VValue KeyType, VValue ValueType)
 		: VWeakMapType(Context, KeyType, ValueType, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

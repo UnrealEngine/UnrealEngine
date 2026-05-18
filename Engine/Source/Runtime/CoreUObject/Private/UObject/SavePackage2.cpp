@@ -1264,7 +1264,7 @@ struct FNameEntryIdSortHelper
 	}
 };
 
-ESavePackageResult BuildLinker(FSaveContext& SaveContext)
+AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 {
 	// Setup Linker 
 	FLinkerSave* Linker = SaveContext.GetLinker();
@@ -1788,7 +1788,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveContext, UObject* Outer, TArray<Verse::VCell*>& Stack, TSet<Verse::VCell*>& Results)
+AUTORTFM_DISABLE void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveContext, UObject* Outer, TArray<Verse::VCell*>& Stack, TSet<Verse::VCell*>& Results)
 {
 	struct FSubCellVisitor : UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
 	{
@@ -2686,7 +2686,7 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 	return ReturnSuccessOrCancel();
 }
 
-[[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& ExportsArchive, FSaveContext& SaveContext)
+AUTORTFM_DISABLE [[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& ExportsArchive, FSaveContext& SaveContext)
 {
 	// Used to make any serialized offset during export serialization relative to the beginning of the export.
 	struct FExportProxyArchive

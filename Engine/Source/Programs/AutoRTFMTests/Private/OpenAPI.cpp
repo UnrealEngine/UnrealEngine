@@ -221,7 +221,7 @@ TEST_CASE("OpenAPI.NestedClosedTransactions")
 
 TEST_CASE("OpenAPI.OpenWithCopy")
 {
-	struct SomeData_t
+	struct AUTORTFM_ENABLE SomeData_t
 	{
 		int A;
 		float B;

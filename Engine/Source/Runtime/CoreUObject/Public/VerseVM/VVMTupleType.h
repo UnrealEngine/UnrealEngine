@@ -38,7 +38,7 @@ struct VTupleType : VType
 	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	VTupleType(FAllocationContext Context, VUniqueString& InMangledName, int32 InNumElements)
+	AUTORTFM_DISABLE VTupleType(FAllocationContext Context, VUniqueString& InMangledName, int32 InNumElements)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, MangledName(Context, InMangledName)
 		, NumElements(InNumElements)

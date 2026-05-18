@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMClass.h"
 
+#include "AutoRTFM.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
@@ -1532,7 +1533,7 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-static bool Construct(
+AUTORTFM_DISABLE static bool Construct(
 	FRunningContext Context,
 	VClass& Class,
 	VValue Object,
@@ -1552,6 +1553,7 @@ static bool Construct(
 	{
 		if (Class.GetKind() == VClass::EKind::Class && !bSkipBlocks)
 		{
+			AutoRTFM::UnreachableIfClosed();
 			Result = Class.GetBlocks().InvokeWithSelf(Context, Object, VFunction::Args{});
 			if (!Result.IsReturn())
 			{

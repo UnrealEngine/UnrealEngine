@@ -60,7 +60,7 @@ struct VPlaceholder : public VCell
 		return &Value.Get().AsPlaceholder();
 	}
 
-	void Unify(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
+	AUTORTFM_DISABLE void Unify(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
 		checkSlow(HasSuspension() && Other.HasSuspension());
 		if (this == &Other)
@@ -93,7 +93,7 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	VSuspension* SetValueTrailed(FAllocationContext Context, FTrail& Trail, VValue InValue)
+	AUTORTFM_DISABLE VSuspension* SetValueTrailed(FAllocationContext Context, FTrail& Trail, VValue InValue)
 	{
 		checkSlow(!InValue.IsPlaceholder());
 		VSuspension* Result = GetSuspension();
@@ -122,7 +122,7 @@ private:
 		Value.Set(Context, VValue::Placeholder(Other));
 	}
 
-	void SetParentTrailed(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
+	AUTORTFM_DISABLE void SetParentTrailed(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
 		SetModeTrailed(Context, Trail, EMode::HasParent);
 		Value.SetTrailed(Context, Trail, VValue::Placeholder(Other));
@@ -130,7 +130,7 @@ private:
 
 	EMode& Mode() const { return *BitCast<EMode*>(&Misc3); }
 
-	void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
+	AUTORTFM_DISABLE void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
 
 	AUTORTFM_DISABLE VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
