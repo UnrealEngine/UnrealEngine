@@ -457,20 +457,29 @@ public:
 			ObjectData.Bytes.Empty();
 
 			constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
-			const uint8* RawBytes = SerializedBytes.GetData();
-			int32 NumBytes = SerializedBytes.Num();
-			int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
-			ObjectData.Bytes.AddDefaulted(NumChunks);
-
-			for (FRemoteObjectBytes& Chunk : ObjectData.Bytes)
+			if (SerializedBytes.Num() <= MaxChunkSize)
 			{
-				int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
-				if (ChunkSize > 0)
+				// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
+				FRemoteObjectBytes& Chunk = ObjectData.Bytes.AddDefaulted_GetRef();
+				Chunk.Bytes = MoveTemp(SerializedBytes);
+			}
+			else
+			{
+				const uint8* RawBytes = SerializedBytes.GetData();
+				int32 NumBytes = SerializedBytes.Num();
+				int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
+				ObjectData.Bytes.AddDefaulted(NumChunks);
+
+				for (FRemoteObjectBytes& Chunk : ObjectData.Bytes)
 				{
-					Chunk.Bytes.AddZeroed(ChunkSize);
-					FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
-					RawBytes += ChunkSize;
-					NumBytes -= ChunkSize;
+					int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
+					if (ChunkSize > 0)
+					{
+						Chunk.Bytes.AddUninitialized(ChunkSize);
+						FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
+						RawBytes += ChunkSize;
+						NumBytes -= ChunkSize;
+					}
 				}
 			}
 		}
@@ -563,34 +572,30 @@ public:
 	{
 	}
 
+	void Reserve(int32 NumNames, int32 NumRemoteIds)
+	{
+		NameMap.Reserve(NumNames);
+		Tables.Names.Reserve(NumNames);
+		RemoteIdMap.Reserve(NumRemoteIds);
+		Tables.RemoteIds.Reserve(NumRemoteIds);
+	}
+
 	FNameIndexType AddNameToNameMap(const FName& Name)
 	{
-		FNameIndexType NameIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingNameIndex = NameMap.Find(Name))
+		FNameIndexType& NameIndex = NameMap.FindOrAdd(Name, TNumericLimits<FNameIndexType>::Max());
+		if (NameIndex == TNumericLimits<FNameIndexType>::Max())
 		{
-			NameIndex = *ExistingNameIndex;
-		}
-		else
-		{
-			int32 NewIndex = Tables.Names.Add(Name);
-			NameIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			NameMap.Add(Name, NameIndex);
+			NameIndex = IntCastChecked<FNameIndexType>(Tables.Names.Add(Name));
 		}
 		return NameIndex;
 	}
 
 	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
 	{
-		FNameIndexType IdIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingIdIndex = RemoteIdMap.Find(RemoteId))
+		FNameIndexType& IdIndex = RemoteIdMap.FindOrAdd(RemoteId, TNumericLimits<FNameIndexType>::Max());
+		if (IdIndex == TNumericLimits<FNameIndexType>::Max())
 		{
-			IdIndex = *ExistingIdIndex;
-		}
-		else
-		{
-			int32 NewIndex = Tables.RemoteIds.Add(RemoteId);
-			IdIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			RemoteIdMap.Add(RemoteId, IdIndex);
+			IdIndex = IntCastChecked<FNameIndexType>(Tables.RemoteIds.Add(RemoteId));
 		}
 		return IdIndex;
 	}
@@ -758,15 +763,10 @@ public:
 
 	FNameIndexType AddPathNameToNameMap(UObject* Object)
 	{
-		FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingPathNameIndex = PathNameMap.Find(Object))
+		FNameIndexType& PathNameIndex = PathNameMap.FindOrAdd(Object, TNumericLimits<FNameIndexType>::Max());
+		if (PathNameIndex == TNumericLimits<FNameIndexType>::Max())
 		{
-			PathNameIndex = *ExistingPathNameIndex;
-		}
-		else
-		{
-			int32 NewPathNameIndex = ObjectData.PathNames.AddDefaulted();
-			PathNameIndex = IntCastChecked<FNameIndexType>(NewPathNameIndex);
+			PathNameIndex = IntCastChecked<FNameIndexType>(ObjectData.PathNames.AddDefaulted());
 
 			FPackedRemoteObjectPathName& NewPathName = ObjectData.PathNames[PathNameIndex];
 
@@ -776,7 +776,6 @@ public:
 				NewPathName.RemoteIds.Add(TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
 				NewPathName.Names.Add(TableGenerator.AddNameToNameMap(OuterChain->GetFName()));
 			}
-			PathNameMap.Add(Object, PathNameIndex);
 		}
 		return PathNameIndex;
 	}
@@ -827,6 +826,16 @@ public:
 		return ObjectsToSerialize;
 	}
 
+	// Pre-size the lookup tables and serialization buffer once the object count is known
+	void Reserve(int32 NumObjects)
+	{
+		TableGenerator.Reserve(NumObjects * 8, NumObjects * 2);
+		PathNameMap.Reserve(NumObjects);
+		ObjectData.PathNames.Reserve(NumObjects);
+		ObjectData.SerializedObjectHeaders.Reserve(NumObjects);
+		SerializedBytes.Reserve(NumObjects * 256);
+	}
+
 	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header)
 	{		
 		Object->Serialize(*this);
@@ -874,7 +883,7 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 {
 	Ar << Header.Name;
 	Ar << Header.RemoteId;
-	Ar << Header.Class;
+	// Header.Class is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ClassIndex
 	Ar << Header.Outer;
 	Ar << Header.Archetype;
 	Ar << Header.InternalFlags;
@@ -989,6 +998,11 @@ public:
 		, DeserializeFlags(InDeserializeFlags)
 	{
 		ResolvePathNames(InObjectData, ResolvedPathNameObjects);
+	}
+
+	UObject* GetResolvedPathNameObject(FNameIndexType PathNameIndex) const
+	{
+		return ResolvedPathNameObjects[PathNameIndex];
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -1229,15 +1243,19 @@ FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar
 		*FRemoteObjectId(Ar.GetRootObject()).ToString(), *Ar.GetRemoteObjectId(ObjectHeaders[0].RemoteId).ToString());
 
 #if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION && UE_WITH_REMOTE_OBJECT_HANDLE
-	// Make sure the header array is sorted
+	// Make sure the header array is sorted. Build a RemoteId->index map once so this verification is O(N) instead of O(N^2).
+	TMap<FRemoteObjectId, int32> HeaderIndexByRemoteId;
+	HeaderIndexByRemoteId.Reserve(ObjectHeaders.Num());
+	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+	{
+		HeaderIndexByRemoteId.Add(Ar.GetRemoteObjectId(ObjectHeaders[HeaderIndex].RemoteId), HeaderIndex);
+	}
 	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
 	{
 		FRemoteObjectHeader& Header = ObjectHeaders[HeaderIndex];
 		FRemoteObjectId OuterId = Header.Outer.GetRemoteId();
-		int32 OuterHeaderIndex = ObjectHeaders.IndexOfByPredicate([OuterId, &Ar](const FRemoteObjectHeader& MaybeOuterHeader)
-			{
-				return Ar.GetRemoteObjectId(MaybeOuterHeader.RemoteId) == OuterId;
-			});
+		const int32* OuterHeaderIndexPtr = HeaderIndexByRemoteId.Find(OuterId);
+		const int32 OuterHeaderIndex = OuterHeaderIndexPtr ? *OuterHeaderIndexPtr : INDEX_NONE;
 		checkf(OuterHeaderIndex < HeaderIndex, TEXT("Serialized object's[%d] %s Outer[%d] %s is serialized after the object"),
 			HeaderIndex, *Ar.GetRemoteObjectId(Header.RemoteId).ToString(ERemoteIdToStringVerbosity::PathName), OuterHeaderIndex, *OuterId.ToString(ERemoteIdToStringVerbosity::PathName));
 	}
@@ -1263,49 +1281,35 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 		Ar << HeaderOffset;
 	}
 
-	int32 SerializedObjectIndex = 0;
-	bool bSerializedRequestedObject = false;
-
-	TSet<UObject*> ProcessedObjects;
-	do
+	// do/while loop was removed here. Previously we serialized the root object and discovered new objects to serialize
+	// while serializing the root object and then its subobjects. Now  we find the entire hierarchy of objects
+	// to serialize in SerializeObjectData() with GetObjectWithOuter() so no new objects to serialize will ever be discovered 
+	// while serializing the prefetched hierarchy. Also previously we could skip a subobject (which could've been the requested object)
+	// if it was not directly referenced by the root object. We no longer have this problem with GetObjectWithOuter().
+	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < Ar.GetObjectsToSerialize().Num(); ++SerializedObjectIndex)
 	{
-		for (; SerializedObjectIndex < Ar.GetObjectsToSerialize().Num(); ++SerializedObjectIndex)
+		UObject* ObjectToSerialize = Ar.GetObjectsToSerialize()[SerializedObjectIndex];
+
+		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
+		FRemoteObjectHeader Header;
+		if (Ar.PopulateObjectHeader(ObjectToSerialize, Header))
 		{
-			UObject* ObjectToSerialize = Ar.GetObjectsToSerialize()[SerializedObjectIndex];
-			if (!ProcessedObjects.Contains(ObjectToSerialize))
-			{
-				ProcessedObjects.Add(ObjectToSerialize);
+			FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
+			OutObjects.Add(ObjectToSerialize);
 
-				FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);				
-				FRemoteObjectHeader Header;
-				if (Ar.PopulateObjectHeader(ObjectToSerialize, Header))
-				{					
-					FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
-					OutObjects.Add(ObjectToSerialize);
+			SerializedHeader.StartOffset = Ar.Tell();
 
-					SerializedHeader.StartOffset = Ar.Tell();
-
-					Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
-				}
-				else
-				{
-					UE_LOGF(LogRemoteSerialization, Warning, "Unable to serialize object (asset: %ls) %ls", 
-						FRemoteObjectId(ObjectToSerialize).IsAsset() ? TEXT("yes") : TEXT("no"),
-						*ObjectToSerialize->GetPathName());
-				}
-			}
+			Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
 		}
-
-		bSerializedRequestedObject = OutObjects.Contains(RequestedObject);
-		if (!bSerializedRequestedObject)
+		else
 		{
-			checkf(!ProcessedObjects.Contains(RequestedObject), TEXT("%s couldn't be serialized"), *RequestedObject->GetPathName());
-
-			// InObject was a default subobject (see GRemoteObjectsMigrateFullHierarchy) but when we serialized its parent 
-			// it turned out that the parent had no direct reference to InObject in which case we need to manually add InObject to ObjectsToSerialize list
-			Ar.GetObjectsToSerialize().Add(RequestedObject);
+			UE_LOGF(LogRemoteSerialization, Warning, "Unable to serialize object (asset: %ls) %ls",
+				FRemoteObjectId(ObjectToSerialize).IsAsset() ? TEXT("yes") : TEXT("no"),
+				*ObjectToSerialize->GetPathName());
 		}
-	} while (!bSerializedRequestedObject);
+	}
+
+	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
 
 	HeaderOffset = Ar.Tell();
 	Ar.Seek(OffsetOfHeaderOffset);
@@ -1354,6 +1358,8 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		}
 #endif
 		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags);
+
+		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
 
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
 	}
@@ -1439,7 +1445,17 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		FRemoteObjectReaderScope Scope(Ar, TEXT("ObjectHeaders"));
 		Ar << ObjectHeaders;
 	}
-	Ar.Seek(ObjectDataOffset);	
+	// Class is omitted from the wire because the same info lives in ObjectData.SerializedObjectHeaders[i].ClassIndex.
+	// Populate it now from the resolved path-name table so the rest of the pipeline can use Header.Class directly.
+	checkf(ObjectHeaders.Num() == ObjectData.SerializedObjectHeaders.Num(),
+		TEXT("Header count mismatch between deserialized headers (%d) and packed headers (%d)"),
+		ObjectHeaders.Num(), ObjectData.SerializedObjectHeaders.Num());
+	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+	{
+		const FNameIndexType ClassPathNameIndex = ObjectData.SerializedObjectHeaders[HeaderIndex].ClassIndex;
+		ObjectHeaders[HeaderIndex].Class = CastChecked<UClass>(Ar.GetResolvedPathNameObject(ClassPathNameIndex));
+	}
+	Ar.Seek(ObjectDataOffset);
 
 	if (ObjectHeaders.Num())
 	{

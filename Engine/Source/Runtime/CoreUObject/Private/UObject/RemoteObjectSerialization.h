@@ -28,8 +28,7 @@ namespace UE::RemoteObject::Serialization
 	struct FRemoteObjectHeader
 	{
 		FRemoteObjectTables::FNameIndexType Name;
-		FRemoteObjectTables::FNameIndexType RemoteId;
-		TObjectPtr<UClass> Class;
+		FRemoteObjectTables::FNameIndexType RemoteId;		
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
 		int32 InternalFlags = 0;
@@ -37,6 +36,8 @@ namespace UE::RemoteObject::Serialization
 
 		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
 		int32 SerialNumber = 0;
+		/** Transient (Class is always an asset and its path is stored in the pathnames list and is accessible through FPackedRemoteObjectHeader::ClassIndex) */
+		TObjectPtr<UClass> Class;
 	};
 
 	/**
