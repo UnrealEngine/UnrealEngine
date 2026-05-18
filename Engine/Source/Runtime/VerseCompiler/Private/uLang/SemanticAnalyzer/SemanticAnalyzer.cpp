@@ -14265,20 +14265,34 @@ private:
         {
             return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::None);
         }
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_subtype) 
-            && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
+        // Below each predicate's introduction version, downgrade silently to plain `subtype`.
+        // Such packages cannot reach any castable/concrete-specific API anyway: this invocation
+        // path only interprets these identifiers as the specific *_subtype predicates at or above
+        // each introduction version, so no wrapped form could have been constructed at a lower
+        // version to begin with. This is semantics-preserving and removes the need for @available
+        // guards everywhere. Note: the data-definition routing site below still gates on the
+        // version so that user-defined parametric types with these names remain reachable in
+        // low-FN packages (they're only ReservedFuture there, not Reserved).
+        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_subtype))
         {
-            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable);
+            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion)
+                ? ETypeConstraintFlags::Castable
+                : ETypeConstraintFlags::None;
+            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
         }
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_concrete_subtype)
-            && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_concrete_subtype))
         {
-            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Concrete);
+            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion)
+                ? ETypeConstraintFlags::Concrete
+                : ETypeConstraintFlags::None;
+            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
         }
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_concrete_subtype)
-            && VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_concrete_subtype))
         {
-            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable | ETypeConstraintFlags::Concrete);
+            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion)
+                ? (ETypeConstraintFlags::Castable | ETypeConstraintFlags::Concrete)
+                : ETypeConstraintFlags::None;
+            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -18254,6 +18268,11 @@ private:
             {
                 // @jira SOL-1651 : We should probably remove CExprSubtype
                 const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
+                // Version gates retained here (unlike in AnalyzeInvocation above): below each
+                // predicate's introduction version a user can legally define a parametric type
+                // named castable_subtype / concrete_subtype / castable_concrete_subtype (warning
+                // #2015 only, not error 3514). Routing such data-definitions to AnalyzeTypeDefinition
+                // would shadow the user's definition.
                 if (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_subtype)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
