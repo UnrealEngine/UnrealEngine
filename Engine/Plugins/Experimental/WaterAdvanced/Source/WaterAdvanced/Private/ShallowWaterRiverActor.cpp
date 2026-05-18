@@ -166,20 +166,23 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 		HasChanged = true;
 	}
 	
-	if (BakedWaterSurfaceNormalTexture != NULL && !BakedWaterSurfaceNormalTexture->VirtualTextureStreaming && bUseVirtualTextures)
+	if (bUseNormalMapVirtualTexture)
 	{
-		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
-		UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture was not virtual- converting.  Recommended resave.");
+		if (BakedWaterSurfaceNormalTexture != NULL && !BakedWaterSurfaceNormalTexture->VirtualTextureStreaming && bUseVirtualTextures)
+		{
+			InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+			UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture was not virtual- converting.  Recommended resave.");
 
-		HasChanged = true;
-	}
-	else if (BakedWaterSurfaceNormalTexture != NULL && BakedWaterSurfaceNormalTexture->VirtualTextureStreaming && 
-		BakedWaterSurfaceNormalTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
-	{
-		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
-		UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture wrong power of two mode - converting.  Recommended resave.");
+			HasChanged = true;
+		}
+		else if (BakedWaterSurfaceNormalTexture != NULL && BakedWaterSurfaceNormalTexture->VirtualTextureStreaming &&
+			BakedWaterSurfaceNormalTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+		{
+			InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+			UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture wrong power of two mode - converting.  Recommended resave.");
 
-		HasChanged = true;
+			HasChanged = true;
+		}
 	}
 
 	if (BakedFoamTexture != NULL && !BakedFoamTexture->VirtualTextureStreaming && bUseVirtualTextures)
@@ -966,8 +969,8 @@ void UShallowWaterRiverComponent::Bake()
 	
 	// bake normal to texture
 	BakedWaterSurfaceNormalTexture = BakedWaterSurfaceNormalRT->ConstructTexture2D(this, "BakedWaterSurfaceNormalTexture", TextureObjectFlags);
-	
-	if (bUseVirtualTextures)
+
+	if (bUseVirtualTextures && bUseNormalMapVirtualTexture)
 	{
 		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
 	}
@@ -1458,12 +1461,21 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 		{
 			WaterMID->SetTextureParameterValue("BakedWaterSimTexVT", BakedWaterSurfaceTexture);
 			WaterMID->SetTextureParameterValue("FoamTexVT", BakedFoamTexture);
-			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", BakedWaterSurfaceNormalTexture);
 
 			UTexture2D *EmptyPtr = nullptr;
 			WaterMID->SetTextureParameterValue("BakedWaterSimTex", EmptyPtr);
 			WaterMID->SetTextureParameterValue("FoamTex", EmptyPtr);
-			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", EmptyPtr);
+
+			if (bUseNormalMapVirtualTexture)
+			{
+				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", BakedWaterSurfaceNormalTexture);
+				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", EmptyPtr);
+			}
+			else // compute normals in the shader
+			{
+				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", EmptyPtr);
+				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", EmptyPtr);
+			}
 		}
 		else
 		{

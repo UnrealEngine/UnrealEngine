@@ -110,6 +110,9 @@ public:
 	UPROPERTY()
 	bool bUseVirtualTextures = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Rendering")
+	bool bUseNormalMapVirtualTexture = true;
+
 	UPROPERTY()
 	FVector2D SimRes;
 
