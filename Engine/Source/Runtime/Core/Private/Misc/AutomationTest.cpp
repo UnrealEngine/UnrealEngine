@@ -402,7 +402,7 @@ bool FAutomationTestFramework::RegisterAutomationTestTags( const FString& InTest
 		TSet<FString> MergedTags =
 			TSet<FString>(TagsToRegister)
 			.Union(TSet<FString>(
-				GetTagsForAutomationTestAsArray(InTestTagsToRegister))
+				GetTagsForAutomationTestAsArray(InTestNameToRegister))
 				.Intersect(ImmutableTags.Contains(InTestNameToRegister) ? ImmutableTags[InTestNameToRegister] : TSet<FString>()));
 
 		TestFullNameToTagDataMap.Remove(InTestNameToRegister);
