@@ -162,7 +162,8 @@ namespace UE::Private
 		InOutConstrainable.Object = InActor;
 	
 		// gather sub components with sockets
-		const TInlineComponentArray<USceneComponent*> Components(InActor);
+		const TInlineComponentArray<USceneComponent*> Components = InActor->IsA<AControlRigShapeActor>() ?
+			TInlineComponentArray<USceneComponent*>() : TInlineComponentArray<USceneComponent*>(InActor);
 		const TArray<USceneComponent*> ComponentsWithSockets = Components.FilterByPredicate([](const USceneComponent* Component)
 		{
 			return Component->HasAnySockets();
@@ -650,7 +651,8 @@ void SConstraintMenuEntry::OnParentPicked(
 	};
 
 	// gather sub components with sockets
-	const TInlineComponentArray<USceneComponent*> Components(InParent);
+	const TInlineComponentArray<USceneComponent*> Components = InParent->IsA<AControlRigShapeActor>() ?
+		TInlineComponentArray<USceneComponent*>() : TInlineComponentArray<USceneComponent*>(InParent);
 	const TArray<USceneComponent*> ComponentsWithSockets = Components.FilterByPredicate([](const USceneComponent* Component)
 	{
 		return Component->HasAnySockets();
