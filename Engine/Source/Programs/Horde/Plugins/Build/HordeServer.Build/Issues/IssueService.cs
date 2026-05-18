@@ -1230,7 +1230,14 @@ namespace HordeServer.Issues
 				DateTime? newVerifiedAt = null;
 				if (issue.QuarantinedByUserId == null)
 				{
-					if (spans.Count == 0)
+					if (issue.ResolvedById == IIssue.ResolvedByTimeoutId)
+					{
+						// Timeout-resolved issues are considered verified regardless of span state.
+						// This prevents zombie issues from accumulating new spans — new failures
+						// with the same fingerprint will create fresh issues instead.
+						newVerifiedAt = issue.VerifiedAt ?? issue.ResolvedAt ?? _clock.UtcNow;
+					}
+					else if (spans.Count == 0)
 					{
 						newVerifiedAt = issue.VerifiedAt ?? _clock.UtcNow;
 					}
