@@ -3,14 +3,14 @@ using UnrealBuildTool;
 
 public class IoStoreOnDemandTests : TestModuleRules
 {
-    static IoStoreOnDemandTests()
-    {
+	static IoStoreOnDemandTests()
+	{
 		TestMetadata = new Metadata();
-        TestMetadata.TestName = "IoStoreOnDemand";
-        TestMetadata.TestShortName = "IoStoreOnDemand";
-    }
+		TestMetadata.TestName = "IoStoreOnDemand";
+		TestMetadata.TestShortName = "IoStoreOnDemand";
+	}
 
-    public IoStoreOnDemandTests(ReadOnlyTargetRules Target) : base(Target)
+	public IoStoreOnDemandTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		OptimizeCode = CodeOptimization.Never;
 
