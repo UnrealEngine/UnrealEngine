@@ -869,14 +869,16 @@ namespace Audio
 		
 		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
 		{
-			FScopeLock Lock(&DeviceSwapCriticalSection);
-				
-			// Transfer ownership of DeviceSwapContext to the async task.
 			TUniquePtr<FWasapiDeviceSwapContext> TempContext;
-
-			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
 			{
-				Swap(TempContext, DeviceSwapContext);
+				// Hold DeviceSwapCriticalSection only for the pointer swap, not the heavy COM
+				// teardown/init inside PerformDeviceSwap. After Swap(), TempContext is uniquely
+				// owned by this lambda - no shared state for PerformDeviceSwap to race on.
+				FScopeLock Lock(&DeviceSwapCriticalSection);
+				if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
+				{
+					Swap(TempContext, DeviceSwapContext);
+				}
 			}
 
 			return PerformDeviceSwap(MoveTemp(TempContext));
@@ -909,10 +911,14 @@ namespace Audio
 		// This runs in an async task whose thread may not have initialized com
 		FScopedCoInitialize CoInitialize;
 
-		// Critical section already locked in the async task that calls this function
+		// No lock held here: InDeviceContext is uniquely owned by this call (moved in from
+		// the async lambda's TempContext or from SynchronousDeviceSwap's MoveTemp). All device-
+		// manager state lives inside that context; nothing on `this` is touched here except
+		// RegisterForSessionEvents, which is independently synchronized via the notification
+		// client.
 		if (InDeviceContext.IsValid())
 		{
-			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi::PerformDeviceSwap - AsyncTask Start. Because=%ls", *InDeviceContext->DeviceSwapReason);
+			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi::PerformDeviceSwap - Start. Because=%ls", *InDeviceContext->DeviceSwapReason);
 
 			if (InDeviceContext->OldDeviceManager.IsValid())
 			{
