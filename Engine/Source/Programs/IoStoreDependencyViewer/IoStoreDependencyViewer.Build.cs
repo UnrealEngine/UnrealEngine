@@ -24,6 +24,7 @@ public class IoStoreDependencyViewer : ModuleRules
 			"HTTP",
 			"InputCore",
 			"IoStoreOnDemand",
+			"IoStoreOnDemandCore",
 			"IoStoreOnDemandUtilities",
 			"Json",
 			"JsonUtilities",
