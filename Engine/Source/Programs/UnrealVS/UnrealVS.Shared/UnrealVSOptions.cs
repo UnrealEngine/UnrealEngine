@@ -13,8 +13,8 @@ namespace UnrealVS
 		public event EventHandler OnOptionsChanged;
 
 		[Category("General")]
-		[DisplayName("Hide Non-Game Startup Projects")]
-		[Description("Shows only game projects in the startup project and batch-builder lists")]
+		[DisplayName("Hide Non-UProject Startup Entries")]
+		[Description("Shows only entries with a matching .uproject file in the startup project list")]
 		public bool HideNonGameStartupProjects { get; set; }
 
 		[Category("Unreal.P4")]
