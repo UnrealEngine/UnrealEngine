@@ -131,6 +131,17 @@ public:
 		return false;
 	}
 
+	virtual bool BuildFallbackMesh(
+		FInputMeshData& InputMeshData,
+		FOutputMeshData& OutFallbackMeshData,
+		FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+		const FMeshNaniteSettings& Settings,
+		FInputAssemblyData* AssemblyData = nullptr)
+	{
+		return false;
+	}
+
 	virtual bool BuildMaterialIndices(
 		const FMeshDataSectionArray& SectionArray,
 		const uint32 TriangleCount,
