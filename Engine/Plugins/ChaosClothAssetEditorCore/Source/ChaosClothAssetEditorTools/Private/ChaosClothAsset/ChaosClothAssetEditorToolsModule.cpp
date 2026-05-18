@@ -3,9 +3,9 @@
 #include "Modules/ModuleManager.h"
 
 #include "Dataflow/DataflowToolRegistry.h"
-#include "Dataflow/DataflowTemplateRegistry.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "ChaosClothAsset/ClothAsset.h"
+#include "ChaosClothAsset/ClothAssetTemplateUtils.h"
 #include "ChaosClothAsset/ClothEditorToolBuilders.h"
 #include "ChaosClothAsset/SelectionNode.h"
 #include "ChaosClothAsset/TransferSkinWeightsNode.h"
@@ -48,41 +48,7 @@ namespace UE::Chaos::ClothAsset
 				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddTransferSkinWeightsNode")),
 				LOCTEXT("AddTransferSkinWeightNodeButtonText", "Cloth Skinning Transfer"), FName("Cloth"));
 
-			const FSlateIcon ChaosClothAssetIcon("ClothAssetEditorStyle", "ClassThumbnail.ChaosClothAsset");
-
-			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
-				UChaosClothAsset::StaticClass(),
-				{
-					.AssetPath = FSoftObjectPath(TEXT("/ChaosClothAsset/DF_EmptyClothAssetTemplate.DF_EmptyClothAssetTemplate")),
-					.DisplayName = LOCTEXT("SelectEmptyTemplate", "Empty Dataflow"),
-					.Tooltip = LOCTEXT("SelectEmptyTemplateTooltip", "Add an empty Dataflow graph with a Cloth Asset Terminal node.\n(Requires the ChaosClothAssetDataflowNodes plug-in.)"),
-					 .Icon = ChaosClothAssetIcon
-				});
-
-			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
-				UChaosClothAsset::StaticClass(),
-				{
-					.AssetPath = FSoftObjectPath(TEXT("/ChaosClothAsset/DF_StaticMeshClothTemplate.DF_StaticMeshClothTemplate")),
-					.DisplayName = LOCTEXT("SelectStaticMeshClothTemplate", "Static Mesh Cloth"),
-					.Tooltip = LOCTEXT("SelectStaticMeshClothTemplateTooltip", "Add a Dataflow graph that builds a Cloth Asset from Static Meshes.\n(Requires the ChaosClothAssetDataflowNodes plug-in.)"),
-					 .Icon = ChaosClothAssetIcon
-				});
-			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
-				UChaosClothAsset::StaticClass(),
-				{
-					.AssetPath = FSoftObjectPath(TEXT("/ChaosClothAsset/DF_SkeletalMeshClothTemplate.DF_SkeletalMeshClothTemplate")),
-					.DisplayName = LOCTEXT("SelectSkeletalMeshClothTemplate", "Skeletal Mesh Cloth"),
-					.Tooltip = LOCTEXT("SelectSkeletalMeshClothTemplateTooltip", "Add a Dataflow graph that builds a Cloth Asset from Skeletal Meshes.\n(Requires the ChaosClothAssetDataflowNodes plug-in.)"),
-					 .Icon = ChaosClothAssetIcon
-				});
-			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
-				UChaosClothAsset::StaticClass(),
-				{
-					.AssetPath = FSoftObjectPath(TEXT("/ChaosClothAsset/ClothAssetTemplate.ClothAssetTemplate")),
-					.DisplayName = LOCTEXT("SelectUsdClothTemplate", "USD Cloth"),
-					.Tooltip = LOCTEXT("SelectUsdClothTemplateTooltip", "Add a Dataflow graph that builds a Cloth Asset from an imported USD Cloth.\n(Requires the ChaosClothAssetDataflowNodes and ChaosClothAssetUsdDataflowNodes plug-ins.)"),
-					 .Icon = ChaosClothAssetIcon
-				});
+			UE::Chaos::ClothAsset::RegisterClothAssetTemplates(UChaosClothAsset::StaticClass());
 		}
 
 		virtual void ShutdownModule() override

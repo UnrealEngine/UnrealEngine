@@ -61,8 +61,10 @@ public class ChaosClothAssetEditorTools : ModuleRules
 				"DataflowEngine",
 				"DataflowEditor",
 				"Chaos"				// FManagedArrayCollection::StaticType
-				// ... add private dependencies that you statically link with here ...	
+				// ... add private dependencies that you statically link with here ...
 			}
 			);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
 	}
 }
