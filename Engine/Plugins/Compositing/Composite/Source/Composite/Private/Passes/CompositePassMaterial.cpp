@@ -87,7 +87,7 @@ public:
 		if (!bStandalone)
 		{
 			// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
-			PostInputs.OutputFormat = FSceneTexturesConfig::Get().ColorFormat;
+			PostInputs.OutputFormat = GetSceneColorFormatChecked();
 		}
 
 		constexpr bool bEvenIfPendingKill = false;

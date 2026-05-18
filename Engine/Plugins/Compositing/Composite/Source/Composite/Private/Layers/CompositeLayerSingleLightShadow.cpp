@@ -66,9 +66,8 @@ namespace UE
 
 				if (!Output.IsValid())
 				{
-					FRDGTextureDesc Desc = SceneDepth.Texture->Desc;
-					Desc.Format = FSceneTexturesConfig::Get().ColorFormat;
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, TEXT("CompositeSingleLayerShadow"));
+					// Format is set inside CreateOutputRenderTarget.
+					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, SceneDepth.Texture->Desc, TEXT("CompositeSingleLayerShadow"));
 				}
 
 				// Calculate scene depth position scale bias
