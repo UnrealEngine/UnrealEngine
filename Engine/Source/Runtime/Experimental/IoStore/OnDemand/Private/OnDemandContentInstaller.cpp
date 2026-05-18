@@ -150,7 +150,8 @@ void VisitPackageDependencies(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
 	bool bIncludeSoftReferences, 
-	FPackageDependencyVisitor Visitor, 
+	FPackageDependencyVisitor Visitor,
+	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter,
 	FPackageStoreReadScope* InReadScope)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::TVisitPackageDependencies);
@@ -223,6 +224,11 @@ void VisitPackageDependencies(
 				for (uint32 Idx : Indices)
 				{
 					const FPackageId& SoftRef = SoftReferences[Idx];
+					if (SoftRefFilter && !(*SoftRefFilter)(SoftRef))
+					{
+						continue;
+					}
+
 					if (!Visitied.Contains(SoftRef))
 					{
 						Queue.Add(SoftRef);
@@ -250,6 +256,7 @@ void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
+	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
 	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,
@@ -260,6 +267,18 @@ void ResolveChunksToInstall(
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
 		FOnDemandChunkInfoList& ResolvedChunks = OutResolvedContainerChunks.Emplace_GetRef(Container);
+	}
+
+	auto FilterSoftRefs = [&ExcludedPackageIds](FPackageId SoftRef)
+	{
+		// This might need to be a set but right now the expectation is that its a small list
+		return !ExcludedPackageIds.Contains(SoftRef);
+	};
+
+	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter;
+	if (ExcludedPackageIds.IsEmpty() == false)
+	{
+		SoftRefFilter = FilterSoftRefs;
 	}
 
 	TSet<FPackageId> ResolvedPackageIds;
@@ -293,7 +312,9 @@ void ResolveChunksToInstall(
 				}
 
 				return true;
-			});
+			},
+			SoftRefFilter
+		);
 
 	auto FindChunkEntry = [&OutResolvedContainerChunks](const FIoChunkId& ChunkId, int32& OutIndex) -> FOnDemandChunkInfoList*
 	{
@@ -879,6 +900,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		InstallRequest.Args.MountId,
 		InstallRequest.Args.TagSets,
 		InstallRequest.Args.PackageIds,
+		InstallRequest.Args.ExcludedPackageIds,
 		ContainersForInstallation,
 		PackageIdsToInstall); !Status.IsOk())
 	{
@@ -922,6 +944,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		IoStore.PackageStoreBackend,
 		ContainersForInstallation,
 		PackageIdsToInstall,
+		InstallRequest.Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
 		bIncludeOptionalBulkData,
 		InstallRequest.ResolvedChunks,

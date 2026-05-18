@@ -265,6 +265,11 @@ struct FOnDemandInstallArgs
 	TArray<FString> TagSets;
 	/** Package ID's to install. */
 	TArray<FPackageId> PackageIds;
+	/** 
+	 * Package ID's to attempt to exclude. Removes ExcludedPackageIds from the request root set and soft reference resolution.
+	 * If the package is otherwise reachable, it will still be included. 
+	 */
+	TArray<FPackageId> ExcludedPackageIds;
 	/** Content handle. */
 	FOnDemandContentHandle ContentHandle;
 	/** Install options. */
@@ -475,6 +480,11 @@ struct FOnDemandGetInstallSizeArgs
 	TArray<FString> TagSets;
 	/** Get total install size for the specified package IDs. */
 	TArray<FPackageId> PackageIds;
+	/**
+	 * Package ID's to attempt to exclude. Removes ExcludedPackageIds from the request root set and soft reference resolution.
+	 * If the package is otherwise reachable, it will still be included.
+	 */
+	TArray<FPackageId> ExcludedPackageIds;
 	/** Options */
 	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
 };
@@ -501,6 +511,11 @@ struct FOnDemandIsOnDemandArgs
 {
 	/** Return true if any of the specified package IDs has on-demand dependencies. */
 	TArray<FPackageId> PackageIds;
+	/**
+	 * Package ID's to attempt to exclude. Removes ExcludedPackageIds from the request root set and soft reference resolution.
+	 * If the package is otherwise reachable, it will still be included.
+	 */
+	TArray<FPackageId> ExcludedPackageIds;
 	/** Options */
 	EOnDemandIsOnDemandOptions Options = EOnDemandIsOnDemandOptions::None;
 };

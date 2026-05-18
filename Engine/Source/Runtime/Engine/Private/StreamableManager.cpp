@@ -456,6 +456,7 @@ namespace UE::StreamableManager::Private
 	{
 		UE::IoStore::FOnDemandInstallRequest InstallRequest;
 		UE::IoStore::FOnDemandInstallProgress InstallProgress;
+		TArray<FPackageId> ExcludedPackages;
 		FStreamableDownloadPriority Priority = FStreamableManager::DownloadDefaultPriority;
 		bool bInstallSoftReferences = false;
 		bool bDownloadOnly = false;
@@ -518,10 +519,14 @@ namespace UE::StreamableManager::Private
 
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.PackageIds.Reserve(OwningHandle->RequestedAssets.Num());
-			Algo::Transform(OwningHandle->RequestedAssets, InstallArgs.PackageIds, [](const FSoftObjectPath& AssetPath)
+			Algo::Transform(OwningHandle->RequestedAssets, InstallArgs.PackageIds, 
+				[](const FSoftObjectPath& AssetPath)
 				{
 					return FPackageId::FromName(AssetPath.GetLongPackageFName());
-				});
+				}
+			);
+
+			InstallArgs.ExcludedPackageIds = MoveTemp(ExcludedPackages);
 
 			check(OwningHandle->DownloadCachePin);
 			InstallArgs.ContentHandle = OwningHandle->DownloadCachePin.ContentHandle;
@@ -2098,6 +2103,17 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 		}
 
 		NewRequest->DownloadContext = MakeUnique<UE::StreamableManager::Private::FDownloadContext>();
+
+		NewRequest->DownloadContext->ExcludedPackages.Reserve(Params.DownloadParams->ExcludedReferences.Num());
+		Algo::Transform(
+			Params.DownloadParams->ExcludedReferences, 
+			NewRequest->DownloadContext->ExcludedPackages, 
+			[](const FSoftObjectPath& AssetPath)
+			{
+				return FPackageId::FromName(AssetPath.GetLongPackageFName());
+			}
+		);
+
 		NewRequest->DownloadContext->Priority = Params.DownloadParams->Priority;
 		NewRequest->DownloadContext->bInstallSoftReferences = Params.DownloadParams->bInstallSoftReferences;
 		NewRequest->DownloadContext->bAllowMissingDependencies = Params.DownloadParams->bAllowMissingDependencies;

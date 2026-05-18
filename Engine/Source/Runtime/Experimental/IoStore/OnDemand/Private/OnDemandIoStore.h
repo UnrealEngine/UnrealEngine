@@ -539,6 +539,7 @@ private:
 											FStringView MountId,
 											const TArray<FString>& TagSets,
 											const TArray<FPackageId>& PackageIds,
+											const TArray<FPackageId>& ExcludedPackageIds,
 											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 											TSet<FPackageId>& OutPackageIdsToInstall) const;
 	FIoStatus							InitializeInstallCache(FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig);

@@ -678,6 +678,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		Args.MountId,
 		Args.TagSets,
 		Args.PackageIds,
+		Args.ExcludedPackageIds,
 		ContainersForInstallation,
 		PackageIdsToInstall); !Status.IsOk())
 	{
@@ -693,6 +694,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		PackageStoreBackend,
 		ContainersForInstallation,
 		PackageIdsToInstall,
+		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
 		bIncludeOptionalBulkData,
 		ResolvedChunks,
@@ -721,6 +723,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		Args.MountId,
 		Args.TagSets,
 		Args.PackageIds,
+		Args.ExcludedPackageIds,
 		ContainersForInstallation,
 		PackageIdsToInstall); !Status.IsOk())
 	{
@@ -736,6 +739,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		PackageStoreBackend,
 		ContainersForInstallation,
 		PackageIdsToInstall,
+		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
 		bIncludeOptionalBulkData,
 		ResolvedChunks,
@@ -783,6 +787,18 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 		FOnDemandIsOnDemandResult& Result = OutResults[Index++];
 		Result.bIsOnDemand = false;
 
+		auto FilterSoftRefs = [&Args](FPackageId SoftRef)
+		{
+			// This might need to be a set but right now the expectation is that its a small list
+			return !Args.ExcludedPackageIds.Contains(SoftRef);
+		};
+
+		TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter;
+		if (Args.ExcludedPackageIds.IsEmpty() == false)
+		{
+			SoftRefFilter = FilterSoftRefs;
+		}
+
 		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandIsOnDemandOptions::IncludeSoftReferences);
 		VisitPackageDependencies(
 			PackageStoreBackend,
@@ -801,6 +817,7 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 				}
 				return true;
 			},
+			SoftRefFilter,
 			&ReadScope
 		);
 	}
@@ -1589,10 +1606,14 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	FStringView MountId,
 	const TArray<FString>& TagSets,
 	const TArray<FPackageId>& PackageIds,
+	const TArray<FPackageId>& ExcludedPackageIds,
 	TSet<FSharedOnDemandContainer>& OutContainersForInstallation, 
 	TSet<FPackageId>& OutPackageIdsToInstall) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetContainersAndPackagesForInstall);
+
+	// If ExcludedPackageIds is large it may need to be converted to a set.
+	// For now assume it will be small.
 
 	OutContainersForInstallation.Reset();
 	if (FIoStatus Status = GetContainersForInstall(MountId, OutContainersForInstallation);
@@ -1623,7 +1644,20 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			UE_LOGF(LogIoStoreOnDemand, Log, "Installing all %d package(s) from container '%ls'",
 				Container->ChunkIds.Num(), *Container->UniqueName());
 
-			OutPackageIdsToInstall.Append(Container->Header->PackageIds);
+			if (ExcludedPackageIds.IsEmpty())
+			{
+				OutPackageIdsToInstall.Append(Container->Header->PackageIds);
+			}
+			else
+			{
+				for (FPackageId PkgId : Container->Header->PackageIds)
+				{
+					if (ExcludedPackageIds.Contains(PkgId) == false)
+					{
+						OutPackageIdsToInstall.Add(PkgId);
+					}
+				}
+			}
 		}
 
 		return FIoStatus::Ok;
@@ -1639,22 +1673,26 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 
 		for (const FString& Tag : TagSets)
 		{
+			//TODO: Use UTF8 strings in the public API
+			const FUtf8String Utf8Tag(Tag);
+
 			const int32 NumBeforeTag = OutPackageIdsToInstall.Num();
 			for (const FOnDemandTagSet& TagSet : Container->TagSets)
-			{
-				//TODO: Use UTF8 strings in the public API
-				const FString TagSetTag = FString(Container->HeaderView.GetString(TagSet.Tag));
-				if (TagSetTag == Tag)
+			{				
+				const FUtf8StringView TagSetTag = Container->HeaderView.GetString(TagSet.Tag);
+				if (TagSetTag == Utf8Tag)
 				{
-					UE_LOGF(LogIoStoreOnDemand, Log, "Installing %u package(s) with tag '%ls' from container '%ls'",
-						TagSet.Count, *Tag, *Container->UniqueName());
+					UE_LOGF(LogIoStoreOnDemand, Log, "Installing %u package(s) with tag '%s' from container '%ls'",
+						TagSet.Count, *Utf8Tag, *Container->UniqueName());
 
-					OutPackageIdsToInstall.Reserve(TagSet.Count);
 					TConstArrayView<uint32> PackageIndicies = Container->TagSetIndices.Mid(TagSet.Offset, TagSet.Count);
 					for (const uint32 PackageIndex : PackageIndicies)
 					{
 						const FPackageId PackageId = Container->Header->PackageIds[IntCastChecked<int32>(PackageIndex)];
-						OutPackageIdsToInstall.Add(PackageId);
+						if (ExcludedPackageIds.Contains(PackageId) == false)
+						{
+							OutPackageIdsToInstall.Add(PackageId);
+						}
 					}
 				}
 			}
@@ -1663,6 +1701,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	}
 
 	// Finally add any specified package ID(s) 
+	// Do not filter by ExcludedPackageIds. These IDs have been explicitly specified.
 	OutPackageIdsToInstall.Append(PackageIds);
 
 	return FIoStatus::Ok;

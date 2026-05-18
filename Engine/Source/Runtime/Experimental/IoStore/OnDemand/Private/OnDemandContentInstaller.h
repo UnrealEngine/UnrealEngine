@@ -46,11 +46,15 @@ using FPackageDependencyVisitor = TFunctionRef<
 		bool /*bOnDemand*/
 	)>;
 
+/** Returns true if the soft package reference should be included */
+using FFPackageDependencySoftRefFilter = TFunctionRef<bool(FPackageId /*PackageId*/)>;
+
 void VisitPackageDependencies(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor, 
+	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter = {},
 	FPackageStoreReadScope* InReadScope = nullptr);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -58,6 +62,7 @@ void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
+	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
 	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,

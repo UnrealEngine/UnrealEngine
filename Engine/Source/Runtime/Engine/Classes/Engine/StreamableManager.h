@@ -695,6 +695,8 @@ struct FStreamableDownloadParams
 	FStreamableDownloadCachePin CachePin;
 	/** Download priority */
 	FStreamableDownloadPriority Priority = UE::StreamableManager::Private::DownloadDefaultPriority;
+	/** If set, exclude these references from installation if possible */
+	TArray<FSoftObjectPath> ExcludedReferences;
 	/** If set, any soft references will also be installed */
 	bool bInstallSoftReferences = false;
 	/** If set, request will complete after download, no assets will be loaded */
