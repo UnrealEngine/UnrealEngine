@@ -730,9 +730,12 @@ void UModularRig::ExecuteQueue()
 				ExecutionElement.bExecuted = true;
 
 #if WITH_EDITOR
-				const uint64 Cycles = FPlatformTime::Cycles64() - StartCycles;
-				LastExecutedElements.Last().bExecuted = true;
-				LastExecutedElements.Last().DurationInMicroSeconds = static_cast<double>(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+				if (!LastExecutedElements.IsEmpty())
+				{
+					const uint64 Cycles = FPlatformTime::Cycles64() - StartCycles;
+					LastExecutedElements.Last().bExecuted = true;
+					LastExecutedElements.Last().DurationInMicroSeconds = static_cast<double>(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+				}
 #endif
 
 				// Copy result of Connection event to the ModularRig's unit context
