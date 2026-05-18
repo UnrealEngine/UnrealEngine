@@ -2270,26 +2270,18 @@ static void RenameMembers(TArrayView<FLooseMember> Members, const FParameterInde
 FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 {
 	Flush();
-	
+
+	if (Mismatches.Num() > 0)
+	{
+		OutMismatch = Extraction ? EMismatch::Remains : EMismatch::Inners;
+		Outcome = Fuse(Outcome, Mismatches, Ctx.Scratch);
+	}
+
 	FDeclId OutId = Struct ? Struct->FinalId : Info.Id;
 	uint16 OutVersion = Struct ? Struct->FinalVersion : Info.Version;
 	if (Info.Id != OutId)
 	{
 		RenameMembers(Outcome, Ctx.LooseIds.Get(Info.Id), Ctx.LooseIds.Get(OutId));
-	}
-
-	for (const FLooseMember& Member : Outcome)
-	{
-		if (!Member && !Member.IsOptional() && Absent(Member.GetName(), Mismatches))
-		{
-			Mismatches.Add_GetRef(Member).EditTypechecked().SetFirstMismatch(EMismatch::Missing);
-		}
-	}
-
-	if (Mismatches.Num() > 0)
-	{
-		OutMismatch = Extraction ? EMismatch::Inputs : EMismatch::Inners;
-		Outcome = Fuse(Outcome, Mismatches, Ctx.Scratch);
 	}
 
 	return { OutId, OutVersion, IntCastChecked<uint16>(Outcome.Num()), Outcome.GetData() };

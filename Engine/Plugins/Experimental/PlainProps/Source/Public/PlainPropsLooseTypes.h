@@ -239,7 +239,7 @@ union FLooseData
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EMismatch : uint8 { No, Inners, Inputs, Type, Duplicate, Surplus, Unlisted, Missing  };
+enum class EMismatch : uint8 { No, Inners, Remains, Type, Duplicate, Surplus, Unlisted, Missing  };
 
 struct FLooseMetadata
 {

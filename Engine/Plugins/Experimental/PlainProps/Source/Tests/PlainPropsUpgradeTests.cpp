@@ -115,6 +115,7 @@ FAnsiStringView	ToStr(EMismatch Mismatch)
 	{
 	case EMismatch::No:				return "no";
 	case EMismatch::Inners:			return "inners of";
+	case EMismatch::Remains:		return "remains of";
 	case EMismatch::Type:			return "type of";
 	case EMismatch::Duplicate:		return "duplicated";
 	case EMismatch::Surplus:		return "surplus";
@@ -150,7 +151,7 @@ static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebug
 
 			if (Msg.Len())
 			{
-				Msg << ", ";
+				Msg << ",\n  the ";
 			}
 			
 			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name) << "' " ;
@@ -161,7 +162,7 @@ static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebug
 			Msg << Debug.Print(Member.GetType());
 		}
 
-		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms {Msg}", Debug.Print(Instance.Type), Msg);
+		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms the {Msg}", Debug.Print(Instance.Type), Msg);
 	}
 }
 
@@ -1063,7 +1064,6 @@ struct FExtractB
 };
 PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FExtractB, void, One, Ten, Split, SplitB, NestedXBYA, NestedXAYB, AoS, PiecesCD, PiecesE); 
 
-
 void Record(TChroniclesOf<FExtractB> Out)
 {
 	FChronicler ExtractA(Out, "PlainProps::Upgrade::Test", "FExtractA"); // ~ registers chronicle once we've collected all member names
@@ -1133,8 +1133,7 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 {
 	FFixture Fixture;
 
-	//todo move down
-
+	// todo experiment with moving up!
 	SECTION("Extract")
 	{
 		TScopedStructBinding<FOne, FDefaultRuntime> One;
@@ -1328,7 +1327,7 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 			CHECK(Members[3].GetValue().Data.Arithmetic == 456);
 			CHECK(Members[4].GetValue().Meta.Mismatch == EMismatch::Duplicate);
 			CHECK(Members[4].GetValue().Data.Arithmetic == 111);
-			CHECK(Members[5].GetValue().Meta.Mismatch == EMismatch::Inputs);
+			CHECK(Members[5].GetValue().Meta.Mismatch == EMismatch::Remains);
 
 			FLooseMember Inputs = Members[5];
 			CHECK(Inputs.GetType().IsStruct());

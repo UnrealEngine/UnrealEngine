@@ -45,7 +45,7 @@ struct FParameterIndexer : private FParameterIdSet
 	FParameterId		IndexSuper()							{ return { IntCastChecked<uint16>(Add(NoId).AsInteger()) }; }
 	
 	//FParameterId		Reindex(FOptionalMemberId Member) const;
-	FOptionalMemberId	Resolve(FParameterId Parameter) const	{ return Get(FSetElementId::FromInteger(Parameter.Idx)); }	
+	FOptionalMemberId	Resolve(FParameterId Parameter) const	{ return int32(Parameter.Idx) < Num() ? Get(FSetElementId::FromInteger(Parameter.Idx)) : NoId; }	
 	uint32				Num() const								{ return uint32(TSet<FOptionalMemberId>::Num()); }
 };
 
