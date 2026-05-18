@@ -162,7 +162,7 @@ bool FAddKeyOperation::ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension
 	for (const TViewModelPtr<FSectionModel>& SectionModel : KeyAnythingBeneath->GetDescendantsOfType<FSectionModel>(bIncludeThis))
 	{
 		UMovieSceneSection* Section = SectionModel->GetSection();
-		UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
+		UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 		if (Track && Track->GetSectionToKey() == Section)
 		{
 			for (TParentFirstChildIterator<FChannelModel> ChannelModelIt(SectionModel->AsShared(), bIncludeThis); ChannelModelIt; ++ChannelModelIt)

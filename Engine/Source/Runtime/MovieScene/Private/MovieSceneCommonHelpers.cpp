@@ -53,7 +53,7 @@ FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section)
 {
 	FText DisplayPathName;
 
-	UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 	if (Track)
 	{
 		DisplayPathName = GetDisplayPathName(Track);
