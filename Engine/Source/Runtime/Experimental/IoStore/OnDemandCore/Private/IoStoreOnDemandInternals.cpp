@@ -3,6 +3,9 @@
 #include "IO/IoStoreOnDemandInternals.h"
 
 #include "Logging/StructuredLog.h"
+#include "ProfilingDebugging/CountersTrace.h"
+
+TRACE_DECLARE_ATOMIC_INT_COUNTER(GIoStoreContentHandleCount, TEXT("Iax/Installer/ContentHandleCount"));
 
 namespace UE::IoStore
 {
@@ -48,6 +51,7 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
 	{
+		TRACE_COUNTER_DECREMENT(GIoStoreContentHandleCount);
 		Pinned->ReleaseContent(*this);
 	}
 }
@@ -55,6 +59,7 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandContentHandle FOnDemandContentHandle::Create()
 {
+	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>();
 	return NewHandle;
@@ -62,6 +67,7 @@ FOnDemandContentHandle FOnDemandContentHandle::Create()
 
 FOnDemandContentHandle FOnDemandContentHandle::Create(FSharedString DebugName)
 {
+	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>(DebugName);
 	return NewHandle;
