@@ -382,7 +382,7 @@ namespace HordeServer.Issues
 			IReadOnlyList<IIssue> pendingIssues = await _issueCollection.FindIssuesAsync(resolved: true, verified: false, count: 500, cancellationToken: cancellationToken);
 			foreach (IIssue pendingIssue in pendingIssues)
 			{
-				if (pendingIssue.LastSeenAt < utcNow - staleThreshold)
+				if (pendingIssue.QuarantinedByUserId == null && pendingIssue.LastSeenAt < utcNow - staleThreshold)
 				{
 					_logger.LogInformation("Auto-verifying stale resolved issue {IssueId} (last seen {LastSeen})", pendingIssue.Id, pendingIssue.LastSeenAt);
 					await _issueCollection.TryUpdateIssueAsync(pendingIssue, null, new UpdateIssueOptions { VerifiedAt = utcNow }, cancellationToken: cancellationToken);
