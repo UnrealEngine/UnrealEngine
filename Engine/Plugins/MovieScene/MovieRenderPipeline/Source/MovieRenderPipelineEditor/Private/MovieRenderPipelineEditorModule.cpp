@@ -45,7 +45,6 @@
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/MovieGraphPinFactory.h"
-#include "Graph/MovieGraphPipeline.h"
 
 #define LOCTEXT_NAMESPACE "FMovieRenderPipelineEditorModule"
 
@@ -143,27 +142,7 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			GEditor->BeginTransaction(FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
 				
 			ActiveJob = UMoviePipelineEditorBlueprintLibrary::CreateJobFromSequence(ActiveQueue, Cast<ULevelSequence>(InSequence));
-
-			// The job configuration is already set up with an empty configuration, but we'll try and use their last used preset 
-			// (or a engine supplied default) for better user experience. 
-			const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-			if (ProjectSettings->LastPresetOrigin.IsValid())
-			{
-				ActiveJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
-			}
-
-			UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(ActiveJob);
-
-			// If the default class is a movie graph, assign the default graph
-			const UClass* DefaultPipeline = Cast<UClass>(ProjectSettings->DefaultPipeline.TryLoad());
-			if (DefaultPipeline && DefaultPipeline == UMovieGraphPipeline::StaticClass())
-			{
-				const TSoftObjectPtr<UMovieGraphConfig> ProjectDefaultGraph = ProjectSettings->DefaultGraph;
-				if (const UMovieGraphConfig* DefaultGraph = ProjectDefaultGraph.LoadSynchronous())
-				{
-					ActiveJob->SetGraphPreset(DefaultGraph);
-				}
-			}
+			UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(ActiveJob);
 		}
 
 		TArray<FString> SequenceNames;
