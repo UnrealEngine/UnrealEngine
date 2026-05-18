@@ -539,6 +539,66 @@ void UAnimLayer::SetActive(bool bInActive)
 							SectionItem.Section->Modify();
 							SectionItem.Section.Get()->SetIsActive(State.bActive);
 						}
+
+						if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+						{
+							using namespace UE::Sequencer;
+							FOutlinerSelection& SelectedOutlinerItems = SequencerPtr->GetViewModel()->GetSelection()->Outliner;
+
+							FTrackRowModelStorageExtension* TrackRowModelStorage = SequencerPtr->GetViewModel()->GetRootModel()->CastDynamic<FTrackRowModelStorageExtension>();
+							check(TrackRowModelStorage);
+
+							const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());
+							if (ControlRig)
+							{
+								if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get()))
+								{
+									for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
+									{
+										if (State.bActive && ControlRig->IsControlSelected(ControlName.Key) == false)
+										{
+											continue; //don't select it if not selected
+										}
+										FChannelMapInfo* pChannelIndex = CRSection->ControlChannelMap.Find(ControlName.Key);
+										if (pChannelIndex != nullptr)
+										{
+											if (pChannelIndex->ParentControlIndex == INDEX_NONE)
+											{
+												int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName.Key);
+												if (CategoryIndex != INDEX_NONE)
+												{
+													SequencerPtr->SelectByNthCategoryNode(CRSection, CategoryIndex, State.bActive);
+												}
+											}
+										}
+									}
+								}
+							}
+							if (State.bActive == false || ControlRig == nullptr) //if not a control rig we select the whole trackrow, always make sure to deselect it
+							{
+								const int32 RowIndex = SectionItem.Section->GetRowIndex();
+								if (TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex))
+								{
+									if (State.bActive)
+									{
+										if (ControlRig == nullptr && RowIndex != 0) //first deselect the 0th track row model which is the parent, yes this will deselect the actor but that is okay for now
+										{
+											if (TSharedPtr<FTrackRowModel> ParentTrackRwtModel = TrackRowModelStorage->FindModelForTrackRow(Track, 0))
+											{
+												SelectedOutlinerItems.Deselect(ParentTrackRwtModel);
+											}
+										}
+										SelectedOutlinerItems.Select(TrackRowModel);
+
+									}
+									else
+									{
+										SelectedOutlinerItems.Deselect(TrackRowModel);
+									}
+								}
+							}
+						}
+
 					}
 				}
 			}
@@ -688,78 +748,6 @@ void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelec
 	if (bIsSelectedInList != bInValue)
 	{
 		bIsSelectedInList = bInValue;
-		if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
-		{
-			using namespace UE::Sequencer;
-			FOutlinerSelection& SelectedOutlinerItems = SequencerPtr->GetViewModel()->GetSelection()->Outliner;
-
-			FTrackRowModelStorageExtension* TrackRowModelStorage = SequencerPtr->GetViewModel()->GetRootModel()->CastDynamic<FTrackRowModelStorageExtension>();
-			check(TrackRowModelStorage);
-			for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
-			{
-				if (Pair.Key != nullptr)
-				{
-					for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
-					{
-						if (SectionItem.Section.IsValid())
-						{
-							const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());
-							if (ControlRig)
-							{
-								if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get()))
-								{
-									for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
-									{
-										if (bIsSelectedInList && ControlRig->IsControlSelected(ControlName.Key) == false)
-										{
-											continue; //don't select it if not selected
-										}
-										FChannelMapInfo* pChannelIndex = CRSection->ControlChannelMap.Find(ControlName.Key);
-										if (pChannelIndex != nullptr)
-										{
-											if (pChannelIndex->ParentControlIndex == INDEX_NONE)
-											{
-												int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName.Key);
-												if (CategoryIndex != INDEX_NONE)
-												{
-													SequencerPtr->SelectByNthCategoryNode(CRSection, CategoryIndex, bIsSelectedInList);
-												}
-											}
-										}
-									}
-								}
-							}
-							if (bIsSelectedInList == false || ControlRig == nullptr) //if not a control rig we select the whole trackrow, always make sure to deselect it
-							{
-								if (UMovieSceneTrack* Track = SectionItem.Section->GetTypedOuter<UMovieSceneTrack>())
-								{
-									const int32 RowIndex = SectionItem.Section->GetRowIndex();
-									if (TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex))
-									{
-										if (bIsSelectedInList)
-										{
-											if (ControlRig == nullptr && RowIndex != 0) //first deselect the 0th track row model which is the parent, yes this will deselect the actor but that is okay for now
-											{
-												if (TSharedPtr<FTrackRowModel> ParentTrackRwtModel = TrackRowModelStorage->FindModelForTrackRow(Track, 0))
-												{
-													SelectedOutlinerItems.Deselect(ParentTrackRwtModel);
-												}
-											}
-											SelectedOutlinerItems.Select(TrackRowModel);
-
-										}
-										else
-										{
-											SelectedOutlinerItems.Deselect(TrackRowModel);
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
 	}
 }
 
