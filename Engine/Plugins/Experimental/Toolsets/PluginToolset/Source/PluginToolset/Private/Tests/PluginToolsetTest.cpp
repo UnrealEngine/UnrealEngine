@@ -103,6 +103,19 @@ void RemoveTestTemplateDescription()
 	}
 }
 
+// Returns false when the descriptor file is read-only and source control is not available
+// to check it out -- typical of unattended CI runs (e.g. Horde) where the workspace is
+// synced read-only and no Perforce client is configured. Used to skip the descriptor
+// write-path tests cleanly in that environment.
+bool CanModifyPluginDescriptor(const TSharedRef<IPlugin>& Plugin)
+{
+	if (!IFileManager::Get().IsReadOnly(*Plugin->GetDescriptorFileName()))
+	{
+		return true;
+	}
+	return USourceControlHelpers::IsAvailable();
+}
+
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
 	TSharedPtr<FPluginTemplateDescription> TestTemplate;
@@ -723,6 +736,12 @@ void FPluginToolsetSpec::Define()
 					ExceptionHandler.Reset();
 					return;
 				}
+				if (!CanModifyPluginDescriptor(PluginToolsetPlugin.ToSharedRef()))
+				{
+					AddInfo(TEXT("PluginToolset descriptor file is read-only and source control is not available. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
 			}
 
 			FPluginDescriptorToolsetInfo Original;
@@ -880,6 +899,12 @@ void FPluginToolsetSpec::Define()
 				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
 				{
 					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+				if (!CanModifyPluginDescriptor(PluginToolsetPlugin.ToSharedRef()))
+				{
+					AddInfo(TEXT("PluginToolset descriptor file is read-only and source control is not available. Skipping test."));
 					ExceptionHandler.Reset();
 					return;
 				}
