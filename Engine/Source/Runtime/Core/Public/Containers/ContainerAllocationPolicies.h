@@ -567,10 +567,10 @@ public:
 		}
 #endif
 
-	private:
-		ForAnyElementType(const ForAnyElementType&);
-		ForAnyElementType& operator=(const ForAnyElementType&);
+		ForAnyElementType(const ForAnyElementType&) = delete;
+		ForAnyElementType& operator=(const ForAnyElementType&) = delete;
 
+	private:
 		/** A pointer to the container's elements. */
 		FScriptContainerElement* Data;
 	};
@@ -802,10 +802,10 @@ public:
 		void* CallRealloc(void* InData, SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement = DEFAULT_ALIGNMENT) = delete;
 		void CallFree(void* InData) = delete;
 
-	protected:
-		ForAnyElementType(const ForAnyElementType&);
-		ForAnyElementType& operator=(const ForAnyElementType&);
+		ForAnyElementType(const ForAnyElementType&) = delete;
+		ForAnyElementType& operator=(const ForAnyElementType&) = delete;
 
+	protected:
 		/** A pointer to the container's elements. */
 		FScriptContainerElement* Data;
 	};
@@ -1297,10 +1297,10 @@ public:
 		}
 #endif
 
-	private:
-		ForElementType(const ForElementType&);
-		ForElementType& operator=(const ForElementType&);
+		ForElementType(const ForElementType&) = delete;
+		ForElementType& operator=(const ForElementType&) = delete;
 
+	private:
 		/** The data is stored in this array if less than NumInlineElements is needed. Uninitialized by default. */
 		alignas(ElementType) uint8 InlineData[sizeof(ElementType) * NumInlineElements];
 
@@ -1496,10 +1496,10 @@ public:
 		}
 #endif
 
-	private:
 		ForElementType(const ForElementType&) = delete;
 		ForElementType& operator=(const ForElementType&) = delete;
 
+	private:
 		/** The data is allocated through the indirect allocation policy if more than NumInlineElements is needed. */
 		ElementType* Data;
 
@@ -1605,10 +1605,10 @@ public:
 			return NumInlineElements;
 		}
 
-	private:
-		ForElementType(const ForElementType&);
-		ForElementType& operator=(const ForElementType&);
+		ForElementType(const ForElementType&) = delete;
+		ForElementType& operator=(const ForElementType&) = delete;
 
+	private:
 		/** The data is stored in this array if less than NumInlineElements is needed. */
 		TTypeCompatibleBytes<ElementType> InlineData[NumInlineElements];
 
