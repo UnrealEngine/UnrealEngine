@@ -22,7 +22,7 @@ struct FSubmitToolUserPrefs
 	bool bOpenJiraOnSubmit = true;
 
 	UPROPERTY()
-	bool bOpenTrackCL = true;
+	bool bOpenTrackCL = false;
 	
 	UPROPERTY()
 	bool bExpandFilesInCL = false;
