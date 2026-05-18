@@ -15,6 +15,7 @@
 #include "DynamicWindData.generated.h"
 
 class FInstancedSkinningSceneExtensionProxy;
+class UDynamicWindSkeletalData;
 class UInstancedSkinnedMeshComponent;
 class USkeleton;
 class USkinnedAsset;
@@ -63,7 +64,7 @@ class FDynamicWindDataProxy : public FTransformProviderRenderProxy
 	friend class UDynamicWindData;
 
 public:
-	DYNAMICWIND_API FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy);
+	DYNAMICWIND_API FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData);
 	DYNAMICWIND_API virtual ~FDynamicWindDataProxy();
 	DYNAMICWIND_API virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
 	DYNAMICWIND_API virtual void DestroyRenderThreadResources() override;

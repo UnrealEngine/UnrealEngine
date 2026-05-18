@@ -88,9 +88,14 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
-#if WITH_EDITOR
 	const UDynamicWindSkeletalData* SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
-	if (SkeletalData && SkeletalData->IsCompiling())
+	if (!SkeletalData)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	if (SkeletalData->IsCompiling())
 	{
 		return nullptr;
 	}
@@ -114,17 +119,15 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
-	return new FDynamicWindDataProxy(this, SceneExtensionProxy);
+	return new FDynamicWindDataProxy(this, SceneExtensionProxy, SkeletalData);
 }
 
-FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
+FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
 	: SceneExtensionProxy(InSceneExtensionProxy)
+	, SkeletalData(InSkeletalData)
 {
-	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
-	check(SkinnedAsset != nullptr);
-
-	const USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(SkinnedAsset);
-	SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
+	check(SceneExtensionProxy != nullptr);
+	check(SkeletalData != nullptr);
 
 	// If this proxy is for a DataInstance, capture its render-side data pointer and the
 	// DataInstance UniqueID so we can register/unregister with the provider's lookup

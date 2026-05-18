@@ -606,28 +606,18 @@ void FDynamicWindTransformProvider::BuildLeafBonePathData(
 
 void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
 {
-	if (!bIsRegistered)
-	{
-		UE_LOGF(LogDynamicWind, Verbose, "Trying to register proxy (SkinnedAsset=%ls), when the provider is not registered.", *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
-		return;
-	}
-
-	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ExtensionProxy->GetSkinnedAsset());
-	if (SkeletalMesh == nullptr)
-	{
-		return;
-	}
+	// Pre-conditions enforced by UDynamicWindData::CreateRenderProxy:
+	//   - DynamicWind.Enable is true, so the subsystem exists and Register() ran ⇒ bIsRegistered.
+	//   - ExtensionProxy->GetSkinnedAsset() is a USkeletalMesh (Cast<>'d in CreateRenderProxy).
+	//   - InSkeletalData is non-null (FDynamicWindDataProxy ctor check()s it).
+	check(bIsRegistered);
+	const USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(ExtensionProxy->GetSkinnedAsset());
+	check(InSkeletalData != nullptr);
 
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
 	const UDynamicWindSkeletalData* Data = InSkeletalData;
-	if (Data == nullptr)
-	{
-		// No user data, don't register the skeleton. The wind simulation CS will provide identity
-		return;
-	}
-
 	const uint64 UserDataHash = Data->GetSkeletalDataHash();
 
 	// Bone data and the simulation chain stay in skeleton space; the unified map is
@@ -1176,6 +1166,17 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	if (TotalSlotCount == 0)
 	{
+		// Activate/Deactivate request lists need clearing even when we early-out, otherwise
+		// they re-fire next frame (re-marking tracks as newly-activated, etc.). Idempotent
+		// because the allocate/free loops above already consumed them for slot allocation.
+		for (auto& [InstanceUniqueId, InstanceData] : InstanceDatas)
+		{
+			if (FDynamicWindRenderData* RenderData = InstanceData.RenderData)
+			{
+				RenderData->ActivateTrackRequests.Reset();
+				RenderData->DeactivateTrackRequests.Reset();
+			}
+		}
 		return;
 	}
 
