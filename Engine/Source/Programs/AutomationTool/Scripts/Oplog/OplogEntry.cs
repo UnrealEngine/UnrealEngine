@@ -245,44 +245,6 @@ namespace AutomationScripts.Oplog
 				OptionalSegmentImportedPackageIds.Add(idField.AsUInt64());
 			}
 
-			// Runtime Deps
-			CbField cookArtifactsField = entryField["meta.cook.artifacts"];
-			if (cookArtifactsField.HasValue())
-			{
-				CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
-				if (cookArtifacts != CbObject.Empty)
-				{
-					RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
-					foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
-					{
-						string pkgName = pkg.AsString();
-						if (!string.IsNullOrEmpty(pkgName))
-						{
-							RuntimeDependencies.Add(pkgName);
-						}
-					}
-				}
-			}
-
-			// read all potential metdata blobs
-			foreach (KeyValuePair<string, OplogEntry> kvp in _keyToPackageOplogMeta)
-			{
-				CbField metaData = entryField[kvp.Key];
-				if (metaData.HasValue())
-				{
-					OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(kvp.Value.GetType().Name);
-					if (newOplogPackageMetadata == null)
-					{
-						Log.Logger.LogWarning($"Failed to parse metadata for {kvp.Key}");
-						continue;
-					}
-					if (newOplogPackageMetadata.ParseData(metaData, BaseOplogURL))
-					{
-						AdditionalMetadata.Add(kvp.Value.GetType(), newOplogPackageMetadata);
-					}
-				}
-			}
-
 			// packagedata — capture all files; set PackageId/Filename from the first entry for backward compat
 			ulong id = 0;
 			var packageFiles = new List<PackageFileInfo>();
@@ -315,6 +277,50 @@ namespace AutomationScripts.Oplog
 			PackageFiles = packageFiles;
 			PackageId = id;
 			BulkDataPayloadMetaData = bulkDataPayloadMetaData;
+
+			// Runtime Deps
+			CbField cookArtifactsField = entryField["meta.cook.artifacts"];
+			if (cookArtifactsField.HasValue())
+			{
+				CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
+				if (cookArtifacts != CbObject.Empty)
+				{
+					RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
+					foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
+					{
+						string pkgName = pkg.AsString();
+						if (!string.IsNullOrEmpty(pkgName))
+						{
+							RuntimeDependencies.Add(pkgName);
+						}
+					}
+					// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
+					if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
+					{
+						byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
+						PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+					}
+				}
+			}
+
+			// read all potential metdata blobs
+			foreach (KeyValuePair<string, OplogEntry> kvp in _keyToPackageOplogMeta)
+			{
+				CbField metaData = entryField[kvp.Key];
+				if (metaData.HasValue())
+				{
+					OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(kvp.Value.GetType().Name);
+					if (newOplogPackageMetadata == null)
+					{
+						Log.Logger.LogWarning($"Failed to parse metadata for {kvp.Key}");
+						continue;
+					}
+					if (newOplogPackageMetadata.ParseData(metaData, BaseOplogURL))
+					{
+						AdditionalMetadata.Add(kvp.Value.GetType(), newOplogPackageMetadata);
+					}
+				}
+			}
 
 			// bulkdata — capture all bulk files with their type
 			var bulkFiles = new List<PackageFileInfo>();

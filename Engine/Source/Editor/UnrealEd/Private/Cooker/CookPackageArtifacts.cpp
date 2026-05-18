@@ -24,6 +24,8 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/Blake3.h"
+#include "IO/IoChunkId.h"
+#include "IO/PackageId.h"
 #include "Misc/Guid.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
@@ -1175,6 +1177,13 @@ bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::Cook::FPackageArtifacts
 				return false;
 			}
 		}
+		if (FieldView.GetName().Equals(UTF8TEXTVIEW("IoStoreChunkId")))
+		{
+			if (!LoadFromCompactBinary(FieldView++, Artifacts.IoStoreChunkId))
+			{
+				return false;
+			}
+		}
 		if (FieldView == Last)
 		{
 			++FieldView;
@@ -1208,6 +1217,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FPackageArtifacts& Arti
 		Writer << "RuntimeDependencies" << Artifacts.RuntimeDependencies;
 	}
 	Writer << "PackageSavedHash" << Artifacts.StoredPackageSavedHash;
+	Writer << "IoStoreChunkId" << Artifacts.IoStoreChunkId;
 
 	Writer.EndObject();
 	return Writer;
@@ -1605,6 +1615,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	Result.bHasSaveResults = bHasSaveResult;
 	TOptional<FAssetPackageData> AssetPackageData = AssetRegistry->GetAssetPackageDataCopy(PackageName);
 	Result.StoredPackageSavedHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
+	Result.IoStoreChunkId = CreatePackageDataChunkId(FPackageId::FromName(PackageName));
 
 	// Store input+collected RuntimeDependencies on the result
 	Algo::Sort(InRuntimeDependencies, FNameLexicalLess());
