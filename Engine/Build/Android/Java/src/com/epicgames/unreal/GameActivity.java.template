@@ -3842,6 +3842,7 @@ Trace.endSection();
 	public void onCreate(Bundle savedInstanceState)
 	{
 Trace.beginSection("onCreate Start");
+		super.onCreate(savedInstanceState);
 		Log.debug("LIFECYCLE: GameActivity.onCreate() called!, this=" + this);
 		
 		if (!isStandalone && _extrasBundle == null)
@@ -3941,8 +3942,6 @@ Trace.endSection();
 		
 //$${gameActivityOnCreateBeginningAdditions}$$
 		Logger.RegisterCallback(this);
-
-		super.onCreate(savedInstanceState);
 
 		onCreateBody(savedInstanceState);
 		if (!bConfigRulesApplied)
