@@ -56,6 +56,7 @@ struct FPaths::FStaticData
 	TArray<FString> RestrictedFolderNames;
 	TArray<FString> RestrictedSlashedFolderNames;
 	FString         RelativePathToRoot;
+	FString			SourceConfigDir;
 
 	bool bUserDirArgInitialized                    = false;
 	bool bGameSavedDirInitialized                  = false;
@@ -255,7 +256,14 @@ FString FPaths::EngineSavedDir()
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
 	if (!StaticData.bEngineSavedDirInitialized)
 	{
-		StaticData.EngineSavedDir = UE4Paths_Private::EngineSavedDir();
+		if (FParse::Param(FCommandLine::Get(), TEXT("ForceUseProjectForEngineSavedDir")))
+		{
+			StaticData.EngineSavedDir = FPaths::ProjectSavedDir();
+		}
+		else
+		{
+			StaticData.EngineSavedDir = UE4Paths_Private::EngineSavedDir();
+		}
 		StaticData.bEngineSavedDirInitialized = true;
 	}
 	return StaticData.EngineSavedDir;
@@ -448,6 +456,17 @@ FString FPaths::ProjectDir()
 	return FString(FPlatformMisc::ProjectDir());
 }
 
+void FPaths::OnProjectDirChanged(const FString& NewProjectDir)
+{
+	check(IsInGameThread());
+
+	// update SourceConfigDir cache on game thread
+	TLazySingleton<FStaticData>::Get().SourceConfigDir.Reset();
+	FPaths::SourceConfigDir();
+
+	// update any other caches here...
+}
+
 FString FPaths::ProjectUserDir()
 {
 	const FString& UserDirArg = CustomUserDirArgument();
@@ -532,7 +551,15 @@ FString FPaths::ProjectPersistentDownloadDir()
 
 FString FPaths::SourceConfigDir()
 {
-	return FPaths::ProjectDir() + TEXT("Config/");
+	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
+	if (StaticData.SourceConfigDir.IsEmpty())
+	{
+		check(IsInGameThread());
+
+		// make sure this is in normalized config path format
+		StaticData.SourceConfigDir = FConfigCacheIni::NormalizeConfigIniPath(FPaths::ProjectDir() + TEXT("Config/"));
+	}
+	return StaticData.SourceConfigDir;
 }
 
 FString FPaths::GeneratedConfigDir()

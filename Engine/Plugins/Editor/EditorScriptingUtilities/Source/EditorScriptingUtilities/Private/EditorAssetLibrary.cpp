@@ -255,6 +255,16 @@ namespace InternalEditorLevelLibrary
 
 		return true;
 	}
+
+	UEditorAssetSubsystem* GetEditorSubsystem()
+	{
+		if (GEditor)
+		{
+			return GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+		}
+		// just use the CDO if there is no subsystem collection - UEditorAssetSubsystem doesn't have any members or anything
+		return UEditorAssetSubsystem::StaticClass()->GetDefaultObject<UEditorAssetSubsystem>();
+	}
 }
 
 /**
@@ -267,37 +277,37 @@ namespace InternalEditorLevelLibrary
 //unreal.AssetRegistryHelpers.get_asset(unreal.AssetRegistryHelpers.get_asset_registry().get_asset_by_object_path("/Game/NewDataTable.NewDataTable"))
 UObject* UEditorAssetLibrary::LoadAsset(const FString& AssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->LoadAsset(AssetPath);
 }
 
 UClass* UEditorAssetLibrary::LoadBlueprintClass(const FString& AssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->LoadBlueprintClass(AssetPath);
 }
 
 FString UEditorAssetLibrary::GetPathNameForLoadedAsset(UObject* LoadedAsset)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->GetPathNameForLoadedAsset(LoadedAsset);
 }
 
 FAssetData UEditorAssetLibrary::FindAssetData(const FString& AssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->FindAssetData(AssetPath);
 }
 
 bool UEditorAssetLibrary::DoesAssetExist(const FString& AssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DoesAssetExist(AssetPath);
 }
 
 bool UEditorAssetLibrary::DoAssetsExist(const TArray<FString>& AssetPaths)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DoAssetsExist(AssetPaths);
 }
 
@@ -308,13 +318,13 @@ UPackage* UEditorAssetLibrary::GetPackageForObject(UObject* Object)
 
 TArray<FString> UEditorAssetLibrary::FindPackageReferencersForAsset(const FString& AnyAssetPath, bool bLoadAssetsToConfirm)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->FindPackageReferencersForAsset(AnyAssetPath, bLoadAssetsToConfirm);
 }
 
 bool UEditorAssetLibrary::ConsolidateAssets(UObject* AssetToConsolidateTo, const TArray<UObject*>& AssetsToConsolidate)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->ConsolidateAssets(AssetToConsolidateTo, AssetsToConsolidate);
 }
 
@@ -326,25 +336,25 @@ bool UEditorAssetLibrary::ConsolidateAssets(UObject* AssetToConsolidateTo, const
 
 bool UEditorAssetLibrary::DeleteLoadedAsset(UObject* AssetToDelete)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DeleteLoadedAsset(AssetToDelete);
 }
 
 bool UEditorAssetLibrary::DeleteLoadedAssets(const TArray<UObject*>& AssetsToDelete)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DeleteLoadedAssets(AssetsToDelete);
 }
 
 bool UEditorAssetLibrary::DeleteAsset(const FString& AssetPathToDelete)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DeleteAsset(AssetPathToDelete);
 }
 
 bool UEditorAssetLibrary::DeleteDirectory(const FString& DirectoryPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DeleteDirectory(DirectoryPath);
 }
 
@@ -356,19 +366,19 @@ bool UEditorAssetLibrary::DeleteDirectory(const FString& DirectoryPath)
 
 UObject* UEditorAssetLibrary::DuplicateLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DuplicateLoadedAsset(SourceAsset, DestinationAssetPath);
 }
 
 UObject* UEditorAssetLibrary::DuplicateAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DuplicateAsset(SourceAssetPath, DestinationAssetPath);
 }
 
 bool UEditorAssetLibrary::DuplicateDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DuplicateDirectory(SourceDirectoryPath, DestinationDirectoryPath);
 }
 
@@ -380,19 +390,19 @@ bool UEditorAssetLibrary::DuplicateDirectory(const FString& SourceDirectoryPath,
 
 bool UEditorAssetLibrary::RenameLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->RenameLoadedAsset(SourceAsset, DestinationAssetPath);
 }
 
 bool UEditorAssetLibrary::RenameAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->RenameAsset(SourceAssetPath, DestinationAssetPath);
 }
 
 bool UEditorAssetLibrary::RenameDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->RenameDirectory(SourceDirectoryPath, DestinationDirectoryPath);
 }
 
@@ -404,25 +414,25 @@ bool UEditorAssetLibrary::RenameDirectory(const FString& SourceDirectoryPath, co
 
 bool UEditorAssetLibrary::CheckoutLoadedAsset(UObject* AssetToCheckout)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->CheckoutLoadedAsset(AssetToCheckout);
 }
 
 bool UEditorAssetLibrary::CheckoutLoadedAssets(const TArray<UObject*>& AssetsToCheckout)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->CheckoutLoadedAssets(AssetsToCheckout);
 }
 
 bool UEditorAssetLibrary::CheckoutAsset(const FString& AssetsToCheckout)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->CheckoutAsset(AssetsToCheckout);
 }
 
 bool UEditorAssetLibrary::CheckoutDirectory(const FString& DirectoryPath, bool bRecursive)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->CheckoutDirectory(DirectoryPath, bRecursive);
 }
 
@@ -434,25 +444,25 @@ bool UEditorAssetLibrary::CheckoutDirectory(const FString& DirectoryPath, bool b
 
 bool UEditorAssetLibrary::SaveLoadedAsset(UObject* AssetToSave, bool bOnlyIfIsDirty)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->SaveLoadedAsset(AssetToSave, bOnlyIfIsDirty);
 }
 
 bool UEditorAssetLibrary::SaveLoadedAssets(const TArray<UObject*>& AssetsToSave, bool bOnlyIfIsDirty)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->SaveLoadedAssets(AssetsToSave, bOnlyIfIsDirty);
 }
 
 bool UEditorAssetLibrary::SaveAsset(const FString& AssetsToSave, bool bOnlyIfIsDirty)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->SaveAsset(AssetsToSave, bOnlyIfIsDirty);
 }
 
 bool UEditorAssetLibrary::SaveDirectory(const FString& DirectoryPath, bool bOnlyIfIsDirty, bool bRecursive)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->SaveDirectory(DirectoryPath, bOnlyIfIsDirty, bRecursive);
 }
 
@@ -464,19 +474,19 @@ bool UEditorAssetLibrary::SaveDirectory(const FString& DirectoryPath, bool bOnly
 
 bool UEditorAssetLibrary::DoesDirectoryExist(const FString& DirectoryPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DoesDirectoryExist(DirectoryPath);
 }
 
 bool UEditorAssetLibrary::DoesDirectoryHaveAssets(const FString& DirectoryPath, bool bRecursive)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->DoesDirectoryContainAssets(DirectoryPath, bRecursive);
 }
 
 bool UEditorAssetLibrary::MakeDirectory(const FString& DirectoryPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->MakeDirectory(DirectoryPath);
 }
 
@@ -488,19 +498,19 @@ bool UEditorAssetLibrary::MakeDirectory(const FString& DirectoryPath)
 
 TArray<FString> UEditorAssetLibrary::ListAssets(const FString& DirectoryPath, bool bRecursive /*= false*/, bool bIncludeFolder /*= false*/)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->ListAssets(DirectoryPath, bRecursive, bIncludeFolder);
 }
 
 TArray<FString> UEditorAssetLibrary::ListAssetByTagValue(FName TagName, const FString& TagValue)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->ListAssetsByTagValue(TagName, TagValue);
 }
 
 TMap<FName, FString> UEditorAssetLibrary::GetTagValues(const FString& AssetPath)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->GetTagValues(AssetPath);
 }
 
@@ -535,25 +545,25 @@ void UEditorAssetLibrary::ResetProjectRootAssetDirectory()
 
 TMap<FName, FString> UEditorAssetLibrary::GetMetadataTagValues(UObject* Object)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->GetMetadataTagValues(Object);
 }
 
 FString UEditorAssetLibrary::GetMetadataTag(UObject* Object, FName Tag)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->GetMetadataTag(Object, Tag);
 }
 
 void UEditorAssetLibrary::SetMetadataTag(UObject* Object, FName Tag, const FString& Value)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->SetMetadataTag(Object, Tag, Value);
 }
 
 void UEditorAssetLibrary::RemoveMetadataTag(UObject* Object, FName Tag)
 {
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	UEditorAssetSubsystem* EditorAssetSubsystem = InternalEditorLevelLibrary::GetEditorSubsystem();
 	return EditorAssetSubsystem->RemoveMetadataTag(Object, Tag);
 }
 

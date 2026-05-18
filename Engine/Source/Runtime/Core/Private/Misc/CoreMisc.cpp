@@ -126,7 +126,7 @@ FDerivedDataCacheInterface* GetDerivedDataCache()
 {
 	static FDerivedDataCacheInterface* const* Cache;
 	static bool bInitialized = false;
-	if (!bInitialized)
+	if (!bInitialized && !IsEngineExitRequested())
 	{
 		if (!FPlatformProperties::RequiresCookedData())
 		{

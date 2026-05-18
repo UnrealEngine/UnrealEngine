@@ -3410,6 +3410,11 @@ void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageDat
 
 EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPackageData& PackageData, UPackage* Package)
 {
+	// The cooker is tied to UEditorEngine — MAP CHECK below relies on GEditor.
+	// Programs that build with bCompileAgainstEditor=true but don't instantiate
+	// UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
+	checkf(GEditor, TEXT("UCookOnTheFlyServer::ValidateSourcePackage requires GEditor (cooker requires a live UEditorEngine)."));
+
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(ValidateSourcePackage, DetailedCookStats::ValidationTimeSec);
 
 	// Don't validate packages if validation is disabled
@@ -6380,6 +6385,7 @@ namespace UE::Cook::CVarControl
 
 		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
 		// hook up some global mappings
 		// @todo clear out existing mappings for each Invalidate?
 		for (const ITargetPlatform* Platform : BeginContext.TargetPlatforms)
@@ -6407,6 +6413,7 @@ namespace UE::Cook::CVarControl
 
 			UpdateShaderCookingCVars(TPM, CookTimeCVarControl, Platform, PlatformName);
 		}
+#endif
 	}
 }
 
@@ -8593,6 +8600,11 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	const TArray<FString> &IniMapSections, ECookByTheBookOptions FilesToCookFlags, const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
 	const TMap<FName, TArray<FName>>& GameDefaultObjects)
 {
+	// LoadMapListFromIni below is a UEditorEngine method — cooker requires a live
+	// UEditorEngine. Programs that build with bCompileAgainstEditor=true but don't
+	// instantiate UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
+	checkf(GEditor, TEXT("UCookOnTheFlyServer::CollectFilesToCook requires GEditor (cooker requires a live UEditorEngine)."));
+
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(CollectFilesToCook);
 	using namespace UE::Cook;
 

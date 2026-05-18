@@ -100,6 +100,7 @@ namespace UE::Cook
 			return false;
 		}
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
 		if (TargetPlatform)
 		{
 			FName IniPlatformName = *TargetPlatform->IniPlatformName();
@@ -127,6 +128,7 @@ namespace UE::Cook
 			}
 		}
 		else
+#endif
 		{
 			Value = VariableInstance->GetString();
 		}

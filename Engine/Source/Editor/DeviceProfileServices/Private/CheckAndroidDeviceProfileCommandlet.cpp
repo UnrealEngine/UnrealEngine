@@ -175,6 +175,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 			{
 				UE_LOGF(LogCheckAndroidDeviceProfile, Error, "Failed to find requested device profile. %ls requested Device Profile: %ls But could not be found!", *DeviceName, *ProfileName);
 			}
+#if ALLOW_OTHER_PLATFORM_CONFIG
 			else
 			{
 				// Set the memory size bucket for this device.
@@ -190,6 +191,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 				}
 				SelectedFragments = Profile->SelectedFragments;
 			}
+#endif
 
 			if (!OutputFilename.IsEmpty())
 			{

@@ -23,6 +23,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/SavePackage.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Misc/Attribute.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -1329,7 +1330,22 @@ static bool SaveAsset(UPackage* InPackage, const FString& PackageName, const FSt
 		SaveOutput.SetCurrentPackageBeingSaved(nullptr);
 	};
 
-	return GEngine->Exec(nullptr, *FString::Printf( TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\" SILENT=true"), *PackageName, *FinalPackageSavePath), SaveOutput.GetOutputDevice());
+	// use the Engine exec to save because it can generate the thumbnail in this path
+	if (GEngine)
+	{
+		return GEngine->Exec(nullptr, *FString::Printf( TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\" SILENT=true"), *PackageName, *FinalPackageSavePath), SaveOutput.GetOutputDevice());
+	}
+
+	// No GEngine (e.g. UnrealConsole / Program targets). Save directly via UPackage::SavePackage.
+	// This intentionally skips:
+	//   - thumbnail generation (only the GEngine->Exec("OBJ SAVEPACKAGE") path triggers it)
+	//   - UEditorEngine pre/post-save delegates (no UEditorEngine to broadcast)
+	// We do route errors through SaveOutput so the surrounding IScopedSaveOutput
+	// consolidation still works.
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Standalone;
+	SaveArgs.Error = &SaveOutput.GetOutputDevice();
+	return UPackage::SavePackage(InPackage, nullptr, *FinalPackageSavePath, SaveArgs);
 }
 
 FString FEditorFileUtils::GetAutoSaveFilename(UPackage* const Package, const FString& AbsoluteAutosaveDir, const int32 AutoSaveIndex, const FString& PackageExt)
@@ -3719,7 +3735,7 @@ static void PrepareSavePackages(const TArray<UPackage*>& PackagesToSave)
  * @return	InternalSavePackageResult::Success if package saving was a success
 			InternalSavePackageResult::Continue if the package saving failed and the user doesn't want to retry
 			InternalSavePackageResult::Cancel if the user wants to cancel everything
-			InternalSavePackageResult::Error if an error occured. Check OutFailureReason
+			InternalSavePackageResult::Error if an error occurred. Check OutFailureReason
  */
 static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bool bUseDialog, IScopedSaveOutput& SaveOutput)
 {

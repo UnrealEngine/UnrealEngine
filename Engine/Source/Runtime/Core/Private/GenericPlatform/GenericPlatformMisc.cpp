@@ -1491,7 +1491,7 @@ bool FGenericPlatformMisc::IsPreferredInputDevice(const TCHAR* DeviceName)
 
 	UE_CLOGF(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, "bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect");
 	
-	// If the given device is contained in our comma-seperated string value, then it is preferred
+	// If the given device is contained in our comma-separated string value, then it is preferred
 	return CurrentPreferredInputAPIs.Contains(DeviceName);
 }
 
@@ -1559,6 +1559,7 @@ void GenericPlatformMisc_GetProjectFilePathProjectDir(FString& OutGameDir)
 const TCHAR* FGenericPlatformMisc::ProjectDir()
 {
 	FString& ProjectDir = TLazySingleton<FStaticData>::Get().ProjectDir;
+	bool bProjectDirChanged = false;
 
 	// always call this at ProjectDir() time and cache it (internally) because there could be pak file interaction that can disable
 	// ini file loading
@@ -1584,12 +1585,14 @@ const TCHAR* FGenericPlatformMisc::ProjectDir()
 	// try using the override game dir if it exists, which will override all below logic
 	if (ProjectDir.Len() == 0)
 	{
+		bProjectDirChanged = true;
 		ProjectDir.Reserve(FPlatformMisc::GetMaxPathLength());
 		ProjectDir = GOverrideProjectDir;
 	}
 
 	if (ProjectDir.Len() == 0)
 	{
+		bProjectDirChanged = true;
 		ProjectDir.Reserve(FPlatformMisc::GetMaxPathLength());
 		if (FPlatformProperties::IsProgram())
 		{
@@ -1678,6 +1681,10 @@ const TCHAR* FGenericPlatformMisc::ProjectDir()
 		}
 	}
 
+	if (bProjectDirChanged)
+	{
+		FPaths::OnProjectDirChanged(ProjectDir);
+	}
 	return *ProjectDir;
 }
 

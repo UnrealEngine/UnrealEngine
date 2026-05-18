@@ -262,6 +262,11 @@ public:
 	static CORE_API FString ProjectDir();
 
 	/**
+	 * Called by FGenericPlatformMisc::ProjectDir() when it changes, so any caches can be updated
+	 */
+	static CORE_API void OnProjectDirChanged(const FString& NewProjectDir);
+
+	/**
 	* Returns the root directory for user-specific game files.
 	*
 	* @return game user directory

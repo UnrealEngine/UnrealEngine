@@ -1002,7 +1002,10 @@ namespace ObjectTools
 		const FString& ObjName = MoveInfo.NewObjName;
 
 		// Make sure the referenced object is deselected before duplicating it.
-		GEditor->GetSelectedObjects()->Deselect( Object );
+		if (GEditor != nullptr)
+		{
+			GEditor->GetSelectedObjects()->Deselect(Object);
+		}
 
 		UObject* DupObject = NULL;
 
@@ -1084,7 +1087,10 @@ namespace ObjectTools
 			ReturnObject = DupObject;
 		}
 
-		GEditor->GetSelectedObjects()->Select( Object );
+		if (GEditor != nullptr)
+		{
+			GEditor->GetSelectedObjects()->Select(Object);
+		}
 
 		// Replace all references
 		FArchiveReplaceObjectRef<UObject> ReplaceAr( DupObject, ReplacementMap, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef );
@@ -3644,17 +3650,20 @@ namespace ObjectTools
 
 		// Attempt to close all editors referencing any of the deleted objects
 		bool bClosedAllEditors = true;
-		for (const FWeakObjectPtr& ObjectPtr : ReferencingObjects)
+		if (GEditor != nullptr)
 		{
-			UObject* Object = ObjectPtr.Get();
-			if (Object != nullptr && Object->IsAsset())
+			for (const FWeakObjectPtr& ObjectPtr : ReferencingObjects)
 			{
-				TArray<IAssetEditorInstance*> ObjectEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAssetAndSubObjects(Object);
-				for (IAssetEditorInstance* ObjectEditorInstance : ObjectEditors)
+				UObject* Object = ObjectPtr.Get();
+				if (Object != nullptr && Object->IsAsset())
 				{
-					if (!ObjectEditorInstance->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted))
+					TArray<IAssetEditorInstance*> ObjectEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAssetAndSubObjects(Object);
+					for (IAssetEditorInstance* ObjectEditorInstance : ObjectEditors)
 					{
-						bClosedAllEditors = false;
+						if (!ObjectEditorInstance->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted))
+						{
+							bClosedAllEditors = false;
+						}
 					}
 				}
 			}
@@ -3699,14 +3708,20 @@ namespace ObjectTools
 		bool bMakeWritable = false;
 		bool bSilent = false;
 
-		// Clear audio components to allow previewed sounds to be consolidated
-		GEditor->ClearPreviewComponents();
+		if (GEditor != nullptr)
+		{
+			// Clear audio components to allow previewed sounds to be consolidated
+			GEditor->ClearPreviewComponents();
+		}
 
 		for ( TArray<UObject*>::TConstIterator ObjectItr(ShownObjectsToDelete); ObjectItr; ++ObjectItr )
 		{
 			UObject* CurrentObject = *ObjectItr;
 
-			GEditor->GetSelectedObjects()->Deselect( CurrentObject );
+			if (GEditor != nullptr)
+			{
+				GEditor->GetSelectedObjects()->Deselect(CurrentObject);
+			}
 
 			// Early exclusion for assets contained in read-only packages if the user chooses not to write enable them
 			if (!MakeReadOnlyPackageWritable(CurrentObject, bMakeWritable, bSilent))
@@ -3796,7 +3811,7 @@ namespace ObjectTools
 				if (IsValid(CurComponent))
 				{
 					// Deselect if active
-					USelection* SelectedComponents = GEditor->GetSelectedComponents();
+					USelection* SelectedComponents = GEditor ? GEditor->GetSelectedComponents() : nullptr;
 					if (SelectedComponents && CurComponent->IsSelected())
 					{
 						SelectedComponents->Deselect(CurComponent);
@@ -3817,7 +3832,8 @@ namespace ObjectTools
 		// Destroy all Actor instances
 		if ( ActorsToDelete.Num() > 0 )
 		{
-			ULayersSubsystem* Layers = GEditor->GetEditorSubsystem<ULayersSubsystem>();
+			// @todo subsystem  - without a Layer subsystem here, our content may not end up as expected?
+			ULayersSubsystem* Layers = GEditor ? GEditor->GetEditorSubsystem<ULayersSubsystem>() : nullptr;
 			for ( TArray<AActor*>::TConstIterator ActorItr( ActorsToDelete ); ActorItr; ++ActorItr )
 			{
 				AActor* CurActor = *ActorItr;
@@ -3825,17 +3841,23 @@ namespace ObjectTools
 				// Skip if already pending GC
 				if ( IsValid(CurActor) )
 				{
-					// Deselect if active
-					USelection* SelectedActors = GEditor->GetSelectedActors();
-					if ( SelectedActors && CurActor->IsSelected() )
+					if (GEditor != nullptr)
 					{
-						SelectedActors->Deselect( CurActor );
+						// Deselect if active
+						USelection* SelectedActors = GEditor->GetSelectedActors();
+						if (SelectedActors && CurActor->IsSelected())
+						{
+							SelectedActors->Deselect(CurActor);
 
-						bSelectionChanged = true;
+							bSelectionChanged = true;
+						}
 					}
 
+					if (Layers != nullptr)
+					{
+						Layers->DisassociateActorFromLayers(CurActor);
+					}
 					// Destroy the Actor instance. This is similar to edactDeleteSelected(), but we don't request user confirmation here.
-					Layers->DisassociateActorFromLayers( CurActor );
 					if( CurActor->GetWorld() )
 					{
 						CurActor->GetWorld()->EditorDestroyActor( CurActor, false );
@@ -3854,10 +3876,10 @@ namespace ObjectTools
 			}
 		}
 
-		GEditor->NoteSelectionChange();
-
-
+		if (GEditor != nullptr)
 		{
+			GEditor->NoteSelectionChange();
+
 			// If the current editor world is in this list, transition to a new map and reload the world to finish the delete
 			ReloadEditorWorldForReferenceReplacementIfNecessary(ObjectsToDelete);
 		}

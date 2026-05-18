@@ -612,7 +612,10 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bAllowMultiplePIEWorlds = true;
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
-	PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
+	if (FApp::CanEverRender())
+	{
+		PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
+	}
 
 	FCoreDelegates::OnFeatureLevelDisabled.AddLambda([this](int RHIType, const FName& PreviewPlatformName)
 		{
@@ -6923,6 +6926,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		// bRestore=false skips the reset (toggle path avoids double CVar sink flush).
 		auto UpdateDeviceProfile = [&](bool bRestore)
 		{
+#if ALLOW_OTHER_PLATFORM_CONFIG
 			// Always restore if no preview profile will be set, or if explicitly requested (compile path)
 			bRestore = bRestore || !PreviewPlatform.bPreviewShaderPlatformActive || PreviewPlatform.DeviceProfileName == NAME_None;
 
@@ -6938,6 +6942,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
 				}
 			}
+#endif
 		};
 
 		// Full platform change: re-register components, compile shaders

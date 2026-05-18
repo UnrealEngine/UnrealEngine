@@ -1447,7 +1447,8 @@ void UTexture::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// use Modify(false) so that we also block on other textures that use us as a composite
 	Modify(false);
 
-	if (!GEngine->IsAutosaving() && !ObjectSaveContext.IsProceduralSave())
+	bool bIsAutosaving = GEngine && GEngine->IsAutosaving();
+	if (!bIsAutosaving && !ObjectSaveContext.IsProceduralSave())
 	{
 		GWarn->StatusUpdate(0, 0, FText::Format(NSLOCTEXT("UnrealEd", "SavingPackage_CompressingSourceArt", "Compressing source art for texture:  {0}"), FText::FromString(GetName())));
 		Source.Compress();

@@ -152,7 +152,7 @@ bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
 		UE_LOGF(LogUtils, Error, "You are not in the Editor.");
 		return false;
 	}
-	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
+	if ((GEditor && GEditor->PlayWorld) || GIsPlayInEditorWorld)
 	{
 		UE_LOGF(LogUtils, Error, "The Editor is currently in a play mode.");
 		return false;

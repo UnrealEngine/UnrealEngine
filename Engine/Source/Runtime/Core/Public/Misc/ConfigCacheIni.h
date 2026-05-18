@@ -2024,7 +2024,7 @@ public:
 	CORE_API const TSet<FString>* GetStagedGlobalConfigCache() const;
 
 private:
-#if WITH_EDITOR
+#if WITH_EDITOR && ALLOW_OTHER_PLATFORM_CONFIG
 	/** We only auto-initialize other platform configs in the editor to not slow down programs like ShaderCOmpileWorker */
 	static CORE_API void AsyncInitializeConfigForPlatforms();
 #endif

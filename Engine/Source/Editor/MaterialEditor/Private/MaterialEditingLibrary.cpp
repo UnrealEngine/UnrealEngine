@@ -269,12 +269,15 @@ namespace MaterialEditingLibraryImpl
 
 	IMaterialEditor* FindMaterialEditorForAsset(UObject* InAsset)
 	{
-		if (IAssetEditorInstance* AssetEditorInstance = (InAsset != nullptr) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false) : nullptr)
+		if (InAsset != nullptr && GEditor != nullptr)
 		{
-			// Ensure this is not a UMaterialInstanceDynamic, as that doesn't use IMaterialEditor as its editor
-			if (!InAsset->IsA(UMaterialInstanceDynamic::StaticClass()))
+			if (IAssetEditorInstance* AssetEditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false))
 			{
-				return static_cast<IMaterialEditor*>(AssetEditorInstance);
+				// Ensure this is not a UMaterialInstanceDynamic, as that doesn't use IMaterialEditor as its editor
+				if (!InAsset->IsA(UMaterialInstanceDynamic::StaticClass()))
+				{
+					return static_cast<IMaterialEditor*>(AssetEditorInstance);
+				}
 			}
 		}
 

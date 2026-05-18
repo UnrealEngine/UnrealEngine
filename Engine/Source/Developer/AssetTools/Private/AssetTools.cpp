@@ -4300,7 +4300,10 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 
 					// Notify the asset registry
 					FAssetRegistryModule::AssetCreated(Result);
-					GEditor->BroadcastObjectReimported(Result);
+					if (GEditor)
+					{
+						GEditor->BroadcastObjectReimported(Result);
+					}
 
 					for (UObject* AdditionalResult : Factory->GetAdditionalImportedObjects())
 					{

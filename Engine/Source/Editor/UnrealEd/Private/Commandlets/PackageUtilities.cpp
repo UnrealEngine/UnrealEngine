@@ -293,7 +293,11 @@ bool SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObj
 	SaveArgs.TopLevelFlags = KeepObjectFlags;
 	SaveArgs.Error = ErrorDevice;
 	SaveArgs.SaveFlags = SaveFlags;
-	return GEditor->SavePackage(Package, nullptr, *Filename, SaveArgs);
+	if (GEditor != nullptr)
+	{
+		return GEditor->SavePackage(Package, nullptr, *Filename, SaveArgs);
+	}
+	return UPackage::SavePackage(Package, nullptr, *Filename, SaveArgs);
 }
 
 /**

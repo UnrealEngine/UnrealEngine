@@ -113,16 +113,22 @@ namespace
 		FString ConfigPath;
 	};
 
-	static const TArray<FLocalizationTargetLoadingPolicyConfig> LoadingPolicyConfigs = []()
+	// this is now a function that returns a static constructed array - in a monolithic editor, we need to delay the creation of the 
+	// array so that GEngineIni etc can be filled out
+	const TArray<FLocalizationTargetLoadingPolicyConfig>& GetLoadingPolicyConfigs()
 	{
-		TArray<FLocalizationTargetLoadingPolicyConfig> Array;
-		Array.Emplace(ELocalizationTargetLoadingPolicy::Always,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Engine"),		GEngineIni);
-		Array.Emplace(ELocalizationTargetLoadingPolicy::Editor,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Editor"),		GEditorIni);
-		Array.Emplace(ELocalizationTargetLoadingPolicy::Game,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Game"),		GGameIni);
-		Array.Emplace(ELocalizationTargetLoadingPolicy::PropertyNames,	TEXT("Internationalization"),	TEXT("PropertyNameLocalizationPaths"),	TEXT("Editor"),		GEditorIni);
-		Array.Emplace(ELocalizationTargetLoadingPolicy::ToolTips,		TEXT("Internationalization"),	TEXT("ToolTipLocalizationPaths"),		TEXT("Editor"),		GEditorIni);
-		return Array;
-	}();
+	    static const TArray<FLocalizationTargetLoadingPolicyConfig> LoadingPolicyConfigs = []()
+	    {
+		    TArray<FLocalizationTargetLoadingPolicyConfig> Array;
+		    Array.Emplace(ELocalizationTargetLoadingPolicy::Always,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Engine"),		GEngineIni);
+		    Array.Emplace(ELocalizationTargetLoadingPolicy::Editor,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Editor"),		GEditorIni);
+		    Array.Emplace(ELocalizationTargetLoadingPolicy::Game,			TEXT("Internationalization"),	TEXT("LocalizationPaths"),				TEXT("Game"),		GGameIni);
+		    Array.Emplace(ELocalizationTargetLoadingPolicy::PropertyNames,	TEXT("Internationalization"),	TEXT("PropertyNameLocalizationPaths"),	TEXT("Editor"),		GEditorIni);
+		    Array.Emplace(ELocalizationTargetLoadingPolicy::ToolTips,		TEXT("Internationalization"),	TEXT("ToolTipLocalizationPaths"),		TEXT("Editor"),		GEditorIni);
+		    return Array;
+	    }();
+		return LoadingPolicyConfigs;
+	}
 }
 
 FLocalizationTargetDetailCustomization::FLocalizationTargetDetailCustomization()
@@ -597,7 +603,7 @@ ELocalizationTargetLoadingPolicy FLocalizationTargetDetailCustomization::GetLoad
 {
 	const FString DataDirectory = LocalizationConfigurationScript::GetDataDirectory(LocalizationTarget.Get());
 
-	for (const FLocalizationTargetLoadingPolicyConfig& LoadingPolicyConfig : LoadingPolicyConfigs)
+	for (const FLocalizationTargetLoadingPolicyConfig& LoadingPolicyConfig : GetLoadingPolicyConfigs())
 	{
 		TArray<FString> LocalizationPaths;
 		GConfig->GetArray(*LoadingPolicyConfig.SectionName, *LoadingPolicyConfig.KeyName, LocalizationPaths, LoadingPolicyConfig.ConfigPath);
@@ -715,7 +721,7 @@ void FLocalizationTargetDetailCustomization::SetLoadingPolicy(const ELocalizatio
 		FConfigContext::ForceReloadIntoGConfig().Load(*LoadingPolicyConfig.BaseConfigName);
 	};
 
-	for (const FLocalizationTargetLoadingPolicyConfig& LoadingPolicyConfig : LoadingPolicyConfigs)
+	for (const FLocalizationTargetLoadingPolicyConfig& LoadingPolicyConfig : GetLoadingPolicyConfigs())
 	{
 		if (LoadingPolicyConfig.LoadingPolicy == LoadingPolicy)
 		{
