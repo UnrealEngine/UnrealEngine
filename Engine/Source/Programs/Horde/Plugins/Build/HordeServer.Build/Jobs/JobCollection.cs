@@ -846,6 +846,7 @@ namespace HordeServer.Jobs
 		readonly IMongoCollection<JobDocument> _jobs;
 
 		readonly MongoIndex<JobDocument> _streamThenCreationTimeIndex;
+		readonly MongoIndex<JobDocument> _streamThenUpdateTimeIndex;
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
@@ -875,6 +876,7 @@ namespace HordeServer.Jobs
 
 			List<MongoIndex<JobDocument>> indexes = new List<MongoIndex<JobDocument>>();
 			indexes.Add(_streamThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.CreateTimeUtc)));
+			indexes.Add(_streamThenUpdateTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.UpdateTimeUtc)));
 			indexes.Add(_streamThenTemplateThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CreateTimeUtc)));
 			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CommitOrder)));
 			indexes.Add(keys => keys.Ascending(x => x.CommitOrder));
@@ -1291,9 +1293,26 @@ namespace HordeServer.Jobs
 			// in-memory sort. Hint the 2-key (StreamId, CreateTimeUtc desc) index instead so the scan
 			// emits results already sorted and stops at the limit. Single-template equality has no such
 			// gap and uses the 3-key index for both filter and sort.
-			string indexHint = templates.Length == 1
-				? _streamThenTemplateThenCreationTimeIndex.Name
-				: _streamThenCreationTimeIndex.Name;
+			//
+			// When the caller provides a ModifiedAfter filter (dashboard polling for recent changes),
+			// none of the CreateTimeUtc-keyed indexes are selective: the planner walks the entire
+			// StreamId range and rejects ~all docs via the UpdateTimeUtc residual. The
+			// (StreamId asc, UpdateTimeUtc desc) index seeks straight to the recently-updated tail
+			// (equality on StreamId + range on UpdateTimeUtc), and the in-memory sort to
+			// CreateTimeUtc desc on the small post-filter set is negligible.
+			string indexHint;
+			if (modifiedAfter != null)
+			{
+				indexHint = _streamThenUpdateTimeIndex.Name;
+			}
+			else if (templates.Length == 1)
+			{
+				indexHint = _streamThenTemplateThenCreationTimeIndex.Name;
+			}
+			else
+			{
+				indexHint = _streamThenCreationTimeIndex.Name;
+			}
 			span.SetAttribute("IndexHint", indexHint);
 			return await FindInternalAsync(
 				new FindJobOptions(
