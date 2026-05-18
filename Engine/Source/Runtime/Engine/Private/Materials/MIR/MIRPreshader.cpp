@@ -838,6 +838,9 @@ struct FComponentAllocator
 
 	// Number of float4s allocated so far
 	int32 AllocatedFloat4s = 0;
+
+	// Offset in words for allocations from this allocator's region.
+	int32 RemapOffset = 0;
 };
 
 // Allocates bool values as single bits, packed 32 per uint32 component slot.
@@ -938,39 +941,48 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		}
 	}
 
-	FComponentAllocator OutAllocator;
+	// Mixed precision splits the PreshaderOut allocation into three contiguous regions:
+	//		Half-precision float4s for VS.
+	//		Full-precision float4s for VS and PS/CS
+	//		Half-precision float4s for PS/CS.
+	//
+	// Bool PreshaderOut values are always allocated from the full precision region, as they are bit-packed integers.
+	// The full precision values are placed in the middle, to avoid waste that would occur if separate bool storage
+	// was allocated in both VS and PS.
+	FComponentAllocator OutAllocatorHalfVS;
+	FComponentAllocator OutAllocatorFull;
+	FComponentAllocator OutAllocatorHalfPS;
 	FComponentAllocator TempAllocator;
 	FBoolBitAllocator   BoolAllocator;
 
-	// Helper to allocate a single PreshaderOut value in the OutAllocator.
-	auto AllocatePreshaderOut = [&](int32 PreshaderIndex)
+	// Traverses the ValueInfos array and allocates PreshaderOut values that meet the provided condition into the supplied region allocator.
+	auto AllocatePreshaderOutInto = [&](FComponentAllocator& RegionAllocator, bool (*ValueCondition)(const MIR::FValue* Value))
 	{
-		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
-
-		// Value can be null for constant aliases, which should be ignored here.
-		MIR::FValue* Value = ValueInfo.Value;
-		if (!Value)
+		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
 		{
-			return;
-		}
+			FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+			MIR::FValue* Value = ValueInfo.Value;
 
-		if (Value->HasFlags(MIR::EValueFlags::PreshaderOut) && !ValueInfo.Alias)
-		{
-			MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
-
-			// Component offset for non-bools; packed bit offset (component * 32 + bit) for bools (e.g. 132 = component 4 bit 4).
-			int32 GlobalComponentOrBitOffset;
-			if (PrimitiveType.IsBoolScalar())
+			// Value can be null for constant aliases, which should be ignored here.
+			if (Value && ValueCondition(Value) && Value->HasFlags(MIR::EValueFlags::PreshaderOut) && !ValueInfo.Alias)
 			{
-				GlobalComponentOrBitOffset = BoolAllocator.Allocate(OutAllocator);
-			}
-			else
-			{
-				GlobalComponentOrBitOffset = OutAllocator.BestComponentOffset(PrimitiveType);
-			}
-			check(GlobalComponentOrBitOffset < UINT16_MAX);
+				MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
-			Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
+				// Component offset for non-bools; packed bit offset (component * 32 + bit) for bools (e.g. 132 = component 4 bit 4).
+				int32 GlobalComponentOrBitOffset;
+				if (PrimitiveType.IsBoolScalar())
+				{
+					GlobalComponentOrBitOffset = BoolAllocator.Allocate(RegionAllocator) + RegionAllocator.RemapOffset * 32;
+				}
+				else
+				{
+					GlobalComponentOrBitOffset = RegionAllocator.BestComponentOffset(PrimitiveType) + RegionAllocator.RemapOffset;
+				}
+
+				check(GlobalComponentOrBitOffset < UINT16_MAX);
+
+				Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
+			}
 		}
 	};
 
@@ -980,38 +992,53 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	// so they occupy a contiguous prefix of the PreshaderBuffer that the compact MaterialVS UB can reference.
 	if (UseMaterialVSUniformBuffer())
 	{
-		// First pass: allocate VS-frequency PreshaderOut values at the beginning of the buffer.
-		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
-		{
-			MIR::FValue* Value = ValueInfos[PreshaderIndex].Value;
-			if (Value && Value->IsAnalyzed(MIR::Stage_Vertex))
-			{
-				AllocatePreshaderOut(PreshaderIndex);
-			}
-		}
-		VSPreshaderFloat4s = OutAllocator.AllocatedFloat4s;
+		// VS-frequency half at the beginning of the buffer.
+		AllocatePreshaderOutInto(OutAllocatorHalfVS, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 
-		// Second pass: allocate non-VS PreshaderOut values after the VS prefix.
-		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
-		{
-			MIR::FValue* Value = ValueInfos[PreshaderIndex].Value;
-			if (Value && !Value->IsAnalyzed(MIR::Stage_Vertex))
-			{
-				AllocatePreshaderOut(PreshaderIndex);
-			}
-		}
+		// VS-frequency full next.
+		OutAllocatorFull.RemapOffset = OutAllocatorHalfVS.AllocatedFloat4s * 4;
+		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+
+		VSPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s;
+
+		// PS/compute-frequency full follows VS full.  Do bools first to conserve address space, as bools use a
+		// bit index which can be much larger than a word index.
+		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+
+		// PS/compute-frequency half is last.
+		OutAllocatorHalfPS.RemapOffset = (OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s) * 4;
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 	}
 	else
 	{
-		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
-		{
-			AllocatePreshaderOut(PreshaderIndex);
-		}
+		// OutAllocatorHalfVS unused in this case -- all full precision go into Full.  Do bools first to conserve
+		// address space, as bools use a bit index which can be much larger than a word index.
+		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+
+		// Then all half precision.
+		OutAllocatorHalfPS.RemapOffset = OutAllocatorFull.AllocatedFloat4s * 4;
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, [](const MIR::FValue* Value) { return Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 	}
 
-	Module->GetCompilationOutput().UniformExpressionSet.AllocateFromUniformBuffer(OutAllocator.AllocatedFloat4s);
+	const uint32 TotalPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
+	Module->GetCompilationOutput().UniformExpressionSet.AllocateFromUniformBuffer(TotalPreshaderFloat4s);
 
-	uint32 UniformBufferWords = OutAllocator.AllocatedFloat4s * 4;
+	// If there are no full precision float4s in the middle, then we can use a single array for all half elements.
+	if (OutAllocatorFull.AllocatedFloat4s == 0)
+	{
+		// Set the head count to the combined number of allocated float4s.
+		Module->GetCompilationOutput().UniformExpressionSet.SetUniformBufferHalfHead(OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s);
+		Module->GetCompilationOutput().UniformExpressionSet.SetUniformBufferHalfTail(0);
+	}
+	else
+	{
+		Module->GetCompilationOutput().UniformExpressionSet.SetUniformBufferHalfHead(OutAllocatorHalfVS.AllocatedFloat4s);
+		Module->GetCompilationOutput().UniformExpressionSet.SetUniformBufferHalfTail(OutAllocatorHalfPS.AllocatedFloat4s);
+	}
+
+	uint32 UniformBufferWords = TotalPreshaderFloat4s * 4;
 	check(UniformBufferWords <= UINT16_MAX);
 
 	// Then allocate space for all uniform parameters -- these are loaded in a batch before bytecode execution, so

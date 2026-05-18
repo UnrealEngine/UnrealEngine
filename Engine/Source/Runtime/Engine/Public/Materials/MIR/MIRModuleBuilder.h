@@ -25,6 +25,7 @@ struct FModuleBuildParams
 	UMaterialExpression* PreviewExpression{};
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 	bool bIsPreviewMaterial = false;
+	bool bDefaultParametersHalf = false;
 };
 
 struct FModuleBuilder

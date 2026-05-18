@@ -618,8 +618,11 @@ bool FValue::Equals(const FValue* Other) const
 		return false;
 	}
 
-	// Values are PODs by design, therefore simply comparing bytes is sufficient.
-	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
+	// Values are PODs by design, therefore simply comparing bytes is sufficient.  Ignore the analysis data
+	// at the front of the structure, assuming it is unimportant for comparisons.
+	const uint32 IgnoreSize = sizeof(MIR::FValueAnalysisData);
+
+	return FMemory::Memcmp((const uint8*)this + IgnoreSize, (const uint8*)Other + IgnoreSize, SizeInBytes - IgnoreSize) == 0;
 }
 
 bool FValue::EqualsConstant(float TestValue) const

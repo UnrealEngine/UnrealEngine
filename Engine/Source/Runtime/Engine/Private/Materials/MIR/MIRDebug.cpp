@@ -1031,6 +1031,34 @@ struct FDebugDumpIRState
 		}
 	}
 
+	// Prints summary of where half precision elements are present in the output buffer.
+	void DumpHalfPrecisionSummary()
+	{
+		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+
+		if (UniformExpressionSet.GetUniformBufferHalfHead() || UniformExpressionSet.GetUniformBufferHalfTail())
+		{
+			Out.Append(TEXT("\nHalf precision buffer ranges:  "));
+
+			if (UniformExpressionSet.GetUniformBufferHalfHead())
+			{
+				Out.Appendf(TEXT("[%d-%d]"), 0, UniformExpressionSet.GetUniformBufferHalfHead() - 1);
+				if (UniformExpressionSet.GetUniformBufferHalfTail())
+				{
+					Out.Append(TEXT(", "));
+				}
+			}
+
+			if (UniformExpressionSet.GetUniformBufferHalfTail())
+			{
+				uint32 TailOffset = UniformExpressionSet.GetUniformBufferHalfTailOffset();
+				Out.Appendf(TEXT("[%d-%d]"), TailOffset, TailOffset + UniformExpressionSet.GetUniformBufferHalfTail() - 1);
+			}
+
+			Out.Append(TEXT("\n"));
+		}
+	}
+
 	// Prints Preshader data
 	void DumpPreshader()
 	{
@@ -1206,6 +1234,7 @@ FString DebugDumpIR(FStringView MaterialName, const MIR::FModule& Module, const 
 
 	// Print referenced material parameters recap if any
 	State.DumpReferencedParameters();
+	State.DumpHalfPrecisionSummary();
 	State.DumpPreshader();
 	State.DumpFunctionHLSLs();
 	State.DumpValueOriginMetadata();

@@ -48,9 +48,26 @@ enum class EValueFlags : uint8
 	// (and optionally any number of constant elements) at the root of a subexpression tree that can be expanded on the
 	// GPU for "free".  Forces the code required to expand the value to be emitted to the GPU, even if also a Preshader.
 	TrivialTailSwizzle = 1 << 6,
+
+	// Analysis resolved precision -- if set, half precision, otherwise full precision.
+	Analysis_Half = 1 << 7,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
+
+// A collection of precision related flags.
+enum class EPrecisionFlags : uint8
+{
+	None = 0,
+
+	// User requested half precision.
+	HalfRequested = 1 << 0,
+
+	// User requested full precision.  Note that both half and full can be set if the same node appears with different precision markup.
+	FullRequested = 1 << 1,
+};
+
+ENUM_CLASS_FLAGS(EPrecisionFlags);
 
 // Enumeration of all different structs deriving from FValue. Used for dynamic casting.
 enum EValueKind
@@ -120,6 +137,20 @@ inline constexpr FComponentMask AllComponentsMask = ~FComponentMask(0);
 
 // Values
 
+// Struct placed at the front of FValue, so it can be ignored for de-duplication purposes.
+struct FValueAnalysisData
+{
+	// Precision related flags.
+	EPrecisionFlags PrecisionFlags;
+
+	// Offset where this value will be written in the Preshader buffer plus one, with zero
+	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
+	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
+	// to offsets once locations in the output buffer have all been computed, taking into
+	// account lifetimes and aliasing of the registers.
+	int32 Analysis_PreshaderOffset;
+};
+
 // Base entity of all IR graph nodes.
 //
 // An IR module is a graph of values, connected by their "uses" relations. The graph of IR
@@ -141,7 +172,7 @@ inline constexpr FComponentMask AllComponentsMask = ~FComponentMask(0);
 // - If a value has some other value as dependency, it means that it is the result of a
 //   calculation on those values. Values that have dependencies are Instructions (they
 //   derive from FInstruction).
-struct FValue
+struct FValue : FValueAnalysisData
 {
 	// The runtime type this value has.
 	FType Type;
@@ -151,13 +182,6 @@ struct FValue
 
 	// Set of fundamental flags true for this value.
 	EValueFlags Flags;
-
-	// Offset where this value will be written in the Preshader buffer plus one, with zero
-	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
-	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
-	// to offsets once locations in the output buffer have all been computed, taking into
-	// account lifetimes and aliasing of the registers.
-	int32 Analysis_PreshaderOffset;
 
 	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;

@@ -67,6 +67,10 @@ struct FValueAnalyzer
 	// Preshader intermediate representation
 	FPreshaderEmitter* Preshader{};
 
+	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
+	// parameter values default to half precision unless overridden by explicit user markup.
+	bool bDefaultParametersHalf{ false };
+
 	// Entry point currently driving Analyze / AnalyzeInStage. INDEX_NONE outside an analyzer call.
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
 	int32 CurrentEntryPointIndex{ INDEX_NONE };

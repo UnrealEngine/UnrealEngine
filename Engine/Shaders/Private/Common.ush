@@ -283,261 +283,31 @@ float2 ClampToHalfFloatRange(float2 X) { return clamp(X, float(0).xx, MaxHalfFlo
 float3 ClampToHalfFloatRange(float3 X) { return clamp(X, float(0).xxx, MaxHalfFloat.xxx); }
 float4 ClampToHalfFloatRange(float4 X) { return clamp(X, float(0).xxxx, MaxHalfFloat.xxxx); }
 
-// This would need to be a #define in GLSL to ignore the SamplerState, however, it is currently a function call in HLSL
-// for type checking of the parameters - ironically the type checking is really only needed in GLSL!
-MaterialFloat4 Texture1DSample(Texture1D Tex, SamplerState Sampler, float UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture2DSample(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + GlobalTextureMipBias);
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture2DSample(Texture2D Tex, SamplerState Sampler, FloatDeriv2 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV.Value, ComputeRayConeLod(Tex) + GlobalTextureMipBias);
-#else
-	return Tex.SampleGrad(Sampler, UV.Value, UV.Ddx, UV.Ddy);
-#endif
-}
-MaterialFloat Texture2DSample_A8(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + GlobalTextureMipBias) A8_SAMPLE_MASK;
-#else
-	return Tex.Sample(Sampler, UV) A8_SAMPLE_MASK;
-#endif
-}
-MaterialFloat4 Texture3DSample(Texture3D Tex, SamplerState Sampler, float3 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 TextureCubeSample(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture2DArraySample(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture1DSampleLevel(Texture1D Tex, SamplerState Sampler, float UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat4 Texture2DSampleLevel(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat4 Texture2DSampleBias(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat MipBias)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + MipBias + GlobalTextureMipBias);
-#else
-	return Tex.SampleBias(Sampler, UV, MipBias);
-#endif
-}
-MaterialFloat4 Texture2DSampleGrad(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
-MaterialFloat4 Texture3DSampleLevel(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat4 Texture3DSampleBias(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.SampleBias(Sampler, UV, MipBias);
-#endif
-}
-MaterialFloat4 Texture3DSampleGrad(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
-MaterialFloat4 Texture2DArraySampleLevel(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat4 TextureCubeSampleLevel(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat TextureCubeSampleDepthLevel(TextureCube TexDepth, SamplerState Sampler, float3 UV, MaterialFloat Mip)
-{
-	return TexDepth.SampleLevel(Sampler, UV, Mip).x;
-}
-MaterialFloat4 TextureCubeSampleBias(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.SampleBias(Sampler, UV, MipBias);
-#endif
-}
-MaterialFloat4 TextureCubeSampleGrad(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
-MaterialFloat4 TextureExternalSample(TextureExternal Tex, SamplerState Sampler, float2 UV)
-{
-#if USE_FORCE_TEXTURE_MIP
-	#if SUPPORTS_TEXTURE_EXTERNAL
-		return Tex.SampleLevel(Sampler, UV, 0);
-	#else
-		return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + GlobalTextureMipBias);
-	#endif
-#else
-	return Tex.Sample(Sampler, UV);
-#endif
-}
-MaterialFloat4 TextureExternalSampleGrad(TextureExternal Tex, SamplerState Sampler, float2 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
-MaterialFloat4 TextureExternalSampleLevel(TextureExternal Tex, SamplerState Sampler, float2 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-MaterialFloat4 Texture2DGatherRed(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-	return Tex.GatherRed(Sampler, UV);
-}
-MaterialFloat4 Texture2DGatherGreen(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-	return Tex.GatherGreen(Sampler, UV);
-}
-MaterialFloat4 Texture2DGatherBlue(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-	return Tex.GatherBlue(Sampler, UV);
-}
-MaterialFloat4 Texture2DGatherAlpha(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-	return Tex.GatherAlpha(Sampler, UV);
-}
-MaterialFloat4 TextureCubeGatherRed(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherRed(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeGatherGreen(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeGatherBlue(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeGatherAlpha(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 Texture2DArrayGatherRed(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-	return Tex.GatherRed(Sampler, UV);
-}
-MaterialFloat4 Texture2DArrayGatherGreen(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-	return Tex.GatherGreen(Sampler, UV);
-}
-MaterialFloat4 Texture2DArrayGatherBlue(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-	return Tex.GatherBlue(Sampler, UV);
-}
-MaterialFloat4 Texture2DArrayGatherAlpha(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-	return Tex.GatherAlpha(Sampler, UV);
-}
+// Texture sample / gather wrappers are generated from TextureSampleFunctions.ush, included twice:
+//   1. Default precision: returns MaterialFloat4 (half4 when half precision math is enabled).
+//   2. Explicit full precision: returns float4 and uses a _Prec function-name suffix. The new
+//      material translator selects this variant when a texture sample has been resolved to full
+//      precision (either by explicit per-node markup or by inheritance from a full-precision
+//      texture object).
+//
+// New texture sample wrappers should be added to TextureSampleFunctions.ush so both precisions
+// are generated automatically.
 
-// Re-routed texture sampling for decals
-// On iOS and Android MALI devices decal UVs has issues with deriavatives on polygon edges resulting in 'wireframe' rendering artifacts (UE-50971)
-// to workaround we always sample top mip level
-MaterialFloat4 Texture1DSample_Decal(Texture1D Tex, SamplerState Sampler, float UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1	
-	return Texture1DSampleLevel(Tex, Sampler, UV, 0);
-#else
-	return Texture1DSample(Tex, Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture2DSample_Decal(Texture2D Tex, SamplerState Sampler, float2 UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
-	return Texture2DSampleLevel(Tex, Sampler, UV, 0);
-#else
-	return Texture2DSample(Tex, Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture3DSample_Decal(Texture3D Tex, SamplerState Sampler, float3 UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
-	return Texture3DSampleLevel(Tex, Sampler, UV, 0);
-#else
-	return Texture3DSample(Tex, Sampler, UV);
-#endif
-}
-MaterialFloat4 Texture2DArraySample_Decal(Texture2DArray Tex, SamplerState Sampler, float3 UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
-	return Texture2DArraySampleLevel(Tex, Sampler, UV, 0);
-#else
-	return Texture2DArraySample(Tex, Sampler, UV);
-#endif
-}
-MaterialFloat4 TextureCubeSample_Decal(TextureCube Tex, SamplerState Sampler, float3 UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
-	return TextureCubeSampleLevel(Tex, Sampler, UV, 0);
-#else
-	return TextureCubeSample(Tex, Sampler, UV);
-#endif
-}
-MaterialFloat4 TextureExternalSample_Decal(TextureExternal Tex, SamplerState Sampler, float2 UV)
-{
-#if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
-	return TextureExternalSampleLevel(Tex, Sampler, UV, 0);
-#else
-	return TextureExternalSample(Tex, Sampler, UV);
-#endif
-}
+#define TS_VECTOR4 MaterialFloat4
+#define TS_SCALAR  MaterialFloat
+#define TS_FN(Name) Name
+#include "TextureSampleFunctions.ush"
+#undef TS_FN
+#undef TS_SCALAR
+#undef TS_VECTOR4
 
-MaterialFloat4 Texture2DArraySampleBias(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.SampleBias(Sampler, UV, MipBias);
-#endif
-}
-MaterialFloat4 Texture2DArraySampleGrad(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
+#define TS_VECTOR4 float4
+#define TS_SCALAR  float
+#define TS_FN(Name) Name##_Prec
+#include "TextureSampleFunctions.ush"
+#undef TS_FN
+#undef TS_SCALAR
+#undef TS_VECTOR4
 
 //converts an input 1d to 2d position. Useful for locating z frames that have been laid out in a 2d grid like a flipbook.
 float2 Tile1Dto2D(float xsize, float idx)
@@ -639,59 +409,6 @@ float2 PseudoVolumeTexture2ChannelPacked(Texture2D Tex, SamplerState TexSampler,
 
 	return lerp(Sample.rb, Sample.ga, ZPhase);
 }
-
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5 // Cubemap arrays are not supported in SM4 feature level
-MaterialFloat4 TextureCubeArraySample(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
-{
-	return Tex.Sample(Sampler, UV);
-}
-
-MaterialFloat4 TextureCubeArraySampleLevel(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat Mip)
-{
-	return Tex.SampleLevel(Sampler, UV, Mip);
-}
-
-MaterialFloat4 TextureCubeArraySampleBias(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat MipBias)
-{
-#if USE_FORCE_TEXTURE_MIP
-	return Tex.SampleLevel(Sampler, UV, 0);
-#else
-	return Tex.SampleBias(Sampler, UV, MipBias);
-#endif
-}
-
-MaterialFloat4 TextureCubeArraySampleGrad(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
-{
-	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
-}
-
-// OVerload with explicit array parameter, used by some non-material shader code
-MaterialFloat4 TextureCubeArraySampleLevel(TextureCubeArray Tex, SamplerState Sampler, float3 UV, float ArrayIndex, MaterialFloat Mip)
-{
-	return TextureCubeArraySampleLevel(Tex, Sampler, float4(UV, ArrayIndex), Mip);
-}
-
-MaterialFloat4 TextureCubeArrayGatherRed(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherRed(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeArrayGatherGreen(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeArrayGatherBlue(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
-}
-MaterialFloat4 TextureCubeArrayGatherAlpha(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
-{
-	uint StatusIgnored;
-	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
-}
-#endif // FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 
 // TANGENTTOWORLD0 is the first row of the tangent to world matrix, w might be needed for padding and is not used yet.
 // TANGENTTOWORLD2 is the last row of the tangent to world matrix, determinant of tangent basis in w

@@ -2106,9 +2106,26 @@ struct FTextureStreamingMarkup
 	}
 };
 
+static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
+{
+	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
+
+	static const MIR::EPrecisionFlags PrecisionLookup[3] =
+	{
+		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
+		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
+		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
+	};
+
+	check((uint8)Precision < 3);
+	return  PrecisionLookup[(uint8)Precision];
+}
+
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
 	FValueRef TextureRead{};
+	MIR::EPrecisionFlags PrecisionFlags = GetPrecisionFlags(Expr->Precision);
+
 	if (Expr->GatherMode != TGM_None)
 	{
 		if (Expr->MipValueMode != TMVM_None)
@@ -2117,7 +2134,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 			return TextureRead;
 		}
 
-		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), { Expr->SamplerSource });
+		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), { PrecisionFlags, Expr->SamplerSource });
 	}
 	else
 	{
@@ -2137,15 +2154,15 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		switch (Expr->MipValueMode)
 		{
 			case TMVM_None:
-				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, { PrecisionFlags, Expr->SamplerSource });
 				break;
 		
 			case TMVM_MipBias:
-				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { PrecisionFlags, Expr->SamplerSource });
 				break;
 		
 			case TMVM_MipLevel:
-				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, { PrecisionFlags, Expr->SamplerSource });
 				break;
 
 			case TMVM_Derivative:
@@ -2153,7 +2170,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 				// Match column count to TexCoords then demote any LWC to float.
 				FValueRef TexCoordsDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type));
 				FValueRef TexCoordsDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type));
-				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, { Expr->SamplerSource });
+				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, { PrecisionFlags, Expr->SamplerSource });
 				break;
 			}
 		}
@@ -2453,7 +2470,7 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 			Em.TextureUniform(Texture->GetFName(), Texture, ExpectedSamplerType),
 			MaterialToMIR::EmitTexCoord(Em, 0),
 			false,
-			{ SSM_FromTextureAsset, ExpectedSamplerType }
+			{ MIR::EPrecisionFlags::None, SSM_FromTextureAsset, ExpectedSamplerType }
 		);
 
 		Em.OutputsWithComponentMask(OutputValue);
@@ -2484,7 +2501,7 @@ void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		FValueRef OutputValue = Em.TextureSample( TextureParameter, MaterialToMIR::EmitTexCoord(Em, 0), false, { SSM_FromTextureAsset, ExpectedSamplerType });
+		FValueRef OutputValue = Em.TextureSample( TextureParameter, MaterialToMIR::EmitTexCoord(Em, 0), false, { MIR::EPrecisionFlags::None, SSM_FromTextureAsset, ExpectedSamplerType });
 
 		Em.OutputsWithComponentMask(OutputValue);
 	}
@@ -2560,6 +2577,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 
 	// Sample the atlas texture.
 	FValueRef Sample = Em.TextureSample(AtlasTexture, UV, false, {
+		.Precision = GetPrecisionFlags(Precision),
 		.SamplerSourceMode = SSM_Clamp_WorldGroupSettings,
 		.SamplerType       = SAMPLERTYPE_LinearColor,
 	});

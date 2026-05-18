@@ -699,7 +699,7 @@ class FUniformExpressionSet
 {
 	DECLARE_TYPE_LAYOUT(FUniformExpressionSet, NonVirtual);
 public:
-	FUniformExpressionSet() : UniformPreshaderBufferSize(0u) {}
+	FUniformExpressionSet() : UniformPreshaderBufferSize(0u), UniformPreshaderHalfHead(0u), UniformPreshaderHalfTail(0u) {}
 
 	bool IsEmpty() const;
 	bool operator==(const FUniformExpressionSet& ReferenceSet) const;
@@ -786,6 +786,19 @@ public:
 	// Returns size of uniform preshader buffer in float4s.
 	uint32 GetUniformBufferSize() const { return UniformPreshaderBufferSize; }
 
+	// Returns the count of half-precision float4s at the head or tail of the preshader buffer.  Head half precision elements are
+	// visible to the VS, while tail half precision elements are not.  The full-precision region of the buffer is sandwiched
+	// between the half regions, with VS visible elements at the front.  Having a single full-precision region allows space for
+	// bool preshader elements (packed integers which must be in a full-precision region) to be shared between VS and PS/CS.
+	// Many platforms don't use half precision (half is defined to be the same type as float), but we want the preshader buffer
+	// layout to remain consistent across platforms, for debuggability.
+	uint32 GetUniformBufferHalfHead() const { return UniformPreshaderHalfHead; }
+	uint32 GetUniformBufferHalfTail() const { return UniformPreshaderHalfTail; }
+	uint32 GetUniformBufferHalfTailOffset() const { return UniformPreshaderBufferSize - UniformPreshaderHalfTail; }
+
+	void SetUniformBufferHalfHead(uint32 InHalfHead) { UniformPreshaderHalfHead = (uint16)InHalfHead; }
+	void SetUniformBufferHalfTail(uint32 InHalfTail) { UniformPreshaderHalfTail = (uint16)InHalfTail; }
+
 	// Returns the uniform preshader data.
 	UE::Shader::FPreshaderData& GetPreshaderData() { return UniformPreshaderData; }
 	const UE::Shader::FPreshaderData& GetPreshaderData() const { return UniformPreshaderData; }
@@ -863,9 +876,8 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialExternalTextureParameterInfo>, UniformExternalTextureParameters);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialTextureCollectionParameterInfo>, UniformTextureCollectionParameters);
 	LAYOUT_FIELD(uint32, UniformPreshaderBufferSize);
-
-	/** When true, FillUniformBuffer will round-trip the PreshaderBuffer floats through FFloat16 to emulate FP16 precision. */
-	LAYOUT_FIELD_INITIALIZED(bool, bQuantizePreshaderToHalf, false);
+	LAYOUT_FIELD(uint16, UniformPreshaderHalfHead);
+	LAYOUT_FIELD(uint16, UniformPreshaderHalfTail);
 
 	LAYOUT_FIELD(UE::Shader::FPreshaderData, UniformPreshaderData);
 	LAYOUT_FIELD(TMemoryImageArray<uint8>, DefaultValues);

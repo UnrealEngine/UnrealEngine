@@ -121,6 +121,14 @@ enum class EMaterialExpressionSetParameterValueFlags : uint32
 };
 ENUM_CLASS_FLAGS(EMaterialExpressionSetParameterValueFlags);
 
+UENUM()
+enum class EMaterialExpressionPrecision : uint8
+{
+	Default UMETA(DisplayName = "Default"),
+	Full UMETA(DisplayName = "Full precision"),
+	Half UMETA(DisplayName = "Half precision")
+};
+
 USTRUCT()
 struct FMaterialExpressionCollection
 {
@@ -193,6 +201,10 @@ class UMaterialExpression : public UObject
 	/** A description that level designers can add (shows in the material editor UI). */
 	UPROPERTY(EditAnywhere, Category=MaterialExpression, meta=(MultiLine=true, DisplayAfter = "SortPriority"))
 	FString Desc;
+
+	/** Per node precision override.  Requires new material translator and platform with half precision support. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpression, meta=(DisplayAfter = "Desc"))
+	EMaterialExpressionPrecision Precision;
 
 	/** Set to true by RecursiveUpdateRealtimePreview() if the expression's preview needs to be updated in realtime in the material editor. */
 	UPROPERTY()

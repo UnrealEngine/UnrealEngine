@@ -745,7 +745,7 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents)
+	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents, bool bHalfPrecision)
 	{
 		// Index of the float4 slot
 		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
@@ -758,7 +758,24 @@ struct FEntryPointCodeGen
 			Printer << TEXTVIEW("asint(");
 		}
 
-		Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]");
+		uint32 HalfHead = Module->GetCompilationOutput().UniformExpressionSet.GetUniformBufferHalfHead();
+		if (bHalfPrecision)
+		{
+			if (BufferSlotIndex < HalfHead)
+			{
+				Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderHalfHead[") << BufferSlotIndex << TEXTVIEW("]");
+			}
+			else
+			{
+				const uint32 TailOffset = Module->GetCompilationOutput().UniformExpressionSet.GetUniformBufferHalfTailOffset();
+				check(BufferSlotIndex >= TailOffset);
+				Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderHalfTail[") << BufferSlotIndex - TailOffset << TEXTVIEW("]");
+			}
+		}
+		else
+		{
+			Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex - HalfHead << TEXTVIEW("]");
+		}
 		EmitBufferSlotSwizzle(BufferSlotOffset, NumComponents);
 
 		if (PrimitiveType.IsInteger())
@@ -804,7 +821,7 @@ struct FEntryPointCodeGen
 		}
 		else
 		{
-			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, PrimitiveType.NumComponents());
+			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, PrimitiveType.NumComponents(), Value->HasFlags(MIR::EValueFlags::Analysis_Half));
 		}
 	}
 
@@ -932,7 +949,7 @@ struct FEntryPointCodeGen
 				}
 				else
 				{
-					EmitPreshaderBufferReadFloatVector(Arg->Type.GetPrimitive(), GlobalComponentOffset, NumComponents);
+					EmitPreshaderBufferReadFloatVector(Arg->Type.GetPrimitive(), GlobalComponentOffset, NumComponents, Arg->HasFlags(MIR::EValueFlags::Analysis_Half));
 				}
 			}
 			else
@@ -1557,6 +1574,15 @@ struct FEntryPointCodeGen
 			case MIR::ETextureReadMode::MipBias: Printer << TEXTVIEW("SampleBias"); break;
 			case MIR::ETextureReadMode::Derivatives: Printer << TEXTVIEW("SampleGrad"); break;
 			default: UE_MIR_UNREACHABLE();
+		}
+
+		// Select the explicit full-precision wrapper when this sample has been resolved to
+		// full precision. The default wrappers return MaterialFloat4 (half4 when half-precision
+		// math is enabled in the pixel shader); the _Prec variants return float4 to preserve
+		// full precision through the sample destination. See TextureSampleFunctions.ush.
+		if (TextureRead->Type.IsFloat() && !TextureRead->HasFlags(MIR::EValueFlags::Analysis_Half))
+		{
+			Printer << TEXTVIEW("_Prec");
 		}
 
 		Printer << BeginArgs

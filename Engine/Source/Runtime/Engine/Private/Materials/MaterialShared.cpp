@@ -3779,6 +3779,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.StaticParameters = &InStaticParameters,
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression(),
 		.Profile = GetMaterialInterface()->GetTranslatorProfile(),
+		.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters
 	};
 
 	// If this is a preview material, tell the translator to generate the material insights
@@ -3911,7 +3912,7 @@ bool FMaterial::BeginCompileShaderMap(
 			// Mobile-preview: on D3D PCD3D_ES3_1 the constant buffer stays FP32 in memory, as D3D doesn't natively support half
 			// types in uniform buffers (would need manual unpacking logic).  So to emulate the lower precision with minimal added
 			// complexity, we round-trip the PreshaderBuffer floats through FFloat16 in FillUniformBuffer.
-			NewCompilationOutput.UniformExpressionSet.bQuantizePreshaderToHalf =
+			NewCompilationOutput.UniformExpressionSet.UniformPreshaderData.bQuantizePreshaderToHalf =
 				(MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters
 					&& ShouldEnableMobilePreviewHalfPrecision((EShaderPlatform)GetShaderPlatform()));
 
@@ -7127,6 +7128,7 @@ public:
 				.BlendMode = GetBlendMode(),
 				.StaticParameters = &UsedStaticParams,
 				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
+				.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters
 			};
 
 			MIR::FModuleBuilder Builder { BuildParams };

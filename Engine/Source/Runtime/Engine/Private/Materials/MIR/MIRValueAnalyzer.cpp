@@ -695,6 +695,96 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 // FValueAnalyzer
 //////////////////////////////////////////////////////////////////////////////////////////
 
+// Resolve EPrecisionFlags::Analysis_Half for a single value, given that all of its inputs have already been
+// resolved by earlier Analyze() calls in dependency order.  FullRequested or HalfRequested is set on resolved
+// values so it can be propagated to subsequent uses.
+static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
+{
+	// Half precision only applies to 32-bit float values. Bools, integers, and doubles (LWC) stay full.
+	if (!Value->Type.IsFloat())
+	{
+		return;
+	}
+
+	// Explicitly marked as full precision, no further action needed.
+	if (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::FullRequested))
+	{
+		return;
+	}
+
+	// Explicitly marked as half precision, set Analysis_Half and no further action needed.
+	if (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::HalfRequested))
+	{
+		Value->Flags |= MIR::EValueFlags::Analysis_Half;
+		return;
+	}
+
+	// Inherit precision from uses.
+	bool bHasFullRequest = false;
+	bool bHasHalfRequest = false;
+
+	if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
+	{
+		// Texture read instructions only inherit precision from their texture object operand.  Other inputs
+		// (especially TexCoord) should not propagate their precision.
+		const MIR::EPrecisionFlags TexFlags = TextureRead->TextureUniform->PrecisionFlags;
+		bHasFullRequest = EnumHasAnyFlags(TexFlags, MIR::EPrecisionFlags::FullRequested);
+		bHasHalfRequest = EnumHasAnyFlags(TexFlags, MIR::EPrecisionFlags::HalfRequested);
+	}
+	else
+	{
+		for (const MIR::FValue* Use : Value->GetUses())
+		{
+			// For now, only propagate precision for uniforms.
+			if (!Use || !Use->HasFlags(MIR::EValueFlags::Uniform))
+			{
+				continue;
+			}
+
+			// Skip texture resources: their precision markup is consumed exclusively by FTextureRead above.  This check
+			// specifically prevents precision markup from propagating to FPreshaderParameter (TextureSize / TexelSize).
+			// If the user wants to override the precision of those, they can separately mark them up.
+			if (Use->Type.IsTexture() || Use->Type.IsRuntimeVirtualTexture() || Use->Type.IsSparseVolumeTexture())
+			{
+				continue;
+			}
+
+			bHasFullRequest |= EnumHasAnyFlags(Use->PrecisionFlags, MIR::EPrecisionFlags::FullRequested);
+			bHasHalfRequest |= EnumHasAnyFlags(Use->PrecisionFlags, MIR::EPrecisionFlags::HalfRequested);
+		}
+	}
+
+	bool bResolvedHalf;
+	if (bHasFullRequest)
+	{
+		bResolvedHalf = false;
+	}
+	else if (bHasHalfRequest)
+	{
+		bResolvedHalf = true;
+	}
+	else if (Value->Kind == MIR::VK_PreshaderParameter)
+	{
+		// Preshader parameters are things like texture sizes and runtime virtual texture uniforms.  Default those to full precision.
+		bResolvedHalf = false;
+	}
+	else
+	{
+		// Parameters default to half if bDefaultParametersHalf is set, while texture reads always default to half.
+		bResolvedHalf = (bDefaultParametersHalf && Value->Kind == MIR::VK_PrimitiveUniform) || Value->Kind == MIR::VK_TextureRead;
+	}
+
+	if (bResolvedHalf)
+	{
+		Value->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
+		Value->Flags |= MIR::EValueFlags::Analysis_Half;
+	}
+	else if (bHasFullRequest)
+	{
+		Value->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+	}
+}
+
 void FValueAnalyzer::Analyze(MIR::FValue* Value)
 {
 	#define EXPAND_CASE(ValueType) \
@@ -723,6 +813,11 @@ void FValueAnalyzer::Analyze(MIR::FValue* Value)
 	}
 
 	#undef EXPAND_CASE
+
+	// Precision resolution must run before AnalyzeForPreshader so that the preshader fixup pass downstream
+	// (FPreshaderEmitter::PreshaderFixup) can see Analysis_Half on PreshaderOut values to split the buffer
+	// into full and half regions.
+	ResolveAnalysisPrecision(Value, bDefaultParametersHalf);
 
 	AnalyzeForPreshader(Preshader, Value);
 }

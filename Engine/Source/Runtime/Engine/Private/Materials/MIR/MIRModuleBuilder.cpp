@@ -183,6 +183,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		ValueAnalyzer.Module = Module;
 		ValueAnalyzer.Insights = Params.TargetInsights;
 		ValueAnalyzer.Preshader = &Preshader;
+		ValueAnalyzer.bDefaultParametersHalf = Params.bDefaultParametersHalf;
 
 		// Empty the module and set it up
 		Module->Empty();

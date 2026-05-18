@@ -895,6 +895,21 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 {
 	if (Value.IsValid())
 	{
+		// Precision flags specify the desired precision of the output of an expression.  This applies to nearly every type
+		// of expression in the graph (any expression that produces primitive outputs), so we apply the flags automatically
+		// where outputs are defined.  Precision flags are ignored for de-duplication, so we can safely apply them here
+		// rather than being required to apply them during prototype generation.  It's also theoretically possible for the
+		// same FValue to be produced by multiple expressions with different precision settings, and we want those to
+		// de-duplicate against each other by design, so we can compute the subtree once at full precision.
+		if (Expression->Precision == EMaterialExpressionPrecision::Full)
+		{
+			Value->PrecisionFlags |= EPrecisionFlags::FullRequested;
+		}
+		else if (Expression->Precision == EMaterialExpressionPrecision::Half)
+		{
+			Value->PrecisionFlags |= EPrecisionFlags::HalfRequested;
+		}
+
 		Output(Expression->GetOutput(OutputIndex), Value);
 	}
 	return *this;
@@ -4296,6 +4311,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	Prototype.Mode = GatherMode;
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
+	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
@@ -4333,6 +4349,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypePixel.Mode = ETextureReadMode::MipAuto;
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
+	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -4417,6 +4434,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	Prototype.Mode = ETextureReadMode::MipLevel;
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
+	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
 	if (bAutomaticViewMipBias)
 	{
@@ -4464,6 +4482,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypePixel.Mode = ETextureReadMode::MipBias;
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
+	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -4527,6 +4546,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	Prototype.Mode = ETextureReadMode::Derivatives;
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
+	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
 	if (bAutomaticViewMipBias)
 	{
@@ -5636,7 +5656,8 @@ bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 
 uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
 {
-	return MIR::HashBytes(Key, Key->GetSizeInBytes());
+	// Ignore analysis data at front of FValue.
+	return MIR::HashBytes((const uint8*)Key + sizeof(FValueAnalysisData), Key->GetSizeInBytes() - sizeof(FValueAnalysisData));
 }
 
 } // namespace MIR

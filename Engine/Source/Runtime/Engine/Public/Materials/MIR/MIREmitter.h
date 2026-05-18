@@ -191,6 +191,9 @@ struct FFunctionHLSLDesc : FFunctionDesc
 // Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.
 struct FTextureSampleAttributes
 {
+	// Specifies the precision of the texture fetch.
+	EPrecisionFlags Precision { EPrecisionFlags::None };
+
 	// Specifies which sampler source mode to use. By default SSM_FromTextureAsset.
 	ESamplerSourceMode SamplerSourceMode { SSM_FromTextureAsset };
 	
