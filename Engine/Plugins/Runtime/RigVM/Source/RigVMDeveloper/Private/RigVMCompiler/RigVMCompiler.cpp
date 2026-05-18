@@ -5832,7 +5832,19 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 		const bool bIsInteractiveLiteral = bIsLiteral
 			&& !WorkData.Settings.ASTSettings.InteractiveNodes.IsEmpty()
 			&& WorkData.Settings.ASTSettings.InteractiveNodes.Contains(FObjectKey(Pin->GetNode()));
-		const bool bMakeUniqueProperty = (MemoryType == ERigVMMemoryType::Work) || bIsInteractiveLiteral;
+		// An Enum node's output literal must never be shared with other int32 literals.
+		// Its value is user-selected per node, so value-based folding with another node's
+		// int32 default (e.g. an At.Index=0 or a ForLoopCount.Count=0 elsewhere in the rig)
+		// would alias the enum's register onto unrelated reads and make those reads track
+		// the enum's selected value. Only the Output pin (EnumIndex) is at risk. The
+		// Visible input pin (EnumValue) has the enum type, not int32, so it hashes into
+		// a different bucket and can't collide.
+		const bool bIsEnumNodeLiteralOutput = bIsLiteral
+			&& Pin->GetDirection() == ERigVMPinDirection::Output
+			&& Pin->GetNode()->IsA<URigVMEnumNode>();
+		const bool bMakeUniqueProperty = (MemoryType == ERigVMMemoryType::Work)
+			|| bIsInteractiveLiteral
+			|| bIsEnumNodeLiteralOutput;
 		Operand = WorkData.FindOrAddProperty(MemoryType, RegisterName, CPPType, Pin->GetCPPTypeObject(), JoinedDefaultValue, bMakeUniqueProperty);
 
 		// Record the index so FindOrAddProperty's sharing scan skips it for non-interactive

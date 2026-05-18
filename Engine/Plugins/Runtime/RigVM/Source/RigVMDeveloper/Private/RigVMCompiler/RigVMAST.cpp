@@ -2568,6 +2568,28 @@ void FRigVMParserAST::FoldLiterals()
 		return false;
 	};
 
+	// Returns true if this literal is the output of an Enum node. Enum node output
+	// literals must never be folded with other int32 literals of the same value.
+	// The enum's value is user-selected per node, so sharing its register with
+	// an unrelated At.Index=0 or ForLoopCount.Count=0 elsewhere in the rig would
+	// alias the enum's register onto those unrelated reads and make them track
+	// the enum's selected value.
+	auto IsEnumNodeLiteralOutput = [](const FRigVMLiteralExprAST* InLiteral) -> bool
+	{
+		if (const URigVMPin* Pin = InLiteral->GetPin())
+		{
+			if (Pin->GetDirection() != ERigVMPinDirection::Output)
+			{
+				return false;
+			}
+			if (const URigVMNode* Node = Pin->GetNode())
+			{
+				return Node->IsA<URigVMEnumNode>();
+			}
+		}
+		return false;
+	};
+
 	for (int32 ExpressionIndex = 0; ExpressionIndex < Expressions.Num(); ExpressionIndex++)
 	{
 		FRigVMExprAST* Expression = Expressions[ExpressionIndex];
@@ -2613,7 +2635,10 @@ void FRigVMParserAST::FoldLiterals()
 			{
 				// Skip folding if either this literal or the canonical belongs to an
 				// interactive node — each interactive node must keep its own register.
-				if (!IsInteractive(LiteralExpr) && !IsInteractive(*MappedExpr))
+				// Also skip if either is an Enum node's output literal. See comment
+				// on IsEnumNodeLiteralOutput above.
+				if (!IsInteractive(LiteralExpr) && !IsInteractive(*MappedExpr) &&
+					!IsEnumNodeLiteralOutput(LiteralExpr) && !IsEnumNodeLiteralOutput(*MappedExpr))
 				{
 					TArray<FRigVMExprAST*> Parents = Expression->Parents;
 					for (FRigVMExprAST* Parent : Parents)
@@ -2627,7 +2652,8 @@ void FRigVMParserAST::FoldLiterals()
 			{
 				// Don't use an interactive node's literal as the canonical for a value —
 				// doing so would allow non-interactive nodes to share its register.
-				if (!IsInteractive(LiteralExpr))
+				// Same for Enum node output literals.
+				if (!IsInteractive(LiteralExpr) && !IsEnumNodeLiteralOutput(LiteralExpr))
 				{
 					ValueToLiteral.Add(Hash, LiteralExpr);
 				}
