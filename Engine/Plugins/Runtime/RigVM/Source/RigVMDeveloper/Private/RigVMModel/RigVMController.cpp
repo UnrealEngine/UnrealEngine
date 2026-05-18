@@ -20166,7 +20166,13 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	for (int32 Index = NodeData.PreviousPinsToRemove.Num() - 1; Index >= 0; Index--)
 	{
 		const FString& PinPath = NodeData.PreviousPinInfos.GetPinPath(NodeData.PreviousPinsToRemove[Index]);
-		if (URigVMPin* Pin = InNode->FindPin(PinPath))
+		URigVMPin* Pin = InNode->FindPin(PinPath);
+		if (Pin == nullptr)
+		{
+			const FString OrphanedPinPath = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *PinPath);
+			Pin = InNode->FindPin(OrphanedPinPath);
+		}
+		if (Pin)
 		{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 			UE_LOGF(LogRigVMDeveloper, Display, "Removing pin '%ls'.", *PinPath);
@@ -20183,6 +20189,11 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 		if (URigVMPin::SplitPinPathAtEnd(PinPath, ParentPinPath, PinName))
 		{
 			OuterForPin = InNode->FindPin(ParentPinPath);
+			if (OuterForPin == nullptr)
+			{
+				const FString OrphanedParentPinPath = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *ParentPinPath);
+				OuterForPin = InNode->FindPin(OrphanedParentPinPath);
+			}
 		}
 
 		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[NodeData.NewPinsToAdd[Index]], PinPath, OuterForPin);
@@ -21305,7 +21316,20 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 			const FRigVMFunctionPtr DispatchFunction = Factory->GetOrCreateDispatchFunction(TypeMap);
 			const FRigVMFunction* ResolvedFunction = Template->GetOrCreatePermutation(InNode->ResolvedPermutation);
 			check(DispatchFunction);
-			check(ResolvedFunction);
+			// When a referenced type has been removed from the registry (e.g. a UDS deleted
+			// or migrated while a rig is open), Template->GetOrCreatePermutation can return null even
+			// though Permutations[0] is a valid index. Soft-fail here to match the caller's existing
+			// "node could not be resolved" handling at FRigVMClient::RefreshAllModels (RigVMClient.cpp).
+			// Reset ResolvedPermutation to INDEX_NONE so the node is left in a clean unresolved state
+			// instead of a half-resolved one that would crash on the next resolve attempt.
+			if (!ResolvedFunction)
+			{
+				ReportErrorf(TEXT("Template node %s: permutation %d could not be materialized — a referenced type is likely missing from the RigVM registry."),
+					*InNode->GetNodePath(),
+					InNode->ResolvedPermutation);
+				InNode->ResolvedPermutation = INDEX_NONE;
+				return false;
+			}
 			check(ResolvedFunction->FunctionPtr == DispatchFunction);
 		}
 	}
