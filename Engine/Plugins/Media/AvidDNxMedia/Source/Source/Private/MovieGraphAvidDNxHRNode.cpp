@@ -45,7 +45,7 @@ FLinearColor UMovieGraphAvidDNxHRNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphAvidDNxHRNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon AvidDNxHRIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon AvidDNxHRIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return AvidDNxHRIcon;

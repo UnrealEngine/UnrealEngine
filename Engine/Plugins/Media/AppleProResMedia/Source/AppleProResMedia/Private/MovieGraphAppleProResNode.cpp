@@ -49,7 +49,7 @@ FLinearColor UMovieGraphAppleProResNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphAppleProResNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon AppleProResIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon AppleProResIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return AppleProResIcon;

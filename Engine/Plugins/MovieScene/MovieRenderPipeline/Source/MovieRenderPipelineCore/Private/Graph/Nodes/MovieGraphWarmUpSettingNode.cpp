@@ -51,7 +51,7 @@ FLinearColor UMovieGraphWarmUpSettingNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphWarmUpSettingNode::GetIconAndTint(FLinearColor& OutColor) const 
 {
-	static const FSlateIcon SettingsIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings");
+	static const FSlateIcon SettingsIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.WarmUpSettings");
 
 	OutColor = FLinearColor::White;
 	return SettingsIcon;

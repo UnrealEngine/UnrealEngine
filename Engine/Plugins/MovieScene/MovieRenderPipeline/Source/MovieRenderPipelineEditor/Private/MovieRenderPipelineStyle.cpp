@@ -154,13 +154,22 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 	}
 
 	// Quick Render icons
-	Set("MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode", new IMAGE_BRUSH_SVG("QuickRender/MovieRenderQueueMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.QuickRenderMode", new IMAGE_BRUSH_SVG("QuickRender/QuickRenderMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.CurrentSequenceMode", new IMAGE_BRUSH_SVG("QuickRender/CurrentSequenceMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.ViewportCameraInSequenceMode", new IMAGE_BRUSH_SVG("QuickRender/ViewportCameraInSequenceMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.CurrentViewportMode", new IMAGE_BRUSH_SVG("QuickRender/CurrentViewportMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.SelectedCamerasMode", new IMAGE_BRUSH_SVG("QuickRender/SelectedCamerasMode_16", Icon16x16));
-	Set("MovieRenderPipeline.QuickRender.Icon.PlayLastRender", new IMAGE_BRUSH_SVG("QuickRender/PlayLastRender_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode", new IMAGE_BRUSH_SVG("Icons/MovieRenderQueueMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.QuickRenderMode", new IMAGE_BRUSH_SVG("Icons/QuickRenderMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.CurrentSequenceMode", new IMAGE_BRUSH_SVG("Icons/CurrentSequenceMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.ViewportCameraInSequenceMode", new IMAGE_BRUSH_SVG("Icons/ViewportCameraInSequenceMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.CurrentViewportMode", new IMAGE_BRUSH_SVG("Icons/CurrentViewportMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.SelectedCamerasMode", new IMAGE_BRUSH_SVG("Icons/SelectedCamerasMode_16", Icon16x16));
+	Set("MovieRenderPipeline.QuickRender.Icon.PlayLastRender", new IMAGE_BRUSH_SVG("Icons/PlayLastRender_16", Icon16x16));
+
+	// Graph icons
+	Set("MovieRenderPipeline.Graph.Icon.RenderLayer", new IMAGE_BRUSH_SVG("Icons/RenderLayer_16", Icon16x16));
+	Set("MovieRenderPipeline.Graph.Icon.RenderMovieFile", new IMAGE_BRUSH_SVG("Icons/RenderMovieFile_16", Icon16x16));
+	Set("MovieRenderPipeline.Graph.Icon.RenderSequenceOutput", new IMAGE_BRUSH_SVG("Icons/RenderSequenceOutput_16", Icon16x16));
+	Set("MovieRenderPipeline.Graph.Icon.WarmUpSettings", new IMAGE_BRUSH_SVG("Icons/WarmUpSettings_16", Icon16x16));
+
+	// Pipeline / General
+	Set("MovieRenderPipeline.Icon.RenderRemote", new IMAGE_BRUSH_SVG("Icons/RenderRemote_16", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

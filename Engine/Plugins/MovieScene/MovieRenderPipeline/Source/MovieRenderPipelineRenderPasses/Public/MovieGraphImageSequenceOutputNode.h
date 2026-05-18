@@ -135,7 +135,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -283,7 +283,7 @@ public:
 
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -402,7 +402,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -493,7 +493,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -585,7 +585,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
