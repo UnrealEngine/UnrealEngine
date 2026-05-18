@@ -172,6 +172,7 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
 
     // @deprecated
     _Message = Symbols.AddChecked("Message");
+    _DiscontinuedAtFNVersion = Symbols.AddChecked("DiscontinuedAtFNVersion");
 
     _VersePath = Symbols.AddChecked("VersePath");
 }
@@ -1070,6 +1071,14 @@ void CSemanticProgram::PopulateCoreAPI()
         deprecatedMessage->_NegativeType = _stringAlias->GetType();
         deprecatedMessage->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         deprecatedMessage->SetHasInitializer();
+
+        // Optional DiscontinuedAtFNVersion field — when set, uses from a project at or above this version
+        // are upgraded from the warning to a hard compile error. Setting it requires Message to be set,
+        // so authors are forced to provide migration guidance alongside the publish-blocking enforcement.
+        TSPtr<CDataDefinition> deprecatedDiscontinuedAtFNVersion = _deprecatedClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._DiscontinuedAtFNVersion, _intType);
+        deprecatedDiscontinuedAtFNVersion->_NegativeType = _intType;
+        deprecatedDiscontinuedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
+        deprecatedDiscontinuedAtFNVersion->SetHasInitializer();
     }
 
     _persistentClass = CreateAttributeClass(VerseModuleBuiltInPart, "persistent", _attributeClass, SAccessLevel::EKind::EpicInternal);

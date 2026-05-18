@@ -249,6 +249,7 @@ public:
 
     // @deprecated symbols
     CSymbol _Message;
+    CSymbol _DiscontinuedAtFNVersion;
 
     CSymbol _VersePath;
 
@@ -379,7 +380,7 @@ public:
     CClass* _epicInternalClass{nullptr}; // <epic_internal> - member which can only be accessed in Epic code
     CClass* _localizes{nullptr};         // <localizes> - data definition or function that should resolve to a 'message' at runtime
     CClass* _ignore_unreachable{nullptr};// @ignore_unreachable - unreachable code that can be ignored
-    CClass* _deprecatedClass{nullptr};   // @deprecated - this definition is deprecated, optionally with a Message field
+    CClass* _deprecatedClass{nullptr};   // @deprecated{Message,DiscontinuedAtFNVersion} - deprecation warning; optional DiscontinuedAtFNVersion turns the warning into a compile error for projects at or above that version (and requires Message to be set)
     CClass* _experimentalClass{nullptr}; // @experimental - this definition is experimental
     CClass* _persistentClass{nullptr};   // <persistent> - specify a `module_scoped_var_weak_map_key`'s related value is persistent
     CClass* _persistableClass{nullptr};  // <persistable> - `struct` may be stored in a module-scoped `var` with `persistent` key

@@ -11650,6 +11650,110 @@ private:
         return {};
     }
 
+    // Read the optional DiscontinuedAtFNVersion off an `@deprecated{DiscontinuedAtFNVersion := X}` attribute.
+    // Returns empty when the field isn't set or the attribute is malformed (which earlier passes will already
+    // have flagged via ErrSemantic_IncompatibleArgument). When set, uses from a project at or above this
+    // version are upgraded from the deprecation warning to a hard compile error.
+    TOptional<uint64_t> GetDeprecatedAttributeDiscontinuedAtFNVersion(const CAttributable& Attributable) const
+    {
+        const CClass* DeprecatedClass = _Program->_deprecatedClass;
+        if (!DeprecatedClass)
+        {
+            return {};
+        }
+
+        TOptional<SAttribute> DeprecatedAttr = Attributable.FindAttribute(DeprecatedClass, *_Program);
+        if (!DeprecatedAttr.IsSet())
+        {
+            return {};
+        }
+
+        const CExprArchetypeInstantiation* ArchInst = AsNullable<CExprArchetypeInstantiation>(DeprecatedAttr->_Expression);
+        if (!ArchInst)
+        {
+            return {};
+        }
+
+        auto ExtractVersion = [this](const CExpressionBase& Expr) -> TOptional<uint64_t>
+        {
+            const CExprDefinition* Def = AsNullable<CExprDefinition>(&Expr);
+            if (!Def)
+            {
+                return {};
+            }
+
+            CSymbol ArgName;
+            if (TSPtr<CExprIdentifierData> IdData = AsNullable<CExprIdentifierData>(Def->Element()))
+            {
+                ArgName = IdData->GetName();
+            }
+            else if (TSPtr<CExprIdentifierUnresolved> IdUnresolved = AsNullable<CExprIdentifierUnresolved>(Def->Element()))
+            {
+                ArgName = IdUnresolved->_Symbol;
+            }
+            if (ArgName != _Program->_IntrinsicSymbols._DiscontinuedAtFNVersion)
+            {
+                return {};
+            }
+
+            const CExpressionBase* Value = Def->Value().Get();
+            if (!Value)
+            {
+                return {};
+            }
+            if (const CExprInvokeType* InvokeType = AsNullable<CExprInvokeType>(Value))
+            {
+                Value = InvokeType->_Argument.Get();
+            }
+            if (const CExprNumber* NumberExpr = AsNullable<CExprNumber>(Value))
+            {
+                if (NumberExpr->IsFloat())
+                {
+                    return {};
+                }
+                // GetIntValue() can return 0 in cases where the literal hasn't been fully resolved
+                // (e.g. during deferred attribute analysis). Fall back to parsing the source text,
+                // matching the pattern used by GetAvailableAttributeVersion in AvailableAttributeUtils.cpp.
+                Integer IntValue = NumberExpr->GetIntValue();
+                if (IntValue != 0)
+                {
+                    return static_cast<uint64_t>(IntValue);
+                }
+                const Vst::Node* ValueVstNode = NumberExpr->GetMappedVstNode();
+                if (!ValueVstNode || !ValueVstNode->IsA<Vst::IntLiteral>())
+                {
+                    return {};
+                }
+                const CUTF8String& SourceText = ValueVstNode->As<Vst::IntLiteral>().GetSourceText();
+                char* Last = nullptr;
+                errno = 0;
+                const unsigned long long ParsedValue = ::strtoull(SourceText.AsCString(), &Last, 0);
+                if (ParsedValue == ULLONG_MAX && errno == ERANGE)
+                {
+                    return {};
+                }
+                return static_cast<uint64_t>(ParsedValue);
+            }
+            return {};
+        };
+
+        for (const TSRef<CExpressionBase>& Argument : ArchInst->Arguments())
+        {
+            if (TOptional<uint64_t> Result = ExtractVersion(*Argument))
+            {
+                return Result;
+            }
+        }
+        for (const TSRef<CExpressionBase>& Expr : ArchInst->_BodyAst.Exprs())
+        {
+            if (TOptional<uint64_t> Result = ExtractVersion(*Expr))
+            {
+                return Result;
+            }
+        }
+        return {};
+    }
+
     void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode, const CDefinition* OverridingDefinition = nullptr)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
@@ -11680,12 +11784,50 @@ private:
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
                     TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DefinitionAccessibilityRoot.GetAttributes());
-                    CUTF8String WarningText = DeprecatedMessage.IsSet()
-                        ? CUTF8String("'%s' is deprecated: %s",
-                            GetQualifiedNameString(Definition).AsCString(),
-                            DeprecatedMessage.GetValue().AsCString())
-                        : CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString());
-                    AppendGlitch(VstNode, EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition, Move(WarningText));
+                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DefinitionAccessibilityRoot.GetAttributes());
+                    const uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
+                    // When DiscontinuedAtFNVersion is set and the project's pinned version is at or past
+                    // the cutoff, escalate the deprecation warning to a hard compile error - which then
+                    // naturally blocks publishing because no bytecode is produced. Below the cutoff (or
+                    // when DiscontinuedAtFNVersion isn't set at all), emit the regular warning so authors
+                    // get advance notice without breaking already-published projects.
+                    const bool bIsAtOrAboveCutoff = DiscontinuedAtFNVersion.IsSet()
+                        && static_cast<uint64_t>(UploadedAtFNVersion) >= DiscontinuedAtFNVersion.GetValue();
+                    const EDiagnostic DiagCode = bIsAtOrAboveCutoff
+                        ? EDiagnostic::ErrSemantic_UseOfDiscontinuedDefinition
+                        : EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition;
+                    CUTF8String DiagText;
+                    if (bIsAtOrAboveCutoff)
+                    {
+                        DiagText = DeprecatedMessage.IsSet()
+                            ? CUTF8String("'%s' is discontinued at FN version %llu and cannot be used at or above that version: %s",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
+                                DeprecatedMessage.GetValue().AsCString())
+                            : CUTF8String("'%s' is discontinued at FN version %llu and cannot be used at or above that version.",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()));
+                    }
+                    else if (DiscontinuedAtFNVersion.IsSet())
+                    {
+                        DiagText = DeprecatedMessage.IsSet()
+                            ? CUTF8String("'%s' is deprecated and will be discontinued at FN version %llu: %s",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
+                                DeprecatedMessage.GetValue().AsCString())
+                            : CUTF8String("'%s' is deprecated and will be discontinued at FN version %llu.",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()));
+                    }
+                    else
+                    {
+                        DiagText = DeprecatedMessage.IsSet()
+                            ? CUTF8String("'%s' is deprecated: %s",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                DeprecatedMessage.GetValue().AsCString())
+                            : CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString());
+                    }
+                    AppendGlitch(VstNode, DiagCode, Move(DiagText));
                 }
 
                 if (bIsExperimental)
@@ -11732,6 +11874,21 @@ private:
             else if (Definition._EnclosingScope.IsControlScope())
             {
                 AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on local definitions.");
+            }
+        }
+
+        // Setting @deprecated{DiscontinuedAtFNVersion := ...} requires a non-empty Message so authors are
+        // forced to provide migration guidance alongside the publish-blocking enforcement.
+        if (Definition.IsDeprecated())
+        {
+            const TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(Definition.GetAttributes());
+            if (DiscontinuedAtFNVersion.IsSet())
+            {
+                const TOptional<CUTF8String> Message = GetDeprecatedAttributeMessage(Definition.GetAttributes());
+                if (!Message.IsSet())
+                {
+                    AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_DiscontinuedAtFNVersionRequiresMessage);
+                }
             }
         }
     }
