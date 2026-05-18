@@ -524,22 +524,21 @@ namespace UE::Editor::DataStorage
 		{
 			FMapKey MappingKey;
 			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
+			RowHandle UiRow = InvalidRowHandle;
+			
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
-			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
+			if (UiRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(UiRow))
 			{
-				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow) && !TreeView->IsItemExpanded(InItem))
+				if(Storage->HasColumns<FExpandedInUITag>(UiRow) && !TreeView->IsItemExpanded(InItem))
 				{
 					TreeView->SetItemExpansion(InItem, true);
 				}
-				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
-				return ExistingRow;
+				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(UiRow);
 			}
 			else
 			{
-				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
-				
-				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
-				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+				UiRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
+				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, UiRow);
 
 				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
 				if (bIsItemExpandedInTree != bExpandNewRows)
@@ -549,11 +548,23 @@ namespace UE::Editor::DataStorage
 				}
 				else if (bIsItemExpandedInTree && bExpandNewRows)
 				{
-					Storage->AddColumns<FExpandedInUITag>(AddedRow);
+					Storage->AddColumns<FExpandedInUITag>(UiRow);
 				}
-
-				return AddedRow;
 			}
+			
+			FHierarchyHandle WidgetHierarchyHandle = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+			
+			// Since UI rows can persist across widget lifetime, we need to verify that the parent is still the same since the hierarchy viewer
+			// widget row does not persist. E.g if you close and re-open the hierarchy viewer the UI rows could still persist and be parented to the 
+			// old hierarchy viewer widget row instead of the new one
+			RowHandle PreviousParentRow = Storage->GetParentRow(WidgetHierarchyHandle, UiRow);
+			RowHandle CurrentParentRow = GetWidgetRowHandle();
+			if (PreviousParentRow != CurrentParentRow)
+			{
+				Storage->SetParentRow(WidgetHierarchyHandle, UiRow, CurrentParentRow);
+			}
+			
+			return UiRow;
 		}
 
 		return InvalidRowHandle;
