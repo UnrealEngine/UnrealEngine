@@ -751,6 +751,12 @@ namespace Jupiter.Controllers
 					fieldsToNotCopy.Add("platform");
 				}
 
+				if (!string.IsNullOrEmpty(request.NewType))
+				{
+					cbWriter.WriteString("type", request.NewType);
+					fieldsToNotCopy.Add("type");
+				}
+
 				foreach (CbField field in originalBuildObject)
 				{
 					string fieldName = field.Name.ToString();
@@ -2669,6 +2675,9 @@ namespace Jupiter.Controllers
 
 		[CbField("newPlatform")]
 		public string? NewPlatform { get; set; }
+
+		[CbField("newType")]
+		public string? NewType { get; set; }
 	}
 
 	public class ListAppendixFileResponse
