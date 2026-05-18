@@ -1675,6 +1675,7 @@ void URigVMHost::InitializeFromCDO()
 
 			// copy vm settings
 			VMRuntimeSettings = RuntimeAsset->GetVMRuntimeSettings();
+			UpdateVMSettings();
 		}
 		else
 		{
