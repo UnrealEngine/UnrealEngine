@@ -342,7 +342,7 @@ namespace HordeServer.Issues
 					streamIdValue = new StreamId(streamId);
 				}
 
-				issues = await _issueService.Collection.FindIssuesAsync(ids, ownerIdValue, streamIdValue, minChange ?? change, maxChange ?? change, resolved, promoted, index, count, cancellationToken);
+				issues = await _issueService.Collection.FindIssuesAsync(ids, ownerIdValue, streamIdValue, minChange ?? change, maxChange ?? change, resolved, verified: null, promoted, index, count, cancellationToken);
 			}
 			else
 			{

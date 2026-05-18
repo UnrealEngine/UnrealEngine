@@ -146,6 +146,9 @@ namespace HordeServer.Issues
 	/// </summary>
 	public sealed class IssueService : IHostedService, IAsyncDisposable
 	{
+		/// <summary>Issues not seen within this threshold are considered stale and auto-resolved/verified</summary>
+		static readonly TimeSpan s_staleIssueThreshold = TimeSpan.FromDays(7.0);
+
 		class IssueEventInternal : IssueEvent
 		{
 			public ILogAnchor Anchor { get; }
@@ -354,6 +357,7 @@ namespace HordeServer.Issues
 			// Resolve any issues that haven't been seen in a week
 			List<IIssue> openIssues = (await _issueCollection.FindIssuesAsync(resolved: false, cancellationToken: cancellationToken)).ToList();
 			span.SetAttribute("horde.open_issues", openIssues.Count);
+			TimeSpan staleThreshold = s_staleIssueThreshold;
 			for (int idx = 0; idx < openIssues.Count; idx++)
 			{
 				IIssue openIssue = openIssues[idx];
@@ -364,12 +368,24 @@ namespace HordeServer.Issues
 					continue;
 				}
 
-				if (openIssue.LastSeenAt < utcNow - TimeSpan.FromDays(7.0))
+				if (openIssue.LastSeenAt < utcNow - staleThreshold)
 				{
-					await _issueCollection.TryUpdateIssueAsync(openIssue, null, new UpdateIssueOptions { ResolvedById = IIssue.ResolvedByTimeoutId }, cancellationToken: cancellationToken);
-					await UpdateIssueDerivedDataAsync(openIssue, cancellationToken);
+					await _issueCollection.TryUpdateIssueAsync(openIssue, null, new UpdateIssueOptions { ResolvedById = IIssue.ResolvedByTimeoutId, VerifiedAt = utcNow }, cancellationToken: cancellationToken);
+					await UpdateIssueDerivedDataAsync(openIssue.Id, cancellationToken);
 					openIssues.RemoveAt(idx--);
 					continue;
+				}
+			}
+
+			// Auto-verify stale resolved issues that were never verified.
+			// If resolved and not seen in 7+ days, the fix either worked or the test is gone.
+			IReadOnlyList<IIssue> pendingIssues = await _issueCollection.FindIssuesAsync(resolved: true, verified: false, count: 500, cancellationToken: cancellationToken);
+			foreach (IIssue pendingIssue in pendingIssues)
+			{
+				if (pendingIssue.LastSeenAt < utcNow - staleThreshold)
+				{
+					_logger.LogInformation("Auto-verifying stale resolved issue {IssueId} (last seen {LastSeen})", pendingIssue.Id, pendingIssue.LastSeenAt);
+					await _issueCollection.TryUpdateIssueAsync(pendingIssue, null, new UpdateIssueOptions { VerifiedAt = utcNow }, cancellationToken: cancellationToken);
 				}
 			}
 
@@ -1232,9 +1248,6 @@ namespace HordeServer.Issues
 				{
 					if (issue.ResolvedById == IIssue.ResolvedByTimeoutId)
 					{
-						// Timeout-resolved issues are considered verified regardless of span state.
-						// This prevents zombie issues from accumulating new spans — new failures
-						// with the same fingerprint will create fresh issues instead.
 						newVerifiedAt = issue.VerifiedAt ?? issue.ResolvedAt ?? _clock.UtcNow;
 					}
 					else if (spans.Count == 0)

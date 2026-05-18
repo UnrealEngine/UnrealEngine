@@ -1138,13 +1138,13 @@ namespace HordeServer.Issues
 		}
 
 		/// <inheritdoc/>
-		public async Task<IReadOnlyList<IIssue>> FindIssuesAsync(IEnumerable<int>? ids = null, UserId? ownerId = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, bool? promoted = null, int? index = null, int? count = null, CancellationToken cancellationToken = default)
+		public async Task<IReadOnlyList<IIssue>> FindIssuesAsync(IEnumerable<int>? ids = null, UserId? ownerId = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, bool? verified = null, bool? promoted = null, int? index = null, int? count = null, CancellationToken cancellationToken = default)
 		{
 			IReadOnlyList<IIssue> results;
 
 			if (ownerId == null)
 			{
-				results = await FilterIssuesByStreamIdAsync(ids, streamId, minCommitId, maxCommitId, resolved ?? false, promoted, index ?? 0, count, cancellationToken);
+				results = await FilterIssuesByStreamIdAsync(ids, streamId, minCommitId, maxCommitId, resolved ?? false, verified, promoted, index ?? 0, count, cancellationToken);
 			}
 			else
 			{
@@ -1154,7 +1154,7 @@ namespace HordeServer.Issues
 			return results;
 		}
 
-		async Task<IReadOnlyList<IIssue>> FilterIssuesByStreamIdAsync(IEnumerable<int>? ids, StreamId? streamId, CommitId? minCommitId, CommitId? maxCommitId, bool? resolved, bool? promoted, int index, int? count, CancellationToken cancellationToken)
+		async Task<IReadOnlyList<IIssue>> FilterIssuesByStreamIdAsync(IEnumerable<int>? ids, StreamId? streamId, CommitId? minCommitId, CommitId? maxCommitId, bool? resolved, bool? verified, bool? promoted, int index, int? count, CancellationToken cancellationToken)
 		{
 			if (streamId == null)
 			{
@@ -1163,7 +1163,7 @@ namespace HordeServer.Issues
 					throw new ArgumentException("Cannot search commit range without stream parameter");
 				}
 
-				return await FilterIssuesByOtherFieldsAsync(ids, resolved, promoted, index, count, cancellationToken);
+				return await FilterIssuesByOtherFieldsAsync(ids, resolved, verified, promoted, index, count, cancellationToken);
 			}
 			else
 			{
@@ -1202,7 +1202,7 @@ namespace HordeServer.Issues
 
 				using (IAsyncCursor<ProjectedIssueId> cursor = await _issueSpans.Aggregate().Match(filter).Group(x => x.IssueId, x => new ProjectedIssueId { _id = x.Key }).SortByDescending(x => x._id).ToCursorAsync(cancellationToken))
 				{
-					List<IssueDocument> results = await PaginatedJoinAsync(cursor, (nextIds, nextIndex, nextCount) => FilterIssuesByOtherFieldsAsync(nextIds, null, promoted, nextIndex, nextCount, cancellationToken), index, count, cancellationToken);
+					List<IssueDocument> results = await PaginatedJoinAsync(cursor, (nextIds, nextIndex, nextCount) => FilterIssuesByOtherFieldsAsync(nextIds, null, verified, promoted, nextIndex, nextCount, cancellationToken), index, count, cancellationToken);
 					if (resolved != null)
 					{
 						for (int idx = results.Count - 1; idx >= 0; idx--)
@@ -1223,7 +1223,7 @@ namespace HordeServer.Issues
 			}
 		}
 
-		async Task<List<IssueDocument>> FilterIssuesByOtherFieldsAsync(IEnumerable<int>? ids, bool? resolved, bool? promoted, int index, int? count, CancellationToken cancellationToken)
+		async Task<List<IssueDocument>> FilterIssuesByOtherFieldsAsync(IEnumerable<int>? ids, bool? resolved, bool? verified, bool? promoted, int index, int? count, CancellationToken cancellationToken)
 		{
 			FilterDefinition<IssueDocument> filter = FilterDefinition<IssueDocument>.Empty;
 			if (ids != null)
@@ -1239,6 +1239,17 @@ namespace HordeServer.Issues
 				else
 				{
 					filter &= Builders<IssueDocument>.Filter.Eq(x => x.ResolvedAt, null);
+				}
+			}
+			if (verified != null)
+			{
+				if (verified.Value)
+				{
+					filter &= Builders<IssueDocument>.Filter.Ne(x => x.VerifiedAt, null);
+				}
+				else
+				{
+					filter &= Builders<IssueDocument>.Filter.Eq(x => x.VerifiedAt, null);
 				}
 			}
 			if (promoted != null)
@@ -1498,6 +1509,10 @@ namespace HordeServer.Issues
 						updates.Add(Builders<IssueDocument>.Update.Unset(x => x.ResolvedById!));
 					}
 				}
+			}
+			if (options.VerifiedAt != null)
+			{
+				updates.Add(Builders<IssueDocument>.Update.Set(x => x.VerifiedAt, options.VerifiedAt));
 			}
 			if (options.ExcludeSpanIds != null)
 			{
