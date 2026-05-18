@@ -6,13 +6,18 @@
 #include "Misc/Timespan.h"
 #include "Misc/Timecode.h"
 #include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/RefCounting.h"
+#include "Containers/Array.h"
 #include "MediaObjectPool.h"
 #include "ParameterDictionary.h"
 #include "IElectraTextureSampleEncoding.h"
+#include "ElectraTextureSampleYUVAPlanes.h"
 
 #define UE_API ELECTRASAMPLES_API
+
+class FRHITexture;
 
 class IVideoDecoderHDRInformation;
 class IVideoDecoderColorimetry;
@@ -20,6 +25,7 @@ class IVideoDecoderTimecode;
 
 class IElectraTextureSampleBase
 	: public IMediaTextureSample
+	, public IMediaTextureSampleConverter
 	, public IMediaPoolable
 {
 public:
@@ -65,13 +71,39 @@ public:
 	UE_API bool GetMaxLuminanceLevels(uint16& OutCLL, uint16& OutFALL) const override;
 	UE_API MediaShaders::EToneMapMethod GetToneMapMethod() const override;
 
+#if WITH_ENGINE
+	UE_API IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
+#endif
+	UE_API uint32 GetConverterInfoFlags() const override;
+	UE_API bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
+
+
 	UE_API void SetDim(const FIntPoint& InDim);
-	UE_API virtual float GetSampleDataScale(bool b10Bit) const;
+	UE_API virtual float GetSampleDataScale() const;
 	UE_API void SetTime(const FMediaTimeStamp& InTime);
 	UE_API void SetDuration(const FTimespan& InDuration);
 	UE_API TSharedPtr<const IVideoDecoderColorimetry, ESPMode::ThreadSafe> GetColorimetry() const;
 	UE_API EPixelFormat GetPixelFormat() const;
 	UE_API EElectraTextureSamplePixelEncoding GetPixelFormatEncoding() const;
+
+	struct FYUVASourcePlaneTexture
+	{
+		TRefCountPtr<FRHITexture> Texture;
+		FIntPoint Dimension {0,0};
+		uint8 BytesPerPixel = 0;
+		void Reset()
+		{
+			Texture.SafeRelease();
+			Dimension = {0,0};
+			BytesPerPixel = 0;
+		}
+	};
+	struct FYUVASourcePlaneTextures
+	{
+		FYUVASourcePlaneTexture PlaneTextures[4];
+	};
+
+	UE_API void SetYUVAPlaneDesc(TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> InSharedConversionTextures, const FElectraTextureSampleYUVAPlaneDesc& InYUVAPlaneDesc);
 
 protected:
 	FMediaTimeStamp PresentationTimeStamp;
@@ -82,6 +114,9 @@ protected:
 	int32 CropTop = 0;
 	int32 CropRight = 0;
 	int32 CropBottom = 0;
+
+	TOptional<FElectraTextureSampleYUVAPlaneDesc> YUVAPlaneDesc;
+	TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> YUVASourcePlaneTextures;
 
 	EPixelFormat PixelFormat = EPixelFormat::PF_Unknown;
 	EElectraTextureSamplePixelEncoding PixelFormatEncoding = EElectraTextureSamplePixelEncoding::Native;

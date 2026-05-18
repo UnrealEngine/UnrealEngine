@@ -8,6 +8,8 @@
 #include "ElectraTextureSample.h"
 #include "ElectraTextureSampleUtils.h"
 #include "ElectraSamplesModule.h"
+#include "RHIStaticStates.h"
+#include "PipelineStateCache.h"
 
 #if !UE_SERVER
 
@@ -96,27 +98,37 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 
 	PixelFormat = static_cast<EPixelFormat>(InParams.GetValue(IDecoderOutputOptionNames::PixelFormat).SafeGetInt64((int64)EPixelFormat::PF_Unknown));
 	uint8 NumBits = 8;
-	if (!IsDXTCBlockCompressedTextureFormat(PixelFormat))
+	if (YUVAPlaneDesc.IsSet())
 	{
-		if (PixelFormat == PF_NV12)
+		NumBits = YUVAPlaneDesc.GetValue().Planes[0].BitDepth;
+		PixelFormat = NumBits <= 8 ? EPixelFormat::PF_G8 : EPixelFormat::PF_G16;
+		PixelFormatEncoding = EElectraTextureSamplePixelEncoding::Native;
+		PixelDataScale = YUVAPlaneDesc.GetValue().Planes[0].ScaleFactor;
+	}
+	else
+	{
+		PixelFormatEncoding = static_cast<EElectraTextureSamplePixelEncoding>(InParams.GetValue(IDecoderOutputOptionNames::PixelEncoding).SafeGetInt64((int64)EElectraTextureSamplePixelEncoding::Native));
+		PixelDataScale = static_cast<float>(InParams.GetValue(IDecoderOutputOptionNames::PixelDataScale).SafeGetDouble(1.0));
+		if (!IsDXTCBlockCompressedTextureFormat(PixelFormat))
 		{
-			NumBits = 8;
-		}
-		else if (PixelFormat == PF_A2B10G10R10)
-		{
-			NumBits = 10;
-		}
-		else if (PixelFormat == PF_P010)
-		{
-			NumBits = 16;
-		}
-		else
-		{
-			NumBits = (8 * GPixelFormats[PixelFormat].BlockBytes) / GPixelFormats[PixelFormat].NumComponents;
+			if (PixelFormat == PF_NV12)
+			{
+				NumBits = 8;
+			}
+			else if (PixelFormat == PF_A2B10G10R10)
+			{
+				NumBits = 10;
+			}
+			else if (PixelFormat == PF_P010)
+			{
+				NumBits = 16;
+			}
+			else
+			{
+				NumBits = (8 * GPixelFormats[PixelFormat].BlockBytes) / GPixelFormats[PixelFormat].NumComponents;
+			}
 		}
 	}
-	PixelFormatEncoding = static_cast<EElectraTextureSamplePixelEncoding>(InParams.GetValue(IDecoderOutputOptionNames::PixelEncoding).SafeGetInt64((int64)EElectraTextureSamplePixelEncoding::Native));
-	PixelDataScale = static_cast<float>(InParams.GetValue(IDecoderOutputOptionNames::PixelDataScale).SafeGetDouble(1.0));
 
 	FVector Off = FVector::Zero();
 	const FMatrix* Mtx = nullptr;
@@ -183,7 +195,6 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 		}
 		default:
 		{
-			check(!"*** Unexpected matrix coefficients!");
 			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
 			break;
 		}
@@ -227,10 +238,10 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 
 	// Correctional scale for input data
 	// (data should be placed in the upper 10-bits of the 16-bit texture channels, but some platforms do not do this - they provide a correctional factor here)
-	float DataScale = GetSampleDataScale(NumBits == 10);
+	const float DataScale = GetSampleDataScale();
 
 	// Compute scale to make correct towards the max value (P010 will max out at 0xffc0 not 0xffff - so if it is present we need to adjust the scale a bit)
-	float NormScale = PixelFormat == PF_P010 ? 65535.0f / 65472.0f : 1.0f;
+	const float NormScale = PixelFormat == PF_P010 ? 65535.0f / 65472.0f : 1.0f;
 
 	// Matrix to transform sample data to standard YUV values
 	FMatrix PreMtx = FMatrix::Identity;
@@ -460,9 +471,174 @@ MediaShaders::EToneMapMethod IElectraTextureSampleBase::GetToneMapMethod() const
 	}
 }
 
-float IElectraTextureSampleBase::GetSampleDataScale(bool b10Bit) const
+float IElectraTextureSampleBase::GetSampleDataScale() const
 {
 	return PixelDataScale;
+}
+
+void IElectraTextureSampleBase::SetYUVAPlaneDesc(TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> InSharedConversionTextures, const FElectraTextureSampleYUVAPlaneDesc& InYUVAPlaneDesc)
+{
+	YUVAPlaneDesc = InYUVAPlaneDesc;
+	check(InSharedConversionTextures.IsValid());
+	YUVASourcePlaneTextures = MoveTemp(InSharedConversionTextures);
+}
+
+#if WITH_ENGINE
+IMediaTextureSampleConverter* IElectraTextureSampleBase::GetMediaTextureSampleConverter()
+{
+	// On this level we support converting YUV to RGBA only.
+	return YUVAPlaneDesc.IsSet() ? this : nullptr;
+}
+#endif
+
+uint32 IElectraTextureSampleBase::GetConverterInfoFlags() const
+{
+	return YUVAPlaneDesc.IsSet() ? ConverterInfoFlags_WillCreateOutputTexture : IMediaTextureSampleConverter::GetConverterInfoFlags();
+}
+
+bool IElectraTextureSampleBase::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
+{
+	if (!YUVAPlaneDesc.IsSet() || !YUVASourcePlaneTextures.IsValid())
+	{
+		return false;
+	}
+	const FElectraTextureSampleYUVAPlaneDesc& pd(YUVAPlaneDesc.GetValue());
+	// We may need new source Y,U,V textures.
+	auto IsDifferent = [](const FElectraTextureSampleYUVAPlaneDesc::FPlane& InPlane, const FYUVASourcePlaneTexture& InSrcTex) -> bool
+	{
+		return (InPlane.Dimension != InSrcTex.Dimension) ||
+			   (InPlane.BytesPerPixel != InSrcTex.BytesPerPixel) ||
+			   (InPlane.BytesPerPixel && !InSrcTex.Texture.IsValid());
+	};
+	if (IsDifferent(pd.Planes[0], YUVASourcePlaneTextures->PlaneTextures[0]) ||
+		IsDifferent(pd.Planes[1], YUVASourcePlaneTextures->PlaneTextures[1]) ||
+		IsDifferent(pd.Planes[2], YUVASourcePlaneTextures->PlaneTextures[2]) ||
+		IsDifferent(pd.Planes[3], YUVASourcePlaneTextures->PlaneTextures[3]))
+	{
+		for(uint32 i=0; i<4; ++i)
+		{
+			YUVASourcePlaneTextures->PlaneTextures[i].Reset();
+			if (pd.Planes[i].BytesPerPixel)
+			{
+				YUVASourcePlaneTextures->PlaneTextures[i].BytesPerPixel = pd.Planes[i].BytesPerPixel;
+				YUVASourcePlaneTextures->PlaneTextures[i].Dimension = pd.Planes[i].Dimension;
+				const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("IElectraTextureSampleBase_Cnv"), YUVASourcePlaneTextures->PlaneTextures[i].Dimension.X, YUVASourcePlaneTextures->PlaneTextures[i].Dimension.Y, YUVASourcePlaneTextures->PlaneTextures[i].BytesPerPixel == 1 ? PF_G8 : PF_G16);
+				YUVASourcePlaneTextures->PlaneTextures[i].Texture = RHICmdList.CreateTexture(Desc);
+				if (!YUVASourcePlaneTextures->PlaneTextures[i].Texture.IsValid())
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	// We need to have the Y,U,V textures here to continue.
+	if (!YUVASourcePlaneTextures->PlaneTextures[0].Texture.IsValid() || !YUVASourcePlaneTextures->PlaneTextures[1].Texture.IsValid() || !YUVASourcePlaneTextures->PlaneTextures[2].Texture.IsValid())
+	{
+		return false;
+	}
+	// Now we have to copy the plane data across.
+	for(uint32 i=0; i<4; ++i)
+	{
+		const void* SrcAddr = pd.Planes[i].Address;
+		if (SrcAddr)
+		{
+			FUpdateTextureRegion2D Region(0, 0, 0, 0, pd.Planes[i].Dimension.X, pd.Planes[i].Dimension.Y);
+			RHICmdList.UpdateTexture2D(YUVASourcePlaneTextures->PlaneTextures[i].Texture, 0, Region, pd.Planes[i].BytesPerRow, reinterpret_cast<const uint8*>(SrcAddr));
+		}
+	}
+	const bool bHaveAlpha = YUVASourcePlaneTextures->PlaneTextures[3].Texture.IsValid();
+
+	// Create the output texture
+	const FRHITextureCreateDesc Desc =
+		FRHITextureCreateDesc::Create2D(TEXT("ElectraTextureSample"))
+		.SetExtent(pd.Planes[0].Dimension)
+		.SetFormat(!bHaveAlpha ? PF_FloatRGB : PF_FloatRGBA)
+		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::SRVMask);
+	TRefCountPtr<FRHITexture> Texture = RHICmdList.CreateTexture(Desc);
+	check(Texture.IsValid());
+	FRHITexture* RenderTarget = Texture.GetReference();
+	InDstTexture = Texture;
+
+	RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::SRVMask, ERHIAccess::RTV));
+	FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::Load_Store);
+	RHICmdList.BeginRenderPass(RPInfo, TEXT("ConvertYUVtoRGBA"));
+	{
+		// configure media shaders
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+		TShaderMapRef<FYUVPlanesConvertPS> PixelShader(ShaderMap);
+		TShaderMapRef<FYUVAPlanesConvertPS> PixelShaderA(ShaderMap);
+		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
+
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;
+		{
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = !bHaveAlpha ? PixelShader.GetPixelShader() : PixelShaderA.GetPixelShader();
+			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+		}
+
+		// Color space transformation
+		FMatrix44f ColorSpaceMtx;
+		const UE::Color::FColorSpace& DestinationCS = Hints.ColorSpaceOverride.IsSet() ? Hints.ColorSpaceOverride.GetValue() : UE::Color::FColorSpace::GetWorking();
+		if (GetMediaTextureSampleColorConverter() || GetSourceColorSpace().Equals(DestinationCS))
+		{
+			ColorSpaceMtx = FMatrix44f::Identity;
+		}
+		else
+		{
+			// Apply the color space transformation from source to destination.
+			ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(GetSourceColorSpace(), DestinationCS, GetChromaticAdapationMethod()));
+		}
+		const float NormalizationFactor = GetHDRNitsNormalizationFactor();
+		if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
+		{
+			ColorSpaceMtx = ColorSpaceMtx.ApplyScale(NormalizationFactor);
+		}
+
+		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+		if (!bHaveAlpha)
+		{
+			SetShaderParametersLegacyPS(RHICmdList, PixelShader,
+				YUVASourcePlaneTextures->PlaneTextures[0].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[1].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[2].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[0].Dimension,
+				SampleToRgbMtx,
+				GetEncodingType(),
+				ColorSpaceMtx,
+				GetToneMapMethod());
+		}
+		else
+		{
+			SetShaderParametersLegacyPS(RHICmdList, PixelShaderA,
+				YUVASourcePlaneTextures->PlaneTextures[0].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[1].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[2].Texture->GetTexture2D(),
+				YUVASourcePlaneTextures->PlaneTextures[3].Texture->GetTexture2D(),
+				pd.Planes[3].ScaleFactor,
+				YUVASourcePlaneTextures->PlaneTextures[0].Dimension,
+				SampleToRgbMtx,
+				GetEncodingType(),
+				ColorSpaceMtx,
+				GetToneMapMethod());
+		}
+
+		// Draw full size quad to convert the image.
+		RHICmdList.SetViewport(0, 0, 0.0f, YUVASourcePlaneTextures->PlaneTextures[0].Dimension.X, YUVASourcePlaneTextures->PlaneTextures[0].Dimension.Y, 1.0f);
+		FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
+		RHICmdList.SetStreamSource(0, VertexBuffer, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+	}
+	RHICmdList.EndRenderPass();
+	RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics));
+	return true;
 }
 
 
@@ -558,7 +734,21 @@ bool IElectraTextureSampleBase::GetMaxLuminanceLevels(uint16& OutCLL, uint16& Ou
 MediaShaders::EToneMapMethod IElectraTextureSampleBase::GetToneMapMethod() const
 { return MediaShaders::EToneMapMethod::None; }
 
-float IElectraTextureSampleBase::GetSampleDataScale(bool b10Bit) const
+float IElectraTextureSampleBase::GetSampleDataScale() const
 { return 1.0f; }
+
+void IElectraTextureSampleBase::SetYUVAPlaneDesc(TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> InSharedConversionTextures, const FElectraTextureSampleYUVAPlaneDesc& InYUVAPlaneDesc)
+{ }
+
+#if WITH_ENGINE
+IMediaTextureSampleConverter* IElectraTextureSampleBase::GetMediaTextureSampleConverter()
+{ return nullptr; }
+#endif
+
+uint32 IElectraTextureSampleBase::GetConverterInfoFlags() const
+{ return EConverterInfoFlags::ConverterInfoFlags_Default; }
+
+bool IElectraTextureSampleBase::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
+{ return false; }
 
 #endif

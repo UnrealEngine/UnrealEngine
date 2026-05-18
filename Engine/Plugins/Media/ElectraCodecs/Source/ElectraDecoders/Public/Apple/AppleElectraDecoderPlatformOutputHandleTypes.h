@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "PixelFormat.h"
 #include "IElectraTextureSampleEncoding.h"
+#include "ElectraTextureSampleYUVAPlanes.h"
 
 enum class EElectraDecoderPlatformOutputHandleType
 {
-	ImageBuffers			// IElectraDecoderVideoOutputImageBuffers interface
+	ImageBuffers,			// IElectraDecoderVideoOutputImageBuffers interface
+	YUVAPlanes				// IElectraDecoderVideoOutputYUVAPlanes interface
 };
 
 
@@ -45,4 +47,11 @@ public:
 
 	// Returns the n'th image buffer pitch
 	virtual int32 GetBufferPitchByIndex(int32 InBufferIndex) const = 0;
+};
+
+
+class IElectraDecoderVideoOutputYUVAPlanes
+{
+public:
+	virtual TOptional<FElectraTextureSampleYUVAPlaneDesc> GetYUVAPlaneDesc() = 0;
 };

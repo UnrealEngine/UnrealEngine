@@ -25,7 +25,6 @@ struct AHardwareBuffer;
  */
 class FElectraTextureSample final
 	: public IElectraTextureSampleBase
-	, public IMediaTextureSampleConverter
 	, public TSharedFromThis<FElectraTextureSample, ESPMode::ThreadSafe>
 {
 public:

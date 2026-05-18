@@ -31,7 +31,6 @@ class FElectraMediaDecoderOutputBufferPool_DX12;
 
 class FElectraTextureSample final
 	: public IElectraTextureSampleBase
-	, public IMediaTextureSampleConverter
 {
 public:
 
@@ -52,23 +51,16 @@ public:
 
 #if WITH_ENGINE
 	ELECTRASAMPLES_API FRHITexture* GetTexture() const override;
-#endif //WITH_ENGINE
-
 	ELECTRASAMPLES_API IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
+#endif //WITH_ENGINE
 
 #if !UE_SERVER
 	ELECTRASAMPLES_API bool IsReadyForReuse() override;
 	ELECTRASAMPLES_API void ShutdownPoolable() override;
 #endif
 
-//private:
-	ELECTRASAMPLES_API float GetSampleDataScale(bool b10Bit) const override;
-
 	ELECTRASAMPLES_API bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
-	virtual uint32 GetConverterInfoFlags() const
-	{
-		return ConverterInfoFlags_PreprocessOnly;
-	}
+	ELECTRASAMPLES_API uint32 GetConverterInfoFlags() const override;
 
 	ELECTRASAMPLES_API TRefCountPtr<IUnknown> GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled);
 	ELECTRASAMPLES_API TRefCountPtr<IUnknown> GetTextureD3D() const;
@@ -87,6 +79,7 @@ public:
 	{
 		Unknown,
 		Buffer,
+		Planes,
 		SharedTextureDX11,
 		ResourceDX12
 	};

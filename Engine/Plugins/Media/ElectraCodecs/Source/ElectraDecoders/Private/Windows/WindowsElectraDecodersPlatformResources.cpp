@@ -35,6 +35,7 @@ struct FElectraDecodersPlatformResourcesWindows::IDecoderPlatformResource
 	uint32 MaxOutputBuffers = 0;
 
 	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
+	TSharedPtr<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe> SharedYUVAConversionTextures;
 };
 
 FElectraDecodersPlatformResourcesWindows::IDecoderPlatformResource* FElectraDecodersPlatformResourcesWindows::CreatePlatformVideoResource(void* InOwnerHandle, const TMap<FString, FVariant> InOptions)
@@ -519,7 +520,6 @@ static bool SetupOutputTextureSampleFromSharedTexture(FString& OutErrorMessage, 
 
 
 
-
 static bool SetupOutputTextureSampleFromBuffer(FString& OutErrorMessage, TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> InOutTextureSampleToSetup,
 												TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> InBuffer, uint32 InStride,
 												const FIntPoint& InOutputDim, const Electra::FParamDict& InParamDict)
@@ -546,6 +546,46 @@ static bool SetupOutputTextureSampleFromBuffer(FString& OutErrorMessage, TShared
 	return true;
 }
 
+
+
+static bool SetupOutputTextureSampleFromPlanes(FString& OutErrorMessage, TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> InOutTextureSampleToSetup,
+												TSharedPtr<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe>& InOutSharedYUVAConversionTextures,
+												TOptional<FElectraTextureSampleYUVAPlaneDesc> InPlanes, const Electra::FParamDict& InParamDict)
+{
+	if (!InPlanes.IsSet())
+	{
+		OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromPlanes(): No planes provided"));
+		return false;
+	}
+	// Source is separate planes.
+	InOutTextureSampleToSetup->SourceType = FElectraTextureSample::ESourceType::Planes;
+	InOutTextureSampleToSetup->ClearDX11Vars();
+	InOutTextureSampleToSetup->ClearDX12Vars();
+
+	// Initialization. Planes must be set before performing common initialization.
+	const FElectraTextureSampleYUVAPlaneDesc& pd(InPlanes.GetValue());
+	InOutTextureSampleToSetup->SetDim(pd.Planes[0].Dimension);
+	InOutTextureSampleToSetup->SampleDim = pd.Planes[0].Dimension;
+
+	// We need a single set of textures for the YUVA planes to be converted, so we have to create
+	// the managing structure for those here. The textures themselves are only created on demand
+	// during rendering.
+	if (!InOutSharedYUVAConversionTextures.IsValid())
+	{
+		InOutSharedYUVAConversionTextures = MakeShared<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe>();
+	}
+	InOutTextureSampleToSetup->SetYUVAPlaneDesc(InOutSharedYUVAConversionTextures, pd);
+	// With the plane info set initialize the common members.
+	InOutTextureSampleToSetup->InitializeCommon(InParamDict);
+
+	// Finish initialization.
+	if (!InOutTextureSampleToSetup->FinishInitialization())
+	{
+		OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromBuffer(): Unsupported pixel format encoding"));
+		return false;
+	}
+	return true;
+}
 
 
 
@@ -580,8 +620,10 @@ bool FElectraDecodersPlatformResourcesWindows::SetupOutputTextureSample(FString&
 	// Did we get image buffers from the decoder?
 	//
 	IElectraDecoderVideoOutputImageBuffers* ImageBuffers = reinterpret_cast<IElectraDecoderVideoOutputImageBuffers*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::ImageBuffers));
+	IElectraDecoderVideoOutputYUVAPlanes* ImagePlanes = reinterpret_cast<IElectraDecoderVideoOutputYUVAPlanes*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::YUVAPlanes));
 	if (ImageBuffers != nullptr)
 	{
+		InPlatformResource->SharedYUVAConversionTextures.Reset();
 
 		int32 NumImageBuffers = ImageBuffers->GetNumberOfBuffers();
 		check(NumImageBuffers == 1 || NumImageBuffers == 2);
@@ -661,10 +703,19 @@ bool FElectraDecodersPlatformResourcesWindows::SetupOutputTextureSample(FString&
 		}
 	}
 	//
+	// Separate YUV planes?
+	//
+	else if (ImagePlanes != nullptr)
+	{
+		return SetupOutputTextureSampleFromPlanes(OutErrorMessage, InOutTextureSampleToSetup, InPlatformResource->SharedYUVAConversionTextures, ImagePlanes->GetYUVAPlaneDesc(), *InOutBufferPropertes);
+	}
+	//
 	// IMF sample?
 	//
 	else if (InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::MFSample))
 	{
+		InPlatformResource->SharedYUVAConversionTextures.Reset();
+
 		// What type of decoder output do we have here?
 		int32 DXVersion = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(ExtraValues, TEXT("dxversion"), 0);
 		bool bIsSW = !!ElectraDecodersUtil::GetVariantValueSafeI64(ExtraValues, TEXT("sw"), 0);

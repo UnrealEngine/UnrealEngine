@@ -25,6 +25,7 @@ struct FElectraDecodersPlatformResourcesLinux::IDecoderPlatformResource
 	uint32 MaxWidth = 0;
 	uint32 MaxHeight = 0;
 	uint32 MaxOutputBuffers = 0;
+	TSharedPtr<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe> SharedYUVAConversionTextures;
 };
 
 FElectraDecodersPlatformResourcesLinux::IDecoderPlatformResource* FElectraDecodersPlatformResourcesLinux::CreatePlatformVideoResource(void* InOwnerHandle, const TMap<FString, FVariant> InOptions)
@@ -283,7 +284,8 @@ bool FElectraDecodersPlatformResourcesLinux::SetupOutputTextureSample(FString& O
 
 	ILibavDecoderDecodedImage* DecodedImage = reinterpret_cast<ILibavDecoderDecodedImage*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::LibavDecoderDecodedImage));
 	IElectraDecoderVideoOutputImageBuffers* ImageBuffers = !DecodedImage ? reinterpret_cast<IElectraDecoderVideoOutputImageBuffers*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::ImageBuffers)) : nullptr;
-	if (DecodedImage || ImageBuffers)
+	IElectraDecoderVideoOutputYUVAPlanes* ImagePlanes = reinterpret_cast<IElectraDecoderVideoOutputYUVAPlanes*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::YUVAPlanes));
+	if (DecodedImage || ImageBuffers || ImagePlanes)
 	{
 		if (DecodedImage)
 		{
@@ -366,6 +368,40 @@ bool FElectraDecodersPlatformResourcesLinux::SetupOutputTextureSample(FString& O
 				}
 				return true;
 			}
+		}
+		//
+		// Separate YUV planes?
+		//
+		else if (ImagePlanes)
+		{
+			// Initialization. Planes must be set before performing common initialization.
+			TOptional<FElectraTextureSampleYUVAPlaneDesc> InPlanes = ImagePlanes->GetYUVAPlaneDesc();
+			if (!InPlanes.IsSet())
+			{
+				OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromPlanes(): No planes provided"));
+				return false;
+			}
+			const FElectraTextureSampleYUVAPlaneDesc& pd(InPlanes.GetValue());
+			InOutTextureSampleToSetup->SetDim(pd.Planes[0].Dimension);
+
+			// We need a single set of textures for the YUVA planes to be converted, so we have to create
+			// the managing structure for those here. The textures themselves are only created on demand
+			// during rendering.
+			if (!InPlatformResource->SharedYUVAConversionTextures.IsValid())
+			{
+				InPlatformResource->SharedYUVAConversionTextures = MakeShared<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe>();
+			}
+			InOutTextureSampleToSetup->SetYUVAPlaneDesc(InPlatformResource->SharedYUVAConversionTextures, pd);
+			// With the plane info set initialize the common members.
+			InOutTextureSampleToSetup->InitializeCommon(*InOutBufferPropertes);
+
+			// Finish initialization.
+			if (!InOutTextureSampleToSetup->FinishInitialization())
+			{
+				OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSample(): Unsupported pixel format encoding"));
+				return false;
+			}
+			return true;
 		}
 	}
 	OutErrorMessage = TEXT("Unhandled decoder output format");

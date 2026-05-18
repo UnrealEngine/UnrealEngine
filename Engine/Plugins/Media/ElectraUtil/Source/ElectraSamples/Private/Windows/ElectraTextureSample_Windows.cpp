@@ -92,199 +92,210 @@ void FElectraTextureSample::ClearBufferVars()
 
 bool FElectraTextureSample::FinishInitialization()
 {
-	switch(PixelFormat)
+	if (SourceType == ESourceType::Planes)
 	{
-		case PF_NV12:
+		if (!YUVAPlaneDesc.IsSet())
 		{
-			SampleFormat = EMediaTextureSampleFormat::CharNV12;
-			break;
+			return false;
 		}
-		case PF_P010:
+		SampleFormat = YUVAPlaneDesc.GetValue().Planes[0].BitDepth <= 8 ? EMediaTextureSampleFormat::CharBGRA : EMediaTextureSampleFormat::ABGR16;
+	}
+	else
+	{
+		switch(PixelFormat)
 		{
-			SampleFormat = EMediaTextureSampleFormat::P010;
-			break;
-		}
-		case PF_DXT1:
-		{
-			SampleFormat = EMediaTextureSampleFormat::DXT1;
-			break;
-		}
-		case PF_DXT5:
-		{
-			switch(PixelFormatEncoding)
+			case PF_NV12:
 			{
-				case EElectraTextureSamplePixelEncoding::YCoCg:
+				SampleFormat = EMediaTextureSampleFormat::CharNV12;
+				break;
+			}
+			case PF_P010:
+			{
+				SampleFormat = EMediaTextureSampleFormat::P010;
+				break;
+			}
+			case PF_DXT1:
+			{
+				SampleFormat = EMediaTextureSampleFormat::DXT1;
+				break;
+			}
+			case PF_DXT5:
+			{
+				switch(PixelFormatEncoding)
 				{
-					SampleFormat = EMediaTextureSampleFormat::YCoCg_DXT5;
-					break;
+					case EElectraTextureSamplePixelEncoding::YCoCg:
+					{
+						SampleFormat = EMediaTextureSampleFormat::YCoCg_DXT5;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::YCoCg_Alpha:
+					{
+						SampleFormat = EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::DXT5;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
 				}
-				case EElectraTextureSamplePixelEncoding::YCoCg_Alpha:
+				break;
+			}
+			case PF_BC4:
+			{
+				SampleFormat = EMediaTextureSampleFormat::BC4;
+				break;
+			}
+			case PF_A16B16G16R16:
+			{
+				switch(PixelFormatEncoding)
 				{
-					SampleFormat = EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4;
-					break;
+					case EElectraTextureSamplePixelEncoding::CbY0CrY1:
+					{
+						SampleFormat = EMediaTextureSampleFormat::YUVv216;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Y0CbY1Cr:
+					{
+						SampleFormat = EMediaTextureSampleFormat::ShortYUY2;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Y416;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::ARGB_BigEndian:
+					{
+						SampleFormat = EMediaTextureSampleFormat::ARGB16_BIG;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::ABGR16;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
 				}
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::DXT5;
-					break;
-				}
-				default:
+				break;
+			}
+			case PF_R16G16B16A16_UNORM:
+			{
+				if (PixelFormatEncoding != EElectraTextureSamplePixelEncoding::Native)
 				{
 					SampleFormat = EMediaTextureSampleFormat::Undefined;
 					return false;
 				}
+				SampleFormat = EMediaTextureSampleFormat::RGBA16;
+				break;
 			}
-			break;
-		}
-		case PF_BC4:
-		{
-			SampleFormat = EMediaTextureSampleFormat::BC4;
-			break;
-		}
-		case PF_A16B16G16R16:
-		{
-			switch(PixelFormatEncoding)
+			case PF_A32B32G32R32F:
 			{
-				case EElectraTextureSamplePixelEncoding::CbY0CrY1:
+				switch(PixelFormatEncoding)
 				{
-					SampleFormat = EMediaTextureSampleFormat::YUVv216;
-					break;
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::FloatRGBA;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
+					{
+						SampleFormat = EMediaTextureSampleFormat::R4FL;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
 				}
-				case EElectraTextureSamplePixelEncoding::Y0CbY1Cr:
-				{
-					SampleFormat = EMediaTextureSampleFormat::ShortYUY2;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Y416;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::ARGB_BigEndian:
-				{
-					SampleFormat = EMediaTextureSampleFormat::ARGB16_BIG;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::ABGR16;
-					break;
-				}
-				default:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
-				}
+				break;
 			}
-			break;
-		}
-		case PF_R16G16B16A16_UNORM:
-		{
-			if (PixelFormatEncoding != EElectraTextureSamplePixelEncoding::Native)
+			case PF_B8G8R8A8:
 			{
-				SampleFormat = EMediaTextureSampleFormat::Undefined;
+				switch(PixelFormatEncoding)
+				{
+					case EElectraTextureSamplePixelEncoding::CbY0CrY1:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Char2VUY;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Y0CbY1Cr:
+					{
+						SampleFormat = EMediaTextureSampleFormat::CharYUY2;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
+					{
+						SampleFormat = EMediaTextureSampleFormat::CharAYUV;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::CharBGRA;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
+				}
+				break;
+			}
+			case PF_R8G8B8A8:
+			{
+				switch(PixelFormatEncoding)
+				{
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::CharRGBA;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
+				}
+				break;
+			}
+			case PF_A2B10G10R10:
+			{
+				switch(PixelFormatEncoding)
+				{
+					case EElectraTextureSamplePixelEncoding::CbY0CrY1:
+					{
+						SampleFormat = EMediaTextureSampleFormat::YUVv210;
+						break;
+					}
+					case EElectraTextureSamplePixelEncoding::Native:
+					{
+						SampleFormat = EMediaTextureSampleFormat::CharBGR10A2;
+						break;
+					}
+					default:
+					{
+						SampleFormat = EMediaTextureSampleFormat::Undefined;
+						return false;
+					}
+				}
+				break;
+			}
+			default:
+			{
+				check(!"Decoder sample format not supported in Electra texture sample!");
 				return false;
 			}
-			SampleFormat = EMediaTextureSampleFormat::RGBA16;
-			break;
-		}
-		case PF_A32B32G32R32F:
-		{
-			switch(PixelFormatEncoding)
-			{
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::FloatRGBA;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
-				{
-					SampleFormat = EMediaTextureSampleFormat::R4FL;
-					break;
-				}
-				default:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
-				}
-			}
-			break;
-		}
-		case PF_B8G8R8A8:
-		{
-			switch(PixelFormatEncoding)
-			{
-				case EElectraTextureSamplePixelEncoding::CbY0CrY1:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Char2VUY;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::Y0CbY1Cr:
-				{
-					SampleFormat = EMediaTextureSampleFormat::CharYUY2;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::YCbCr_Alpha:
-				{
-					SampleFormat = EMediaTextureSampleFormat::CharAYUV;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::CharBGRA;
-					break;
-				}
-				default:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
-				}
-			}
-			break;
-		}
-		case PF_R8G8B8A8:
-		{
-			switch(PixelFormatEncoding)
-			{
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::CharRGBA;
-					break;
-				}
-				default:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
-				}
-			}
-			break;
-		}
-		case PF_A2B10G10R10:
-		{
-			switch(PixelFormatEncoding)
-			{
-				case EElectraTextureSamplePixelEncoding::CbY0CrY1:
-				{
-					SampleFormat = EMediaTextureSampleFormat::YUVv210;
-					break;
-				}
-				case EElectraTextureSamplePixelEncoding::Native:
-				{
-					SampleFormat = EMediaTextureSampleFormat::CharBGR10A2;
-					break;
-				}
-				default:
-				{
-					SampleFormat = EMediaTextureSampleFormat::Undefined;
-					return false;
-				}
-			}
-			break;
-		}
-		default:
-		{
-			check(!"Decoder sample format not supported in Electra texture sample!");
-			return false;
 		}
 	}
 
@@ -423,13 +434,15 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 
 	return Texture;
 }
-#endif //WITH_ENGINE
-
 
 IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConverter()
 {
-	const bool bHaveTexture = TextureDX11 || TextureDX12;
+	if (SourceType == ESourceType::Planes)
+	{
+		return IElectraTextureSampleBase::GetMediaTextureSampleConverter();
+	}
 
+	const bool bHaveTexture = TextureDX11 || TextureDX12;
 	// DXT5 & BC4 combo-data in CPU side buffer?
 	if (!bHaveTexture && SampleFormat == EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4)
 	{
@@ -438,6 +451,7 @@ IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConver
 	// All other versions might need SW fallback - check if we have a real texture as source -> converter needed
 	return bHaveTexture ? this : nullptr;
 }
+#endif //WITH_ENGINE
 
 
 #ifdef ELECTRA_HAVE_DX11
@@ -530,6 +544,11 @@ struct FRHICommandCopyResourceDX11 final : public FRHICommand<FRHICommandCopyRes
 };
 #endif
 
+uint32 FElectraTextureSample::GetConverterInfoFlags() const
+{
+	return SourceType == ESourceType::Planes ? IElectraTextureSampleBase::GetConverterInfoFlags() : ConverterInfoFlags_PreprocessOnly;
+}
+
 /**
  * "Converter" for textures - here: a copy from the decoder owned texture (possibly in another device) into a RHI one (as prep for the real conversion to RGB etc.)
  */
@@ -538,6 +557,12 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	LLM_SCOPE(ELLMTag::MediaStreaming);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaWinDecoder_Convert, "MediaWinDecoder_Convert");
+
+	// Plane source to be converted by base class.
+	if (SourceType == ESourceType::Planes)
+	{
+		return IElectraTextureSampleBase::Convert(RHICmdList, InDstTexture, Hints);
+	}
 
 	// Is this YCoCg data?
 	if (SampleFormat == EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4)
@@ -693,12 +718,6 @@ uint32 FElectraTextureSample::GetStride() const
 EMediaTextureSampleFormat FElectraTextureSample::GetFormat() const
 {
 	return SampleFormat;
-}
-
-
-float FElectraTextureSample::GetSampleDataScale(bool b10Bit) const
-{
-	return IElectraTextureSampleBase::GetSampleDataScale(b10Bit);
 }
 
 

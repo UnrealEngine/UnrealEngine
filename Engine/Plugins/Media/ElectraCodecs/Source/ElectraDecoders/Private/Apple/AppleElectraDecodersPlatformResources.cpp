@@ -15,6 +15,12 @@
 
 #include "IMetalDynamicRHI.h"
 
+struct FElectraDecodersPlatformResourcesApple::IDecoderPlatformResource
+{
+	TSharedPtr<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe> SharedYUVAConversionTextures;
+};
+
+
 bool FElectraDecodersPlatformResourcesApple::GetMetalDevice(void** OutMetalDevice)
 {
     *OutMetalDevice = nullptr;
@@ -33,16 +39,21 @@ bool FElectraDecodersPlatformResourcesApple::GetMetalDevice(void** OutMetalDevic
 
 FElectraDecodersPlatformResourcesApple::IDecoderPlatformResource* FElectraDecodersPlatformResourcesApple::CreatePlatformVideoResource(void* InOwnerHandle, const TMap<FString, FVariant> InOptions)
 {
-	return nullptr;
+	IDecoderPlatformResource* pr = new IDecoderPlatformResource;
+	return pr;
 }
 
 void FElectraDecodersPlatformResourcesApple::ReleasePlatformVideoResource(void* InOwnerHandle, FElectraDecodersPlatformResourcesApple::IDecoderPlatformResource* InHandleToRelease)
 {
+	if (InHandleToRelease)
+	{
+		delete InHandleToRelease;
+	}
 }
 
 bool FElectraDecodersPlatformResourcesApple::SetupOutputTextureSample(FString& OutErrorMessage, TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> InOutTextureSampleToSetup, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, TSharedPtr<Electra::FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, FElectraDecodersPlatformResourcesApple::IDecoderPlatformResource* InPlatformResource)
 {
-	if (!InOutTextureSampleToSetup.IsValid() || !InDecoderOutput.IsValid() || !InOutBufferPropertes.IsValid())// || !InPlatformResource)
+	if (!InOutTextureSampleToSetup.IsValid() || !InDecoderOutput.IsValid() || !InOutBufferPropertes.IsValid() || !InPlatformResource)
 	{
 		OutErrorMessage = TEXT("Bad parameter");
 		return false;
@@ -67,6 +78,7 @@ bool FElectraDecodersPlatformResourcesApple::SetupOutputTextureSample(FString& O
 	InOutBufferPropertes->Set(IDecoderOutputOptionNames::PixelDataScale, Electra::FVariantValue((double)ElectraDecodersUtil::GetVariantValueSafeDouble(ExtraValues, TEXT("pix_datascale"), 1.0)));
 
 	IElectraDecoderVideoOutputImageBuffers* ImageBuffers = reinterpret_cast<IElectraDecoderVideoOutputImageBuffers*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::ImageBuffers));
+	IElectraDecoderVideoOutputYUVAPlanes* ImagePlanes = reinterpret_cast<IElectraDecoderVideoOutputYUVAPlanes*>(InDecoderOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::YUVAPlanes));
 	if (ImageBuffers && ImageBuffers->GetNumberOfBuffers() == 1)
 	{
 		EPixelFormat PixFmt = ImageBuffers->GetBufferFormatByIndex(0);
@@ -121,6 +133,40 @@ bool FElectraDecodersPlatformResourcesApple::SetupOutputTextureSample(FString& O
 			}
 			return true;
 		}
+	}
+	//
+	// Separate YUV planes?
+	//
+	else if (ImagePlanes != nullptr)
+	{
+		// Initialization. Planes must be set before performing common initialization.
+		TOptional<FElectraTextureSampleYUVAPlaneDesc> InPlanes = ImagePlanes->GetYUVAPlaneDesc();
+		if (!InPlanes.IsSet())
+		{
+			OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromPlanes(): No planes provided"));
+			return false;
+		}
+		const FElectraTextureSampleYUVAPlaneDesc& pd(InPlanes.GetValue());
+		InOutTextureSampleToSetup->SetDim(pd.Planes[0].Dimension);
+
+		// We need a single set of textures for the YUVA planes to be converted, so we have to create
+		// the managing structure for those here. The textures themselves are only created on demand
+		// during rendering.
+		if (!InPlatformResource->SharedYUVAConversionTextures.IsValid())
+		{
+			InPlatformResource->SharedYUVAConversionTextures = MakeShared<IElectraTextureSampleBase::FYUVASourcePlaneTextures, ESPMode::ThreadSafe>();
+		}
+		InOutTextureSampleToSetup->SetYUVAPlaneDesc(InPlatformResource->SharedYUVAConversionTextures, pd);
+		// With the plane info set initialize the common members.
+		InOutTextureSampleToSetup->InitializeCommon(*InOutBufferPropertes);
+
+		// Finish initialization.
+		if (!InOutTextureSampleToSetup->FinishInitialization())
+		{
+			OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSample(): Unsupported pixel format encoding"));
+			return false;
+		}
+		return true;
 	}
 	OutErrorMessage = TEXT("Unhandled decoder output format");
 	return false;

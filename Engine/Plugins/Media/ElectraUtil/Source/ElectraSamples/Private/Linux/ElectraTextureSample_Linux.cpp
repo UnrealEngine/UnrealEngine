@@ -29,11 +29,6 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 	return nullptr;
 }
 
-IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConverter()
-{
-	return nullptr;
-}
-
 #if !UE_SERVER
 void FElectraTextureSample::ShutdownPoolable()
 {
@@ -48,6 +43,12 @@ void FElectraTextureSample::ShutdownPoolable()
 
 bool FElectraTextureSample::FinishInitialization()
 {
+	if (YUVAPlaneDesc.IsSet())
+	{
+		SampleFormat = YUVAPlaneDesc.GetValue().Planes[0].BitDepth <= 8 ? EMediaTextureSampleFormat::CharBGRA : EMediaTextureSampleFormat::ABGR16;
+		return IElectraTextureSampleBase::FinishInitialization();
+	}
+
 	switch(PixelFormat)
 	{
 		case PF_NV12:

@@ -20,7 +20,6 @@ class FElectraMediaTexConvApple;
 
 class ELECTRASAMPLES_API FElectraTextureSample final
 	: public IElectraTextureSampleBase
-    , public IMediaTextureSampleConverter
 {
 public:
 	FElectraTextureSample(const TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe>& InTexConv);
