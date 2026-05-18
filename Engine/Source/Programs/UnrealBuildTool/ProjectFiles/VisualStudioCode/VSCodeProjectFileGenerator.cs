@@ -1732,8 +1732,8 @@ namespace UnrealBuildTool
 
 			WorkspaceFile.BeginObject("settings");
 			{
-				// disable autodetect for typescript files to workaround slowdown in vscode as a result of parsing all files
-				WorkspaceFile.AddField("typescript.tsc.autoDetect", "off");
+				// disable autodetect for javascript/typescript files to workaround slowdown in vscode as a result of parsing all files
+				WorkspaceFile.AddField("js/ts.tsc.autoDetect", "off");
 				// disable npm script autodetect to avoid lag populating tasks list 
 				WorkspaceFile.AddField("npm.autoDetect", "off");
 				// set environment variables so correct dotnet is used
