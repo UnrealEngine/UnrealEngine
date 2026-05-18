@@ -18,6 +18,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationClothVertexFaceSpringConfigNode)
 
+#define LOCTEXT_NAMESPACE "SimulationClothVertexFaceSpringConfigNode"
+
 namespace UE::Chaos::ClothAsset::Private
 {
 	struct FVertexFaceConstraint
@@ -656,6 +658,21 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::EvaluateClothCol
 	using namespace UE::Chaos::ClothAsset;
 	Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
 
+	auto CheckVertexIndicesValidity = [](const TArray<TArray<int32>>& IndicesArray, const int32 VertexCount) -> bool
+		{
+			for (const TArray<int32>& Indices : IndicesArray)
+			{
+				for (const int32& Index : Indices)
+				{
+					if (Index < 0 || Index >= VertexCount)
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		};
+
 	FCollectionClothFacade ClothFacade(ClothCollection);
 	if (ClothFacade.IsValid() && SpringFacade.IsValid())
 	{
@@ -673,6 +690,20 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::EvaluateClothCol
 			SourceIndicesArray[Index] = { SourceVertices[Index] };
 			TargetIndicesArray[Index] = { TargetVertices[Index][0], TargetVertices[Index][1], TargetVertices[Index][2] };
 			TargetWeightsArray[Index] = { TargetWeights[Index][0], TargetWeights[Index][1], TargetWeights[Index][2] };
+		}
+
+		const bool bSourceIndicesAreValid = CheckVertexIndicesValidity(SourceIndicesArray, ClothFacade.GetNumSimVertices3D());
+		if (!bSourceIndicesAreValid)
+		{
+			Context.Error(LOCTEXT("VertexFaceSpring_InvalidSourceIndices", "invalid source indices detected, ignoring constraints, please regenerate constraints as the topology of the sim mesh may have changed"), this);
+			return;
+		}
+
+		const bool bTargetIndicesAreValid = CheckVertexIndicesValidity(TargetIndicesArray, ClothFacade.GetNumSimVertices3D());
+		if (!bTargetIndicesAreValid)
+		{
+			Context.Error(LOCTEXT("VertexFaceSpring_InvalidTargetIndices", "invalid target indices detected, ignoring constraints, please regenerate constraints as the topology of the sim mesh may have changed"), this);
+			return;
 		}
 
 		const FString ConstraintName = bUseTetRepulsionConstraints ? TEXT("VertexFaceRepulsionConstraint") : TEXT("VertexFaceSpringConstraint");
@@ -806,3 +837,5 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::CreateConstraint
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

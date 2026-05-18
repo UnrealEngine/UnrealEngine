@@ -12,6 +12,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationClothVertexSpringConfigNode)
 
+
+#define LOCTEXT_NAMESPACE "SimulationClothVertexSpringConfigNode"
+
 namespace UE::Chaos::ClothAsset::Private
 {
 	static void AppendConstraintsSourceToClosestTarget(const TSet<int32>& SourceVertices, const TSet<int32>& TargetVertices, const TConstArrayView<FVector3f>& Positions, TSet<FIntVector2>& Constraints)
@@ -260,9 +263,32 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode::EvaluateClothCollect
 	using namespace UE::Chaos::ClothAsset;
 	Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
 
+	auto CheckVertexIndicesValidity = [](const TArray<FIntVector2>& IndexPairs, int32 VertexCount)
+		{
+			for (const FIntVector2& IndexPair : IndexPairs)
+			{
+				if (IndexPair[0] < 0 || IndexPair[0] >= VertexCount)
+				{
+					return false;
+				}
+				if (IndexPair[1] < 0 || IndexPair[1] >= VertexCount)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
 	FCollectionClothFacade ClothFacade(ClothCollection);
 	if (ClothFacade.IsValid() && SpringFacade.IsValid())
 	{
+		const bool bVertexIndicesAreValid = CheckVertexIndicesValidity(ConstraintVertices, ClothFacade.GetNumSimVertices3D());
+		if (!bVertexIndicesAreValid)
+		{
+			Context.Error(LOCTEXT("VertexSpring_InvalidVertexIndices", "invalid vertex indices detected, ignoring constraints, please regenerate constraints as the topology of the sim mesh may have changed"), this);
+			return;
+		}
+
 		const int32 NumConstraints = FMath::Min(ConstraintVertices.Num(), RestLengths.Num());
 
 		// Try to find existing constraint of this type.
@@ -370,3 +396,5 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode::CreateConstraints(UE
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 
