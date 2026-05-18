@@ -1716,6 +1716,11 @@ FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromResource(EPixelFormat Fo
 #if PLATFORM_ANDROID
 FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AHardwareBuffer* HardwareBuffer)
 {
+	return RHICreateTexture2DFromAndroidHardwareBuffer(HardwareBuffer, PF_Unknown, ETextureCreateFlags::External);
+}
+
+FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AHardwareBuffer* HardwareBuffer, EPixelFormat Format, ETextureCreateFlags Flags)
+{
 	check(HardwareBuffer);
 
 	AHardwareBuffer_Desc HardwareBufferDesc;
@@ -1723,8 +1728,8 @@ FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AH
 	check((HardwareBufferDesc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) != 0);
 
 	const FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2D(TEXT("VulkanTexture2DFromAndroidHardwareBuffer"), HardwareBufferDesc.width, HardwareBufferDesc.height, PF_Unknown)
-		.SetFlags(ETextureCreateFlags::External)
+		FRHITextureCreateDesc::Create2D(TEXT("VulkanTexture2DFromAndroidHardwareBuffer"), HardwareBufferDesc.width, HardwareBufferDesc.height, Format)
+		.SetFlags(Flags)
 		.DetermineInititialState();
 
 	return new FVulkanTexture(*Device, Desc, HardwareBufferDesc, HardwareBuffer);

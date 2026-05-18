@@ -22,15 +22,31 @@
 #include "Templates/SharedPointer.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "WebBrowserTextureSample.h"
+#include "AndroidWebBrowserTextureSample.h"
 #include "WebBrowserModule.h"
 #include "IWebBrowserSingleton.h"
 #include "Misc/ConfigCacheIni.h"
+#include "IVulkanDynamicRHI.h"
+
+#include <android/hardware_buffer.h>
+#include <android/hardware_buffer_jni.h>
 
 // For UrlDecode
 #include "Http.h"
 
 FCriticalSection SAndroidWebBrowserWidget::WebControlsCS;
 TMap<int64, TWeakPtr<SAndroidWebBrowserWidget>> SAndroidWebBrowserWidget::AllWebControls;
+
+jclass FAndroidWebBrowserTextureSample::CachedFrameDataClass = nullptr;
+jmethodID FAndroidWebBrowserTextureSample::CachedReleaseMethod = nullptr;
+jfieldID FAndroidWebBrowserTextureSample::CachedHardwareBufferField = nullptr;
+
+int32 AndroidWebBrowserCaptureMode = 0;
+static FAutoConsoleVariableRef CVarAndroidWebBrowserCaptureMode(
+	TEXT("Android.WebBrowserCaptureMode"),
+	AndroidWebBrowserCaptureMode,
+	TEXT("WebView frame capture mode. 0=Auto (default), 1=BitmapCopy, 2=SurfaceTextureCopy, 3=HardwareBufferCopy"),
+	ECVF_ReadOnly);
 
 TSharedPtr<SAndroidWebBrowserWidget> SAndroidWebBrowserWidget::GetWidgetPtr(JNIEnv* JEnv, jobject Jobj)
 {
@@ -107,6 +123,34 @@ SAndroidWebBrowserWidget::~SAndroidWebBrowserWidget()
 	AllWebControls.Remove(reinterpret_cast<int64>(this));
 }
 
+void SAndroidWebBrowserWidget::SelectCaptureMode()
+{
+	switch (CaptureMode)
+	{
+	case EWebViewCaptureMode::BitmapCopy:
+	case EWebViewCaptureMode::SurfaceTextureCopy:
+		break;
+	case EWebViewCaptureMode::HardwareBufferCopy:
+		if (!FAndroidMisc::ShouldUseVulkan() || !FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+		{
+			CaptureMode = EWebViewCaptureMode::SurfaceTextureCopy; // fall back to BitmapRendererLegacy
+		}
+		break;
+	default:
+		if (FAndroidMisc::ShouldUseVulkan() && FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+		{
+			CaptureMode = EWebViewCaptureMode::HardwareBufferCopy;
+		}
+		else
+		{
+			CaptureMode = EWebViewCaptureMode::SurfaceTextureCopy; // fall back to BitmapRendererLegacy
+		}
+		break;
+	}
+
+	UE_LOGF(LogAndroid, Log, "AndroidWebBrowserWidget - CaptureMode is set to %d", (int32)CaptureMode);
+}
+
 void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 {
 	{
@@ -117,7 +161,6 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	WebBrowserWindowPtr = Args._WebBrowserWindow;
 	IsAndroid3DBrowser = true;
 
-	bShouldUseBitmapRender = false;
 	bMouseCapture = false;
 
 	HistorySize = 0;
@@ -133,10 +176,13 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	bool bEnableFloatingCloseButton = false;
 	GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
 
-	JavaWebBrowser = MakeShared<FJavaAndroidWebBrowser, ESPMode::ThreadSafe>(false, FAndroidMisc::ShouldUseVulkan(), viewportSize.X, viewportSize.Y,
-		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, bShouldUseBitmapRender, Args._UserAgentApplication, bEnableFloatingCloseButton, Args._EnablePaymentRequest);
+	CaptureMode = static_cast<EWebViewCaptureMode>(AndroidWebBrowserCaptureMode);
+	SelectCaptureMode();
 
-	TextureSamplePool = new FWebBrowserTextureSamplePool();
+	JavaWebBrowser = MakeShared<FJavaAndroidWebBrowser, ESPMode::ThreadSafe>(false, FAndroidMisc::ShouldUseVulkan(), viewportSize.X, viewportSize.Y,
+		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, static_cast<int32>(CaptureMode), Args._UserAgentApplication, bEnableFloatingCloseButton, Args._EnablePaymentRequest);
+
+	TextureSamplePool = new FAndroidWebBrowserTextureSamplePool();
 	WebBrowserTextureSamplesQueue = MakeShared<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe>();
 	WebBrowserTexture = nullptr;
 	WebBrowserMaterial = nullptr;
@@ -277,12 +323,64 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 			{
 				TWeakPtr<FJavaAndroidWebBrowser, ESPMode::ThreadSafe> JavaWebBrowserPtr;
 				TWeakPtr<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe> WebBrowserTextureSampleQueuePtr;
-				TSharedRef<FWebBrowserTextureSample, ESPMode::ThreadSafe> NewTextureSamplePtr;
+				TSharedRef<FAndroidWebBrowserTextureSample, ESPMode::ThreadSafe> NewTextureSamplePtr;
 				int32 SampleCount;
 			}
 			WriteWebBrowserParams = { JavaWebBrowser, WebBrowserTextureSamplesQueue, NewTextureSample, (int32)(viewportSize.X * viewportSize.Y * sizeof(int32)) };
 
-			if (bShouldUseBitmapRender)
+			if (CaptureMode == EWebViewCaptureMode::HardwareBufferCopy)
+			{
+				ENQUEUE_RENDER_COMMAND(WriteAndroidWebBrowser)(
+					[Params = WriteWebBrowserParams](FRHICommandListImmediate& RHICmdList)
+					{
+						auto PinnedJavaWebBrowser = Params.JavaWebBrowserPtr.Pin();
+						auto PinnedSamples = Params.WebBrowserTextureSampleQueuePtr.Pin();
+
+						if (!PinnedJavaWebBrowser.IsValid() || !PinnedSamples.IsValid())
+						{
+							return;
+						}
+
+						jobject FrameDataObj = PinnedJavaWebBrowser->GetVideoLastMediaFrameData();
+						if (FrameDataObj == nullptr)
+						{
+							return;
+						}
+
+						Params.NewTextureSamplePtr->InitializeFrameData(FrameDataObj);
+
+						jobject HWBObj = Params.NewTextureSamplePtr->ExtractHardwareBuffer();
+
+						if (HWBObj != nullptr)
+						{
+							JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
+							AHardwareBuffer* HWB = AHardwareBuffer_fromHardwareBuffer(JEnv, HWBObj);
+							if (HWB != nullptr)
+							{
+								AHardwareBuffer_acquire(HWB);
+
+								IVulkanDynamicRHI* RHI = GetIVulkanDynamicRHI();
+								FTextureRHIRef ImportedTexture = RHI->RHICreateTexture2DFromAndroidHardwareBuffer(HWB, PF_R8G8B8A8, ETextureCreateFlags::External | ETextureCreateFlags::SRGB);
+
+								if (ImportedTexture.IsValid())
+								{
+									Params.NewTextureSamplePtr->SetTexture(ImportedTexture);
+								}
+
+								AHardwareBuffer_release(HWB);
+							}
+							JEnv->DeleteLocalRef(HWBObj);
+						}
+
+						TRefCountPtr<FRHIGPUFence> Fence = RHICreateGPUFence(TEXT("WebBrowserHardwareBuffer"));
+						RHICmdList.WriteGPUFence(Fence);
+						Params.NewTextureSamplePtr->SetGPUFence(Fence);
+
+						PinnedSamples->RequestFlush();
+						PinnedSamples->Enqueue(Params.NewTextureSamplePtr);
+					});
+			}
+			else if (CaptureMode == EWebViewCaptureMode::BitmapCopy)
 			{
 				ENQUEUE_RENDER_COMMAND(WriteAndroidWebBrowser)(
 					[Params = WriteWebBrowserParams](FRHICommandListImmediate& RHICmdList)
@@ -307,7 +405,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 						PinnedSamples->Enqueue(Params.NewTextureSamplePtr);
 					});
 			}
-			else
+			else if (CaptureMode == EWebViewCaptureMode::SurfaceTextureCopy)
 			{
 				ENQUEUE_RENDER_COMMAND(WriteAndroidWebBrowser)(
 					[Params = WriteWebBrowserParams](FRHICommandListImmediate& RHICmdList)
@@ -427,7 +525,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 			{
 				TWeakPtr<FJavaAndroidWebBrowser, ESPMode::ThreadSafe> JavaWebBrowserPtr;
 				TWeakPtr<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe> WebBrowserTextureSampleQueuePtr;
-				TSharedRef<FWebBrowserTextureSample, ESPMode::ThreadSafe> NewTextureSamplePtr;
+				TSharedRef<FAndroidWebBrowserTextureSample, ESPMode::ThreadSafe> NewTextureSamplePtr;
 				int32 SampleCount;
 			}
 			WriteWebBrowserParams = { JavaWebBrowser, WebBrowserTextureSamplesQueue, NewTextureSample, (int32)(viewportSize.X * viewportSize.Y * sizeof(int32)) };

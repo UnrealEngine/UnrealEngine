@@ -232,6 +232,7 @@ private:
 
 #if WITH_ENGINE
 
+protected:
 	/** Texture resource. */
 	TRefCountPtr<FRHITexture> Texture;
 

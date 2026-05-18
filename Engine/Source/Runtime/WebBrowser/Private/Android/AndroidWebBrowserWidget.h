@@ -23,7 +23,7 @@
 #include <jni.h>
 
 class UMaterialExpressionTextureSample;
-class FWebBrowserTextureSamplePool;
+class FAndroidWebBrowserTextureSamplePool;
 
 class SAndroidWebBrowserWidget : public SViewport
 {
@@ -118,8 +118,17 @@ private:
 	/** Enable 3D appearance for Android. */
 	bool IsAndroid3DBrowser;
 
-	/** Should use bitmap rendering for 3D. */
-	bool bShouldUseBitmapRender;
+	enum EWebViewCaptureMode
+	{
+		Invalid,                // Default — SelectCaptureMode() auto-resolves (Vulkan only)
+		BitmapCopy,             // Direct webView.draw() to Bitmap, CPU copy
+		SurfaceTextureCopy,     // BitmapRenderer + SurfaceTexture → ByteBuffer CPU copy
+		HardwareBufferCopy      // BitmapRenderer + ImageReader → HardwareBuffer import
+	};
+
+	EWebViewCaptureMode CaptureMode;
+
+	void SelectCaptureMode();
 
 	/** Mouse captured */
 	bool bMouseCapture;
@@ -140,7 +149,7 @@ private:
 	TSharedPtr<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe> WebBrowserTextureSamplesQueue;
 
 	/** Texture sample object pool. */
-	FWebBrowserTextureSamplePool* TextureSamplePool;
+	FAndroidWebBrowserTextureSamplePool* TextureSamplePool;
 };
 
 #endif // USE_ANDROID_JNI
