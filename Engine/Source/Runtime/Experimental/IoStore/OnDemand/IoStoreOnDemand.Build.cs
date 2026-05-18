@@ -6,17 +6,17 @@ public class IoStoreOnDemand : ModuleRules
 {
 	public IoStoreOnDemand(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.Add("Core");
-		PublicDependencyModuleNames.Add("IoStoreOnDemandCore");
-		PublicDependencyModuleNames.Add("TraceLog");
-		PublicDependencyModuleNames.Add("DownlinkBandwidthManager");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Analytics",
+				"Core",
 				"CoreUObject",
+				"DownlinkBandwidthManager",
 				"IndexedCacheStorage",
 				"IoStoreHttpClient",
+				"IoStoreOnDemandCore",
 				"Json",
+				"TraceLog"
 			}
 		);
 
