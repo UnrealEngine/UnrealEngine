@@ -93,6 +93,14 @@ SObjectTableTreeView::SObjectTableTreeView()
 
 SObjectTableTreeView::~SObjectTableTreeView()
 {
+	TArray<IObjectProfilerExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IObjectProfilerExtender>(ObjectProfilerExtenderFeatureName);
+	for (IObjectProfilerExtender* Extender : Extenders)
+	{
+		if (Extender)
+		{
+			Extender->OnEndSession(*this);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -111,6 +119,15 @@ void SObjectTableTreeView::Construct(const FArguments& InArgs)
 	ApplyViewPreset(*(*GetAvailableViewPresets())[0]);
 
 	UpdateSelectionStatsText();
+
+	TArray<IObjectProfilerExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IObjectProfilerExtender>(ObjectProfilerExtenderFeatureName);
+	for (IObjectProfilerExtender* Extender : Extenders)
+	{
+		if (Extender)
+		{
+			Extender->OnBeginSession(*this);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -581,6 +598,17 @@ void SObjectTableTreeView::ToggleObjectDetailsViewVisibility()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Filters
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::SetHideObjectsExternalToProject(bool bHide)
+{
+	if (bHideObjectsExternalToProject != bHide)
+	{
+		bHideObjectsExternalToProject = bHide;
+		OnNodeFilteringChanged();
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
@@ -1647,7 +1675,7 @@ void SObjectTableTreeView::UpdateBannerText()
 {
 	if (bHideObjectsExternalToProject && FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
 	{
-		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide objects External to the Project' from the filter configurator.");
+		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");
 		return;
 	}
 
