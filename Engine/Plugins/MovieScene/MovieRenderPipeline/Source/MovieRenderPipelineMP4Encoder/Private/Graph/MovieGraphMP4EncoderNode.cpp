@@ -48,7 +48,7 @@ FLinearColor UMovieGraphMP4EncoderNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphMP4EncoderNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon Icon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return Icon;

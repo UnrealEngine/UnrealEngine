@@ -41,7 +41,7 @@ FLinearColor UMovieGraphRenderLayerNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphRenderLayerNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon RenderLayerIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.DataLayers");
+	static const FSlateIcon RenderLayerIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderLayer");
 
 	OutColor = FLinearColor::White;
 	return RenderLayerIcon;

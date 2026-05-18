@@ -338,7 +338,14 @@ TSharedRef<SWidget> SMoviePipelineQueuePanel::MakeToolbar()
 			NAME_None,
 			TAttribute<FText>::CreateSP(this, &SMoviePipelineQueuePanel::GetRenderButtonLabel),
 			LOCTEXT("RenderQueue_Tooltip", "Render the current queue using the selected render mode."),
-			FSlateIcon(FMovieRenderPipelineStyle::Get().GetStyleSetName(), "MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode"));
+			TAttribute<FSlateIcon>::CreateLambda([this]
+			{
+				return FSlateIcon(
+					FMovieRenderPipelineStyle::Get().GetStyleSetName(),
+					ShouldRenderLocal()
+						? "MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode"
+						: "MovieRenderPipeline.Icon.RenderRemote");
+			}));
 		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 
 		ToolbarBuilder.AddComboButton(
