@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -283,6 +282,7 @@ namespace UnrealBuildTool
 				optimizationLevel: OptimizationLevel.Release,
 #endif
 				warningLevel: 4,
+				deterministic: true,
 				assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default,
 				reportSuppressedDiagnostics: true
 			);
@@ -296,10 +296,11 @@ namespace UnrealBuildTool
 
 			{
 				using FileStream AssemblyStream = FileReference.Open(OutputAssemblyPath, FileMode.Create);
-				using FileStream? PdbStream = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? FileReference.Open(OutputAssemblyPath.ChangeExtension(".pdb"), FileMode.Create) : null;
+				using FileStream PdbStream = FileReference.Open(OutputAssemblyPath.ChangeExtension(".pdb"), FileMode.Create);
 
 				EmitOptions EmitOptions = new(
-					includePrivateMembers: true
+					includePrivateMembers: true,
+					debugInformationFormat: DebugInformationFormat.PortablePdb
 				);
 
 				EmitResult Result = Compilation.Emit(
@@ -314,7 +315,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Assembly.LoadFile(OutputAssemblyPath.FullName);
+			return Assembly.LoadFrom(OutputAssemblyPath.FullName);
 		}
 
 		/// <summary>
@@ -349,7 +350,7 @@ namespace UnrealBuildTool
 				try
 				{
 					// Load the previously-compiled assembly from disk
-					CompiledAssembly = Assembly.LoadFile(OutputAssemblyPath.FullName);
+					CompiledAssembly = Assembly.LoadFrom(OutputAssemblyPath.FullName);
 				}
 				catch (FileLoadException Ex)
 				{
