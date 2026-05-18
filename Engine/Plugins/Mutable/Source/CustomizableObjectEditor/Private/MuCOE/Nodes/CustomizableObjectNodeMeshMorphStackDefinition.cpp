@@ -23,64 +23,33 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::BackwardsCompatibleFixup(i
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackDefinition_RemovedMorphAutoPopulate)
 	{
-		// Correct the name of the Mesh Morph pin from "Stack" to "Morph Stack"
 		{
+			// Remove the MeshPin as we are no longer going to use it
+			if (UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
+			{		
+				// At this point the pin should be safe to remove
+				Super::CustomRemovePin(*MeshPin);
+			}
+		
 			auto RemappingFunctionToFixMorphStackPinName = [&](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* Remapper) -> void
 			{
-				CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"));
-		
-				for (int32 i = 0; i < MorphNames_DEPRECATED.Num(); ++i)
-				{
-					FString PinName = MorphNames_DEPRECATED[i] + FString("_Morph");
-					CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(MorphNames_DEPRECATED[i]));
-				}
-
-				// Output pins (we want to spawn this pin again with the ByPosition remapping to replace the old one with this new one with the new friendly name)
-				CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
-			};
-			
-			FixupReconstructPins(CreateRemapPinsByPosition(), RemappingFunctionToFixMorphStackPinName);
-		}
-
-		// Remove the MeshPin as we are no longer going to use it
-		{
-			auto RemappingFunctionToRemoveInputMeshPin = [&](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* Remapper) -> void
-			{
-				// Morph pins without the skeletal mesh pin
-				for (int32 i = 0; i < MorphNames_DEPRECATED.Num(); ++i)
-				{
-					FString PinName = MorphNames_DEPRECATED[i] + FString("_Morph");
-					CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(MorphNames_DEPRECATED[i]));
-				}
-
-				// Output pins
-				CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
-			};
-			
-			FixupReconstructPins(CreateRemapPinsByName(), RemappingFunctionToRemoveInputMeshPin);
-		}
-		
-		// now change the input morph pins so they get the name of the morph stored into the pindata
-		{
-			auto RemappingFunctionForMorphTargetPins = [&](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* Remapper) -> void
-			{
-				// Morph targets
+				// Change the structure of the data in the Morph target pins so they no longer hold the name of the morph on the pinname but on its pindata
 				check(MorphTargetPinReferences.IsEmpty());
 				for (int32 MorphNameIndex = 0; MorphNameIndex < MorphNames_DEPRECATED.Num(); ++MorphNameIndex)
 				{
 					UCONodeMeshMorphStackDefinitionPinData* MorphTargetPinData = NewObject<UCONodeMeshMorphStackDefinitionPinData>(this);
 					MorphTargetPinData->TargetMorphName = *MorphNames_DEPRECATED[MorphNameIndex];
-	
+
 					const FString PinName = FString("Target");
 					UEdGraphPin* MorphPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(PinName), MorphTargetPinData);
 					MorphTargetPinReferences.Add(MorphPin);
 				}
-				
-				// Output pins
+			
+				// Correct the name of the Mesh Morph pin from "Stack" to "Morph Stack" 
 				CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
 			};
-		
-			FixupReconstructPins(CreateRemapPinsByPosition(), RemappingFunctionForMorphTargetPins);
+			
+			FixupReconstructPins(CreateRemapPinsByPosition(), RemappingFunctionToFixMorphStackPinName);
 		}
 	}
 	
