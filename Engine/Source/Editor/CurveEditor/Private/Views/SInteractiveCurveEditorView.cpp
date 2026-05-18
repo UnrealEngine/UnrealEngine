@@ -1735,17 +1735,16 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 
 		return FReply::Handled().PreventThrottling();
 	}
+	// Alt RMB always Zoom Timeline
+	else if (MouseEvent.IsAltDown() && MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
+	{
+		DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
+		DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
+		return FReply::Handled();
+	}
 	else if (CurveEditor->GetSettings()->AllowMousePan(MouseEvent))
 	{
-		// Zoom Timeline
-		if (MouseEvent.IsAltDown())
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
-			return FReply::Handled();
-		}
-		// Pan Timeline if we have flexible output bounds
-		else if (!bFixedOutputBounds)
+		if (!bFixedOutputBounds)
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanView>(CurveEditor.Get(), SharedThis(this));
