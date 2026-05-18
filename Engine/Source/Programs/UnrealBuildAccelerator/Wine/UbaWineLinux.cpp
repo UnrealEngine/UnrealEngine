@@ -80,6 +80,7 @@ int UnixKillTcpHogs(unsigned short port)
 #define UBA_ASSERT(...)
 #define UBA_ASSERTF(...) 
 #define UBA_FM_STRING_TYPE wchar_t
+#define UBA_USE_MEMFD 1
 
 #include "../Core/Public/UbaFileHandle.h"
 #include "../Core/Public/UbaFileMappingHandle.h"

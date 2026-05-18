@@ -3,8 +3,9 @@
 #pragma once
 
 // No includes in this file!
-
-#define UBA_USE_MEMFD PLATFORM_LINUX
+#ifndef UBA_USE_MEMFD
+#define UBA_USE_MEMFD 0 // PLATFORM_LINUX — This does not work cross linux namespaces
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -63,30 +64,38 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 }
 #else  // !PLATFORM_WINDOWS
 
-#if UBA_USE_MEMFD
-	// Glibc-free path. Every kernel call goes through RawSyscallDirect (no errno TLS, no wrappers).
-	// Constants below are kernel UAPI values — duplicated here so the memfd branch has zero header
-	// dependencies (matches the "No includes in this file!" rule at the top).
+#if PLATFORM_LINUX
+	// Linux syscall UAPI constants, lifted so the !UBA_USE_MEMFD shm_open fallback can use raw
+	// syscalls too. Without this the stub blob links unresolved shm_open/shm_unlink/fcntl/close
+	// stubs (no libc, no librt) and SIGSEGVs the first time the !UBA_USE_MEMFD branch executes.
+	// macOS keeps using libc (no raw-syscall path exists for darwin).
 	#if defined(__x86_64__)
+		#define UBA_NR_OPEN         2
 		#define UBA_NR_CLOSE        3
 		#define UBA_NR_MMAP         9
 		#define UBA_NR_MUNMAP       11
 		#define UBA_NR_GETPID       39
+		#define UBA_NR_FCNTL        72
 		#define UBA_NR_FTRUNCATE    77
+		#define UBA_NR_OPENAT       257
+		#define UBA_NR_UNLINKAT     263
 		#define UBA_NR_MEMFD_CREATE 319
 		#define UBA_NR_PIDFD_OPEN   434
 		#define UBA_NR_PIDFD_GETFD  438
 	#elif defined(__aarch64__)
-		#define UBA_NR_CLOSE        57
-		#define UBA_NR_MMAP         222
-		#define UBA_NR_MUNMAP       215
-		#define UBA_NR_GETPID       172
+		#define UBA_NR_UNLINKAT     35
+		#define UBA_NR_FCNTL        25
 		#define UBA_NR_FTRUNCATE    46
+		#define UBA_NR_OPENAT       56
+		#define UBA_NR_CLOSE        57
+		#define UBA_NR_GETPID       172
+		#define UBA_NR_MUNMAP       215
+		#define UBA_NR_MMAP         222
 		#define UBA_NR_MEMFD_CREATE 279
 		#define UBA_NR_PIDFD_OPEN   434
 		#define UBA_NR_PIDFD_GETFD  438
 	#else
-		#error "UbaFileMapping.inl: unsupported Linux architecture for memfd_create"
+		#error "UbaFileMapping.inl: unsupported Linux architecture"
 	#endif
 	#define UBA_MFD_CLOEXEC          0x0001U
 	#define UBA_PROT_NONE            0x0
@@ -97,16 +106,82 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	#define UBA_MAP_FIXED            0x10
 	#define UBA_MAP_ANONYMOUS        0x20
 	#define UBA_MAP_FIXED_NOREPLACE  0x100000
+	#define UBA_AT_FDCWD             (-100)
+	#define UBA_O_RDONLY             0x0
+	#define UBA_O_RDWR               0x2
+	#define UBA_O_CLOEXEC            0x80000
+	#define UBA_F_SETFD              2
+	#define UBA_FD_CLOEXEC           1
 	// mmap-style return: r1 in [-4095, -1] is -errno, anything else is the mapped address.
 	inline bool UbaSyscallIsErr(long r) { return (unsigned long)r > (unsigned long)-4096L; }
-#else // !UBA_USE_MEMFD
 
-Atomic<u64> g_mappingUidCounter = 0;
-static pthread_mutex_t g_mappingUidCounterLock = PTHREAD_MUTEX_INITIALIZER;
+	// Stub-safe shm path helpers. shm_open("/uba_NNNN") opens /dev/shm/uba_NNNN under the hood;
+	// we replicate that explicitly so the static-stub blob doesn't need librt's shm_open wrapper.
+	inline int FmBuildShmPath(const char* name, char* out, int outSize)
+	{
+		const char prefix[] = "/dev/shm";
+		int i = 0;
+		for (; i < (int)sizeof(prefix) - 1 && i < outSize - 1; ++i) out[i] = prefix[i];
+		while (*name && i < outSize - 1) out[i++] = *name++;
+		out[i] = 0;
+		return i;
+	}
+	inline int FmShmOpen(const char* name, int flags, int mode)
+	{
+		char path[64];
+		FmBuildShmPath(name, path, sizeof(path));
+		auto r = RawSyscallDirect(UBA_NR_OPENAT, UBA_AT_FDCWD, (long)path, flags | UBA_O_CLOEXEC, mode);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return -1; }
+		return (int)r.r1;
+	}
+	inline int FmShmUnlink(const char* name)
+	{
+		char path[64];
+		FmBuildShmPath(name, path, sizeof(path));
+		auto r = RawSyscallDirect(UBA_NR_UNLINKAT, UBA_AT_FDCWD, (long)path, 0);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return -1; }
+		return 0;
+	}
+	inline int FmFcntl(int fd, int cmd, int arg)
+	{
+		auto r = RawSyscallDirect(UBA_NR_FCNTL, fd, cmd, arg);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return -1; }
+		return (int)r.r1;
+	}
+	inline int FmClose(int fd)
+	{
+		auto r = RawSyscallDirect(UBA_NR_CLOSE, fd, 0, 0);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return -1; }
+		return 0;
+	}
+	inline void* FmMmap(void* addr, u64 size, int prot, int flags, int fd, u64 offset)
+	{
+		auto r = RawSyscallDirect(UBA_NR_MMAP, (long)addr, (long)size, prot, flags, fd, (long)offset);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return (void*)-1L; } // MAP_FAILED
+		return (void*)r.r1;
+	}
+	inline int FmMunmap(void* addr, u64 size)
+	{
+		auto r = RawSyscallDirect(UBA_NR_MUNMAP, (long)addr, (long)size, 0);
+		if (UbaSyscallIsErr(r.r1)) { SetLastError((int)-r.r1); return -1; }
+		return 0;
+	}
+#else // PLATFORM_MAC — libSystem is always linked; just delegate to glibc.
+	inline int FmShmOpen(const char* name, int flags, int mode) { return shm_open(name, flags, mode); }
+	inline int FmShmUnlink(const char* name) { return shm_unlink(name); }
+	inline int FmFcntl(int fd, int cmd, int arg) { return fcntl(fd, cmd, arg); }
+	inline int FmClose(int fd) { return close(fd); }
+	inline void* FmMmap(void* addr, u64 size, int prot, int flags, int fd, u64 offset) { return mmap(addr, size, prot, flags, fd, (off_t)offset); }
+	inline int FmMunmap(void* addr, u64 size) { return munmap(addr, size); }
+#endif
+
+#if !UBA_USE_MEMFD
+
 void AppendPrefixAndValue(char* out, const char* prefix, u64 value, bool addSeparatorAfterPrefix = false)
 {
-	strcpy(out, prefix);
-	out += strlen(prefix);
+	// Hand-rolled copy: stub blob links without libc, so strcpy/strlen are unresolved
+	// (clang -O2 does NOT always inline these for non-trivial buffer pairs).
+	while (*prefix) *out++ = *prefix++;
 	if (addSeparatorAfterPrefix)
 		*out++ = '/';
 	constexpr char hexChars[] = "0123456789abcdef";
@@ -144,6 +219,12 @@ u64 ParseMappingUid(const char* str)
 	}
 	return result;
 }
+
+#if !UBA_STUB_BUILD
+// Host-only: shm uid counter + lock-dir GC. The stub never creates shms or
+// runs GC — it just maps existing shm names produced by the host.
+Atomic<u64> g_mappingUidCounter = 0;
+static pthread_mutex_t g_mappingUidCounterLock = PTHREAD_MUTEX_INITIALIZER;
 
 // /tmp preferred — shared so user B's GC reclaims user A's leaked shms after a crash.
 // XDG_RUNTIME_DIR per-user fallback when /tmp isn't usable (PrivateTmp=yes, sandbox, ro fs).
@@ -258,6 +339,7 @@ bool GarbageCollectFileMappings(Logger& logger)
 		logger.Info("Starting shared memory files at %u", g_mappingUidCounter.load());
 	return true;
 }
+#endif // !UBA_STUB_BUILD
 #endif // !UBA_USE_MEMFD
 #endif // !PLATFORM_WINDOWS
 
@@ -605,18 +687,19 @@ void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity)
 {
 #if PLATFORM_WINDOWS
 	void* memory = VirtualAlloc2(GetCurrentProcess(), baseAddress, capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
-#elif UBA_USE_MEMFD
+#else
+#if PLATFORM_LINUX
 	int flags = UBA_MAP_PRIVATE | UBA_MAP_ANONYMOUS;
 	if (baseAddress)
 		flags |= UBA_MAP_FIXED;
-	auto rm = RawSyscallDirect(UBA_NR_MMAP, (long)baseAddress, (long)capacity, UBA_PROT_NONE, flags, -1, 0);
-	void* memory = UbaSyscallIsErr(rm.r1) ? nullptr : (void*)rm.r1;
+	void* memory = FmMmap(baseAddress, capacity, UBA_PROT_NONE, flags, -1, 0);
 #else
-	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	int flags = MAP_PRIVATE | MAP_ANON;
 	if (baseAddress)
 		flags |= MAP_FIXED;
-	void* memory = mmap(baseAddress, capacity, PROT_NONE, flags, -1, 0);
-	if (memory == MAP_FAILED)
+	void* memory = FmMmap(baseAddress, capacity, PROT_NONE, flags, -1, 0);
+#endif
+	if (memory == (void*)-1L)
 		memory = nullptr;
 #endif
 	UBA_ASSERTF(memory, TC("VirtualAlloc2 failed (%s)"), LastErrorToText().data);
@@ -646,7 +729,8 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 	//kernelStats.mapViewOfFile3.bytes += size;
 	//TimerScope ts(kernelStats.mapViewOfFile3);
 	void* viewA = MapViewOfFile3(AsHANDLE(handle), GetCurrentProcess(), (u8*)targetAddress+targetOffset, handleOffset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
-#elif UBA_USE_MEMFD
+#else
+#if PLATFORM_LINUX
 	u32 protect = UBA_PROT_READ;
 	u32 mapFlags = UBA_MAP_FIXED;
 	if (mapType == MemoryMapType_CopyOnWrite)
@@ -660,13 +744,9 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 		if (mapType == MemoryMapType_ReadWrite)
 			protect |= UBA_PROT_WRITE;
 	}
-	auto rm = RawSyscallDirect(UBA_NR_MMAP, (long)((u8*)targetAddress+targetOffset), (long)size, protect, mapFlags, handle.shmFd, (long)handleOffset);
-	void* viewA = UbaSyscallIsErr(rm.r1) ? nullptr : (void*)rm.r1;
 #else
-	//UBA_ASSERT(mapType != MemoryMapType_CopyOnWrite);
 	u32 protect = PROT_READ;
 	u32 mapFlags = MAP_FIXED;
-
 	if (mapType == MemoryMapType_CopyOnWrite)
 	{
 		mapFlags |= MAP_PRIVATE;
@@ -678,9 +758,9 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 		if (mapType == MemoryMapType_ReadWrite)
 			protect |= PROT_WRITE;
 	}
-	//TimerScope ts(kernelStats.mapViewOfFile3);
-	void* viewA = mmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
-	if (viewA == MAP_FAILED)
+#endif
+	void* viewA = FmMmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
+	if (viewA == (void*)-1L)
 		viewA = nullptr;
 #endif
 	return viewA;
@@ -716,11 +796,8 @@ bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u6
 	}
 	res = VirtualFree(memory, 0, MEM_RELEASE);
 	UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
-#elif UBA_USE_MEMFD
-	auto ru = RawSyscallDirect(UBA_NR_MUNMAP, (long)memory, (long)capacity, 0);
-	UBA_ASSERT(ru.r1 == 0); (void)ru;
 #else
-	int res = munmap(memory, capacity);
+	int res = FmMunmap(memory, capacity);
 	UBA_ASSERT(res == 0); (void)res;
 #endif
 	return true;
@@ -760,11 +837,19 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 #else // !UBA_USE_MEMFD
 	char uidName[128];
 	GetMappingHandleName(uidName, handle.internal);
-	int shmFd = shm_open(uidName, O_RDWR, S_IRUSR | S_IWUSR);
-	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s (%s)", hint, uidName, strerror(errno));
+#if PLATFORM_LINUX
+	int shmFd = FmShmOpen(uidName, UBA_O_RDWR, 0600);
+#else
+	int shmFd = FmShmOpen(uidName, O_RDWR, S_IRUSR | S_IWUSR);
+#endif
+	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s", hint, uidName);
 	if (shmFd == -1)
 		return {};
-	fcntl(shmFd, F_SETFD, FD_CLOEXEC);
+#if PLATFORM_LINUX
+	FmFcntl(shmFd, UBA_F_SETFD, UBA_FD_CLOEXEC);
+#else
+	FmFcntl(shmFd, F_SETFD, FD_CLOEXEC);
+#endif
 	FileMappingHandle newHandle = handle;
 	newHandle.shmFd = shmFd;
 	return newHandle;
@@ -825,20 +910,32 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 #else // !UBA_USE_MEMFD
 	char uidName[128];
 	GetMappingHandleName(uidName, handle.internal);
+#if PLATFORM_LINUX
+	int openFlags = (mapType == MemoryMapType_ReadWrite) ? UBA_O_RDWR : UBA_O_RDONLY;
+	int shmFd = FmShmOpen(uidName, openFlags, 0600);
+	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s", hint, uidName);
+	int prot = UBA_PROT_READ;
+	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
+		prot |= UBA_PROT_WRITE;
+	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? UBA_MAP_PRIVATE : UBA_MAP_SHARED;
+	if (targetAddress)
+		mmapFlags |= UBA_MAP_FIXED_NOREPLACE;
+#else
 	int openFlags = (mapType == MemoryMapType_ReadWrite) ? O_RDWR : O_RDONLY;
-	int shmFd = shm_open(uidName, openFlags, S_IRUSR | S_IWUSR);
-	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s (%s)", hint, uidName, strerror(errno));
+	int shmFd = FmShmOpen(uidName, openFlags, S_IRUSR | S_IWUSR);
+	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s", hint, uidName);
 	int prot = PROT_READ;
 	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
 		prot |= PROT_WRITE;
 	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
 	if (targetAddress)
-		mmapFlags |= MAP_FIXED_NOREPLACE;
-	u8* mem = (u8*)mmap(targetAddress, size, prot, mmapFlags, shmFd, (off_t)offset);
-	close(shmFd);
-	if (mem != MAP_FAILED)
-		return mem;
-	UBA_ASSERTF(false, "mmap failed for %s (%s)", hint, strerror(errno));
+		mmapFlags |= MAP_FIXED;
+#endif
+	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
+	FmClose(shmFd);
+	if (mem != (void*)-1L)
+		return (u8*)mem;
+	UBA_ASSERTF(false, "mmap failed for %s", hint);
 	return nullptr;
 #endif
 }
