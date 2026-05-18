@@ -20,7 +20,9 @@
 #include "Misc/FileHelper.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Editor.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "ScopedTransaction.h"
 #include "SequencerUtilities.h"
 #include "MoviePipelineBlueprintLibrary.h"
@@ -29,6 +31,8 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "MoviePipelineBasicConfig.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineEditorBlueprintLibrary)
 
@@ -196,6 +200,69 @@ UMoviePipelineExecutorJob* UMoviePipelineEditorBlueprintLibrary::CreateJobFromSe
 	NewJob->JobName = NewJob->Sequence.GetAssetName();
 
 	return NewJob;
+}
+
+void UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(UMoviePipelineExecutorJob* InJob)
+{
+	if (!InJob)
+	{
+		return;
+	}
+
+	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
+	switch (EditorSettings->DefaultConfigType)
+	{
+	case EMoviePipelineDefaultConfigType::Basic:
+		InJob->SetupBasicConfiguration();
+		break;
+	case EMoviePipelineDefaultConfigType::MovieRenderGraph:
+		AssignDefaultGraphPresetToJob(InJob, /*bCreateTransaction=*/false);
+		break;
+	case EMoviePipelineDefaultConfigType::LegacyPreset:
+	{
+		const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
+		if (ProjectSettings->LastPresetOrigin.IsValid())
+		{
+			InJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
+		}
+		EnsureJobHasDefaultSettings(InJob);
+		break;
+	}
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
+void UMoviePipelineEditorBlueprintLibrary::AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob, const bool bCreateTransaction)
+{
+	if (!InJob)
+	{
+		return;
+	}
+
+	TOptional<FScopedTransaction> Transaction;
+	if (bCreateTransaction)
+	{
+		Transaction.Emplace(LOCTEXT("SetJobGraphConfig_Transaction", "Set Graph Config on Job"));
+	}
+	InJob->Modify();
+
+	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
+	const TSoftObjectPtr<UMovieGraphConfig> ProjectDefaultGraph = ProjectSettings->DefaultGraph;
+	if (const UMovieGraphConfig* DefaultGraph = ProjectDefaultGraph.LoadSynchronous())
+	{
+		InJob->SetGraphPreset(DefaultGraph);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("UpdateJobGraphConfig_InvalidGraphNotification", "Unable to Set Graph Config on Job"));
+		Info.SubText = LOCTEXT("UpdateJobGraphConfig_InvalidGraphNotificationSubtext", "The Graph Asset specified in Project Settings (Movie Render Pipeline > Default Graph) could not be loaded.");
+		Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
+		Info.ExpireDuration = 5.0f;
+
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
 }
 
 void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* NewJob, bool bForce)

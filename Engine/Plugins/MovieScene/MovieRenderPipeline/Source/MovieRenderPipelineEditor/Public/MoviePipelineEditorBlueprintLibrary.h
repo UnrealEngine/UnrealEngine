@@ -48,6 +48,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API UMoviePipelineExecutorJob* CreateJobFromSequence(UMoviePipelineQueue* InPipelineQueue, const ULevelSequence* InSequence);
 
+	/** Applies the user's default configuration type to the given job. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API void ApplyDefaultConfigurationTypeToJob(UMoviePipelineExecutorJob* InJob);
+
+	/** Assigns the project's default graph configuration to the given job, and switches it to graph configuration mode. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", meta = (AdvancedDisplay="bCreateTransaction"))
+	static UE_API void AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob, const bool bCreateTransaction = true);
+
 	/**
 	 * Ensure the job has the settings specified by the project settings added. Idempotent per-job:
 	 * once defaults have been applied, subsequent calls are no-ops so that settings the user has

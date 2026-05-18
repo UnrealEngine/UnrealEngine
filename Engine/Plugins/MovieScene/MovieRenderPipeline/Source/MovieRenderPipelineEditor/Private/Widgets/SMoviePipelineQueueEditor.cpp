@@ -10,13 +10,11 @@
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MovieRenderPipelineStyle.h"
-#include "MovieRenderPipelineSettings.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "MoviePipelineCommands.h"
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphConfigFactory.h"
-#include "Graph/MovieRenderGraphEditorSettings.h"
 
 // Slate Includes
 #include "Widgets/Input/SComboButton.h"
@@ -1923,29 +1921,7 @@ TSharedRef<SWidget> SMoviePipelineQueueEditor::OnGenerateNewJobFromAssetMenu()
 
 void SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob)
 {
-	if(!InJob)
-	{
-		return;
-	}
-	
-	FScopedTransaction Transaction(LOCTEXT("ConvertJobToGraphConfig_Transaction", "Convert Job to Graph Config"));
-	InJob->Modify();
-
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	const TSoftObjectPtr<UMovieGraphConfig> ProjectDefaultGraph = ProjectSettings->DefaultGraph;
-	if (const UMovieGraphConfig* DefaultGraph = ProjectDefaultGraph.LoadSynchronous())
-	{
-		InJob->SetGraphPreset(DefaultGraph);
-	}
-	else
-	{
-		FNotificationInfo Info(LOCTEXT("ConvertJobToGraphConfig_InvalidGraphNotification", "Unable to Convert Job"));
-		Info.SubText = LOCTEXT("ConvertJobToGraphConfig_InvalidGraphNotificationSubtext", "The Graph Asset specified in Project Settings (Movie Render Pipeline > Default Graph) could not be loaded.");
-		Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
-		Info.ExpireDuration = 5.0f;
-
-		FSlateNotificationManager::Get().AddNotification(Info);
-	}
+	UMoviePipelineEditorBlueprintLibrary::AssignDefaultGraphPresetToJob(InJob);
 }
 
 UE_ENABLE_OPTIMIZATION_SHIP
@@ -1984,32 +1960,10 @@ void SMoviePipelineQueueEditor::OnCreateJobFromAsset(const FAssetData& InAsset)
 		}
 	}
 
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
 	for (UMoviePipelineExecutorJob* NewJob : NewJobs)
 	{
 		PendingJobsToSelect.Add(NewJob);
-		
-		// Set up configuration based on the user's default configuration type preference
-		switch (EditorSettings->DefaultConfigType)
-		{
-		case EMoviePipelineDefaultConfigType::Basic:
-			NewJob->SetupBasicConfiguration();
-			break;
-		case EMoviePipelineDefaultConfigType::MovieRenderGraph:
-			SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(NewJob);
-			break;
-		case EMoviePipelineDefaultConfigType::LegacyPreset:
-			if (ProjectSettings->LastPresetOrigin.IsValid())
-			{
-				NewJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
-			}
-			UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(NewJob);
-			break;
-		default:
-			checkNoEntry();
-			break;
-		}
+		UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(NewJob);
 	}
 }
 
