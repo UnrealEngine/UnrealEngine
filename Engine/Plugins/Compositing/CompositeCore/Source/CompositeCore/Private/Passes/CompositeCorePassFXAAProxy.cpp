@@ -48,7 +48,7 @@ namespace UE
 				{
 					FRDGTextureDesc OutputDesc = Input.Texture->Desc;
 					OutputDesc.Flags |= TexCreate_RenderTargetable;
-					OutputDesc.Format = FSceneTexturesConfig::Get().ColorFormat;
+					OutputDesc.Format = FCompositeCorePassProxy::GetSceneColorFormatChecked();
 					OutputDesc.Extent = Input.ViewRect.Size();
 
 					const FIntRect ZeroBasedViewRect(FIntPoint::ZeroValue, Input.ViewRect.Size());

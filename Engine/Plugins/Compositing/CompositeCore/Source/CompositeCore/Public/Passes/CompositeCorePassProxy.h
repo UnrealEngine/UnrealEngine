@@ -471,6 +471,12 @@ public:
 	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 		const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName);
 
+	/**
+	 * Returns FSceneTexturesConfig::Get().ColorFormat, or Fallback if the config has not been
+	 * initialized for the current view.
+	 */
+	static UE_API EPixelFormat GetSceneColorFormatChecked(EPixelFormat Fallback = PF_FloatRGBA);
+
 protected:
 
 	/**

@@ -150,7 +150,7 @@ void FCompositeCorePassProxy::SetDeclaredInput(int32 InputIndex, UE::CompositeCo
 FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
 {
-	OutputDesc.Format	= FSceneTexturesConfig::Get().ColorFormat;
+	OutputDesc.Format	= GetSceneColorFormatChecked();
 	OutputDesc.NumMips	= 1;
 	OutputDesc.Depth	= 1;
 	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;
@@ -158,6 +158,24 @@ FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBu
 
 	const FIntRect ZeroBasedViewRect(FIntPoint::ZeroValue, OutputViewRect.Size());
 	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), ZeroBasedViewRect, InView.GetOverwriteLoadAction());
+}
+
+EPixelFormat FCompositeCorePassProxy::GetSceneColorFormatChecked(EPixelFormat Fallback)
+{
+	const EPixelFormat SceneColorFormat = FSceneTexturesConfig::Get().ColorFormat;
+	if (SceneColorFormat != PF_Unknown)
+	{
+		return SceneColorFormat;
+	}
+
+	UE_CALL_ONCE([Fallback]()
+	{
+		UE_LOGF(LogCompositeCore, Warning,
+			"FSceneTexturesConfig color format is PF_Unknown; falling back to %ls. "
+			"Compositing should not be active on this view.",
+			GetPixelFormatString(Fallback));
+	});
+	return Fallback;
 }
 
 bool FCompositeCorePassProxy::ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const
