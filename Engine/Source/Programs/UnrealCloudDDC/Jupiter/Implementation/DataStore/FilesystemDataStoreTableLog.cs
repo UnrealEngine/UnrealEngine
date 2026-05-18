@@ -220,9 +220,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 
 		FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, s));
-		if (!await _objectStore.GetFileAsync(_keyspaceId, _remotePathBase + s, fi, cancellationToken))
+		string remotePath = _remotePathBase + s;
+		if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, cancellationToken))
 		{
-			throw new Exception($"Failed to download missing remote file {fi.Name}");
+			throw new Exception($"Failed to download missing remote file {fi.Name} from location {remotePath}");
 		}
 	}
 
@@ -326,9 +327,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 		Task downloadTask = Parallel.ForEachAsync(filesToDownload, cancellationToken, async (fi, token) =>
 		{
-			if (!await _objectStore.GetFileAsync(_keyspaceId, _remotePathBase + fi.Name, fi, token))
+			string remotePath = _remotePathBase + fi.Name;
+			if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, token))
 			{
-				throw new Exception($"Failed to download missing remote file {fi.Name}");
+				throw new Exception($"Failed to download missing remote file {fi.Name} from location {remotePath}");
 			}
 		});
 
