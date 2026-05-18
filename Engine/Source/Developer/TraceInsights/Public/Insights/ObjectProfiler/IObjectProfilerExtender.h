@@ -7,6 +7,7 @@
 #include "UObject/NameTypes.h"
 
 #include "Insights/Config.h"
+#include "Insights/ObjectProfiler/IObjectProfilerSession.h"
 
 namespace TraceServices { class IAnalysisSession; }
 
@@ -37,6 +38,12 @@ class IObjectProfilerExtender : public IModularFeature
 {
 public:
 	virtual ~IObjectProfilerExtender() = default;
+
+	/** Called once after SObjectProfilerWindow construction finishes. Capture InSession if you need access during the window's lifetime. */
+	virtual void OnBeginSession(IObjectProfilerSession& InSession) {};
+
+	/** Called once before SObjectProfilerWindow destruction. Drop any reference to InSession. */
+	virtual void OnEndSession(IObjectProfilerSession& InSession) {};
 
 	virtual void Tick(const FObjectProfilerExtenderTickParams& Params) {};
 

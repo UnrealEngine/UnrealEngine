@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 // TraceInsights
+#include "Insights/ObjectProfiler/IObjectProfilerSession.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
 
 namespace UE::Insights
@@ -47,7 +48,7 @@ private:
 /**
  * A custom widget used to display the list of objects from a UObject Snapshot.
  */
-class SObjectTableTreeView : public SSessionTableTreeView
+class SObjectTableTreeView : public SSessionTableTreeView, public IObjectProfilerSession
 {
 public:
 	/** Default constructor. */
@@ -117,6 +118,11 @@ public:
 
 	TSharedPtr<FObjectNode> GetObjectNode(uint32 ObjectId);
 	void SelectObjectNode(uint32 ObjectId);
+
+	// IObjectProfilerSession
+	virtual bool IsHideObjectsExternalToProject() const override { return bHideObjectsExternalToProject; }
+	virtual void SetHideObjectsExternalToProject(bool bHide) override;
+	// End IObjectProfilerSession
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
