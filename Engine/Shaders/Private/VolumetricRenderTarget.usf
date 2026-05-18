@@ -86,6 +86,23 @@ float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 FullResViewSVPos, float2 Buf
 
 
 
+// When reprojecting depth, it can happen landscape or other front object leaks into the sky pixels, when those pixel have not been identified as bUseNewSample.
+// This happens rarely but no concrete solution have been found to resolve that situation.
+// To avoid cloud to flicker (depth difference can be large, causing resonstruction to identify a depth discontinuity).
+// Anything beyond that threshold will be considered at maximum depth MAX_DEPTH_KM. That is because we store scene depth as fp16 so the limite is 65504.
+#define RECONSTRUCT_TEXTURE_MAX_DEPTH_KM 65504.0f
+
+// But also when we compute MinMax depth, we convert into FP16RG, so a tiny DeviceZ far value can be converted to 0 in the MinMax texture (smaller than MinFP16Value), which would represent infinity and thus prevent a good upsampling due to non matching depth.
+// if the sky dome is not a IsSky material, it can write super far depth of say 5000km which is further than what can be represented. So to fixup that case, we also still setup a maximum distance.
+#define MINMAX_DEPTH_MAX_POSITIVEFP16 0.000000059604645f
+
+void FixupDepthDataSafe(inout float DepthValueKm)
+{
+	const float SkyDomeMaxDepthKM = ConvertFromDeviceZ(MINMAX_DEPTH_MAX_POSITIVEFP16) * CENTIMETER_TO_KILOMETER;
+	const float MaxDepthValue = min(RECONSTRUCT_TEXTURE_MAX_DEPTH_KM, SkyDomeMaxDepthKM);
+
+	DepthValueKm		= DepthValueKm > MaxDepthValue ? MaxDepthValue : DepthValueKm;
+}
 
 
 
@@ -236,14 +253,10 @@ float BOX_NORM_LUMA(float3 Clip, float3 Min, float3 Max)
 
 void FixupDepthDataSafe(inout FDepthData DepthData)
 {
-	// When reprojecting depth, it can happen landscape or other front object leaks into the sky pixels, when those pixel have not been identified as bUseNewSample.
-	// This happens rarely but no concrete solution have been found to resolve that situation.
-	// To avoid cloud to flicker (depth difference can be large, causing resonstruction to identify a depth discontinuity)
-	const float MaxDepthKm = 60000.0f;	// Anything beyond that threshold will be considered at maximum depth MaxHalfFloat.
-	DepthData.CloudFrontDepthFromViewKm	= DepthData.CloudFrontDepthFromViewKm	> MaxDepthKm ? MaxHalfFloat : DepthData.CloudFrontDepthFromViewKm;
-	DepthData.SceneDepthFromViewKm		= DepthData.SceneDepthFromViewKm		> MaxDepthKm ? MaxHalfFloat : DepthData.SceneDepthFromViewKm;
-	DepthData.MinMaxViewDepthKm.x		= DepthData.MinMaxViewDepthKm.x			> MaxDepthKm ? MaxHalfFloat : DepthData.MinMaxViewDepthKm.x;
-	DepthData.MinMaxViewDepthKm.y		= DepthData.MinMaxViewDepthKm.y			> MaxDepthKm ? MaxHalfFloat : DepthData.MinMaxViewDepthKm.y;
+	FixupDepthDataSafe(DepthData.CloudFrontDepthFromViewKm);
+	FixupDepthDataSafe(DepthData.SceneDepthFromViewKm);
+	FixupDepthDataSafe(DepthData.MinMaxViewDepthKm.x);
+	FixupDepthDataSafe(DepthData.MinMaxViewDepthKm.y);
 }
 
 void ReconstructVolumetricRenderTargetPS(
