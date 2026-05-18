@@ -10,12 +10,14 @@
 
 void FBlendProfileStandaloneCachedData::UnpackCachedData()
 {
+	CurveBlendWeights.Empty();
 	CurveBlendWeights.Reserve(SerializedCurveBlendWeights.Num());
 	for (const FMaskedCurveWeightSerialised SerializedCurve : SerializedCurveBlendWeights)
 	{
 		CurveBlendWeights.Add(SerializedCurve.CurveName, SerializedCurve.Weight);
 	}
 
+	AttributeBlendWeights.Empty();
 	AttributeBlendWeights.Reserve(SerializedAttributeBlendWeights.Num());
 	for (const FMaskedAttributeWeightSerialised& SerializedAttribute : SerializedAttributeBlendWeights)
 	{
@@ -69,13 +71,20 @@ void FBlendProfileStandaloneCachedData::Init(TObjectPtr<UHierarchyTable> InHiera
 		{
 			CurveBlendWeights.Empty();
 			AttributeBlendWeights.Empty();
+			SerializedCurveBlendWeights.Empty();
+			SerializedAttributeBlendWeights.Empty();
 
 			for (const FHierarchyTableEntryData& Entry : InHierarchyTable->GetTableData())
 			{
 				if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve)
 				{
 					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
+					
 					CurveBlendWeights.Add<UE::Anim::FCurveElement>({ Entry.Identifier, EntryWeight });
+
+					FMaskedCurveWeightSerialised& Serialized = SerializedCurveBlendWeights.AddDefaulted_GetRef();
+					Serialized.CurveName = Entry.Identifier;
+					Serialized.Weight = EntryWeight;
 				}
 				else if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
 				{
@@ -86,6 +95,12 @@ void FBlendProfileStandaloneCachedData::Init(TObjectPtr<UHierarchyTable> InHiera
 
 					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
 					AttributeBlendWeights.Add(FMaskedAttributeWeight(Attribute, EntryWeight));
+
+					FMaskedAttributeWeightSerialised& Serialized = SerializedAttributeBlendWeights.AddDefaulted_GetRef();
+					Serialized.AttributeName = Entry.Identifier;
+					Serialized.AttributeIndex = Entry.Parent;
+					Serialized.AttributeNamespace = TEXT("bone");
+					Serialized.Weight = EntryWeight;
 				}
 			}
 		}
@@ -139,6 +154,8 @@ void FBlendProfileStandaloneCachedData::Reset()
 	BoneBlendWeights.Empty();
 	CurveBlendWeights.Empty();
 	AttributeBlendWeights.Empty();
+	SerializedCurveBlendWeights.Empty();
+	SerializedAttributeBlendWeights.Empty();
 }
 
 bool FBlendProfileStandaloneCachedData::IsValidBoneIndex(const int32 BoneIndex) const
