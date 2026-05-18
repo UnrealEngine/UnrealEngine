@@ -25,8 +25,22 @@ public class RedisCloudEventSource : ICloudEventSource
 		_logger = logger;
 		_tracer = tracer;
 
-		RegisterEventCallback<DataStoreNewSegmentMessage>(data => OnNewDataStoreSegment?.Invoke(data));
-		RegisterEventCallback<DataStoreNewSegmentIdMessage>(data => OnNewDataStoreSegmentId?.Invoke(data));
+		RegisterEventCallback<DataStoreNewSegmentMessage>(data =>
+		{
+			Tracer.CurrentSpan.SetAttribute("keyspace", data.KeyspaceId.ToString());
+			Tracer.CurrentSpan.SetAttribute("prefix", data.Prefix);
+			Tracer.CurrentSpan.SetAttribute("type", data.Type.ToString());
+
+			OnNewDataStoreSegment?.Invoke(data);
+		});
+		RegisterEventCallback<DataStoreNewSegmentIdMessage>(data =>
+		{
+			Tracer.CurrentSpan.SetAttribute("keyspace", data.KeyspaceId.ToString());
+			Tracer.CurrentSpan.SetAttribute("prefix", data.Prefix);
+			Tracer.CurrentSpan.SetAttribute("type", data.Type.ToString());
+
+			OnNewDataStoreSegmentId?.Invoke(data);
+		});
 	}
 
 	private void RegisterEventCallback<T>(Action<T>? action)
@@ -62,9 +76,9 @@ public class RedisCloudEventSource : ICloudEventSource
 
 			if (action != null)
 			{
-				if (_logger.IsEnabled(LogLevel.Information))
+				if (_logger.IsEnabled(LogLevel.Debug))
 				{
-					_logger.LogInformation("Event {EventName} on {Channel} received with data {@Data}", action.Method.ToString(), channelName, data);
+					_logger.LogDebug("Event {EventName} on {Channel} received with data {@Data}", action.Method.ToString(), channelName, data);
 				}
 				action?.Invoke(data);
 			}

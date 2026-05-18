@@ -103,9 +103,10 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		}
 	}
 
-	public Task IncrementallyHydrateTableByTypeAsync(KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	public async Task IncrementallyHydrateTableByTypeAsync(KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
 	{
-		throw new NotImplementedException();
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
+		await partition.IncrementallyHydrateAsync(segmentId, cancellationToken);
 	}
 
 	public async Task HydratePrefixAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)

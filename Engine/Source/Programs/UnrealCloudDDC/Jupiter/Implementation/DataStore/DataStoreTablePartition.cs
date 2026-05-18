@@ -174,12 +174,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public bool IsEmpty => _values.IsEmpty;
 
-	public async Task EnsureHydrationAsync(CancellationToken token)
+	public async Task<bool> EnsureHydrationAsync(CancellationToken token)
 	{
 		// ReSharper disable once InconsistentlySynchronizedField
 		if (_isHydrated)
 		{
-			return;
+			return false;
 		}
 
 		if (_hydrationInProgress.IsSet)
@@ -199,7 +199,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			try
 			{
-				await HydratePartitionAsync(token);
+				await HydratePartitionAsync(cancellationToken: token);
+				return true;
 			}
 			finally
 			{
@@ -207,6 +208,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				_hydrationInProgress.Reset();
 			}
 		}
+
+		return false;
 	}
 
 	private async Task RehydratePartitionAsync(CancellationToken token)
@@ -217,11 +220,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await EnsureHydrationAsync(token);
 	}
 
-	private async Task HydratePartitionAsync(CancellationToken token)
+	private async Task HydratePartitionAsync(bool incremental = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		try
 		{
-			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: _lastHydratedSegment, cancellationToken: token))
+			DataStoreSegmentId? startSegment = incremental ? _lastHydratedSegment : null;
+			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
 			{
 				DateTimeOffset time = segmentId.AsTimeOffset();
 				if (b.Length == 0)
@@ -463,5 +467,19 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public void Dispose()
 	{
 		_hydrationInProgress.Dispose();
+	}
+
+	public async Task IncrementallyHydrateAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	{
+		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken);
+		if (hydrationHappened)
+		{
+			// we were not hydrated at all so this hydration will have included the latest segment
+			return;
+		}
+
+		// Hydrate the new segment
+		// We are not passing in the new segment as we need to hydrate everything up to it and its unlikely we have a newer segment that we wouldn't want to hydrate
+		await HydratePartitionAsync(incremental: true, cancellationToken);
 	}
 }
