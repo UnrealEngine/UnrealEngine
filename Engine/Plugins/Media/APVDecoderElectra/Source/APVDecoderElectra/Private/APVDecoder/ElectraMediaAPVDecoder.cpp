@@ -448,7 +448,7 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 		//FElectraTextureSampleYUVAPlaneDesc::FPlane& Apl(NewOutput->Bufs.Planes[FElectraTextureSampleYUVAPlaneDesc::EPlaneIndex::A]);
 		Ypl.BytesPerPixel = Upl.BytesPerPixel = Vpl.BytesPerPixel = (FrameInfo.BitDepthMinus8 ? 2 : 1);
 		Ypl.BitDepth = Upl.BitDepth = Vpl.BitDepth = 8 + FrameInfo.BitDepthMinus8;
-		Ypl.ScaleFactor = Upl.ScaleFactor = Vpl.ScaleFactor = (FrameInfo.BitDepthMinus8 == 2 ? 64.0f :	FrameInfo.BitDepthMinus8 == 4 ? 16.0f : 1.0f);
+		Ypl.ScaleFactor = Upl.ScaleFactor = Vpl.ScaleFactor = (FrameInfo.BitDepthMinus8 == 2 ? 64.0f : FrameInfo.BitDepthMinus8 == 4 ? 16.0f : 1.0f);	//-V547
 		Ypl.Dimension.X = FrameInfo.FrameWidth;
 		Ypl.Dimension.Y = FrameInfo.FrameHeight;
 		int32 cs = 0;
@@ -567,9 +567,9 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 			PostError(Result, TEXT("APV decoding failed"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
-		
+
 		// We need to have the decoder not retain any references to the image!
-		if (ib.refcnt != 1)
+		if (ib.refcnt != 1)	//-V547
 		{
 			PostError(Result, TEXT("APV decoding failed, image is still referenced"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
