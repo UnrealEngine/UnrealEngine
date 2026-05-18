@@ -49,13 +49,6 @@ public:
 	 */
 	UNREALED_API UWorld* GetWorld() const;
 
-	/**
-	 * Returns the GWorld that was active before this scope took over. Useful for
-	 * tests that need to switch the editor back to the prior world without waiting
-	 * for the scope to be destroyed.
-	 */
-	UWorld* GetPrevGWorld() const { return PrevGWorld; }
-
 private:
 	FScopedEditorWorld();
 	void Init(UWorld* InWorld, const UWorld::InitializationValues& InInitializationValues, EWorldType::Type InWorldType = EWorldType::Editor);
