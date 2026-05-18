@@ -349,7 +349,9 @@ struct FLogScope::FFieldSet<FieldMeta, Type[]>
 	static void Impl(FLogScope*, Type const* Data, int32 Num)
 	{
 		static const uint32 Index = FieldMeta::Index & int32(EIndexPack::NumFieldsMask);
-		int32 Size = (Num * sizeof(Type)) & (FAuxHeader::SizeLimit - 1) & ~(sizeof(Type) - 1);
+		const int32 InSize = Num * sizeof(Type);
+		UE_TRACE_ASSERT_FMT(InSize < FAuxHeader::SizeLimit, TEXT("Trace event aux data larger than allowed: %d (max %u)"), InSize, FAuxHeader::SizeLimit);
+		int32 Size = InSize & (FAuxHeader::SizeLimit - 1) & ~(sizeof(Type) - 1);
 		Field_WriteAuxData(Index, (const uint8*)Data, Size);
 	}
 };
