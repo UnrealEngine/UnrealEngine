@@ -1896,7 +1896,7 @@ void FPixelShaderInOut_MainPS(
 	GBuffer.SelectiveOutputMask				= SelectiveOutputMask;
 	GBuffer.Velocity						= EncodedVelocity;
 
-#if OUTPUT_PIXEL_DEPTH_OFFSET && SUBSTRATE_INLINE_SINGLELAYERWATER==0
+#if OUTPUT_PIXEL_DEPTH_OFFSET && SUBSTRATE_INLINE_SINGLELAYERWATER==0 && !FORWARD_SHADING 
 	// When in deferred, opaque materials with pixel depth offset must execute a custom depth test in order to avoid conflicting UAV writes.
 	// This is however not done for single layer water as the depth will never match. Note: that can lead overlapping SLW polys to cause flicker on screen.
 	if (ManualDepthTestEqual(In.SvPosition, Out.Depth))
@@ -2553,7 +2553,7 @@ void FPixelShaderInOut_MainPS(
 	Out.MRT[0].xyz = min(Out.MRT[0].xyz, View.MaterialMaxEmissiveValue.xxx);
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
-#if OUTPUT_PIXEL_DEPTH_OFFSET
+#if OUTPUT_PIXEL_DEPTH_OFFSET && !FORWARD_SHADING
 	// When in deferred, opaque materials with pixel depth offset must execute a custom depth test in order to avoid conflicting UAV writes.
 	if (ManualDepthTestEqual(In.SvPosition, Out.Depth))
 #endif
