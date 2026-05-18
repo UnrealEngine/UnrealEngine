@@ -1000,8 +1000,7 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 	FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::ValueSet);
 	for (UMovieSceneSection* Section : Sections)
 	{
-		UMovieSceneTrack* OuterTrack = Cast<UMovieSceneTrack>(Section->GetOuter());
-
+		UMovieSceneTrack* OuterTrack = Section->GetTypedOuter<UMovieSceneTrack>();
 		if (OuterTrack)
 		{
 			OuterTrack->Modify();

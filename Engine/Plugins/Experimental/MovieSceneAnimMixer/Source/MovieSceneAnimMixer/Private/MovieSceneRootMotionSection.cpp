@@ -138,7 +138,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSection::CacheChannelProxy()
 
 	FMovieSceneChannelMetaData MetaData("RootDestination", NSLOCTEXT("AnimMixer", "RootDestinationName", "Root Destination"));
 	MetaData.bCanCollapseToTrack = false;
-	MetaData.WeakOwningObject = GetTypedOuter<UMovieSceneRootMotionTargetDecoration>();
+	MetaData.WeakOwningObject = this;	// Owning object must be the section for FChannelCurveModel::Modify 
 
 	Channels.Add(RootDestinationChannel, MetaData, TMovieSceneExternalValue<uint8>());
 
