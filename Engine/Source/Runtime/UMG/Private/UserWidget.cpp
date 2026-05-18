@@ -1971,9 +1971,8 @@ void UUserWidget::CreateInputComponent()
 	}
 #endif	// #if WITH_EDITOR
 
-	// If bAutomaticallyRegisterInputOnConstruction is false, then there are no input delegates in this widget
-	// that need to be processed. There is no need to create an input component
-	if (!bAutomaticallyRegisterInputOnConstruction)
+	// If this widget doesn't require input component registration, then just skip it
+	if (!ShouldAutomaticallyRegisterInputOnConstruction())
 	{
 		return;
 	}
@@ -2001,6 +2000,11 @@ void UUserWidget::CreateInputComponent()
 	{
 		FMessageLog("PIE").Info(FText::Format(LOCTEXT("NoInputListeningWithoutPlayerController", "Unable to listen to input actions without a player controller in {0}."), FText::FromName(GetClass()->GetFName())));
 	}
+}
+
+bool UUserWidget::ShouldAutomaticallyRegisterInputOnConstruction() const
+{
+	return bAutomaticallyRegisterInputOnConstruction;
 }
 
 void UUserWidget::StartProcessingInputScriptDelegates()
