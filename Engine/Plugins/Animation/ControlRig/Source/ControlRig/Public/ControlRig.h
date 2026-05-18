@@ -630,9 +630,6 @@ private:
 
 public:
 
-	//~ Editor-only surface for external tooling (PoseBuilder, details customizations).
-	//  FORT-1086773.
-
 	/** Add a transient control bound to a hierarchy element (viewport gizmo). */
 	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
 
