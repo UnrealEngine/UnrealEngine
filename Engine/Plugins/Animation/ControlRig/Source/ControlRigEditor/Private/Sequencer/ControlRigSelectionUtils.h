@@ -14,8 +14,10 @@ namespace UE::ControlRig
 /** @return Whether anim details is changing selection. */
 bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode);
 
-/** Enumerate the child view models for that control if a selected outliner item is under a Control Rig control. */
-void EnumerateParentControlChildren(const ISequencer& InSequencer
-	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback);
+/** 
+ * Goes through Sequencer selecting and finds all channels that are related to selected control rig controls.
+ * For example, if you have selected root_ctrl.Location.X then this lists out Location.Y, Rotation.Yaw, etc.
+ */
+void EnumerateParentControlChildren(const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback);
 
 } // namespace UE::ControlRig
