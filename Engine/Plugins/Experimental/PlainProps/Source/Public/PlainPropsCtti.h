@@ -57,17 +57,18 @@ constexpr bool ValidateEnumFlags()
 #define _PP_REFLECT_16(N, MACRO, NS, T, M, ...)			MACRO(N-16, NS, T, M) _PP_REFLECT_15(N, MACRO, NS, T, __VA_ARGS__)
 #define _PP_REFLECT_THINGS(N, MACRO, ...)				_PP_EXPAND(_PP_REFLECT_##N(N, MACRO, __VA_ARGS__))
 
-#define _PP_REFLECT_ENUM_INNER(NS, T, S, ...)			struct T##_Ctti \
+#define _PP_REFLECT_ENUM_INNER(NS, T, S, ...) \
+	struct T##_Ctti \
 	{ \
-	inline static constexpr char Namespace[] = #NS; \
-	inline static constexpr char Name[] = #T; \
-	using Type = NS :: T; \
-	using enum NS :: T; \
-	inline static constexpr std::string_view AllNames = S; \
-	inline static constexpr auto Names = ::PlainProps::Private::ParseArgs<AllNames>; \
-	static constexpr NS :: T Constants[] = { __VA_ARGS__ }; \
-	static constexpr uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
-	static_assert(NumEnumerators == static_cast<uint32>(Names.size())); \
+		inline static constexpr char Namespace[] = #NS; \
+		inline static constexpr char Name[] = #T; \
+		using Type = NS :: T; \
+		using enum NS :: T; \
+		inline static constexpr std::string_view AllNames = S; \
+		inline static constexpr auto Names = ::PlainProps::Private::ParseArgs<AllNames>; \
+		static constexpr NS :: T Constants[] = { __VA_ARGS__ }; \
+		static constexpr uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
+		static_assert(NumEnumerators == static_cast<uint32>(Names.size())); \
 	}; \
 	T##_Ctti CttiOfPtr(NS :: T*);
 
@@ -80,16 +81,84 @@ constexpr bool ValidateEnumFlags()
 #define PP_REFLECT_FLAG_ENUM(NS, T, ...)				_PP_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__); static_assert(::PlainProps::Private::ValidateEnumFlags<T##_Ctti>(), "Flag enum " #T " must use one bit per enumerator")
 #define PP_REFLECT_STRUCT(NS, T, S, ...)				_PP_REFLECT_STRUCT(_PP_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
 #define PP_REFLECT_STRUCT_TEMPLATE(NS, T, S, ...)		_PP_REFLECT_STRUCT_TEMPLATE(_PP_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
-#define PP_NAME_STRUCT(NS, T)							struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T; inline static constexpr char Namespace[] = #NS; }; T##_Ctti CttiOfPtr(T*);
-#define PP_NAME_STRUCT_TEMPLATE(NS, T)					template<class... Ts> struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T<Ts...>; using TemplateArgs = std::tuple<Ts...>; inline static constexpr char Namespace[] = #NS; }; template<class... Ts> T##_Ctti<Ts...> CttiOfPtr(T<Ts...>*);
+
+#define PP_NAME_STRUCT(NS, T) \
+	struct T##_Ctti \
+	{ \
+		inline static constexpr char Name[] = #T; \
+		using Type = NS :: T; \
+		inline static constexpr char Namespace[] = #NS; \
+	}; \
+	T##_Ctti CttiOfPtr(T*);
+
+#define PP_NAME_STRUCT_TEMPLATE(NS, T) \
+	template<class... Ts> struct T##_Ctti \
+	{ \
+		inline static constexpr char Name[] = #T; \
+		using Type = NS :: T<Ts...>; \
+		using TemplateArgs = std::tuple<Ts...>; \
+		inline static constexpr char Namespace[] = #NS; \
+	}; \
+	template<class... Ts> T##_Ctti<Ts...> CttiOfPtr(T<Ts...>*);
 		
 // Alternate set of macros to reflect classes/structs with bitfield bool members, e.g. uint8 bOol : 1;
 
-#define PP_REFLECT_STRUCT_ONLY(N, NS, T, S)				struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T; using Super = S; static constexpr int NumVars = N; template<int> struct Var; inline static constexpr char Namespace[] = #NS; }; T##_Ctti CttiOfPtr(T*);
-#define PP_REFLECT_STRUCT_TEMPLATE_ONLY(N, NS, T, S)	template<class... Ts> struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T<Ts...>; using Super = S; using TemplateArgs = std::tuple<Ts...>; static constexpr int NumVars = N; template<int, int> struct Var_; template<int I> using Var = Var_<I, 0>; inline static constexpr char Namespace[] = #NS; }; template<class... Ts> T##_Ctti<Ts...> CttiOfPtr(T<Ts...>*);
-#define PP_REFLECT_MEMBER(N, NS, T, M)					template<> struct T##_Ctti::Var<N> { inline static constexpr char Name[] = #M; using Type = decltype(NS :: T :: M); static constexpr std::size_t Offset = offsetof(NS :: T, M); static constexpr auto Pointer = &NS :: T :: M; static constexpr int Index = N; };
-#define PP_REFLECT_BIT_MEMBER(N, NS, T, M, BYTEOFFSET, BITOFFSET) template<> struct T##_Ctti::Var<N> { inline static constexpr char Name[] = #M; using Type = decltype(NS :: T :: M); static constexpr std::size_t Offset = BYTEOFFSET; static constexpr int BitIndex = BITOFFSET; static constexpr int Index = N; };
-#define PP_REFLECT_TEMPLATE_MEMBER(N, NS, T, M)			template<class... Ts> template <int _> struct T##_Ctti<Ts...>::Var_<N, _> { inline static constexpr char Name[] = #M; using Type = decltype(NS :: T<Ts...> :: M); static constexpr std::size_t Offset = offsetof(NS :: T<Ts...>, M); static constexpr auto Pointer = &NS :: T<Ts...> :: M; static constexpr int Index = N; };
+#define PP_REFLECT_STRUCT_ONLY(N, NS, T, S) \
+	struct T##_Ctti \
+	{ \
+		inline static constexpr char Name[] = #T; \
+		using Type = NS :: T; \
+		using Super = S; \
+		static constexpr int NumVars = N; \
+		template<int> struct Var; \
+		inline static constexpr char Namespace[] = #NS; \
+	}; \
+	T##_Ctti CttiOfPtr(T*);
+
+#define PP_REFLECT_STRUCT_TEMPLATE_ONLY(N, NS, T, S) \
+	template<class... Ts> struct T##_Ctti \
+	{ \
+		inline static constexpr char Name[] = #T; \
+		using Type = NS :: T<Ts...>; \
+		using Super = S; \
+		using TemplateArgs = std::tuple<Ts...>;\
+		static constexpr int NumVars = N; \
+		template<int, int> struct Var_; \
+		template<int I> using Var = Var_<I, 0>; \
+		inline static constexpr char Namespace[] = #NS; \
+	}; \
+	template<class... Ts> T##_Ctti<Ts...> CttiOfPtr(T<Ts...>*);
+
+#define PP_REFLECT_MEMBER(N, NS, T, M) \
+	template<> struct T##_Ctti::Var<N> \
+	{ \
+		inline static constexpr char Name[] = #M; \
+		using Type = decltype(NS :: T :: M); \
+		static constexpr std::size_t Offset = offsetof(NS :: T, M); \
+		static constexpr auto Pointer = &NS :: T :: M; \
+		static constexpr int Index = N; \
+	};
+
+#define PP_REFLECT_BIT_MEMBER(N, NS, T, M, BYTEOFFSET, BITOFFSET) \
+	template<> struct T##_Ctti::Var<N> \
+	{ \
+		inline static constexpr char Name[] = #M; \
+		using Type = decltype(NS :: T :: M); \
+		static constexpr std::size_t Offset = BYTEOFFSET; \
+		static constexpr int BitIndex = BITOFFSET; \
+		static constexpr int Index = N; \
+	};
+
+#define PP_REFLECT_TEMPLATE_MEMBER(N, NS, T, M) \
+	template<class... Ts> template <int _> struct T##_Ctti<Ts...>::Var_<N, _> \
+	{ \
+		inline static constexpr char Name[] = #M; \
+		using Type = decltype(NS :: T<Ts...> :: M); \
+		static constexpr std::size_t Offset = offsetof(NS :: T<Ts...>, M); \
+		static constexpr auto Pointer = &NS :: T<Ts...> :: M; \
+		static constexpr int Index = N; \
+	};
+
 #define PP_REFLECT_TEMPLATE_BIT_MEMBER					todo
 
 //////////////////////////////////////////////////////////////////////////
