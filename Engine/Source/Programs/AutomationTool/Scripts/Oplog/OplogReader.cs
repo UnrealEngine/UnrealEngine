@@ -157,13 +157,12 @@ namespace AutomationScripts.Oplog
 				string entryKey = entryField["key"].AsString();
 
 				CbField storeEntry = entryField["packagestoreentry"];
-				CbField packageData = entryField["packagedata"];
 				if (string.IsNullOrEmpty(entryKey))
 				{
 					Log.Logger.LogDebug("Encountered op with null or empty key. Skipping parsing of this op.");
 					return;
 				}
-				if (storeEntry.HasValue() && packageData.HasValue())
+				if (storeEntry.HasValue())
 				{
 					var packageEntry = new PackageOplogEntry();
 					if (packageEntry.ParseData(entryField, GetBaseOplogURL()))

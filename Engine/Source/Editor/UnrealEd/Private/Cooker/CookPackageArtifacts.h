@@ -13,6 +13,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataBuildDefinition.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Optional.h"
@@ -296,6 +297,7 @@ private:
 	FBuildDependencySet SaveBuildDependencies;
 	TArray<FName> RuntimeDependencies;
 	FIoHash StoredPackageSavedHash;
+	FIoChunkId IoStoreChunkId;
 	FName PackageName;
 	bool bHasSaveResults = false;
 	bool bValid = false;
