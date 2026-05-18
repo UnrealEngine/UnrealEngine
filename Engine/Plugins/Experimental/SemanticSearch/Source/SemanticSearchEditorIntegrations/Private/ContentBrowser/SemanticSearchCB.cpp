@@ -120,9 +120,12 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
-				UE_LOGF(LogSemanticSearchCB, Verbose, "OnItemsAvailable: empty query — publishing indexed members (Epoch=%u, IncomingItems=%d, CurrentItems=%d)",
+				UE_LOGF(LogSemanticSearchCB, Verbose, "OnItemsAvailable: empty query passing items through unfiltered (Epoch=%u, IncomingItems=%d, CurrentItems=%d)",
 					ActiveEpoch, Items.Num(), CurrentItems.Num());
-				PublishIndexedMembers(Items);
+				// In AI mode with no query, surface all asset-view items (including unindexed ones)
+				// so the user can navigate folders normally instead of seeing only indexed assets.
+				TArray<TSharedPtr<FAssetViewItem>> Passthrough(Items.GetData(), Items.Num());
+				PublishResults(Passthrough);
 			}
 			else if (bHasActiveResults)
 			{
@@ -174,7 +177,6 @@ namespace Private
 				bHasInFlightRequest ? TEXT("yes") : TEXT("no"), bHasActiveResults ? TEXT("yes") : TEXT("no"));
 			++ActiveEpoch;
 			bHasInFlightRequest = false;
-			InFlightPassThroughBatches = 0;
 			CurrentItems.Reset();
 			LastMatchedItems.Reset();
 			bHasActiveResults = false;
@@ -606,110 +608,12 @@ namespace Private
 			PublishResults(MakeArrayView(LastMatchedItems));
 		}
 
-		// When AI mode is on but no search query is set, still gate the asset view by index
-		// membership: publish folders immediately, and publish assets only if ContainsAsync
-		// reports them as present in the semantic index.  Without this the CB would otherwise
-		// show everything — including unindexed assets — and "Find Similar" on those would
-		// silently return no results.
-		void PublishIndexedMembers(TArrayView<const TSharedPtr<FAssetViewItem>> Items)
-		{
-			TArray<TSharedPtr<FAssetViewItem>> FoldersAndFailed;
-			TArray<int64> IDs;
-			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
-			FoldersAndFailed.Reserve(Items.Num());
-			IDs.Reserve(Items.Num());
-
-			FString PathBuf;
-			for (const TSharedPtr<FAssetViewItem>& Item : Items)
-			{
-				const FContentBrowserItem& ItemRef = Item->GetItem();
-				if (ItemRef.IsFolder())
-				{
-					FoldersAndFailed.Add(Item);
-					continue;
-				}
-
-				PathBuf.Reset();
-				if (!ItemRef.AppendItemObjectPath(PathBuf))
-				{
-					continue;
-				}
-
-				const int64 ID = GetAssetIndexID(PathBuf);
-				IDs.Add(ID);
-				IDToItem.Add(ID, Item);
-			}
-
-			// Folders are always visible so the user can keep navigating.
-			if (!FoldersAndFailed.IsEmpty())
-			{
-				PublishResults(MakeArrayView(FoldersAndFailed));
-			}
-
-			if (IDs.IsEmpty())
-			{
-				return;
-			}
-
-			++InFlightPassThroughBatches;
-			bHasInFlightRequest = true;
-
-			const uint32 Epoch = ActiveEpoch;
-			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
-			FHybridSearchIndex::Get().ContainsAsync(MoveTemp(IDs),
-				[WeakSelf, Epoch, IDToItem = MoveTemp(IDToItem)](TSet<int64>&& Present) mutable
-				{
-					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
-					if (!Self || Self->ActiveEpoch != Epoch)
-					{
-						return;
-					}
-
-					TArray<TSharedPtr<FAssetViewItem>> Matched;
-					Matched.Reserve(Present.Num());
-					for (int64 ID : Present)
-					{
-						if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(ID))
-						{
-							Matched.Add(*ItemPtr);
-						}
-					}
-
-					const bool bIsLastBatch = (--Self->InFlightPassThroughBatches <= 0);
-					if (bIsLastBatch)
-					{
-						Self->InFlightPassThroughBatches = 0;
-					}
-
-					if (!Matched.IsEmpty())
-					{
-						if (bIsLastBatch)
-						{
-							Self->bHasInFlightRequest = false;
-						}
-						Self->PublishResults(MakeArrayView(Matched));
-					}
-					else if (bIsLastBatch)
-					{
-						// Last batch came back with no matches and nothing queued to publish.
-						// Keep bHasInFlightRequest=true for one more filter tick so
-						// SAssetView::Tick re-enters its filter block — that's the only
-						// path that resets InitialNumAmortizedTasks, which is what clears
-						// the "Applying filter…" text.  Next tick hits the finalize branch
-						// in OnItemsAvailable, flips bHasInFlightRequest=false, and the CB
-						// settles into an empty-results state.
-						Self->bHasActiveResults = true;
-					}
-				});
-		}
-
 		FText ActiveQuery;
 		TArray<TSharedPtr<FAssetViewItem>> CurrentItems;
 		TArray<TSharedPtr<FAssetViewItem>> LastMatchedItems;
 		TOptional<TArray<float>> PendingQueryEmbedding;
 		uint32 PendingQueryEmbeddingEpoch = 0;
 		uint32 ActiveEpoch = 0;
-		int32 InFlightPassThroughBatches = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
 		bool bIsSimilaritySearch = false;
@@ -1074,7 +978,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 												return true;
 											});
 
-											// Retryable only — pre-processor failures are permanent and must not be looped back
+											// Retryable only: pre-processor failures are permanent and must not be looped back
 											// into indexing (they'd just fail the same way again).
 											UE::SemanticSearch::FHybridSearchIndex::Get().IsRetryableFailedAsync(MoveTemp(CandidateIDs),
 												[IDToAsset = MoveTemp(IDToAsset)](TSet<int64>&& FailedIDs)
@@ -1097,32 +1001,6 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										]
 									]
 								]
-
-								// " | {N} errors" — pre-processor failures. No retry button: these are permanent
-								// (e.g. asset has no thumbnail) and looping them through indexing would just
-								// fail again. Clearing requires a force-rebuild via the re-index-all button above.
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(4.f, 0.f, 0.f, 0.f)
-								[
-									SNew(STextBlock)
-									.TextStyle(FAppStyle::Get(), "SmallText")
-									.Visibility_Lambda([]()
-									{
-										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount > 0
-											? EVisibility::Visible
-											: EVisibility::Collapsed;
-									})
-									.ToolTipText(NSLOCTEXT("SemanticSearch", "PreProcessorErrorTooltip",
-										"Assets that can't be indexed because the pre-processor step failed (e.g. the asset has no saved thumbnail). These are persistent and won't be retried unless you re-index all assets."))
-									.Text_Lambda([]() -> FText
-									{
-										const int32 N = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount;
-										return FText::Format(NSLOCTEXT("SemanticSearch", "PreProcessorErrorCount", "| {0} errors"), FText::AsNumber(N));
-									})
-								]
-
 								// Cancel indexing button (only visible while indexing) — rightmost slot
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
