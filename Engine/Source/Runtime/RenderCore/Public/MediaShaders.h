@@ -502,6 +502,60 @@ public:
 
 
 /**
+ * Pixel shader to convert Y, U, and V planes to RGBA.
+ *
+ * This shader expects textures in PF_G8 or PF_G16 format.
+ */
+class FYUVPlanesConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FYUVPlanesConvertPS, Global, RENDERCORE_API);
+
+public:
+	FYUVPlanesConvertPS() { }
+
+	FYUVPlanesConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, 
+		const FIntPoint& OutputDimensions, 
+		const FMatrix44f& ColorTransform, 
+		UE::Color::EEncoding Encoding, 
+		const FMatrix44f& CSTransform, 
+		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
+ * Pixel shader to convert Y, U, V and A planes to RGBA.
+ *
+ * This shader expects textures in PF_G8 or PF_G16 format.
+ */
+class FYUVAPlanesConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FYUVAPlanesConvertPS, Global, RENDERCORE_API);
+
+public:
+	FYUVAPlanesConvertPS() { }
+
+	FYUVAPlanesConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, TRefCountPtr<FRHITexture> ATexture, float AScaleFactor,
+		const FIntPoint& OutputDimensions, 
+		const FMatrix44f& ColorTransform, 
+		UE::Color::EEncoding Encoding, 
+		const FMatrix44f& CSTransform, 
+		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
  * Pixel shader to convert YUV v216/2vuy/yuv2 to RGB
  *
  * This shader expects a single texture in PF_R16G16B16A16 or PF_R8G8B8A8 format.

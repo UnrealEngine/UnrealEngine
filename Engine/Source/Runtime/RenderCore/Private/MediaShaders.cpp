@@ -692,6 +692,108 @@ void FYUVScaledConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedPara
 }
 
 
+/* FYUVPlanesConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVPlanesConvertUB, )
+SHADER_PARAMETER(FMatrix44f, ColorTransform)
+SHADER_PARAMETER(FMatrix44f, CSTransform)
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h). 128=HLG with OOTF.
+SHADER_PARAMETER(uint32, ToneMapMethod)
+SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER_TEXTURE(Texture2D, YTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, UTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, VTexture)
+SHADER_PARAMETER_SAMPLER(SamplerState, YSampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, USampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, VSampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVPlanesConvertUB, "YUVPlanesConvertUB");
+IMPLEMENT_SHADER_TYPE(, FYUVPlanesConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVPlanesConvertPS"), SF_Pixel);
+
+
+void FYUVPlanesConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture,
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
+		MediaShaders::EToneMapMethod ToneMapMethod)
+{
+	FYUVPlanesConvertUB UB;
+	{
+		UB.ColorTransform = ColorTransform;
+		UB.CSTransform = CSTransform;
+		UB.EOTF = static_cast<uint32>(Encoding);
+		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
+		UB.YTexture = YTexture;
+		UB.UTexture = UTexture;
+		UB.VTexture = VTexture;
+		UB.YSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.USampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.VSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.UVScale = FVector2f((float) OutputDimensions.X / (float) YTexture->GetSizeX(), (float) OutputDimensions.Y / (float) YTexture->GetSizeY());
+	}
+
+	TUniformBufferRef<FYUVPlanesConvertUB> Data = TUniformBufferRef<FYUVPlanesConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FYUVPlanesConvertUB>(), Data);
+}
+
+
+/* FYUVAPlanesConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVAPlanesConvertUB, )
+SHADER_PARAMETER(FMatrix44f, ColorTransform)
+SHADER_PARAMETER(FMatrix44f, CSTransform)
+SHADER_PARAMETER(uint32, EOTF)
+SHADER_PARAMETER(uint32, ToneMapMethod)
+SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER(float, AScaleFactor)
+SHADER_PARAMETER_TEXTURE(Texture2D, YTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, UTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, VTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, ATexture)
+SHADER_PARAMETER_SAMPLER(SamplerState, YSampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, USampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, VSampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, ASampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVAPlanesConvertUB, "YUVAPlanesConvertUB");
+IMPLEMENT_SHADER_TYPE(, FYUVAPlanesConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVAPlanesConvertPS"), SF_Pixel);
+
+
+void FYUVAPlanesConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, TRefCountPtr<FRHITexture> ATexture, float AScaleFactor,
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
+		MediaShaders::EToneMapMethod ToneMapMethod)
+{
+	FYUVAPlanesConvertUB UB;
+	{
+		UB.ColorTransform = ColorTransform;
+		UB.CSTransform = CSTransform;
+		UB.EOTF = static_cast<uint32>(Encoding);
+		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
+		UB.YTexture = YTexture;
+		UB.UTexture = UTexture;
+		UB.VTexture = VTexture;
+		UB.ATexture = ATexture;
+		UB.YSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.USampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.VSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.ASampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.UVScale = FVector2f((float) OutputDimensions.X / (float) YTexture->GetSizeX(), (float) OutputDimensions.Y / (float) YTexture->GetSizeY());
+		UB.AScaleFactor = AScaleFactor;
+	}
+
+	TUniformBufferRef<FYUVAPlanesConvertUB> Data = TUniformBufferRef<FYUVAPlanesConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FYUVAPlanesConvertUB>(), Data);
+}
+
+
 /* FYUVv216ConvertPS shader
  *****************************************************************************/
 

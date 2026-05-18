@@ -402,7 +402,7 @@ void YUVv210ConvertPS(
 				NextChroma = YUV.yz;
 			}
 		}
-		
+
 		YUV.yz = lerp(YUV.yz, NextChroma, 0.5);
 	}
 
@@ -474,6 +474,42 @@ void YUVScaledConvertPS(
 
 	OutColor.xyz = YuvToRgb(YUV, YUVScaledConvertUB.ColorTransform, YUVScaledConvertUB.SrgbToLinear);
 	OutColor.w = 1.0f;
+}
+
+
+// shader to convert Y, U, and V textures to RGBA
+void YUVPlanesConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ScaledUV = InUV * YUVPlanesConvertUB.UVScale;
+
+	float3 YUV;
+	YUV.x = YUVPlanesConvertUB.YTexture.Sample(YUVPlanesConvertUB.YSampler, ScaledUV).x;
+	YUV.y = YUVPlanesConvertUB.UTexture.Sample(YUVPlanesConvertUB.USampler, ScaledUV).x;
+	YUV.z = YUVPlanesConvertUB.VTexture.Sample(YUVPlanesConvertUB.VSampler, ScaledUV).x;
+
+	OutColor = float4(ApplyColorProcessing(YUV.xyz, YUVPlanesConvertUB.ColorTransform, YUVPlanesConvertUB.CSTransform, YUVPlanesConvertUB.EOTF, YUVPlanesConvertUB.ToneMapMethod), 1.0f);
+}
+
+
+// shader to convert Y, U, V and A textures to RGBA
+void YUVAPlanesConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ScaledUV = InUV * YUVAPlanesConvertUB.UVScale;
+
+	float3 YUV;
+	YUV.x = YUVAPlanesConvertUB.YTexture.Sample(YUVAPlanesConvertUB.YSampler, ScaledUV).x;
+	YUV.y = YUVAPlanesConvertUB.UTexture.Sample(YUVAPlanesConvertUB.USampler, ScaledUV).x;
+	YUV.z = YUVAPlanesConvertUB.VTexture.Sample(YUVAPlanesConvertUB.VSampler, ScaledUV).x;
+	float A;
+	A = YUVAPlanesConvertUB.ATexture.Sample(YUVAPlanesConvertUB.ASampler, ScaledUV).x * YUVAPlanesConvertUB.AScaleFactor;
+
+	OutColor = float4(ApplyColorProcessing(YUV.xyz, YUVAPlanesConvertUB.ColorTransform, YUVAPlanesConvertUB.CSTransform, YUVAPlanesConvertUB.EOTF, YUVAPlanesConvertUB.ToneMapMethod), A);
 }
 
 

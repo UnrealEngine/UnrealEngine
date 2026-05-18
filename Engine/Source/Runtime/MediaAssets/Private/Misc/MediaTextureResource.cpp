@@ -587,6 +587,10 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 
 				IMediaTextureSampleConverter::FConversionHints Hints;
 				Hints.NumMips = (SampleNumMips > 1) ? SampleNumMips : TargetNumMips;
+				if (OverrideColorSpace)
+				{
+					Hints.ColorSpaceOverride = *OverrideColorSpace;
+				}
 
 				const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, Hints.NumMips);
 
@@ -1573,6 +1577,10 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 		{
 			IMediaTextureSampleConverter::FConversionHints Hints;
 			Hints.NumMips = NumMips;
+			if (OverrideColorSpace)
+			{
+				Hints.ColorSpaceOverride = *OverrideColorSpace;
+			}
 			IMediaTextureSampleConverter* Converter = Sample->GetMediaTextureSampleConverter();
 			if (!Converter || !Converter->Convert(RHICmdList, RenderTargetTextureRHI, Hints))
 			{

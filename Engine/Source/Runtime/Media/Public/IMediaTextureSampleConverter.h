@@ -7,6 +7,8 @@
 #include "RHI.h"
 #include "RHIResources.h"
 #include "RHICommandList.h"
+#include "ColorManagement/ColorSpace.h"
+#include "Misc/Optional.h"
 
 /**
  * Interface class to implement custom sample conversion
@@ -26,6 +28,7 @@ public:
 
 	struct FConversionHints
 	{
+		TOptional<UE::Color::FColorSpace> ColorSpaceOverride;
 		uint8 NumMips;
 	};
 
