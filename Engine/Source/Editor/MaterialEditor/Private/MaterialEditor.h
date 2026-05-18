@@ -495,6 +495,8 @@ public:
 
 	/** Factory that spawns graph editors; used to look up all tabs spawned by it. */
 	TWeakPtr<FDocumentTabFactory> GraphEditorTabFactoryPtr;
+
+	TArray<TSharedRef<FWorkflowTabFactory>> ExternalTabSpawners;
 	
 protected:
 	/**

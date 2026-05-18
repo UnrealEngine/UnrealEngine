@@ -548,6 +548,13 @@ void FMaterialEditor::RegisterToolbarTab(const TSharedRef<class FTabManager>& In
 
 	MaterialStatsManager->RegisterTabs();
 
+	ExternalTabSpawners.Empty();
+	GetDefault<UMaterialEditorSettings>()->GetExternalTabSpawnersForAsset(this->AsShared(), *Material.Get(), ExternalTabSpawners);
+	for (TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+	{
+		ExternalTabSpawner->RegisterTabSpawner(InTabManager, CurrentAppModePtr.Get());
+	}
+
 	OnRegisterTabSpawners().Broadcast(InTabManager);
 }
 
@@ -572,6 +579,11 @@ void FMaterialEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>&
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::LayerPropertiesTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::SubstrateTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::MaterialOverviewTabId);
+
+	for (TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+	{
+		InTabManager->UnregisterTabSpawner(ExternalTabSpawner->GetIdentifier());
+	}
 
 	MaterialStatsManager->UnregisterTabs();
 

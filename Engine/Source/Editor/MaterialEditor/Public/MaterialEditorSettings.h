@@ -5,6 +5,10 @@
 #include "Engine/EngineTypes.h"
 #include "MaterialEditorSettings.generated.h"
 
+class FAssetEditorToolkit;
+class FLayoutExtender;
+class FWorkflowTabFactory;
+
 /**
  * Enumerates offline shader compiler for the material editor
  */
@@ -211,6 +215,20 @@ public:
 		return FIntPoint(DefaultPreviewWidth, DefaultPreviewHeight);
 	}
 
+	DECLARE_DELEGATE_ThreeParams(FOnGetExternalTabsForAsset, TSharedRef<FAssetEditorToolkit> /*InHostToolkit*/, UObject& /*InAsset*/, TArray<TSharedRef<FWorkflowTabFactory>>& /*OutExternalTabSpawners*/);
+	DECLARE_DELEGATE_TwoParams(FOnExternalExtendLayoutForAsset, TSharedRef<FLayoutExtender> /*InLayoutExtender*/, UObject& /*InAsset*/);
+
+	MATERIALEDITOR_API void SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset);
+	MATERIALEDITOR_API void GetExternalTabSpawnersForAsset(TSharedRef<FAssetEditorToolkit> InHostToolkit, UObject& InAsset, TArray<TSharedRef<FWorkflowTabFactory>>& OutExternalTabSpawners) const;
+	MATERIALEDITOR_API void ExternalExtendLayoutForAsset(TSharedRef<FLayoutExtender> InLayoutExtender, UObject& InAsset) const;
+	MATERIALEDITOR_API FName GetNodesOverviewTabId() const;
+	MATERIALEDITOR_API FName GetPaletteTabId() const;
+
+private:
+	FOnGetExternalTabsForAsset OnGetExternalTabsForAsset;
+	FOnExternalExtendLayoutForAsset OnExternalExtendLayoutForAsset;
+
+public:
 #if WITH_EDITOR
 	// Allow listening for changes just to this settings object without having to listen to all UObjects
 	FSimpleMulticastDelegate OnPostEditChange;
