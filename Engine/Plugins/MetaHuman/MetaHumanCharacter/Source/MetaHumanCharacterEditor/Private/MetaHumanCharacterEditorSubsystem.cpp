@@ -7168,33 +7168,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFro
 			return EImportErrorCode::InvalidInputData;
 		}
 	}
-	else
-	{
-		// No head DNA provided. The solver requires the full combined vertex count (~54k),
-		// so the head region must always be populated. Use the character's own face DNA
-		// if available (preserves current head shape at the neck seam), otherwise fall
-		// back to the archetype head for characters that have not yet been conformed.
-		if (InMetaHumanCharacter->HasFaceDNA())
-		{
-			TArray<uint8> FaceDNABuffer = InMetaHumanCharacter->GetFaceDNABuffer();
-			HeadDNAReader = ReadDNAFromBuffer(&FaceDNABuffer, EDNADataLayer::All);
-		}
-		else
-		{
-			UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(
-				EMetaHumanImportDNAType::Face, GetTransientPackage());
-			if (ArchetypeDNA)
-			{
-				HeadDNAReader = ArchetypeDNA->GetDNAReader();
-			}
-		}
-
-		if (!HeadDNAReader.IsValid())
-		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromDNA: failed to load fallback head DNA");
-			return EImportErrorCode::InvalidInputData;
-		}
-	}
 
 	return GetMeshForBodyConforming(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
 }
