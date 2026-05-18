@@ -15,6 +15,7 @@
 
 #include "EditorUsageAnalyticsSummary.h"
 
+#include "HAL/PlatformMemory.h"
 #include "Interfaces/IAnalyticsPropertyStore.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "ProfilingDebugging/StallDetector.h"
@@ -46,6 +47,11 @@ namespace EditorAnalyticsProperties
 	static const TAnalyticsProperty<uint32> ShaderDDCMisses			= TEXT("ShaderDDCMisses");
 	static const TAnalyticsProperty<uint32> ShaderDDCHits			= TEXT("ShaderDDCHits");
 	static const TAnalyticsProperty<double> TimeShaderCompilationWasActive = TEXT("TimeShaderCompilationWasActive ");
+
+	static const TAnalyticsProperty<uint64> MemoryUsedPhysical		= TEXT("MemoryUsedPhysical");
+	static const TAnalyticsProperty<uint64> MemoryUsedVirtual		= TEXT("MemoryUsedVirtual");
+	static const TAnalyticsProperty<uint64> MemoryPeakUsedPhysical	= TEXT("MemoryPeakUsedPhysical");
+	static const TAnalyticsProperty<uint64> MemoryPeakUsedVirtual	= TEXT("MemoryPeakUsedVirtual");
 }
 
 namespace EditorAnalyticsCVars
@@ -85,12 +91,18 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	//    - V4 -> Added DirtyPackageCount property.
 	//    - V5 -> Added CPUInfo to the base class (EngineAnalyticsSessionSummary)
 	//    - V6 -> Added shader compilation statistics.
-	EditorAnalyticsProperties::SummaryEventVersion.Set(GetStore(), 6);
+	//    - V7 -> Added current and peak physical/virtual memory stats.
+	EditorAnalyticsProperties::SummaryEventVersion.Set(GetStore(), 7);
 
 	EditorAnalyticsProperties::ShadersCompiled.Set(GetStore(), 0);
 	EditorAnalyticsProperties::ShaderDDCMisses.Set(GetStore(), 0);
 	EditorAnalyticsProperties::ShaderDDCHits.Set(GetStore(), 0);
 	EditorAnalyticsProperties::TimeShaderCompilationWasActive.Set(GetStore(), 0.0);
+
+	EditorAnalyticsProperties::MemoryUsedPhysical.Set(GetStore(), 0);
+	EditorAnalyticsProperties::MemoryUsedVirtual.Set(GetStore(), 0);
+	EditorAnalyticsProperties::MemoryPeakUsedPhysical.Set(GetStore(), 0);
+	EditorAnalyticsProperties::MemoryPeakUsedVirtual.Set(GetStore(), 0);
 
 	// Persist the session to disk.
 	GetStore()->Flush();
@@ -157,6 +169,13 @@ bool FEditorAnalyticsSessionSummary::UpdateSessionProgressInternal(bool bCrashin
 	EditorAnalyticsProperties::ShaderDDCMisses.Set(GetStore(), GShaderCompilerStats->GetDDCMisses());
 	EditorAnalyticsProperties::ShaderDDCHits.Set(GetStore(), GShaderCompilerStats->GetDDCHits());
 	EditorAnalyticsProperties::TimeShaderCompilationWasActive.Set(GetStore(), GShaderCompilerStats->GetTimeShaderCompilationWasActive());
+
+	// Memory stats.
+	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+	EditorAnalyticsProperties::MemoryUsedPhysical.Set(GetStore(), MemoryStats.UsedPhysical);
+	EditorAnalyticsProperties::MemoryUsedVirtual.Set(GetStore(), MemoryStats.UsedVirtual);
+	EditorAnalyticsProperties::MemoryPeakUsedPhysical.Set(GetStore(), MemoryStats.PeakUsedPhysical);
+	EditorAnalyticsProperties::MemoryPeakUsedVirtual.Set(GetStore(), MemoryStats.PeakUsedVirtual);
 
 	return bShouldPersist;
 }
