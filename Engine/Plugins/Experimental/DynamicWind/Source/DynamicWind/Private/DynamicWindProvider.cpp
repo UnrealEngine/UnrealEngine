@@ -668,14 +668,7 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 		SkeletonEntry.CardinalStateCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES * NumBonesInSkeleton;
 		SkeletonEntry.CardinalStateBase  = BoneStateAllocator.Allocate(SkeletonEntry.CardinalStateCount);
 		SkeletonEntry.Data.CardinalStateBase = SkeletonEntry.CardinalStateBase;
-
-		if (!LeafPathUploader.IsValid())
-		{
-			LeafPathUploader = MakeUnique<FLeafPathUploader>();
-		}
-
-		TArrayView<uint32> Dst = LeafPathUploader->AddMultiple_GetRef(SkeletonEntry.PathBufferSlot, SkeletonEntry.PathBufferSize);
-		FMemory::Memcpy(Dst.GetData(), PackedPathData.GetData(), SkeletonEntry.PathBufferSize * sizeof(uint32));
+		SkeletonEntry.PendingLeafPathData = MoveTemp(PackedPathData);
 	}
 	else
 	{
@@ -696,6 +689,7 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 		SkeletonEntry.Data.GustAttenuation = Data->GustAttenuation;
 
 		WriteBoneDataForSkeleton(SkeletonEntry, Data, RefSkeleton, NumBonesInSkeleton);
+		DirtyAssets.Add(AssetKey);
 	}
 }
 
@@ -706,11 +700,6 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 	uint32 NumBonesInSkeleton)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WriteBoneDataForSkeleton);
-
-	if (!BoneDataUploader.IsValid())
-	{
-		BoneDataUploader = MakeUnique<FBoneDataUploader>();
-	}
 
 #if !UE_BUILD_SHIPPING
 	const bool bDumpJson = CVarDynamicWindLogBoneDerivation.GetValueOnAnyThread() != 0;
@@ -730,7 +719,8 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 	const float SkeletonHeight         = SkeletonEntry.Data.SkeletonHeight;
 
-	TArrayView<FDynamicWindBoneData> BoneData = BoneDataUploader->AddMultiple_GetRef(SkeletonEntry.Data.BoneDataOffset, NumBonesInSkeleton);
+	SkeletonEntry.PendingBoneData.SetNumUninitialized(NumBonesInSkeleton);
+	TArrayView<FDynamicWindBoneData> BoneData = SkeletonEntry.PendingBoneData;
 
 	for (uint32 BoneIndex = 0; BoneIndex < NumBonesInSkeleton; ++BoneIndex)
 	{
@@ -932,6 +922,7 @@ void FDynamicWindTransformProvider::UnregisterProxy(const FSkinningSceneExtensio
 		{
 			BoneStateAllocator.Free(SkeletonEntry->CardinalStateBase, SkeletonEntry->CardinalStateCount);
 		}
+		DirtyAssets.Remove(AssetKey);
 		AssetLookup.Remove(AssetKey);
 	}
 }
@@ -1023,6 +1014,52 @@ void FDynamicWindTransformProvider::UnregisterDataInstanceRenderData(uint32 Data
 	InstanceDatas.Remove(DataInstanceUniqueId);
 }
 
+void FDynamicWindTransformProvider::FlushPendingUploads(
+	FRDGBuilder& GraphBuilder,
+	FRDGBufferRef& OutBoneDataBufferRDG,
+	FRDGBufferRef& OutLeafPathBufferRDG)
+{
+	FBoneDataUploader BoneDataUploader;
+	FLeafPathUploader LeafPathUploader;
+	bool bAnyBoneDataDirty = false;
+	bool bAnyLeafPathDirty = false;
+
+	for (const FAssetKey& Key : DirtyAssets)
+	{
+		FAssetEntry* Entry = AssetLookup.Find(Key);
+		if (!Entry)
+		{
+			continue;
+		}
+
+		if (Entry->PendingLeafPathData.Num() > 0)
+		{
+			TArrayView<uint32> Dst = LeafPathUploader.AddMultiple_GetRef(Entry->PathBufferSlot, Entry->PathBufferSize);
+			FMemory::Memcpy(Dst.GetData(), Entry->PendingLeafPathData.GetData(), Entry->PathBufferSize * sizeof(uint32));
+			Entry->PendingLeafPathData.Empty();
+			bAnyLeafPathDirty = true;
+		}
+
+		if (Entry->PendingBoneData.Num() > 0)
+		{
+			TArrayView<FDynamicWindBoneData> Dst = BoneDataUploader.AddMultiple_GetRef(Entry->Data.BoneDataOffset, Entry->NumBones);
+			check(Dst.Num() == Entry->PendingBoneData.Num());
+			FMemory::Memcpy(Dst.GetData(), Entry->PendingBoneData.GetData(), Entry->PendingBoneData.Num() * sizeof(FDynamicWindBoneData));
+			Entry->PendingBoneData.Empty();
+			bAnyBoneDataDirty = true;
+		}
+	}
+	DirtyAssets.Reset();
+
+	OutBoneDataBufferRDG = bAnyBoneDataDirty
+		? BoneDataUploader.ResizeAndUploadTo(GraphBuilder, BoneDataBuffer, BoneDataAllocator.GetMaxSize())
+		: BoneDataBuffer.Register(GraphBuilder);
+
+	OutLeafPathBufferRDG = bAnyLeafPathDirty
+		? LeafPathUploader.ResizeAndUploadTo(GraphBuilder, LeafPathBuffer, LeafPathAllocator.GetMaxSize())
+		: LeafPathBuffer.Register(GraphBuilder);
+}
+
 void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
 	const bool bHasAlreadySimulatedThisFrame = LastSimulatedFrameNumber == Scene.GetFrameNumber();
@@ -1033,6 +1070,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	{
 		return;
 	}
+
+	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
+
+	FRDGBufferRef BoneDataBufferRDG = nullptr;
+	FRDGBufferRef LeafPathBufferRDG = nullptr;
+	FlushPendingUploads(GraphBuilder, BoneDataBufferRDG, LeafPathBufferRDG);
 
 	const uint32 BonesPerGroup = FDynamicWindConcatenateScatterCS::BonesPerGroup;
 
@@ -1135,8 +1178,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	{
 		return;
 	}
-
-	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
 	const int32 SkeletonCount = AssetLookup.Num();
 	UE::HLSL::FDynamicWindSkeletonData* SkeletonData = GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindSkeletonData>(SkeletonCount);
@@ -1416,36 +1457,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		// via bUseBindPoseLevers / bIsFirstFrameAfterClear: it ignores PrevGlobalDelta and
 		// PackedPrevGlobalRot for force-lever computation, and explicitly zeros bend state
 		// before integration. No buffer-wide clear is needed.
-	}
-
-	FRDGBufferRef BoneDataBufferRDG = nullptr; 
-	if (BoneDataUploader.IsValid())
-	{
-		BoneDataBufferRDG = BoneDataUploader->ResizeAndUploadTo(
-			GraphBuilder,
-			BoneDataBuffer,
-			BoneDataAllocator.GetMaxSize()
-		);
-		BoneDataUploader = nullptr;
-	}
-	else
-	{
-		BoneDataBufferRDG = BoneDataBuffer.Register(GraphBuilder);
-	}
-
-	FRDGBufferRef LeafPathBufferRDG = nullptr;
-	if (LeafPathUploader.IsValid())
-	{
-		LeafPathBufferRDG = LeafPathUploader->ResizeAndUploadTo(
-			GraphBuilder,
-			LeafPathBuffer,
-			LeafPathAllocator.GetMaxSize()
-		);
-		LeafPathUploader = nullptr;
-	}
-	else
-	{
-		LeafPathBufferRDG = LeafPathBuffer.Register(GraphBuilder);
 	}
 
 	FTextureRHIRef WindTextureRHI = nullptr;

@@ -92,9 +92,19 @@ private:
 	#endif
 
 		FDynamicWindSkeletonData Data;
+		TArray<FDynamicWindBoneData> PendingBoneData;
+		TArray<uint32>               PendingLeafPathData;
 	};
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
+
+	/** Drain DirtyAssets: copy each entry's stashed PendingBoneData / PendingLeafPathData
+	 *  into local uploaders and flush to the persistent buffers. When nothing was dirty
+	 *  the corresponding buffer is re-registered with the graph unchanged. */
+	void FlushPendingUploads(
+		FRDGBuilder& GraphBuilder,
+		FRDGBufferRef& OutBoneDataBufferRDG,
+		FRDGBufferRef& OutLeafPathBufferRDG);
 
 	static void BuildLeafBonePathData(
 		const FReferenceSkeleton& RefSkeleton,
@@ -112,6 +122,7 @@ private:
 	FScene& Scene;
 
 	TMap<FAssetKey, FAssetEntry> AssetLookup;
+	TSet<FAssetKey> DirtyAssets;
 
 	const FAssetEntry* FindAssetEntry(uint32 AssetUniqueId) const
 	{
@@ -119,11 +130,9 @@ private:
 	}
 
 	FSpanAllocator BoneDataAllocator;
-	TUniquePtr<FBoneDataUploader> BoneDataUploader;
 	FBoneDataBuffer BoneDataBuffer;
 
 	FSpanAllocator LeafPathAllocator;
-	TUniquePtr<FLeafPathUploader> LeafPathUploader;
 	FLeafPathBuffer LeafPathBuffer;
 
 	// Persistent global bone-state buffer for the spring-mass integrator. Sized to fit

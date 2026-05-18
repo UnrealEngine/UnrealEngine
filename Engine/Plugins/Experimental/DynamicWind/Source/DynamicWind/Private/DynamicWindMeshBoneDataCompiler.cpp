@@ -12,6 +12,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "DynamicWindMeshAnalyzer.h"
 #include "DynamicWindSkeletalData.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/QueuedThreadPool.h"
@@ -315,6 +316,20 @@ void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(UDynamicWindSkele
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
 
 		SkeletalData->FinishCacheDerivedData();
+
+		// Drive any ISKM that references the outer skeletal mesh through a render-state recreate so it
+		// picks up the freshly-baked Compiled data. Mirrors AnimSequenceTransformProvider's pattern.
+		if (const USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(SkeletalData->GetOuter()))
+		{
+			FObjectCacheContextScope ObjectCacheScope;
+			for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents())
+			{
+				if (Component && Component->GetSkinnedAsset() == OuterMesh)
+				{
+					Component->PostAssetCompilation();
+				}
+			}
+		}
 
 		if (SkeletalData->IsUnreachable())
 		{

@@ -191,9 +191,14 @@ struct UDynamicWindSubsystem::FComponentOctree
 // Subsystem lifecycle
 //
 
-bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+bool UDynamicWindSubsystem::IsEnabled()
 {
 	return CVarDynamicWindEnable.GetValueOnAnyThread();
+}
+
+bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	return IsEnabled();
 }
 
 void UDynamicWindSubsystem::PostInitialize()

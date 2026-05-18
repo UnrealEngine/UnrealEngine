@@ -264,8 +264,8 @@ struct FDynamicWindExtraBoneData
 	int32 IndexInBoneChain = 0;
 };
 
-UCLASS()
-class DYNAMICWIND_API UDynamicWindSkeletalData : public UAssetUserData
+UCLASS(MinimalAPI)
+class UDynamicWindSkeletalData : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -306,7 +306,7 @@ public:
 	/** Normalized 0..1 position of the bone within its simulation-group chain. 0 at the chain anchor,
 	 *  1 at the chain tip. Returns 0 for bones with no associated chain data. */
 	float GetBoneChainRatio(int32 BoneIndex) const;
-	void RecalculateSkeletalDataHash();
+	DYNAMICWIND_API void RecalculateSkeletalDataHash();
 	uint64 GetSkeletalDataHash() const { return SkeletalDataHash; }
 
 	/**

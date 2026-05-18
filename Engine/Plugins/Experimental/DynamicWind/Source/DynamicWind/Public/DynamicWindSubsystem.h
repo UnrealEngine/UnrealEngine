@@ -58,6 +58,8 @@ public:
 	DYNAMICWIND_API virtual void PostInitialize() override;
 	DYNAMICWIND_API virtual void PreDeinitialize() override;
 
+	static DYNAMICWIND_API bool IsEnabled();
+
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
 	DYNAMICWIND_API float GetBlendedWindAmplitude() const;
 

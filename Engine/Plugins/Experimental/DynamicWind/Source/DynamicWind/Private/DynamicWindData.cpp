@@ -76,12 +76,25 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
+	if (!UDynamicWindSubsystem::IsEnabled())
+	{
+		return nullptr;
+	}
+
 	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedAsset);
 	if (SkeletalMesh == nullptr)
 	{
 		return nullptr;
 	}
+
+#if WITH_EDITOR
+	const UDynamicWindSkeletalData* SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
+	if (SkeletalData && SkeletalData->IsCompiling())
+	{
+		return nullptr;
+	}
+#endif
 
 	// Unified bone map is required for non-Nanite primitives because section bone maps
 	// remap per-LOD into different index spaces; without unification there's no stable
