@@ -17,6 +17,9 @@
   <!-- The following will glob all platform extensions' AutomationUtils source
   files and include them in the build. They will also appear in VisualStudio -->
   <ItemGroup>
+    <Compile Include="../../../../Restricted/*/Source/Programs/AutomationTool/AutomationUtils/**/*.cs" />
+    <Compile Remove="../../../../Restricted/*/Source/Programs/AutomationTool/AutomationUtils/Program.cs" />
+
     <Compile Include="../../../../Platforms/*/Source/Programs/AutomationTool/AutomationUtils/**/*.cs">
       <!-- RecursiveDir metadata expands to [PlatformName]/Source/Programs/[etc]. The Replace() will
       replace everything from the first slash to the end leaving just the platform name. Should the

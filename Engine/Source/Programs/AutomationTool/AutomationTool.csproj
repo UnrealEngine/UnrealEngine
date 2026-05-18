@@ -77,6 +77,7 @@
       <Link>Properties\MetaData.cs</Link>
     </Compile>
     <Compile Include="Program.cs" />
+    <Compile Include="../../../Restricted/*/Source/Programs/AutomationTool/AutomationUtils/Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <None Include="app.manifest">
       <SubType>Designer</SubType>
