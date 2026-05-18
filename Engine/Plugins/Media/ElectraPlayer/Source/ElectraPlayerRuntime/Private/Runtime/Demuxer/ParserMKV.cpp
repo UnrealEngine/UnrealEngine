@@ -14,12 +14,14 @@
 
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecFactory.h"
+#include "ElectraDecodersUtils.h"
 
-// Needed to extract information from headers of AVC, HEVC and AAC files.
+// Needed to extract information from headers of AVC, HEVC, AAC, etc. files.
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogElectraMKVParser, Log, All);
 DEFINE_LOG_CATEGORY(LogElectraMKVParser);
@@ -2459,6 +2461,7 @@ namespace Electra
 			{ TEXT("V_MPEGH/ISO/HEVC"), TEXT("hevc") },
 			{ TEXT("V_VP8"), TEXT("vp8") },
 			{ TEXT("V_VP9"), TEXT("vp9") },
+			{ TEXT("V_AV1"), TEXT("av1") },
 			{ TEXT("A_AAC"), TEXT("aac") },
 			{ TEXT("A_AAC/MPEG4/LC"), TEXT("aac") },
 			{ TEXT("A_AAC/MPEG4/LC/SBR"), TEXT("aac") },
@@ -2970,7 +2973,10 @@ namespace Electra
 			// Parse color information
 			FCodecVideoColorInfo CodecVideoColorInfo;
 			ParseColorInformation(OutCodecInformation, CodecVideoColorInfo, Video->GetColours());
-			OutCodecInformation.GetExtras().Set(TEXT("alphamode"), FVariantValue((int64) Video->GetAlphaMode()));
+			if (Video->GetAlphaMode())
+			{
+				OutCodecInformation.GetExtras().Set(TEXT("with_alpha"), FVariantValue((int64)1));
+			}
 
 			OutCodecInformation.SetStreamType(EStreamType::Video);
 			OutCodecInformation.SetMimeType(TEXT("video/VP8"));
@@ -3082,7 +3088,10 @@ namespace Electra
 
 			// Parse color information
 			ParseColorInformation(OutCodecInformation, CodecVideoColorInfo, Video->GetColours());
-			OutCodecInformation.GetExtras().Set(TEXT("alphamode"), FVariantValue((int64) Video->GetAlphaMode()));
+			if (Video->GetAlphaMode())
+			{
+				OutCodecInformation.GetExtras().Set(TEXT("with_alpha"), FVariantValue((int64)1));
+			}
 
 			OutCodecInformation.SetStreamType(EStreamType::Video);
 			OutCodecInformation.SetMimeType(TEXT("video/VP9"));
@@ -3118,6 +3127,53 @@ namespace Electra
 			OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(Video->GetDisplayWidth(), Video->GetDisplayHeight()));
 			OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
 			OutCodecInformation.SetAspectRatio(FStreamCodecInformation::FAspectRatio(1, 1));
+
+			// If there is no default duration at this point we try to set it from the frame rate.
+			// That is a deprecated element however, so the chances that it is set are fairly slim.
+			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
+			{
+				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
+				if (nanos >= 0)
+				{
+					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
+				}
+			}
+			// Calculate the frame rate from the default duration.
+			if (InFromTrack->GetDefaultDurationNanos() > 0)
+			{
+				FTimeFraction fr(1000000000, InFromTrack->GetDefaultDurationNanos());
+				OutCodecInformation.SetFrameRate(fr);
+			}
+			return true;
+		}
+		// AV1?
+		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("av1")))
+		{
+			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
+			if (!Video.IsValid())
+			{
+				return false;
+			}
+			// The codec private data, if present, should be this: https://aomediacodec.github.io/av1-isobmff/
+			// as specified by https://www.ietf.org/archive/id/draft-ietf-cellar-codec-17.html#name-v_av1
+			if (InFromTrack->GetCodecPrivate().IsEmpty())
+			{
+				return false;
+			}
+			FCodecTypeFormat ctf;
+			ctf.Type = FCodecTypeFormat::EType::Video;
+			ctf.FourCC = Utils::Make4CC('a','v','0','1');
+			ctf.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
+			ctf.DCR = InFromTrack->GetCodecPrivate();
+			ctf.LanguageTag = InFromTrack->GetLanguageTag();
+			Electra::FCodecTypeFormat::FVideo& cvid = ctf.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			cvid.Width = Video->GetDisplayWidth();
+			cvid.Height = Video->GetDisplayHeight();
+			if (!ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
+			{
+				return false;
+			}
+			OutCodecInformation = FStreamCodecInformation(ctf);
 
 			// If there is no default duration at this point we try to set it from the frame rate.
 			// That is a deprecated element however, so the chances that it is set are fairly slim.

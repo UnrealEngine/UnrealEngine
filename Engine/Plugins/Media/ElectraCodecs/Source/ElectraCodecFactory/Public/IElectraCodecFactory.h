@@ -93,29 +93,13 @@ public:
 };
 
 /*
-	Additional decoder options:
-
-	General:
-		Any option starting with a `$` character are those provided by the container (eg. the mp4 file)
-		and are not exactly standardized.
-
-	Audio decoder:
-
-		"$chan_box" (ByteArray)
-		    - The raw contents of the mp4 'chan' box if it exists without the first 8 bytes (size and atom)
-
-		"$enda_box" (ByteArray)
-		    - The raw contents of the mp4 'enda' box if it exists without the first 8 bytes (size and atom)
-
-		"$FormatSpecificFlags" (int64)
-			- The "FormatSpecificFlags" from a version 2 AudioSampleEntry
-
+	Additional decoder options
 
 	Video decoder:
 
-		"max_width"
-		"max_height"
-		"max_fps" or "max_fps_n" and "max_fps_d"
+		"max_width" (uint32)
+		"max_height" (uint32)
+		"max_fps" (double) or "max_fps_n" (int64) and "max_fps_d" (uint32)
 			The max values that are expected to be used.
 			When decoding an adaptive stream the max values are the ones of the highest stream
 			whereas the non-max ones are that of the current stream.
@@ -123,4 +107,11 @@ public:
 		"max_codecprofile" (FString)
 			A codec profile string like `avc1.4d002a` indicating the maximum decoder profile and level
 			that is expected to be handled.
+
+		"with_alpha" (int32)
+			If the video contains an alpha channel in addition to the color channel, this option
+			may be set to indicate whether decoding of alpha is required (2) or optional (1).
+			If not set or set to 0 no alpha channel is present.
+			This option should only be set for a codec where an alpha channel is optional. If
+			it is implicitly present with that codec this option should not be set.
 */

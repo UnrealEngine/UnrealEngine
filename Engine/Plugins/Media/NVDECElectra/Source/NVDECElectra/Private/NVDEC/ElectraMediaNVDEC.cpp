@@ -657,8 +657,8 @@ public:
 		}
 		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
 
-		uint32 Width = vi.Width;
-		uint32 Height = vi.Height;
+		// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
+		int32 Supported = 100;
 
 		// Check the codecs that NVDEC might support.
 		CUVIDDECODECAPS decCaps;
@@ -712,13 +712,8 @@ public:
 		}
 		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','9'))
 		{
-			// We do need the color info here. If it is not present we return;
-			if (!vi.OptColorInfo.IsSet())
-			{
-				return 0;
-			}
 			// Only 4:2:0 chroma subsampling
-			if (vi.OptColorInfo.GetValue().chromaSubsampling != 0 && vi.OptColorInfo.GetValue().chromaSubsampling != 1)
+			if (vi.OptColorInfo.IsSet() && vi.OptColorInfo.GetValue().chromaSubsampling != 0 && vi.OptColorInfo.GetValue().chromaSubsampling != 1)
 			{
 				return 0;
 			}
@@ -730,6 +725,20 @@ public:
 			decCaps.eCodecType = cudaVideoCodec_VP9;
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
 			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
+
+			auto AlphaKey = InAdditionalOptions.FindRef(TEXT("with_alpha"));
+			const int32 AlphaRequired = !AlphaKey.IsEmpty() ? AlphaKey.GetValue<int32>() : 0;
+			// If alpha channel is present and required then we cannot be used.
+			if (AlphaRequired > 1)
+			{
+				return 0;
+			}
+			else if (AlphaRequired == 1)
+			{
+				// If alpha is merely optional we significantly lower our support score
+				// to let other implementations that handle alpha take over.
+				Supported = 10;
+			}
 		}
 		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','8'))
 		{
@@ -765,6 +774,9 @@ public:
 		{
 			if (decCaps.bIsSupported)
 			{
+				const uint32 Width = vi.Width;
+				const uint32 Height = vi.Height;
+
 				if ((Width && (Width < decCaps.nMinWidth || Width > decCaps.nMaxWidth)) ||
 					(Height && (Height < decCaps.nMinHeight || Height > decCaps.nMaxHeight)) ||
 					((Width >> 4) * (Height >> 4) > decCaps.nMaxMBCount))
@@ -772,8 +784,7 @@ public:
 					UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" at %u*%u on your GPU", *InCodecFormat.RFC6381, Width, Height);
 					return 0;
 				}
-				// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
-				return 100;
+				return Supported;
 			}
 			else
 			{
