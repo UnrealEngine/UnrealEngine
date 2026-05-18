@@ -2472,6 +2472,7 @@ void AddDebugViewPostProcessingPasses(
 			break;
 		}
 		case DVSM_ShadowCasters:
+		case DVSM_FarShadowCasters:
 			break;
 		case DVSM_StreamingDeficit:
 		{

@@ -62,6 +62,7 @@ public:
 		bHasPerClusterDisplacementFallbackRaster	= false;
 		bIsFirstPerson								= false;
 		bEnableObjectWorldPositionFix				= false;
+		bCastFarShadow								= false;
 
 		Parameters.MaxWPOExtent						= 0.0f;
 		Parameters.MinMaterialDisplacement			= 0.0f;
@@ -112,6 +113,7 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastContactShadow);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastHiddenShadow);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastShadow);
+	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastFarShadow);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			UseSingleSampleShadowFromStationaryLights);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			UseVolumetricLightmap);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			OutputVelocity);
@@ -410,6 +412,7 @@ public:
 		Parameters.Flags |= bHasInstanceLocalBounds ? PRIMITIVE_SCENE_DATA_FLAG_HAS_INSTANCE_LOCAL_BOUNDS : 0u;
 		Parameters.Flags |= bCastShadow ? PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS : 0u;
 		Parameters.Flags |= bCastContactShadow ? PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW : 0u;
+		Parameters.Flags |= bCastFarShadow ? PRIMITIVE_SCENE_DATA_FLAG_CAST_FAR_SHADOW : 0u;
 		Parameters.Flags |= bHasInstanceDrawDistanceCull ? PRIMITIVE_SCENE_DATA_FLAG_INSTANCE_DRAW_DISTANCE_CULL : 0u;
 		Parameters.Flags |= bHasWPODisableDistance ? PRIMITIVE_SCENE_DATA_FLAG_WPO_DISABLE_DISTANCE : 0u;
 		Parameters.Flags |= bHasAlwaysEvaluateWPOMaterials ? PRIMITIVE_SCENE_DATA_FLAG_HAS_ALWAYS_EVALUATE_WPO_MATERIALS : 0u;
@@ -465,6 +468,7 @@ private:
 	uint32 bEvaluateWorldPositionOffset : 1;
 	uint32 bCastShadow : 1;
 	uint32 bCastContactShadow : 1;
+	uint32 bCastFarShadow : 1;
 	uint32 bCastHiddenShadow : 1;
 	uint32 bHasRayTracingRepresentation : 1;
 	uint32 bHasCapsuleRepresentation : 1;

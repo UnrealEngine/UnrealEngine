@@ -1110,6 +1110,9 @@ enum EViewModeIndex : int
 	VMI_StreamingMeshLODDeficit = 47 UMETA(DisplayName = "Streaming Mesh LOD Deficit"),
 	VMI_StreamingMeshLODResidency = 48 UMETA(DisplayName = "Streaming Mesh LOD Residency"),
 
+	/** Visualize Far Shadow Casters */
+	VMI_FarShadowCasters = 49 UMETA(DisplayName = "Far Shadow Casters Visualization"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault

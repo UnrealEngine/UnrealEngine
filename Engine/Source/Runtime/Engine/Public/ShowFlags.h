@@ -451,6 +451,7 @@ private:
 		SetVisualizeGPUSkinCache(false);
 		SetVisualizeLWCComplexity(false);
 		SetVisualizeShadowCasters(false);
+		SetVisualizeFarShadowCasters(false);
 		SetStreamingBounds(false);
 		SetHISMCOcclusionBounds(false);
 		SetHISMCClusterTree(false);

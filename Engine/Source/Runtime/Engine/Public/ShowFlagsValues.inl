@@ -491,6 +491,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeLWCComplexity, SFG_Hidden, NSLOCTEXT("Unr
 
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeShadowCasters, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeShadowCasters", "Visualize VSM Shadow Casters"))
 
+SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeFarShadowCasters, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeFarShadowCasters", "Visualize Far Shadow Casters"))
+
 /** Enables ShaderPrint functionality that is used for debug printing from shaders (e.g. 'Nanitestats' command). Disable this for certain editor rendering (e.g. thumbnail rendering) */
 SHOWFLAG_ALWAYS_ACCESSIBLE(ShaderPrint, SFG_Developer, NSLOCTEXT("UnrealEd", "ShaderPrint", "Shader Print"))
 

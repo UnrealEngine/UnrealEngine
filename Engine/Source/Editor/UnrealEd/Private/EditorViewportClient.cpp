@@ -3495,6 +3495,7 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	case VMI_GroupLODColoration:
 	case VMI_VisualizeGPUSkinCache:
 	case VMI_ShadowCasters:
+	case VMI_FarShadowCasters:
 		return false;
 	}
 

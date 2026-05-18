@@ -193,6 +193,10 @@ TArray<FText> FillViewModeDisplayNames()
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_ShadowCasters", "VSM Shadow Casters"));
 		}
+		else if (ViewModeIndex == VMI_FarShadowCasters)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_FarShadowCasters", "Far Shadow Casters"));
+		}
 
 		else if (ViewModeIndex == VMI_VisualizeActorColoration)
 		{
@@ -394,6 +398,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		break;
 	case VMI_VisualizeVirtualShadowMap:
 	case VMI_ShadowCasters:
+	case VMI_FarShadowCasters:
 		Icon = VisualizeVirtualShadowMapIcon;
 		break;
 	case VMI_VisualizeGPUSkinCache:

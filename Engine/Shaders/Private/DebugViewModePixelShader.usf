@@ -514,6 +514,26 @@ float4 VisualizeStreamingDeficit(in FDebugPSIn DebugInputs, in bool bIsFrontFace
 	return ApplyDebugColor(DebugInputs, bIsFrontFace, Color);
 }
 
+float4 VisualizeFarShadowCasters(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
+{
+	// Same behaviour as DVSM_ShadowCasters
+	if (PrimitiveBlendMode != BLEND_Opaque && PrimitiveBlendMode != BLEND_Masked)
+	{
+		discard;
+		return float4(0, 0, 0, 0);
+	}
+
+	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(DebugInputs.PrimitiveId);
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_FAR_SHADOW) != 0u)
+	{
+		// Objects with the far shadows option selected get a green tint
+		return ApplyDebugColor(DebugInputs, bIsFrontFace, float3(0.0, 0.7, 0.0));
+	}
+
+	// Every other mesh that doesn't have the far shadow option selected gets a grey tint 
+	return ApplyDebugColor(DebugInputs, bIsFrontFace, float3(0.35, 0.35, 0.35));
+}
+
 #if !OUTPUT_PIXEL_DEPTH_OFFSET
 #define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #else
@@ -591,6 +611,10 @@ void Main(
 	else if (VisualizeMode == DVSM_StreamingDeficit)
 	{
 		VisualizeColor = VisualizeStreamingDeficit(DebugInputs, bIsFrontFace);
+	}
+	else if (VisualizeMode == DVSM_FarShadowCasters)
+	{
+		VisualizeColor = VisualizeFarShadowCasters(DebugInputs, bIsFrontFace);
 	}
 
 	if (bApplyDebugShading)

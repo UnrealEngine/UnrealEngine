@@ -44,6 +44,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("RasterBins"), LOCTEXT("RasterBins", "Raster Bins"), FModeType::Standard, NANITE_VISUALIZE_RASTER_BINS, true);
 		AddVisualizationMode(TEXT("ShadingBins"), LOCTEXT("ShadingBins", "Shading Bins"), FModeType::Standard, NANITE_VISUALIZE_SHADING_BINS, true);
 		AddVisualizationMode(TEXT("ShadowCasters"), LOCTEXT("ShadowCasters", "Shadow Casters"), FModeType::Advanced, NANITE_VISUALIZE_SHADOW_CASTERS, true, false);
+		AddVisualizationMode(TEXT("FarShadowCasters"), LOCTEXT("FarShadowCasters", "Far Shadow Casters"), FModeType::Advanced, NANITE_VISUALIZE_FAR_SHADOW_CASTERS, true, false);
 		AddVisualizationMode(TEXT("Picking"), LOCTEXT("Picking", "Picking"), FModeType::Advanced, NANITE_VISUALIZE_PICKING, true);
 		AddVisualizationMode(TEXT("Groups"), LOCTEXT("Groups", "Groups"), FModeType::Advanced, NANITE_VISUALIZE_GROUPS, true);
 		AddVisualizationMode(TEXT("Pages"), LOCTEXT("Pages", "Pages"), FModeType::Advanced, NANITE_VISUALIZE_PAGES, true);

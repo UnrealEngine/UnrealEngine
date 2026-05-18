@@ -2066,6 +2066,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				NaniteViewMode = FName("ShadowCasters");
 				ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
 			}
+			else if (DebugViewShaderMode == DVSM_FarShadowCasters)
+			{
+				NaniteViewMode = FName("FarShadowCasters");
+				ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
+			}
 
 			if (NaniteVisualization.Update(NaniteViewMode))
 			{

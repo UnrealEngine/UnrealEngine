@@ -819,6 +819,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 			.CastContactShadow(CastsContactShadow())
 			.CastHiddenShadow(CastsHiddenShadow())
 			.CastShadow(CastsDynamicShadow())
+			.CastFarShadow(CastsFarShadow())
 			.Holdout(Holdout())
 			.DisableMaterialInvalidations(ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Rigid || ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Static)
 			.AllowInstanceCullingOcclusionQueries(AllowInstanceCullingOcclusionQueries())

@@ -55,6 +55,8 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 		return TEXT("DVSM_LWCComplexity");
 	case DVSM_ShadowCasters:
 		return TEXT("DVSM_ShadowCasters");
+	case DVSM_FarShadowCasters:
+		return TEXT("DVSM_FarShadowCasters");
 	case DVSM_StreamingDeficit:
 		return TEXT("DVSM_StreamingDeficit");
 	default:
@@ -116,6 +118,7 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	{
 	case DVSM_LODColoration:
 	case DVSM_VisualizeGPUSkinCache:
+	case DVSM_FarShadowCasters:
 	case DVSM_StreamingDeficit:
 		return true;
 
