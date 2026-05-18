@@ -253,7 +253,7 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 	USceneComponent* RootComponent = BoundObject->GetOwner()->GetRootComponent();
 	if (RootComponent)
 	{
-		ComponentToActorTransform = BoundObject->GetComponentTransform().GetRelativeTransform(RootComponent->GetComponentTransform()).Inverse();
+		RigCompensationTransform = BoundObject->GetComponentTransform().GetRelativeTransform(RootComponent->GetComponentTransform()).Inverse();
 
 		if (bNeedInverseMeshRotation && RootComponent != BoundObject)
 		{
@@ -399,13 +399,9 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		*CaptureAnimSpaceRoot = RelativeTransform;
 	}
 
-	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
+	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::RigCompensation))
 	{
-		TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-		if (InverseMeshToActorRotation.IsSet())
-		{
-			RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
-		}
+		RelativeTransform = RootMotionData->RigCompensationTransform * RelativeTransform;
 	}
 
 	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
@@ -415,11 +411,6 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 	else if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
 	{
 		RelativeTransform *= TransformOrigin;
-	}
-
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)
-	{
-		RelativeTransform = RootMotionData->ComponentToActorTransform * RelativeTransform;
 	}
 
 	RootMotionAttribute->Value = RelativeTransform;
