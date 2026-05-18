@@ -10,6 +10,7 @@
 #include "Tasks/Pipe.h"
 #include "Hash/Blake3.h"
 #include "Implementations/SemanticSearchImplementationUtils.h"
+#include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IQuantizedVectorIndex.h"
 #include "Misc/FileHelper.h"
@@ -783,7 +784,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			{
 				FMutationSave& SaveCmd = DeferredSaves.Last();
 
-				TArray<uint8> IndexBytes = SerializeIndexForSave(SaveCmd.PackageHashes);
+				TArray64<uint8> IndexBytes = SerializeIndexForSave(SaveCmd.PackageHashes);
 				FString IndexPath = MoveTemp(SaveCmd.FilePath);
 				QueueData->SavePipe.Launch(TEXT("HybridSearchSaveIndex"),
 					[Path = MoveTemp(IndexPath), Bytes = MoveTemp(IndexBytes)]() mutable
@@ -794,7 +795,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 				if (!SaveCmd.PreProcessorFailedPath.IsEmpty())
 				{
-					TArray<uint8> FailedBytes = SerializePreProcessorFailedForSave();
+					TArray64<uint8> FailedBytes = SerializePreProcessorFailedForSave();
 					FString FailedPath = MoveTemp(SaveCmd.PreProcessorFailedPath);
 					QueueData->SavePipe.Launch(TEXT("HybridSearchSaveFailed"),
 						[Path = MoveTemp(FailedPath), Bytes = MoveTemp(FailedBytes)]() mutable
@@ -1623,10 +1624,10 @@ FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)
 	return FPaths::ProjectConfigDir() / TEXT("SemanticSearch") / Filename;
 }
 
-TArray<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const
+TArray64<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const
 {
-	TArray<uint8> FileData;
-	FMemoryWriter Ar(FileData);
+	TArray64<uint8> FileData;
+	FMemoryWriter64 Ar(FileData);
 
 	uint32 WriteMagic = FHybridIndexHeader::Magic;
 	uint32 WriteVersion = FHybridIndexHeader::Version;
@@ -1677,23 +1678,31 @@ TArray<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoHas
 	return FileData;
 }
 
-TArray<uint8> FHybridSearchIndex::SerializePreProcessorFailedForSave() const
+TArray64<uint8> FHybridSearchIndex::SerializePreProcessorFailedForSave() const
 {
 	TArray<int64> Array = PreProcessorFailedAssets.Array();
 
-	TArray<uint8> FileData;
-	FMemoryWriter Ar(FileData);
+	TArray64<uint8> FileData;
+	FMemoryWriter64 Ar(FileData);
 	Ar << Array;
 
 	return FileData;
 }
 
-void FHybridSearchIndex::WriteBytesToFile(const FString& FilePath, TArray<uint8> Bytes)
+void FHybridSearchIndex::WriteBytesToFile(const FString& FilePath, TArray64<uint8> Bytes)
 {
 	FString Directory = FPaths::GetPath(FilePath);
 	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
 
-	if (!FFileHelper::SaveArrayToFile(Bytes, *FilePath))
+	TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*FilePath));
+	if (!Writer)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Failed to open semantic-search file for write: %ls", *FilePath);
+		return;
+	}
+
+	Writer->Serialize(Bytes.GetData(), Bytes.Num());
+	if (!Writer->Close())
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "Failed to write semantic-search file: %ls", *FilePath);
 	}
@@ -1736,13 +1745,17 @@ void FHybridSearchIndex::LoadPreProcessorFailedFromFile(const FString& FilePath)
 
 bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes)
 {
-	TArray<uint8> FileData;
-	if (!(FPaths::FileExists(FilePath) && FFileHelper::LoadFileToArray(FileData, *FilePath)))
+	if (!FPaths::FileExists(FilePath))
 	{
 		return false;
 	}
 
-	FMemoryReader Ar(FileData);
+	TUniquePtr<FArchive> ArPtr(IFileManager::Get().CreateFileReader(*FilePath));
+	if (!ArPtr)
+	{
+		return false;
+	}
+	FArchive& Ar = *ArPtr;
 
 	uint32 Magic = 0;
 	uint32 Version = 0;
