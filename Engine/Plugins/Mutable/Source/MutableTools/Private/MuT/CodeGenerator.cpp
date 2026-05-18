@@ -96,6 +96,22 @@ namespace UE::Mutable::Private
 		ErrorLog = MakeShared<FErrorLog>();
 	}
 
+	
+	CodeGenerator::~CodeGenerator()
+	{
+		if (LocalPipe.HasWork())
+		{
+			const FString LocalPipeWithWorkLog = FString::Printf(TEXT("The '%s' pipe still has work to do on CodeGenerator destruction."), LocalPipe.GetDebugName());
+			ErrorLog->Add(LocalPipeWithWorkLog, ELMT_ERROR, nullptr);
+		}
+		
+		if (GenerateMeshConstantPipe.HasWork())
+		{
+			const FString MeshConstantGenerationPipeWithWorkLog = FString::Printf(TEXT("The '%s' pipe still has work to do on CodeGenerator destruction."), GenerateMeshConstantPipe.GetDebugName());
+			ErrorLog->Add(MeshConstantGenerationPipeWithWorkLog, ELMT_ERROR, nullptr);
+		}
+	}
+
 
 	void CodeGenerator::GenerateRoot(const Ptr<const Node> InNode)
 	{
