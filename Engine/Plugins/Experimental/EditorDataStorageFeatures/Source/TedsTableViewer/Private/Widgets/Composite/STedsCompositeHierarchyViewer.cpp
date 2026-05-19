@@ -3,12 +3,15 @@
 #include "Widgets/Composite/STedsCompositeHierarchyViewer.h"
 
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
+#include "Styling/AppStyle.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowMergeNode.h"
 #include "QueryStack/AddParentHierarchyRowsNode.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsFilterBar.h"
 #include "Widgets/STedsSearchBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "TedsCompositeHierarchyViewer"
 
@@ -208,13 +211,33 @@ namespace UE::Editor::DataStorage
 			.ExpandNewRows(HierarchyViewerArgs._ExpandNewRows)
 			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn)
 			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection)
-			.ShowWires(HierarchyViewerArgs._ShowWires);
-		
+			.ShowWires(HierarchyViewerArgs._ShowWires)
+			.OnModelChanged(InArgs._OnModelChanged);
+
 		ContentWidget->AddSlot()
 		[
 			HierarchyViewer->AsWidget()
 		];
-		
+
+		// Optional bottom status bar (i.e. count widget)
+		const TAttribute<FText>& StatusBarText = InArgs._StatusBarText;
+		if (StatusBarText.IsBound() || !StatusBarText.Get().IsEmpty())
+		{
+			ContentWidget->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(FMargin(14.f, 9.f))
+				[
+					SNew(STextBlock)
+					.Text(StatusBarText)
+				]
+			];
+		}
+
 		ChildSlot
 		[
 			ContentWidget.ToSharedRef()
@@ -350,6 +373,25 @@ namespace UE::Editor::DataStorage
 	void STedsCompositeHierarchyViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
 	{
 		HierarchyViewer->SetDropHandler(MoveTemp(InDropHandler));
+	}
+
+	uint64 STedsCompositeHierarchyViewer::GetVisibleRowCount() const
+	{
+		if (const TSharedPtr<FTedsTableViewerModel> Model = HierarchyViewer->Model)
+		{
+			return Model->GetRowCount();
+		}
+		return 0;
+	}
+
+	uint64 STedsCompositeHierarchyViewer::GetSelectedRowCount() const
+	{
+		uint64 Count = 0;
+		ForEachSelectedRow([&Count](RowHandle)
+		{
+			++Count;
+		});
+		return Count;
 	}
 
 	void STedsCompositeHierarchyViewer::AddFilteredParentRowsToQueryStack(TSharedPtr<QueryStack::IRowNode>* QueryStack, const TSharedPtr<IHierarchyViewerDataInterface>& HierarchyInterface)

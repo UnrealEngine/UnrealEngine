@@ -125,6 +125,11 @@ namespace UE::Editor::DataStorage
 
 		// Whenever the model changes, refresh the list to update the UI
 		Model->GetOnModelChanged().AddRaw(this, &SHierarchyViewer::OnModelChanged);
+
+		if (InArgs._OnModelChanged.IsBound())
+		{
+			Model->GetOnModelChanged().Add(InArgs._OnModelChanged);
+		}
 	}
 
 	void SHierarchyViewer::OnModelChanged()

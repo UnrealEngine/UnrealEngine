@@ -101,6 +101,9 @@ namespace UE::Editor::DataStorage
 		// Delegate called when the selection changes
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 
+		// Fired when the underlying model changes (rows added/removed, hierarchy or visibility updates).
+		SLATE_EVENT(FSimpleDelegate, OnModelChanged)
+
 		// The selection mode for the table viewer (single/multi etc)
 		SLATE_ARGUMENT(ESelectionMode::Type, ListSelectionMode)
 
