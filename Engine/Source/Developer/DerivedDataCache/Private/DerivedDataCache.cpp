@@ -501,7 +501,7 @@ private:
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
 			Request.Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(Data)));
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().PutValue({Request}, AsyncOwner);
+			Backend->GetRoot().PutValue({Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime, Owner.GetPriority() == EPriority::Blocking ? (float)ThisTime : 0.0f);
@@ -710,7 +710,7 @@ public:
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
 			Request.Value = FValue::Compress(FSharedBuffer::Clone(MakeMemoryView(Data)));
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().PutValue({Request}, AsyncOwner);
+			Backend->GetRoot().PutValue({Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime,(float)ThisTime);
