@@ -77,19 +77,25 @@ public:
 		OuterOwner.LegacyResourceStats(OutStats);
 	}
 
-	void SetShuttingDown() override
-	{
-		OuterOwner.SetShuttingDown();
-	}
-
 	bool IsShuttingDown() const override
 	{
 		return OuterOwner.IsShuttingDown();
 	}
 
-	void WaitForIdle() const override
+	void SetShuttingDown() override
+	{
+		OuterOwner.SetShuttingDown();
+	}
+
+	void WaitForIdle() override
 	{
 		OuterOwner.WaitForIdle();
+	}
+
+	void PostOwnerWaitForIdle() override
+	{
+		check(InnerStore);
+		InnerStore->PostOwnerWaitForIdle();
 	}
 
 protected:

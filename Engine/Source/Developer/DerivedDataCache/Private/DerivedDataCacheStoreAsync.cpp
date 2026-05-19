@@ -93,6 +93,9 @@ public:
 
 	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
 
+	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
+	void WaitForIdle() final { InnerCache->WaitForIdle(); }
+
 private:
 	template <typename RequestType, typename OnCompleteType, typename OnExecuteType>
 	void Execute(

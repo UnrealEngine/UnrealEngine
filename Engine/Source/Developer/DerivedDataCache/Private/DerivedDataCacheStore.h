@@ -111,6 +111,11 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) = 0;
 
+	/**
+	 * Called by the owner after its WaitForIdle() has completed in-flight requests.
+	 */
+	virtual void PostOwnerWaitForIdle() {}
+
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
 	using FRequestStats = FCacheStoreRequestStats;
@@ -218,9 +223,9 @@ public:
 	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const = 0;
 	virtual void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const = 0;
 
-	virtual void SetShuttingDown() = 0;
 	virtual bool IsShuttingDown() const = 0;
-	virtual void WaitForIdle() const = 0;
+	virtual void SetShuttingDown() = 0;
+	virtual void WaitForIdle() = 0;
 };
 
 enum class ECacheStoreStatusCode : uint8

@@ -104,6 +104,9 @@ public:
 
 	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
 
+	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
+	void WaitForIdle() final { InnerCache->WaitForIdle(); }
+
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const final;
 
 private:

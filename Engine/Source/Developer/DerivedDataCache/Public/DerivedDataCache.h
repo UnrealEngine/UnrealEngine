@@ -130,6 +130,12 @@ public:
 
 	/** Returns the interface to the background cache store maintenance. */
 	virtual ICacheStoreMaintainer& GetMaintainer() = 0;
+
+	/** Mark the cache as shutting down. Its cache stores may use this to reject new work. */
+	virtual void SetShuttingDown() = 0;
+
+	/** Block until in-flight requests have completed. */
+	virtual void WaitForIdle() = 0;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

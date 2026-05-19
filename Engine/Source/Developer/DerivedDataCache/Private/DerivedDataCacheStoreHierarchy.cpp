@@ -65,9 +65,9 @@ public:
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const final;
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final;
 
-	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
 	bool IsShuttingDown() const final { return bShuttingDown.load(std::memory_order_relaxed); }
-	void WaitForIdle() const final;
+	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
+	void WaitForIdle() final;
 
 	// ICacheStoreMaintainer Interface
 
@@ -575,7 +575,7 @@ void FCacheStoreHierarchy::LegacyResourceStats(TArray<FDerivedDataCacheResourceS
 #endif
 }
 
-void FCacheStoreHierarchy::WaitForIdle() const
+void FCacheStoreHierarchy::WaitForIdle()
 {
 	const double StartTime = FPlatformTime::Seconds();
 	double LastPrint = StartTime;
@@ -590,6 +590,12 @@ void FCacheStoreHierarchy::WaitForIdle() const
 				int32(CurrentTime - StartTime), Counter);
 			LastPrint = CurrentTime;
 		}
+	}
+
+	TSharedLock Lock(NodesMutex);
+	for (FCacheStoreNode& Node : Nodes)
+	{
+		Node.Cache->PostOwnerWaitForIdle();
 	}
 }
 

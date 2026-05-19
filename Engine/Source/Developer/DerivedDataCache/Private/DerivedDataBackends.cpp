@@ -615,6 +615,18 @@ private:
 		return RootCache->GetMaintainer();
 	}
 
+	void SetShuttingDown() final
+	{
+		check(Hierarchy);
+		Hierarchy->SetShuttingDown();
+	}
+
+	void WaitForIdle() final
+	{
+		check(Hierarchy);
+		Hierarchy->WaitForIdle();
+	}
+
 	FString											ActiveGraphName;
 	FString											ReadPakFilename;
 	FString											WritePakFilename;

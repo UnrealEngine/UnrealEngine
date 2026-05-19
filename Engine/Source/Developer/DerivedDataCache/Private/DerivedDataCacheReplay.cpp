@@ -103,6 +103,9 @@ public:
 
 	ICacheStoreMaintainer& GetMaintainer() final { return InnerCache->GetMaintainer(); }
 
+	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
+	void WaitForIdle() final { InnerCache->WaitForIdle(); }
+
 	void SetReader(FCacheReplayReader&& Reader)
 	{
 		ReplayReader = MoveTemp(Reader);
