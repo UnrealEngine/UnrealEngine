@@ -2163,10 +2163,7 @@ struct FImageViewLongLat
 	// see http://gl.ict.usc.edu/Data/HighResProbes
 	// latitude-longitude panoramic format = equirectangular mapping
 
-	// using floats saves ~6% of the total time
-	//	but would change output
-	// cycles_float = 135 cycles_double = 143
-	FLinearColor LookupLongLatFloat(const FVector & NormalizedDirection) const
+	FLinearColor LookupLongLatFloat(const FVector3f & NormalizedDirection) const
 	{
 		// atan2 returns in [-PI,PI]
 		// acos returns in [0,PI]
@@ -2178,76 +2175,66 @@ struct FImageViewLongLat
 
 		return LookupFiltered(X, Y);
 	}
-	
-	FLinearColor LookupLongLatDouble(const FVector & NormalizedDirection) const
-	{
-		// this does the math in doubles then stores to floats :
-		//	that was probably a mistake, but leave it to avoid patches
-		float X = (float)((1 + atan2(NormalizedDirection.X, -NormalizedDirection.Z) / PI) / 2 * (float)SizeX);
-		float Y = (float)(acos(NormalizedDirection.Y) / PI * (float)SizeY);
-
-		return LookupFiltered(X, Y);
-	}
 };
 
 // transform world space vector to a space relative to the face
-static inline FVector TransformSideToWorldSpace(uint32 CubemapFace, const FVector & InDirection)
+static inline FVector3f TransformSideToWorldSpace(uint32 CubemapFace, const FVector3f & InDirection)
 {
-	double x = InDirection.X, y = InDirection.Y, z = InDirection.Z;
+	float x = InDirection.X, y = InDirection.Y, z = InDirection.Z;
 
-	FVector Ret;
+	FVector3f Ret;
 
 	// see http://msdn.microsoft.com/en-us/library/bb204881(v=vs.85).aspx
 	switch(CubemapFace)
 	{
 		default: checkSlow(0);
-		case 0: Ret = FVector(+z, -y, -x); break;
-		case 1: Ret = FVector(-z, -y, +x); break;
-		case 2: Ret = FVector(+x, +z, +y); break;
-		case 3: Ret = FVector(+x, -z, -y); break;
-		case 4: Ret = FVector(+x, -y, +z); break;
-		case 5: Ret = FVector(-x, -y, -z); break;
+		case 0: Ret = FVector3f(+z, -y, -x); break;
+		case 1: Ret = FVector3f(-z, -y, +x); break;
+		case 2: Ret = FVector3f(+x, +z, +y); break;
+		case 3: Ret = FVector3f(+x, -z, -y); break;
+		case 4: Ret = FVector3f(+x, -y, +z); break;
+		case 5: Ret = FVector3f(-x, -y, -z); break;
 	}
 
 	// this makes it with the Unreal way (z and y are flipped)
-	return FVector(Ret.X, Ret.Z, Ret.Y);
+	return FVector3f(Ret.X, Ret.Z, Ret.Y);
 }
 
 // transform vector relative to the face to world space
-static inline FVector TransformWorldToSideSpace(uint32 CubemapFace, const FVector & InDirection)
+static inline FVector3f TransformWorldToSideSpace(uint32 CubemapFace, const FVector3f & InDirection)
 {
 	// undo Unreal way (z and y are flipped)
-	double x = InDirection.X, y = InDirection.Z, z = InDirection.Y;
+	float x = InDirection.X, y = InDirection.Z, z = InDirection.Y;
 
-	FVector Ret;
+	FVector3f Ret;
 
 	// see http://msdn.microsoft.com/en-us/library/bb204881(v=vs.85).aspx
 	switch(CubemapFace)
 	{
 		default: checkSlow(0);
-		case 0: Ret = FVector(-z, -y, +x); break;
-		case 1: Ret = FVector(+z, -y, -x); break;
-		case 2: Ret = FVector(+x, +z, +y); break;
-		case 3: Ret = FVector(+x, -z, -y); break;
-		case 4: Ret = FVector(+x, -y, +z); break;
-		case 5: Ret = FVector(-x, -y, -z); break;
+		case 0: Ret = FVector3f(-z, -y, +x); break;
+		case 1: Ret = FVector3f(+z, -y, -x); break;
+		case 2: Ret = FVector3f(+x, +z, +y); break;
+		case 3: Ret = FVector3f(+x, -z, -y); break;
+		case 4: Ret = FVector3f(+x, -y, +z); break;
+		case 5: Ret = FVector3f(-x, -y, -z); break;
 	}
 
 	return Ret;
 }
 
-static inline FVector ComputeSSCubeDirectionAtTexelCenter(uint32 x, uint32 y, float InvSideExtent)
+static inline FVector3f ComputeSSCubeDirectionAtTexelCenter(uint32 x, uint32 y, float InvSideExtent)
 {
 	// center of the texels
-	FVector DirectionSS(((float)x + 0.5f) * InvSideExtent * 2 - 1, ((float)y + 0.5f) * InvSideExtent * 2 - 1, 1);
+	FVector3f DirectionSS(((float)x + 0.5f) * InvSideExtent * 2 - 1, ((float)y + 0.5f) * InvSideExtent * 2 - 1, 1);
 	DirectionSS.Normalize();
 	return DirectionSS;
 }
 
-static inline FVector ComputeWSCubeDirectionAtTexelCenter(uint32 CubemapFace, uint32 x, uint32 y, float InvSideExtent)
+static inline FVector3f ComputeWSCubeDirectionAtTexelCenter(uint32 CubemapFace, uint32 x, uint32 y, float InvSideExtent)
 {
-	FVector DirectionSS = ComputeSSCubeDirectionAtTexelCenter(x, y, InvSideExtent);
-	FVector DirectionWS = TransformSideToWorldSpace(CubemapFace, DirectionSS);
+	FVector3f DirectionSS = ComputeSSCubeDirectionAtTexelCenter(x, y, InvSideExtent);
+	FVector3f DirectionWS = TransformSideToWorldSpace(CubemapFace, DirectionSS);
 	return DirectionWS;
 }
 
@@ -2285,8 +2272,8 @@ void ITextureCompressorModule::GenerateBaseCubeMipFromLongitudeLatitude2D(FImage
 			{
 				for (uint32 x = 0; x < Extent; ++x)
 				{
-					FVector DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, InvExtent);
-					MipView.Access(x, y) = LongLatView.LookupLongLatDouble(DirectionWS);
+					FVector3f DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, InvExtent);
+					MipView.Access(x, y) = LongLatView.LookupLongLatFloat(DirectionWS);
 				}
 			}
 		}, EParallelForFlags::Unbalanced);
@@ -2298,7 +2285,7 @@ class FTexelProcessor
 public:
 	// @param InConeAxisSS - normalized, in side space
 	// @param TexelAreaArray - precomputed area of each texel for correct weighting
-	FTexelProcessor(const FVector& InConeAxisSS, float ConeAngle, const FLinearColor* InSideData, const float* InTexelAreaArray, uint32 InFullExtent)
+	FTexelProcessor(const FVector3f& InConeAxisSS, float ConeAngle, const FLinearColor* InSideData, const float* InTexelAreaArray, uint32 InFullExtent)
 		: ConeAxisSS(InConeAxisSS)
 		, AccumulatedColor(0, 0, 0, 0)
 		, SideData(InSideData)
@@ -2332,7 +2319,7 @@ public:
 
 		float SphereRadius = RadiusToWorldScale * (float)LocalExtent;
 
-		FVector SpherePos(U, V, 1);
+		FVector3f SpherePos(U, V, 1);
 
 		return FMath::SphereConeIntersection(SpherePos, SphereRadius, ConeAxisSS, ConeAngleSin, ConeAngleCos);
 	}
@@ -2341,7 +2328,7 @@ public:
 	{
 		const FLinearColor* In = &SideData[x + y * FullExtent];
 		
-		FVector DirectionSS = ComputeSSCubeDirectionAtTexelCenter(x, y, InvFullExtent);
+		FVector3f DirectionSS = ComputeSSCubeDirectionAtTexelCenter(x, y, InvFullExtent);
 
 		float DotValue = static_cast<float>(ConeAxisSS | DirectionSS);
 
@@ -2367,7 +2354,7 @@ public:
 	}
 
 	// normalized, in side space
-	FVector ConeAxisSS;
+	FVector3f ConeAxisSS;
 
 	FLinearColor AccumulatedColor;
 
@@ -2409,7 +2396,7 @@ void TCubemapSideRasterizer(TVisitor &TexelProcessor, int32 x, uint32 y, uint32 
 	}
 }
 
-static FLinearColor IntegrateAngularArea(FImage& Image, FVector FilterDirectionWS, float ConeAngle, const float* TexelAreaArray)
+static FLinearColor IntegrateAngularArea(FImage& Image, FVector3f FilterDirectionWS, float ConeAngle, const float* TexelAreaArray)
 {
 	// Alpha channel is used to renormalize later
 	FLinearColor ret(0, 0, 0, 0);
@@ -2418,7 +2405,7 @@ static FLinearColor IntegrateAngularArea(FImage& Image, FVector FilterDirectionW
 	for(uint32 Face = 0; Face < 6; ++Face)
 	{
 		FImageView2D ImageView(Image, Face);
-		FVector FilterDirectionSS = TransformWorldToSideSpace(Face, FilterDirectionWS);
+		FVector3f FilterDirectionSS = TransformWorldToSideSpace(Face, FilterDirectionWS);
 		FTexelProcessor Processor(FilterDirectionSS, ConeAngle, &ImageView.Access(0,0), TexelAreaArray, Extent);
 
 		// recursively split the (0,0)-(Extent-1,Extent-1), tests for intersection and processes only colors inside
@@ -2446,7 +2433,7 @@ static FLinearColor IntegrateAngularArea(FImage& Image, FVector FilterDirectionW
 }
 
 // @return 2 * computed triangle area 
-static inline float TriangleArea2_3D(FVector A, FVector B, FVector C)
+static inline float TriangleArea2_3D(FVector3f A, FVector3f B, FVector3f C)
 {
 	return static_cast<float>(((A-B) ^ (C-B)).Size());
 }
@@ -2456,10 +2443,10 @@ static inline float ComputeTexelArea(uint32 x, uint32 y, float InvSideExtentMul2
 	float fU = (float)x * InvSideExtentMul2 - 1;
 	float fV = (float)y * InvSideExtentMul2 - 1;
 
-	FVector CornerA = FVector(fU, fV, 1);
-	FVector CornerB = FVector(fU + InvSideExtentMul2, fV, 1);
-	FVector CornerC = FVector(fU, fV + InvSideExtentMul2, 1);
-	FVector CornerD = FVector(fU + InvSideExtentMul2, fV + InvSideExtentMul2, 1);
+	FVector3f CornerA = FVector3f(fU, fV, 1);
+	FVector3f CornerB = FVector3f(fU + InvSideExtentMul2, fV, 1);
+	FVector3f CornerC = FVector3f(fU, fV + InvSideExtentMul2, 1);
+	FVector3f CornerD = FVector3f(fU + InvSideExtentMul2, fV + InvSideExtentMul2, 1);
 
 	CornerA.Normalize();
 	CornerB.Normalize();
@@ -2524,7 +2511,7 @@ static void GenerateAngularFilteredMip(FImage* DestMip, FImage& SrcMip, float Co
 				{
 					for (int32 x = 0; x < Extent; ++x)
 					{
-						FVector DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, InvSideExtent);
+						FVector3f DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, InvSideExtent);
 						DestMipView.Access(x, y) = IntegrateAngularArea(*SrcMip, DirectionWS, ConeAngle, TexelAreaArray);
 					}
 				}
@@ -2561,7 +2548,7 @@ static void GenerateAngularFilteredMip(FImage* DestMip, FImage& SrcMip, float Co
 			{
 				for (int32 x = 0; x < MipExtent; ++x)
 				{
-					FVector DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, MipInvSideExtent);
+					FVector3f DirectionWS = ComputeWSCubeDirectionAtTexelCenter(Face, x, y, MipInvSideExtent);
 					DestMipView.Access(x, y) = IntegrateAngularArea(SrcMip, DirectionWS, ConeAngle, TexelAreaArray.GetData());
 				}
 			}
@@ -2617,7 +2604,7 @@ void ITextureCompressorModule::GenerateAngularFilteredMips(TArray<FImage>& InOut
 		// 0:top mip 1:lowest mip = diffuse convolve
 		float NormalizedMipLevel = (float)i / (float)(NumMips - DiffuseConvolveMipLevel);
 		float AdjustedMipLevel = NormalizedMipLevel * (float)NumMips;
-		float NormalizedWidth = (float)BaseExtent * FMath::Pow(2.0f, -AdjustedMipLevel);
+		float NormalizedWidth = (float)BaseExtent * FMath::Pow(2.0f, -AdjustedMipLevel); // @todo : std::exp2f
 		float TexelSize = 1.0f / NormalizedWidth;
 
 		// 0.001f:sharp  .. PI/2: diffuse convolve
@@ -3630,8 +3617,7 @@ static void NormalizeMip(FImage& InOutMip)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Texture.NormalizeMip);
 
-	//@todo Oodle : change FVector to FVector3f all over Texture code!
-	const FVector NormalIfZero(0.f,0.f,1.f);
+	const FVector3f NormalIfZero(0.f,0.f,1.f);
 
 	int64 NumPixels = InOutMip.GetNumPixels();
 	int64 NumPixelsEachJob;
@@ -3649,9 +3635,7 @@ static void NormalizeMip(FImage& InOutMip)
 
 			FLinearColor& Color = ImageColors[i];
 
-			// this uses doubles due to FVector :(
-
-			FVector Normal(Color.R * 2.0f - 1.0f, Color.G * 2.0f - 1.0f, Color.B * 2.0f - 1.0f);
+			FVector3f Normal(Color.R * 2.0f - 1.0f, Color.G * 2.0f - 1.0f, Color.B * 2.0f - 1.0f);
 
 			// GetSafeNormal returns Vec(0,0,0) by default for tiny input, instead return flat/up
 			Normal = Normal.GetSafeNormal(UE_SMALL_NUMBER,NormalIfZero);
