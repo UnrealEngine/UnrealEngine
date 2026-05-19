@@ -5,12 +5,15 @@
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 #include "UnrealUSDWrapper.h"
 #include "USDPregenInterchangeModule.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include "Engine/Engine.h"
 
@@ -61,6 +64,47 @@ namespace UE::USDPregenInterchangeEditor::Private
 		return true;
 	}
 
+	void ShowPregenImportFailedToast(const FString& SourceFilePath)
+	{
+		TSharedRef<TWeakPtr<SNotificationItem>> WeakNotificationHolder = MakeShared<TWeakPtr<SNotificationItem>>();
+
+		FNotificationInfo Info(LOCTEXT("PregenImportFailed", "Pregen Import Failure"));
+		Info.SubText = FText::Format(
+			LOCTEXT("PregenImportFailedSubText", "There were issues when importing '{0}'"),
+			FText::FromString(SourceFilePath)
+		);
+		Info.bFireAndForget = false;
+		Info.HyperlinkText = LOCTEXT("PregenImportFailedShowOutputLog", "Show Output Log");
+		Info.Hyperlink = FSimpleDelegate::CreateLambda(
+			[]()
+			{
+				FGlobalTabmanager::Get()->TryInvokeTab(FName("OutputLog"));
+			}
+		);
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("PregenImportFailedDismiss", "Dismiss"),
+			LOCTEXT("PregenImportFailedDismissTooltip", "Dismiss this notification"),
+			FSimpleDelegate::CreateLambda(
+				[WeakNotificationHolder]()
+				{
+					if (TSharedPtr<SNotificationItem> Item = WeakNotificationHolder->Pin())
+					{
+						Item->SetCompletionState(SNotificationItem::CS_None);
+						Item->ExpireAndFadeout();
+					}
+				}
+			),
+			SNotificationItem::CS_Fail
+		));
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			*WeakNotificationHolder = Notification;
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
+
 	void OnPregenImportClicked()
 	{
 		FString SelectedFile;
@@ -73,7 +117,17 @@ namespace UE::USDPregenInterchangeEditor::Private
 		ImportOptions.SourceFilePath = SelectedFile;
 		ImportOptions.bAutomated = false;
 		ImportOptions.bAutoSavePackages = false;
-		FUSDPregenInterchangeModule::ImportFile(ImportOptions);
+
+		FUSDPregenInterchangeModule::ImportFile(
+			ImportOptions,
+			[](const FPregenImportOptions& CompletedOptions, bool bSuccess, const TArray<FString>&)
+			{
+				if (!bSuccess)
+				{
+					ShowPregenImportFailedToast(CompletedOptions.SourceFilePath);
+				}
+			}
+		);
 	}
 }
 
