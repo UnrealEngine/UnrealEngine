@@ -58,14 +58,10 @@ namespace PCGCustomHLSLRawBufferTestHelpers
 /**
  * GPU test: CustomHLSL Custom kernel writes a raw buffer, reads it back via Out_Load, increments, and writes again.
  *
- *   CustomHLSL (Store -> DeviceMemoryBarrierWithGroupSync -> Out_Load -> +1 -> Store) -> Gather
+ *   CustomHLSL (Store -> Out_Load -> +1 -> Store) -> Gather
  *
- * Dispatches 8 threads. Each thread N:
- *   1. Writes (N * 10 + 1) at slot N.
- *   2. Issues a device memory barrier with group sync (orders UAV writes; GroupMemoryBarrier
- *      would only order groupshared memory and is not the right barrier for raw buffer UAVs).
- *   3. Loads back the value from its own output slot via Out_Load.
- *   4. Adds 1 and stores the final value back.
+ * Dispatches 8 threads. Each thread N writes its own slot, reads it back, and writes again -
+ * UAV access within a lane is program-ordered so no barrier is needed.
  * Exercises both write (Out_Store) and read (Out_Load) on a raw buffer output pin.
  * Verifies readback contains [2, 12, 22, 32, 42, 52, 62, 72].
  */
@@ -86,7 +82,6 @@ bool FPCGCustomHLSLRawBufferStoreLoadStoreTest::RunTest(const FString& Parameter
 	PCGCustomHLSLRawBufferTestHelpers::SetupRawBufferOutputNode(HLSLSettings, NumElements);
 	HLSLSettings->SetSourceText(
 		TEXT("Out_Store(ThreadIndex, ThreadIndex * 10u + 1u);\n")
-		TEXT("DeviceMemoryBarrierWithGroupSync();\n")
 		TEXT("uint Value = Out_Load(ThreadIndex);\n")
 		TEXT("Out_Store(ThreadIndex, Value + 1u);\n")
 	);
@@ -245,8 +240,9 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
 
 bool FPCGCustomHLSLRawBufferInputStoreErrorTest::RunTest(const FString& Parameters)
 {
-	// HLSL compiler must reject In_Store as undeclared: "use of undeclared identifier 'In_Store'".
-	AddExpectedError(TEXT("use of undeclared identifier 'In_Store'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+	// HLSL compiler must reject In_Store as undeclared. Match the substring common to DXC ("use of undeclared identifier 'X'")
+	// and FXC ("X3004: undeclared identifier 'X'").
+	AddExpectedError(TEXT("undeclared identifier 'In_Store'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
 
 	FPCGGPUGraphTestRunner Runner;
 
