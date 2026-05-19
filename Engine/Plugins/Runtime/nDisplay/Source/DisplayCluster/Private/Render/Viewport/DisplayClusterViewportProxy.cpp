@@ -652,7 +652,7 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 
 			const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 			const float DisplayGamma = GetEffectiveRenderThreadData(0).EngineDisplayGamma;
-			if (DisplayGamma == DefaultDisplayGamma)
+			if (FMath::IsNearlyEqual(DisplayGamma, DefaultDisplayGamma))
 			{
 				return { EDisplayClusterColorEncoding::Gamma };
 			}
@@ -685,6 +685,16 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 	if (IsPostProcessDisabled())
 	{
 		return { EDisplayClusterColorEncoding::Linear };
+	}
+
+	if (!Contexts.IsEmpty())
+	{
+		const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
+		const float DisplayGamma = GetEffectiveRenderThreadData(0).EngineDisplayGamma;
+		if (!FMath::IsNearlyEqual(DisplayGamma, DefaultDisplayGamma))
+		{
+			return { DisplayGamma };
+		}
 	}
 
 	return { EDisplayClusterColorEncoding::Gamma };
