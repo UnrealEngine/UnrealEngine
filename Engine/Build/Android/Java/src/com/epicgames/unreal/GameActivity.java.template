@@ -3820,8 +3820,16 @@ Trace.beginSection("onCreate Start");
 			_extrasBundle = getIntent().getExtras();
 		}
 
-		activityContext = getActivityOfContext(this);
-		assert activityContext != null;
+		if (isStandalone)
+		{
+			activityContext = getActivityOfContext(this);
+			assert activityContext != null;
+		}
+		else
+		{
+			// this is already correct for normal usage
+			activityContext = this;
+		}
 
 		onCreatePreBody();
 
