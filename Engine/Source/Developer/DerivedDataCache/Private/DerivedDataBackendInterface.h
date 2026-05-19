@@ -36,18 +36,6 @@ LLM_DECLARE_TAG_API(UntaggedDDCResult, DERIVEDDATACACHE_API);
 namespace UE::DerivedData
 {
 
-/**
- * Speed classes. Higher values are faster so > / < comparisons make sense.
- */
-enum class EBackendSpeedClass
-{
-	Unknown,		/* Don't know yet*/
-	Slow,			/* Slow, likely a remote drive. Some benefit but handle with care */
-	Ok,				/* Ok but not great.  */
-	Fast,			/* Fast but seek times still have an impact */
-	Local			/* Little to no impact from seek times and extremely fast reads */
-};
-
 class FDerivedDataBackend : public ICache
 {
 public:
@@ -89,49 +77,5 @@ public:
 
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
 };
-
-/** Lexical conversions from and to enums */
-
-inline const TCHAR* LexToString(EBackendSpeedClass SpeedClass)
-{
-	switch (SpeedClass)
-	{
-	case EBackendSpeedClass::Unknown:
-		return TEXT("Unknown");
-	case EBackendSpeedClass::Slow:
-		return TEXT("Slow");
-	case EBackendSpeedClass::Ok:
-		return TEXT("Ok");
-	case EBackendSpeedClass::Fast:
-		return TEXT("Fast");
-	case EBackendSpeedClass::Local:
-		return TEXT("Local");
-	}
-
-	checkNoEntry();
-	return TEXT("Unknown value! (Update LexToString!)");
-}
-
-inline void LexFromString(EBackendSpeedClass& OutValue, const TCHAR* Buffer)
-{
-	OutValue = EBackendSpeedClass::Unknown;
-
-	if (FCString::Stricmp(Buffer, TEXT("Slow")) == 0)
-	{
-		OutValue = EBackendSpeedClass::Slow;
-	}
-	else if (FCString::Stricmp(Buffer, TEXT("Ok")) == 0)
-	{
-		OutValue = EBackendSpeedClass::Ok;
-	}
-	else if (FCString::Stricmp(Buffer, TEXT("Fast")) == 0)
-	{
-		OutValue = EBackendSpeedClass::Fast;
-	}
-	else if (FCString::Stricmp(Buffer, TEXT("Local")) == 0)
-	{
-		OutValue = EBackendSpeedClass::Local;
-	}
-}
 
 } // UE::DerivedData

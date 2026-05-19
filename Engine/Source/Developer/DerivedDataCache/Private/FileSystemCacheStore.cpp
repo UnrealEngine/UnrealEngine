@@ -88,6 +88,42 @@ static const TCHAR* GContentDirectoryName = TEXT("Content");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/**
+ * Speed classes for file system performance.
+ *
+ * Higher values are faster to make comparisons make sense.
+ */
+enum class EFileSystemSpeedClass
+{
+	Unknown,		/* Don't know yet. */
+	Slow,			/* Slow, likely a remote drive. Some benefit but handle with care. */
+	Ok,				/* Ok but not great.  */
+	Fast,			/* Fast but seek times still have an impact. */
+	Local,			/* Little to no impact from seek times and extremely fast reads. */
+};
+
+static const TCHAR* LexToString(EFileSystemSpeedClass SpeedClass)
+{
+	switch (SpeedClass)
+	{
+	case EFileSystemSpeedClass::Unknown:
+		return TEXT("Unknown");
+	case EFileSystemSpeedClass::Slow:
+		return TEXT("Slow");
+	case EFileSystemSpeedClass::Ok:
+		return TEXT("Ok");
+	case EFileSystemSpeedClass::Fast:
+		return TEXT("Fast");
+	case EFileSystemSpeedClass::Local:
+		return TEXT("Local");
+	}
+
+	checkNoEntry();
+	return TEXT("Unknown value! (Update LexToString!)");
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Path)
 {
 	const FIoHash::ByteArray& Bytes = CacheKey.Hash.GetBytes();
@@ -1150,22 +1186,22 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	bDeactivatedForPerformance.store(bLocalDeactivatedForPerformance, std::memory_order_relaxed);
 
 	// classify and report on these times
-	EBackendSpeedClass SpeedClass;
+	EFileSystemSpeedClass SpeedClass;
 	if (SpeedStats.LatencyMS < 1)
 	{
-		SpeedClass = EBackendSpeedClass::Local;
+		SpeedClass = EFileSystemSpeedClass::Local;
 	}
 	else if (SpeedStats.LatencyMS <= Params.ConsiderFastAtMs)
 	{
-		SpeedClass = EBackendSpeedClass::Fast;
+		SpeedClass = EFileSystemSpeedClass::Fast;
 	}
 	else if (SpeedStats.LatencyMS >= Params.ConsiderSlowAtMs)
 	{
-		SpeedClass = EBackendSpeedClass::Slow;
+		SpeedClass = EFileSystemSpeedClass::Slow;
 	}
 	else
 	{
-		SpeedClass = EBackendSpeedClass::Ok;
+		SpeedClass = EFileSystemSpeedClass::Ok;
 	}
 
 	UE_LOGF(LogDerivedDataCache, Display,
@@ -1194,7 +1230,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 		}
 	}
 
-	if (SpeedClass <= EBackendSpeedClass::Slow && !bReadOnly)
+	if (SpeedClass <= EFileSystemSpeedClass::Slow && !bReadOnly)
 	{
 		if (GIsBuildMachine)
 		{
