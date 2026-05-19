@@ -1,3 +1,6 @@
+1.89.0.0
+* Flattened project layout: merged UnrealVS.Shared shared-project into the main UnrealVS project and renamed UnrealVS.2022 to UnrealVS.
+
 1.88.0.2
 * Add feature FileBrowser: Added 100ms debounce to the search/filter operation to reduce unnecessary list refreshes while typing, improving UI responsiveness.
 * WatchQuickAdd: New feature enabling quick addition of predefined watch expressions in the Visual Studio debugger. Supports module-scoped and monolithic expressions, configuration-aware DLL name building, and merging of multiple JSON configuration files.

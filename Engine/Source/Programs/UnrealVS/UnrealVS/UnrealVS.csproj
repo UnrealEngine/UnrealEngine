@@ -73,6 +73,65 @@
       <DesignTime>True</DesignTime>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
+    <Compile Include="BatchBuilder.cs" />
+    <Compile Include="BatchBuilderToolControl.xaml.cs">
+      <DependentUpon>BatchBuilderToolControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="BatchBuilderToolWindow.cs" />
+    <Compile Include="BuildAndProfile.cs" />
+    <Compile Include="BuildStartupProject.cs" />
+    <Compile Include="BuildStatusIcon.xaml.cs">
+      <DependentUpon>BuildStatusIcon.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="CommandLineEditor.cs" />
+    <Compile Include="CompileScoreHelper.cs" />
+    <Compile Include="CompileSingleFile.cs" />
+    <Compile Include="CopyIncludePath.cs" />
+    <Compile Include="CycleRelatedFiles.cs" />
+    <Compile Include="FileBrowser.cs" />
+    <Compile Include="FileBrowserWindowControl.xaml.cs">
+      <DependentUpon>FileBrowserWindowControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UbaVisualizer.cs" />
+    <Compile Include="UbaVisualizerWindowControl.xaml.cs">
+      <DependentUpon>UbaVisualizerWindowControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="GenerateProjectFiles.cs" />
+    <Compile Include="GlobalSuppressions.cs" />
+    <Compile Include="Guids.cs" />
+    <Compile Include="Logging.cs" />
+    <Compile Include="P4Commands.cs" />
+    <Compile Include="ProfileManager.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="ProvideSolutionProperties.cs" />
+    <Compile Include="QuickBuild.cs" />
+    <Compile Include="StartupProjectSelector.cs" />
+    <Compile Include="UnrealProjectBuilder.cs" />
+    <Compile Include="UnrealVSOptions.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="UnrealVSPackage.cs" />
+    <Compile Include="Utils.cs" />
+    <Compile Include="WatchQuickAdd.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="BatchBuilderToolControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="BuildStatusIcon.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="FileBrowserWindowControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UbaVisualizerWindowControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources.resx">
@@ -198,7 +257,6 @@
       <IncludeOutputGroupsInVSIX>BuiltProjectOutputGroup%3bBuiltProjectOutputGroupDependencies%3bGetCopyToOutputDirectoryItems%3bSatelliteDllsProjectOutputGroup%3b</IncludeOutputGroupsInVSIX>
     </ProjectReference>
   </ItemGroup>
-  <Import Project="..\UnrealVS.Shared\UnrealVS.Shared.projitems" Label="Shared" />
   <PropertyGroup>
     <UseCodebase>true</UseCodebase>
   </PropertyGroup>

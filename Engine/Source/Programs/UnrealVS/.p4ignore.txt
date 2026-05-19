@@ -1,3 +1,4 @@
-**/bin/Release
-**/bin/Debug
+bin/
+obj/
+/.vs/
 *.csproj.user

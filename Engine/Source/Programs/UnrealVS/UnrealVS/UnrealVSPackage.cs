@@ -82,7 +82,7 @@ namespace UnrealVS
 	{
 		/** Constants */
 
-		private const string VersionString = "v1.87";
+		private const string VersionString = "v1.89";
 		private const string UnrealSolutionFileNamePrefix = "UE";
 		private const string ExtensionName = "UnrealVS";
 		private const string CommandLineOptionKey = ExtensionName + "CommandLineMRU";
@@ -319,7 +319,7 @@ namespace UnrealVS
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();
 			if (GotFocus.Document != null)
-				OnDocumentActivated(GotFocus.Document);
+				OnDocumentActivated?.Invoke(GotFocus.Document);
 		}
 
 		private void StartTicker()

@@ -11,7 +11,7 @@ namespace UnrealVS
 		public const string UnrealVSPackageString = "ddbf523f-7eb6-4887-bd51-85a714ff87eb";
 		public const string UnrealVSCmdSetString = "f10be850-eeec-4cef-ac64-1bc2cbe0d447";
 		public const string UnrealVSPackageManString = "683EF1CF-9C97-46D7-BCFA-F12CA6FB77D6";
-		public const string UnrealVSBatchBuildToolWindowPersistanceString = "9DE31877-5741-4B8B-9F3B-633555D7842B";
+		public const string UnrealVSBatchBuildToolWindowPersistenceString = "9DE31877-5741-4B8B-9F3B-633555D7842B";
 		public const string UnrealVSOptionsString = "FAC770BD-A983-4F40-9364-868D645AF16D";
 
 		// spare generated GUIDs

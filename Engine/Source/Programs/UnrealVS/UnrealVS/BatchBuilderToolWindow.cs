@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 namespace UnrealVS
 {
-	[Guid(GuidList.UnrealVSBatchBuildToolWindowPersistanceString)]
+	[Guid(GuidList.UnrealVSBatchBuildToolWindowPersistenceString)]
 	internal class BatchBuilderToolWindow : ToolWindowPane
 	{
 		/// <summary>
