@@ -229,9 +229,11 @@ public:
 
     /// Construct from name
     CSourcePackage(const CUTF8StringView& Name, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name) {}
+    CSourcePackage(const CUTF8StringView Name, const CUTF8StringView PublicName, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name), _PublicName(PublicName) {}
     virtual ~CSourcePackage() = default;
 
     const CUTF8String& GetName() const { return _Name; }
+    const CUTF8String& GetPublicName() const { return _PublicName; }
     const SSettings& GetSettings() const { return _Settings; }
     virtual EOrigin GetOrigin() const { return EOrigin::Unknown; }
     virtual const CUTF8String& GetDirPath() const { return CUTF8String::GetEmpty(); }
@@ -259,6 +261,9 @@ private:
 
     /// Name of this package
     CUTF8String _Name;
+
+    /// Name of this package that will be visible to end users.
+    CUTF8String _PublicName;
 
     /// Fingerprint of this package
     FSolFingerprint _Fingerprint;

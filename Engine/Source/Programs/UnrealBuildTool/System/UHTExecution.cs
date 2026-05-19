@@ -172,9 +172,14 @@ namespace UnrealBuildTool
 		public bool bShouldExcludeTestsFolder;
 
 		/// <summary>
-		/// Path of the verse generated types 
+		/// Path of the verse generated types
 		/// </summary>
 		public required string VersePath;
+
+		/// <summary>
+		/// User-visible public name for this Verse package
+		/// </summary>
+		public required string VerseModulePublicName;
 
 		/// <summary>
 		/// Scope of the verse definitions
@@ -255,6 +260,7 @@ namespace UnrealBuildTool
 			bIsReadOnly = Reader.ReadBool();
 			PublicDefines = Reader.ReadList(() => Reader.ReadString())!;
 			VersePath = Reader.ReadString()!;
+			VerseModulePublicName = Reader.ReadString()!;
 			VerseScope = (VerseScope)Reader.ReadInt();
 			HasVerse = Reader.ReadBool();
 			VerseMountPoint = Reader.ReadString()!;
@@ -287,6 +293,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bIsReadOnly);
 			Writer.WriteList(PublicDefines, Item => Writer.WriteString(Item));
 			Writer.WriteString(VersePath);
+			Writer.WriteString(VerseModulePublicName);
 			Writer.WriteInt((int)VerseScope);
 			Writer.WriteBool(HasVerse);
 			Writer.WriteString(VerseMountPoint);
@@ -580,6 +587,7 @@ namespace UnrealBuildTool
 						bIsReadOnly = Module.Rules.bUsePrecompiled,
 						OverrideModuleType = Module.Rules.OverridePackageType.ToString(),
 						VersePath = Module.Rules.VersePath ?? "",
+						VerseModulePublicName = Module.Rules.VerseModulePublicName ?? "",
 						VerseScope = Module.Rules.VerseScope,
 						HasVerse = Module.bHasVerse,
 						VerseMountPoint = VerseMountPoint,
@@ -1132,6 +1140,7 @@ namespace UnrealBuildTool
 						SaveExportedHeaders = !UObjectModule.bIsReadOnly,
 						GeneratedCodeVersion = UObjectModule.GeneratedCodeVersion,
 						VersePath = UObjectModule.VersePath,
+						VerseModulePublicName = UObjectModule.VerseModulePublicName,
 						VerseScope = (UHTVerseScope)Enum.Parse(typeof(UHTVerseScope), UObjectModule.VerseScope.ToString()),
 						HasVerse = UObjectModule.HasVerse,
 						VerseMountPoint = UObjectModule.VerseMountPoint,

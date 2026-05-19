@@ -217,7 +217,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
     // Loop over all packages and build a giant Vst
     for (const CSourceProject::SPackage& Package : SourceProject._Packages)
     {
-        Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName());
+        Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName(), Package._Package->GetPublicName());
         const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
         VstPackage->_DirPath = Package._Package->GetDirPath();
         VstPackage->_FilePath = Package._Package->GetFilePath();

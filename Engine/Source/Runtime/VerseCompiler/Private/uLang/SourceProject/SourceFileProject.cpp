@@ -196,7 +196,9 @@ CSourceFilePackage::CSourceFilePackage(const CUTF8String& PackageFilePath, const
 }
 
 CSourceFilePackage::CSourceFilePackage(const SPackageDesc& PackageDesc, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)
-    : CSourcePackage(PackageDesc._Name, 
+    : CSourcePackage(
+        PackageDesc._Name,
+        PackageDesc._PublicName,
         TSRef<CSourceFileModule>::New("", FilePathUtils::AppendSlash(PackageDesc._DirPath)))
     , _DirPath(PackageDesc._DirPath)
     , _FilePaths(PackageDesc._FilePaths)
@@ -553,6 +555,7 @@ void CSourceFilePackage::GatherPackageSourceFiles(const CUTF8String& PackageFile
 bool FromJSON(const JSONValue& JSON, SPackageDesc* Value)
 {
     return FromJSON(JSON, "name", &Value->_Name, true)
+        && FromJSON(JSON, "publicName", &Value->_PublicName, true)
         && FromJSON(JSON, "dirPath", &Value->_DirPath, true)
         && FromJSON(JSON, "filePaths", &Value->_FilePaths, false)
         && FromJSON(JSON, "settings", &Value->_Settings, true);

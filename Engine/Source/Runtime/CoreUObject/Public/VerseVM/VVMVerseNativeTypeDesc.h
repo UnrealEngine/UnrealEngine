@@ -16,7 +16,8 @@ struct FVniPackageName
 /** Describes a Verse package associated with a C++ module. */
 struct FVniPackageDesc
 {
-	const FVniPackageName Name;
+	const FVniPackageName Name;         // This should correspond to the UBT module name.
+	const TCHAR* PublicName;            // A build-unique name that will be visible to end users.
 	const TCHAR* VersePath;             // Verse path of the root module of this package
 	const EVerseScope::Type VerseScope; // Origin/visibility of Verse code in this package
 	const TCHAR* const VerseDirectoryPath;
