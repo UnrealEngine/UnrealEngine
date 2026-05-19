@@ -346,6 +346,12 @@ protected:
 	/** Get value of LastFrameCameraCachePrivate.Time  */
 	void SetLastFrameCameraCacheTime(float InTime) { LastFrameCameraCachePrivate.TimeStamp = InTime; }
 
+	/** Gets cached camera location and rotation, possibly modified to assist replication */
+	ENGINE_API virtual void GetCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const;
+
+	/** Gets last frame's cached camera location and rotation, possibly modified to assist replication */
+	ENGINE_API virtual void GetLastFrameCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const;
+
 	// "Lens" effects (e.g. blood, dirt on camera)
 	/** CameraBlood emitter attached to this camera */
 	UPROPERTY(transient)
