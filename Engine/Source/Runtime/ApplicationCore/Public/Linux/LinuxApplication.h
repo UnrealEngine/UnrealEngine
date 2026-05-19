@@ -276,21 +276,12 @@ private:
 		/** Store axis values from events here to be handled once per frame. */
 		TMap<FGamepadKeyNames::Type, float> AxisEvents;
 
-		/** SDL haptic, will be nullptr if not supported by the controller */
-		SDL_Haptic* Haptic;
-		/** ID of the haptic effect */
-		int EffectId;
-		/** Whether the effect is currently running */
-		bool bEffectRunning;
 		/** Current force feedback values */
 		FForceFeedbackValues ForceFeedbackValues;
 
 		SDLControllerState()
 			:	Controller(nullptr)
 			,	DeviceId(INPUTDEVICEID_NONE)
-			,	Haptic(nullptr)
-			,	EffectId(-1)
-			,	bEffectRunning(false)
 		{
 			FMemory::Memzero(AnalogOverThreshold);
 		}
