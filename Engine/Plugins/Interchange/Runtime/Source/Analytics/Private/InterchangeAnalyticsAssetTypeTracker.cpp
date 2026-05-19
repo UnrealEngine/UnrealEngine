@@ -30,6 +30,11 @@ void FInterchangeAnalyticsAssetTypeTracker::AppendAssetTypeFrequenceMap(const TA
 {
 	for (const TObjectPtr<UObject>& Object : InObjects)
 	{
+		if (!Object)
+		{
+			continue;
+		}
+
 		bool bAssetClassFound = false;
 		for (const UClass* AssetClass : RegisteredAssetClasses)
 		{
