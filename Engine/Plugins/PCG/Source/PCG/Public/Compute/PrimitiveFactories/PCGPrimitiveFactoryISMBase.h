@@ -39,7 +39,7 @@ struct FPCGPrimitiveInfo
 	TArray<FPCGInstanceRange> InstanceRanges;
 	float CullingCellExtent = 0.0f;
 	FIntVector NumCullingCells = FIntVector::ZeroValue;
-	/** Per-culling-cell world-space bounds from GPU readback, indexed by flat cell ID. Empty if no readback data is available. */
+	/** Per-range world-space bounds from GPU readback, aligned 1:1 with InstanceRanges (same index, same length). Empty if no readback data is available. */
 	TArray<FBox> CullingCellWorldBounds;
 };
 

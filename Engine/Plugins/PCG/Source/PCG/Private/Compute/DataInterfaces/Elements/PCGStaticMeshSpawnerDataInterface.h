@@ -92,7 +92,7 @@ public:
 
 	TMap</*Primitive Id*/int32, FBox> PrimitiveIdToWorldBounds;
 
-	/** Per-culling-cell world bounds. Outer key is primitive ID; inner array is indexed by flat cell index (z * Ny*Nx + y * Nx + x). */
+	/** Per-range world bounds. Outer key is primitive ID; inner array is aligned 1:1 with the matching PrimitiveIdToInstanceRanges entry. */
 	TMap</*Primitive Id*/int32, TArray<FBox>> PrimitiveIdToCullingCellWorldBounds;
 
 	int32 AnalysisDataIndex = INDEX_NONE;

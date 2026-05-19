@@ -59,9 +59,9 @@ void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrim
 			const FVector3d CellBottomCorner = RenderingSpatialHash::CalcWorldPosition(Hash.Location);
 			OutBounds += FBox(CellBottomCorner, CellBottomCorner + FVector3d(InPrimitiveInfo.CullingCellExtent));
 
-			if (InPrimitiveInfo.CullingCellWorldBounds.IsValidIndex(SubdivIndex))
+			if (InPrimitiveInfo.CullingCellWorldBounds.IsValidIndex(Index))
 			{
-				const FBox& WorldBounds = InPrimitiveInfo.CullingCellWorldBounds[SubdivIndex];
+				const FBox& WorldBounds = InPrimitiveInfo.CullingCellWorldBounds[Index];
 				if (WorldBounds.IsValid)
 				{
 					// Renderer expects ExplicitBounds relative to the cell center (it does CullCenter += ExplicitBounds.GetCenter()).
