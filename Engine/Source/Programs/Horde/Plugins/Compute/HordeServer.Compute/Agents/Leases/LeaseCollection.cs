@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Immutable;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
@@ -156,6 +157,38 @@ namespace HordeServer.Agents.Leases
 		public async Task<ILease?> GetAsync(LeaseId leaseId, CancellationToken cancellationToken)
 		{
 			return await _leases.Find(x => x.Id == leaseId).FirstOrDefaultAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyDictionary<LeaseId, ILease>> GetManyAsync(IEnumerable<LeaseId> leaseIds, CancellationToken cancellationToken)
+		{
+			List<LeaseId> ids = leaseIds.Distinct().ToList();
+			if (ids.Count == 0)
+			{
+				return ImmutableDictionary<LeaseId, ILease>.Empty;
+			}
+			List<LeaseDocument> docs = await _leases.Find(x => ids.Contains(x.Id)).ToListAsync(cancellationToken);
+			return docs.ToDictionary(x => x.Id, x => (ILease)x);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyDictionary<LeaseId, ILease>> GetManySummariesAsync(IEnumerable<LeaseId> leaseIds, CancellationToken cancellationToken)
+		{
+			List<LeaseId> ids = leaseIds.Distinct().ToList();
+			if (ids.Count == 0)
+			{
+				return ImmutableDictionary<LeaseId, ILease>.Empty;
+			}
+
+			// Excludes large fields the summary callers do not consume. Saves wire size relative to GetManyAsync;
+			// the single round-trip itself is where the perf win comes from.
+			ProjectionDefinition<LeaseDocument> projection = Builders<LeaseDocument>.Projection
+				.Exclude(x => x.Payload)
+				.Exclude(x => x.Output)
+				.Exclude(x => x.Metrics);
+
+			List<LeaseDocument> docs = await _leases.Find(x => ids.Contains(x.Id)).Project<LeaseDocument>(projection).ToListAsync(cancellationToken);
+			return docs.ToDictionary(x => x.Id, x => (ILease)x);
 		}
 
 		/// <inheritdoc/>

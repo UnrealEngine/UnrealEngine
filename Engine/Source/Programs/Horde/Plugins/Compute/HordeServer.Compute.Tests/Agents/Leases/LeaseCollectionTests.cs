@@ -47,9 +47,99 @@ public class LeaseCollectionTests : ComputeTestSetup
 		Assert.AreEqual(LeaseOutcome.Failed, lease.Outcome);
 	}
 
+	[TestMethod]
+	public async Task GetMany_Empty_Async()
+	{
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManyAsync(Array.Empty<LeaseId>());
+		Assert.AreEqual(0, result.Count);
+	}
+
+	[TestMethod]
+	public async Task GetMany_FoundAndMissing_Async()
+	{
+		ILease lease1 = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1");
+		ILease lease2 = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaab"), "lease2");
+		LeaseId missing = LeaseId.Parse("cccccccccccccccccccccccc");
+
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManyAsync([lease1.Id, lease2.Id, missing]);
+
+		Assert.AreEqual(2, result.Count);
+		Assert.AreEqual("lease1", result[lease1.Id].Name);
+		Assert.AreEqual("lease2", result[lease2.Id].Name);
+		Assert.IsFalse(result.ContainsKey(missing));
+	}
+
+	[TestMethod]
+	public async Task GetMany_Duplicates_Async()
+	{
+		ILease lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1");
+
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManyAsync([lease.Id, lease.Id, lease.Id]);
+
+		Assert.AreEqual(1, result.Count);
+	}
+
+	[TestMethod]
+	public async Task GetMany_IncludesPayload_Async()
+	{
+		byte[] payload = [1, 2, 3, 4, 5];
+		ILease lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1", payload);
+
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManyAsync([lease.Id]);
+
+		CollectionAssert.AreEqual(payload, result[lease.Id].Payload.ToArray());
+	}
+
+	[TestMethod]
+	public async Task GetManySummaries_Empty_Async()
+	{
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManySummariesAsync(Array.Empty<LeaseId>());
+		Assert.AreEqual(0, result.Count);
+	}
+
+	[TestMethod]
+	public async Task GetManySummaries_FoundAndMissing_Async()
+	{
+		ILease lease1 = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1");
+		ILease lease2 = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaab"), "lease2");
+		LeaseId missing = LeaseId.Parse("cccccccccccccccccccccccc");
+
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManySummariesAsync([lease1.Id, lease2.Id, missing]);
+
+		Assert.AreEqual(2, result.Count);
+		Assert.AreEqual("lease1", result[lease1.Id].Name);
+		Assert.AreEqual("lease2", result[lease2.Id].Name);
+		Assert.IsFalse(result.ContainsKey(missing));
+	}
+
+	[TestMethod]
+	public async Task GetManySummaries_ProjectsOutPayload_Async()
+	{
+		byte[] payload = [1, 2, 3, 4, 5];
+		LeaseCpuTime cpuTime = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
+		LeaseMetrics metrics = new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), 5, 0.59, cpuTime);
+
+		ILease lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1", payload);
+		Assert.IsTrue(await LeaseCollection.TrySetOutcomeAsync(lease.Id, DateTime.UtcNow, LeaseOutcome.Success, LeaseOutcomeReason.None, [9, 9, 9], metrics));
+
+		IReadOnlyDictionary<LeaseId, ILease> result = await LeaseCollection.GetManySummariesAsync([lease.Id]);
+
+		ILease projected = result[lease.Id];
+		Assert.AreEqual(0, projected.Payload.Length);
+		Assert.AreEqual(0, projected.Output.Length);
+		Assert.IsNull(projected.Metrics);
+		Assert.AreEqual("lease1", projected.Name);
+		Assert.AreEqual(LeaseOutcome.Success, projected.Outcome);
+	}
+
 	private Task<ILease> CreateLeaseAsync()
 	{
-		return LeaseCollection.AddAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), null, "lease1", new AgentId("agent1"),
-			SessionId.Parse("bbbbbbbbbbbbbbbbbbbbbbbb"), null, null, null, DateTime.UtcNow, Array.Empty<byte>());
+		return CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1");
+	}
+
+	private Task<ILease> CreateLeaseAsync(LeaseId id, string name, byte[]? payload = null)
+	{
+		return LeaseCollection.AddAsync(id, null, name, new AgentId("agent1"),
+			SessionId.Parse("bbbbbbbbbbbbbbbbbbbbbbbb"), null, null, null, DateTime.UtcNow, payload ?? Array.Empty<byte>());
 	}
 }

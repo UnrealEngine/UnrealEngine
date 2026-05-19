@@ -36,6 +36,22 @@ namespace HordeServer.Agents
 		readonly ILogger<AgentsController> _logger;
 
 		/// <summary>
+		/// Property keys allowed in the v2 agent summary response. Filters the full property list down to the
+		/// keys the dashboard list view actually consumes.
+		/// </summary>
+		static readonly HashSet<string> s_summaryPropertyKeys = new HashSet<string>(StringComparer.Ordinal)
+		{
+			KnownPropertyNames.OsDistribution,
+			KnownPropertyNames.OsFamily,
+			KnownPropertyNames.Cpu,
+			KnownResourceNames.Ram,
+			KnownPropertyNames.WorkingDiskFreeSpace,
+			KnownPropertyNames.WorkingDiskTotalSize,
+			KnownPropertyNames.SystemDiskFreeSpace,
+			KnownPropertyNames.SystemDiskTotalSize,
+		};
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public AgentsController(AgentService agentService, IAgentTelemetryCollection agentTelemetryCollection, ILeaseCollection leaseCollection, IOptionsSnapshot<ComputeConfig> computeConfig, Tracer tracer, ILogger<AgentsController> logger)
@@ -100,21 +116,134 @@ namespace HordeServer.Agents
 			agentsEnumerable = count != null ? agentsEnumerable.Take(count.Value) : agentsEnumerable;
 
 			List<IAgent> agents = agentsEnumerable.ToList();
+			if (condition != null)
+			{
+				agents = agents.Where(x => x.SatisfiesCondition(condition)).ToList();
+			}
+
+			HashSet<LeaseId> leaseIds = new HashSet<LeaseId>();
+			foreach (IAgent agent in agents)
+			{
+				foreach (IAgentLease al in agent.Leases)
+				{
+					leaseIds.Add(al.Id);
+				}
+			}
+			IReadOnlyDictionary<LeaseId, ILease> leasesById = await _leaseCollection.GetManyAsync(leaseIds, HttpContext.RequestAborted);
+
 			List<object> responses = [];
 			using TelemetrySpan filterSpan = _tracer.StartActiveSpan($"FilterAgentResponses");
 			{
 				foreach (IAgent agent in agents)
 				{
-					if (condition == null || agent.SatisfiesCondition(condition))
-					{
-						responses.Add(await GetAgentResponseAsync(agent, propsFilter, filter));
-					}
+					responses.Add(await GetAgentResponseAsync(agent, leasesById, null, propsFilter, filter, HttpContext.RequestAborted));
 				}
 			}
 
 			span.SetAttribute("NumAgents", agents.Count);
 			span.SetAttribute("NumResponses", responses.Count);
+			span.SetAttribute("NumLeases", leasesById.Count);
 			return responses;
+		}
+
+		/// <summary>
+		/// Finds the agents matching specified criteria. Returns a slim summary suitable for the dashboard list view.
+		/// </summary>
+		/// <param name="poolId">The pool containing the agent</param>
+		/// <param name="condition">Arbitrary condition to evaluate against the agents</param>
+		/// <param name="includeDeleted">Whether to include agents marked as deleted</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of matching agent summaries</returns>
+		[HttpGet]
+		[Route("/api/v2/agents")]
+		[ProducesResponseType(typeof(List<GetAgentSummaryResponse>), 200)]
+		public async Task<ActionResult<List<GetAgentSummaryResponse>>> GetAgentSummariesAsync(
+			[FromQuery] PoolId? poolId = null,
+			[FromQuery] Condition? condition = null,
+			[FromQuery] bool includeDeleted = false,
+			CancellationToken cancellationToken = default)
+		{
+			if (!_computeConfig.Value.Authorize(AgentAclAction.ListAgents, User))
+			{
+				return Forbid(AgentAclAction.ListAgents);
+			}
+
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(AgentsController)}.{nameof(GetAgentSummariesAsync)}");
+
+			IReadOnlyList<IAgent> allAgents = await _agentService.GetCachedAgentsAsync(cancellationToken);
+			List<IAgent> agents = allAgents
+				.Where(x => poolId == null || x.Pools.Contains(poolId.Value))
+				.Where(x => includeDeleted || !x.Deleted)
+				.Where(x => condition == null || x.SatisfiesCondition(condition))
+				.ToList();
+
+			HashSet<LeaseId> leaseIds = new HashSet<LeaseId>();
+			foreach (IAgent agent in agents)
+			{
+				foreach (IAgentLease al in agent.Leases)
+				{
+					leaseIds.Add(al.Id);
+				}
+			}
+			IReadOnlyDictionary<LeaseId, ILease> leasesById = await _leaseCollection.GetManySummariesAsync(leaseIds, cancellationToken);
+
+			List<GetAgentSummaryResponse> responses = new List<GetAgentSummaryResponse>(agents.Count);
+			foreach (IAgent agent in agents)
+			{
+				responses.Add(CreateAgentSummaryResponse(agent, leasesById));
+			}
+
+			span.SetAttribute("NumAgents", agents.Count);
+			span.SetAttribute("NumResponses", responses.Count);
+			span.SetAttribute("NumLeases", leasesById.Count);
+			return responses;
+		}
+
+		static GetAgentSummaryResponse CreateAgentSummaryResponse(IAgent agent, IReadOnlyDictionary<LeaseId, ILease> leasesById)
+		{
+			List<string> props = new List<string>();
+			foreach (string raw in agent.Properties)
+			{
+				int eq = raw.IndexOf('=', StringComparison.Ordinal);
+				if (eq > 0 && s_summaryPropertyKeys.Contains(raw.Substring(0, eq)))
+				{
+					props.Add(raw);
+				}
+			}
+
+			List<GetAgentLeaseSummaryResponse> leases = new List<GetAgentLeaseSummaryResponse>(agent.Leases.Count);
+			foreach (IAgentLease al in agent.Leases)
+			{
+				if (!leasesById.TryGetValue(al.Id, out ILease? lease))
+				{
+					continue;
+				}
+				leases.Add(new GetAgentLeaseSummaryResponse(
+					lease.Id, lease.ParentId, lease.Name, lease.LogId,
+					lease.StartTime, lease.FinishTime, lease.Outcome));
+			}
+
+			return new GetAgentSummaryResponse(
+				agent.Id,
+				agent.Enabled,
+				agent.Status,
+				agent.Ephemeral,
+				agent.IsSessionValid(DateTime.UtcNow),
+				agent.Deleted,
+				agent.RequestConform,
+				agent.RequestFullConform,
+				agent.RequestRestart,
+				agent.RequestShutdown,
+				agent.LastShutdownReason ?? "Unknown",
+				agent.LastConformTime,
+				agent.ConformAttemptCount,
+				agent.Version ?? "Unknown",
+				props,
+				agent.UpdateTime,
+				agent.LastOnlineTime,
+				agent.Pools,
+				leases,
+				agent.Comment);
 		}
 
 		/// <summary>
@@ -139,27 +268,27 @@ namespace HordeServer.Agents
 				return NotFound(agentId);
 			}
 
-			return await GetAgentResponseAsync(agent, null, filter);
+			double? rate = null;
+			if (_computeConfig.Value.Authorize(ServerAclAction.ViewCosts, User))
+			{
+				rate = await _agentService.GetRateAsync(agent.Id, HttpContext.RequestAborted);
+			}
+
+			IReadOnlyDictionary<LeaseId, ILease> leasesById = await _leaseCollection.GetManyAsync(agent.Leases.Select(x => x.Id), HttpContext.RequestAborted);
+			return await GetAgentResponseAsync(agent, leasesById, rate, null, filter, HttpContext.RequestAborted);
 		}
 
 		/// <summary>
 		/// Gets an individual agent response
 		/// </summary>
-		async ValueTask<object> GetAgentResponseAsync(IAgent agent, string? propFilter = null, PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		async ValueTask<object> GetAgentResponseAsync(IAgent agent, IReadOnlyDictionary<LeaseId, ILease> leasesById, double? rate, string? propFilter, PropertyFilter? filter, CancellationToken cancellationToken)
 		{
-			double? rate = null;
-			if (_computeConfig.Value.Authorize(ServerAclAction.ViewCosts, User))
-			{
-				rate = await _agentService.GetRateAsync(agent.Id, cancellationToken);
-			}
-
 			List<GetAgentLeaseResponse> leases = new List<GetAgentLeaseResponse>();
 			foreach (IAgentLease agentLease in agent.Leases)
 			{
 				try
 				{
-					ILease? lease = await _leaseCollection.GetAsync(agentLease.Id, cancellationToken);
-					if (lease != null)
+					if (leasesById.TryGetValue(agentLease.Id, out ILease? lease))
 					{
 						Dictionary<string, string>? details = await _agentService.GetPayloadDetailsAsync(lease.Payload, cancellationToken);
 						leases.Add(CreateGetAgentLeaseResponse(lease, details, null));

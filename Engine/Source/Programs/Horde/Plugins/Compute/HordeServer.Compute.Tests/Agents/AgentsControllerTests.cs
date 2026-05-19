@@ -2,6 +2,8 @@
 
 using System.Security.Claims;
 using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Leases;
+using Google.Protobuf.WellKnownTypes;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
 using HordeServer.Utilities;
@@ -92,7 +94,7 @@ public class AgentsControllerTests : ComputeTestSetup
 	{
 		ComputeConfig computeConfig = GlobalConfig.CurrentValue.Plugins.GetComputeConfig();
 		IOptionsSnapshot<ComputeConfig> configOptions = new OptionsSnapshotStub<ComputeConfig>(computeConfig);
-		AgentsController controller = new (AgentService, null!, null!, configOptions, Tracer, NullLogger<AgentsController>.Instance)
+		AgentsController controller = new (AgentService, null!, LeaseCollection, configOptions, Tracer, NullLogger<AgentsController>.Instance)
 		{
 			ControllerContext = new ControllerContext()
 			{
@@ -110,6 +112,98 @@ public class AgentsControllerTests : ComputeTestSetup
 		IAgent agent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(name), AgentMode.Dedicated, false, ""));
 		agent = await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null);
 		return agent;
+	}
+
+	[TestMethod]
+	public async Task FindAgentsV2_BasicShape_Async()
+	{
+		AgentsController controller = CreateAgentsController();
+		await CreateAgentAsync("agent1", ["CPU=Xeon", "RAM=64", "Custom=hide-me"]);
+		await AgentService.RefreshCachedAgentsAsync();
+
+		ActionResult<List<GetAgentSummaryResponse>> result = await controller.GetAgentSummariesAsync();
+
+		Assert.IsNotNull(result.Value);
+		Assert.AreEqual(1, result.Value.Count);
+		GetAgentSummaryResponse a = result.Value[0];
+		Assert.AreEqual(new AgentId("AGENT1"), a.Id);
+		Assert.IsTrue(a.Enabled);
+		Assert.IsFalse(a.Deleted);
+		Assert.AreEqual(0, a.Leases.Count);
+	}
+
+	[TestMethod]
+	public async Task FindAgentsV2_PropertyAllowlist_Async()
+	{
+		AgentsController controller = CreateAgentsController();
+		await CreateAgentAsync("agent1", ["CPU=Xeon", "RAM=64", "OSFamily=Linux", "Custom=hide-me", "Trusted=true"]);
+		await AgentService.RefreshCachedAgentsAsync();
+
+		ActionResult<List<GetAgentSummaryResponse>> result = await controller.GetAgentSummariesAsync();
+
+		Assert.IsNotNull(result.Value);
+		GetAgentSummaryResponse a = result.Value[0];
+		CollectionAssert.AreEquivalent(new List<string> { "CPU=Xeon", "RAM=64", "OSFamily=Linux" }, a.Properties.ToList());
+	}
+
+	[TestMethod]
+	public async Task FindAgentsV2_ExcludesDeleted_Async()
+	{
+		// The agent cache (used by the controller) is rebuilt with includeDeleted=false, so deleted agents
+		// also disappear from the cache after the next refresh. This test only covers the default-filter path.
+		AgentsController controller = CreateAgentsController();
+		IAgent agent1 = await CreateAgentAsync("agent1", []);
+		IAgent agent2 = await CreateAgentAsync("agent2", []);
+		await agent2.TryDeleteAsync();
+		await AgentService.RefreshCachedAgentsAsync();
+
+		ActionResult<List<GetAgentSummaryResponse>> excluded = await controller.GetAgentSummariesAsync();
+		Assert.IsNotNull(excluded.Value);
+		Assert.AreEqual(1, excluded.Value.Count);
+		Assert.AreEqual(agent1.Id, excluded.Value[0].Id);
+	}
+
+	[TestMethod]
+	public async Task FindAgentsV2_LeaseSummaries_Async()
+	{
+		AgentsController controller = CreateAgentsController();
+		IAgent agent = await CreateAgentAsync("agent1", []);
+		LeaseId leaseId = LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa");
+		IAgent? withLease = await agent.TryCreateLeaseAsync(new CreateLeaseOptions(leaseId, null, "build-job", null, null, null, null, false, new Empty()));
+		Assert.IsNotNull(withLease);
+		await AgentService.RefreshCachedAgentsAsync();
+
+		ActionResult<List<GetAgentSummaryResponse>> result = await controller.GetAgentSummariesAsync();
+
+		Assert.IsNotNull(result.Value);
+		Assert.AreEqual(1, result.Value.Count);
+		Assert.AreEqual(1, result.Value[0].Leases.Count);
+		GetAgentLeaseSummaryResponse summary = result.Value[0].Leases[0];
+		Assert.AreEqual(leaseId, summary.Id);
+		Assert.AreEqual("build-job", summary.Name);
+		Assert.IsNull(summary.FinishTime);
+	}
+
+	[TestMethod]
+	public async Task FindAgentsV2_Forbidden_Async()
+	{
+		ComputeConfig computeConfig = GlobalConfig.CurrentValue.Plugins.GetComputeConfig();
+		IOptionsSnapshot<ComputeConfig> configOptions = new OptionsSnapshotStub<ComputeConfig>(computeConfig);
+		AgentsController controller = new (AgentService, null!, LeaseCollection, configOptions, Tracer, NullLogger<AgentsController>.Instance)
+		{
+			ControllerContext = new ControllerContext()
+			{
+				HttpContext = new DefaultHttpContext()
+				{
+					User = new ClaimsPrincipal(new ClaimsIdentity())
+				}
+			}
+		};
+
+		ActionResult<List<GetAgentSummaryResponse>> result = await controller.GetAgentSummariesAsync();
+		ObjectResult? objectResult = result.Result as ObjectResult;
+		Assert.IsNotNull(objectResult);
+		Assert.AreEqual(StatusCodes.Status403Forbidden, objectResult.StatusCode);
 	}
 }
 

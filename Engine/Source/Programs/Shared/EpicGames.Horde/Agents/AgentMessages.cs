@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Agents.Sessions;
 using EpicGames.Horde.Logs;
 
@@ -122,6 +123,44 @@ namespace EpicGames.Horde.Agents
 	/// <param name="Workspaces">Current workspaces synced on the agent</param>
 	/// <param name="Comment">Comment for this agent</param>
 	public record GetAgentResponse(AgentId Id, string Name, bool Enabled, AgentStatus Status, double? Rate, SessionId? SessionId, bool Ephemeral, bool Online, bool Deleted, bool PendingConform, bool PendingFullConform, bool PendingRestart, bool PendingShutdown, string LastShutdownReason, DateTime LastConformTime, int? ConformAttemptCount, DateTime? NextConformTime, string? Version, List<string> Properties, Dictionary<string, int> Resources, DateTime? UpdateTime, DateTime? LastOnlineTime, List<string>? Pools, object? Capabilities, List<GetAgentLeaseResponse> Leases, List<GetAgentWorkspaceResponse> Workspaces, string? Comment);
+
+	/// <summary>
+	/// Slim lease summary attached to each agent on the v2 list endpoint.
+	/// </summary>
+	/// <param name="Id">Identifier for the lease</param>
+	/// <param name="ParentId">Identifier for the parent lease</param>
+	/// <param name="Name">Name of the lease</param>
+	/// <param name="LogId">Log id for this lease</param>
+	/// <param name="StartTime">Time at which the lease started (UTC)</param>
+	/// <param name="FinishTime">Time at which the lease finished (UTC), if any</param>
+	/// <param name="Outcome">Outcome of the lease, if it has finished</param>
+	public record GetAgentLeaseSummaryResponse(LeaseId Id, LeaseId? ParentId, string Name, LogId? LogId, DateTime StartTime, DateTime? FinishTime, LeaseOutcome? Outcome);
+
+	/// <summary>
+	/// Slim agent summary returned by <c>GET /api/v2/agents</c>. Drops fields the dashboard list view does not
+	/// consume (rate, session id, resources, capabilities, workspaces, etc).
+	/// </summary>
+	/// <param name="Id">The agent's unique id</param>
+	/// <param name="Enabled">Whether the agent is currently enabled</param>
+	/// <param name="Status">Status of the agent</param>
+	/// <param name="Ephemeral">Whether the agent is ephemeral</param>
+	/// <param name="Online">Whether the agent is currently online</param>
+	/// <param name="Deleted">Whether this agent has expired</param>
+	/// <param name="PendingConform">Whether a conform job is pending</param>
+	/// <param name="PendingFullConform">Whether a full conform job is pending</param>
+	/// <param name="PendingRestart">Whether a restart is pending</param>
+	/// <param name="PendingShutdown">Whether a shutdown is pending</param>
+	/// <param name="LastShutdownReason">The reason for the last shutdown</param>
+	/// <param name="LastConformTime">Last time a conform was attempted</param>
+	/// <param name="ConformAttemptCount">Number of times a conform has been attempted</param>
+	/// <param name="Version">The current client version</param>
+	/// <param name="Properties">Allowlisted properties for the agent, in <c>KEY=VALUE</c> form</param>
+	/// <param name="UpdateTime">Last update time of this agent</param>
+	/// <param name="LastOnlineTime">Last time that the agent was online</param>
+	/// <param name="Pools">Pools for this agent</param>
+	/// <param name="Leases">Active leases for this agent</param>
+	/// <param name="Comment">Comment for this agent</param>
+	public record GetAgentSummaryResponse(AgentId Id, bool Enabled, AgentStatus Status, bool Ephemeral, bool Online, bool Deleted, bool PendingConform, bool PendingFullConform, bool PendingRestart, bool PendingShutdown, string LastShutdownReason, DateTime LastConformTime, int? ConformAttemptCount, string Version, IReadOnlyList<string> Properties, DateTime UpdateTime, DateTime? LastOnlineTime, IReadOnlyList<PoolId> Pools, IReadOnlyList<GetAgentLeaseSummaryResponse> Leases, string? Comment);
 
 	/// <summary>
 	/// Telemetry data for an agent

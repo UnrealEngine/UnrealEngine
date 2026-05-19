@@ -28,6 +28,16 @@ public static class KnownPropertyNames
 	public const string OsFamily = "OSFamily";
 
 	/// <summary>
+	/// OS distribution / version description (e.g. "Microsoft Windows 11 Pro", "Ubuntu 24.04")
+	/// </summary>
+	public const string OsDistribution = "OSDistribution";
+
+	/// <summary>
+	/// CPU model description
+	/// </summary>
+	public const string Cpu = "CPU";
+
+	/// <summary>
 	/// Compatible operating system (mainly for Linux WINE agents to advertise Windows support)
 	/// </summary>
 	public const string OsFamilyCompatibility = "OSFamilyCompatibility";

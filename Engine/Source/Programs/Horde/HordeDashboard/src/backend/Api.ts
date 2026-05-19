@@ -872,6 +872,49 @@ export type GetAgentResponse = {
 
 }
 
+/** Slim lease summary attached to each agent on the v2 list endpoint */
+export type GetAgentLeaseSummaryResponse = {
+	id: string;
+	parentId?: string;
+	name: string;
+	logId?: string;
+	startTime: Date | string;
+	finishTime?: Date | string;
+	outcome?: LeaseOutcome;
+}
+
+/** Slim agent summary returned by /api/v2/agents */
+export type GetAgentSummaryResponse = {
+	id: string;
+	enabled: boolean;
+	status?: string;
+	ephemeral: boolean;
+	online: boolean;
+	deleted: boolean;
+	pendingConform: boolean;
+	pendingFullConform: boolean;
+	pendingRestart: boolean;
+	pendingShutdown: boolean;
+	lastShutdownReason: string;
+	lastConformTime: Date | string;
+	conformAttemptCount?: number;
+	version: string;
+	properties: string[];
+	updateTime: Date | string;
+	lastOnlineTime?: Date | string;
+	pools: string[];
+	leases: GetAgentLeaseSummaryResponse[];
+	comment?: string;
+}
+
+export type AgentSummaryData = GetAgentSummaryResponse;
+
+export type AgentSummaryQuery = {
+	poolId?: string;
+	includeDeleted?: boolean;
+	condition?: string;
+}
+
 export type Condition = {
 
 	/// The condition text
