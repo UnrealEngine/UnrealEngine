@@ -45,7 +45,7 @@ void ApplyLocalExposureCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	if (all(OutputPixelPos < Output_ViewportMax))
 	{
-		const float2 UV = (DispatchThreadId + 0.5f) * Output_ExtentInverse;
+		const float2 UV = (DispatchThreadId + 0.5f) * Output_ViewportSizeInverse;
 
 		float2 ExposureScaleMiddleGrey = EyeAdaptationBuffer[0].xw;
 		float ExposureScale = ExposureScaleMiddleGrey.x;
