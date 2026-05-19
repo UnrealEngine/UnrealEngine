@@ -1345,26 +1345,41 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return resolved_path;
 	}
 
-	// TODO: doesn't really resolve any links — may blow up.
 	StringBuffer<> fixedPath;
 	FixPath(fixedPath, path);
 
 	StringBuffer<> devirtualizedPath(fixedPath);
 	DevirtualizePath(devirtualizedPath);
 
+#if UBA_SUPPORT_SYMLINKS
+	// Walk the path through the DIRTABLE, dereferencing any DT_LNK entries along
+	// the way (matches the opendir precedent at ~line 2270). Rpc_GetEntryInformation
+	// does both the existence check and the symlink resolution in one round-trip.
+	DirectoryTableEntryInformation einfo;
+	StringBuffer<> resolved;
+	StringKey resolvedKey;
+	if (!Rpc_GetEntryInformation(einfo, ToFilenameKey(devirtualizedPath), devirtualizedPath, false, true, &resolved, &resolvedKey) || einfo.attributes == 0)
+	{
+		errno = ENOENT;
+		DEBUG_LOG_DETOURED("realpath", "(%s) -> nullptr (ENOENT)", path);
+		return nullptr;
+	}
+	if (resolved.count && !resolved.Equals(devirtualizedPath))
+		devirtualizedPath.Clear().Append(resolved);
+#else
 	FileAttributes fileAttr;
 	Shared_GetFileAttributes(fileAttr, devirtualizedPath);
-
 	if (!fileAttr.exists)
 	{
 		errno = ENOENT;
 		DEBUG_LOG_DETOURED("realpath", "(%s) -> nullptr (ENOENT)", path);
 		return nullptr;
 	}
+#endif
 
 	if (!resolved_path)
-		resolved_path = (char*)malloc(fixedPath.count + 1);
-	memcpy(resolved_path, fixedPath.data, fixedPath.count + 1);
+		resolved_path = (char*)malloc(devirtualizedPath.count + 1);
+	memcpy(resolved_path, devirtualizedPath.data, devirtualizedPath.count + 1);
 	DEBUG_LOG_DETOURED("realpath", "(%s) -> %s", path, resolved_path);
 	return resolved_path;
 }
