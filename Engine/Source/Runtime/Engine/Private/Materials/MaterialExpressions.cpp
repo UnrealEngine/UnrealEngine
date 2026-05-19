@@ -21050,7 +21050,7 @@ bool UMaterialExpressionCurveAtlasRowParameter::SetParameterValue(const FName& N
 		}
 		return true;
 	}
-	return false;
+	return Super::SetParameterValue(Name, Meta, Flags);
 }
 
 void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
