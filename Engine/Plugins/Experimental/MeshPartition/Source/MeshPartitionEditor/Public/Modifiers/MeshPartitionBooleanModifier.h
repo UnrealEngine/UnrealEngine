@@ -138,6 +138,16 @@ public:
 	 */
 	const FVector3d& GetExpandOperatorBounds() const { return ExpandOperatorBounds; }
 
+	/**
+	 * @return The target edge length used to simplify the boolean's source mesh; 0 = no simplification.
+	 */
+	double GetPreOpSimplifierStrength() const { return PreOpSimplifierStrength; }
+
+	/**
+	 * @param InPreOpSimplifierStrength The new target edge length for the simplifier; 0 = no simplification.
+	 */
+	UE_API void SetPreOpSimplifierStrength(const double InPreOpSimplifierStrength);
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

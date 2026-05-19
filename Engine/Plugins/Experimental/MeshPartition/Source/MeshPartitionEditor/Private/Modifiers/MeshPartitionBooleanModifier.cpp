@@ -367,6 +367,16 @@ void UBooleanModifier::UpdateFromMesh()
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 }
 
+void UBooleanModifier::SetPreOpSimplifierStrength(const double InPreOpSimplifierStrength)
+{
+	if (!FMath::IsNearlyEqual(PreOpSimplifierStrength, InPreOpSimplifierStrength))
+	{
+		PreOpSimplifierStrength = InPreOpSimplifierStrength;
+		UpdateMeshInstance();
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
 TArray<FBox> UBooleanModifier::ComputeBounds() const
 {
 	FBox WorldMeshBounds = ComputeWorldExpandedBounds(FVector::Max3(FVector::ZeroVector, ExpandSectionInclusionBounds, ExpandOperatorBounds));
