@@ -127,6 +127,7 @@ class UToolMeshSelectorSelectionMechanic : public UPolygonSelectionMechanic
 
 public:
 	UE_API virtual void Setup(UInteractiveTool* ParentToolIn) override;
+	UE_API virtual void Shutdown() override;
 
 	// Provide a polygroup topology for the shift+double-click edge-loop gesture. Pointer
 	// is borrowed; the caller (UToolMeshSelector) owns the lifetime. Pass nullptr to disable.
