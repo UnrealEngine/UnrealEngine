@@ -784,9 +784,11 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 								{
 									return MakeShared<FTedsSceneOutlinerItemLabelColumn>(Params);
 								}
-									
-								IUiProvider::FWidgetConstructorPtr HeaderConstructor = 
-									TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
+
+								// Hardcode the header constructor to always use only the Label column for header construction. If a different
+								// widget is desired, one with a new purpose can be registered and used
+								IUiProvider::FWidgetConstructorPtr HeaderConstructor = TableViewerUtils::CreateHeaderWidgetConstructor(
+									*StorageUi, MetaDataView, { FTypedElementLabelColumn::StaticStruct() }, HeaderPurposeRow);
 	
 								FTedsTableViewerColumn::FSortHandler SortDelegates
 								{
