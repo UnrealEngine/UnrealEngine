@@ -23,19 +23,19 @@ struct USDPREGENUOBJECTSTORAGE_API FUsdPregenProductEntry
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Products")
+	UPROPERTY(VisibleAnywhere, Category = "Products")
 	FString UPackagePath;
 
-	UPROPERTY(EditAnywhere, Category = "Products")
+	UPROPERTY(VisibleAnywhere, Category = "Products")
 	FString UClass;
 
-	UPROPERTY(EditAnywhere, Category = "Products")
+	UPROPERTY(VisibleAnywhere, Category = "Products")
 	FString UNodeId;
 
-	UPROPERTY(EditAnywhere, Category = "Products")
+	UPROPERTY(VisibleAnywhere, Category = "Products")
 	FString UsdPrimType;
 
-	UPROPERTY(EditAnywhere, Category = "Products")
+	UPROPERTY(VisibleAnywhere, Category = "Products")
 	FString UsdPrimPath;
 
 public:
@@ -56,15 +56,15 @@ struct USDPREGENUOBJECTSTORAGE_API FUsdPregenSerializedOpArgEntry
 
 public:
 	/** Argument name with the "opargs:" prefix removed. */
-	UPROPERTY(EditAnywhere, Category = "Op Arg")
+	UPROPERTY(VisibleAnywhere, Category = "Op Arg")
 	FString Name;
 
 	/** Sdf value type name (e.g. "string"). */
-	UPROPERTY(EditAnywhere, Category = "Op Arg")
+	UPROPERTY(VisibleAnywhere, Category = "Op Arg")
 	FString TypeName;
 
 	/** String-encoded default value. */
-	UPROPERTY(EditAnywhere, Category = "Op Arg")
+	UPROPERTY(VisibleAnywhere, Category = "Op Arg")
 	FString Value;
 };
 
@@ -78,10 +78,10 @@ struct USDPREGENUOBJECTSTORAGE_API FUsdPregenSerializedOpEntry
 
 public:
 	/** Op type name as authored by the op's Serialize() override. */
-	UPROPERTY(EditAnywhere, Category = "Op")
+	UPROPERTY(VisibleAnywhere, Category = "Op")
 	FString TypeName;
 
-	UPROPERTY(EditAnywhere, Category = "Op")
+	UPROPERTY(VisibleAnywhere, Category = "Op")
 	TArray<FUsdPregenSerializedOpArgEntry> Args;
 };
 
@@ -95,10 +95,10 @@ struct USDPREGENUOBJECTSTORAGE_API FUsdPregenTargetUidEntry
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Target Uid")
+	UPROPERTY(VisibleAnywhere, Category = "Target Uid")
 	FString DefinitionUid;
 
-	UPROPERTY(EditAnywhere, Category = "Target Uid")
+	UPROPERTY(VisibleAnywhere, Category = "Target Uid")
 	FString PermutationUid;
 };
 
@@ -118,40 +118,40 @@ struct USDPREGENUOBJECTSTORAGE_API FUsdPregenDefinitionEntry
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString UniqueId;
 
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString Name;
 
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString Version;
 
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString IdentifierAuthored;
 
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString IdentifierResolved;
 
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	bool bHasCustomUniqueId = false;
 
 	/**
 	 * Round-tripped VtDictionary metadata. Stored as a USDA-format string blob;
 	 * the encoding format is an implementation detail and may evolve.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString Metadata;
 
 	/** Scene path of the TargetDefinitionEntry that introduced this definition. */
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	FString ScenePath;
 
 	/**
 	 * Permutation ops applied at this definition's scope of the target.
 	 * Empty when this scope didn't contribute any ops.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Definition")
+	UPROPERTY(VisibleAnywhere, Category = "Definition")
 	TArray<FUsdPregenSerializedOpEntry> PermutationOps;
 };
 
@@ -170,17 +170,17 @@ class USDPREGENUOBJECTSTORAGE_API UUsdPregenManifestAsset : public UObject
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "USD Pregen Manifest")
+	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest")
 	TArray<FUsdPregenProductEntry> Products;
 
-	UPROPERTY(EditAnywhere, Category = "USD Pregen Manifest|Target")
+	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest|Target")
 	FUsdPregenTargetUidEntry Uid;
 
-	UPROPERTY(EditAnywhere, Category = "USD Pregen Manifest|Target")
+	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest|Target")
 	TArray<FUsdPregenTargetUidEntry> Dependencies;
 
 	/** Deduped definition snapshots, keyed by UniqueId, ordered by namespace stack walk. */
-	UPROPERTY(EditAnywhere, Category = "USD Pregen Manifest")
+	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest")
 	TArray<FUsdPregenDefinitionEntry> Definitions;
 
 public:
