@@ -1650,8 +1650,9 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 				// Selection and key change should be part of same undo / redo op.
 				RootTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("InsertAndMove", "Insert and Move Key"));
 				const FScopedSelectionChange SelectionChange(CurveEditor);
+				const ECurveChangeFlags Flags = ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys | ECurveChangeFlags::AddKeys;
 				const FScopedCurveChange KeyChange(
-					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::AddKeys)
+					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, Flags)
 					);
 
 				FCurveEditorScreenSpace CurveSpace = GetCurveSpace(HoveredCurve.GetValue());
