@@ -85,7 +85,9 @@ public:
 	{
 		Item = InArgs._Item;
 		FSuperRowType::FArguments SuperArgs = FSuperRowType::FArguments().Padding(FMargin(2.f, 1.f));
-		if (Item->Source == EInputEventSource::Slate || Item->Source == EInputEventSource::SlateMouseCapture)
+		if (Item->Source == EInputEventSource::Slate
+			|| Item->Source == EInputEventSource::SlateMouseCapture
+			|| Item->Source == EInputEventSource::SlatePreProcess)
 		{
 			SuperArgs.Style(&GetSlateRowStyle());
 		}
@@ -98,8 +100,10 @@ public:
 
 		const bool bIsFlush        = (Item->Source == EInputEventSource::PlayerFlush);
 		const bool bIsMouseCapture = (Item->Source == EInputEventSource::SlateMouseCapture);
+		const bool bIsPreProcess   = (Item->Source == EInputEventSource::SlatePreProcess);
 		static const FLinearColor FlushColor(0.9f, 0.2f, 0.2f);
 		static const FLinearColor DimColor(0.5f, 0.5f, 0.5f);
+		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f); // orange — pre-processor consumption
 
 		// ── Frame ────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Frame"))
@@ -121,6 +125,10 @@ public:
 			case EInputEventSource::SlateMouseCapture:
 				SourceText  = LOCTEXT("SourceSlate",  "Slate");
 				SourceColor = FLinearColor(0.4f, 0.7f, 1.0f);   // blue
+				break;
+			case EInputEventSource::SlatePreProcess:
+				SourceText  = LOCTEXT("SourceSlatePre", "PreProc");
+				SourceColor = PreProcessColor;                  // orange
 				break;
 			case EInputEventSource::Player:
 				SourceText  = LOCTEXT("SourcePlayer", "Player");
@@ -155,6 +163,14 @@ public:
 					.Text(bCaptured ? LOCTEXT("MouseCaptured", "Mouse Captured") : LOCTEXT("MouseCaptureLost", "Mouse Capture Lost"))
 					.Font(FAppStyle::GetFontStyle("NormalFont"))
 					.ColorAndOpacity(bCaptured ? FLinearColor(0.2f, 0.9f, 0.2f) : FLinearColor(0.9f, 0.6f, 0.2f));
+			}
+
+			if (bIsPreProcess)
+			{
+				return SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("PreProcConsumedFmt", "Consumed: {0}"), GetSlateEventTypeText(Item->SlateEventType)))
+					.Font(FAppStyle::GetFontStyle("BoldFont"))
+					.ColorAndOpacity(PreProcessColor);
 			}
 
 			if (Item->Source == EInputEventSource::Slate)
@@ -221,6 +237,16 @@ public:
 					.Text(Item->HandlerWidgetType.IsEmpty() ? FText::GetEmpty() : FText::FromString(Item->HandlerWidgetType))
 					.Font(FAppStyle::GetFontStyle("NormalFont"))
 					.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.2f));  // yellow
+			}
+
+			if (bIsPreProcess)
+			{
+				return SNew(STextBlock)
+					.Text(Item->PreprocessorName.IsEmpty()
+						? LOCTEXT("UnknownPreprocessor", "<unknown processor>")
+						: FText::FromString(Item->PreprocessorName))
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(PreProcessColor);
 			}
 
 			if (Item->Source == EInputEventSource::Slate)
@@ -479,6 +505,7 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 #if WITH_SLATE_DEBUGGING
 	SlateInputEventHandle    = FSlateDebugging::InputEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlateInputEvent);
 	SlateMouseCaptureHandle  = FSlateDebugging::MouseCaptureEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlateMouseCaptureEvent);
+	SlatePreProcessHandle    = FSlateDebugging::PreProcessInputEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlatePreProcessInputEvent);
 #endif
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
@@ -496,6 +523,7 @@ SPlayerInputEventsTab::~SPlayerInputEventsTab()
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::InputEvent.Remove(SlateInputEventHandle);
 	FSlateDebugging::MouseCaptureEvent.Remove(SlateMouseCaptureHandle);
+	FSlateDebugging::PreProcessInputEvent.Remove(SlatePreProcessHandle);
 #endif
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
@@ -684,6 +712,78 @@ void SPlayerInputEventsTab::OnSlateMouseCaptureEvent(const FSlateDebuggingMouseC
 	if (EventArgs.CaptureWidget.IsValid())
 	{
 		Record->HandlerWidgetType = EventArgs.CaptureWidget->GetType().ToString();
+	}
+
+	AppendRecord(MoveTemp(Record));
+}
+
+void SPlayerInputEventsTab::OnSlatePreProcessInputEvent(const FSlateDebuggingPreProcessInputEventArgs& EventArgs)
+{
+	// We only care about events where the pre-processor actually consumed the input
+	// (preventing it from reaching the rest of the input pipeline). Unconsumed pre-process
+	// passes happen every frame for every processor and would drown the log.
+	if (!EventArgs.bHandled)
+	{
+		return;
+	}
+
+	// Skip high-frequency mouse moves regardless of pre-processor.
+	if (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseMove)
+	{
+		return;
+	}
+
+	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
+	Record->FrameNumber      = GFrameNumber;
+	Record->Source           = EInputEventSource::SlatePreProcess;
+	Record->SlateEventType   = EventArgs.InputEventType;
+	Record->bReplyHandled    = true; // pre-processor consumed = always handled
+	Record->PreprocessorName = EventArgs.PreprocessorName ? FString(EventArgs.PreprocessorName) : FString();
+
+	// Extract key/value from the typed FInputEvent pointer (same shape as OnSlateInputEvent).
+	if (const FInputEvent* IE = EventArgs.InputEvent)
+	{
+		switch (EventArgs.InputEventType)
+		{
+		case ESlateDebuggingInputEvent::PreviewKeyDown:
+		case ESlateDebuggingInputEvent::KeyDown:
+		case ESlateDebuggingInputEvent::KeyUp:
+			{
+				const FKeyEvent* KE = static_cast<const FKeyEvent*>(IE);
+				Record->Key      = KE->GetKey();
+				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::KeyUp) ? 0.f : 1.f;
+			}
+			break;
+
+		case ESlateDebuggingInputEvent::AnalogInput:
+			{
+				const FAnalogInputEvent* AE = static_cast<const FAnalogInputEvent*>(IE);
+				Record->Key      = AE->GetKey();
+				Record->RawValue = AE->GetAnalogValue();
+			}
+			break;
+
+		case ESlateDebuggingInputEvent::PreviewMouseButtonDown:
+		case ESlateDebuggingInputEvent::MouseButtonDown:
+		case ESlateDebuggingInputEvent::MouseButtonUp:
+		case ESlateDebuggingInputEvent::MouseButtonDoubleClick:
+			{
+				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
+				Record->Key      = PE->GetEffectingButton();
+				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseButtonUp) ? 0.f : 1.f;
+			}
+			break;
+
+		case ESlateDebuggingInputEvent::MouseWheel:
+			{
+				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
+				Record->RawValue = PE->GetWheelDelta();
+			}
+			break;
+
+		default:
+			break;
+		}
 	}
 
 	AppendRecord(MoveTemp(Record));
@@ -934,6 +1034,30 @@ void SPlayerInputEventsTab::RebuildDetails()
 				.ColorAndOpacity(bCaptured ? FLinearColor(0.2f, 0.9f, 0.2f) : FLinearColor(0.9f, 0.6f, 0.2f)));
 		AddRow(LOCTEXT("DetailCapWidget",     "Capturing Widget:"),
 			SNew(STextBlock).Text(FText::FromString(Item->HandlerWidgetType)));
+	}
+	else if (Item->Source == EInputEventSource::SlatePreProcess)
+	{
+		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f);
+		AddRow(LOCTEXT("DetailSource",     "Source:"),
+			SNew(STextBlock).Text(LOCTEXT("SourceSlatePreFull", "Slate (Input Pre-Processor)"))
+				.ColorAndOpacity(PreProcessColor));
+		AddRow(LOCTEXT("DetailPreProcEventType", "Event Type:"),
+			SNew(STextBlock).Text(GetSlateEventTypeText(Item->SlateEventType)));
+		AddRow(LOCTEXT("DetailPreProcName",      "Consumed By:"),
+			SNew(STextBlock)
+				.Text(Item->PreprocessorName.IsEmpty()
+					? LOCTEXT("UnknownPreprocessor", "<unknown processor>")
+					: FText::FromString(Item->PreprocessorName))
+				.ColorAndOpacity(PreProcessColor));
+		AddRow(LOCTEXT("DetailKey",        "Key:"),
+			SNew(STextBlock).Text(Item->Key.IsValid() ? FText::FromString(Item->Key.ToString()) : FText::GetEmpty()));
+		AddRow(LOCTEXT("DetailValue",      "Value:"),
+			SNew(STextBlock).Text(FText::FromString(FString::SanitizeFloat(Item->RawValue))));
+		AddRow(LOCTEXT("DetailPreProcNote", "Note:"),
+			SNew(STextBlock)
+				.Text(LOCTEXT("PreProcNoteText", "This event was consumed by an input pre-processor and did not reach Slate widget routing or the player input pipeline."))
+				.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
+				.AutoWrapText(true));
 	}
 	else
 	{

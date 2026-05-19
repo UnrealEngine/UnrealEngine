@@ -15,6 +15,7 @@ enum class EInputEventSource : uint8
 {
 	Slate,             // from FSlateDebugging::InputEvent
 	SlateMouseCapture, // from FSlateDebugging::MouseCaptureEvent
+	SlatePreProcess,   // from FSlateDebugging::PreProcessInputEvent (a Slate IInputProcessor consumed an event)
 	Player,            // from FPlayerInputDebugging::OnPlayerInputEventExecuted
 	PlayerFlush,       // flush marker from FPlayerInputDebugging::OnPlayerInputFlushed
 };
@@ -34,6 +35,10 @@ struct FUnifiedInputEventRecord
 	TWeakObjectPtr<UObject> UserWidgetBlueprint; // ClassGeneratedBy for hyperlink
 	FString AdditionalContent;
 	bool bReplyHandled = false; // Slate: reply handled; SlateMouseCapture: true=captured, false=lost
+
+	// ── SlatePreProcess fields ───────────────────────────────────────────────
+	// Debug name of the IInputProcessor that consumed the event (e.g. "FOnlineSubsystemNotifications").
+	FString PreprocessorName;
 
 	// ── Player fields ─────────────────────────────────────────────────────────
 	FString PlayerControllerName; // PC that owns the PlayerInput; empty for Slate events
@@ -76,8 +81,10 @@ private:
 #if WITH_SLATE_DEBUGGING
 	void OnSlateInputEvent(const FSlateDebuggingInputEventArgs& EventArgs);
 	void OnSlateMouseCaptureEvent(const FSlateDebuggingMouseCaptureEventArgs& EventArgs);
+	void OnSlatePreProcessInputEvent(const FSlateDebuggingPreProcessInputEventArgs& EventArgs);
 	FDelegateHandle SlateInputEventHandle;
 	FDelegateHandle SlateMouseCaptureHandle;
+	FDelegateHandle SlatePreProcessHandle;
 #endif
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
