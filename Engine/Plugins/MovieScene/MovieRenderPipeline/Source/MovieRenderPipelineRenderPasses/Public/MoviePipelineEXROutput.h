@@ -103,7 +103,7 @@ public:
 	 */
 	TArray<EEXRCompressionFormat> CompressionByLayer;
 
-	/** When using a lossy compression format, what is the base-error (CompressionLevel/100000) */
+	/** DWA compression quality level used for DWAA/DWAB compression. */
 	int32 CompressionLevel;
 
 	/** A function to invoke on the game thread when the task has completed */

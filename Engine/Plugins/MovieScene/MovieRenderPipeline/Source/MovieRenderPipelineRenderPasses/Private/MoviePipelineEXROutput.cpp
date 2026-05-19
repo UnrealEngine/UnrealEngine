@@ -180,14 +180,14 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 	static_assert(static_cast<uint8>(EEXRCompressionFormat::Max) == Imf::Compression::NUM_COMPRESSION_METHODS);
 	Imf::Compression FileCompression = static_cast<Imf::Compression>(CompressionType);
 	
-	// If using lossy compression, specify the compression level in the header per exr spec.
+	OutPart.Header = GenerateHeader(DisplayWindow, DataWindow, FileCompression);
+
+	// If using DWA compression, specify the compression level directly on the header.
 	if (FileCompression == Imf::Compression::DWAA_COMPRESSION ||
 		FileCompression == Imf::Compression::DWAB_COMPRESSION)
 	{
-		FileMetadata.Add("dwaCompressionLevel", CompressionLevel);
+		OutPart.Header.dwaCompressionLevel() = static_cast<float>(CompressionLevel);
 	}
-
-	OutPart.Header = GenerateHeader(DisplayWindow, DataWindow, FileCompression);
 
 	if (ColorSpaceChromaticities.Num() > 0)
 	{
@@ -779,8 +779,7 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 	MultiLayerImageTask->bMultipart = bMultipart;
 	MultiLayerImageTask->bPadToDataWindowSize = bPadToDataWindowSize;
 	MultiLayerImageTask->Compression = Compression;
-	// MultiLayerImageTask->CompressionLevel is intentionally skipped because it doesn't seem to make any practical difference
-	// so we don't expose it to the user because that will just cause confusion where the setting doesn't seem to do anything.
+	// MRQ keeps the default DWA compression level. MRG exposes this on its EXR output nodes.
 
 	// FinalFormatArgs.FileMetadata has been merged by ResolveFilenameFormatArgs with the FrameOutputState,
 	// but we need to convert from FString, FString (needed for BP/Python purposes) to a FStringFormatArg as
