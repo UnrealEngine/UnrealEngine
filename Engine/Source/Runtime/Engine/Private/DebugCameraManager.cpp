@@ -20,9 +20,14 @@ FDebugCameraManager::~FDebugCameraManager()
 
 void FDebugCameraManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	for (TPair<TObjectKey<UPlayer>, FDebugCameraControllerStatus>& Pair : PlayerToDebugCameraControllerMap)
+	for (auto It = PlayerToDebugCameraControllerMap.CreateIterator(); It; ++It)
 	{
-		Collector.AddReferencedObject(Pair.Value.DebugCameraController);
+		if (!IsValid(It->Value.DebugCameraController))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		Collector.AddReferencedObject(It->Value.DebugCameraController);
 	}
 }
 
