@@ -15,6 +15,10 @@
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
 
+#if D3D12RHI_USE_ASD
+#include "ASDPSDBRegistration.h"
+#endif // D3D12RHI_USE_ASD
+
 #include "D3D12Tracing.h"
 
 #if !defined(D3D12_PLATFORM_NEEDS_DISPLAY_MODE_ENUMERATION)
@@ -188,6 +192,20 @@ FD3D12DynamicRHI::~FD3D12DynamicRHI()
 	check(!ChosenAdapter.IsValid());
 }
 
+ASDCore::FShaderCacheRegistration* FD3D12DynamicRHI::GetOrCreateASDShaderCacheRegistration()
+{
+#if D3D12RHI_USE_ASD
+	// Lazy-allocated on first use; freed in Shutdown().
+	if (ASDShaderCacheRegistration == nullptr)
+	{
+		ASDShaderCacheRegistration = new ASDCore::FShaderCacheRegistration();
+	}
+	return ASDShaderCacheRegistration;
+#else
+	return nullptr;
+#endif // D3D12RHI_USE_ASD
+}
+
 void FD3D12DynamicRHI::ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback)
 {
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
@@ -229,6 +247,14 @@ void FD3D12DynamicRHI::Shutdown()
 		// Clean up the AMD extensions and shut down the AMD AGS utility library
 		agsDeInitialize(AmdAgsContext);
 		AmdAgsContext = nullptr;
+	}
+#endif
+
+#if D3D12RHI_USE_ASD
+	if (ASDShaderCacheRegistration)
+	{
+		delete ASDShaderCacheRegistration;
+		ASDShaderCacheRegistration = nullptr;
 	}
 #endif
 

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ASDToolCommands.h"
+#include "ASDToolUtil.h"
+
+#include "ASDUtils.h"
 
 #include "SODBFile.h"
 #include "ASDToolShaderUtils.h"
@@ -18,7 +21,6 @@
 #include "PipelineCacheUtilities.h"
 #include "PipelineFileCache.h"
 #include "ShaderCodeLibrary.h"
-#include "Misc/EngineVersion.h"
 
 #include "IncludeSQLite.h"
 
@@ -94,7 +96,6 @@ static void PrintGenerateSODBUsage()
 	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>: directory where the .sodb files will be created"));
 	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>: application name (e.g. MyGame)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name (e.g. UnrealEngine5.8)"));
 	UE_LOG(LogASDTool, Display, TEXT("At least one collection source (required):"));
 	UE_LOG(LogASDTool, Display, TEXT("    -AllCompute: collect all compute shaders from bytecode archives"));
 	UE_LOG(LogASDTool, Display, TEXT("    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)"));
@@ -108,6 +109,7 @@ static void PrintGenerateSODBUsage()
 	UE_LOG(LogASDTool, Display, TEXT("    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
 }
 
@@ -130,13 +132,18 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-Name="),           OutArgs.AppName);
 	FParse::Value(CmdLine, TEXT("-ExeFilename="),    OutArgs.ExeFilename);
 	FParse::Value(CmdLine, TEXT("-Engine="),         OutArgs.EngineName);
+	if (OutArgs.EngineName.IsEmpty())
+	{
+		OutArgs.EngineName = ASDCore::GetDefaultEngineName();
+		UE_LOGF(LogASDTool, Display, "-Engine not specified, defaulting to '%ls' (derived from current engine version)", *OutArgs.EngineName);
+	}
 
 	// At least one collection source is required -- ShkDir alone only sets up group routing
 	// but does not collect anything without -AllCompute or -BundleDir.
 	bool bHasCollectionSource = OutArgs.bAllCompute || !OutArgs.BundleDir.IsEmpty();
 
 	if (OutArgs.OutputDir.IsEmpty() || OutArgs.ShaderCodeDir.IsEmpty() || !bHasCollectionSource ||
-		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty() || OutArgs.EngineName.IsEmpty())
+		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty())
 	{
 		PrintGenerateSODBUsage();
 		if (OutArgs.OutputDir.IsEmpty())        { UE_LOGF(LogASDTool, Error, "No output directory specified."); }
@@ -144,7 +151,6 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		if (!bHasCollectionSource)              { UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)"); }
 		if (OutArgs.AppName.IsEmpty())          { UE_LOGF(LogASDTool, Error, "Missing -Name"); }
 		if (OutArgs.ExeFilename.IsEmpty())      { UE_LOGF(LogASDTool, Error, "Missing -ExeFilename"); }
-		if (OutArgs.EngineName.IsEmpty())       { UE_LOGF(LogASDTool, Error, "Missing -Engine"); }
 		return false;
 	}
 
@@ -303,6 +309,18 @@ static int32 SetupGroups(
 
 		if (OutGroups.IsEmpty())
 		{
+			// SHK dir was specified but yielded no compute entries. With -AllCompute we can
+			// still proceed by falling back to a single "default" group that accepts all
+			// compute shaders (mirrors the -ShkDir-not-specified path below).
+			if (Args.bAllCompute)
+			{
+				UE_LOGF(LogASDTool, Warning, "No SM6 compute shader entries found in SHK files; -AllCompute is on, falling back to a single \"default\" group.");
+				TUniquePtr<FSODBGroup>& DefaultGroup = OutGroups.FindOrAdd(TEXT("default"));
+				DefaultGroup = MakeUnique<FSODBGroup>();
+				DefaultGroup->Name = TEXT("default");
+				return 0;
+			}
+
 			UE_LOGF(LogASDTool, Error, "No SM6 compute shader entries found in SHK files.");
 			return 5;
 		}
@@ -505,11 +523,11 @@ static int32 CollectComputePSOs(
 			}
 		}
 
-		// Route unmatched shaders to the "default" group if one exists.
-		// The "default" group is only present when -ShkDir is not active -- when SHK groups
-		// are set up, all groups are named and there is no "default", so Find returns null
-		// and routing is skipped. TMap iteration order is non-deterministic so we look up
-		// by name rather than by index.
+		// Route unmatched shaders to the "default" group when one exists. SetupGroups creates
+		// a "default" group either when -ShkDir is not specified, or when -ShkDir yielded no
+		// entries and -AllCompute is on. With named SHK groups, no "default" exists and Find
+		// returns null -- routing is skipped. TMap iteration order is non-deterministic so we
+		// look up by name rather than by index.
 		if (!bRouted && bAllCompute)
 		{
 			TUniquePtr<FSODBGroup>* DefaultGroup = Groups.Find(TEXT("default"));
@@ -851,13 +869,8 @@ static int32 WriteSODBFiles(
 	AppDesc.pExeFilename = *Args.ExeFilename;
 	AppDesc.pEngineName  = *Args.EngineName;
 	AppDesc.pName        = *Args.AppName;
-	AppDesc.EngineVersion.VersionParts[0] = FEngineVersion::Current().GetMajor();
-	AppDesc.EngineVersion.VersionParts[1] = FEngineVersion::Current().GetMinor();
-	AppDesc.EngineVersion.VersionParts[2] = FEngineVersion::Current().GetPatch();
-	AppDesc.Version.VersionParts[0] = 1;
-	AppDesc.Version.VersionParts[1] = 0;
-	AppDesc.Version.VersionParts[2] = FEngineVersion::Current().GetChangelist() >> 16;
-	AppDesc.Version.VersionParts[3] = FEngineVersion::Current().GetChangelist() & 0xffff;
+	AppDesc.Version.Version       = ASDCore::GetDefaultAppVersion();
+	AppDesc.EngineVersion.Version = ASDCore::GetDefaultEngineVersion();
 
 	// Initialize factory if needed for D3D12 path
 	FSODBFactory SODBFactory;

@@ -5,6 +5,7 @@
 #include "ASDCompileJobList.h"
 #include "ASDCompileProfile.h"
 #include "ASDToolUtil.h"
+#include "ASDUtils.h"
 #include "CompileDiscovery.h"
 #include "Containers/Set.h"
 #include "HAL/FileManager.h"
@@ -333,7 +334,6 @@ static void PrintSetupUsage()
 	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>           Root output directory (used to compose per-job PSDB output paths)");
 	UE_LOGF(LogASDTool, Display, "    -Name=<string>             Application name");
 	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>      Application exe filename");
-	UE_LOGF(LogASDTool, Display, "    -Engine=<string>           Engine name");
 	UE_LOGF(LogASDTool, Display, "    -PluginDir=<dir>           IHV compiler plugins directory (no default; provide explicitly)");
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Job selection (one of these or -CompileProfileFile=):");
@@ -345,6 +345,7 @@ static void PrintSetupUsage()
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Optional flags:");
 	UE_LOGF(LogASDTool, Display, "    -JobListFile=<path>        Where to write the job list JSON (default: <OutputDir>/compile_job_list.json)");
+	UE_LOGF(LogASDTool, Display, "    -Engine=<string>           Engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
 	UE_LOGF(LogASDTool, Display, "    -ListOnly                  Enumerate plugins and families, don't write a job list");
 	UE_LOGF(LogASDTool, Display, "    -Help                      Print this help message");
 }
@@ -362,6 +363,11 @@ static bool ParseSetupArgs(FSetupArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-Name="),               OutArgs.AppName);
 	FParse::Value(CmdLine, TEXT("-ExeFilename="),        OutArgs.ExeFilename);
 	FParse::Value(CmdLine, TEXT("-Engine="),             OutArgs.EngineName);
+	if (OutArgs.EngineName.IsEmpty())
+	{
+		OutArgs.EngineName = ASDCore::GetDefaultEngineName();
+		UE_LOGF(LogASDTool, Display, "-Engine not specified, defaulting to '%ls' (derived from current engine version)", *OutArgs.EngineName);
+	}
 	FParse::Value(CmdLine, TEXT("-JobListFile="),        OutArgs.JobListFile);
 	FParse::Value(CmdLine, TEXT("-AdapterFamily="),      OutArgs.AdapterFamily);
 	FParse::Value(CmdLine, TEXT("-CompileProfileFile="), OutArgs.CompileProfileFile);
@@ -394,7 +400,6 @@ static bool ParseSetupArgs(FSetupArgs& OutArgs)
 			{ TEXT("-PluginDir="),   OutArgs.PluginDir   },
 			{ TEXT("-Name="),        OutArgs.AppName     },
 			{ TEXT("-ExeFilename="), OutArgs.ExeFilename },
-			{ TEXT("-Engine="),      OutArgs.EngineName  },
 		};
 		bool bMissingArgs = false;
 		for (const FRequiredArg& Required : RequiredArgs)

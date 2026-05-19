@@ -49,6 +49,9 @@ public class D3D12RHI : ModuleRules
 
 			PublicDefinitions.Add("D3D12RHI_PLATFORM_HAS_CUSTOM_INTERFACE=0");
 
+			PrivateDependencyModuleNames.Add("ASDCore");
+			PublicDefinitions.Add("D3D12RHI_USE_ASD=1");
+
 			if (Target.WindowsPlatform.bPixProfilingEnabled &&
 				(Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bAllowProfileGPUInShipping) &&
 				(Target.Configuration != UnrealTargetConfiguration.Test || Target.bAllowProfileGPUInTest))

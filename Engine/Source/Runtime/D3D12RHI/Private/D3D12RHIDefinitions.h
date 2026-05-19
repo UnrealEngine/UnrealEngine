@@ -61,6 +61,10 @@
 	#define WITH_NVAPI_RAYTRACING_VALIDATION 0
 #endif
 
+#ifndef D3D12RHI_USE_ASD
+	#define D3D12RHI_USE_ASD 0
+#endif
+
 // This value controls how many root constant buffers can be used per shader stage in a root signature.
 // Note: Using root descriptors significantly increases the size of root signatures (each root descriptor is 2 DWORDs).
 #define MAX_ROOT_CBVS	MAX_CBS

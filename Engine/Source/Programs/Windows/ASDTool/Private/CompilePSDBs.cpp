@@ -10,12 +10,14 @@
 #include "SODBFile.h"
 #include "SODBSharedRegion.h"
 #include "ASDToolUtil.h"
+#include "ASDCompression.h"
 #include "ASDSqlUtils.h"
 #include "ASDD3D12Utils.h"
 #include "ASDCompileJobList.h"
 
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 
 namespace ASDTool
 {
@@ -116,6 +118,11 @@ static bool CompileWithProcesses(
 		IFileManager::Get().DeleteDirectory(*TempBaseDir, false, true);
 	}
 	IFileManager::Get().MakeDirectory(*TempBaseDir, true);
+
+	// Clean up TempBaseDir on every return path EXCEPT the merge-failure path, which
+	// intentionally preserves per-worker PSDBs as a diagnostic aid.
+	bool bPreserveTempDir = false;
+	ON_SCOPE_EXIT { if (!bPreserveTempDir) { IFileManager::Get().DeleteDirectory(*TempBaseDir, false, true); } };
 
 	UE_LOGF(LogASDTool, Display, "  Compiling %d PSOs across %d worker processes (per-process heap isolation)...",
 		SODBEntries.Num(), NumWorkers);
@@ -417,13 +424,10 @@ static bool CompileWithProcesses(
 	double MergeSeconds = 0.0;
 	const bool bMergeSuccess = MergePSDBs(ExistingPSDBPaths, Job.OutputPath, MergeSeconds);
 
-	if (bMergeSuccess)
-	{
-		IFileManager::Get().DeleteDirectory(*TempBaseDir, false, true);
-	}
-	else
+	if (!bMergeSuccess)
 	{
 		UE_LOGF(LogASDTool, Warning, "  Merge failed -- per-worker PSDBs preserved in: %ls", *TempBaseDir);
+		bPreserveTempDir = true;
 	}
 
 	UnmapShared();
@@ -559,7 +563,7 @@ int32 CompilePSDBs()
 	bool bCompressSuccess = true;
 	if (bShouldCompress)
 	{
-		bCompressSuccess = CompressFile(Job.OutputPath, PSDB_COMPRESSED_MAGIC);
+		bCompressSuccess = ASDCore::CompressFile(Job.OutputPath, ASDCore::PSDBCompressedMagic);
 		if (!bCompressSuccess)
 		{
 			UE_LOGF(LogASDTool, Error, "Compression failed for: %ls", *Job.OutputPath);

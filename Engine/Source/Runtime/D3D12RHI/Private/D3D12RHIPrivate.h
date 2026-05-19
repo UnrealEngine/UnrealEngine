@@ -154,6 +154,9 @@ struct AGSContext;
 
 struct INTCExtensionContext;
 
+// Forward declare ASDCore's PSDB registration wrapper. Full definition in ASDPSDBRegistration.h
+namespace ASDCore { class FShaderCacheRegistration; }
+
 /** The interface which is implemented by the dynamically bound RHI. */
 class FD3D12DynamicRHI : public ID3D12PlatformDynamicRHI
 {
@@ -551,6 +554,8 @@ public:
 
 	INTCExtensionContext* GetIntelExtensionContext() { return IntelExtensionContext; }
 
+	ASDCore::FShaderCacheRegistration* GetOrCreateASDShaderCacheRegistration();
+
 protected:
 
 	TSharedPtr<FD3D12Adapter> ChosenAdapter;
@@ -578,6 +583,8 @@ protected:
 	bool bNvAPIInitialized = false;
 
 	INTCExtensionContext* IntelExtensionContext = nullptr;
+
+	ASDCore::FShaderCacheRegistration* ASDShaderCacheRegistration = nullptr;
 
 #if WITH_NVAPI_RAYTRACING_VALIDATION
 	void* RayTracingValidationCallbackHandle = nullptr;

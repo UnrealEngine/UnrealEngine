@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedPlatformGroups("Windows")]
 public class ASDCore : ModuleRules
 {
 	public ASDCore(ReadOnlyTargetRules Target) : base(Target)
@@ -18,5 +19,8 @@ public class ASDCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Json",
 		});
+
+		// Pulls AgilitySDK + d3d12.lib + dxgi.lib + dxguid.lib via the central DX12 wrapper.
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 	}
 }
