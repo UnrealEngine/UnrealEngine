@@ -199,6 +199,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			sanitized = sanitized.Trim().ToUpperInvariant();
 			sanitized = Regex.Replace(sanitized, @"(?:(?<![A-Z])|HTTPS*:)(?:[A-Z]:|[/\\])[\w/\\.:+?=%-]+", "{path}"); // Redact path like reference
 			sanitized = Regex.Replace(sanitized, @"0X[0-9A-F]+", "H"); // Redact hex strings
+			sanitized = Regex.Replace(sanitized, @"\[[0-9A-F]+\]", "H"); // Redact hex strings under bracket
 			sanitized = Regex.Replace(sanitized, @"\d[\d.,:]*", "n"); // Redact numbers and timestamp like things
 
 			if (sanitized.Length > 30)
@@ -307,6 +308,12 @@ namespace EpicGames.Horde.Issues.Handlers
 					if (issueEvent.Render().Contains("Ensure condition failed", StringComparison.OrdinalIgnoreCase))
 					{
 						isEnsure = true;
+					}
+
+					if (isEnsure && _wasTestEventReported)
+					{
+						// Avoid over-reporting ensures if test events were already reported
+						return true;
 					}
 				}
 
