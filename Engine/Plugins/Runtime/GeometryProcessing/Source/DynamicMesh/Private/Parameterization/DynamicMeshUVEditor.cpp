@@ -593,9 +593,9 @@ bool FDynamicMeshUVEditor::SetTriangleUVsFromExpMap(const TArray<int32>& Triangl
 			FVector2f UV;
 
 			// Stil doesn't handle when we're at _min_, but at least this doesn't cause a compilation error.
-			float MaxFloat = TNumericLimits<float>::Max();
-			UV.X = UVd.X > MaxFloat ? MaxFloat : static_cast<float>(UVd.X);
-			UV.Y = UVd.Y > MaxFloat ? MaxFloat : static_cast<float>(UVd.Y);
+			double MaxFloat = TNumericLimits<float>::Max();
+			UV.X = static_cast<float>(UVd.X > MaxFloat ? MaxFloat : UVd.X);
+			UV.Y = static_cast<float>(UVd.Y > MaxFloat ? MaxFloat : UVd.Y);
 
 			VtxElementIDs[vid] = UVOverlay->AppendElement(UV);
 			NewElementIDs.Add(VtxElementIDs[vid]);
