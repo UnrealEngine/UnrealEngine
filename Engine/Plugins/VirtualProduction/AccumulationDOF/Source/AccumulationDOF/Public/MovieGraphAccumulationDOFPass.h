@@ -89,14 +89,26 @@ private:
 	/** Cached SceneFringeIntensity from the first sample's SVE (blended with PP volumes). */
 	float CachedSceneFringeIntensity = 0.0f;
 
-	/** Separate view state for injection renders. */
-	FSceneViewStateReference InjectionViewState;
+	/** Separate view state for injection renders, keyed per tile so the injection pass keeps its own temporal history per tile. */
+	TMap<FIntPoint, FSceneViewStateReference> InjectionViewStates;
+
+	/** Tracks which per-tile injection view states have had their camera-cut prime applied. */
+	TSet<FIntPoint> InjectionStatesInitialized;
+
+	/** Active tile index for the current Render() iteration, used by helper functions. */
+	FIntPoint CurrentTileIndex = FIntPoint(0, 0);
+
+	/**
+	 * Tile grid locked at Setup time. ADOF does not support mid-shot TileCount changes because the
+	 * per-tile injection view state map (InjectionViewStates) is allocated once in Setup.
+	 */
+	FIntPoint CurrentTileCount = FIntPoint(1, 1);
+
+	/** Tile overlap pad in pixels for the current Render() iteration. */
+	FIntPoint CurrentTileOverlappedPad = FIntPoint(0, 0);
 
 	/** Cached motion blur fraction from current frame's sample state. */
 	mutable float CachedMotionBlurFraction = 0.0f;
-
-	/** Whether this is the first injection render. */
-	bool bFirstInjection = true;
 
 	/** Saved LUT size before override (0 if not overridden). */
 	int32 SavedLUTSize = 0;

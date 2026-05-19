@@ -67,6 +67,8 @@ namespace UE::MovieGraph::Rendering
 		 * Encapsulates the shared view creation pipeline: GetSceneViewState -> CreateSceneViewFamily ->
 		 * CreateViewInitOptions -> CalculateProjectionMatrix -> ModifyProjectionMatrixForTiling ->
 		 * CreateSceneView -> ApplyMovieGraphOverrides. Used by both the base Render() and derived passes.
+		 * Respects the bAutoRestoreViewStateMirror flag: when false, the per-call SystemMemoryMirrorRestore()
+		 * is skipped so derived passes can manage restore/backup at their own granularity.
 		 */
 		UE_API FCreateViewResult CreateConfiguredView(
 			UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
@@ -107,6 +109,14 @@ namespace UE::MovieGraph::Rendering
 
 		// Used when using Page to System Memory
 		TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
+
+		/**
+		 * When true (default), CreateConfiguredView() calls SystemMemoryMirrorRestore() on the view state
+		 * returned by GetSceneViewState (gated on GetEnableHistoryPerTile() && GetEnablePageToSystemMemory()).
+		 * Derived passes that reuse the same view state across multiple renders within a single logical
+		 * iteration should clear this flag in Setup() and backup/restore view state as needed.
+		 */
+		bool bAutoRestoreViewStateMirror = true;
 
 		// The number of frames to delay to send frames from SubmissionQueue to post-render submission.
 		int32 FramesToDelayPostSubmission;
