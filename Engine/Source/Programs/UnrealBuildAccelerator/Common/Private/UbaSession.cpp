@@ -1290,7 +1290,7 @@ namespace uba
 
 		// This code is needed if application is compiled with tsan
 		//strcpy(applicationDirEnd, "libclang_rt.tsan.so");
-		//out.push_back({ "libclang_rt.tsan.so", applicationDir, S_IRUSR | S_IWUSR });
+		//out.modules.push_back({ "libclang_rt.tsan.so", applicationDir, S_IRUSR | S_IWUSR });
 		return result;
 	}
 
@@ -2725,7 +2725,7 @@ namespace uba
 
 		if (m_runningRemote)
 		{
-			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+			SCOPED_FUTEX_READ(shared.writtenFilesLock, writtenLock);
 			auto wfIt = shared.writtenFiles.find(fileNameKey);
 			if (wfIt != shared.writtenFiles.end() && !wfIt->second.backedName.empty())
 			{
@@ -2901,7 +2901,7 @@ namespace uba
 		if (--findIt->second.refCount)
 			return true;
 		ActiveFile activeFile = findIt->second;
-		shared.activeFiles.erase(msg.closeId);
+		shared.activeFiles.erase(findIt);
 		lock.Leave();
 
 		if (!msg.success)

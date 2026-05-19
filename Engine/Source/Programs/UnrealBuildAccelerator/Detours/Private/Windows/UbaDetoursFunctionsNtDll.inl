@@ -2526,7 +2526,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		if ((fo->deleteOnClose || IsWrite(fo->desiredAccess, 0)) && g_rules->IsOutputFile({fi.originalName, orginalNameLen}, g_systemTemp) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
 		{
 			// Need to report this file to host so it can be tracked in directory table
-			if (!mf->isReported)
+			if (!mf->isReported && !fo->closeId)
 			{
 				path = temp;
 				mf->isReported = true;
@@ -2546,29 +2546,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			PROCESS_MEMORY_COUNTERS_EX pmc;
 			GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
 			AtomicMax(g_stats.peakMemory, pmc.PagefileUsage);
-
-
-			if (!fo->newName.empty())
-			{
-				// It might be that same process will open it again, so we will need to update the mapping table
-				StringBuffer<> fixedNewName;
-				FixPath(fixedNewName, fo->newName.c_str());
-				fixedNewName.MakeLower();
-				StringKey fileNameKey = ToStringKey(fixedNewName);
-				SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, _);
-				auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
-				FileInfo& newInfo = insres.first->second;
-				newInfo = fi;
-				newInfo.originalName = g_memoryBlock.Strdup(fo->newName).data;
-				newInfo.name = newInfo.originalName;
-				newInfo.fileNameKey = fileNameKey;
-				UBA_ASSERT(!fo->deleteOnClose);
-				u32 refCount = fi.refCount;
-				fi = {};
-				fi.refCount = refCount;
-				fo->ownsFileInfo = false;
-				fo->newName.clear();
-			}
 		}
 	}
 	else if (fo->deleteOnClose) // We have used an optimized handle that actually never opens the file so we need to delete it manually

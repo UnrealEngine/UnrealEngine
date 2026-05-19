@@ -246,6 +246,8 @@ namespace uba
 			for (auto& pair : m_shared.writtenFiles)
 				if (pair.second.memoryHandle.IsValid())
 					m_session.m_sharedMemory.CloseHandle(m_session.m_logger, pair.second.memoryHandle, pair.second.name.c_str());
+			for (auto& pair : m_shared.activeFiles)
+				m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
 			delete &m_shared;
 		}
 	}
