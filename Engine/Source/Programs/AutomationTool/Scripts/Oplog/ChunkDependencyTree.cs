@@ -187,6 +187,22 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
+		/// Returns true if <paramref name="candidate"/> is a transitive ancestor of
+		/// <paramref name="chunkId"/> in the chunk dependency tree. Mirrors the membership
+		/// test against the AncestorChunks set populated by
+		/// UChunkDependencyInfo::GetChunkDependencies. Self is not an ancestor of itself.
+		/// </summary>
+		public bool IsAncestorOf(int candidate, int chunkId)
+		{
+			if (candidate == chunkId)
+			{
+				return false;
+			}
+			return _childToParents.TryGetValue(chunkId, out HashSet<int>? parents)
+				&& parents.Contains(candidate);
+		}
+
+		/// <summary>
 		/// Registers a new chunk→parent dependency pair.
 		/// Returns <c>false</c> (and does nothing) if:
 		/// <list type="bullet">

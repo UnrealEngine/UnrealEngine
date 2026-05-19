@@ -6,14 +6,18 @@
 #include "Containers/UnrealString.h"
 #include "Compression/OodleDataCompression.h"
 #include "CookedPackageStore.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
 #include "Hash/ShaderHash.h"
 #include "IO/IoDispatcher.h"
+#include "IoStoreChunkAssignment.h"
 #include "IoStoreWriter.h"
+#include "Math/NumericLimits.h"
 #include "Misc/KeyChainUtilities.h"
 #include "PackageStoreOptimizer.h"
 #include "Settings/ProjectPackagingSettings.h" // for EAssetRegistryWritebackMethod
+#include "Serialization/AsyncLoading2.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -29,24 +33,29 @@ struct FContainerTargetSpec;
 
 struct FContainerSourceFile
 {
-	FString NormalizedPath;
-	FString DestinationPath;
-	bool bNeedsCompression = false;
-	bool bNeedsEncryption = false;
+	TArray<FBulkDataMapEntry>	BulkDataMap;
+	TArray<FBulkDataSegment>	BulkDataSegments;
+	FIoChunkId					ChunkId;
+	FString						NormalizedPath;
+	FString						DestinationPath;
+	bool						bNeedsCompression = false;
+	bool						bNeedsEncryption = false;
 };
 
 struct FContainerSourceSpec
 {
-	FName Name;
-	FString OutputPath;
-	FString OptionalOutputPath;
-	FString StageLooseFileRootPath;
-	TArray<FContainerSourceFile> SourceFiles;
-	FString PatchTargetFile;
-	TArray<FString> PatchSourceContainerFiles;
-	FString EncryptionKeyOverrideGuid;
-	bool bGenerateDiffPatch = false;
-	bool bOnDemand = false;
+	uint32							ContainerChunkId = MAX_uint32;
+	FName							Name;
+	FString							OutputPath;
+	FString							OptionalOutputPath;
+	FString							StageLooseFileRootPath;
+	TArray<FContainerSourceFile>	SourceFiles;
+	FString							PatchTargetFile;
+	TArray<FString>					PatchSourceContainerFiles;
+	FString							EncryptionKeyOverrideGuid;
+	bool							bGenerateDiffPatch = false;
+	bool							bOnDemand = false;
+	bool							bUseChunkAssignment = false;
 };
 
 struct FCookedFileStatData
@@ -83,6 +92,9 @@ public:
 	void Add(const TCHAR* Path, int64 FileSize);
 
 	const FCookedFileStatData* Find(FStringView NormalizedPath) const;
+
+	using FVisitor = TFunction<void(const FString&, const FCookedFileStatData&)>;
+	void IterateFiles(FVisitor&& Visit) const;
 
 private:
 	const FCookedFileStatData::EFileType* FindFileTypeFromExtension(const FStringView& Extension);
@@ -165,6 +177,7 @@ struct FIoStoreArguments
 	bool bRemapPluginContentToGame = false;
 	bool bCreateDirectoryIndex = true;
 	bool bFileRegions = false;
+	bool bIsUsingChunkAssignment = false;
 	EAssetRegistryWritebackMethod WriteBackMetadataToAssetRegistry = EAssetRegistryWritebackMethod::Disabled;
 	bool bWritePluginSizeSummaryJsons = false; // Only valid if WriteBackMetadataToAssetRegistry != Disabled.
 
@@ -254,21 +267,23 @@ enum class EContainerChunkType
 
 struct FContainerTargetFile
 {
-	FContainerTargetSpec* ContainerTarget = nullptr;
-	FCookedPackage* Package = nullptr;
-	FString NormalizedSourcePath;
-	TOptional<FIoBuffer> SourceBuffer;
-	FString DestinationPath;
-	uint64 SourceSize = 0;
-	uint64 IdealOrder = 0;
-	FIoChunkId ChunkId;
-	FIoHash ChunkHash;
-	FBulkDataCookedIndex BulkDataCookedIndex;
-	TArray<uint8> PackageHeaderData;
-	EContainerChunkType ChunkType;
-	bool bForceUncompressed = false;
-	FIoChunkId DuplicateOfChunkId = {}; // when valid, is source byte identical to provided chunkid, including alignment requirements
-	TArray<FFileRegion> FileRegions;
+	FContainerTargetSpec*		ContainerTarget = nullptr;
+	FCookedPackage*				Package = nullptr;
+	FString						NormalizedSourcePath;
+	TOptional<FIoBuffer>		SourceBuffer;
+	FString						DestinationPath;
+	uint64						SourceSize = 0;
+	uint64						IdealOrder = 0;
+	FIoChunkId					ChunkId;
+	FIoHash						ChunkHash;
+	FBulkDataCookedIndex		BulkDataCookedIndex;
+	TArray<uint8>				PackageHeaderData;
+	EContainerChunkType			ChunkType;
+	bool						bForceUncompressed = false;
+	FIoChunkId					DuplicateOfChunkId = {}; // when valid, is source byte identical to provided chunkid, including alignment requirements
+	TArray<FFileRegion>			FileRegions;
+	TArray<FBulkDataMapEntry>	BulkDataMap;
+	TArray<FBulkDataSegment>	BulkDataSegments;
 };
 
 struct FPackageRedirectRequest

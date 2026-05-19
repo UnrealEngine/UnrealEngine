@@ -10,6 +10,8 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
+#include "IoStoreChunkAssignment.h"
+#include "Misc/Optional.h"
 #include "Serialization/PackageStore.h"
 #include "Serialization/FileRegions.h"
 #include "Tasks/Task.h"
@@ -49,13 +51,21 @@ public:
 	IOSTOREUTILITIES_API TIoStatusOr<FIoBuffer> ReadChunk(const FIoChunkId& ChunkId);
 	IOSTOREUTILITIES_API UE::Tasks::FTask ReadChunkAsync(const FIoChunkId& ChunkId, TFunction<void(TIoStatusOr<FIoBuffer>)>&& Callback);
 
+	// Returns the ChunkAssignment loaded out of the same oplog that populated the package
+	// store, or nullptr if the oplog did not carry one. Populated as a side-effect of
+	// LoadProjectStore / LoadManifest — no second HTTP fetch.
+	IOSTOREUTILITIES_API bool HasChunkAssignment() const;
+	IOSTOREUTILITIES_API const UE::IoStore::Private::FChunkAssignment* GetChunkAssignment() const;
+
 private:
 	void ParseOplog(FCbObject& OplogObject);
 	FIoStatus LoadChunkHashes();
+	void TryLoadChunkAssignment(const FCbObject& OplogObject);
 
 	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient;
 	FString CookedDir;
 	TMap<FPackageId, FPackageStoreEntryResource> PackageIdToEntry;
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;
+	TOptional<UE::IoStore::Private::FChunkAssignment> ChunkAssignment;
 };

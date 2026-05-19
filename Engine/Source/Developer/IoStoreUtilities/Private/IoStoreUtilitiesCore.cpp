@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreUtilitiesCore.h"
-#include "Misc/Paths.h"
 
+#include "IO/IoStatus.h"
+#include "Misc/Paths.h"
 
 namespace UE::IoStore::Private
 {
@@ -52,6 +53,14 @@ void FCookedFileStatMap::Add(const TCHAR* Path, int64 FileSize)
 const FCookedFileStatData* FCookedFileStatMap::Find(FStringView NormalizedPath) const
 {
 	return Map.FindByHash(GetTypeHash(NormalizedPath), NormalizedPath);
+}
+
+void FCookedFileStatMap::IterateFiles(FCookedFileStatMap::FVisitor&& Visit) const
+{
+	for (const TPair<FString, FCookedFileStatData>& Kv : Map)
+	{
+		Visit(Kv.Key, Kv.Value);
+	}
 }
 
 const FCookedFileStatData::EFileType* FCookedFileStatMap::FindFileTypeFromExtension(const FStringView& Extension)

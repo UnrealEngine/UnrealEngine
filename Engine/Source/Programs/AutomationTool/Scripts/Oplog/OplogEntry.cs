@@ -113,11 +113,11 @@ namespace AutomationScripts.Oplog
 	/// </summary>
 	public sealed class OplogFileRecord
 	{
-		/// <summary>The 24-hex CbObjectId from the <c>id</c> field.</summary>
-		public string Id { get; init; } = string.Empty;
+		/// <summary>hash of the data.<c>id</c> field.</summary>
+		public IoHash IoHash { get; init; }
 
-		/// <summary>The IoHash chunkid from the <c>data</c> field.</summary>
-		public IoHash ChunkId { get; init; }
+		/// <summary>CbObjectId which is the IOStoreChunkId <c>id</c> field.</summary>
+		public CbObjectId ChunkId { get; init; }
 
 		/// <summary>The path from the <c>serverpath</c> field (cook-server relative).</summary>
 		public string ServerPath { get; init; } = string.Empty;
@@ -129,11 +129,10 @@ namespace AutomationScripts.Oplog
 		public static OplogFileRecord ReadFrom(CbField fileField)
 		{
 			CbObject obj = fileField.AsObject();
-			byte[] idBytes = obj.Find("id").AsObjectId().ToByteArray();
 			return new OplogFileRecord
 			{
-				Id         = Convert.ToHexString(idBytes).ToLowerInvariant(),
-				ChunkId    = obj.Find("data").AsHash(),
+				IoHash     = obj.Find("data").AsHash(),
+				ChunkId    = obj.Find("id").AsObjectId(),
 				ServerPath = obj.Find("serverpath").AsString(),
 				ClientPath = obj.Find("clientpath").AsString(),
 			};
@@ -259,8 +258,8 @@ namespace AutomationScripts.Oplog
 				long size = (long)itemObj.Find("size").AsUInt64();
 				CbField filenameField = itemObj.Find("filename");
 				string filename = filenameField.HasValue() ? filenameField.AsString() : string.Empty;
-				IoHash chunkId = itemObj.Find("data").AsHash();
-				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData, chunkId));
+				IoHash ioHash = itemObj.Find("data").AsHash();
+				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData, ioHash, pkgIdField.AsObjectId()));
 				if (packageFiles.Count == 1)
 				{
 					id = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
@@ -335,8 +334,8 @@ namespace AutomationScripts.Oplog
 				EPackageFileType fileType = typeField.HasValue() && typeField.AsString() == "Optional"
 					? EPackageFileType.BulkOptional
 					: EPackageFileType.Bulk;
-				IoHash chunkId = itemObj.Find("data").AsHash();
-				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType, chunkId));
+				IoHash ioHash = itemObj.Find("data").AsHash();
+				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType, ioHash, itemObj.Find("id").AsObjectId()));
 			}
 			BulkDataFiles = bulkFiles;
 

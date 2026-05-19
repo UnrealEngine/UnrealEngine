@@ -11,10 +11,13 @@ namespace AutomationScripts.Oplog
 	/// <summary>
 	/// Reader-side counterpart to <c>ChunkAssignmentJsonWriter.WriteOp</c>. The op key is
 	/// <c>"ChunkAssignment"</c>; the attachment payload is a CbObject containing a
-	/// <c>chunks</c> array of <c>{ id, name?, encguid?, files: [ { id?, pkg?, path?, size? } ] }</c>.
-	/// <c>id</c> on the file is the <see cref="IoChunkId"/> from the cook oplog's packagedata
+	/// <c>chunks</c> array of <c>{ id, name?, encguid?, path?, ondemand?, signed?,
+	/// encrypt_index?, files: [ { id?, pkg?, path?, size? } ] }</c>.
+	/// <c>id</c> on the file is the <see cref="CbObjectId"/> from the cook oplog's packagedata
 	/// / bulkdata; <c>pkg</c> and <c>path</c> are populated only when the file has no
-	/// IoChunkId or the staged path diverges from the canonical cook path.
+	/// CbObjectId or the staged path diverges from the canonical cook path. The container-level
+	/// <c>path</c>/<c>ondemand</c>/<c>signed</c>/<c>encrypt_index</c> fields are consumed by
+	/// the IoStore container generator (see <c>FChunkAssignment::FromOplog</c>).
 	/// </summary>
 	[OplogEntry("ChunkAssignmentOp")]
 	public sealed class ChunkAssignmentOp : OplogEntry
@@ -36,74 +39,7 @@ namespace AutomationScripts.Oplog
 			foreach (CbField chunkField in attachment["chunks"].AsArray())
 			{
 				CbObject chunkObj = chunkField.AsObject();
-				var container = new ContainerChunk
-				{
-					ContainerChunkId  = (int)chunkObj["id"].AsInt64(),
-					Name              = chunkObj["name"].AsString(),
-					EncryptionKeyGuid = chunkObj["encguid"].AsString(),
-				};
-
-				foreach (CbField fileField in chunkObj["files"].AsArray())
-				{
-					CbObject fileObj = fileField.AsObject();
-
-					IoChunkId chunkId = IoChunkId.Empty;
-					CbField idField = fileObj.Find("id");
-					if (idField.HasValue())
-					{
-						chunkId = new IoChunkId(idField.AsHash());
-					}
-
-					string? pkg  = ReadOptionalString(fileObj, "pkg");
-					string? path = ReadOptionalString(fileObj, "path");
-					long    size = (long)fileObj.Find("size").AsInt64();
-
-					var file = new ContainerChunkFile
-					{
-						ChunkId     = chunkId,
-						PackageName = pkg,
-						FilePath    = path,
-						UfsPath     = path,
-						Size        = size,
-					};
-
-					CbField bulkMap = fileObj.Find("bulk_data_map");
-					if (bulkMap.HasValue())
-					{
-						foreach (CbField entry in bulkMap.AsArray())
-						{
-							CbObject e = entry.AsObject();
-							file.BulkDataMap.Add(new BulkDataMapEntry(
-								Offset:          (long)e["offset"].AsInt64(),
-								DuplicateOffset: (long)e["duplicate_offset"].AsInt64(),
-								Size:            (long)e["size"].AsInt64(),
-								Flags:           (uint)e["flags"].AsUInt64(),
-								CookedIndex:     (byte)e["cooked_index"].AsUInt64()
-							));
-						}
-					}
-
-					CbField bulkSegs = fileObj.Find("bulk_data_segments");
-					if (bulkSegs.HasValue())
-					{
-						foreach (CbField entry in bulkSegs.AsArray())
-						{
-							CbObject e = entry.AsObject();
-							IoChunkId segId = e.Find("id").HasValue()
-								? new IoChunkId(e["id"].AsHash())
-								: IoChunkId.Empty;
-							file.BulkDataSegments.Add(new BulkDataSegments(
-								ChunkId: segId,
-								Offset:  (long)e["offset"].AsInt64(),
-								Size:    (long)e["size"].AsInt64()
-							));
-						}
-					}
-
-					container.Files.Add(file);
-				}
-
-				Assignments.ContainerChunks.Add(container);
+				Assignments.ContainerChunks.Add(ContainerChunk.FromCbObject(chunkObj));
 			}
 
 			Log.Logger.LogInformation("ChunkAssignmentOp: parsed {Count} chunk(s) from oplog", Assignments.ContainerChunks.Count);
@@ -118,7 +54,7 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public void ResolveFilenames(IReadOnlyCollection<OplogEntry> entries)
 		{
-			var idToFile = new Dictionary<IoHash, (string PackageName, string Filename)>();
+			var idToFile = new Dictionary<CbObjectId, (string PackageName, string Filename)>();
 			foreach (OplogEntry entry in entries)
 			{
 				if (entry is not PackageOplogEntry pkg)
@@ -140,11 +76,11 @@ namespace AutomationScripts.Oplog
 			{
 				foreach (ContainerChunkFile file in chunk.Files)
 				{
-					if (file.ChunkId.IsEmpty)
+					if (file.ChunkId == CbObjectId.Zero)
 					{
 						continue;
 					}
-					if (idToFile.TryGetValue(file.ChunkId.Hash, out var info))
+					if (idToFile.TryGetValue(file.ChunkId, out var info))
 					{
 						file.PackageName ??= info.PackageName;
 						file.UfsPath     ??= info.Filename;
@@ -164,17 +100,6 @@ namespace AutomationScripts.Oplog
 					"ChunkAssignmentOp: failed to resolve {Missing} IoChunkId(s) against packagedata/bulkdata; {Resolved} resolved",
 					missing, resolved);
 			}
-		}
-
-		private static string? ReadOptionalString(CbObject obj, string name)
-		{
-			CbField f = obj.Find(name);
-			if (!f.HasValue())
-			{
-				return null;
-			}
-			string s = f.AsString();
-			return string.IsNullOrEmpty(s) ? null : s;
 		}
 	}
 #nullable disable

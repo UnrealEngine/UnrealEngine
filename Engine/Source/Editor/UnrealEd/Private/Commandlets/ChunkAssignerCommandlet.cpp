@@ -16,8 +16,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Internationalization/Internationalization.h"
-#include "IO/IoHash.h"
-#include "Memory/SharedBuffer.h"
+#include "IoStoreChunkAssignment.h"
 #include "Misc/App.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
@@ -28,192 +27,53 @@
 #include "PipelineCacheUtilities.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
-#include "Serialization/CompactBinary.h"
 #include "Settings/ProjectPackagingSettings.h"
-#include "ZenStoreHttpClient.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChunkAssignerCommandlet)
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealChunkAssigner, Log, All);
 
-// Read the "ChunkAssignment" op out of the cook-platform's Zen oplog and resolve each
-// per-file IoChunkId back to a package name using the same oplog's packagedata / bulkdata
-// entries. The op writer (ChunkAssignmentJsonWriter::WriteOp) emits the IoChunkId per
-// file plus optional pkg/path overrides for loose files, so we walk the oplog once to
-// build a chunkid -> package-name map and use the inline pkg field when present.
-//
-// On-wire shape (see ChunkAssignmentJsonWriter.cs):
-//   Op entry: { key: "ChunkAssignment", value: <BinaryAttachment rawHash> }
-//   Attachment payload: { chunks: [ { id, name?, encguid?, files: [ { id?, pkg?, path? } ] } ] }
-//
-// Returns chunk-name (e.g. "pakchunk0") -> package names. Empty on any failure.
-static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromOplog(const FString& ProjectId, const FString& OplogId)
+// Convert the structured FChunkAssignment (centralized oplog reader, see
+// UE::IoStore::Private::FChunkAssignment::FromOplog) into the chunk-name -> package-names
+// shape that the commandlet's downstream steps (AR rewrite, localization chunking)
+// already consume.
+static TMap<FString, TArray<FName>> ToChunkPackageMap(const UE::IoStore::Private::FChunkAssignment& Assignment)
 {
 	TMap<FString, TArray<FName>> Result;
-
-	if (ProjectId.IsEmpty() || OplogId.IsEmpty())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: ProjectId/OplogId both required (got '%ls'/'%ls').",
-			*ProjectId, *OplogId);
-		return Result;
-	}
-
-	UE::FZenStoreHttpClient ZenStoreClient;
-	ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
-	if (!ZenStoreClient.IsConnected())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to connect to Zen for %ls.%ls",
-			*ProjectId, *OplogId);
-		return Result;
-	}
-
-	// Fetch the full oplog so we can both (a) locate the ChunkAssignment entry and
-	// (b) build an IoChunkId -> package-name lookup from every package entry.
-	TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog().Get();
-	if (!OplogStatus.IsOk())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to fetch oplog from %ls.%ls",
-			*ProjectId, *OplogId);
-		return Result;
-	}
-	FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
-
-	TMap<FIoHash, FName> ChunkIdToPackageName;
-	ChunkIdToPackageName.Reserve(OplogObject["entries"].AsArrayView().Num() * 2 /*packagedata+bulkdata*/);
-	FIoHash ChunkAssignmentAttachmentHash;
-	bool bFoundChunkAssignment = false;
-
-	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
-	{
-		FCbObjectView EntryObj = EntryField.AsObjectView();
-
-		// Find the ChunkAssignment op while we are walking the entries.
-		if (!bFoundChunkAssignment && EntryObj["key"].AsString() == UTF8TEXTVIEW("ChunkAssignment"))
-		{
-			FCbFieldView ValueField = EntryObj["value"];
-			if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
-			{
-				ChunkAssignmentAttachmentHash = ValueField.AsHash();
-				bFoundChunkAssignment = true;
-			}
-		}
-
-		// Build the IoChunkId -> package name map from package entries. The "data" field on
-		// each packagedata / bulkdata sub-object is the IoChunkId (IoHash) we want.
-		FCbObjectView StoreEntry = EntryObj["packagestoreentry"].AsObjectView();
-		FUtf8StringView PackageNameView = StoreEntry["packagename"].AsString();
-		if (PackageNameView.IsEmpty())
-		{
-			continue;
-		}
-		const FName PackageName(PackageNameView);
-
-		auto AddChunkIds = [&ChunkIdToPackageName, &PackageName, &EntryObj](const char* FieldName)
-		{
-			for (FCbFieldView FileField : EntryObj[FieldName].AsArrayView())
-			{
-				FCbObjectView FileObj = FileField.AsObjectView();
-				FCbFieldView DataField = FileObj["data"];
-				if (!DataField.HasValue())
-				{
-					continue;
-				}
-				const FIoHash ChunkId = DataField.AsHash();
-				if (ChunkId.IsZero())
-				{
-					continue;
-				}
-				ChunkIdToPackageName.Emplace(ChunkId, PackageName);
-			}
-		};
-		AddChunkIds("packagedata");
-		AddChunkIds("bulkdata");
-	}
-
-	if (!bFoundChunkAssignment)
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: 'ChunkAssignment' op not found in %ls.%ls",
-			*ProjectId, *OplogId);
-		return Result;
-	}
-
-	// ReadChunk transparently downloads the compressed buffer and decompresses it, so the
-	// returned FIoBuffer already contains the raw CbObject payload bytes.
-	TIoStatusOr<FIoBuffer> ChunkResult = ZenStoreClient.ReadChunk(ChunkAssignmentAttachmentHash);
-	if (!ChunkResult.IsOk())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Error,
-			"ReadChunkAssignmentsFromOplog: failed to read attachment %ls from %ls.%ls",
-			*LexToString(ChunkAssignmentAttachmentHash), *ProjectId, *OplogId);
-		return Result;
-	}
-
-	FIoBuffer PayloadBuffer = ChunkResult.ConsumeValueOrDie();
-	FCbObject Payload(FSharedBuffer::MakeView(PayloadBuffer.GetData(), PayloadBuffer.GetSize()));
-
 	int32 UnresolvedFiles = 0;
-	for (FCbFieldView ChunkField : Payload["chunks"].AsArrayView())
+
+	for (const UE::IoStore::Private::FContainerChunk& Container : Assignment.Containers)
 	{
-		FCbObjectView ChunkObj = ChunkField.AsObjectView();
-		FString ChunkName(ChunkObj["name"].AsString());
+		FString ChunkName = Container.Name;
 		if (ChunkName.IsEmpty())
 		{
-			// Fall back to "pakchunk<id>" when only the numeric chunk id was emitted.
-			const int32 ChunkIdNum = (int32)ChunkObj["id"].AsInt64(INT64_MIN);
-			if (ChunkIdNum == INT64_MIN)
+			if (Container.ContainerChunkId == MAX_uint32)
 			{
 				continue;
 			}
-			ChunkName = FString::Printf(TEXT("pakchunk%d"), ChunkIdNum);
+			ChunkName = FString::Printf(TEXT("pakchunk%u"), Container.ContainerChunkId);
 		}
 
 		TArray<FName>& Packages = Result.FindOrAdd(ChunkName);
-		for (FCbFieldView FileField : ChunkObj["files"].AsArrayView())
+		for (const UE::IoStore::Private::FContainerChunkFile& File : Container.Files)
 		{
-			FCbObjectView FileObj = FileField.AsObjectView();
-
-			// Prefer the explicit pkg field when present (loose files / overrides).
-			FUtf8StringView PkgView = FileObj["pkg"].AsString();
-			if (!PkgView.IsEmpty())
-			{
-				Packages.Add(FName(PkgView));
-				continue;
-			}
-
-			// Otherwise resolve via IoChunkId.
-			FCbFieldView IdField = FileObj["id"];
-			if (!IdField.HasValue())
+			if (File.PackageName.IsEmpty())
 			{
 				++UnresolvedFiles;
 				continue;
 			}
-			const FIoHash ChunkId = IdField.AsHash();
-			if (const FName* PackageNamePtr = ChunkIdToPackageName.Find(ChunkId))
-			{
-				Packages.Add(*PackageNamePtr);
-			}
-			else
-			{
-				++UnresolvedFiles;
-			}
+			Packages.Add(FName(*File.PackageName));
 		}
 	}
 
 	if (UnresolvedFiles > 0)
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Warning,
-			"ReadChunkAssignmentsFromOplog: %d file entry(s) in 'ChunkAssignment' could not be resolved against packagedata/bulkdata in %ls.%ls",
-			UnresolvedFiles, *ProjectId, *OplogId);
+			"ToChunkPackageMap: %d file entry(s) in 'ChunkAssignment' could not be resolved to a package",
+			UnresolvedFiles);
 	}
 
-	UE_LOGF(LogUnrealChunkAssigner, Display,
-		"ReadChunkAssignmentsFromOplog: read %d chunk(s) from oplog %ls.%ls",
-		Result.Num(), *ProjectId, *OplogId);
 	return Result;
 }
 
@@ -422,7 +282,17 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		return 1;
 	}
 
-	TMap<FString, TArray<FName>> ChunkPackages = ReadChunkAssignmentsFromOplog(ProjectId, OplogId);
+	TIoStatusOr<UE::IoStore::Private::FChunkAssignment> AssignmentStatus =
+		UE::IoStore::Private::FChunkAssignment::FromOplog(ProjectId, OplogId);
+	if (!AssignmentStatus.IsOk())
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Error,
+			"Failed to read chunk assignment from oplog %ls.%ls: %ls",
+			*ProjectId, *OplogId, *AssignmentStatus.Status().ToString());
+		return 1;
+	}
+
+	TMap<FString, TArray<FName>> ChunkPackages = ToChunkPackageMap(AssignmentStatus.ConsumeValueOrDie());
 	if (ChunkPackages.IsEmpty())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error,

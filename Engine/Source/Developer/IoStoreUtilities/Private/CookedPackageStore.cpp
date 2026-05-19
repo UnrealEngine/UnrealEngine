@@ -68,6 +68,7 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 		FPlatformTime::Seconds() - StartTime);
 
 	ParseOplog(OplogObject);
+	TryLoadChunkAssignment(OplogObject);
 	LoadChunkHashes();
 
 	return FIoStatus::Ok;
@@ -114,6 +115,7 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 					FPlatformTime::Seconds() - StartTime);
 
 				ParseOplog(OplogObject);
+				TryLoadChunkAssignment(OplogObject);
 				LoadChunkHashes();
 
 				return FIoStatus::Ok;
@@ -360,6 +362,47 @@ bool FCookedPackageStore::HasZenStoreClient() const
 UE::FZenStoreHttpClient* FCookedPackageStore::GetZenStoreClient()
 {
 	return ZenStoreClient.Get();
+}
+
+bool FCookedPackageStore::HasChunkAssignment() const
+{
+	return ChunkAssignment.IsSet();
+}
+
+const UE::IoStore::Private::FChunkAssignment* FCookedPackageStore::GetChunkAssignment() const
+{
+	return ChunkAssignment.IsSet() ? &ChunkAssignment.GetValue() : nullptr;
+}
+
+void FCookedPackageStore::TryLoadChunkAssignment(const FCbObject& OplogObject)
+{
+	// ChunkAssignment ingest requires the Zen client to fetch the op's attachment. Bare-oplog
+	// manifests (LoadManifest variant without zenserver) skip silently — there is no client
+	// to talk to and no chunk-assignment expected for that flow.
+	if (!ZenStoreClient.IsValid())
+	{
+		return;
+	}
+
+	TIoStatusOr<UE::IoStore::Private::FChunkAssignment> AssignmentStatus =
+		UE::IoStore::Private::FChunkAssignment::ParseFromOplog(OplogObject, *ZenStoreClient);
+
+	if (AssignmentStatus.IsOk())
+	{
+		ChunkAssignment.Emplace(AssignmentStatus.ConsumeValueOrDie());
+		return;
+	}
+
+	const FIoStatus Status = AssignmentStatus.Status();
+	if (Status.GetErrorCode() == EIoErrorCode::NotFound)
+	{
+		// Absent ChunkAssignment op is normal — most oplogs don't carry one.
+		return;
+	}
+
+	UE_LOGF(LogIoStore, Warning,
+		"ChunkAssignment present in oplog but failed to load: %ls",
+		*Status.ToString());
 }
 
 TIoStatusOr<FIoBuffer> FCookedPackageStore::ReadChunk(const FIoChunkId& ChunkId)

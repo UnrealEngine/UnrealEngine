@@ -1,27 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Serialization;
 using System;
 using System.Collections.Generic;
 
 namespace AutomationScripts.Oplog
 {
 #nullable enable
-	/// <summary>
-	/// Alias for IO Store chunk id. The C# automation layer uses <see cref="IoHash"/> for the
-	/// 12-byte chunk identifier that maps to a packagedata/bulkdata entry in the cook oplog;
-	/// this struct keeps the canonical C++ name and exposes the underlying hash for serialization.
-	/// </summary>
-	public readonly record struct IoChunkId(IoHash Hash)
-	{
-		public static IoChunkId Empty => new IoChunkId(IoHash.Zero);
-
-		public bool IsEmpty => Hash == IoHash.Zero;
-
-		public static implicit operator IoChunkId(IoHash hash) => new IoChunkId(hash);
-		public static implicit operator IoHash(IoChunkId id) => id.Hash;
-	}
-
 	/// <summary>
 	/// One entry from the cook bulk-data map (mirrors <c>FBulkDataMapEntry</c> on the C++ side).
 	/// Carried per file so the chunk-assignment output can describe bulk slicing without
@@ -32,21 +18,21 @@ namespace AutomationScripts.Oplog
 	/// <summary>
 	/// One inline bulk-data segment (a sub-range inside another IO Store chunk).
 	/// </summary>
-	public record BulkDataSegments(IoChunkId ChunkId, Int64 Offset, Int64 Size);
+	public record BulkDataSegments(CbObjectId ChunkId, Int64 Offset, Int64 Size);
 
 	/// <summary>
 	/// One file assigned to a <see cref="ContainerChunk"/>.
 	/// <para>
-	/// <see cref="ChunkId"/> is the identifying IoChunkId from the cook oplog. <see cref="PackageName"/>
+	/// <see cref="ChunkId"/> is the identifying CbObjectId from the cook oplog. <see cref="PackageName"/>
 	/// and <see cref="FilePath"/> are only carried by writers when the file path cannot be
-	/// derived from <see cref="ChunkId"/> alone — i.e. the file doesn't have an IoChunkId
+	/// derived from <see cref="ChunkId"/> alone — i.e. the file doesn't have an CbObjectId
 	/// (loose / uncooked / locres / locmeta files), or the actual staged path differs from the
 	/// canonical cooked path for its package.
 	/// </para>
 	/// </summary>
 	public class ContainerChunkFile
 	{
-		public IoChunkId ChunkId { get; set; }
+		public CbObjectId ChunkId { get; set; }
 
 		public string? PackageName { get; set; }
 
@@ -81,6 +67,212 @@ namespace AutomationScripts.Oplog
 		public bool EncryptIndex { get; set; }
 
 		public List<ContainerChunkFile> Files { get; init; } = new List<ContainerChunkFile>();
+
+		public static ContainerChunk FromCbObject(CbObject chunkObj)
+		{
+			var container = new ContainerChunk
+			{
+				ContainerChunkId = (int)chunkObj["id"].AsInt64(),
+				Name = chunkObj["name"].AsString(),
+				EncryptionKeyGuid = chunkObj["encguid"].AsString(),
+				Path = ReadOptionalString(chunkObj, "path"),
+				IsOnDemand = chunkObj.Find("ondemand").AsBool(false),
+				IsSigned = chunkObj.Find("signed").AsBool(false),
+				EncryptIndex = chunkObj.Find("encrypt_index").AsBool(false),
+			};
+
+			foreach (CbField fileField in chunkObj["files"].AsArray())
+			{
+				CbObject fileObj = fileField.AsObject();
+
+				CbObjectId chunkId = CbObjectId.Zero;
+				CbField idField = fileObj.Find("id");
+				if (idField.HasValue())
+				{
+					chunkId = idField.AsObjectId();
+				}
+
+				string? pkg = ReadOptionalString(fileObj, "pkg");
+				string? path = ReadOptionalString(fileObj, "path");
+				long size = (long)fileObj.Find("size").AsInt64();
+
+				var file = new ContainerChunkFile
+				{
+					ChunkId = chunkId,
+					PackageName = pkg,
+					FilePath = path,
+					UfsPath = path,
+					Size = size,
+				};
+
+				CbField bulkMap = fileObj.Find("bulk_data_map");
+				if (bulkMap.HasValue())
+				{
+					foreach (CbField entry in bulkMap.AsArray())
+					{
+						CbObject e = entry.AsObject();
+						file.BulkDataMap.Add(new BulkDataMapEntry(
+							Offset: (long)e["offset"].AsInt64(),
+							DuplicateOffset: (long)e["duplicate_offset"].AsInt64(),
+							Size: (long)e["size"].AsInt64(),
+							Flags: (uint)e["flags"].AsUInt64(),
+							CookedIndex: (byte)e["cooked_index"].AsUInt64()
+						));
+					}
+				}
+
+				CbField bulkSegs = fileObj.Find("bulk_data_segments");
+				if (bulkSegs.HasValue())
+				{
+					foreach (CbField entry in bulkSegs.AsArray())
+					{
+						CbObject e = entry.AsObject();
+						CbObjectId segId = e.Find("id").HasValue()
+							? e["id"].AsObjectId()
+							: CbObjectId.Zero;
+						file.BulkDataSegments.Add(new BulkDataSegments(
+							ChunkId: segId,
+							Offset: (long)e["offset"].AsInt64(),
+							Size: (long)e["size"].AsInt64()
+						));
+					}
+				}
+
+				container.Files.Add(file);
+			}
+			return container;
+		}
+
+		public void WriteToCompactBinary(CbWriter Writer)
+		{
+			Writer.BeginObject();
+			Writer.WriteInteger("id", ContainerChunkId);
+			if (!string.IsNullOrEmpty(Name))
+			{
+				Writer.WriteString("name", Name);
+			}
+			if (!string.IsNullOrEmpty(EncryptionKeyGuid))
+			{
+				Writer.WriteString("encguid", EncryptionKeyGuid);
+			}
+			if (!string.IsNullOrEmpty(Path))
+			{
+				Writer.WriteString("path", Path);
+			}
+			if (IsOnDemand)
+			{
+				Writer.WriteBool("ondemand", true);
+			}
+			if (IsSigned)
+			{
+				Writer.WriteBool("signed", true);
+			}
+			if (EncryptIndex)
+			{
+				Writer.WriteBool("encrypt_index", true);
+			}
+			Writer.BeginArray("files", CbFieldType.Object);
+			foreach (ContainerChunkFile file in Files)
+			{
+				WriteFileCb(Writer, file);
+			}
+			Writer.EndArray();
+			Writer.EndObject();
+		}
+
+		private static void WriteFileCb(CbWriter w, ContainerChunkFile file)
+		{
+			w.BeginObject();
+
+			bool hasChunkId = file.ChunkId != CbObjectId.Zero;
+			if (hasChunkId)
+			{
+				w.WriteObjectId("id", file.ChunkId);
+			}
+
+			bool pathDiffers = !string.IsNullOrEmpty(file.FilePath) &&
+				!string.Equals(file.FilePath, file.UfsPath, System.StringComparison.OrdinalIgnoreCase);
+			bool emitIdentity = !hasChunkId || pathDiffers;
+
+			if (emitIdentity)
+			{
+				if (!string.IsNullOrEmpty(file.PackageName))
+				{
+					w.WriteString("pkg", file.PackageName);
+				}
+				if (!string.IsNullOrEmpty(file.FilePath))
+				{
+					w.WriteString("path", file.FilePath);
+				}
+			}
+
+			if (file.Size != 0)
+			{
+				w.WriteInteger("size", file.Size);
+			}
+
+			if (file.BulkDataMap.Count > 0)
+			{
+				w.BeginArray("bulk_data_map", CbFieldType.Object);
+				foreach (BulkDataMapEntry e in file.BulkDataMap)
+				{
+					w.BeginObject();
+					w.WriteInteger("offset", e.Offset);
+					w.WriteInteger("duplicate_offset", e.DuplicateOffset);
+					w.WriteInteger("size", e.Size);
+					w.WriteInteger("flags", e.Flags);
+					w.WriteInteger("cooked_index", e.CookedIndex);
+					w.EndObject();
+				}
+				w.EndArray();
+			}
+
+			if (HasNonZeroSegment(file.BulkDataSegments))
+			{
+				w.BeginArray("bulk_data_segments", CbFieldType.Object);
+				foreach (BulkDataSegments seg in file.BulkDataSegments)
+				{
+					if (seg.Offset == 0 && seg.Size == 0 && seg.ChunkId == CbObjectId.Zero)
+					{
+						continue;
+					}
+					w.BeginObject();
+					if (seg.ChunkId != CbObjectId.Zero)
+					{
+						w.WriteObjectId("id", seg.ChunkId);
+					}
+					w.WriteInteger("offset", seg.Offset);
+					w.WriteInteger("size", seg.Size);
+					w.EndObject();
+				}
+				w.EndArray();
+			}
+
+			w.EndObject();
+		}
+
+		private static bool HasNonZeroSegment(IReadOnlyList<BulkDataSegments> segments)
+		{
+			foreach (BulkDataSegments seg in segments)
+			{
+				if (seg.Offset != 0 || seg.Size != 0 || seg.ChunkId != CbObjectId.Zero)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private static string? ReadOptionalString(CbObject obj, string name)
+		{
+			CbField f = obj.Find(name);
+			if (!f.HasValue())
+			{
+				return null;
+			}
+			string s = f.AsString();
+			return string.IsNullOrEmpty(s) ? null : s;
+		}
 	};
 
 	/// <summary>

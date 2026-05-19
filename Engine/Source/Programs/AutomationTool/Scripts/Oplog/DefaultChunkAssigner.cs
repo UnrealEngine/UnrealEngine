@@ -51,7 +51,7 @@ namespace AutomationScripts.Oplog
 				{
 					container.Files.Add(new ContainerChunkFile
 					{
-						ChunkId     = new IoChunkId(file.ChunkId),
+						ChunkId     = file.ChunkId,
 						PackageName = meta.PackageName,
 						UfsPath     = file.Filename,
 						Size        = file.Size,
@@ -62,7 +62,7 @@ namespace AutomationScripts.Oplog
 				{
 					container.Files.Add(new ContainerChunkFile
 					{
-						ChunkId     = new IoChunkId(file.ChunkId),
+						ChunkId     = file.ChunkId,
 						PackageName = meta.PackageName,
 						UfsPath     = file.Filename,
 						Size        = file.Size,

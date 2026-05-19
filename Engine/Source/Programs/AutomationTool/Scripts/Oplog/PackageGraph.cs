@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Serialization;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -51,7 +52,8 @@ namespace AutomationScripts.Oplog
 		long Size,
 		string Filename,
 		EPackageFileType FileType,
-		IoHash ChunkId
+		IoHash IoHash,
+		CbObjectId ChunkId
 	);
 
 	/// <summary>

@@ -1019,14 +1019,14 @@ namespace AutomationScripts
 						{
 							ZenCookedFiles.Add(new ZenCookedFile {
 								Filename = FileReference.Combine(SC.PlatformCookDir, pf.Filename).FullName,
-								ChunkId  = pf.ChunkId,
+								ChunkId  = pf.IoHash,
 							});
 						}
 						foreach (PackageFileInfo bf in pkg.BulkDataFiles)
 						{
 							ZenCookedFiles.Add(new ZenCookedFile {
 								Filename = FileReference.Combine(SC.PlatformCookDir, bf.Filename).FullName,
-								ChunkId  = bf.ChunkId,
+								ChunkId  = bf.IoHash,
 							});
 						}
 						foreach (OplogFileRecord file in pkg.Files)
@@ -1034,7 +1034,7 @@ namespace AutomationScripts
 							string RelativeFilename = SubstituteOplogPath(file.ClientPath, SC.ShortProjectName);
 							ZenCookedFiles.Add(new ZenCookedFile {
 								Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName,
-								ChunkId  = file.ChunkId,
+								ChunkId  = file.IoHash,
 							});
 						}
 						break;
@@ -1088,7 +1088,7 @@ namespace AutomationScripts
 							{
 								ZenCookedFiles.Add(new ZenCookedFile {
 									Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName,
-									ChunkId  = file.ChunkId,
+									ChunkId  = file.IoHash,
 								});
 							}
 						}
@@ -3738,6 +3738,13 @@ namespace AutomationScripts
 			public string EncryptionKeyGuid;
 
 			/// <summary>
+			/// True when this pak file's content originates from the oplog ChunkAssignment op.
+			/// In that case the IoStore container is emitted by the commandlet directly from
+			/// the oplog, so the per-container IoStore response file is not generated.
+			/// </summary>
+			public bool bFromOplog;
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="PakName">Path to the base output file for this pak file</param>
@@ -3748,15 +3755,17 @@ namespace AutomationScripts
 			/// <param name="bOnDemand"></param>
 			/// <param name="bStageLoose"></param>
 			/// <param name="bAllowPerChunkCompression"></param>
+			/// <param name="bFromOplog"></param>
 			public CreatePakParams(
-				string PakName, 
-				Dictionary<string, string> UnrealPakResponseFile, 
-				bool bCompressed, 
-				bool RehydrateAssets, 
-				string EncryptionKeyGuid, 
-				bool bOnDemand = false, 
+				string PakName,
+				Dictionary<string, string> UnrealPakResponseFile,
+				bool bCompressed,
+				bool RehydrateAssets,
+				string EncryptionKeyGuid,
+				bool bOnDemand = false,
 				bool bStageLoose = false,
-				bool bAllowPerChunkCompression = false)
+				bool bAllowPerChunkCompression = false,
+				bool bFromOplog = false)
 			{
 				this.PakName = PakName;
 				this.UnrealPakResponseFile = UnrealPakResponseFile;
@@ -3766,6 +3775,7 @@ namespace AutomationScripts
 				this.bOnDemand = bOnDemand;
 				this.bStageLoose = bStageLoose;
 				this.bAllowPerChunkCompression = bAllowPerChunkCompression;
+				this.bFromOplog = bFromOplog;
 			}
 		}
 
@@ -4587,21 +4597,26 @@ namespace AutomationScripts
 							bool bCompressContainers = PakParams.bCompressed;
 							DirectoryReference StageLooseFileRootPath = PakParams.bStageLoose ? DirectoryReference.Combine(SC.RuntimeRootDir, "Engine", "Binaries", SC.PlatformDir) : null;
 
-							IoStoreCommands.Add(GetIoStoreCommandArguments(
-								IoStoreResponseFile,
-								OutputLocation.GetFileNameWithoutAnyExtensions(),
-								OutputLocation,
-								SC.OptionalFileStageDirectory,
-								PakParams.bOnDemand,
-								bCompressContainers,
-								StageLooseFileRootPath,
-								Params.SkipEncryption ? null : CryptoSettings,
-								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
-								ContainerPatchSourcePath,
-								bGenerateDiffPatch,
-								Params.HasDLCName,
-								FileExtensionsToSkipCompressionInPaks,
-								FileExtensionsToSkipEncryptionInPaks));
+							// Oplog-direct chunks are emitted by the IoStore commandlet via the ChunkAssignment
+							// op picked up during the cooked-package-store oplog parse — no response file needed.
+							if (!PakParams.bFromOplog)
+							{
+								IoStoreCommands.Add(GetIoStoreCommandArguments(
+									IoStoreResponseFile,
+									OutputLocation.GetFileNameWithoutAnyExtensions(),
+									OutputLocation,
+									SC.OptionalFileStageDirectory,
+									PakParams.bOnDemand,
+									bCompressContainers,
+									StageLooseFileRootPath,
+									Params.SkipEncryption ? null : CryptoSettings,
+									Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
+									ContainerPatchSourcePath,
+									bGenerateDiffPatch,
+									Params.HasDLCName,
+									FileExtensionsToSkipCompressionInPaks,
+									FileExtensionsToSkipEncryptionInPaks));
+							}
 						}
 
 						if (!PakParams.bStageLoose)
@@ -4661,7 +4676,8 @@ namespace AutomationScripts
 				RunUnrealPak(Params.RawProjectPath, Arguments.ToString(), "CreateMultiplePaks");
 			}
 
-			if (IoStoreCommands.Count > 0)
+			bool bHasOplogChunkAssignment = bShouldCreateIoStoreContainerFiles && SC.PackageStoreData?.ChunkAssignment != null;
+			if (IoStoreCommands.Count > 0 || bHasOplogChunkAssignment)
 			{
 				string IoStoreCommandsFileName = CombinePaths(CmdEnv.LogFolder, "IoStoreCommands.txt");
 				using (var Writer = new StreamWriter(IoStoreCommandsFileName, false, new System.Text.UTF8Encoding(true)))
@@ -5251,6 +5267,16 @@ namespace AutomationScripts
 					MakePathSafeToUseWithCommandLine(SC.PackageStoreData.MarkerFullPath));
 			}
 
+			if (SC.PackageStoreData?.ChunkAssignment != null)
+			{
+				string CookPlatformSuffix = "-" + SC.FinalCookPlatform;
+				if (SC.StageTargetPlatform.DeployLowerCaseFilenames(StagedFileType.UFS))
+				{
+					CookPlatformSuffix = CookPlatformSuffix.ToLowerInvariant();
+				}
+				CommandletParams += String.Format(" -CookPlatformSuffix={0}", CookPlatformSuffix);
+			}
+
 			CommandletParams += String.Format(" -CookedDirectory={0} -Commands={1}",
 				MakePathSafeToUseWithCommandLine(SC.PlatformCookDir.ToString()),
 				MakePathSafeToUseWithCommandLine(CommandsFileName));
@@ -5428,6 +5454,12 @@ namespace AutomationScripts
 
 			// Whether the chunk is used for content-on-demand content delivery or not
 			public bool bStageLoose;
+
+			// True when this chunk was constructed from the oplog ChunkAssignment op (its
+			// files carry IoChunkIds and the IoStore commandlet picks them up directly
+			// from the cooked-package-store oplog parse, bypassing the per-container
+			// response file).
+			public bool bFromOplog;
 		}
 
 		private static void AddChunkDefinition(ConcurrentDictionary<string, ChunkDefinition> ChunkSet, ChunkDefinition OriginalChunk, string ModifiedChunkName)
@@ -5533,6 +5565,7 @@ namespace AutomationScripts
 					var cd = new ChunkDefinition(chunk.Name ?? $"pakchunk{chunk.ContainerChunkId}")
 					{
 						Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase),
+						bFromOplog = true,
 					};
 
 					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
@@ -6033,8 +6066,9 @@ namespace AutomationScripts
 					string EncryptionKeyToUse = Params.SkipEncryption ? "" : Chunk.EncryptionKeyGuid;
 					PakInputs.Add(new CreatePakParams(Chunk.ChunkName,
 						Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),
-						Chunk.bCompressed, 
-						Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression));
+						Chunk.bCompressed,
+						Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
+						Chunk.bFromOplog));
 				}
 			}
 
