@@ -118,7 +118,7 @@ FCulledLightsGridHeader GetCulledLightsGridHeader(uint GridIndex)
 	const uint PackedData0 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
 	UnpackCulledLightsGridHeader0(PackedData0, Result.NumLights, Result.NumMegaLights);
 	Result.NumLights = min(Result.NumLights, ForwardLightStruct.NumLocalLights);
-	Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightStruct.NumLocalLights);
+	Result.NumMegaLights = min(Result.NumMegaLights, Result.NumLights);
 
 	const uint PackedData1 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
 	UnpackCulledLightsGridHeader1(PackedData1, Result.DataStartIndex, Result.bHasRectLight, Result.bHasTexturedLight);
