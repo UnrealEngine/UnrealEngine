@@ -64,6 +64,7 @@
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/GCObjectScopeGuard.h"
+#include "UObject/StrongObjectPtr.h"
 #include "BlueprintCompilationManager.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "AssetToolsModule.h"
@@ -3043,6 +3044,18 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 		}
 	}
 
+	// Clear the old BP at the end of the function call instead of immediately after the rename, 
+	// to keep the old generated class's CDO alive across the ReplaceInstancesOfClass
+	TStrongObjectPtr<UBlueprint> OldBPStrongPtr;
+	ON_SCOPE_EXIT
+	{
+		if (UBlueprint* OldBlueprint = OldBPStrongPtr.Get())
+		{
+			OldBlueprint->ClearFlags(RF_Public | RF_Standalone);
+		}
+		OldBPStrongPtr.Reset();
+	};
+
 	// Safety mechanism to prevent GC crashes when replacing existing actor blueprints.
 	UClass* OldGeneratedClass = nullptr;
 	if (GeneratedBP && bAssetAlreadyExisted)
@@ -3054,8 +3067,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 		const FString TemporaryName = FString::Printf(TEXT("%s_TEMP_%s"), *GeneratedBP->GetFName().ToString(), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 		GeneratedBP->Rename(*TemporaryName, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
 
-		// Remove external visibility and allow garbage collection to actually collect it.
-		GeneratedBP->ClearFlags(RF_Public | RF_Standalone);
+		OldBPStrongPtr = TStrongObjectPtr<UBlueprint>(GeneratedBP);
 		GeneratedBP = nullptr;
 	}
 
