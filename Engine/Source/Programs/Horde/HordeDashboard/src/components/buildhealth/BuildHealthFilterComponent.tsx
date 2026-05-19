@@ -10,6 +10,7 @@ import { FILTER_ID_URL_PARAM } from "./BuildHealthDataTypes";
 import { getHordeStyling } from "horde/styles/Styles";
 import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
 import { SearchableDropdown } from "./SearchableDropdownComponent";
+import { copyToClipboardAsync } from "../../base/utilities/clipboard";
 
 // #region -- Helper Functions --
 
@@ -316,17 +317,16 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                                         padding: 0,
                                     },
                                 }}
-                                onClick={() => {
+                                onClick={async () => {
                                     if (!selectedFilterId) return;
                                     const shareParams = new URLSearchParams();
                                     shareParams.set(FILTER_ID_URL_PARAM, selectedFilterId);
                                     const shareUrl = `${window.location.origin}/buildhealth?${shareParams.toString()}`;
-                                    navigator.clipboard.writeText(shareUrl).then(() => {
+                                    const copied = await copyToClipboardAsync(shareUrl);
+                                    if (copied) {
                                         setLinkCopied(true);
                                         window.setTimeout(() => setLinkCopied(false), 1500);
-                                    }).catch(err => {
-                                        console.warn("Failed to copy filter link to clipboard:", err);
-                                    });
+                                    }
                                 }}
                             />
                         </TooltipHost>
