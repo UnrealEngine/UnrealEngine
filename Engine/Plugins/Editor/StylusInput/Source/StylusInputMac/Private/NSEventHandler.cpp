@@ -266,8 +266,10 @@ namespace UE::StylusInput::Mac
 		if (Event.pressure == 0)
 		{
 			CurrentPenStatus = CurrentPenStatus & ~EPenStatus::CursorIsTouching;
-			if (CurrentPacketType == EPacketType::OnDigitizer)
+			if (CurrentPacketType == EPacketType::OnDigitizer || CurrentPacketType == EPacketType::StylusDown)
 				CurrentPacketType = EPacketType::StylusUp;
+			else
+				CurrentPacketType = EPacketType::AboveDigitizer;
 		}
 
 		Packet.TangentPressure = Event.tangentialPressure;
@@ -285,10 +287,10 @@ namespace UE::StylusInput::Mac
 
 		Packet.TabletContextID = CurrentTabletContextID;
 
-		if (Event.buttonMask & NSEventButtonMaskPenTip) // Inconvenient warning
+		if (Event.buttonMask & NSEventButtonMaskPenTip || Event.pressure != 0)
 		{
 			CurrentPenStatus = CurrentPenStatus | EPenStatus::CursorIsTouching;
-			if (CurrentPacketType != EPacketType::OnDigitizer)
+			if (CurrentPacketType != EPacketType::OnDigitizer && CurrentPacketType != EPacketType::StylusDown)
 				CurrentPacketType = EPacketType::StylusDown;
 			else
 				CurrentPacketType = EPacketType::OnDigitizer;
