@@ -5,7 +5,10 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Drawing/MeshElementsVisualizer.h"
+#include "IDetailPropertyRow.h"
 #include "ModelingToolsEditorModeStyle.h"
+#include "PropertyHandle.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -40,6 +43,7 @@ FSkinWeightDetailCustomization::~FSkinWeightDetailCustomization()
 
 void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	TWeakPtr<FSkinWeightDetailCustomization> WeakThis = SharedThis(this);
 	CurrentDetailBuilder = &DetailBuilder;
 	
 	TArray<TWeakObjectPtr<UObject>> DetailObjects;
@@ -142,9 +146,63 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		]
 	];
 
-	// Place the UMeshElementsVisualizer settings category right below MeshDisplay.
-	// EditCategory at the same priority renders in touch-order.
-	DetailBuilder.EditCategory("MeshElementVisualization", FText::GetEmpty(), ECategoryPriority::Important);
+	// Mesh Element Display category
+	IDetailCategoryBuilder& MeshElementDisplayCategory =
+		DetailBuilder.EditCategory("MeshElementDisplay", LOCTEXT("MeshElementDisplayCategory", "Mesh Element Display"), ECategoryPriority::Important);
+
+	auto MakeOnPropertyChangedDelegate = [this, WeakThis](TFunction<void(USkinWeightsPaintToolProperties&, UMeshElementsVisualizerProperties&)> ApplyFn)
+	{
+		return FSimpleDelegate::CreateLambda([this, WeakThis, ApplyFn]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			USkinWeightsPaintToolProperties* Settings = ToolSettings.Get();
+			USkinWeightsPaintTool* WeightTool = Tool.Get();
+			if (!Settings)
+			{
+				return;
+			}
+
+			UMeshElementsVisualizer* Visualizer = WeightTool ? WeightTool->GetMeshElementsDisplay() : nullptr;
+			if (Visualizer && Visualizer->Settings)
+			{
+				ApplyFn(*Settings, *Visualizer->Settings);
+			}
+			Settings->SaveConfig();
+		});
+	};
+
+	TSharedRef<IPropertyHandle> ShowGroupBoundariesHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, bShowGroupBoundaries));
+	MeshElementDisplayCategory.AddProperty(ShowGroupBoundariesHandle)
+		.DisplayName(LOCTEXT("ShowPolygroupEdgesLabel", "Show Polygroup Edges"));
+	ShowGroupBoundariesHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+		[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.bVisible = ToolProperties.bShowGroupBoundaries;
+		}));
+
+	TSharedRef<IPropertyHandle> GroupBoundaryColorHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryColor));
+	MeshElementDisplayCategory.AddProperty(GroupBoundaryColorHandle)
+		.DisplayName(LOCTEXT("PolygroupEdgeColorLabel", "Polygroup Edge Color"));
+	GroupBoundaryColorHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+	[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.GroupBoundaryColor = ToolProperties.GroupBoundaryColor;
+		}));
+
+	TSharedRef<IPropertyHandle> GroupBoundaryThicknessHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryThickness));
+	MeshElementDisplayCategory.AddProperty(GroupBoundaryThicknessHandle)
+		.DisplayName(LOCTEXT("PolygroupEdgeThicknessLabel", "Polygroup Edge Thickness"));
+	GroupBoundaryThicknessHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+	[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.ThicknessScale = ToolProperties.GroupBoundaryThickness;
+		}));
 
 	AddTransferUI(DetailBuilder);
 
@@ -159,9 +217,9 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, EditingMode));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, ColorMode));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, MeshSelectMode));
-	// Surfaced via MeshElementsDisplay->Settings instead; hide the raw config-backed fields.
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, bShowGroupBoundaries));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryColor));
+	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryThickness));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceSkeletalMesh));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceLOD));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceSkinWeightProfile));

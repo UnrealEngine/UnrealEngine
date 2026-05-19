@@ -33,6 +33,7 @@
 class USkeletalMeshComponentReadOnlyToolTarget;
 struct FMeshDescription;
 class USkinWeightsPaintTool;
+class UMeshElementsVisualizer;
 class UPolygonSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
@@ -496,6 +497,10 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
 	FColor GroupBoundaryColor = FColor(220, 100, 220);
 
+	/** Thickness multiplier for polygroup boundary edges. Drives the visualizer's ThicknessScale since the visualizer renders only polygroup edges. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	float GroupBoundaryThickness = 1.5f;
+
 	// weight editing arguments
 	UPROPERTY(Config)
 	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
@@ -911,6 +916,9 @@ public:
 	
 	// get access to the selection isolation system
 	UWeightToolSelectionIsolator* GetSelectionIsolator() const { return SelectionIsolator; };
+
+	// get access to the mesh-element visualizer (used for polygroup-boundary edge rendering)
+	UMeshElementsVisualizer* GetMeshElementsDisplay() const { return MeshElementsDisplay; };
 
 	// get the tool properties
 	UE_API USkinWeightsPaintToolProperties* GetWeightToolProperties() const;
