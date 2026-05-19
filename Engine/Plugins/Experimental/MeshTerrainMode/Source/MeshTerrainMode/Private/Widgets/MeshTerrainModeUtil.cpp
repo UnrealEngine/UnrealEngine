@@ -253,18 +253,21 @@ void UE::MeshTerrain::AddEnumWidget(FEnumProperty* EnumProperty, UObject* PropLi
 	if (UInteractiveToolPropertySet* IntToolsPropSet = Cast<UInteractiveToolPropertySet>(PropListOwner))
 	{
 		// ensure that when the setting is modified outside the current widget, the change is reflected here
-		IntToolsPropSet->GetOnModified().AddLambda([PropListOwner, EnumProperty, EnumDropDown](const UObject* ModifiedPropSet, FProperty* ModifiedProp)
+		IntToolsPropSet->GetOnModified().AddSPLambda(&EnumDropDown.Get(), [PropListOwner, EnumProperty, WeakEnumDropDown = EnumDropDown.ToWeakPtr()](const UObject* ModifiedPropSet, FProperty* ModifiedProp)
 		{
 			if (const FEnumProperty* ModifiedEnumProp = CastField<FEnumProperty>(ModifiedProp))
 			{
 				// if the modified property is the one we are creating a widget for
 				if (ModifiedPropSet == PropListOwner && ModifiedEnumProp == EnumProperty)
 				{
-					uint32 EnumIndex = 0;
-					// retrieves the value that has been modified
-					ModifiedEnumProp->GetValue_InContainer(PropListOwner, &EnumIndex);
-					// sets the current Widget's value to the modified one
-					EnumDropDown->SetSelectedItem(EnumOptions[EnumIndex]);
+					if (TSharedPtr<STextComboBox> EnumDropDown = WeakEnumDropDown.Pin())
+					{
+						uint32 EnumIndex = 0;
+						// retrieves the value that has been modified
+						ModifiedEnumProp->GetValue_InContainer(PropListOwner, &EnumIndex);
+						// sets the current Widget's value to the modified one
+						EnumDropDown->SetSelectedItem(EnumOptions[EnumIndex]);
+					}
 				}
 			}
 		});
@@ -616,16 +619,19 @@ bool UE::MeshTerrain::CreateAlphaWidget(FProperty* AlphaProperty, UObject* PropL
 		.ThumbnailDisplayMode(EThumbnailDisplayMode::AssetName); // display text only in Quick Settings widget
 
 	// ensure that when details panel is updated, the new alpha is also reflected here in the Quick settings Widget
-	VSculptTool->AlphaProperties->GetOnModified().AddLambda([AlphaAssetPicker](const UObject* ModifiedPropSet, const FProperty* ModifiedProp)
+	VSculptTool->AlphaProperties->GetOnModified().AddSPLambda(AlphaAssetPicker.Get(), [WeakAlphaAssetPicker = AlphaAssetPicker.ToWeakPtr()](const UObject* ModifiedPropSet, const FProperty* ModifiedProp)
 	{
 		if (ModifiedProp->GetFName() == FName("Alpha"))
 		{
-			// retrieve new alpha
-			UObject* Texture;
-			ModifiedProp->GetValue_InContainer(ModifiedPropSet, &Texture);
-			// refresh combo panel button in QS Widget
-			FAssetData Data = FAssetData(Texture);
-			AlphaAssetPicker->RefreshThumbnail(Data);
+			if (TSharedPtr<SToolInputAssetComboPanel> AlphaAssetPicker = WeakAlphaAssetPicker.Pin())
+			{
+				// retrieve new alpha
+				UObject* Texture;
+				ModifiedProp->GetValue_InContainer(ModifiedPropSet, &Texture);
+				// refresh combo panel button in QS Widget
+				FAssetData Data = FAssetData(Texture);
+				AlphaAssetPicker->RefreshThumbnail(Data);
+			}
 		}
 	});
 
