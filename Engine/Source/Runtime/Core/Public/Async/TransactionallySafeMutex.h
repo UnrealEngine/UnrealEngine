@@ -4,8 +4,11 @@
 
 #include "Async/Mutex.h"
 #include "AutoRTFM.h"
-#include "AutoRTFM/OpenWrapper.h"
-#include "Templates/SharedPointer.h"
+
+#if UE_AUTORTFM
+#include "Async/TransactionallySafeMutexPool.h"
+#include "Misc/AssertionMacros.h"
+#endif
 
 namespace UE
 {
@@ -38,13 +41,24 @@ namespace UE
 // modifications we should make.
 struct FTransactionallySafeMutex final
 {
-	FTransactionallySafeMutex() : State(MakeShared<FState>())
+	FTransactionallySafeMutex() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
 	{
 	}
 
 	// Construct in a locked state.
-	inline explicit FTransactionallySafeMutex(UE::FAcquireLock Tag) : State(MakeShared<FState>(Tag))
+	inline explicit FTransactionallySafeMutex(UE::FAcquireLock Tag) : State(UE::Private::TransactionallySafeMutexPool::New<FState>(Tag))
 	{
+	}
+
+	~FTransactionallySafeMutex()
+	{
+		// Normally, State should never be null, but test "Locked Mutex In Destructed Object" expects
+		// that we can memzero a mutex safely. This doesn't crash, but leaks the mutex's State pointer.
+		if (State)
+		{
+			State->ReleaseOnCommit();
+			State = nullptr;
+		}
 	}
 
 	void Lock()
@@ -218,13 +232,12 @@ private:
 
 		MaybeRegisterCommitHandler();
 
-		// Capture State instead of 'this' as State is a TSharedPtr which can outlive this 
-		// FTransactionallySafeMutex.
-		AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
+		// We use a helper class to ensure that the state is still alive when OnAbort runs.
+		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
 		{
-			State.Object->MutexUnlock();
-			State.Object->ResetTransactionState();
-		});
+			State->MutexUnlock();
+			State->ResetTransactionState();
+		};
 	}
 	
 	// Registers an on-commit handler (if it hasn't been already registered for this transaction
@@ -235,20 +248,19 @@ private:
 		{
 			State->bRegisteredCommitHandler = true;
 
-			// Capture State instead of 'this' as State is a TSharedPtr which can outlive this 
-			// FTransactionallySafeMutex.
-			AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
+			// We use a helper class to ensure that the state is still alive when OnCommit runs.
+			UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
 			{
 				// If the transaction's lock count is negative (more unlocks than locks), or the 
 				// underlying mutex was locked and then re-balanced to an unlocked state, unlock
 				// the underlying mutex.
-				if (State.Object->TransactionalLockCount < 0 ||
-					(State.Object->bTransactionallyLocked && State.Object->TransactionalLockCount == 0))
+				if (State->TransactionalLockCount < 0 ||
+					(State->bTransactionallyLocked && State->TransactionalLockCount == 0))
 				{
-					State.Object->MutexUnlock();
+					State->MutexUnlock();
 				}
-				State.Object->ResetTransactionState();
-			});
+				State->ResetTransactionState();
+			};
 		}
 	}
 
@@ -258,45 +270,128 @@ private:
 
 		explicit FState(UE::FAcquireLock Tag) : Mutex(Tag), bTransactionallyLocked(false), bRegisteredCommitHandler(false) {}
 
-		AUTORTFM_DISABLE
-		~FState()
+		AUTORTFM_DISABLE ~FState()
 		{
 			ensure(TransactionalLockCount == 0);
 			ensure(bTransactionallyLocked == false);
 			ensure(bRegisteredCommitHandler == false);
+			checkSlow(RefCount == 0);
 		}
 
-		AUTORTFM_DISABLE
-		void ResetTransactionState()
+		AUTORTFM_DISABLE void ResetTransactionState()
 		{
 			TransactionalLockCount = 0;
 			bTransactionallyLocked = false;
 			bRegisteredCommitHandler = false;
 		}
 
-		AUTORTFM_OPEN
-		void MutexLock()
+		AUTORTFM_OPEN void MutexLock()
 		{
 			Mutex.Lock();
 		}
 		
-		AUTORTFM_OPEN
-		bool MutexTryLock()
+		AUTORTFM_OPEN bool MutexTryLock()
 		{
 			return Mutex.TryLock();
 		}
 
-		AUTORTFM_OPEN
-		void MutexUnlock()
+		AUTORTFM_OPEN void MutexUnlock()
 		{
 			Mutex.Unlock();
 		}
 
-		AUTORTFM_OPEN
-		bool MutexIsLocked()
+		AUTORTFM_OPEN bool MutexIsLocked()
 		{
 			return Mutex.IsLocked();
 		}
+
+		AUTORTFM_OPEN void Acquire()
+		{
+			RefCount += 1;
+		}
+
+		AUTORTFM_OPEN void ReleaseImmediately()
+		{
+			checkSlow(RefCount > 0);
+
+			RefCount -= 1;
+			if (RefCount == 0)
+			{
+				UE::Private::TransactionallySafeMutexPool::Delete(this);
+			}
+		}
+
+		void ReleaseOnCommit()
+		{
+			checkSlow(RefCount > 0);
+
+			AutoRTFM::OnCommit([this]
+			{
+				ReleaseImmediately();
+			});
+		}
+
+		// Helper class to allow lambda captures to directly manage state refcounts.
+		struct AUTORTFM_OPEN FCaptureWithReference final
+		{
+			FCaptureWithReference(FState* InState) : State(InState)
+			{
+				State->Acquire();
+			}
+			~FCaptureWithReference()
+			{
+				if (State)
+				{
+					State->ReleaseImmediately();
+				}
+			}
+			FCaptureWithReference(FCaptureWithReference&& Other)
+			{
+				// Move semantics: clear the other State to prevent double-release.
+				State = Other.State;
+				Other.State = nullptr;
+			}
+			FCaptureWithReference& operator=(FCaptureWithReference&& Other)
+			{
+				if (LIKELY(State != Other.State))
+				{
+					if (UNLIKELY(State))
+					{
+						State->ReleaseImmediately();
+					}
+					State = Other.State;
+					Other.State = nullptr;
+				}
+				return *this;
+			}
+			FCaptureWithReference(const FCaptureWithReference& Other)
+			{
+				// Copy semantics: an extra reference now exists.
+				if (LIKELY(Other.State))
+				{
+					Other.State->Acquire();
+				}
+				State = Other.State;
+			}
+			FCaptureWithReference& operator=(const FCaptureWithReference& Other)
+			{
+				if (LIKELY(Other.State))
+				{
+					Other.State->Acquire();
+				}
+				if (UNLIKELY(State))
+				{
+					State->ReleaseImmediately();
+				}
+				State = Other.State;
+				return *this;
+			}
+			UE_REWRITE FState* operator->()
+			{
+				return State;
+			}
+			FState* State = nullptr;
+		};
 
 		// The underlying mutex.
 		UE::FMutex Mutex;
@@ -310,9 +405,13 @@ private:
 		bool bTransactionallyLocked : 1;
 		// True if the on-commit handler has been registered for this transaction nest.
 		bool bRegisteredCommitHandler : 1;
+		// Tracks the number of references to the pooled FState object.
+		uint8 RefCount = 1;
 	};
 
-	TSharedPtr<FState> State;
+	using FCaptureWithReference = typename FState::FCaptureWithReference;
+
+	FState* State = nullptr;
 };
 
 #else
