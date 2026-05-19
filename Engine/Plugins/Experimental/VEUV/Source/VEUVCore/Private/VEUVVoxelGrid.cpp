@@ -96,6 +96,10 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 	Voxels.SetNum(VoxelCount.X * VoxelCount.Y * VoxelCount.Z);
 	VoxelIndexMap.Reserve(VoxelCount.X * VoxelCount.Y * VoxelCount.Z);
 
+	// Note: Intentionally matching the voxel-assigning logic in FindOverlappingVoxels/GetVoxelIndexAtPosition
+	const Eigen::Vector3f VoxelCountF(VoxelCount.X, VoxelCount.Y, VoxelCount.Z);
+	const Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCountF);
+
 	// Distribute the voxels uniformly
 	for (int32 z = 0; z < VoxelCount.Z; z++)
 	{
@@ -112,19 +116,19 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 				VoxelIndexMap.Add(FIntVector(x, y, z), VoxelIndex);
 
 				// Assign min bounds
-				Voxel.LogicalMin = LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
-					static_cast<float>(x) / VoxelCount.X,
-					static_cast<float>(y) / VoxelCount.Y,
-					static_cast<float>(z) / VoxelCount.Z
+				Voxel.LogicalMin = LogicalMin + VoxelExtent.cwiseProduct(Eigen::Vector3f(
+					static_cast<float>(x),
+					static_cast<float>(y),
+					static_cast<float>(z)
 				));
 
 				// Assign max bounds
 				// Note: Uses identical floating point math to LogicalMin -- so that each voxel's
 				// max should matches its neighbors corresponding min
-				Voxel.LogicalMax = LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
-					static_cast<float>(x + 1) / VoxelCount.X,
-					static_cast<float>(y + 1) / VoxelCount.Y,
-					static_cast<float>(z + 1) / VoxelCount.Z
+				Voxel.LogicalMax = LogicalMin + VoxelExtent.cwiseProduct(Eigen::Vector3f(
+					static_cast<float>(x + 1),
+					static_cast<float>(y + 1),
+					static_cast<float>(z + 1)
 				));
 			}
 		}

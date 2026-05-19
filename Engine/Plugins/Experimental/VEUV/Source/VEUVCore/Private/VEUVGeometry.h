@@ -399,8 +399,10 @@ namespace VEUV::Geometry
 		float DPB = P2.dot(EAB);
 		float DPC = P2.dot(EAC);
 		float Denom = DAB * DCC - DAC * DAC;
-		
-		if (std::abs(Denom) < 1e-12f)
+
+		// Denom/(DAB*DCC) = sin^2(theta) between the edges, so this threshold is scale-invariant
+		const float NormSq = DAB * DCC;
+		if (NormSq <= 0.0f || Denom < 1e-7f * NormSq)
 		{
 			return Eigen::Vector3f(1.0f, 0.0f, 0.0f);
 		}
