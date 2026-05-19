@@ -3929,7 +3929,7 @@ bool ControlTypeValidForAdjustment(const FRigControlElement* ControlElement)
 	return false;
 }
 
-void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimLayerItem,  FAnimLayerItem& AnimLayerItem)
+void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  TArray<FAnimLayerItem*>& LayersToMute,  FAnimLayerItem& AnimLayerItem)
 {
 	if (!Sequencer)
 	{
@@ -3972,6 +3972,13 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 	
 	//get base world space for every frame
 	AnimLayerItem.SetSectionsActive(false);
+	for (FAnimLayerItem* MuteLayerItem : LayersToMute)
+	{
+		if (MuteLayerItem)
+		{
+			MuteLayerItem->SetSectionsActive(false);
+		}
+	}
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(), BaseEvaluatingActors, BaseEvaluatingControlRigs);
 	//get the values from the additive, just from it's frames...
@@ -3981,6 +3988,13 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 	AdditiveKeyIndices[1] = CurrentFrameTimes.NumFrames - 1;
 
 	AnimLayerItem.SetSectionsActive(true);
+	for (FAnimLayerItem* UnMuteLayerItem : LayersToMute)
+	{
+		if (UnMuteLayerItem)
+		{
+			UnMuteLayerItem->SetSectionsActive(true);
+		}
+	}
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(),
 		EvaluatingActors, EvaluatingControlRigs);
@@ -4153,6 +4167,20 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 	{
 		return false;
 	}
+	TArray<FAnimLayerItem*> OtherActiveLayers;
+	for (int32 Index = 0; Index < AnimLayers.Num(); ++Index)
+	{
+		if (Index != 0 && Index != LayerIndex && AnimLayers[Index] != nullptr && AnimLayers[Index]->State.bActive)
+		{
+			for (TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayers[Index]->AnimLayerItems)
+			{
+				if (Pair.Key != nullptr)
+				{
+					OtherActiveLayers.Add(&Pair.Value);
+				}
+			}
+		}
+	}
 	UAnimLayer* BaseLayer = AnimLayers[0];
 	UAnimLayer* AnimLayer = AnimLayers[LayerIndex];
 	const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
@@ -4173,7 +4201,7 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 			{
 				if (FAnimLayerItem* BaseLayerItem = BaseLayer->AnimLayerItems.Find(Pair.Key))
 				{
-					AdjustmentBlendWorldSpace(InSequencer, *BaseLayerItem, Pair.Value);
+					AdjustmentBlendWorldSpace(InSequencer, OtherActiveLayers, Pair.Value);
 				}
 			}
 			else
