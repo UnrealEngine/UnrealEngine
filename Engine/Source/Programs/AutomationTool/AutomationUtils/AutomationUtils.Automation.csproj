@@ -40,12 +40,12 @@
     <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>true</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.13.0" PrivateAssets="all" />
-    <PackageReference Include="System.Drawing.Common" Version="10.0.6" />
+    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" PrivateAssets="all" />
+    <PackageReference Include="System.Drawing.Common" />
     <!--Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" Version="10.0.6" />
+    <PackageReference Include="System.Security.Permissions" />
 
-    <PackageReference Include="Google.Apis.Drive.v3" Version="1.33.1.1232" PrivateAssets="all" />
-    <PackageReference Include="Google.Apis.Sheets.v4" Version="1.33.1.1240" PrivateAssets="all" />
+    <PackageReference Include="Google.Apis.Drive.v3" PrivateAssets="all" />
+    <PackageReference Include="Google.Apis.Sheets.v4" PrivateAssets="all" />
   </ItemGroup>
 </Project>

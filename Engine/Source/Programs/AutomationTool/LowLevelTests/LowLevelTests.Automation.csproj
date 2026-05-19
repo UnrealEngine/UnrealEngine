@@ -34,7 +34,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="MySql.Data" Version="6.10.9" PrivateAssets="all" />
+    <PackageReference Include="MySql.Data" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Utility\" />
