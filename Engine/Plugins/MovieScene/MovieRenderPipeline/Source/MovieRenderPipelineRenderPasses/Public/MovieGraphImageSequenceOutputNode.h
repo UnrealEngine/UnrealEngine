@@ -153,6 +153,9 @@ public:
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_Compression : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_CompressionLevel : 1;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LosslessCompression : 1;
@@ -175,6 +178,16 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_Compression"), Category = "EXR")
 	EEXRCompressionFormat Compression;
+
+	/**
+	 * The DWA quality level to use when the compression type is DWAA or DWAB.
+	 * 
+	 * 0 - Visually lossless and maximum file size.
+	 * 45 - Perceptually lossless.
+	 * 100+ - Maximum compression and minimum file size.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_CompressionLevel", ClampMin="0", ClampMax="500", UIMin="0", UIMax="500"), Category = "EXR")
+	int32 CompressionLevel = 45;
 
 	/**
 	 * The type of lossless compression that should be used when a render pass is either forced to use lossless (eg, Object ID), or when the pass
@@ -207,7 +220,8 @@ protected:
 	UE_API TUniquePtr<FEXRImageWriteTask> CreateImageWriteTask(
 		FString InFileName,
 		EEXRCompressionFormat InCompression,
-		bool bMultiPart = false
+		bool bMultiPart = false,
+		int32 InCompressionLevel = 45
 	) const;
 	
 	/** Convenience function to prepare the image write task's global file metadata. */
