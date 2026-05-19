@@ -96,6 +96,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private static readonly MAX_SCAN_WINDOW = 1000000
 	private static readonly MIN_SCAN_WINDOW = 10000
 
+	// Network-failure alert state. queryFailureFirstAt is the start of the
+	// current can't-reach-P4 streak; null when last query worked. The first
+	// failure posts a quiet Slack message; subsequent failures only log; if the
+	// streak still hasn't recovered after QUERY_FAILURE_ESCALATION_MS we send a
+	// single @here follow-up.
+	private queryFailureFirstAt: Date | null = null
+	private queryFailureEscalated = false
+	private static readonly QUERY_FAILURE_ESCALATION_MS = 5 * 60 * 1000
+
 	// required by Bot interface
 	public isActive = false
 
@@ -222,6 +231,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const path = this.branch.rootPath
 		this._log_action(`checking for changes in ${path}`, 'silly')
 
+		let caughtNetworkError = false
 		try {
 			if (startingCl <= 0) {
 				// new bot with no initial CL set: start with latest change
@@ -313,8 +323,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 			}
 			else {
+				caughtNetworkError = true
 				this.nodeBotLogger.printException(err, `${this.fullName} Error while querying P4 for changes`)
-				postToRobomergeAlerts(`@here ${this.fullName} failed to query P4 for changes since CL ${startingCl}: \`${msg}\``)
+				const now = Date.now()
+				if (this.queryFailureFirstAt === null) {
+					this.queryFailureFirstAt = new Date(now)
+					postToRobomergeAlerts(`${this.fullName} failed to query P4 for changes: \`${msg}\``)
+				}
+				else if (!this.queryFailureEscalated &&
+					now - this.queryFailureFirstAt.getTime() >= NodeBot.QUERY_FAILURE_ESCALATION_MS) {
+					this.queryFailureEscalated = true
+					const minutes = Math.round(NodeBot.QUERY_FAILURE_ESCALATION_MS / 60_000)
+					postToRobomergeAlerts(`@here ${this.fullName} still failing to query P4 for changes (no recovery after ${minutes} minutes): \`${msg}\``)
+				}
+			}
+		}
+		finally {
+			// Either the try block finished cleanly or catch took a path that
+			// proves the connection works — clear any in-progress failure streak.
+			if (!caughtNetworkError) {
+				this.queryFailureFirstAt = null
+				this.queryFailureEscalated = false
 			}
 		}
 
