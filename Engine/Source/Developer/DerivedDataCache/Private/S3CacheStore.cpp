@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
+#include "Logging/LogMacros.h"
+
 #if WITH_S3_DDC_BACKEND
 
 #if PLATFORM_MICROSOFT
@@ -14,14 +18,12 @@
 #include "DerivedDataBackendInterface.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCachePrivate.h"
-#include "DerivedDataCacheStore.h"
 #include "DerivedDataChunk.h"
 #include "DesktopPlatformModule.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HashingArchiveProxy.h"
-#include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/Base64.h"
