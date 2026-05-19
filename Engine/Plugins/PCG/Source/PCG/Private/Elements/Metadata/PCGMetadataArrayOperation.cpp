@@ -12,6 +12,8 @@
 
 namespace PCGMetadataArrayOperation
 {
+	static const FTextFormat InvalidOutputTypeError = LOCTEXT("InvalidOutputType", "Property on output pin is of unsupported type {1}.");
+
 	namespace Helpers
 	{
 		FName GetDefaultValuePropertyName(const int32 Index)
@@ -116,7 +118,8 @@ namespace PCGMetadataArrayOperation
 		FPCGAttributeProperty Property(WantedDescSingleValue);
 		if (!Property.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidInputType", "Invalid input type {0}"), WantedDesc.GetTypeText()));
+			const FName PinName = IterState.Settings ? IterState.Settings->GetInputPinName(PinIndex) : "Unknown";
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidInputType", "Property on pin {0} is of unsupported type {1}."), FText::FromName(PinName), WantedDesc.GetTypeText()));
 			return {};
 		}
 
@@ -338,7 +341,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.OutputAccessor->GetUnderlyingDesc());
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -417,7 +420,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.WorkingType);
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.WorkingType.GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -491,7 +494,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.OutputAccessor->GetUnderlyingDesc());
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -566,7 +569,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.OutputAccessor->GetUnderlyingDesc());
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -621,7 +624,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.OutputAccessor->GetUnderlyingDesc());
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -679,7 +682,7 @@ namespace PCGMetadataArrayOperation
 		const FPCGAttributeProperty OutProperty(IterState.OutputAccessor->GetUnderlyingDesc());
 		if (!OutProperty.IsValid())
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputType", "Invalid output type {0}"), IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
+			PCGLog::LogErrorOnGraph(FText::Format(InvalidOutputTypeError, IterState.OutputAccessor->GetUnderlyingDesc().GetTypeText()));
 			return true;
 		}
 		
@@ -1411,6 +1414,8 @@ bool FPCGMetadataArrayOperationElement::PrepareDataInternal(FPCGContext* Context
 			return EPCGTimeSliceInitResult::AbortExecution;
 		}
 
+		OutState.Settings = Settings;
+
 		return EPCGTimeSliceInitResult::Success;
 	});
 
@@ -1512,7 +1517,11 @@ bool FPCGMetadataArrayOperationElement::CreateAndValidateAccessors(const UPCGMet
 			
 	if (!Settings->IsValidType(Index, OutState.InputAccessors[Index]->GetUnderlyingDesc(), OutState.WorkingType))
 	{
-		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidType", "Wrong type: {0}"), OutState.InputAccessors[Index]->GetUnderlyingDesc().GetTypeText()));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidType", "Attribute {0} on pin {1} is of type {2} which is not convertible to the required type {3}."),
+			OutState.InputSources[Index].GetDisplayText(),
+			FText::FromName(Settings->GetInputPinName(Index)),
+			OutState.InputAccessors[Index]->GetUnderlyingDesc().GetTypeText(),
+			OutState.WorkingType.GetTypeText()));
 		return false;
 	}
 	
