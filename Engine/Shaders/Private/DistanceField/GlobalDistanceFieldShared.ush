@@ -415,7 +415,7 @@ float CalculateDistanceFieldApproxAO(float3 TranslatedWorldPosition, float3 Worl
 
 float GetDistanceToNearestSurfaceGlobal(FDFVector3 WorldPosition)
 {
-	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, ResolvedView.PreViewTranslation);
+	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, PrimaryView.PreViewTranslation);
 	return GetDistanceToNearestSurfaceGlobal(TranslatedWorldPosition);
 }
 
@@ -426,7 +426,7 @@ float GetDistanceToNearestSurfaceGlobal(FLWCVector3 WorldPosition)
 
 float3 GetDistanceFieldGradientGlobal(FDFVector3 WorldPosition)
 {
-	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, ResolvedView.PreViewTranslation);
+	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, PrimaryView.PreViewTranslation);
 	return GetDistanceFieldGradientGlobal(TranslatedWorldPosition);
 }
 
@@ -437,13 +437,13 @@ float3 GetDistanceFieldGradientGlobal(FLWCVector3 WorldPosition)
 
 float CalculateDistanceFieldApproxAO(FDFVector3 WorldPosition, float3 WorldNormal, uint NumSteps, float StepDistance, float StepScale, float DistanceBias, float MaxDistance)
 {
-	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, ResolvedView.PreViewTranslation);
+	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(WorldPosition, PrimaryView.PreViewTranslation);
 	return CalculateDistanceFieldApproxAO(TranslatedWorldPosition, WorldNormal, NumSteps, StepDistance, StepScale, DistanceBias, MaxDistance);
 }
 
 float CalculateDistanceFieldApproxAO(FLWCVector3 WorldPosition, float3 WorldNormal, uint NumSteps, float StepDistance, float StepScale, float DistanceBias, float MaxDistance)
 {
-	const float3 TranslatedWorldPosition = LWCToFloat(LWCAdd(WorldPosition, ResolvedView.TileOffset.PreViewTranslation));
+	const float3 TranslatedWorldPosition = LWCToFloat(LWCAdd(WorldPosition, PrimaryView.TileOffset.PreViewTranslation));
 	return CalculateDistanceFieldApproxAO(TranslatedWorldPosition, WorldNormal, NumSteps, StepDistance, StepScale, DistanceBias, MaxDistance);
 }
 
