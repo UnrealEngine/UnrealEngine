@@ -11,7 +11,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 // We need to keep & fix these warnings to integrate smoothly with HLK
-#pragma warning(error : 4100 4146 4242 4244 4267 4701 4389 4018)
+#pragma warning(error : 4100 4242 4244 4267 4701 4389 4018)
 
 // *** THIS FILE CANNOT TAKE ANY LLVM DEPENDENCIES  *** //
 
@@ -24,6 +24,7 @@
 #include <array>
 #include <string>
 #include <map>
+#include <set>
 #include <unordered_set>
 #include <sstream>
 #include <iomanip>
@@ -60,53 +61,14 @@
 #include "ShaderOpTest.h"
 #include <libloaderapi.h>
 #include <DirectXPackedVector.h>
+#include "TableParameterHandler.h"
+#include "HlslExecTestUtils.h"
 // clang-format on
 
 #pragma comment(lib, "d3dcompiler.lib")
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "dxguid.lib")
 #pragma comment(lib, "version.lib")
-
-// A more recent Windows SDK than currently required is needed for these.
-typedef HRESULT(WINAPI *D3D12EnableExperimentalFeaturesFn)(
-    UINT NumFeatures, __in_ecount(NumFeatures) const IID *pIIDs,
-    __in_ecount_opt(NumFeatures) void *pConfigurationStructs,
-    __in_ecount_opt(NumFeatures) UINT *pConfigurationStructSizes);
-
-static const GUID D3D12ExperimentalShaderModelsID =
-    {/* 76f5573e-f13a-40f5-b297-81ce9e18933f */
-     0x76f5573e,
-     0xf13a,
-     0x40f5,
-     {0xb2, 0x97, 0x81, 0xce, 0x9e, 0x18, 0x93, 0x3f}};
-
-// Used to create D3D12SDKConfiguration to enable AgilitySDK programmatically.
-typedef HRESULT(WINAPI *D3D12GetInterfaceFn)(REFCLSID rclsid, REFIID riid,
-                                             void **ppvDebug);
-
-#ifndef __ID3D12SDKConfiguration_INTERFACE_DEFINED__
-// Copied from AgilitySDK D3D12.h to programmatically enable when in developer
-// mode.
-#define __ID3D12SDKConfiguration_INTERFACE_DEFINED__
-
-EXTERN_C const GUID DECLSPEC_SELECTANY IID_ID3D12SDKConfiguration = {
-    0xe9eb5314,
-    0x33aa,
-    0x42b2,
-    {0xa7, 0x18, 0xd7, 0x7f, 0x58, 0xb1, 0xf1, 0xc7}};
-EXTERN_C const GUID DECLSPEC_SELECTANY CLSID_D3D12SDKConfiguration = {
-    0x7cda6aca,
-    0xa03e,
-    0x49c8,
-    {0x94, 0x58, 0x03, 0x34, 0xd2, 0x0e, 0x07, 0xce}};
-
-MIDL_INTERFACE("e9eb5314-33aa-42b2-a718-d77f58b1f1c7")
-ID3D12SDKConfiguration : public IUnknown {
-public:
-  virtual HRESULT STDMETHODCALLTYPE SetSDKVersion(UINT SDKVersion,
-                                                  LPCSTR SDKPath) = 0;
-};
-#endif /* __ID3D12SDKConfiguration_INTERFACE_DEFINED__ */
 
 using namespace DirectX;
 using namespace hlsl_test;
@@ -152,7 +114,7 @@ static void WriteInfoQueueMessages(void *pStrCtx,
       allMessagesOK = false;
       continue;
     }
-    CA2W msgW(pMessage->pDescription, CP_ACP);
+    CA2W msgW(pMessage->pDescription);
     pOutputStrFn(pStrCtx, msgW.m_psz);
     pOutputStrFn(pStrCtx, L"\r\n");
   }
@@ -224,87 +186,6 @@ static void SavePixelsToFile(LPCVOID pPixels, DXGI_FORMAT format,
   VERIFY_SUCCEEDED(pStream->Commit(STGC_DEFAULT));
 }
 
-// Checks if the given warp version supports the given operation.
-bool IsValidWarpDllVersion(unsigned int minBuildNumber) {
-  HMODULE pLibrary = LoadLibrary("D3D10Warp.dll");
-  if (pLibrary) {
-    char path[MAX_PATH];
-    DWORD length = GetModuleFileName(pLibrary, path, MAX_PATH);
-    if (length) {
-      DWORD dwVerHnd = 0;
-      DWORD dwVersionInfoSize = GetFileVersionInfoSize(path, &dwVerHnd);
-      std::unique_ptr<int[]> VffInfo(new int[dwVersionInfoSize]);
-      if (GetFileVersionInfo(path, NULL, dwVersionInfoSize, VffInfo.get())) {
-        LPVOID versionInfo;
-        UINT size;
-        if (VerQueryValue(VffInfo.get(), "\\", &versionInfo, &size)) {
-          if (size) {
-            VS_FIXEDFILEINFO *verInfo = (VS_FIXEDFILEINFO *)versionInfo;
-            unsigned int warpBuildNumber =
-                verInfo->dwFileVersionLS >> 16 & 0xffff;
-            if (verInfo->dwSignature == 0xFEEF04BD &&
-                warpBuildNumber >= minBuildNumber) {
-              return true;
-            }
-          }
-        }
-      }
-    }
-    FreeLibrary(pLibrary);
-  }
-  return false;
-}
-
-#if WDK_NTDDI_VERSION <= NTDDI_WIN10_RS2
-#define D3D12_FEATURE_D3D12_OPTIONS3 ((D3D12_FEATURE)21)
-#define NTDDI_WIN10_RS3 0x0A000004 /* ABRACADABRA_WIN10_RS2 */
-typedef enum D3D12_COMMAND_LIST_SUPPORT_FLAGS {
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_NONE = 0,
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_DIRECT =
-      (1 << D3D12_COMMAND_LIST_TYPE_DIRECT),
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_BUNDLE =
-      (1 << D3D12_COMMAND_LIST_TYPE_BUNDLE),
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_COMPUTE =
-      (1 << D3D12_COMMAND_LIST_TYPE_COMPUTE),
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_COPY = (1 << D3D12_COMMAND_LIST_TYPE_COPY),
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_VIDEO_DECODE = (1 << 4),
-  D3D12_COMMAND_LIST_SUPPORT_FLAG_VIDEO_PROCESS = (1 << 5)
-} D3D12_COMMAND_LIST_SUPPORT_FLAGS;
-
-typedef enum D3D12_VIEW_INSTANCING_TIER {
-  D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED = 0,
-  D3D12_VIEW_INSTANCING_TIER_1 = 1,
-  D3D12_VIEW_INSTANCING_TIER_2 = 2,
-  D3D12_VIEW_INSTANCING_TIER_3 = 3
-} D3D12_VIEW_INSTANCING_TIER;
-
-typedef struct D3D12_FEATURE_DATA_D3D12_OPTIONS3 {
-  BOOL CopyQueueTimestampQueriesSupported;
-  BOOL CastingFullyTypedFormatSupported;
-  DWORD WriteBufferImmediateSupportFlags;
-  D3D12_VIEW_INSTANCING_TIER ViewInstancingTier;
-  BOOL BarycentricsSupported;
-} D3D12_FEATURE_DATA_D3D12_OPTIONS3;
-#endif
-
-#if WDK_NTDDI_VERSION <= NTDDI_WIN10_RS3
-#define D3D12_FEATURE_D3D12_OPTIONS4 ((D3D12_FEATURE)23)
-typedef enum D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER {
-  D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER_0,
-  D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER_1,
-} D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER;
-
-typedef struct D3D12_FEATURE_DATA_D3D12_OPTIONS4 {
-  BOOL ReservedBufferPlacementSupported;
-  3D12_SHARED_RESOURCE_COMPATIBILITY_TIER SharedResourceCompatibilityTier;
-  BOOL Native16BitShaderOpsSupported;
-} D3D12_FEATURE_DATA_D3D12_OPTIONS4;
-
-#endif
-
-// Virtual class to compute the expected result given a set of inputs
-struct TableParameter;
-
 class ExecutionTest {
 public:
   BEGIN_TEST_CLASS(ExecutionTest)
@@ -329,6 +210,10 @@ public:
   TEST_METHOD(WaveIntrinsicsInPSTest);
   TEST_METHOD(WaveSizeTest);
   TEST_METHOD(WaveSizeRangeTest);
+  TEST_METHOD(GroupSharedLimitTest);
+  TEST_METHOD(GroupSharedLimitASTest);
+  TEST_METHOD(GroupSharedLimitMSTest);
+  TEST_METHOD(GroupWaveIndexTest);
   TEST_METHOD(PartialDerivTest);
   TEST_METHOD(DerivativesTest);
   TEST_METHOD(ComputeSampleTest);
@@ -409,6 +294,10 @@ public:
   BEGIN_TEST_METHOD(UnaryHalfOpTest)
   TEST_METHOD_PROPERTY(L"DataSource",
                        L"Table:ShaderOpArithTable.xml#UnaryHalfOpTable")
+  END_TEST_METHOD()
+  BEGIN_TEST_METHOD(IsSpecialFloatHalfOpTest)
+  TEST_METHOD_PROPERTY(
+      L"DataSource", L"Table:ShaderOpArithTable.xml#IsSpecialFloatHalfOpTable")
   END_TEST_METHOD()
   BEGIN_TEST_METHOD(BinaryHalfOpTest)
   TEST_METHOD_PROPERTY(L"DataSource",
@@ -525,22 +414,16 @@ public:
 
   TEST_METHOD(GraphicsRawBufferLdStI16);
   TEST_METHOD(GraphicsRawBufferLdStHalf);
-  TEST_METHOD(IsNormalTest);
 
   BEGIN_TEST_METHOD(PackUnpackTest)
   TEST_METHOD_PROPERTY(L"DataSource",
                        L"Table:ShaderOpArithTable.xml#PackUnpackOpTable")
   END_TEST_METHOD()
 
-  TEST_METHOD(WaveMatrixLoadStoreTests);
-  TEST_METHOD(WaveMatrixScalarTests);
-  TEST_METHOD(WaveMatrixMathTests);
+  dxc::DxCompilerDllLoader m_support;
 
-  dxc::DxcDllSupport m_support;
-
+  std::optional<D3D12SDKSelector> D3D12SDK;
   bool m_D3DInitCompleted = false;
-  bool m_ExperimentalModeEnabled = false;
-  bool m_AgilitySDKEnabled = false;
 
   const float ClearColor[4] = {0.0f, 0.2f, 0.4f, 1.0f};
 
@@ -549,44 +432,16 @@ public:
     if (!m_D3DInitCompleted) {
       m_D3DInitCompleted = true;
 
-      HMODULE hRuntime = LoadLibraryW(L"d3d12.dll");
-      if (hRuntime == NULL)
-        return false;
-      // Do not: FreeLibrary(hRuntime);
-      // If we actually free the library, it defeats the purpose of
-      // EnableAgilitySDK and EnableExperimentalMode.
-
-      HRESULT hr;
-      hr = EnableAgilitySDK(hRuntime);
-      if (FAILED(hr)) {
-        LogCommentFmt(L"Unable to enable Agility SDK - 0x%08x.", hr);
-      } else if (hr == S_FALSE) {
-        LogCommentFmt(L"Agility SDK not enabled.");
-      } else {
-        LogCommentFmt(L"Agility SDK enabled.");
-      }
-
-      hr = EnableExperimentalMode(hRuntime);
-      if (FAILED(hr)) {
-        LogCommentFmt(L"Unable to enable shader experimental mode - 0x%08x.",
-                      hr);
-      } else if (hr == S_FALSE) {
-        LogCommentFmt(L"Experimental mode not enabled.");
-      } else {
-        LogCommentFmt(L"Experimental mode enabled.");
-      }
-
-      hr = EnableDebugLayer();
-      if (FAILED(hr)) {
-        LogCommentFmt(L"Unable to enable debug layer - 0x%08x.", hr);
-      } else if (hr == S_FALSE) {
-        LogCommentFmt(L"Debug layer not enabled.");
-      } else {
-        LogCommentFmt(L"Debug layer enabled.");
-      }
+      D3D12SDK = D3D12SDKSelector();
     }
 
     return true;
+  }
+
+  bool createDevice(ID3D12Device **D3DDevice,
+                    D3D_SHADER_MODEL TestModel = D3D_SHADER_MODEL_6_0,
+                    bool SkipUnsupported = true) {
+    return D3D12SDK->createDevice(D3DDevice, TestModel, SkipUnsupported);
   }
 
   std::wstring DxcBlobToWide(IDxcBlob *pBlob) {
@@ -636,42 +491,6 @@ public:
 
   // Do not remove the following line - it is used by TranslateExecutionTest.py
   // MARKER: ExecutionTest/DxilConf Shared Implementation Start
-
-  // This is defined in d3d.h for Windows 10 Anniversary Edition SDK, but we
-  // only require the Windows 10 SDK.
-  typedef enum D3D_SHADER_MODEL {
-    D3D_SHADER_MODEL_5_1 = 0x51,
-    D3D_SHADER_MODEL_6_0 = 0x60,
-    D3D_SHADER_MODEL_6_1 = 0x61,
-    D3D_SHADER_MODEL_6_2 = 0x62,
-    D3D_SHADER_MODEL_6_3 = 0x63,
-    D3D_SHADER_MODEL_6_4 = 0x64,
-    D3D_SHADER_MODEL_6_5 = 0x65,
-    D3D_SHADER_MODEL_6_6 = 0x66,
-    D3D_SHADER_MODEL_6_7 = 0x67,
-    D3D_SHADER_MODEL_6_8 = 0x68,
-    D3D_SHADER_MODEL_6_9 = 0x69,
-  } D3D_SHADER_MODEL;
-
-  static const D3D_SHADER_MODEL HIGHEST_SHADER_MODEL = D3D_SHADER_MODEL_6_9;
-
-  bool UseDxbc() {
-#ifdef _HLK_CONF
-    return false;
-#else
-    return GetTestParamBool(L"DXBC");
-#endif
-  }
-
-  bool UseWarpByDefault() {
-#ifdef _HLK_CONF
-    return false;
-#else
-    return true;
-#endif
-  }
-
-  bool UseDebugIfaces() { return true; }
 
   bool SaveImages() { return GetTestParamBool(L"SaveImages"); }
 
@@ -747,64 +566,6 @@ public:
 
   template <class Ty> const wchar_t *BasicShaderModelTest_GetFormatString();
 
-  CComPtr<ID3D12Device>
-  WaveMatrixTestCommonSetup(std::vector<int> &dimMs, std::vector<int> &dimNs,
-                            std::shared_ptr<st::ShaderOpSet> &shaderOpSet) {
-    WEX::TestExecution::SetVerifyOutput verifySettings(
-        WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
-
-    CComPtr<ID3D12Device> pDevice;
-    D3D_SHADER_MODEL model = D3D_SHADER_MODEL_6_9;
-
-    if (!CreateDevice(&pDevice, model)) {
-      return nullptr;
-    }
-
-    if (!DoesDeviceSupportWaveMatrix(pDevice)) {
-      LogCommentFmt(L"WaveMatrix not supported on this device.");
-      WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-      return nullptr;
-    }
-
-    CComPtr<IStream> pStream;
-    ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
-
-    shaderOpSet = std::make_shared<st::ShaderOpSet>();
-    st::ParseShaderOpSetFromStream(pStream, shaderOpSet.get());
-
-    dimMs = {16, 64};
-    dimNs = {16, 64};
-
-    std::wstring split;
-
-    // Parse DimM
-    WEX::Common::String dimMList;
-    WEX::TestExecution::RuntimeParameters::TryGetValue(L"Wmma_DimM", dimMList);
-
-    if (!dimMList.IsEmpty()) {
-      dimMs.clear();
-      wstringstream ss((const wchar_t *)dimMList);
-
-      while (std::getline(ss, split, L',')) {
-        dimMs.emplace_back(std::stoi(split));
-      }
-    }
-
-    // Parse DimN
-    WEX::Common::String dimNList;
-    WEX::TestExecution::RuntimeParameters::TryGetValue(L"Wmma_DimN", dimNList);
-    if (!dimNList.IsEmpty()) {
-      dimNs.clear();
-      wstringstream ss((const wchar_t *)dimNList);
-
-      while (std::getline(ss, split, L',')) {
-        dimNs.emplace_back(std::stoi(split));
-      }
-    }
-
-    return pDevice;
-  }
-
   void CompileFromText(LPCSTR pText, LPCWSTR pEntryPoint,
                        LPCWSTR pTargetProfile, ID3DBlob **ppBlob,
                        LPCWSTR *pOptions = nullptr, int numOptions = 0) {
@@ -859,7 +620,7 @@ public:
     CComPtr<ID3DBlob> pComputeShader;
 
     // Load and compile shaders.
-    if (UseDxbc()) {
+    if (useDxbc()) {
 #ifndef _HLK_CONF
       DXBCFromText(pShader, L"main", pTargetProfile, &pComputeShader);
 #endif
@@ -875,103 +636,6 @@ public:
 
     VERIFY_SUCCEEDED(pDevice->CreateComputePipelineState(
         &computePsoDesc, IID_PPV_ARGS(ppComputeState)));
-  }
-
-  bool CreateDevice(ID3D12Device **ppDevice,
-                    D3D_SHADER_MODEL testModel = D3D_SHADER_MODEL_6_0,
-                    bool skipUnsupported = true) {
-    if (testModel > HIGHEST_SHADER_MODEL) {
-      UINT minor = (UINT)testModel & 0x0f;
-      LogCommentFmt(L"Installed SDK does not support "
-                    L"shader model 6.%1u",
-                    minor);
-
-      if (skipUnsupported) {
-        WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-      }
-
-      return false;
-    }
-    CComPtr<IDXGIFactory4> factory;
-    CComPtr<ID3D12Device> pDevice;
-
-    *ppDevice = nullptr;
-
-    VERIFY_SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-    if (GetTestParamUseWARP(UseWarpByDefault())) {
-      CComPtr<IDXGIAdapter> warpAdapter;
-      VERIFY_SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter)));
-      HRESULT createHR = D3D12CreateDevice(warpAdapter, D3D_FEATURE_LEVEL_11_0,
-                                           IID_PPV_ARGS(&pDevice));
-      if (FAILED(createHR)) {
-        LogCommentFmt(L"The available version of WARP does not support d3d12.");
-
-        if (skipUnsupported) {
-          WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-        }
-
-        return false;
-      }
-    } else {
-      CComPtr<IDXGIAdapter1> hardwareAdapter;
-      WEX::Common::String AdapterValue;
-      HRESULT hr = WEX::TestExecution::RuntimeParameters::TryGetValue(
-          L"Adapter", AdapterValue);
-      if (SUCCEEDED(hr)) {
-        st::GetHardwareAdapter(factory, AdapterValue, &hardwareAdapter);
-      } else {
-        WEX::Logging::Log::Comment(
-            L"Using default hardware adapter with D3D12 support.");
-      }
-
-      VERIFY_SUCCEEDED(D3D12CreateDevice(
-          hardwareAdapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice)));
-    }
-    // retrieve adapter information
-    LUID adapterID = pDevice->GetAdapterLuid();
-    CComPtr<IDXGIAdapter> adapter;
-    factory->EnumAdapterByLuid(adapterID, IID_PPV_ARGS(&adapter));
-    DXGI_ADAPTER_DESC AdapterDesc;
-    VERIFY_SUCCEEDED(adapter->GetDesc(&AdapterDesc));
-    LogCommentFmt(L"Using Adapter:%s", AdapterDesc.Description);
-
-    if (pDevice == nullptr)
-      return false;
-
-    if (!UseDxbc()) {
-      // Check for DXIL support.
-      typedef struct D3D12_FEATURE_DATA_SHADER_MODEL {
-        D3D_SHADER_MODEL HighestShaderModel;
-      } D3D12_FEATURE_DATA_SHADER_MODEL;
-      const UINT D3D12_FEATURE_SHADER_MODEL = 7;
-      D3D12_FEATURE_DATA_SHADER_MODEL SMData;
-      SMData.HighestShaderModel = testModel;
-      if (FAILED(pDevice->CheckFeatureSupport(
-              (D3D12_FEATURE)D3D12_FEATURE_SHADER_MODEL, &SMData,
-              sizeof(SMData))) ||
-          SMData.HighestShaderModel < testModel) {
-        UINT minor = (UINT)testModel & 0x0f;
-        LogCommentFmt(L"The selected device does not support "
-                      L"shader model 6.%1u",
-                      minor);
-
-        if (skipUnsupported) {
-          WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-        }
-
-        return false;
-      }
-    }
-
-    if (UseDebugIfaces()) {
-      CComPtr<ID3D12InfoQueue> pInfoQueue;
-      if (SUCCEEDED(pDevice->QueryInterface(&pInfoQueue))) {
-        pInfoQueue->SetMuteDebugOutput(FALSE);
-      }
-    }
-
-    *ppDevice = pDevice.Detach();
-    return true;
   }
 
   void CreateGraphicsCommandQueue(ID3D12Device *pDevice,
@@ -1003,7 +667,7 @@ public:
     CComPtr<ID3DBlob> vertexShader;
     CComPtr<ID3DBlob> pixelShader;
 
-    if (UseDxbc()) {
+    if (useDxbc()) {
 #ifndef _HLK_CONF
       DXBCFromText(pShaders, L"VSMain", L"vs_6_0", &vertexShader);
       DXBCFromText(pShaders, L"PSMain", L"ps_6_0", &pixelShader);
@@ -1113,7 +777,6 @@ public:
     }
   }
 
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
   // Copy common fields from desc0 to desc1 and zero out the new one
   void CopyDesc0ToDesc1(D3D12_RESOURCE_DESC1 &desc1,
                         const D3D12_RESOURCE_DESC &desc0) {
@@ -1129,7 +792,6 @@ public:
     desc1.Flags = desc0.Flags;
     desc1.SamplerFeedbackMipRegion = {};
   }
-#endif
 
   // Create resources for the given <resDesc> described main resource
   // creating and returning the resource, the upload resource,
@@ -1163,7 +825,6 @@ public:
                                    nullptr, nullptr, &uploadBufferDesc.Width);
     uploadBufferDesc.Height = 1;
 
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
     if (castFormat) {
       CComPtr<ID3D12Device10> pDevice10;
       // Copy resDesc0 to resDesc1 zeroing anything new
@@ -1175,11 +836,7 @@ public:
           &defaultHeapProperties, D3D12_HEAP_FLAG_NONE, &resDesc1,
           D3D12_BARRIER_LAYOUT_COPY_DEST, nullptr, nullptr, 1, castFormat,
           IID_PPV_ARGS(&pResource)));
-    } else
-#else
-    UNREFERENCED_PARAMETER(castFormat);
-#endif
-    {
+    } else {
       VERIFY_SUCCEEDED(pDevice->CreateCommittedResource(
           &defaultHeapProperties, D3D12_HEAP_FLAG_NONE, &resDesc,
           D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&pResource)));
@@ -1491,234 +1148,11 @@ public:
     *ppVertexBuffer = pVertexBuffer.Detach();
   }
 
-  // Requires Anniversary Edition headers, so simplifying things for current
-  // setup.
-  const UINT D3D12_FEATURE_D3D12_OPTIONS1 = 8;
-  struct D3D12_FEATURE_DATA_D3D12_OPTIONS1 {
-    BOOL WaveOps;
-    UINT WaveLaneCountMin;
-    UINT WaveLaneCountMax;
-    UINT TotalLaneCount;
-    BOOL ExpandedComputeResourceStates;
-    BOOL Int64ShaderOps;
-  };
-
-  bool IsDeviceBasicAdapter(ID3D12Device *pDevice) {
-    CComPtr<IDXGIFactory4> factory;
-    VERIFY_SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-    LUID adapterID = pDevice->GetAdapterLuid();
-    CComPtr<IDXGIAdapter1> adapter;
-    factory->EnumAdapterByLuid(adapterID, IID_PPV_ARGS(&adapter));
-    DXGI_ADAPTER_DESC1 AdapterDesc;
-    VERIFY_SUCCEEDED(adapter->GetDesc1(&AdapterDesc));
-    return (AdapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ||
-           (AdapterDesc.VendorId == 0x1414 &&
-            (AdapterDesc.DeviceId == 0x8c || AdapterDesc.DeviceId == 0x8d));
-  }
-
-  bool DoesDeviceSupportInt64(ID3D12Device *pDevice) {
-    D3D12_FEATURE_DATA_D3D12_OPTIONS1 O;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS1, &O, sizeof(O))))
-      return false;
-    return O.Int64ShaderOps != FALSE;
-  }
-
-  bool DoesDeviceSupportDouble(ID3D12Device *pDevice) {
-    D3D12_FEATURE_DATA_D3D12_OPTIONS O;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS, &O, sizeof(O))))
-      return false;
-    return O.DoublePrecisionFloatShaderOps != FALSE;
-  }
-
-  bool DoesDeviceSupportWaveOps(ID3D12Device *pDevice) {
-    D3D12_FEATURE_DATA_D3D12_OPTIONS1 O;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS1, &O, sizeof(O))))
-      return false;
-    return O.WaveOps != FALSE;
-  }
-
-  bool DoesDeviceSupportBarycentrics(ID3D12Device *pDevice) {
-    D3D12_FEATURE_DATA_D3D12_OPTIONS3 O;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS3, &O, sizeof(O))))
-      return false;
-    return O.BarycentricsSupported != FALSE;
-  }
-
-  bool DoesDeviceSupportNative16bitOps(ID3D12Device *pDevice) {
-    D3D12_FEATURE_DATA_D3D12_OPTIONS4 O;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS4, &O, sizeof(O))))
-      return false;
-    return O.Native16BitShaderOpsSupported != FALSE;
-  }
-
-  bool DoesDeviceSupportMeshShaders(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_VB) && WDK_NTDDI_VERSION >= NTDDI_WIN10_VB
-    D3D12_FEATURE_DATA_D3D12_OPTIONS7 O7;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS7, &O7, sizeof(O7))))
-      return false;
-    return O7.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportRayTracing(ID3D12Device *pDevice) {
-#if WDK_NTDDI_VERSION > NTDDI_WIN10_RS4
-    D3D12_FEATURE_DATA_D3D12_OPTIONS5 O5;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS5, &O5, sizeof(O5))))
-      return false;
-    return O5.RaytracingTier != D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportMeshAmpDerivatives(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_FE) && WDK_NTDDI_VERSION >= NTDDI_WIN10_FE
-    D3D12_FEATURE_DATA_D3D12_OPTIONS7 O7;
-    D3D12_FEATURE_DATA_D3D12_OPTIONS9 O9;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS7, &O7, sizeof(O7))) ||
-        FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS9, &O9, sizeof(O9))))
-      return false;
-    return O7.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED &&
-           O9.DerivativesInMeshAndAmplificationShadersSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportTyped64Atomics(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_FE) && WDK_NTDDI_VERSION >= NTDDI_WIN10_FE
-    D3D12_FEATURE_DATA_D3D12_OPTIONS9 O9;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS9, &O9, sizeof(O9))))
-      return false;
-    return O9.AtomicInt64OnTypedResourceSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportHeap64Atomics(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_CO) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CO
-    D3D12_FEATURE_DATA_D3D12_OPTIONS11 O11;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS11, &O11, sizeof(O11))))
-      return false;
-    return O11.AtomicInt64OnDescriptorHeapResourceSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportShared64Atomics(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_FE) && WDK_NTDDI_VERSION >= NTDDI_WIN10_FE
-    D3D12_FEATURE_DATA_D3D12_OPTIONS9 O9;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS9, &O9, sizeof(O9))))
-      return false;
-    return O9.AtomicInt64OnGroupSharedSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportWaveMatrix(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_FE) && WDK_NTDDI_VERSION >= NTDDI_WIN10_FE
-    D3D12_FEATURE_DATA_D3D12_OPTIONS9 O9;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS9, &O9, sizeof(O9))))
-      return false;
-    return O9.WaveMMATier >= D3D12_WAVE_MMA_TIER_1_0;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportAdvancedTexOps(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
-    D3D12_FEATURE_DATA_D3D12_OPTIONS14 O14;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS14, &O14, sizeof(O14))))
-      return false;
-    return O14.AdvancedTextureOpsSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportWritableMSAA(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
-    D3D12_FEATURE_DATA_D3D12_OPTIONS14 O14;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS14, &O14, sizeof(O14))))
-      return false;
-    return O14.WriteableMSAATexturesSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportEnhancedBarriers(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
-    D3D12_FEATURE_DATA_D3D12_OPTIONS12 O12;
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS12, &O12, sizeof(O12))))
-      return false;
-    return O12.EnhancedBarriersSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool DoesDeviceSupportRelaxedFormatCasting(ID3D12Device *pDevice) {
-#if defined(NTDDI_WIN10_CU) && WDK_NTDDI_VERSION >= NTDDI_WIN10_CU
-    D3D12_FEATURE_DATA_D3D12_OPTIONS12 O12;
-    if (!DoesDeviceSupportEnhancedBarriers(pDevice))
-      return false;
-
-    if (FAILED(pDevice->CheckFeatureSupport(
-            (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS12, &O12, sizeof(O12))))
-      return false;
-    return O12.RelaxedFormatCastingSupported != FALSE;
-#else
-    UNREFERENCED_PARAMETER(pDevice);
-    return false;
-#endif
-  }
-
-  bool IsFallbackPathEnabled() {
-    // Enable fallback paths with: /p:"EnableFallback=1"
-    UINT EnableFallbackValue = 0;
-    WEX::TestExecution::RuntimeParameters::TryGetValue(L"EnableFallback",
-                                                       EnableFallbackValue);
-    return EnableFallbackValue != 0;
-  }
-
 #ifndef _HLK_CONF
   void DXBCFromText(LPCSTR pText, LPCWSTR pEntryPoint, LPCWSTR pTargetProfile,
                     ID3DBlob **ppBlob) {
-    CW2A pEntryPointA(pEntryPoint, CP_UTF8);
-    CW2A pTargetProfileA(pTargetProfile, CP_UTF8);
+    CW2A pEntryPointA(pEntryPoint);
+    CW2A pTargetProfileA(pTargetProfile);
     CComPtr<ID3DBlob> pErrors;
     D3D_SHADER_MACRO d3dMacro[2];
     ZeroMemory(d3dMacro, sizeof(d3dMacro));
@@ -1728,183 +1162,12 @@ public:
         D3DCompile(pText, strlen(pText), "hlsl.hlsl", d3dMacro, nullptr,
                    pEntryPointA, pTargetProfileA, 0, 0, ppBlob, &pErrors);
     if (pErrors != nullptr) {
-      CA2W errors((char *)pErrors->GetBufferPointer(), CP_ACP);
+      CA2W errors((char *)pErrors->GetBufferPointer());
       LogCommentFmt(L"Compilation failure: %s", errors.m_szBuffer);
     }
     VERIFY_SUCCEEDED(hr);
   }
 #endif
-
-  HRESULT EnableDebugLayer() {
-    // The debug layer does net yet validate DXIL programs that require
-    // rewriting, but basic logging should work properly.
-    HRESULT hr = S_FALSE;
-    if (UseDebugIfaces()) {
-      CComPtr<ID3D12Debug> debugController;
-      hr = D3D12GetDebugInterface(IID_PPV_ARGS(&debugController));
-      if (SUCCEEDED(hr)) {
-        debugController->EnableDebugLayer();
-        hr = S_OK;
-      }
-    }
-    return hr;
-  }
-
-  static std::wstring GetModuleName() {
-    wchar_t moduleName[MAX_PATH + 1] = {0};
-    DWORD length = GetModuleFileNameW(NULL, moduleName, MAX_PATH);
-    if (length == 0 || length == MAX_PATH) {
-      return std::wstring(); // Error condition
-    }
-    return std::wstring(moduleName, length);
-  }
-
-  static std::wstring ComputeSDKFullPath(std::wstring SDKPath) {
-    std::wstring modulePath = GetModuleName();
-    size_t pos = modulePath.rfind('\\');
-    if (pos == std::wstring::npos)
-      return SDKPath;
-    if (SDKPath.substr(0, 2) != L".\\")
-      return SDKPath;
-    return modulePath.substr(0, pos) + SDKPath.substr(1);
-  }
-
-  static UINT GetD3D12SDKVersion(std::wstring SDKPath) {
-    // Try to automatically get the D3D12SDKVersion from the DLL
-    UINT SDKVersion = 0;
-    std::wstring D3DCorePath = ComputeSDKFullPath(SDKPath);
-    D3DCorePath.append(L"D3D12Core.dll");
-    HMODULE hCore = LoadLibraryW(D3DCorePath.c_str());
-    if (hCore) {
-      if (UINT *pSDKVersion = (UINT *)GetProcAddress(hCore, "D3D12SDKVersion"))
-        SDKVersion = *pSDKVersion;
-      FreeModule(hCore);
-    }
-    return SDKVersion;
-  }
-
-  static HRESULT EnableAgilitySDK(HMODULE hRuntime, UINT SDKVersion,
-                                  LPCWSTR SDKPath) {
-    D3D12GetInterfaceFn pD3D12GetInterface =
-        (D3D12GetInterfaceFn)GetProcAddress(hRuntime, "D3D12GetInterface");
-    CComPtr<ID3D12SDKConfiguration> pD3D12SDKConfiguration;
-    IFR(pD3D12GetInterface(CLSID_D3D12SDKConfiguration,
-                           IID_PPV_ARGS(&pD3D12SDKConfiguration)));
-    IFR(pD3D12SDKConfiguration->SetSDKVersion(SDKVersion, CW2A(SDKPath)));
-
-    // Currently, it appears that the SetSDKVersion will succeed even when
-    // D3D12Core is not found, or its version doesn't match.  When that's the
-    // case, will cause a failure in the very next thing that actually requires
-    // D3D12Core.dll to be loaded instead.  So, we attempt to clear experimental
-    // features next, which is a valid use case and a no-op at this point.  This
-    // requires D3D12Core to be loaded.  If this fails, we know the AgilitySDK
-    // setting actually failed.
-    D3D12EnableExperimentalFeaturesFn pD3D12EnableExperimentalFeatures =
-        (D3D12EnableExperimentalFeaturesFn)GetProcAddress(
-            hRuntime, "D3D12EnableExperimentalFeatures");
-    if (pD3D12EnableExperimentalFeatures == nullptr) {
-      // If this failed, D3D12 must be too old for AgilitySDK.  But if that's
-      // the case, creating D3D12SDKConfiguration should have failed.  So while
-      // this case shouldn't be hit, fail if it is.
-      return HRESULT_FROM_WIN32(GetLastError());
-    }
-    return pD3D12EnableExperimentalFeatures(0, nullptr, nullptr, nullptr);
-  }
-
-  static HRESULT EnableExperimentalShaderModels(HMODULE hRuntime) {
-    D3D12EnableExperimentalFeaturesFn pD3D12EnableExperimentalFeatures =
-        (D3D12EnableExperimentalFeaturesFn)GetProcAddress(
-            hRuntime, "D3D12EnableExperimentalFeatures");
-    if (pD3D12EnableExperimentalFeatures == nullptr) {
-      return HRESULT_FROM_WIN32(GetLastError());
-    }
-    return pD3D12EnableExperimentalFeatures(1, &D3D12ExperimentalShaderModelsID,
-                                            nullptr, nullptr);
-  }
-
-  static HRESULT EnableExperimentalShaderModels() {
-    HMODULE hRuntime = LoadLibraryW(L"d3d12.dll");
-    if (hRuntime == NULL)
-      return E_FAIL;
-    return EnableExperimentalShaderModels(hRuntime);
-  }
-
-  HRESULT EnableAgilitySDK(HMODULE hRuntime) {
-    // D3D12SDKVersion > 1 will use provided version, otherwise, auto-detect.
-    // D3D12SDKVersion == 1 means fail if we can't auto-detect.
-    UINT SDKVersion = 0;
-    WEX::TestExecution::RuntimeParameters::TryGetValue(L"D3D12SDKVersion",
-                                                       SDKVersion);
-
-    // SDKPath must be relative path from .exe, which means relative to
-    // TE.exe location, and must start with ".\\", such as with the
-    // default: ".\\D3D12\\"
-    WEX::Common::String SDKPath;
-    if (SUCCEEDED(WEX::TestExecution::RuntimeParameters::TryGetValue(
-            L"D3D12SDKPath", SDKPath))) {
-      // Make sure path ends in backslash
-      if (!SDKPath.IsEmpty() && SDKPath.Right(1) != "\\") {
-        SDKPath.Append("\\");
-      }
-    }
-    if (SDKPath.IsEmpty()) {
-      SDKPath = L".\\D3D12\\";
-    }
-
-    bool mustFind = SDKVersion > 0;
-    if (SDKVersion <= 1) {
-      // lookup version from D3D12Core.dll
-      SDKVersion = GetD3D12SDKVersion((LPCWSTR)SDKPath);
-      if (mustFind && SDKVersion == 0) {
-        LogErrorFmt(L"Agility SDK not found in relative path: %s",
-                    (LPCWSTR)SDKPath);
-        return E_FAIL;
-      }
-    }
-
-    // Not found, not asked for.
-    if (SDKVersion == 0)
-      return S_FALSE;
-
-    HRESULT hr = EnableAgilitySDK(hRuntime, SDKVersion, (LPCWSTR)SDKPath);
-    if (FAILED(hr)) {
-      // If SDKVersion provided, fail if not successful.
-      // 1 means we should find it, and fill in the version automatically.
-      if (mustFind) {
-        LogErrorFmt(L"Failed to set Agility SDK version %d at path: %s",
-                    SDKVersion, (LPCWSTR)SDKPath);
-        return hr;
-      }
-      return S_FALSE;
-    }
-    if (hr == S_OK) {
-      LogCommentFmt(L"Agility SDK version set to: %d", SDKVersion);
-      m_AgilitySDKEnabled = true;
-    }
-    return hr;
-  }
-
-  HRESULT EnableExperimentalMode(HMODULE hRuntime) {
-    if (m_ExperimentalModeEnabled) {
-      return S_OK;
-    }
-
-#ifdef _FORCE_EXPERIMENTAL_SHADERS
-    bool bExperimentalShaderModels = true;
-#else
-    bool bExperimentalShaderModels = GetTestParamBool(L"ExperimentalShaders");
-#endif // _FORCE_EXPERIMENTAL_SHADERS
-
-    HRESULT hr = S_FALSE;
-    if (bExperimentalShaderModels) {
-      hr = EnableExperimentalShaderModels(hRuntime);
-      if (SUCCEEDED(hr)) {
-        m_ExperimentalModeEnabled = true;
-      }
-    }
-
-    return hr;
-  }
 
   struct FenceObj {
     HANDLE m_fenceEvent = NULL;
@@ -1925,20 +1188,6 @@ public:
     if (pObj->m_fenceEvent == nullptr) {
       VERIFY_SUCCEEDED(HRESULT_FROM_WIN32(GetLastError()));
     }
-  }
-
-  void ReadHlslDataIntoNewStream(LPCWSTR relativePath, IStream **ppStream) {
-    VERIFY_SUCCEEDED(m_support.Initialize());
-    CComPtr<IDxcLibrary> pLibrary;
-    CComPtr<IDxcBlobEncoding> pBlob;
-    CComPtr<IStream> pStream;
-    std::wstring path = GetPathToHlslDataFile(relativePath, HLSLDATAFILEPARAM,
-                                              DEFAULT_EXEC_TEST_DIR);
-    VERIFY_SUCCEEDED(m_support.CreateInstance(CLSID_DxcLibrary, &pLibrary));
-    VERIFY_SUCCEEDED(
-        pLibrary->CreateBlobFromFile(path.c_str(), nullptr, &pBlob));
-    VERIFY_SUCCEEDED(pLibrary->CreateStreamFromBlobReadOnly(pBlob, &pStream));
-    *ppStream = pStream.Detach();
   }
 
   void RecordRenderAndReadback(ID3D12GraphicsCommandList *pList,
@@ -2445,26 +1694,18 @@ TEST_F(ExecutionTest, LifetimeIntrinsicTest) {
   static const int DispatchGroupCount = 1;
 
   CComPtr<ID3D12Device> pDevice;
-  bool bSM_6_6_Supported = CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6, false);
+  bool bSM_6_6_Supported = createDevice(&pDevice, D3D_SHADER_MODEL_6_6, false);
   bool bSM_6_3_Supported = bSM_6_6_Supported;
   if (!bSM_6_6_Supported) {
     // Try 6.3 for downlevel DXR case
-    bSM_6_3_Supported = CreateDevice(&pDevice, D3D_SHADER_MODEL_6_3, false);
+    bSM_6_3_Supported = createDevice(&pDevice, D3D_SHADER_MODEL_6_3, false);
   }
   if (!bSM_6_3_Supported) {
     // Otherwise, 6.0 better be supported for compute case
-    VERIFY_IS_TRUE(CreateDevice(&pDevice, D3D_SHADER_MODEL_6_0, false));
+    VERIFY_IS_TRUE(createDevice(&pDevice, D3D_SHADER_MODEL_6_0, false));
   }
   bool bDXRSupported =
-      bSM_6_3_Supported && DoesDeviceSupportRayTracing(pDevice);
-
-  if (GetTestParamUseWARP(UseWarpByDefault()) ||
-      IsDeviceBasicAdapter(pDevice)) {
-    WEX::Logging::Log::Comment(
-        L"WARP has a known issue with LifetimeIntrinsicTest.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
+      bSM_6_3_Supported && doesDeviceSupportRayTracing(pDevice);
 
   if (!bSM_6_6_Supported) {
     WEX::Logging::Log::Comment(
@@ -2570,7 +1811,7 @@ TEST_F(ExecutionTest, BasicComputeTest) {
   static const int DispatchGroupCount = 1;
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
   std::vector<uint32_t> values;
@@ -2629,7 +1870,7 @@ TEST_F(ExecutionTest, BasicTriangleTest) {
       "  return 1; //input.color;\r\n"
       "};\r\n";
 
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
   struct BasicTestChecker {
@@ -2773,10 +2014,10 @@ TEST_F(ExecutionTest, Int64Test) {
   static const int DispatchGroupCount = 1;
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  if (!DoesDeviceSupportInt64(pDevice)) {
+  if (!doesDeviceSupportInt64(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
     return;
@@ -2798,7 +2039,7 @@ TEST_F(ExecutionTest, SignTest) {
                                 "}";
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
   const uint32_t neg1 = (uint32_t)-1;
@@ -2819,7 +2060,7 @@ TEST_F(ExecutionTest, SignTest) {
 TEST_F(ExecutionTest, WaveIntrinsicsDDITest) {
 #ifndef _HLK_CONF
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
   D3D12_FEATURE_DATA_D3D12_OPTIONS1 O;
   if (FAILED(pDevice->CheckFeatureSupport(
@@ -2919,10 +2160,10 @@ TEST_F(ExecutionTest, WaveIntrinsicsTest) {
   static const int DispatchGroupCount = 1;
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Comment(L"Device does not support wave operations.");
     return;
@@ -2946,7 +2187,7 @@ TEST_F(ExecutionTest, WaveIntrinsicsTest) {
   CComPtr<ID3D12DescriptorHeap> pUavHeap;
   CComPtr<ID3D12CommandAllocator> pCommandAllocator;
   FenceObj FO;
-  bool dxbc = UseDxbc();
+  bool dxbc = useDxbc();
 
   const size_t valueSizeInBytes = values.size() * sizeof(PerThreadData);
   CreateComputeCommandQueue(pDevice, L"WaveIntrinsicsTest Command Queue",
@@ -3055,7 +2296,7 @@ TEST_F(ExecutionTest, WaveIntrinsicsTest) {
     }
 
     // Waves should cover 4 threads or more.
-    LogCommentFmt(L"Found %u distinct lane ids: %u", firstLaneIds.size());
+    LogCommentFmt(L"Found %u distinct lane ids", firstLaneIds.size());
     if (!dxbc) {
       VERIFY_IS_GREATER_THAN_OR_EQUAL(values.size() / 4, firstLaneIds.size());
     }
@@ -3277,9 +2518,9 @@ TEST_F(ExecutionTest, WaveIntrinsicsInPSTest) {
   CComPtr<ID3D12Resource> pVertexBuffer;
   D3D12_VERTEX_BUFFER_VIEW vertexBufferView;
 
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Comment(L"Device does not support wave operations.");
     return;
@@ -3334,7 +2575,7 @@ TEST_F(ExecutionTest, WaveIntrinsicsInPSTest) {
 
   CreateVertexBuffer(pDevice, vertices, &pVertexBuffer, &vertexBufferView);
 
-  bool dxbc = UseDxbc();
+  bool dxbc = useDxbc();
 
   // Set up UAV resource.
   std::vector<PerPixelData> values;
@@ -3596,12 +2837,6 @@ TEST_F(ExecutionTest, WaveIntrinsicsInPSTest) {
   }
 }
 
-struct ShaderOpTestResult {
-  st::ShaderOp *ShaderOp;
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet;
-  std::shared_ptr<st::ShaderOpTest> Test;
-};
-
 struct SPrimitives {
   float f_float;
   float f_float2;
@@ -3609,87 +2844,19 @@ struct SPrimitives {
   float f_float2_o;
 };
 
-std::shared_ptr<ShaderOpTestResult>
-RunShaderOpTestAfterParse(ID3D12Device *pDevice, dxc::DxcDllSupport &support,
-                          LPCSTR pName,
-                          st::ShaderOpTest::TInitCallbackFn pInitCallback,
-                          st::ShaderOpTest::TShaderCallbackFn pShaderCallback,
-                          std::shared_ptr<st::ShaderOpSet> ShaderOpSet) {
-  st::ShaderOp *pShaderOp;
-  if (pName == nullptr) {
-    if (ShaderOpSet->ShaderOps.size() != 1) {
-      VERIFY_FAIL(L"Expected a single shader operation.");
-    }
-    pShaderOp = ShaderOpSet->ShaderOps[0].get();
-  } else {
-    pShaderOp = ShaderOpSet->GetShaderOp(pName);
-  }
-  if (pShaderOp == nullptr) {
-    std::string msg = "Unable to find shader op ";
-    msg += pName;
-    msg += "; available ops";
-    const char sep = ':';
-    for (auto &pAvailOp : ShaderOpSet->ShaderOps) {
-      msg += sep;
-      msg += pAvailOp->Name ? pAvailOp->Name : "[n/a]";
-    }
-    CA2W msgWide(msg.c_str());
-    VERIFY_FAIL(msgWide.m_psz);
-  }
-
-  // This won't actually be used since we're supplying the device,
-  // but let's make it consistent.
-  pShaderOp->UseWarpDevice = GetTestParamUseWARP(true);
-
-  std::shared_ptr<st::ShaderOpTest> test = std::make_shared<st::ShaderOpTest>();
-  test->SetDxcSupport(&support);
-  test->SetInitCallback(pInitCallback);
-  test->SetShaderCallback(pShaderCallback);
-  test->SetDevice(pDevice);
-  test->RunShaderOp(pShaderOp);
-
-  std::shared_ptr<ShaderOpTestResult> result =
-      std::make_shared<ShaderOpTestResult>();
-  result->ShaderOpSet = ShaderOpSet;
-  result->Test = test;
-  result->ShaderOp = pShaderOp;
-  return result;
-}
-
-std::shared_ptr<ShaderOpTestResult>
-RunShaderOpTestAfterParse(ID3D12Device *pDevice, dxc::DxcDllSupport &support,
-                          LPCSTR pName,
-                          st::ShaderOpTest::TInitCallbackFn pInitCallback,
-                          std::shared_ptr<st::ShaderOpSet> ShaderOpSet) {
-  return RunShaderOpTestAfterParse(pDevice, support, pName, pInitCallback,
-                                   nullptr, ShaderOpSet);
-}
-
-std::shared_ptr<ShaderOpTestResult>
-RunShaderOpTest(ID3D12Device *pDevice, dxc::DxcDllSupport &support,
-                IStream *pStream, LPCSTR pName,
-                st::ShaderOpTest::TInitCallbackFn pInitCallback) {
-  DXASSERT_NOMSG(pStream != nullptr);
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
-      std::make_shared<st::ShaderOpSet>();
-  st::ParseShaderOpSetFromStream(pStream, ShaderOpSet.get());
-  return RunShaderOpTestAfterParse(pDevice, support, pName, pInitCallback,
-                                   ShaderOpSet);
-}
-
 TEST_F(ExecutionTest, OutOfBoundsTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   // Single operation test at the moment.
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  std::shared_ptr<ShaderOpTestResult> test =
-      RunShaderOpTest(pDevice, m_support, pStream, "OOB", nullptr);
+  std::shared_ptr<st::ShaderOpTestResult> test =
+      st::RunShaderOpTest(pDevice, m_support, pStream, "OOB", nullptr);
   MappedData data;
   // Read back to CPU and examine contents - should get pure red.
   {
@@ -3706,15 +2873,15 @@ TEST_F(ExecutionTest, SaturateTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   // Single operation test at the moment.
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  std::shared_ptr<ShaderOpTestResult> test =
-      RunShaderOpTest(pDevice, m_support, pStream, "Saturate", nullptr);
+  std::shared_ptr<st::ShaderOpTestResult> test =
+      st::RunShaderOpTest(pDevice, m_support, pStream, "Saturate", nullptr);
   MappedData data;
   test->Test->GetReadBackData("U0", &data);
   const float *pValues = (float *)data.data();
@@ -3741,25 +2908,25 @@ void ExecutionTest::BasicTriangleTestSetup(LPCSTR ShaderOpName,
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   // Single operation test at the moment.
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, testModel))
+  if (!createDevice(&pDevice, testModel))
     return;
 
   // As this is used, 6.2 requirement always comes with requiring native 16-bit
   // ops
   if (testModel == D3D_SHADER_MODEL_6_2 &&
-      !DoesDeviceSupportNative16bitOps(pDevice)) {
+      !doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
   }
 
-  std::shared_ptr<ShaderOpTestResult> test =
-      RunShaderOpTest(pDevice, m_support, pStream, ShaderOpName, nullptr);
+  std::shared_ptr<st::ShaderOpTestResult> test =
+      st::RunShaderOpTest(pDevice, m_support, pStream, ShaderOpName, nullptr);
   MappedData data;
   D3D12_RESOURCE_DESC &D = test->ShaderOp->GetResourceByName("RTarget")->Desc;
   UINT width = (UINT)D.Width;
@@ -3891,14 +3058,14 @@ TEST_F(ExecutionTest, PartialDerivTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  std::shared_ptr<ShaderOpTestResult> test =
-      RunShaderOpTest(pDevice, m_support, pStream, "DerivFine", nullptr);
+  std::shared_ptr<st::ShaderOpTestResult> test =
+      st::RunShaderOpTest(pDevice, m_support, pStream, "DerivFine", nullptr);
   MappedData data;
   D3D12_RESOURCE_DESC &D = test->ShaderOp->GetResourceByName("RTarget")->Desc;
   UINT width = (UINT)D.Width;
@@ -3919,13 +3086,13 @@ struct Dispatch {
 };
 
 std::shared_ptr<st::ShaderOpTest> RunDispatch(ID3D12Device *pDevice,
-                                              dxc::DxcDllSupport &support,
+                                              dxc::SpecificDllLoader &support,
                                               st::ShaderOp *pShaderOp,
                                               const Dispatch D) {
   char compilerOptions[256];
 
   std::shared_ptr<st::ShaderOpTest> test = std::make_shared<st::ShaderOpTest>();
-  test->SetDxcSupport(&support);
+  test->SetSpecificDllLoader(&support);
   test->SetInitCallback(nullptr);
   test->SetDevice(pDevice);
 
@@ -3999,10 +3166,10 @@ TEST_F(ExecutionTest, DerivativesTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
@@ -4020,10 +3187,7 @@ TEST_F(ExecutionTest, DerivativesTest) {
                                           {16, 8, 1}, {8, 4, 2},   {10, 10, 1},
                                           {4, 16, 2}, {4, 16, 2}};
 
-  std::vector<Dispatch> badDispatches = {{16, 3, 1}, {2, 16, 1}, {33, 1, 1}};
-
   pShaderOp->UseWarpDevice = GetTestParamUseWARP(true);
-  LPCSTR CS = pShaderOp->CS;
 
   MappedData data;
 
@@ -4044,7 +3208,7 @@ TEST_F(ExecutionTest, DerivativesTest) {
     VerifyDerivResults_CS_AS_MS_66(pPixels, offsetCenter);
   }
 
-  if (DoesDeviceSupportMeshAmpDerivatives(pDevice)) {
+  if (doesDeviceSupportMeshAmpDerivatives(pDevice)) {
     // Disable CS so mesh goes forward
     pShaderOp->CS = nullptr;
 
@@ -4068,19 +3232,6 @@ TEST_F(ExecutionTest, DerivativesTest) {
       VerifyDerivResults_CS_AS_MS_66(pPixels, offsetCenter);
     }
   }
-
-  // Final tests with invalid dispatch size just to make sure they run
-  for (Dispatch &D : badDispatches) {
-    // Test Compute Shader
-    pShaderOp->CS = CS;
-    std::shared_ptr<st::ShaderOpTest> test =
-        RunDispatch(pDevice, m_support, pShaderOp, D);
-
-    if (DoesDeviceSupportMeshAmpDerivatives(pDevice)) {
-      pShaderOp->CS = nullptr;
-      test = RunDispatch(pDevice, m_support, pShaderOp, D);
-    }
-  }
 }
 
 // Verify the results for the quad starting with the given index
@@ -4098,21 +3249,13 @@ TEST_F(ExecutionTest, QuadReadTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
-  if (GetTestParamUseWARP(UseWarpByDefault()) ||
-      IsDeviceBasicAdapter(pDevice)) {
-    WEX::Logging::Log::Comment(
-        L"WARP does not support QuadRead in compute shaders.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support wave operations.");
     return;
   }
@@ -4162,8 +3305,9 @@ TEST_F(ExecutionTest, QuadReadTest) {
 
     // Test Compute Shader
     pShaderOp->CS = CS;
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "QuadRead", nullptr, ShaderOpSet);
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(pDevice, m_support, "QuadRead", nullptr,
+                                      ShaderOpSet);
     MappedData data;
 
     test->Test->GetReadBackData("U0", &data);
@@ -4179,13 +3323,13 @@ TEST_F(ExecutionTest, QuadReadTest) {
     VerifyQuadReadResults(pPixels, 4);
     VerifyQuadReadResults(pPixels, offsetCenter);
 
-    if (DoesDeviceSupportMeshAmpDerivatives(pDevice)) {
+    if (doesDeviceSupportMeshAmpDerivatives(pDevice)) {
       offsetCenter = ((UINT64)(mwidth * mheight * mdepth) / 2) & ~0x3;
 
       // Disable CS so mesh goes forward
       pShaderOp->CS = nullptr;
-      test = RunShaderOpTestAfterParse(pDevice, m_support, "QuadRead", nullptr,
-                                       ShaderOpSet);
+      test = st::RunShaderOpTestAfterParse(pDevice, m_support, "QuadRead",
+                                           nullptr, ShaderOpSet);
       test->Test->GetReadBackData("U1", &data);
       pPixels = (UINT *)data.data();
       // Test first, second and center quads
@@ -4210,25 +3354,36 @@ void VerifySampleResults(const UINT *pPixels, UINT width) {
   UINT ylod = 0;
   // Each pixel contains 4 samples and 4 LOD calculations.
   // 2 of these (called 'left' and 'right') have X values that vary and a
-  // constant Y 2 others (called 'top' and 'bot') have Y values that vary and a
-  // constant X Only of the X variant sample results and one of the Y variant
-  // results are actually reported for the pixel. The other 2 serve as "helpers"
-  // to the other pixels in the quad. On the left side of the quad, the 'left'
-  // samples are reported. Op the top of the quad, the 'top' samples are
-  // reported and so on. The varying coordinate values alternate between zero
-  // and a value whose magnitude increases with the index. As a result, the LOD
-  // level should steadily increas. Due to vagaries of implementation, the same
-  // derivatives in both directions might result in different levels for
+  // constant Y. 2 others (called 'top' and 'bot') have Y values that vary and a
+  // constant X. Only one of the X variant sample results and one of the Y
+  // variant results are actually reported for the pixel. The other 2 serve as
+  // "helpers" to the other pixels in the quad. On the left side of the quad,
+  // the 'left' samples are reported. On the top of the quad, the 'top' samples
+  // are reported and so on. The varying coordinate values alternate between
+  // zero and a value whose magnitude increases with the index. As a result, the
+  // LOD level should steadily increase. Due to vagaries of implementation, the
+  // same derivatives in both directions might result in different levels for
   // different locations in the quad. So only comparisons between sample results
   // and LOD calculations and ensuring that the LOD increased and reaches the
   // max can be tested reliably.
+
+  // The results are stored in quad z-order (top-left (#0), top-right (#1),
+  // bottom-left (#2), bottom-right (#3)) and need to be evaluated as such.
+  // The X-derivative-LOD should not decrease when going from quad pixel #0->#1,
+  // #2->#3, or #3->#0. For #1->#2 the end of the typewriter "line" is reached
+  // and zags left resulting in a smaller x value. So, it is absolutely valid
+  // for the X-derivative-LOD to decrease. Therefore, the test skips
+  // verification of X-derivative-LOD on quad pixel #2.
+
   for (unsigned i = 0; i < width; i++) {
     // CalculateLOD and Sample from texture with mip levels containing LOD index
     // should match
     VERIFY_ARE_EQUAL(pPixels[4 * i + 0], pPixels[4 * i + 1]);
     VERIFY_ARE_EQUAL(pPixels[4 * i + 2], pPixels[4 * i + 3]);
     // Make sure LODs are ever climbing as magnitudes increase
-    VERIFY_IS_TRUE(pPixels[4 * i] >= xlod);
+    if (i % 4 != 2) { // skip X-derivative-LOD verification on quad pixel #2
+      VERIFY_IS_TRUE(pPixels[4 * i] >= xlod);
+    }
     xlod = pPixels[4 * i];
     VERIFY_IS_TRUE(pPixels[4 * i + 2] >= ylod);
     ylod = pPixels[4 * i + 2];
@@ -4242,10 +3397,10 @@ TEST_F(ExecutionTest, ComputeSampleTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
@@ -4293,55 +3448,67 @@ TEST_F(ExecutionTest, ComputeSampleTest) {
   }
 
   // Test 1D compute shader
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "ComputeSample", SampleInitFn, ShaderOpSet);
   MappedData data;
 
   test->Test->GetReadBackData("U0", &data);
   const UINT *pPixels = (UINT *)data.data();
 
-  VerifySampleResults(pPixels, 84 * 4);
+  LogCommentFmt(L"Verifying 1D Compute Shader");
+  // CSMain1D has [NumThreads(336, 1, 1)]
+  VerifySampleResults(pPixels, 336);
 
   // Test 2D compute shader
   pShaderOp->CS = CS2;
 
   test.reset();
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
-                                   SampleInitFn, ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
+                                       SampleInitFn, ShaderOpSet);
 
   test->Test->GetReadBackData("U0", &data);
   pPixels = (UINT *)data.data();
 
+  LogCommentFmt(L"Verifying 2D Compute Shader");
+  // CSMain2D has [NumThreads(84, 4, 3)]
   VerifySampleResults(pPixels, 84 * 4);
 
-  if (DoesDeviceSupportMeshAmpDerivatives(pDevice)) {
+  if (doesDeviceSupportMeshAmpDerivatives(pDevice)) {
     // Disable CS so mesh goes forward
     pShaderOp->CS = nullptr;
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
-                                     SampleInitFn, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
+                                         SampleInitFn, ShaderOpSet);
     test->Test->GetReadBackData("U1", &data);
     pPixels = (UINT *)data.data();
 
+    LogCommentFmt(L"Verifying 1D mesh shader");
+    // MSMain1D has [NumThreads(116, 1, 1)]
     VerifySampleResults(pPixels, 116);
 
     test->Test->GetReadBackData("U2", &data);
     pPixels = (UINT *)data.data();
 
-    VerifySampleResults(pPixels, 84);
+    LogCommentFmt(L"Verifying 1D amplification shader");
+    // ASMain1D has [NumThreads(116, 1, 1)]
+    VerifySampleResults(pPixels, 116);
 
     pShaderOp->AS = AS2;
     pShaderOp->MS = MS2;
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
-                                     SampleInitFn, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "ComputeSample",
+                                         SampleInitFn, ShaderOpSet);
     test->Test->GetReadBackData("U1", &data);
     pPixels = (UINT *)data.data();
 
-    VerifySampleResults(pPixels, 116);
+    LogCommentFmt(L"Verifying 2D mesh shader");
+    // MSMain2D has [NumThreads(42, 2, 1)]
+    VerifySampleResults(pPixels, 42 * 2);
 
     test->Test->GetReadBackData("U2", &data);
     pPixels = (UINT *)data.data();
 
-    VerifySampleResults(pPixels, 84);
+    LogCommentFmt(L"Verifying 2D amplification shader");
+    // ASMain2D has [NumThreads(42, 2, 1)]
+    VerifySampleResults(pPixels, 42 * 2);
   }
 }
 
@@ -4357,18 +3524,18 @@ TEST_F(ExecutionTest, ATOWriteMSAATest) {
 #else
   D3D_SHADER_MODEL sm = D3D_SHADER_MODEL_6_7;
 #endif
-  if (!CreateDevice(&pDevice, sm))
+  if (!createDevice(&pDevice, sm))
     return;
 
 #ifndef WRITEMSAA_FALLBACK
-  if (!DoesDeviceSupportAdvancedTexOps(pDevice)) {
+  if (!doesDeviceSupportAdvancedTexOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support Advanced Texture Operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
   }
 
-  if (!DoesDeviceSupportWritableMSAA(pDevice)) {
+  if (!doesDeviceSupportWritableMSAA(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support Writable MSAA.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
@@ -4623,7 +3790,7 @@ TEST_F(ExecutionTest, ATOProgOffset) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
@@ -4656,18 +3823,18 @@ TEST_F(ExecutionTest, ATOProgOffset) {
     D3D_SHADER_MODEL sm = TestShaderModels[i];
 
     CComPtr<ID3D12Device> pDevice;
-    if (!CreateDevice(&pDevice, sm, /*skipUnsupported*/ false)) {
+    if (!createDevice(&pDevice, sm, /*skipUnsupported*/ false)) {
       LogCommentFmt(L"Device does not support shader model 6.%1u",
                     ((UINT)sm & 0x0f));
       break;
     }
     if (sm >= D3D_SHADER_MODEL_6_7 &&
-        !DoesDeviceSupportAdvancedTexOps(pDevice)) {
+        !doesDeviceSupportAdvancedTexOps(pDevice)) {
       LogCommentFmt(L"Device does not support Advanced Texture Ops");
       break;
     }
 
-    bool bSupportMSASDeriv = DoesDeviceSupportMeshAmpDerivatives(pDevice);
+    bool bSupportMSASDeriv = doesDeviceSupportMeshAmpDerivatives(pDevice);
 
     bool bCheckDerivCS = sm >= D3D_SHADER_MODEL_6_6;
     bool bCheckDerivMSAS = bCheckDerivCS && bSupportMSASDeriv;
@@ -4709,8 +3876,9 @@ TEST_F(ExecutionTest, ATOProgOffset) {
     }
 
     // Test compute shader
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "ProgOffset", SampleInitFn, ShaderOpSet);
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(pDevice, m_support, "ProgOffset",
+                                      SampleInitFn, ShaderOpSet);
     MappedData data;
 
     test->Test->GetReadBackData("U0", &data);
@@ -4719,9 +3887,9 @@ TEST_F(ExecutionTest, ATOProgOffset) {
     // Disable CS so graphics shaders go forward
     pShaderOp->CS = nullptr;
 
-    if (DoesDeviceSupportMeshShaders(pDevice)) {
-      test = RunShaderOpTestAfterParse(pDevice, m_support, "ProgOffset",
-                                       SampleInitFn, ShaderOpSet);
+    if (doesDeviceSupportMeshShaders(pDevice)) {
+      test = st::RunShaderOpTestAfterParse(pDevice, m_support, "ProgOffset",
+                                           SampleInitFn, ShaderOpSet);
 
       // PS
       test->Test->GetReadBackData("U0", &data);
@@ -4738,8 +3906,8 @@ TEST_F(ExecutionTest, ATOProgOffset) {
 
     // Disable MS so PS goes forward
     pShaderOp->MS = nullptr;
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "ProgOffset",
-                                     SampleInitFn, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "ProgOffset",
+                                         SampleInitFn, ShaderOpSet);
 
     test->Test->GetReadBackData("U0", &data);
     VerifyProgOffsetResults((UINT *)data.data(), true);
@@ -4759,13 +3927,13 @@ TEST_F(ExecutionTest, ATOSampleCmpLevelTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_7))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_7))
     return;
 
-  if (!DoesDeviceSupportAdvancedTexOps(pDevice)) {
+  if (!doesDeviceSupportAdvancedTexOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support Advanced Texture Operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -4807,7 +3975,7 @@ TEST_F(ExecutionTest, ATOSampleCmpLevelTest) {
   };
 
   // Test compute shader
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "SampleCmpLevel", SampleInitFn, ShaderOpSet);
   MappedData data;
 
@@ -4821,11 +3989,11 @@ TEST_F(ExecutionTest, ATOSampleCmpLevelTest) {
   for (unsigned i = 0; i < count; i++)
     VERIFY_ARE_EQUAL(pPixels[i], 1U);
 
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     // Disable CS so mesh goes forward
     pShaderOp->CS = nullptr;
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "SampleCmpLevel",
-                                     SampleInitFn, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "SampleCmpLevel",
+                                         SampleInitFn, ShaderOpSet);
 
     test->Test->GetReadBackData("U0", &data);
     pPixels = (UINT *)data.data();
@@ -5248,7 +4416,7 @@ void ExecutionTest::DoRawGatherTest(ID3D12Device *pDevice,
   // formats with the expectation that unsupported cases won't be used by the
   // caller
   DXGI_FORMAT *castableFmt = nullptr;
-  if (DoesDeviceSupportEnhancedBarriers(pDevice))
+  if (doesDeviceSupportEnhancedBarriers(pDevice))
     castableFmt = &viewFormat;
   else
     resFormat = viewFormat;
@@ -5404,11 +4572,11 @@ TEST_F(ExecutionTest, ATORawGather) {
   D3D_SHADER_MODEL sm = D3D_SHADER_MODEL_6_7;
 #endif
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, sm))
+  if (!createDevice(&pDevice, sm))
     return;
 
 #ifndef RAWGATHER_FALLBACK
-  if (!DoesDeviceSupportAdvancedTexOps(pDevice)) {
+  if (!doesDeviceSupportAdvancedTexOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support Advanced Texture Operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -5590,7 +4758,7 @@ TEST_F(ExecutionTest, ATORawGather) {
       &R8G8_UNORM,     &R8G8_SNORM,    &B5G6R5_UNORM, &B5G5R5A1_UNORM,
       &B4G4R4A4_UNORM, &R16_FLOAT};
 
-  bool canCast = DoesDeviceSupportRelaxedFormatCasting(pDevice);
+  bool canCast = doesDeviceSupportRelaxedFormatCasting(pDevice);
   int int32Ct = canCast ? _countof(Int32Textures)
                         : 3; // The first three are already castable to UINT32
 
@@ -5598,7 +4766,7 @@ TEST_F(ExecutionTest, ATORawGather) {
     DoRawGatherTest<uint32_t>(pDevice, Int32Textures[i], DXGI_FORMAT_R32_UINT);
   }
 
-  if (DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (doesDeviceSupportNative16bitOps(pDevice)) {
     int int16Ct = canCast ? _countof(Int16Textures)
                           : 5; // The first five are already castable to UINT16
     for (int i = 0; i < int16Ct; i++) {
@@ -5606,7 +4774,7 @@ TEST_F(ExecutionTest, ATORawGather) {
                                 DXGI_FORMAT_R16_UINT);
     }
   }
-  if (DoesDeviceSupportInt64(pDevice)) {
+  if (doesDeviceSupportInt64(pDevice)) {
     int int64Ct = canCast ? _countof(Int64Textures)
                           : 3; // The first three are already castable to UINT64
     for (int i = 0; i < int64Ct; i++) {
@@ -5634,7 +4802,7 @@ void ExecutionTest::RunBasicShaderModelTest(D3D_SHADER_MODEL shaderModel) {
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, shaderModel)) {
+  if (!createDevice(&pDevice, shaderModel)) {
     return;
   }
 
@@ -5669,7 +4837,7 @@ void ExecutionTest::RunBasicShaderModelTest(D3D_SHADER_MODEL shaderModel) {
                                  sizeof(inputFloatPairs) / (2 * sizeof(float)));
 
   // Run simple shader with double data types
-  if (DoesDeviceSupportDouble(pDevice)) {
+  if (doesDeviceSupportDouble(pDevice)) {
     const char *sTy = "double";
     double inputDoublePairs[] = {1.5891020, -2.8,      3.23e-5,
                                  1 / 3,     181.91621, 14.654978};
@@ -5684,7 +4852,7 @@ void ExecutionTest::RunBasicShaderModelTest(D3D_SHADER_MODEL shaderModel) {
   }
 
   // Run simple shader with int64 types
-  if (DoesDeviceSupportInt64(pDevice)) {
+  if (doesDeviceSupportInt64(pDevice)) {
     const char *sTy = "int64_t";
     int64_t inputInt64Pairs[] = {1, -100, 6814684, -9814810, 654, 1021248900};
     VERIFY_IS_TRUE(sprintf(shader, shaderTemplate, sTy, sTy, sTy) > 0);
@@ -5734,11 +4902,11 @@ void ExecutionTest::RunBasicShaderModelTest(CComPtr<ID3D12Device> pDevice,
   };
 
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryFPOp",
-      // this callbacked is called when the test is creating the resource to run
+      // this callback is called when the test is creating the resource to run
       // the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         UNREFERENCED_PARAMETER(Name);
@@ -6064,178 +5232,6 @@ struct SPackUnpackOpOutUnpacked {
   std::array<uint16_t, 4> outputClampedUint16;
   std::array<int16_t, 4> outputClampedInt16;
 };
-
-// Parameter representation for taef data-driven tests
-struct TableParameter {
-  LPCWSTR m_name;
-  enum TableParameterType {
-    INT8,
-    INT16,
-    INT32,
-    UINT,
-    FLOAT,
-    HALF,
-    DOUBLE,
-    STRING,
-    BOOL,
-    INT8_TABLE,
-    INT16_TABLE,
-    INT32_TABLE,
-    FLOAT_TABLE,
-    HALF_TABLE,
-    DOUBLE_TABLE,
-    STRING_TABLE,
-    UINT8_TABLE,
-    UINT16_TABLE,
-    UINT32_TABLE,
-    BOOL_TABLE
-  };
-  TableParameter(LPCWSTR name, TableParameterType type, bool required)
-      : m_name(name), m_type(type), m_required(required) {}
-  TableParameterType m_type;
-  bool m_required; // required parameter
-  int8_t m_int8;
-  int16_t m_int16;
-  int m_int32;
-  unsigned int m_uint;
-  float m_float;
-  uint16_t m_half; // no such thing as half type in c++. Use int16 instead
-  double m_double;
-  bool m_bool;
-  WEX::Common::String m_str;
-  std::vector<int8_t> m_int8Table;
-  std::vector<int16_t> m_int16Table;
-  std::vector<int> m_int32Table;
-  std::vector<uint8_t> m_uint8Table;
-  std::vector<uint16_t> m_uint16Table;
-  std::vector<unsigned int> m_uint32Table;
-  std::vector<float> m_floatTable;
-  std::vector<uint16_t> m_halfTable; // no such thing as half type in c++
-  std::vector<double> m_doubleTable;
-  std::vector<bool> m_boolTable;
-  std::vector<WEX::Common::String> m_StringTable;
-};
-
-class TableParameterHandler {
-private:
-  HRESULT ParseTableRow();
-
-public:
-  TableParameter *m_table;
-  size_t m_tableSize;
-  TableParameterHandler(TableParameter *pTable, size_t size)
-      : m_table(pTable), m_tableSize(size) {
-    clearTableParameter();
-    VERIFY_SUCCEEDED(ParseTableRow());
-  }
-
-  TableParameter *GetTableParamByName(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &m_table[i];
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  void clearTableParameter() {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      m_table[i].m_int32 = 0;
-      m_table[i].m_uint = 0;
-      m_table[i].m_double = 0;
-      m_table[i].m_bool = false;
-      m_table[i].m_str = WEX::Common::String();
-    }
-  }
-
-  template <class T1> std::vector<T1> *GetDataArray(LPCWSTR name) {
-    return nullptr;
-  }
-
-  template <> std::vector<int> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_int32Table);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<int8_t> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_int8Table);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<int16_t> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_int16Table);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<unsigned int> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_uint32Table);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<float> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_floatTable);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  // TODO: uin16_t may be used to represent two different types when we
-  // introduce uint16
-  template <> std::vector<uint16_t> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_halfTable);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<double> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_doubleTable);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-
-  template <> std::vector<bool> *GetDataArray(LPCWSTR name) {
-    for (size_t i = 0; i < m_tableSize; ++i) {
-      if (_wcsicmp(name, m_table[i].m_name) == 0) {
-        return &(m_table[i].m_boolTable);
-      }
-    }
-    DXASSERT_ARGS(false, "Invalid Table Parameter Name %s", name);
-    return nullptr;
-  }
-};
-
 static TableParameter UnaryFPOpParameters[] = {
     {L"ShaderOp.Target", TableParameter::STRING, true},
     {L"ShaderOp.Text", TableParameter::STRING, true},
@@ -6419,16 +5415,6 @@ static TableParameter TertiaryUint16OpParameters[] = {
     {L"Validation.Tolerance", TableParameter::INT32, true},
 };
 
-static TableParameter WaveMatrixOpParameters[] = {
-    {L"Validation.Type", TableParameter::STRING, true},
-    {L"Validation.Tolerance", TableParameter::DOUBLE, true},
-    {L"ShaderOp.Target", TableParameter::STRING, true},
-    {L"LoadStoreShaderOp.Text", TableParameter::STRING, true},
-    {L"ScalarShaderOp.Text", TableParameter::STRING, true},
-    {L"MathShaderOp.Text", TableParameter::STRING, true},
-    {L"ScalarValidation.Scalar", TableParameter::STRING_TABLE, true},
-};
-
 static TableParameter DotOpParameters[] = {
     {L"ShaderOp.Target", TableParameter::STRING, true},
     {L"ShaderOp.Text", TableParameter::STRING, true},
@@ -6576,381 +5562,6 @@ static TableParameter PackUnpackOpParameters[] = {
     {L"Validation.Input", TableParameter::UINT32_TABLE, true},
 };
 
-static bool IsHexString(PCWSTR str, uint16_t *value) {
-  std::wstring wString(str);
-  wString.erase(std::remove(wString.begin(), wString.end(), L' '),
-                wString.end());
-  LPCWSTR wstr = wString.c_str();
-  if (wcsncmp(wstr, L"0x", 2) == 0 || wcsncmp(wstr, L"0b", 2) == 0) {
-    *value = (uint16_t)wcstol(wstr, NULL, 0);
-    return true;
-  }
-  return false;
-}
-
-static HRESULT ParseDataToFloat(PCWSTR str, float &value) {
-  std::wstring wString(str);
-  wString.erase(std::remove(wString.begin(), wString.end(), L' '),
-                wString.end());
-  wString.erase(std::remove(wString.begin(), wString.end(), L'\n'),
-                wString.end());
-  PCWSTR wstr = wString.data();
-  if (_wcsicmp(wstr, L"NaN") == 0) {
-    value = NAN;
-  } else if (_wcsicmp(wstr, L"-inf") == 0) {
-    value = -(INFINITY);
-  } else if (_wcsicmp(wstr, L"inf") == 0) {
-    value = INFINITY;
-  } else if (_wcsicmp(wstr, L"-denorm") == 0) {
-    value = -(FLT_MIN / 2);
-  } else if (_wcsicmp(wstr, L"denorm") == 0) {
-    value = FLT_MIN / 2;
-  } else if (_wcsicmp(wstr, L"-0.0f") == 0 || _wcsicmp(wstr, L"-0.0") == 0 ||
-             _wcsicmp(wstr, L"-0") == 0) {
-    value = -0.0f;
-  } else if (_wcsicmp(wstr, L"0.0f") == 0 || _wcsicmp(wstr, L"0.0") == 0 ||
-             _wcsicmp(wstr, L"0") == 0) {
-    value = 0.0f;
-  } else if (_wcsnicmp(wstr, L"0x", 2) ==
-             0) { // For hex values, take values literally
-    unsigned temp_i = std::stoul(wstr, nullptr, 16);
-    value = (float &)temp_i;
-  } else {
-    // evaluate the expression of wstring
-    double val = _wtof(wstr);
-    if (val == 0) {
-      LogErrorFmt(L"Failed to parse parameter %s to float", wstr);
-      return E_FAIL;
-    }
-    value = (float)val;
-  }
-  return S_OK;
-}
-
-static HRESULT ParseDataToUint(PCWSTR str, unsigned int &value) {
-  std::wstring wString(str);
-  wString.erase(std::remove(wString.begin(), wString.end(), L' '),
-                wString.end());
-  PCWSTR wstr = wString.data();
-  // evaluate the expression of string
-  if (_wcsicmp(wstr, L"0") == 0 || _wcsicmp(wstr, L"0x00000000") == 0) {
-    value = 0;
-    return S_OK;
-  }
-  wchar_t *end;
-  unsigned int val = std::wcstoul(wstr, &end, 0);
-  if (val == 0) {
-    LogErrorFmt(L"Failed to parse parameter %s to int", wstr);
-    return E_FAIL;
-  }
-  value = val;
-  return S_OK;
-}
-
-static HRESULT ParseDataToVectorFloat(PCWSTR str, float *ptr, size_t count) {
-  std::wstring wstr(str);
-  size_t curPosition = 0;
-  // parse a string of dot product separated by commas
-  for (size_t i = 0; i < count; ++i) {
-    size_t nextPosition = wstr.find(L",", curPosition);
-    if (FAILED(ParseDataToFloat(
-            wstr.substr(curPosition, nextPosition - curPosition).data(),
-            *(ptr + i)))) {
-      return E_FAIL;
-    }
-    curPosition = nextPosition + 1;
-  }
-  return S_OK;
-}
-
-static HRESULT ParseDataToVectorHalf(PCWSTR str, uint16_t *ptr, size_t count) {
-  std::wstring wstr(str);
-  size_t curPosition = 0;
-  // parse a string of dot product separated by commas
-  for (size_t i = 0; i < count; ++i) {
-    size_t nextPosition = wstr.find(L",", curPosition);
-    float floatValue;
-    if (FAILED(ParseDataToFloat(
-            wstr.substr(curPosition, nextPosition - curPosition).data(),
-            floatValue))) {
-      return E_FAIL;
-    }
-    *(ptr + i) = ConvertFloat32ToFloat16(floatValue);
-    curPosition = nextPosition + 1;
-  }
-  return S_OK;
-}
-
-static HRESULT ParseDataToVectorUint(PCWSTR str, unsigned int *ptr,
-                                     size_t count) {
-  std::wstring wstr(str);
-  size_t curPosition = 0;
-  // parse a string of dot product separated by commas
-  for (size_t i = 0; i < count; ++i) {
-    size_t nextPosition = wstr.find(L",", curPosition);
-    if (FAILED(ParseDataToUint(
-            wstr.substr(curPosition, nextPosition - curPosition).data(),
-            *(ptr + i)))) {
-      return E_FAIL;
-    }
-    curPosition = nextPosition + 1;
-  }
-  return S_OK;
-}
-
-HRESULT TableParameterHandler::ParseTableRow() {
-  TableParameter *table = m_table;
-  for (unsigned int i = 0; i < m_tableSize; ++i) {
-    switch (table[i].m_type) {
-    case TableParameter::INT8:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_int32)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int16
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_int8 = (int8_t)(table[i].m_int32);
-      break;
-    case TableParameter::INT16:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_int32)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int16
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_int16 = (short)(table[i].m_int32);
-      break;
-    case TableParameter::INT32:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_int32)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      break;
-    case TableParameter::UINT:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_uint)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      break;
-    case TableParameter::DOUBLE:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(
-              table[i].m_name, table[i].m_double)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      break;
-    case TableParameter::STRING:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_str)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      break;
-    case TableParameter::BOOL:
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           table[i].m_str)) &&
-          table[i].m_bool) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      break;
-    case TableParameter::INT8_TABLE: {
-      WEX::TestExecution::TestDataArray<int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      // TryGetValue does not suppport reading from int8
-      table[i].m_int8Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_int8Table[j] = (int8_t)tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::INT16_TABLE: {
-      WEX::TestExecution::TestDataArray<int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      // TryGetValue does not suppport reading from int8
-      table[i].m_int16Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_int16Table[j] = (int16_t)tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::INT32_TABLE: {
-      WEX::TestExecution::TestDataArray<int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_int32Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_int32Table[j] = tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::UINT8_TABLE: {
-      WEX::TestExecution::TestDataArray<int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      // TryGetValue does not suppport reading from int8
-      table[i].m_int8Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_int8Table[j] = (uint8_t)tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::UINT16_TABLE: {
-      WEX::TestExecution::TestDataArray<int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      // TryGetValue does not suppport reading from int8
-      table[i].m_uint16Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_uint16Table[j] = (uint16_t)tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::UINT32_TABLE: {
-      WEX::TestExecution::TestDataArray<unsigned int> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_uint32Table.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_uint32Table[j] = tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::FLOAT_TABLE: {
-      WEX::TestExecution::TestDataArray<WEX::Common::String> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_floatTable.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        ParseDataToFloat(tempTable[j], table[i].m_floatTable[j]);
-      }
-      break;
-    }
-    case TableParameter::HALF_TABLE: {
-      WEX::TestExecution::TestDataArray<WEX::Common::String> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_halfTable.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        uint16_t value = 0;
-        if (IsHexString(tempTable[j], &value)) {
-          table[i].m_halfTable[j] = value;
-        } else {
-          float val;
-          ParseDataToFloat(tempTable[j], val);
-          if (isdenorm(val))
-            table[i].m_halfTable[j] =
-                signbit(val) ? Float16NegDenorm : Float16PosDenorm;
-          else
-            table[i].m_halfTable[j] = ConvertFloat32ToFloat16(val);
-        }
-      }
-      break;
-    }
-    case TableParameter::DOUBLE_TABLE: {
-      WEX::TestExecution::TestDataArray<double> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_doubleTable.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_doubleTable[j] = tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::BOOL_TABLE: {
-      WEX::TestExecution::TestDataArray<bool> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_boolTable.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_boolTable[j] = tempTable[j];
-      }
-      break;
-    }
-    case TableParameter::STRING_TABLE: {
-      WEX::TestExecution::TestDataArray<WEX::Common::String> tempTable;
-      if (FAILED(WEX::TestExecution::TestData::TryGetValue(table[i].m_name,
-                                                           tempTable)) &&
-          table[i].m_required) {
-        // TryGetValue does not suppport reading from int8
-        LogErrorFmt(L"Failed to get %s", table[i].m_name);
-        return E_FAIL;
-      }
-      table[i].m_StringTable.resize(tempTable.GetSize());
-      for (size_t j = 0, end = tempTable.GetSize(); j != end; ++j) {
-        table[i].m_StringTable[j] = tempTable[j];
-      }
-      break;
-    }
-    default:
-      DXASSERT_NOMSG("Invalid Parameter Type");
-    }
-    if (errno == ERANGE) {
-      LogErrorFmt(L"got out of range value for table %s", table[i].m_name);
-      return E_FAIL;
-    }
-  }
-  return S_OK;
-}
-
 static bool CompareOutputWithExpectedValueInt(int output, int ref,
                                               int tolerance) {
   return ((output - ref) <= tolerance) && ((ref - output) <= tolerance);
@@ -6997,22 +5608,6 @@ ToleranceType ToleranceStringToEnum(LPCWSTR toleranceType) {
 }
 
 static bool CompareOutputWithExpectedValueFloat(
-    float output, float ref, ToleranceType type, double tolerance,
-    hlsl::DXIL::Float32DenormMode mode = hlsl::DXIL::Float32DenormMode::Any) {
-  if (type == ToleranceType::RELATIVE_EPSILON) {
-    return CompareFloatRelativeEpsilon(output, ref, (int)tolerance, mode);
-  } else if (type == ToleranceType::EPSILON) {
-    return CompareFloatEpsilon(output, ref, (float)tolerance, mode);
-  } else if (type == ToleranceType::ULP) {
-    return CompareFloatULP(output, ref, (int)tolerance, mode);
-  } else {
-    LogErrorFmt(L"Failed to read comparison type %S", type);
-  }
-
-  return false;
-}
-
-static bool CompareOutputWithExpectedValueFloat(
     float output, float ref, LPCWSTR type, double tolerance,
     hlsl::DXIL::Float32DenormMode mode = hlsl::DXIL::Float32DenormMode::Any) {
   if (_wcsicmp(type, L"Relative") == 0) {
@@ -7036,21 +5631,6 @@ static bool VerifyOutputWithExpectedValueFloat(
 }
 
 static bool CompareOutputWithExpectedValueHalf(uint16_t output, uint16_t ref,
-                                               ToleranceType type,
-                                               double tolerance) {
-  if (type == ToleranceType::RELATIVE_EPSILON) {
-    return CompareHalfRelativeEpsilon(output, ref, (int)tolerance);
-  } else if (type == ToleranceType::EPSILON) {
-    return CompareHalfEpsilon(output, ref, (float)tolerance);
-  } else if (type == ToleranceType::ULP) {
-    return CompareHalfULP(output, ref, (float)tolerance);
-  } else {
-    LogErrorFmt(L"Failed to read comparison type %S", type);
-    return false;
-  }
-}
-
-static bool CompareOutputWithExpectedValueHalf(uint16_t output, uint16_t ref,
                                                LPCWSTR type, double tolerance) {
   if (_wcsicmp(type, L"Relative") == 0) {
     return CompareHalfRelativeEpsilon(output, ref, (int)tolerance);
@@ -7068,29 +5648,6 @@ static bool VerifyOutputWithExpectedValueHalf(uint16_t output, uint16_t ref,
                                               LPCWSTR type, double tolerance) {
   return VERIFY_IS_TRUE(
       CompareOutputWithExpectedValueHalf(output, ref, type, tolerance));
-}
-
-template <typename T>
-static bool CompareOutputWithExpectedValue(T output, T ref,
-                                           ToleranceType toleranceType,
-                                           double tolerance) {
-  if (std::is_same<T, DirectX::PackedVector::HALF>::value) { // uint16 treated
-                                                             // as half
-    return CompareOutputWithExpectedValueHalf((uint16_t)output, (uint16_t)ref,
-                                              toleranceType, tolerance);
-  } else if (std::is_integral<T>::value &&
-             std::is_signed<T>::value) { // signed ints
-    return CompareOutputWithExpectedValueInt((int)output, (int)ref,
-                                             (int)tolerance);
-  } else if (std::is_integral<T>::value) { // unsigned ints
-    return CompareOutputWithExpectedValueUInt((uint32_t)output, (uint32_t)ref,
-                                              (uint32_t)tolerance);
-  } else if (std::is_floating_point<T>::value) { // floating point
-    return CompareOutputWithExpectedValueFloat((float)output, (float)ref,
-                                               toleranceType, tolerance);
-  }
-
-  DXASSERT_NOMSG("Invalid Parameter Type");
 }
 
 template <typename T>
@@ -7142,10 +5699,10 @@ TEST_F(ExecutionTest, UnaryFloatOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7154,12 +5711,6 @@ TEST_F(ExecutionTest, UnaryFloatOpTest) {
 
   CW2A Target(handler.GetTableParamByName(L"ShaderOp.Target")->m_str);
   CW2A Text(handler.GetTableParamByName(L"ShaderOp.Text")->m_str);
-
-  unsigned int WarpVersion =
-      handler.GetTableParamByName(L"Warp.Version")->m_uint;
-  if (GetTestParamUseWARP(true) && !IsValidWarpDllVersion(WarpVersion)) {
-    return;
-  }
 
   std::vector<float> *Validation_Input =
       &(handler.GetTableParamByName(L"Validation.Input1")->m_floatTable);
@@ -7173,9 +5724,9 @@ TEST_F(ExecutionTest, UnaryFloatOpTest) {
 
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryFPOp"));
@@ -7211,10 +5762,10 @@ TEST_F(ExecutionTest, BinaryFloatOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7241,9 +5792,9 @@ TEST_F(ExecutionTest, BinaryFloatOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryFPOp"));
@@ -7301,10 +5852,10 @@ TEST_F(ExecutionTest, TertiaryFloatOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7331,9 +5882,9 @@ TEST_F(ExecutionTest, TertiaryFloatOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryFPOp"));
@@ -7374,14 +5925,14 @@ TEST_F(ExecutionTest, UnaryHalfOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -7396,11 +5947,80 @@ TEST_F(ExecutionTest, UnaryHalfOpTest) {
   CW2A Text(handler.GetTableParamByName(L"ShaderOp.Text")->m_str);
   CW2A Arguments(handler.GetTableParamByName(L"ShaderOp.Arguments")->m_str);
 
-  unsigned int WarpVersion =
-      handler.GetTableParamByName(L"Warp.Version")->m_uint;
-  if (GetTestParamUseWARP(true) && !IsValidWarpDllVersion(WarpVersion)) {
+  std::vector<uint16_t> *Validation_Input =
+      &(handler.GetTableParamByName(L"Validation.Input1")->m_halfTable);
+  std::vector<uint16_t> *Validation_Expected =
+      &(handler.GetTableParamByName(L"Validation.Expected1")->m_halfTable);
+
+  LPCWSTR Validation_Type =
+      handler.GetTableParamByName(L"Validation.Type")->m_str;
+  double Validation_Tolerance =
+      handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
+
+  size_t count = Validation_Input->size();
+
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
+      pDevice, m_support, pStream, "UnaryFPOp",
+      // this callback is called when the test
+      // is creating the resource to run the test
+      [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
+        VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryFPOp"));
+        size_t size = sizeof(SUnaryHalfOp) * count;
+        Data.resize(size);
+        SUnaryHalfOp *pPrimitives = (SUnaryHalfOp *)Data.data();
+        for (size_t i = 0; i < count; ++i) {
+          SUnaryHalfOp *p = &pPrimitives[i];
+          p->input = (*Validation_Input)[i % Validation_Input->size()];
+        }
+        // use shader from data table
+        pShaderOp->Shaders.at(0).Target = Target.m_psz;
+        pShaderOp->Shaders.at(0).Text = Text.m_psz;
+        pShaderOp->Shaders.at(0).Arguments = Arguments.m_psz;
+      });
+
+  MappedData data;
+  test->Test->GetReadBackData("SUnaryFPOp", &data);
+
+  SUnaryHalfOp *pPrimitives = (SUnaryHalfOp *)data.data();
+  WEX::TestExecution::DisableVerifyExceptions dve;
+  for (unsigned i = 0; i < count; ++i) {
+    SUnaryHalfOp *p = &pPrimitives[i];
+    uint16_t expected = (*Validation_Expected)[i % Validation_Input->size()];
+    LogCommentFmt(L"element #%u, input = %6.8f(0x%04x), output = "
+                  L"%6.8f(0x%04x), expected = %6.8f(0x%04x)",
+                  i, ConvertFloat16ToFloat32(p->input), p->input,
+                  ConvertFloat16ToFloat32(p->output), p->output,
+                  ConvertFloat16ToFloat32(expected), expected);
+    VerifyOutputWithExpectedValueHalf(p->output, expected, Validation_Type,
+                                      Validation_Tolerance);
+  }
+}
+
+TEST_F(ExecutionTest, IsSpecialFloatHalfOpTest) {
+  WEX::TestExecution::SetVerifyOutput verifySettings(
+      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
+  CComPtr<IStream> pStream;
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
+
+  CComPtr<ID3D12Device> pDevice;
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_9)) {
     return;
   }
+
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
+    WEX::Logging::Log::Comment(
+        L"Device does not support native 16-bit operations.");
+    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+    return;
+  }
+
+  // Read data from the table
+  int tableSize = sizeof(UnaryHalfOpParameters) / sizeof(TableParameter);
+  TableParameterHandler handler(UnaryHalfOpParameters, tableSize);
+
+  CW2A Target(handler.GetTableParamByName(L"ShaderOp.Target")->m_str);
+  CW2A Text(handler.GetTableParamByName(L"ShaderOp.Text")->m_str);
+  CW2A Arguments(handler.GetTableParamByName(L"ShaderOp.Arguments")->m_str);
 
   std::vector<uint16_t> *Validation_Input =
       &(handler.GetTableParamByName(L"Validation.Input1")->m_halfTable);
@@ -7414,9 +6034,9 @@ TEST_F(ExecutionTest, UnaryHalfOpTest) {
 
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryFPOp"));
@@ -7455,14 +6075,14 @@ TEST_F(ExecutionTest, BinaryHalfOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -7494,9 +6114,9 @@ TEST_F(ExecutionTest, BinaryHalfOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryFPOp"));
@@ -7566,14 +6186,14 @@ TEST_F(ExecutionTest, TertiaryHalfOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -7604,9 +6224,9 @@ TEST_F(ExecutionTest, TertiaryHalfOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryFPOp"));
@@ -7652,10 +6272,10 @@ TEST_F(ExecutionTest, UnaryIntOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7674,9 +6294,9 @@ TEST_F(ExecutionTest, UnaryIntOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryIntOp"));
@@ -7712,10 +6332,10 @@ TEST_F(ExecutionTest, UnaryUintOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7734,9 +6354,9 @@ TEST_F(ExecutionTest, UnaryUintOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryUintOp"));
@@ -7772,10 +6392,10 @@ TEST_F(ExecutionTest, BinaryIntOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7799,9 +6419,9 @@ TEST_F(ExecutionTest, BinaryIntOpTest) {
 
   size_t numExpected = Validation_Expected2->size() == 0 ? 1 : 2;
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryIntOp"));
@@ -7862,10 +6482,10 @@ TEST_F(ExecutionTest, TertiaryIntOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7887,9 +6507,9 @@ TEST_F(ExecutionTest, TertiaryIntOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryIntOp"));
@@ -7932,10 +6552,10 @@ TEST_F(ExecutionTest, BinaryUintOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -7957,9 +6577,9 @@ TEST_F(ExecutionTest, BinaryUintOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
   int numExpected = Validation_Expected2->size() == 0 ? 1 : 2;
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryUintOp"));
@@ -8024,10 +6644,10 @@ TEST_F(ExecutionTest, TertiaryUintOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   // Read data from the table
@@ -8049,9 +6669,9 @@ TEST_F(ExecutionTest, TertiaryUintOpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryUintOp"));
@@ -8098,14 +6718,14 @@ TEST_F(ExecutionTest, UnaryInt16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8128,9 +6748,9 @@ TEST_F(ExecutionTest, UnaryInt16OpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryIntOp"));
@@ -8166,14 +6786,14 @@ TEST_F(ExecutionTest, UnaryUint16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8196,9 +6816,9 @@ TEST_F(ExecutionTest, UnaryUint16OpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "UnaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SUnaryUintOp"));
@@ -8235,14 +6855,14 @@ TEST_F(ExecutionTest, BinaryInt16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8271,9 +6891,9 @@ TEST_F(ExecutionTest, BinaryInt16OpTest) {
 
   size_t numExpected = Validation_Expected2->size() == 0 ? 1 : 2;
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryIntOp"));
@@ -8333,14 +6953,14 @@ TEST_F(ExecutionTest, TertiaryInt16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8367,9 +6987,9 @@ TEST_F(ExecutionTest, TertiaryInt16OpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryIntOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryIntOp"));
@@ -8410,14 +7030,14 @@ TEST_F(ExecutionTest, BinaryUint16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8444,9 +7064,9 @@ TEST_F(ExecutionTest, BinaryUint16OpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
   int numExpected = Validation_Expected2->size() == 0 ? 1 : 2;
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryUintOp"));
@@ -8508,14 +7128,14 @@ TEST_F(ExecutionTest, TertiaryUint16OpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -8543,9 +7163,9 @@ TEST_F(ExecutionTest, TertiaryUint16OpTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_int32;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryUintOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryUintOp"));
@@ -9094,1467 +7714,14 @@ void LoadStoreMat(int M, int N, bool LEFT, int MEM_TYPE, uint32_t K, uint32_t k,
   }
 }
 
-// Define WAVE_MMA types if building with SDK that does not support it yet.
-// For now: gate this on D3D12_EXPERIMENTAL_WAVE_MATRIX define until we know
-// the version and the define is removed.
-// #if !defined(D3D12_SDK_VERSION) || (D3D12_SDK_VERSION < 613)
-#if !defined(D3D12_EXPERIMENTAL_WAVE_MATRIX)
-typedef enum D3D12_WAVE_MMA_INPUT_DATATYPE {
-  D3D12_WAVE_MMA_INPUT_DATATYPE_INVALID = 0,
-  D3D12_WAVE_MMA_INPUT_DATATYPE_BYTE =
-      (D3D12_WAVE_MMA_INPUT_DATATYPE_INVALID + 1),
-  D3D12_WAVE_MMA_INPUT_DATATYPE_FLOAT16 =
-      (D3D12_WAVE_MMA_INPUT_DATATYPE_BYTE + 1),
-  D3D12_WAVE_MMA_INPUT_DATATYPE_FLOAT =
-      (D3D12_WAVE_MMA_INPUT_DATATYPE_FLOAT16 + 1)
-} D3D12_WAVE_MMA_INPUT_DATATYPE;
-
-typedef enum D3D12_WAVE_MMA_DIMENSION {
-  D3D12_WAVE_MMA_DIMENSION_INVALID = 0,
-  D3D12_WAVE_MMA_DIMENSION_16 = (D3D12_WAVE_MMA_DIMENSION_INVALID + 1),
-  D3D12_WAVE_MMA_DIMENSION_64 = (D3D12_WAVE_MMA_DIMENSION_16 + 1)
-} D3D12_WAVE_MMA_DIMENSION;
-
-typedef enum D3D12_WAVE_MMA_ACCUM_DATATYPE {
-  D3D12_WAVE_MMA_ACCUM_DATATYPE_NONE = 0,
-  D3D12_WAVE_MMA_ACCUM_DATATYPE_INT32 = 0x1,
-  D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT16 = 0x2,
-  D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT = 0x4
-} D3D12_WAVE_MMA_ACCUM_DATATYPE;
-
-typedef struct D3D12_FEATURE_DATA_WAVE_MMA {
-  D3D12_WAVE_MMA_INPUT_DATATYPE InputDataType;
-  D3D12_WAVE_MMA_DIMENSION M;
-  D3D12_WAVE_MMA_DIMENSION N;
-  BOOL Supported;
-  UINT K;
-  D3D12_WAVE_MMA_ACCUM_DATATYPE AccumDataTypes;
-  UINT RequiredWaveLaneCountMin;
-  UINT RequiredWaveLaneCountMax;
-} D3D12_FEATURE_DATA_WAVE_MMA;
-#endif //! defined(D3D12_EXPERIMENTAL_WAVE_MATRIX)
-
-D3D12_FEATURE_DATA_WAVE_MMA checkWaveMMASupport(CComPtr<ID3D12Device> pDevice,
-                                                std::string &dataTypeInShader,
-                                                int DIM_M, int DIM_N) {
-  D3D12_FEATURE_DATA_WAVE_MMA waveMmaSupport = {};
-
-  if (dataTypeInShader == "float" || dataTypeInShader == "float32_t") {
-    waveMmaSupport.InputDataType = D3D12_WAVE_MMA_INPUT_DATATYPE_FLOAT;
-    waveMmaSupport.AccumDataTypes = D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT;
-  } else if (dataTypeInShader == "half" || dataTypeInShader == "float16_t") {
-    waveMmaSupport.InputDataType = D3D12_WAVE_MMA_INPUT_DATATYPE_FLOAT16;
-    waveMmaSupport.AccumDataTypes = D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT16;
-  } else if (dataTypeInShader == "uint8_t4_packed" ||
-             dataTypeInShader == "int8_t4_packed" ||
-             dataTypeInShader == "uint" || dataTypeInShader == "int") {
-    waveMmaSupport.InputDataType = D3D12_WAVE_MMA_INPUT_DATATYPE_BYTE;
-    waveMmaSupport.AccumDataTypes = D3D12_WAVE_MMA_ACCUM_DATATYPE_INT32;
-  }
-
-  switch (DIM_M) {
-  case 16:
-    waveMmaSupport.M = D3D12_WAVE_MMA_DIMENSION_16;
-    break;
-  case 64:
-    waveMmaSupport.M = D3D12_WAVE_MMA_DIMENSION_64;
-    break;
-  default:
-    DXASSERT_NOMSG(false);
-  }
-  switch (DIM_N) {
-  case 16:
-    waveMmaSupport.N = D3D12_WAVE_MMA_DIMENSION_16;
-    break;
-  case 64:
-    waveMmaSupport.N = D3D12_WAVE_MMA_DIMENSION_64;
-    break;
-  default:
-    DXASSERT_NOMSG(false);
-  }
-
-  // Defaults, to be overwritten by the call
-  waveMmaSupport.K = 16;
-  waveMmaSupport.Supported = false;
-  waveMmaSupport.RequiredWaveLaneCountMin = 0;
-  waveMmaSupport.RequiredWaveLaneCountMax = 0;
-
-  // In preview, D3D12_FEATURE_WAVE_MMA = 38,
-  uint32_t D3D12_FEATURE_WAVE_MMA = 38;
-  pDevice->CheckFeatureSupport((D3D12_FEATURE)D3D12_FEATURE_WAVE_MMA,
-                               &waveMmaSupport,
-                               sizeof(D3D12_FEATURE_DATA_WAVE_MMA));
-
-  int waveSize;
-  if (SUCCEEDED(WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-          L"Wmma_ForceWaveSize", waveSize))) {
-    waveMmaSupport.RequiredWaveLaneCountMin = waveSize;
-    waveMmaSupport.RequiredWaveLaneCountMax = waveSize;
-  }
-
-  D3D12_FEATURE_DATA_D3D12_OPTIONS1 O;
-  HRESULT hr = pDevice->CheckFeatureSupport(
-      (D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS1, &O, sizeof(O));
-  VERIFY_SUCCEEDED(hr);
-
-  if (waveMmaSupport.RequiredWaveLaneCountMin == 0) {
-    waveMmaSupport.RequiredWaveLaneCountMin = O.WaveLaneCountMin;
-  }
-
-  if (waveMmaSupport.RequiredWaveLaneCountMax == 0) {
-    waveMmaSupport.RequiredWaveLaneCountMax = O.WaveLaneCountMax;
-  }
-
-  int forceK;
-  if (SUCCEEDED(WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-          L"Wmma_ForceK", forceK))) {
-    waveMmaSupport.K = forceK;
-  }
-
-  return waveMmaSupport;
-}
-
-template <typename T> std::string TypeIdToHlsl() {
-  if (typeid(T) == typeid(float))
-    return "float32_t";
-  else if (typeid(T) == typeid(DirectX::PackedVector::HALF))
-    return "float16_t";
-  else if (typeid(T) == typeid(uint8_t))
-    return "uint8_t4_packed";
-  else if (typeid(T) == typeid(int8_t))
-    return "int8_t4_packed";
-  else if (typeid(T) == typeid(int32_t))
-    return "int32_t";
-
-  DXASSERT_NOMSG(false);
-  return "";
-}
-
-template <typename T> bool ArgContainsDataType(std::wstring argName) {
-  std::string dTypeName = TypeIdToHlsl<T>();
-  std::wstring wdTypeName(dTypeName.begin(), dTypeName.end());
-  WEX::Common::String dataTypeList;
-  WEX::TestExecution::RuntimeParameters::TryGetValue(argName.c_str(),
-                                                     dataTypeList);
-
-  if (!dataTypeList.IsEmpty()) {
-    dataTypeList.ToLower();
-    return dataTypeList.Find(wdTypeName.c_str()) != -1;
-  }
-
-  // No datatype arg arg means it contains all datatypes
-  return true;
-}
-
-template <typename T, typename TYPE_ACC>
-void WaveMatrixLoadStoreTest(int DIM_M, int DIM_N, int MEM_TYPE,
-                             CComPtr<ID3D12Device> pDevice,
-                             std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
-                             dxc::DxcDllSupport &support,
-                             PCWSTR Validation_type, double tolerance) {
-  using namespace DirectX::PackedVector;
-  using namespace WMMA;
-  std::string dataTypeInShader = TypeIdToHlsl<T>();
-
-  string typeAcc = TypeIdToHlsl<TYPE_ACC>();
-  D3D12_FEATURE_DATA_WAVE_MMA waveMmaSupport =
-      checkWaveMMASupport(pDevice, dataTypeInShader, DIM_M, DIM_N);
-
-  std::string groupName = std::string("WMMALoadStore/") +
-                          memTypeStrs[MEM_TYPE] + "/M" + std::to_string(DIM_M) +
-                          "/N" + std::to_string(DIM_N) + "/" +
-                          TypeIdToHlsl<T>() + "/Accum" + typeAcc;
-  WEX::Logging::Log::StartGroup(CA2W(groupName.c_str()));
-
-  bool accTypeSupported =
-      (typeid(TYPE_ACC) == typeid(HALF) &&
-       (waveMmaSupport.AccumDataTypes &
-        D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT16)) ||
-      (typeid(TYPE_ACC) == typeid(float) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT)) ||
-      (typeid(TYPE_ACC) == typeid(int32_t) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_INT32));
-
-  // We need to predict type acc as float16/32 with a template. So we try both
-  // and return early from the incorrect prediction.
-  if (!ArgContainsDataType<T>(L"Wmma_Type") ||
-      !ArgContainsDataType<TYPE_ACC>(L"Wmma_AccumType") || !accTypeSupported ||
-      !waveMmaSupport.Supported) {
-
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-    return;
-  }
-
-  int disableFragmentTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableFragmentTests", disableFragmentTests);
-
-  int DIM_K = waveMmaSupport.K; // Get K dim
-
-  // We store left/right matrices in the same array so we just assume a maximum
-  // size. This size applies to accumulators as well.
-  constexpr int NUM_ELEMENTS = 64 * 64;
-
-  // Create zeroed arrays for expected results. make room for 2x the normal size
-  // in each expected result so we have room to test offsetted loads
-  std::array<std::array<T, 2 * NUM_ELEMENTS>, TOTAL_LOAD_STORE_OUTPUTS>
-      expectedMatrices{{}};
-  std::array<std::array<TYPE_ACC, 1 * NUM_ELEMENTS>, TOTAL_LOAD_STORE_OUTPUTS>
-      expectedRowCols{{}};
-  std::array<std::array<TYPE_ACC, 2 * NUM_ELEMENTS>,
-             TOTAL_ACCUM_LOAD_STORE_OUTPUTS>
-      expectedAccumulatorMatrices{{}};
-
-  // Specify defines in the shader for datatype and size, (and wave size later)
-  std::stringstream argsStream;
-  argsStream << " -DDIM_M=" << DIM_M << " -DDIM_N=" << DIM_N
-             << " -DDIM_K=" << DIM_K << " -DDATATYPE=" << dataTypeInShader
-             << " -DELEMENTSIZE=" << sizeof(T) << " -enable-16bit-types"
-             << " -DTYPE_ACC=" << typeAcc << " -DFRAGS_ENABLE="
-             << static_cast<int>(disableFragmentTests == 0)
-             << " -DNUM_LANES=" << waveMmaSupport.RequiredWaveLaneCountMin;
-
-  bool doLeftRightTest = true;
-  bool doAccumTest = true;
-  std::stringstream argsStream2;
-  std::string initialArgsString = argsStream.str();
-  std::string argsString;
-
-  // this callback is called when the test
-  // is creating the resource to run the test
-  auto callback = [&](LPCSTR Name, std::vector<BYTE> &Data,
-                      st::ShaderOp *pShaderOp) {
-    if (0 == _stricmp(Name, "g_bufIn") && doLeftRightTest) {
-      std::fill(Data.begin(), Data.end(), (BYTE)0);
-      GenerateMatrix<T>((T *)Data.data(), NUM_ELEMENTS * 2, 0,
-                        NUM_ELEMENTS * 2);
-
-      BYTE *src = (BYTE *)Data.data();
-      uint32_t a = 4; // alignment OR if MEM_TYPE is groupshared, acts as
-                      // additional storage offset in elements.
-      size_t s = 16 * sizeof(T); // start
-      uint32_t lStride = DIM_K * sizeof(T);
-      uint32_t rStride = DIM_N * sizeof(T);
-      uint32_t ltStride = DIM_M * sizeof(T);
-      uint32_t rtStride = DIM_K * sizeof(T);
-      uint32_t lStrideP4 = lStride + 4;
-      uint32_t rStrideP4 = rStride + 4;
-      uint32_t ltStrideP4 = ltStride + 4;
-      uint32_t rtStrideP4 = rtStride + 4;
-
-      // Generate expected values
-
-      // Load
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, s, lStride, 0,
-                      false, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_START].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, s, rStride,
-                      0, false, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_START].data());
-
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, lStrideP4,
-                      0, false, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_STRIDE_P4].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rStrideP4,
-                      0, false, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_STRIDE_P4].data());
-
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0,
-                      lStride * 2, 0, false, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_STRIDE_X2].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0,
-                      rStride * 2, 0, false, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_STRIDE_X2].data());
-
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, lStride, a,
-                      false, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_ALIGNMENT].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rStride,
-                      a, false, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_ALIGNMENT].data());
-
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, ltStride,
-                      0, true, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_TRANSPOSE].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rtStride,
-                      0, true, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_TRANSPOSE].data());
-
-      LoadStoreMat<T>(DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, s, ltStrideP4,
-                      a, true, src,
-                      (BYTE *)expectedMatrices[LOAD_LEFT_ALLPARAMS].data());
-      LoadStoreMat<T>(DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, s,
-                      rtStrideP4, a, true, src,
-                      (BYTE *)expectedMatrices[LOAD_RIGHT_ALLPARAMS].data());
-
-      // Store
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, lStrideP4, 0, false,
-          src, (BYTE *)expectedMatrices[STORE_LEFT_STRIDE_P4].data(), true);
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rStrideP4, 0, false,
-          src, (BYTE *)expectedMatrices[STORE_RIGHT_STRIDE_P4].data(), true);
-
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, lStride * 2, 0, false,
-          src, (BYTE *)expectedMatrices[STORE_LEFT_STRIDE_X2].data(), true);
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rStride * 2, 0, false,
-          src, (BYTE *)expectedMatrices[STORE_RIGHT_STRIDE_X2].data(), true);
-
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, lStride, a, false, src,
-          (BYTE *)expectedMatrices[STORE_LEFT_ALIGNMENT].data(), true);
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rStride, a, false,
-          src, (BYTE *)expectedMatrices[STORE_RIGHT_ALIGNMENT].data(), true);
-
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, ltStride, 0, true, src,
-          (BYTE *)expectedMatrices[STORE_LEFT_TRANSPOSE].data(), true);
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rtStride, 0, true,
-          src, (BYTE *)expectedMatrices[STORE_RIGHT_TRANSPOSE].data(), true);
-
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_K, DIM_K, 0, ltStrideP4, a, true,
-          src, (BYTE *)expectedMatrices[STORE_LEFT_ALLPARAMS].data(), true);
-      LoadStoreMat<T>(
-          DIM_M, DIM_N, false, MEM_TYPE, DIM_K, DIM_K, 0, rtStrideP4, a, true,
-          src, (BYTE *)expectedMatrices[STORE_RIGHT_ALLPARAMS].data(), true);
-
-    } else if (0 == _stricmp(Name, "g_bufInAccum") && doAccumTest) {
-      std::fill(Data.begin(), Data.end(), (BYTE)0);
-      GenerateMatrix<TYPE_ACC>((TYPE_ACC *)Data.data(), NUM_ELEMENTS * 2,
-                               static_cast<TYPE_ACC>(0),
-                               static_cast<TYPE_ACC>(NUM_ELEMENTS * 2));
-
-      BYTE *src = (BYTE *)Data.data();
-      uint32_t a = 4; // alignment OR if MEM_TYPE is groupshared, acts as
-                      // additional storage offset in elements.
-      size_t s = 16 * sizeof(TYPE_ACC); // start
-      uint32_t aStride = DIM_N * sizeof(TYPE_ACC);
-      uint32_t atStride = DIM_M * sizeof(TYPE_ACC);
-      uint32_t aStrideP4 = aStride + 4;
-      uint32_t atStrideP4 = atStride + 4;
-      uint32_t elemStride = sizeof(TYPE_ACC);
-      uint32_t elemStrideP4 = sizeof(TYPE_ACC) + 4;
-
-      if (disableFragmentTests == 0) {
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, s, 0, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_START].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, s, 0, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_START].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStrideP4, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_STRIDE_P4].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStrideP4, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_STRIDE_P4].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStride * 2, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_STRIDE_X2].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStride * 2, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_STRIDE_X2].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, a, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_ALIGNMENT].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, a, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_ALIGNMENT].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_TRANSPOSE].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStride, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_TRANSPOSE].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, s, a, elemStrideP4, src,
-            (BYTE *)expectedRowCols[LOAD_LEFT_ALLPARAMS].data());
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, s, a, elemStrideP4, src,
-            (BYTE *)expectedRowCols[LOAD_RIGHT_ALLPARAMS].data());
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStrideP4, src,
-            (BYTE *)expectedRowCols[STORE_LEFT_STRIDE_P4].data(), true);
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStrideP4, src,
-            (BYTE *)expectedRowCols[STORE_RIGHT_STRIDE_P4].data(), true);
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStride * 2, src,
-            (BYTE *)expectedRowCols[STORE_LEFT_STRIDE_X2].data(), true);
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStride * 2, src,
-            (BYTE *)expectedRowCols[STORE_RIGHT_STRIDE_X2].data(), true);
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, a, elemStride, src,
-            (BYTE *)expectedRowCols[STORE_LEFT_ALIGNMENT].data(), true);
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, a, elemStride, src,
-            (BYTE *)expectedRowCols[STORE_RIGHT_ALIGNMENT].data(), true);
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, 0, elemStride, src,
-            (BYTE *)expectedRowCols[STORE_LEFT_TRANSPOSE].data(), true);
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, 0, elemStride, src,
-            (BYTE *)expectedRowCols[STORE_RIGHT_TRANSPOSE].data(), true);
-
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, true, MEM_TYPE, 0, a, elemStrideP4, src,
-            (BYTE *)expectedRowCols[STORE_LEFT_ALLPARAMS].data(), true);
-        LoadStoreRowCol<TYPE_ACC>(
-            DIM_M, DIM_N, false, MEM_TYPE, 0, a, elemStrideP4, src,
-            (BYTE *)expectedRowCols[STORE_RIGHT_ALLPARAMS].data(), true);
-      }
-
-      // Accumulator
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, s, aStride, 0, false, src,
-          (BYTE *)expectedAccumulatorMatrices[LOAD_START].data());
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStrideP4, 0, false,
-          src, (BYTE *)expectedAccumulatorMatrices[LOAD_STRIDE_P4].data());
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStride * 2, 0, false,
-          src, (BYTE *)expectedAccumulatorMatrices[LOAD_STRIDE_X2].data());
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStride, a, false, src,
-          (BYTE *)expectedAccumulatorMatrices[LOAD_ALIGNMENT].data());
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, atStride, 0, true, src,
-          (BYTE *)expectedAccumulatorMatrices[LOAD_TRANSPOSE].data());
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, s, atStrideP4, a, true,
-          src, (BYTE *)expectedAccumulatorMatrices[LOAD_ALLPARAMS].data());
-
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStrideP4, 0, false,
-          src, (BYTE *)expectedAccumulatorMatrices[STORE_STRIDE_P4].data(),
-          true);
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStride * 2, 0, false,
-          src, (BYTE *)expectedAccumulatorMatrices[STORE_STRIDE_X2].data(),
-          true);
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, aStride, a, false, src,
-          (BYTE *)expectedAccumulatorMatrices[STORE_ALIGNMENT].data(), true);
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, atStride, 0, true, src,
-          (BYTE *)expectedAccumulatorMatrices[STORE_TRANSPOSE].data(), true);
-      LoadStoreMat<TYPE_ACC>(
-          DIM_M, DIM_N, true, MEM_TYPE, DIM_N, DIM_N, 0, atStrideP4, a, true,
-          src, (BYTE *)expectedAccumulatorMatrices[STORE_ALLPARAMS].data(),
-          true);
-    } else {
-      std::fill(Data.begin(), Data.end(), (BYTE)0);
-    }
-
-    argsStream2.str("");
-    argsStream2 << initialArgsString;
-
-    if (MEM_TYPE == GROUPSHARED) {
-      argsStream2 << " -DGROUPSHARED=1";
-      if (doAccumTest) {
-        argsStream2 << " -DMAX_NUM_ELEMENTS=" << 2 * DIM_M * DIM_N;
-      } else if (doLeftRightTest) {
-        argsStream2 << " -DMAX_NUM_ELEMENTS="
-                    << std::max(2 * DIM_M * DIM_K, 2 * DIM_K * DIM_N);
-      }
-    }
-
-    if (doAccumTest) {
-      argsStream2 << " -DTEST_LOAD_STORE_ACCUMULATOR=1";
-    }
-
-    if (doLeftRightTest) {
-      argsStream2 << " -DTEST_LOAD_STORE_LR=1";
-    }
-
-    argsString = argsStream2.str();
-    pShaderOp->Shaders.at(0).Arguments = argsString.c_str();
-  };
-
-  std::shared_ptr<ShaderOpTestResult> test;
-  std::shared_ptr<ShaderOpTestResult> test2;
-
-  if (MEM_TYPE == GROUPSHARED) {
-    doLeftRightTest = true;
-    doAccumTest = false;
-    test = RunShaderOpTestAfterParse(pDevice, support, "WaveMatrixOp", callback,
-                                     ShaderOpSet);
-
-    doLeftRightTest = false;
-    doAccumTest = true;
-    test2 = RunShaderOpTestAfterParse(pDevice, support, "WaveMatrixOp",
-                                      callback, ShaderOpSet);
-  } else {
-    // Non groupshared can test both at once
-    test = RunShaderOpTestAfterParse(pDevice, support, "WaveMatrixOp", callback,
-                                     ShaderOpSet);
-    test2 = test;
-  }
-
-  // Get read back data for wave matrix
-  MappedData matrixData;
-  test->Test->GetReadBackData("g_bufOut", &matrixData);
-  T *readBackMatrixData = (T *)matrixData.data();
-  T *readBackMatrixData2 =
-      readBackMatrixData + expectedMatrices.size() * expectedMatrices[0].size();
-
-  // Verify matrix depth function output is equal to K
-  MappedData matrixDepthData;
-  test->Test->GetReadBackData("g_bufOutMatrixDepth", &matrixDepthData);
-  uint32_t *readBackMatrixDepthData = (uint32_t *)matrixDepthData.data();
-  VerifyOutputWithExpectedValueUInt(readBackMatrixDepthData[0], DIM_K, 0);
-  VerifyOutputWithExpectedValueUInt(readBackMatrixDepthData[1], DIM_K, 0);
-
-  WEX::TestExecution::DisableVerifyExceptions dve;
-  // For left/right wave matrix results
-  for (size_t i = 0; i < expectedMatrices.size(); ++i) {
-    auto &expectedMatrix = expectedMatrices[i];
-    std::string comment = std::string("Matrix/") + loadStoreEnumStrs[i] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-    VerifyArrayWithExpectedValue(readBackMatrixData, expectedMatrix.data(),
-                                 expectedMatrix.size(), Validation_type,
-                                 tolerance);
-    readBackMatrixData += expectedMatrix.size();
-
-    if (MEM_TYPE != GROUPSHARED) {
-      VerifyArrayWithExpectedValue(readBackMatrixData2, expectedMatrix.data(),
-                                   expectedMatrix.size(), Validation_type,
-                                   tolerance);
-      readBackMatrixData2 += expectedMatrix.size();
-    }
-  }
-
-  // Get read back data for rows / cols
-  MappedData rowColData;
-  test2->Test->GetReadBackData("g_bufOutRowCol", &rowColData);
-  TYPE_ACC *readBackRowColData = (TYPE_ACC *)rowColData.data();
-
-  // get read back data for accumulators
-  MappedData accumulatorData;
-  test2->Test->GetReadBackData("g_bufOutAccumulator", &accumulatorData);
-  TYPE_ACC *readBackAccumulatorData = (TYPE_ACC *)accumulatorData.data();
-
-  // For verifying that both waves produce the same output given the same input
-  TYPE_ACC *readBackRowColData2 =
-      readBackRowColData + expectedRowCols.size() * expectedRowCols[0].size();
-  TYPE_ACC *readBackAccumulatorData2 =
-      readBackAccumulatorData + expectedAccumulatorMatrices.size() *
-                                    expectedAccumulatorMatrices[0].size();
-
-  // For LeftColAcc/RightRowAcc results
-  for (size_t i = 0; i < expectedRowCols.size(); ++i) {
-    auto &expectedRowCol = expectedRowCols[i];
-    std::string comment = std::string("RowCol/") + loadStoreEnumStrs[i] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-    VerifyArrayWithExpectedValue(readBackRowColData, expectedRowCol.data(),
-                                 expectedRowCol.size(), Validation_type,
-                                 tolerance);
-    readBackRowColData += expectedRowCol.size();
-
-    if (MEM_TYPE != GROUPSHARED) {
-      VerifyArrayWithExpectedValue(readBackRowColData2, expectedRowCol.data(),
-                                   expectedRowCol.size(), Validation_type,
-                                   tolerance);
-      readBackRowColData2 += expectedRowCol.size();
-    }
-  }
-
-  // For accumulator results
-  for (size_t i = 0; i < expectedAccumulatorMatrices.size(); ++i) {
-    auto &expectedAccumulatorMatrix = expectedAccumulatorMatrices[i];
-    std::string comment =
-        std::string("Accumulator/") + loadStoreEnumStrs[i] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-    VerifyArrayWithExpectedValue(
-        readBackAccumulatorData, expectedAccumulatorMatrix.data(),
-        expectedAccumulatorMatrix.size(), Validation_type, tolerance);
-    readBackAccumulatorData += expectedAccumulatorMatrix.size();
-
-    if (MEM_TYPE != GROUPSHARED) {
-      VerifyArrayWithExpectedValue(
-          readBackAccumulatorData2, expectedAccumulatorMatrix.data(),
-          expectedAccumulatorMatrix.size(), Validation_type, tolerance);
-      readBackAccumulatorData2 += expectedAccumulatorMatrix.size();
-    }
-  }
-
-  WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-}
-
-template <typename T, typename T2, typename TYPE_ACC>
-void WaveMatrixMathTest(int DIM_M, int DIM_N, CComPtr<ID3D12Device> pDevice,
-                        std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
-                        dxc::DxcDllSupport &support, PCWSTR Validation_type,
-                        double tolerance) {
-  using namespace WMMA;
-  using namespace DirectX::PackedVector;
-  DXASSERT_NOMSG(sizeof(T) == sizeof(T2));
-
-  std::string dataTypeInShader1 = TypeIdToHlsl<T>();
-  std::string dataTypeInShader2 = TypeIdToHlsl<T2>();
-  std::string typeAcc = TypeIdToHlsl<TYPE_ACC>();
-
-  std::string groupName = "WMMAMath/M" + std::to_string(DIM_M) + "/N" +
-                          std::to_string(DIM_N) + "/" + dataTypeInShader1 +
-                          "/" + dataTypeInShader2 + "/Accum" + typeAcc;
-  WEX::Logging::Log::StartGroup(CA2W(groupName.c_str()));
-
-  D3D12_FEATURE_DATA_WAVE_MMA waveMmaSupport =
-      checkWaveMMASupport(pDevice, dataTypeInShader1, DIM_M, DIM_N);
-  D3D12_FEATURE_DATA_WAVE_MMA waveMmaSupport2 =
-      checkWaveMMASupport(pDevice, dataTypeInShader2, DIM_M, DIM_N);
-
-  bool accTypeSupported =
-      (typeid(TYPE_ACC) == typeid(HALF) &&
-       (waveMmaSupport.AccumDataTypes &
-        D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT16)) ||
-      (typeid(TYPE_ACC) == typeid(float) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT)) ||
-      (typeid(TYPE_ACC) == typeid(int32_t) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_INT32));
-
-  if (!ArgContainsDataType<T>(L"Wmma_Type") ||
-      !ArgContainsDataType<T2>(L"Wmma_Type") ||
-      !ArgContainsDataType<TYPE_ACC>(L"Wmma_AccumType") || !accTypeSupported ||
-      !waveMmaSupport.Supported || !waveMmaSupport2.Supported) {
-
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-    return;
-  }
-
-  int disableFragmentTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableFragmentTests", disableFragmentTests);
-
-  int DIM_K = waveMmaSupport.K; // Get K dim
-
-  // We store left/right matrices in the same array so we just assume a maximum
-  // size. This size applies to accumulators as well.
-  int matrixBufferStrideInElements = 64 * 64;
-
-  // We store rows/cols in the same array so we just assume an easy maximum
-  // size.
-  constexpr int numRowColElements = 64;
-
-  std::stringstream argsStream;
-  argsStream << "-DDIM_M=" << DIM_M << " -DDIM_N=" << DIM_N
-             << " -DDIM_K=" << DIM_K << " -DDATATYPE=" << dataTypeInShader1
-             << " -DDATATYPE2=" << dataTypeInShader2
-             << " -DELEMENTSIZE=" << sizeof(T) << " -enable-16bit-types"
-             << " -DTYPE_ACC=" << typeAcc << " -DFRAGS_ENABLE="
-             << static_cast<int>(disableFragmentTests == 0)
-             << " -DNUM_LANES=" << waveMmaSupport.RequiredWaveLaneCountMin
-             << " -DMATRIX_BUFFER_STRIDE_IN_ELEMENTS="
-             << matrixBufferStrideInElements;
-
-  std::string arguments = argsStream.str();
-
-  // Create zeroed arrays for expected results.
-  std::array<std::vector<TYPE_ACC>, NUM_MATRIX_OPS> expectedMatrices;
-  for (std::vector<TYPE_ACC> &vec : expectedMatrices) {
-    vec.resize(matrixBufferStrideInElements);
-    std::fill(vec.begin(), vec.end(), (TYPE_ACC)0);
-  }
-
-  std::array<std::vector<TYPE_ACC>, NUM_ROWCOL_OPS> expectedRowCols;
-  for (std::vector<TYPE_ACC> &vec : expectedRowCols) {
-    vec.resize(numRowColElements);
-    std::fill(vec.begin(), vec.end(), (TYPE_ACC)0);
-  }
-
-  std::vector<T> leftMatrix(DIM_M * DIM_K);
-  std::vector<T2> rightMatrix(DIM_K * DIM_N);
-  std::vector<TYPE_ACC> accumulatorMatrix(DIM_M * DIM_N);
-  std::vector<TYPE_ACC> leftCol(DIM_M);
-  std::vector<TYPE_ACC> rightRow(DIM_N);
-
-  // Sum needs higher tolerance
-  double sumTolerance = 0.08;
-  LPCWSTR sumValidationType = Validation_type;
-
-  if (typeid(TYPE_ACC) == typeid(DirectX::PackedVector::HALF) ||
-      typeid(T) == typeid(DirectX::PackedVector::HALF)) {
-    // Tolerance and sum tolerance is much higher for FP16
-    tolerance = 0.08;
-    double startUlp = 5; // Default tolerance
-    double mulAddLossyOperations = DIM_K * 2;
-    sumTolerance = startUlp * mulAddLossyOperations;
-    sumValidationType = L"ulp";
-  }
-
-  // Generate input data
-  if (typeid(TYPE_ACC) == typeid(DirectX::PackedVector::HALF)) {
-    GenerateMatrix<TYPE_ACC>(accumulatorMatrix.data(), accumulatorMatrix.size(),
-                             -1.0, 2.0);
-    accumulatorMatrix[0] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::infinity()));
-    accumulatorMatrix[1] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::quiet_NaN()));
-    accumulatorMatrix[2] = static_cast<T>(ConvertFloat32ToFloat16(-0.0f));
-    accumulatorMatrix[3] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::denorm_min()));
-  } else if (typeid(TYPE_ACC) == typeid(float)) {
-    GenerateMatrix<TYPE_ACC>(accumulatorMatrix.data(), accumulatorMatrix.size(),
-                             -(float)accumulatorMatrix.size() / 2,
-                             (float)accumulatorMatrix.size() / 2);
-    accumulatorMatrix[0] =
-        static_cast<TYPE_ACC>(std::numeric_limits<float>::infinity());
-    accumulatorMatrix[1] =
-        static_cast<TYPE_ACC>(std::numeric_limits<float>::quiet_NaN());
-    accumulatorMatrix[2] = static_cast<TYPE_ACC>(-0.0f);
-    accumulatorMatrix[3] =
-        static_cast<TYPE_ACC>(std::numeric_limits<float>::denorm_min());
-  } else {
-    GenerateMatrix<TYPE_ACC>(accumulatorMatrix.data(), accumulatorMatrix.size(),
-                             -(float)accumulatorMatrix.size() / 2,
-                             (float)accumulatorMatrix.size() / 2);
-  }
-
-  // if T is half, T2 will be half
-  if (typeid(T) == typeid(DirectX::PackedVector::HALF)) {
-    DXASSERT_NOMSG(typeid(T2) == typeid(DirectX::PackedVector::HALF));
-    GenerateMatrix<T>(leftMatrix.data(), leftMatrix.size(), -1.0, 2.0);
-    GenerateMatrix<T2>(rightMatrix.data(), rightMatrix.size(), 3.0, -1.0);
-
-    leftMatrix[0] = rightMatrix[0] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::infinity()));
-    leftMatrix[1] = rightMatrix[1] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::quiet_NaN()));
-    leftMatrix[2] = rightMatrix[2] =
-        static_cast<T>(ConvertFloat32ToFloat16(-0.0f));
-    leftMatrix[3] = rightMatrix[3] = static_cast<T>(
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::denorm_min()));
-  } else if (typeid(TYPE_ACC) == typeid(float)) {
-    GenerateMatrix<T>(leftMatrix.data(), leftMatrix.size(),
-                      -(float)leftMatrix.size() / 2,
-                      (float)leftMatrix.size() / 2);
-    GenerateMatrix<T2>(rightMatrix.data(), rightMatrix.size(),
-                       (float)rightMatrix.size() / 2,
-                       -(float)rightMatrix.size() / 2);
-
-    if (typeid(T) == typeid(float)) {
-      DXASSERT_NOMSG(typeid(T) == typeid(T2));
-      leftMatrix[0] = rightMatrix[0] =
-          static_cast<T>(std::numeric_limits<float>::infinity());
-      leftMatrix[1] = rightMatrix[1] =
-          static_cast<T>(std::numeric_limits<float>::quiet_NaN());
-      leftMatrix[2] = rightMatrix[2] = static_cast<T>(-0.0f);
-      leftMatrix[3] = rightMatrix[3] =
-          static_cast<T>(std::numeric_limits<float>::denorm_min());
-    }
-  } else {
-    GenerateMatrix<T>(leftMatrix.data(), leftMatrix.size(),
-                      -(float)leftMatrix.size() / 2,
-                      (float)leftMatrix.size() / 2);
-    GenerateMatrix<T2>(rightMatrix.data(), rightMatrix.size(),
-                       (float)rightMatrix.size(), -(float)rightMatrix.size());
-  }
-
-  // Get row/col test data from accum matrix
-  memcpy(leftCol.data(), accumulatorMatrix.data(),
-         leftCol.size() * sizeof(leftCol[0]));
-  memcpy(rightRow.data(), accumulatorMatrix.data(),
-         rightRow.size() * sizeof(rightRow[0]));
-
-  // Generate MULTIPLY_ACCUMULATE initial value
-  if (typeid(TYPE_ACC) == typeid(DirectX::PackedVector::HALF)) {
-    FillMatrix<TYPE_ACC>(expectedMatrices[MULTIPLY_ACCUMULATE].data(),
-                         accumulatorMatrix.size(),
-                         ConvertFloat32ToFloat16(42.0f));
-  } else {
-    FillMatrix<TYPE_ACC>(expectedMatrices[MULTIPLY_ACCUMULATE].data(),
-                         accumulatorMatrix.size(), (TYPE_ACC)42);
-  }
-
-  // Generate ADD_MATRIX initial value
-  if (typeid(TYPE_ACC) == typeid(DirectX::PackedVector::HALF)) {
-    FillMatrix<TYPE_ACC>(expectedMatrices[ADD_MATRIX].data(),
-                         accumulatorMatrix.size(),
-                         ConvertFloat32ToFloat16(42.0f));
-  } else {
-    FillMatrix<TYPE_ACC>(expectedMatrices[ADD_MATRIX].data(),
-                         accumulatorMatrix.size(), (TYPE_ACC)42);
-  }
-
-  // Generate expected outputs
-  MatrixAddMatrix<TYPE_ACC>(DIM_M, DIM_N, accumulatorMatrix.data(),
-                            expectedMatrices[ADD_MATRIX].data());
-  MatrixMultiplyByMatrix<T, T2, TYPE_ACC>(DIM_M, DIM_N, DIM_K,
-                                          leftMatrix.data(), rightMatrix.data(),
-                                          expectedMatrices[MULTIPLY].data());
-  MatrixMultiplyAndAddMatrix<T, T2, TYPE_ACC>(
-      DIM_M, DIM_N, DIM_K, leftMatrix.data(), rightMatrix.data(),
-      expectedMatrices[MULTIPLY_ACCUMULATE].data());
-  MatrixAddColumn<TYPE_ACC>(DIM_M, DIM_N, leftCol.data(),
-                            expectedMatrices[BROADCAST_ADD_LEFT_COL].data());
-  MatrixAddRow<TYPE_ACC>(DIM_M, DIM_N, rightRow.data(),
-                         expectedMatrices[BROADCAST_ADD_RIGHT_ROW].data());
-
-  // Copy left col into expected output (Note that the array is zeroed out in
-  // the beginning)
-  memcpy(expectedRowCols[LEFT_COL_SUMACCUMULATE].data(), leftCol.data(),
-         leftCol.size() * sizeof(leftCol[0]));
-
-  // Sum accumulate the left input matrix onto the left col
-  MatrixSumColumns<TYPE_ACC, T>(DIM_M, DIM_K,
-                                expectedRowCols[LEFT_COL_SUMACCUMULATE].data(),
-                                leftMatrix.data());
-
-  // copy right row into expected output
-  memcpy(expectedRowCols[RIGHT_ROW_SUMACCUMULATE].data(), rightRow.data(),
-         rightRow.size() * sizeof(rightRow[0]));
-
-  // Sum accumulate the right input matrix onto the right row
-  MatrixSumRows<TYPE_ACC, T2>(DIM_N, DIM_K,
-                              expectedRowCols[RIGHT_ROW_SUMACCUMULATE].data(),
-                              rightMatrix.data());
-
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-      pDevice, support, "WaveMatrixOpMath",
-      // this callback is called when the test
-      // is creating the resource to run the test
-      [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
-        if (0 == _stricmp(Name, "g_bufInMatrices")) {
-
-          T *pInMatrices = (T *)Data.data();
-
-          // Copy left matrix to buffer
-          memcpy(pInMatrices, leftMatrix.data(),
-                 leftMatrix.size() * sizeof(leftMatrix[0]));
-
-          pInMatrices += matrixBufferStrideInElements;
-
-          // Copy right matrix to buffer
-          memcpy(pInMatrices, rightMatrix.data(),
-                 rightMatrix.size() * sizeof(rightMatrix[0]));
-
-          pInMatrices += matrixBufferStrideInElements;
-
-          // Copy accumulator matrix to buffer
-          memcpy(pInMatrices, accumulatorMatrix.data(),
-                 accumulatorMatrix.size() * sizeof(accumulatorMatrix[0]));
-        } else if (0 == _stricmp(Name, "g_bufOutMatrices")) {
-          TYPE_ACC *outMatrices = (TYPE_ACC *)Data.data();
-          memset(outMatrices, 0,
-                 expectedMatrices.size() * expectedMatrices[0].size() *
-                     sizeof(expectedMatrices[0][0]));
-        } else if (0 == _stricmp(Name, "g_bufOutRowCols")) {
-          TYPE_ACC *outRowCols = (TYPE_ACC *)Data.data();
-          memset(outRowCols, 0,
-                 expectedRowCols.size() * expectedRowCols[0].size() *
-                     sizeof(expectedRowCols[0][0]));
-        }
-
-        // update compilation arguments
-        pShaderOp->Shaders.at(0).Arguments = arguments.c_str();
-      },
-      ShaderOpSet);
-
-  MappedData outMatrixData;
-  test->Test->GetReadBackData("g_bufOutMatrices", &outMatrixData);
-  TYPE_ACC *readBackMatrixData = (TYPE_ACC *)outMatrixData.data();
-
-  MappedData outRowColData;
-  test->Test->GetReadBackData("g_bufOutRowCols", &outRowColData);
-  TYPE_ACC *readBackRowColData = (TYPE_ACC *)outRowColData.data();
-
-  WEX::TestExecution::DisableVerifyExceptions dve;
-
-  for (uint32_t i = 0u; i < 2; ++i) {
-    std::string comment =
-        std::string("Matrix/") + mathOpEnumStrs[MULTIPLY] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-    VerifyArrayWithExpectedValue(
-        readBackMatrixData + (matrixBufferStrideInElements * MULTIPLY),
-        expectedMatrices[MULTIPLY].data(), matrixBufferStrideInElements,
-        sumValidationType, sumTolerance);
-
-    comment =
-        std::string("Matrix/") + mathOpEnumStrs[MULTIPLY_ACCUMULATE] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-    VerifyArrayWithExpectedValue(
-        readBackMatrixData +
-            (matrixBufferStrideInElements * MULTIPLY_ACCUMULATE),
-        expectedMatrices[MULTIPLY_ACCUMULATE].data(),
-        matrixBufferStrideInElements, sumValidationType, sumTolerance);
-
-    comment = std::string("Matrix/") + mathOpEnumStrs[ADD_MATRIX] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-    VerifyArrayWithExpectedValue(
-        readBackMatrixData + (matrixBufferStrideInElements * ADD_MATRIX),
-        expectedMatrices[ADD_MATRIX].data(), matrixBufferStrideInElements,
-        Validation_type, tolerance);
-
-    if (disableFragmentTests == 0) {
-      comment =
-          std::string("RowCol/") + mathOpEnumStrs[BROADCAST_ADD_LEFT_COL] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-      VerifyArrayWithExpectedValue(
-          readBackMatrixData +
-              (matrixBufferStrideInElements * BROADCAST_ADD_LEFT_COL),
-          expectedMatrices[BROADCAST_ADD_LEFT_COL].data(),
-          matrixBufferStrideInElements, Validation_type, tolerance);
-
-      comment = std::string("RowCol/") +
-                mathOpEnumStrs[BROADCAST_ADD_RIGHT_ROW] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-      VerifyArrayWithExpectedValue(
-          readBackMatrixData +
-              (matrixBufferStrideInElements * BROADCAST_ADD_RIGHT_ROW),
-          expectedMatrices[BROADCAST_ADD_RIGHT_ROW].data(),
-          matrixBufferStrideInElements, Validation_type, tolerance);
-
-      comment =
-          std::string("RowCol/") + mathOpEnumStrs[LEFT_COL_SUMACCUMULATE] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-      VerifyArrayWithExpectedValue(
-          readBackRowColData + (numRowColElements * LEFT_COL_SUMACCUMULATE),
-          expectedRowCols[LEFT_COL_SUMACCUMULATE].data(), numRowColElements,
-          sumValidationType, sumTolerance);
-
-      comment = std::string("RowCol/") +
-                mathOpEnumStrs[RIGHT_ROW_SUMACCUMULATE] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-      VerifyArrayWithExpectedValue(
-          readBackRowColData + (numRowColElements * RIGHT_ROW_SUMACCUMULATE),
-          expectedRowCols[RIGHT_ROW_SUMACCUMULATE].data(), numRowColElements,
-          sumValidationType, sumTolerance);
-    }
-
-    // For verifying that both waves produce the same output given the same
-    // input
-    readBackMatrixData += expectedMatrices.size() * expectedMatrices[0].size();
-    readBackRowColData += expectedRowCols.size() * expectedRowCols[0].size();
-  }
-
-  WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-}
-
-template <typename T>
-void WaveMatrixScalarTest(int DIM_M, int DIM_N, CComPtr<ID3D12Device> pDevice,
-                          std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
-                          dxc::DxcDllSupport &support,
-                          std::string dataTypeInShader, PCWSTR Validation_type,
-                          double tolerance, std::vector<float> &floatScalars) {
-  using namespace DirectX::PackedVector;
-  using namespace WMMA;
-
-  std::string typeAcc = TypeIdToHlsl<T>();
-  std::string groupName = "WMMAScalar/M" + std::to_string(DIM_M) + "/N" +
-                          std::to_string(DIM_N) + "/AB" + dataTypeInShader +
-                          "/Accum" + typeAcc;
-  WEX::Logging::Log::StartGroup(CA2W(groupName.c_str()));
-
-  D3D12_FEATURE_DATA_WAVE_MMA waveMmaSupport =
-      checkWaveMMASupport(pDevice, dataTypeInShader, DIM_M, DIM_N);
-
-  bool accTypeSupported =
-      (typeid(T) == typeid(HALF) && (waveMmaSupport.AccumDataTypes &
-                                     D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT16)) ||
-      (typeid(T) == typeid(float) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_FLOAT)) ||
-      (typeid(T) == typeid(int32_t) &&
-       (waveMmaSupport.AccumDataTypes & D3D12_WAVE_MMA_ACCUM_DATATYPE_INT32));
-
-  if (!ArgContainsDataType<T>(L"Wmma_AccumType") || !accTypeSupported ||
-      !waveMmaSupport.Supported) {
-
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-    return;
-  }
-
-  int disableFragmentTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableFragmentTests", disableFragmentTests);
-
-  // Convert scalars to template type (This is not used in half test).
-  std::vector<T> scalars(floatScalars.size());
-
-  for (size_t i = 0; i < scalars.size(); ++i) {
-    if (typeid(T) == typeid(HALF)) {
-      scalars[i] = static_cast<T>(ConvertFloat32ToFloat16(floatScalars[i]));
-    } else if (typeid(T) != typeid(float) &&
-               static_cast<T>(floatScalars[i]) == 0) {
-      // avoid 0
-      scalars[i] = static_cast<T>(std::signbit(floatScalars[i]) * 2 - 1);
-    } else {
-      scalars[i] = static_cast<T>(floatScalars[i]);
-    }
-  }
-
-  std::stringstream argsStream;
-  argsStream << "-DDIM_M=" << DIM_M << " -DDIM_N=" << DIM_N
-             << " -enable-16bit-types"
-             << " -DFRAGS_ENABLE="
-             << static_cast<int>(disableFragmentTests == 0)
-             << " -DDIM_K=" << waveMmaSupport.K
-             << " -DNUM_LANES=" << waveMmaSupport.RequiredWaveLaneCountMin
-             << " -DTYPE_ACC=" << typeAcc;
-
-  std::string arguments = argsStream.str();
-
-  // We store left/right matrices in the same array so we just assume a
-  // maximum size. This size applies to accumulators as well.
-  uint32_t numElements = DIM_M * DIM_N;
-  std::vector<std::vector<T>> matrices(SCALAR_NUM_OUTPUTS * scalars.size(),
-                                       std::vector<T>(numElements, (T)0));
-  std::vector<std::vector<T>> leftCols(SCALAR_NUM_OUTPUTS * scalars.size(),
-                                       std::vector<T>(DIM_M, (T)0));
-  std::vector<std::vector<T>> rightRows(SCALAR_NUM_OUTPUTS * scalars.size(),
-                                        std::vector<T>(DIM_N, (T)0));
-
-  // Generate inputs
-  for (size_t i = 0; i < scalars.size(); ++i) {
-    for (size_t j = 0; j < SCALAR_NUM_OUTPUTS; ++j) {
-      size_t curr = i * SCALAR_NUM_OUTPUTS + j;
-      size_t start = curr;
-      DXASSERT_NOMSG(start < numElements);
-      size_t end = numElements - start;
-
-      if (typeid(T) == typeid(DirectX::PackedVector::HALF)) {
-        GenerateMatrix<T>(matrices[curr].data(), numElements, (float)start,
-                          (float)end);
-        GenerateMatrix<T>(leftCols[curr].data(), DIM_M, (float)start,
-                          (float)end);
-        GenerateMatrix<T>(rightRows[curr].data(), DIM_N, (float)start,
-                          (float)end);
-      } else {
-        GenerateMatrix<T>(matrices[curr].data(), numElements, (T)start, (T)end);
-        GenerateMatrix<T>(leftCols[curr].data(), DIM_M, (T)start, (T)end);
-        GenerateMatrix<T>(rightRows[curr].data(), DIM_N, (T)start, (T)end);
-      }
-    }
-  }
-
-  if (typeid(T) == typeid(HALF)) {
-    tolerance = 3;
-    Validation_type = L"ulp";
-    matrices[0][0] = leftCols[0][0] = rightRows[0][0] =
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::infinity());
-    matrices[1][0] = leftCols[1][0] = rightRows[1][0] =
-        ConvertFloat32ToFloat16(-std::numeric_limits<float>::infinity());
-    matrices[2][0] = leftCols[2][0] = rightRows[2][0] =
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::quiet_NaN());
-    matrices[3][0] = leftCols[3][0] = rightRows[3][0] =
-        ConvertFloat32ToFloat16(-0.0f);
-    matrices[4][0] = leftCols[4][0] = rightRows[4][0] =
-        ConvertFloat32ToFloat16(std::numeric_limits<float>::denorm_min());
-  } else if (typeid(T) == typeid(float)) {
-    matrices[0][0] = leftCols[0][0] = rightRows[0][0] =
-        (T)std::numeric_limits<float>::infinity();
-    matrices[1][0] = leftCols[1][0] = rightRows[1][0] =
-        (T)-std::numeric_limits<float>::infinity();
-    matrices[2][0] = leftCols[2][0] = rightRows[2][0] =
-        (T)std::numeric_limits<float>::quiet_NaN();
-    matrices[3][0] = leftCols[3][0] = rightRows[3][0] = (T)-0.0f;
-    matrices[4][0] = leftCols[4][0] = rightRows[4][0] =
-        std::numeric_limits<T>::denorm_min();
-  }
-
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-      pDevice, support, "WaveMatrixOpScalar",
-      [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
-        if (0 == _stricmp(Name, "g_bufInScalar")) {
-          T *bufferScalars = (T *)Data.data();
-
-          for (size_t i = 0; i < scalars.size(); ++i) {
-            bufferScalars[i] = scalars[i];
-          }
-        } else if (0 == _stricmp(Name, "g_bufInAccumulator")) {
-          // Copy input values to buffer
-          size_t mtxSize = matrices[0].size() * sizeof(*matrices[0].data());
-          for (size_t i = 0; i < matrices.size(); ++i) {
-            memcpy(Data.data() + mtxSize * i, matrices[i].data(), mtxSize);
-          }
-
-          // Process CPU side input values in place into expected values
-          for (size_t i = 0; i < scalars.size(); ++i) {
-            MatrixMultiplyByScalar<T>(
-                DIM_M, DIM_N, scalars[i],
-                matrices[i * SCALAR_NUM_OUTPUTS + SCALAR_MUL].data());
-            MatrixDivideByScalar<T>(
-                DIM_M, DIM_N, scalars[i],
-                matrices[i * SCALAR_NUM_OUTPUTS + SCALAR_DIV].data());
-            MatrixAddScalar<T>(
-                DIM_M, DIM_N, scalars[i],
-                matrices[i * SCALAR_NUM_OUTPUTS + SCALAR_ADD].data());
-            MatrixSubtractScalar<T>(
-                DIM_M, DIM_N, scalars[i],
-                matrices[i * SCALAR_NUM_OUTPUTS + SCALAR_SUB].data());
-            FillMatrix<T>(matrices[i * SCALAR_NUM_OUTPUTS + SCALAR_FILL].data(),
-                          DIM_M * DIM_N, scalars[i]);
-          }
-        } else if (0 == _stricmp(Name, "g_bufInLeftColAcc")) {
-          // Copy input values to buffer
-          size_t lcSize = leftCols[0].size() * sizeof(*leftCols[0].data());
-          for (size_t i = 0; i < leftCols.size(); ++i) {
-            memcpy(Data.data() + lcSize * i, leftCols[i].data(), lcSize);
-          }
-
-          // Process CPU side input values in place into expected values
-          for (size_t i = 0; i < scalars.size(); ++i) {
-            VectorMultiplyByScalar<T>(
-                DIM_M, scalars[i],
-                leftCols[i * SCALAR_NUM_OUTPUTS + SCALAR_MUL].data());
-            VectorDivideByScalar<T>(
-                DIM_M, scalars[i],
-                leftCols[i * SCALAR_NUM_OUTPUTS + SCALAR_DIV].data());
-            VectorAddScalar<T>(
-                DIM_M, scalars[i],
-                leftCols[i * SCALAR_NUM_OUTPUTS + SCALAR_ADD].data());
-            VectorSubtractScalar<T>(
-                DIM_M, scalars[i],
-                leftCols[i * SCALAR_NUM_OUTPUTS + SCALAR_SUB].data());
-            FillMatrix<T>(leftCols[i * SCALAR_NUM_OUTPUTS + SCALAR_FILL].data(),
-                          DIM_M, scalars[i]);
-          }
-        } else if (0 == _stricmp(Name, "g_bufInRightRowAcc")) {
-          // Copy input values to buffer
-          size_t rrSize = rightRows[0].size() * sizeof(*rightRows[0].data());
-          for (size_t i = 0; i < rightRows.size(); ++i) {
-            memcpy(Data.data() + rrSize * i, rightRows[i].data(), rrSize);
-          }
-
-          // Process CPU side input values in place into expected values
-          for (size_t i = 0; i < scalars.size(); ++i) {
-            VectorMultiplyByScalar<T>(
-                DIM_N, scalars[i],
-                rightRows[i * SCALAR_NUM_OUTPUTS + SCALAR_MUL].data());
-            VectorDivideByScalar<T>(
-                DIM_N, scalars[i],
-                rightRows[i * SCALAR_NUM_OUTPUTS + SCALAR_DIV].data());
-            VectorAddScalar<T>(
-                DIM_N, scalars[i],
-                rightRows[i * SCALAR_NUM_OUTPUTS + SCALAR_ADD].data());
-            VectorSubtractScalar<T>(
-                DIM_N, scalars[i],
-                rightRows[i * SCALAR_NUM_OUTPUTS + SCALAR_SUB].data());
-            FillMatrix<T>(
-                rightRows[i * SCALAR_NUM_OUTPUTS + SCALAR_FILL].data(), DIM_N,
-                scalars[i]);
-          }
-        } else {
-          std::fill(Data.begin(), Data.end(), (BYTE)0);
-        }
-
-        // update compilation arguments
-        pShaderOp->Shaders.at(0).Arguments = arguments.c_str();
-      },
-      ShaderOpSet);
-
-  MappedData matricesData;
-  test->Test->GetReadBackData("g_bufOutAccumulator", &matricesData);
-  T *readBackMatrixData = (T *)matricesData.data();
-
-  MappedData leftColData;
-  test->Test->GetReadBackData("g_bufOutLeftColAcc", &leftColData);
-  T *readBackLeftColData = (T *)leftColData.data();
-
-  MappedData rightRowData;
-  test->Test->GetReadBackData("g_bufOutRightRowAcc", &rightRowData);
-  T *readBackRightRowData = (T *)rightRowData.data();
-
-  // For verifying that both waves produce the same output
-  T *readBackRightRowData2 =
-      readBackRightRowData + rightRows.size() * rightRows[0].size();
-  T *readBackLeftColData2 =
-      readBackLeftColData + leftCols.size() * leftCols[0].size();
-  T *readBackMatrixData2 =
-      readBackMatrixData + matrices.size() * matrices[0].size();
-
-  WEX::TestExecution::DisableVerifyExceptions dve;
-  for (size_t i = 0; i < matrices.size(); ++i) {
-    auto &expectedMatrix = matrices[i];
-    std::string comment =
-        std::string("Matrix/") + scalarEnumStrs[i % SCALAR_NUM_OUTPUTS] + ":";
-    WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-    VerifyArrayWithExpectedValue(readBackMatrixData, expectedMatrix.data(),
-                                 expectedMatrix.size(), Validation_type,
-                                 tolerance);
-
-    readBackMatrixData += expectedMatrix.size();
-
-    VerifyArrayWithExpectedValue(readBackMatrixData2, expectedMatrix.data(),
-                                 expectedMatrix.size(), Validation_type,
-                                 tolerance);
-
-    readBackMatrixData2 += expectedMatrix.size();
-  }
-
-  if (disableFragmentTests == 0) {
-    for (size_t i = 0; i < leftCols.size(); ++i) {
-      auto &expectedLeftColAcc = leftCols[i];
-      std::string comment = std::string("LeftCol/") +
-                            scalarEnumStrs[i % SCALAR_NUM_OUTPUTS] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-      VerifyArrayWithExpectedValue(
-          readBackLeftColData, expectedLeftColAcc.data(),
-          expectedLeftColAcc.size(), Validation_type, tolerance);
-
-      readBackLeftColData += expectedLeftColAcc.size();
-
-      VerifyArrayWithExpectedValue(
-          readBackLeftColData2, expectedLeftColAcc.data(),
-          expectedLeftColAcc.size(), Validation_type, tolerance);
-
-      readBackLeftColData2 += expectedLeftColAcc.size();
-    }
-
-    for (size_t i = 0; i < rightRows.size(); ++i) {
-      auto &expectedRightRowAcc = rightRows[i];
-      std::string comment = std::string("RightRow/") +
-                            scalarEnumStrs[i % SCALAR_NUM_OUTPUTS] + ":";
-      WEX::Logging::Log::Comment(CA2W(comment.c_str()));
-
-      VerifyArrayWithExpectedValue(
-          readBackRightRowData, expectedRightRowAcc.data(),
-          expectedRightRowAcc.size(), Validation_type, tolerance);
-
-      readBackRightRowData += expectedRightRowAcc.size();
-
-      VerifyArrayWithExpectedValue(
-          readBackRightRowData2, expectedRightRowAcc.data(),
-          expectedRightRowAcc.size(), Validation_type, tolerance);
-
-      readBackRightRowData2 += expectedRightRowAcc.size();
-    }
-  }
-
-  WEX::Logging::Log::EndGroup(CA2W(groupName.c_str()));
-}
-
-// TAEF Params and their defaults:
-// /p:Wmma_DisableFragmentTests=0 (Disable all row/col fragment tests)
-// /p:Wmma_DisableLoadStoreTests=0
-// /p:Wmma_DisableScalarTests=0
-// /p:Wmma_DisableMathTests=0
-// /p:"Wmma_ForceK=16" (Override K with specified value)
-// /p:"Wmma_ForceWaveSize=0" (defaults to WaveLaneCountMin using
-// CheckFeatureSupport) /p:"Wmma_MemType=buffer,groupshared"
-// /p:"Wmma_DimM=16,64"
-// /p:"Wmma_DimN=16,64"
-// /p:"Wmma_Type=float32_t,float16_t,uint8_t4_packed,int8_t4_packed"
-// /p:"Wmma_AccumType=float32_t,float16_t,int32_t"
-TEST_F(ExecutionTest, WaveMatrixLoadStoreTests) {
-  using namespace WMMA;
-  using namespace DirectX::PackedVector;
-
-  std::vector<int> dimMs;
-  std::vector<int> dimNs;
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet;
-
-  CComPtr<ID3D12Device> pDevice =
-      WaveMatrixTestCommonSetup(dimMs, dimNs, ShaderOpSet);
-
-  if (pDevice == nullptr) {
-    return;
-  }
-
-  // Check if the tests are enabled
-  int disableLoadStoreTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableLoadStoreTests", disableLoadStoreTests);
-
-  if (disableLoadStoreTests == 1) {
-    LogCommentFmt(L"Wave matrix load store tests are disabled, skipping.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-
-  // Parse mem types
-  std::vector<int> memTypes = {BUFFER, GROUPSHARED};
-  std::wstring split;
-  WEX::Common::String memTypeList;
-  WEX::TestExecution::RuntimeParameters::TryGetValue(L"Wmma_MemType",
-                                                     memTypeList);
-  if (!memTypeList.IsEmpty()) {
-    memTypeList.ToLower();
-    memTypes.clear();
-    wstringstream ss((const wchar_t *)memTypeList);
-
-    while (std::getline(ss, split, L',')) {
-      if (split == L"buffer") {
-        memTypes.emplace_back(BUFFER);
-      } else if (split == L"groupshared") {
-        memTypes.emplace_back(GROUPSHARED);
-      } else {
-        throw std::exception("Incorrect args given for mem type");
-      }
-    }
-  }
-
-  // Run matrix load store tests for supported types
-  PCWSTR validationType = L"epsilon";
-  double tolerance = 0; // 0 tolerance for load store
-
-  for (int dimM : dimMs) {
-    for (int dimN : dimNs) {
-      for (int memType : memTypes) {
-        WaveMatrixLoadStoreTest<float, float>(dimM, dimN, memType, pDevice,
-                                              ShaderOpSet, m_support,
-                                              validationType, tolerance);
-        WaveMatrixLoadStoreTest<HALF, float>(dimM, dimN, memType, pDevice,
-                                             ShaderOpSet, m_support,
-                                             validationType, tolerance);
-        WaveMatrixLoadStoreTest<HALF, HALF>(dimM, dimN, memType, pDevice,
-                                            ShaderOpSet, m_support,
-                                            validationType, tolerance);
-        WaveMatrixLoadStoreTest<uint8_t, int32_t>(dimM, dimN, memType, pDevice,
-                                                  ShaderOpSet, m_support,
-                                                  validationType, tolerance);
-        WaveMatrixLoadStoreTest<int8_t, int32_t>(dimM, dimN, memType, pDevice,
-                                                 ShaderOpSet, m_support,
-                                                 validationType, tolerance);
-      }
-    }
-  }
-}
-
-TEST_F(ExecutionTest, WaveMatrixScalarTests) {
-  using namespace WMMA;
-  using namespace DirectX::PackedVector;
-
-  std::vector<int> dimMs;
-  std::vector<int> dimNs;
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet;
-  CComPtr<ID3D12Device> pDevice =
-      WaveMatrixTestCommonSetup(dimMs, dimNs, ShaderOpSet);
-
-  if (pDevice == nullptr) {
-    return;
-  }
-
-  // Check if the tests are enabled
-  int disableScalarTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableScalarTests", disableScalarTests);
-
-  if (disableScalarTests == 1) {
-    LogCommentFmt(L"Wave matrix scalar tests are disabled, skipping.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-
-  // Run the matrix scalar tests for supported types
-  PCWSTR validationType = L"epsilon";
-  double tolerance = 0.008;
-  std::vector<float> scalars = {-100.0f, 20.0f, -50.0f, -0.0f, 0.0f, 42.0f};
-
-  for (uint32_t dimM : dimMs) {
-    for (uint32_t dimN : dimNs) {
-      std::string hlslType = "float32_t";
-      WaveMatrixScalarTest<float>(dimM, dimN, pDevice, ShaderOpSet, m_support,
-                                  hlslType, validationType, tolerance, scalars);
-
-      // hlslType is used for the CheckFeatureSupport query.
-      // Only one of the two below scalar tests will run, depending on the
-      // accumulator precision returned by CheckFeatureSupport.
-      hlslType = "float16_t";
-      WaveMatrixScalarTest<float>(dimM, dimN, pDevice, ShaderOpSet, m_support,
-                                  hlslType, validationType, tolerance, scalars);
-      WaveMatrixScalarTest<HALF>(dimM, dimN, pDevice, ShaderOpSet, m_support,
-                                 hlslType, validationType, tolerance, scalars);
-
-      hlslType = "uint8_t4_packed";
-      WaveMatrixScalarTest<int32_t>(dimM, dimN, pDevice, ShaderOpSet, m_support,
-                                    hlslType, validationType, tolerance,
-                                    scalars);
-
-      hlslType = "int8_t4_packed";
-      WaveMatrixScalarTest<int32_t>(dimM, dimN, pDevice, ShaderOpSet, m_support,
-                                    hlslType, validationType, tolerance,
-                                    scalars);
-    }
-  }
-}
-
-TEST_F(ExecutionTest, WaveMatrixMathTests) {
-  using namespace WMMA;
-  using namespace DirectX::PackedVector;
-
-  std::vector<int> dimMs;
-  std::vector<int> dimNs;
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet;
-  CComPtr<ID3D12Device> pDevice =
-      WaveMatrixTestCommonSetup(dimMs, dimNs, ShaderOpSet);
-
-  if (pDevice == nullptr) {
-    return;
-  }
-
-  // Check if the tests are enabled
-  int disableMathTests = 0;
-  WEX::TestExecution::RuntimeParameters::TryGetValue<int>(
-      L"Wmma_DisableMathTests", disableMathTests);
-
-  if (disableMathTests == 1) {
-    LogCommentFmt(L"Wave matrix math tests are disabled, skipping.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-
-  // Run the matrix math tests for supported types
-  PCWSTR validationType = L"epsilon";
-  double tolerance = 0.008;
-
-  for (uint32_t dimM : dimMs) {
-    for (uint32_t dimN : dimNs) {
-      WaveMatrixMathTest<float, float, float>(dimM, dimN, pDevice, ShaderOpSet,
-                                              m_support, validationType,
-                                              tolerance);
-      WaveMatrixMathTest<HALF, HALF, float>(dimM, dimN, pDevice, ShaderOpSet,
-                                            m_support, validationType,
-                                            tolerance);
-      WaveMatrixMathTest<HALF, HALF, HALF>(dimM, dimN, pDevice, ShaderOpSet,
-                                           m_support, validationType,
-                                           tolerance);
-      WaveMatrixMathTest<uint8_t, uint8_t, int32_t>(dimM, dimN, pDevice,
-                                                    ShaderOpSet, m_support,
-                                                    validationType, tolerance);
-      WaveMatrixMathTest<uint8_t, int8_t, int32_t>(dimM, dimN, pDevice,
-                                                   ShaderOpSet, m_support,
-                                                   validationType, tolerance);
-      WaveMatrixMathTest<int8_t, int8_t, int32_t>(dimM, dimN, pDevice,
-                                                  ShaderOpSet, m_support,
-                                                  validationType, tolerance);
-      WaveMatrixMathTest<int8_t, uint8_t, int32_t>(dimM, dimN, pDevice,
-                                                   ShaderOpSet, m_support,
-                                                   validationType, tolerance);
-    }
-  }
-}
-
 TEST_F(ExecutionTest, DotTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
 
@@ -10581,9 +7748,9 @@ TEST_F(ExecutionTest, DotTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = Validation_Input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "DotOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SDotOp"));
@@ -10635,14 +7802,14 @@ TEST_F(ExecutionTest, Dot2AddHalfTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
     return;
   }
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -10671,7 +7838,7 @@ TEST_F(ExecutionTest, Dot2AddHalfTest) {
       handler.GetTableParamByName(L"Validation.Tolerance")->m_double;
   size_t count = validation_input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "Dot2AddHalfOp",
       // this callback is called when the test
       // is creating the resource to run the test
@@ -10723,10 +7890,10 @@ TEST_F(ExecutionTest, Dot4AddI8PackedTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
     return;
   }
 
@@ -10747,7 +7914,7 @@ TEST_F(ExecutionTest, Dot4AddI8PackedTest) {
 
   size_t count = validation_input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "Dot4AddI8PackedOp",
       // this callback is called when the test
       // is creating the resource to run the test
@@ -10786,10 +7953,10 @@ TEST_F(ExecutionTest, Dot4AddU8PackedTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_4, false)) {
     return;
   }
 
@@ -10810,7 +7977,7 @@ TEST_F(ExecutionTest, Dot4AddU8PackedTest) {
 
   size_t count = validation_input1->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "Dot4AddU8PackedOp",
       // this callback is called when the test
       // is creating the resource to run the test
@@ -10849,10 +8016,10 @@ TEST_F(ExecutionTest, Msad4Test) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
   size_t tableSize = sizeof(Msad4OpParameters) / sizeof(TableParameter);
@@ -10873,9 +8040,9 @@ TEST_F(ExecutionTest, Msad4Test) {
 
   size_t count = Validation_Expected->size();
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "Msad4",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SMsad4"));
@@ -10931,10 +8098,10 @@ TEST_F(ExecutionTest, DenormBinaryFloatOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
@@ -10975,21 +8142,9 @@ TEST_F(ExecutionTest, DenormBinaryFloatOpTest) {
              "must have same number of expected values");
   }
 
-#if defined(_M_ARM64) || defined(_M_ARM64EC)
-  if ((GetTestParamUseWARP(UseWarpByDefault()) ||
-       IsDeviceBasicAdapter(pDevice)) &&
-      mode == Float32DenormMode::Preserve) {
-    WEX::Logging::Log::Comment(
-        L"WARP has an issue with DenormBinaryFloatOpTest with '-denorm "
-        L"preserve' on ARM64.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-#endif // defined(_M_ARM64) || defined(_M_ARM64EC)
-
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "BinaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "SBinaryFPOp"));
@@ -11054,10 +8209,10 @@ TEST_F(ExecutionTest, DenormTertiaryFloatOpTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL::D3D_SHADER_MODEL_6_2)) {
     return;
   }
 
@@ -11100,21 +8255,9 @@ TEST_F(ExecutionTest, DenormTertiaryFloatOpTest) {
              "must have same number of expected values");
   }
 
-#if defined(_M_ARM64) || defined(_M_ARM64EC)
-  if ((GetTestParamUseWARP(UseWarpByDefault()) ||
-       IsDeviceBasicAdapter(pDevice)) &&
-      mode == Float32DenormMode::Preserve) {
-    WEX::Logging::Log::Comment(
-        L"WARP has an issue with DenormTertiaryFloatOpTest with '-denorm "
-        L"preserve' on ARM64.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-#endif // defined(_M_ARM64) || defined(_M_ARM64EC)
-
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "TertiaryFPOp",
-      // this callbacked is called when the test
+      // this callback is called when the test
       // is creating the resource to run the test
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(0 == _stricmp(Name, "STertiaryFPOp"));
@@ -11505,13 +8648,13 @@ void ExecutionTest::WaveIntrinsicsActivePrefixTest(
   static const unsigned int DispatchGroupCount = 1;
   static const unsigned int ThreadCount = ThreadsPerGroup * DispatchGroupCount;
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Comment(L"Device does not support wave operations.");
     return;
@@ -11540,31 +8683,33 @@ void ExecutionTest::WaveIntrinsicsActivePrefixTest(
     for (size_t maskIndex = 0;
          maskIndex < sizeof(MaskFunctionTable) / sizeof(MaskFunction);
          ++maskIndex) {
-      std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-          pDevice, m_support, "WaveIntrinsicsOp",
-          // this callbacked is called when the test
-          // is creating the resource to run the test
-          [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
-            VERIFY_IS_TRUE(0 == _stricmp(Name, "SWaveIntrinsicsOp"));
-            size_t size = sizeof(PerThreadData) * ThreadCount;
-            Data.resize(size);
-            PerThreadData *pPrimitives = (PerThreadData *)Data.data();
-            // 4 different inputs for each operation test
-            size_t index = 0;
-            std::vector<T1> *IntList = InputDataList[setIndex];
-            while (index < ThreadCount) {
-              PerThreadData *p = &pPrimitives[index];
-              p->firstLaneId = 0xFFFFBFFF;
-              p->laneIndex = 0xFFFFBFFF;
-              p->mask = MaskFunctionTable[maskIndex]((int)index);
-              p->input = (*IntList)[index % IntList->size()];
-              p->output = 0xFFFFBFFF;
-              index++;
-            }
-            // use shader from data table
-            pShaderOp->Shaders.at(0).Text = Text.m_psz;
-          },
-          ShaderOpSet);
+      std::shared_ptr<st::ShaderOpTestResult> test =
+          st::RunShaderOpTestAfterParse(
+              pDevice, m_support, "WaveIntrinsicsOp",
+              // this callback is called when the test
+              // is creating the resource to run the test
+              [&](LPCSTR Name, std::vector<BYTE> &Data,
+                  st::ShaderOp *pShaderOp) {
+                VERIFY_IS_TRUE(0 == _stricmp(Name, "SWaveIntrinsicsOp"));
+                size_t size = sizeof(PerThreadData) * ThreadCount;
+                Data.resize(size);
+                PerThreadData *pPrimitives = (PerThreadData *)Data.data();
+                // 4 different inputs for each operation test
+                size_t index = 0;
+                std::vector<T1> *IntList = InputDataList[setIndex];
+                while (index < ThreadCount) {
+                  PerThreadData *p = &pPrimitives[index];
+                  p->firstLaneId = 0xFFFFBFFF;
+                  p->laneIndex = 0xFFFFBFFF;
+                  p->mask = MaskFunctionTable[maskIndex]((int)index);
+                  p->input = (*IntList)[index % IntList->size()];
+                  p->output = 0xFFFFBFFF;
+                  index++;
+                }
+                // use shader from data table
+                pShaderOp->Shaders.at(0).Text = Text.m_psz;
+              },
+              ShaderOpSet);
 
       // Check the value
       MappedData data;
@@ -11659,13 +8804,7 @@ void ExecutionTest::WaveIntrinsicsActivePrefixTest(
   }
 }
 
-static const unsigned int MinWarpVersionForWaveIntrinsics = 16202;
-
 TEST_F(ExecutionTest, WaveIntrinsicsActiveIntTest) {
-  if (GetTestParamUseWARP(true) &&
-      !IsValidWarpDllVersion(MinWarpVersionForWaveIntrinsics)) {
-    return;
-  }
   WaveIntrinsicsActivePrefixTest<int, int>(
       WaveIntrinsicsActiveIntParameters,
       sizeof(WaveIntrinsicsActiveIntParameters) / sizeof(TableParameter),
@@ -11673,10 +8812,6 @@ TEST_F(ExecutionTest, WaveIntrinsicsActiveIntTest) {
 }
 
 TEST_F(ExecutionTest, WaveIntrinsicsActiveUintTest) {
-  if (GetTestParamUseWARP(true) &&
-      !IsValidWarpDllVersion(MinWarpVersionForWaveIntrinsics)) {
-    return;
-  }
   WaveIntrinsicsActivePrefixTest<unsigned int, unsigned int>(
       WaveIntrinsicsActiveUintParameters,
       sizeof(WaveIntrinsicsActiveUintParameters) / sizeof(TableParameter),
@@ -11684,10 +8819,6 @@ TEST_F(ExecutionTest, WaveIntrinsicsActiveUintTest) {
 }
 
 TEST_F(ExecutionTest, WaveIntrinsicsPrefixIntTest) {
-  if (GetTestParamUseWARP(true) &&
-      !IsValidWarpDllVersion(MinWarpVersionForWaveIntrinsics)) {
-    return;
-  }
   WaveIntrinsicsActivePrefixTest<int, int>(
       WaveIntrinsicsPrefixIntParameters,
       sizeof(WaveIntrinsicsPrefixIntParameters) / sizeof(TableParameter),
@@ -11695,10 +8826,6 @@ TEST_F(ExecutionTest, WaveIntrinsicsPrefixIntTest) {
 }
 
 TEST_F(ExecutionTest, WaveIntrinsicsPrefixUintTest) {
-  if (GetTestParamUseWARP(true) &&
-      !IsValidWarpDllVersion(MinWarpVersionForWaveIntrinsics)) {
-    return;
-  }
   WaveIntrinsicsActivePrefixTest<unsigned int, unsigned int>(
       WaveIntrinsicsPrefixUintParameters,
       sizeof(WaveIntrinsicsPrefixUintParameters) / sizeof(TableParameter),
@@ -11783,15 +8910,15 @@ void ExecutionTest::WaveIntrinsicsMultiPrefixOpTest(
   constexpr size_t ThreadCount = ThreadsPerGroup * DispatchGroupSize;
 
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
 
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_5)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_5)) {
     return;
   }
 
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Comment(L"Device does not support wave operations.");
     return;
@@ -11811,30 +8938,31 @@ void ExecutionTest::WaveIntrinsicsMultiPrefixOpTest(
 
   for (size_t maskIndex = 0; maskIndex < _countof(MaskFunctionTable);
        ++maskIndex) {
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "WaveIntrinsicsOp",
-        [&](LPCSTR name, std::vector<BYTE> &data, st::ShaderOp *pShaderOp) {
-          UNREFERENCED_PARAMETER(name);
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(
+            pDevice, m_support, "WaveIntrinsicsOp",
+            [&](LPCSTR name, std::vector<BYTE> &data, st::ShaderOp *pShaderOp) {
+              UNREFERENCED_PARAMETER(name);
 
-          const size_t dataSize = sizeof(PerThreadData) * ThreadCount;
+              const size_t dataSize = sizeof(PerThreadData) * ThreadCount;
 
-          data.resize(dataSize);
-          PerThreadData *pThreadData =
-              reinterpret_cast<PerThreadData *>(data.data());
+              data.resize(dataSize);
+              PerThreadData *pThreadData =
+                  reinterpret_cast<PerThreadData *>(data.data());
 
-          for (size_t i = 0; i != ThreadCount; ++i) {
-            pThreadData[i].key = keys->at(i % keys->size());
-            pThreadData[i].value = values->at(i % values->size());
-            pThreadData[i].firstLaneId = 0xdeadbeef;
-            pThreadData[i].laneId = 0xdeadbeef;
-            pThreadData[i].mask = MaskFunctionTable[maskIndex]((int)i);
-            pThreadData[i].result = 0xdeadbeef;
-          }
+              for (size_t i = 0; i != ThreadCount; ++i) {
+                pThreadData[i].key = keys->at(i % keys->size());
+                pThreadData[i].value = values->at(i % values->size());
+                pThreadData[i].firstLaneId = 0xdeadbeef;
+                pThreadData[i].laneId = 0xdeadbeef;
+                pThreadData[i].mask = MaskFunctionTable[maskIndex]((int)i);
+                pThreadData[i].result = 0xdeadbeef;
+              }
 
-          pShaderOp->Shaders.at(0).Text = shaderSource;
-          pShaderOp->Shaders.at(0).Target = shaderProfile;
-        },
-        ShaderOpSet);
+              pShaderOp->Shaders.at(0).Text = shaderSource;
+              pShaderOp->Shaders.at(0).Target = shaderProfile;
+            },
+            ShaderOpSet);
 
     MappedData mappedData;
     test->Test->GetReadBackData("SWaveIntrinsicsOp", &mappedData);
@@ -11911,14 +9039,14 @@ TEST_F(ExecutionTest, CBufferTestHalf) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   // Single operation test at the moment.
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_2))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_2))
     return;
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -11927,7 +9055,7 @@ TEST_F(ExecutionTest, CBufferTestHalf) {
 
   uint16_t InputData[] = {0x3F80, 0x3F00, 0x3D80, 0x7BFF};
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "CBufferTestHalf",
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         UNREFERENCED_PARAMETER(pShaderOp);
@@ -11957,7 +9085,7 @@ TEST_F(ExecutionTest, CBufferTestHalf) {
 }
 
 void TestBarycentricVariant(bool checkOrdering,
-                            std::shared_ptr<ShaderOpTestResult> test) {
+                            std::shared_ptr<st::ShaderOpTestResult> test) {
   MappedData data;
   D3D12_RESOURCE_DESC &D = test->ShaderOp->GetResourceByName("RTarget")->Desc;
   UINT width = (UINT)D.Width;
@@ -12041,13 +9169,13 @@ TEST_F(ExecutionTest, BarycentricsTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_1))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_1))
     return;
 
-  if (!DoesDeviceSupportBarycentrics(pDevice)) {
+  if (!doesDeviceSupportBarycentrics(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support barycentrics.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
@@ -12063,9 +9191,9 @@ TEST_F(ExecutionTest, BarycentricsTest) {
   auto ResourceCallbackFnNoShift =
       MakeBarycentricsResourceInitCallbackFn(test_iteration);
 
-  std::shared_ptr<ShaderOpTestResult> test =
-      RunShaderOpTestAfterParse(pDevice, m_support, "Barycentrics",
-                                ResourceCallbackFnNoShift, ShaderOpSet);
+  std::shared_ptr<st::ShaderOpTestResult> test =
+      st::RunShaderOpTestAfterParse(pDevice, m_support, "Barycentrics",
+                                    ResourceCallbackFnNoShift, ShaderOpSet);
   TestBarycentricVariant(false, test);
 
   // Now test that barycentric ordering is consistent
@@ -12077,8 +9205,9 @@ TEST_F(ExecutionTest, BarycentricsTest) {
     auto ResourceCallbackFn =
         MakeBarycentricsResourceInitCallbackFn(test_iteration);
 
-    std::shared_ptr<ShaderOpTestResult> test2 = RunShaderOpTestAfterParse(
-        pDevice, m_support, "Barycentrics", ResourceCallbackFn, ShaderOpSet);
+    std::shared_ptr<st::ShaderOpTestResult> test2 =
+        st::RunShaderOpTestAfterParse(pDevice, m_support, "Barycentrics",
+                                      ResourceCallbackFn, ShaderOpSet);
     TestBarycentricVariant(true, test2);
   }
 }
@@ -12324,7 +9453,7 @@ bool ExecutionTest::SetupRawBufferLdStTest(D3D_SHADER_MODEL shaderModel,
                                            CComPtr<IStream> &pStream,
                                            const char *&sTy,
                                            const char *&additionalOptions) {
-  if (!CreateDevice(&pDevice, shaderModel)) {
+  if (!createDevice(&pDevice, shaderModel)) {
     return false;
   }
 
@@ -12332,7 +9461,7 @@ bool ExecutionTest::SetupRawBufferLdStTest(D3D_SHADER_MODEL shaderModel,
 
   switch (dataType) {
   case RawBufferLdStType::I64:
-    if (!DoesDeviceSupportInt64(pDevice)) {
+    if (!doesDeviceSupportInt64(pDevice)) {
       WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
       WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
       return false;
@@ -12340,7 +9469,7 @@ bool ExecutionTest::SetupRawBufferLdStTest(D3D_SHADER_MODEL shaderModel,
     sTy = "int64_t";
     break;
   case RawBufferLdStType::Double:
-    if (!DoesDeviceSupportDouble(pDevice)) {
+    if (!doesDeviceSupportDouble(pDevice)) {
       WEX::Logging::Log::Comment(L"Device does not support double operations.");
       WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
       return false;
@@ -12349,7 +9478,7 @@ bool ExecutionTest::SetupRawBufferLdStTest(D3D_SHADER_MODEL shaderModel,
     break;
   case RawBufferLdStType::I16:
   case RawBufferLdStType::Half:
-    if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+    if (!doesDeviceSupportNative16bitOps(pDevice)) {
       WEX::Logging::Log::Comment(
           L"Device does not support native 16-bit operations.");
       WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -12369,7 +9498,7 @@ bool ExecutionTest::SetupRawBufferLdStTest(D3D_SHADER_MODEL shaderModel,
   }
 
   // read shader config
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   return true;
 }
@@ -12461,7 +9590,7 @@ void ExecutionTest::RunComputeRawBufferLdStTest(
                            (int)sizeof(Ty), additionalOptions) != -1);
 
   // run the shader
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, shaderOpName,
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(((0 == strncmp(Name, "SRVBuffer", 9)) ||
@@ -12516,7 +9645,7 @@ void ExecutionTest::RunGraphicsRawBufferLdStTest(
                            (int)sizeof(Ty), additionalOptions) != -1);
 
   // run the shader
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, shaderOpName,
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE(((0 == strncmp(Name, "SRVBuffer", 9)) ||
@@ -12598,7 +9727,7 @@ TEST_F(ExecutionTest, PackUnpackTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
 
@@ -12606,19 +9735,19 @@ TEST_F(ExecutionTest, PackUnpackTest) {
   string args = "-enable-16bit-types -DPACKUNPACK_PLACEHOLDER";
   string target = "cs_6_2";
 
-  if (!CreateDevice(&pDevice)) {
+  if (!createDevice(&pDevice)) {
     return;
   }
 #else
-  string args = "-enable-16bit-types";
-  string target = "cs_6_6";
+  std::string args = "-enable-16bit-types";
+  std::string target = "cs_6_6";
 
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6)) {
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6)) {
     return;
   }
 #endif
 
-  if (!DoesDeviceSupportNative16bitOps(pDevice)) {
+  if (!doesDeviceSupportNative16bitOps(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support native 16-bit operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -12639,7 +9768,7 @@ TEST_F(ExecutionTest, PackUnpackTest) {
   std::vector<SPackUnpackOpOutPacked> expectedPacked(count / 4);
   std::vector<SPackUnpackOpOutUnpacked> expectedUnpacked(count / 4);
 
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTest(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTest(
       pDevice, m_support, pStream, "PackUnpackOp",
       // this callback is called when the test
       // is creating the resource to run the test
@@ -12993,7 +10122,7 @@ TEST_F(ExecutionTest, SignatureResourcesTest) {
       "}\n";
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
   RunResourceTest(pDevice, pShader.c_str(), L"cs_6_6", /*isDynamic*/ false);
@@ -13032,7 +10161,7 @@ TEST_F(ExecutionTest, DynamicResourcesTest) {
       "}\n";
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
   // ResourceDescriptorHeap/SamplerDescriptorHeap requires Resource Binding Tier
@@ -13075,14 +10204,14 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
   st::ParseShaderOpSetFromStream(pStream, ShaderOpSet.get());
   st::ShaderOp *pShaderOp =
       ShaderOpSet->GetShaderOp("DynamicResourcesDynamicIndexing");
-  vector<st::ShaderOpRootValue> fallbackRootValues = pShaderOp->RootValues;
+  std::vector<st::ShaderOpRootValue> fallbackRootValues = pShaderOp->RootValues;
 
   bool Skipped = true;
 
@@ -13104,8 +10233,8 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
   // TestShaderModels has length y, and a test loops through all shader models,
   // a convention to test based on whether fallback is enabled or not is to
   // limit the loop like this: unsigned num_models_to_test =
-  // ExecutionTest::IsFallbackPathEnabled() ? y : x;
-  unsigned num_models_to_test = ExecutionTest::IsFallbackPathEnabled() ? 2 : 1;
+  // isFallbackPathEnabled() ? y : x;
+  unsigned num_models_to_test = isFallbackPathEnabled() ? 2 : 1;
   for (unsigned i = 0; i < num_models_to_test; i++) {
     D3D_SHADER_MODEL sm = TestShaderModels[i];
     LogCommentFmt(L"\r\nVerifying Dynamic Resources Dynamic Indexing in shader "
@@ -13113,7 +10242,7 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
                   ((UINT)sm & 0x0f));
 
     CComPtr<ID3D12Device> pDevice;
-    if (!CreateDevice(&pDevice, sm, false /* skipUnsupported */)) {
+    if (!createDevice(&pDevice, sm, false /* skipUnsupported */)) {
       continue;
     }
     D3D12_FEATURE_DATA_D3D12_OPTIONS devOptions;
@@ -13172,9 +10301,10 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
       // Test Compute shader
       {
         pShaderOp->CS = pShaderOp->GetString("CS66");
-        std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-            pDevice, m_support, "DynamicResourcesDynamicIndexing", nullptr,
-            ShaderOpSet);
+        std::shared_ptr<st::ShaderOpTestResult> test =
+            st::RunShaderOpTestAfterParse(pDevice, m_support,
+                                          "DynamicResourcesDynamicIndexing",
+                                          nullptr, ShaderOpSet);
 
         MappedData resultData;
         test->Test->GetReadBackData("g_result", &resultData);
@@ -13189,9 +10319,10 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
         pShaderOp->CS = nullptr;
         pShaderOp->VS = pShaderOp->GetString("VS66");
         pShaderOp->PS = pShaderOp->GetString("PS66");
-        std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-            pDevice, m_support, "DynamicResourcesDynamicIndexing", nullptr,
-            ShaderOpSet);
+        std::shared_ptr<st::ShaderOpTestResult> test =
+            st::RunShaderOpTestAfterParse(pDevice, m_support,
+                                          "DynamicResourcesDynamicIndexing",
+                                          nullptr, ShaderOpSet);
 
         MappedData resultVSData;
         MappedData resultPSData;
@@ -13227,7 +10358,7 @@ TEST_F(ExecutionTest, DynamicResourcesDynamicIndexingTest) {
 void RunWaveSizeTest(UINT minWaveSize, UINT maxWaveSize,
                      std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
                      CComPtr<ID3D12Device> pDevice,
-                     dxc::DxcDllSupport &m_support) {
+                     dxc::SpecificDllLoader &m_support) {
   // format shader source
   const char waveSizeTestShader[] =
       R"(struct TestData { 
@@ -13254,19 +10385,20 @@ void RunWaveSizeTest(UINT minWaveSize, UINT maxWaveSize,
                              waveSize) != -1);
 
     // run the shader
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "WaveSizeTest",
-        [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
-          VERIFY_IS_TRUE((0 == strncmp(Name, "UAVBuffer0", 10)));
-          pShaderOp->Shaders.at(0).Arguments = compilerOptions;
-          pShaderOp->Shaders.at(0).Text = waveSizeTestShader;
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(
+            pDevice, m_support, "WaveSizeTest",
+            [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
+              VERIFY_IS_TRUE((0 == strncmp(Name, "UAVBuffer0", 10)));
+              pShaderOp->Shaders.at(0).Arguments = compilerOptions;
+              pShaderOp->Shaders.at(0).Text = waveSizeTestShader;
 
-          VERIFY_IS_TRUE(sizeof(WaveSizeTestData) * MAX_WAVESIZE <=
-                         Data.size());
-          WaveSizeTestData *pInData = (WaveSizeTestData *)Data.data();
-          memset(pInData, 0, sizeof(WaveSizeTestData) * MAX_WAVESIZE);
-        },
-        ShaderOpSet);
+              VERIFY_IS_TRUE(sizeof(WaveSizeTestData) * MAX_WAVESIZE <=
+                             Data.size());
+              WaveSizeTestData *pInData = (WaveSizeTestData *)Data.data();
+              memset(pInData, 0, sizeof(WaveSizeTestData) * MAX_WAVESIZE);
+            },
+            ShaderOpSet);
 
     // verify expected values
     MappedData dataUav;
@@ -13296,7 +10428,7 @@ bool TestShaderRangeAgainstRequirements(UINT shaderminws, UINT shadermaxws,
 void ExecuteWaveSizeRangeInstance(UINT minWaveSize, UINT maxWaveSize,
                                   std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
                                   CComPtr<ID3D12Device> pDevice,
-                                  dxc::DxcDllSupport &m_support,
+                                  dxc::SpecificDllLoader &m_support,
                                   UINT minShaderWaveSize,
                                   UINT maxShaderWaveSize,
                                   UINT prefShaderWaveSize, bool usePreferred) {
@@ -13342,7 +10474,7 @@ void ExecuteWaveSizeRangeInstance(UINT minWaveSize, UINT maxWaveSize,
   };
 
   // run the shader
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "WaveSizeTest",
       [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
         VERIFY_IS_TRUE((0 == strncmp(Name, "UAVBuffer0", 10)));
@@ -13379,7 +10511,7 @@ void ExecuteWaveSizeRangeInstance(UINT minWaveSize, UINT maxWaveSize,
 void RunWaveSizeRangeTest(UINT minWaveSize, UINT maxWaveSize,
                           std::shared_ptr<st::ShaderOpSet> ShaderOpSet,
                           CComPtr<ID3D12Device> pDevice,
-                          dxc::DxcDllSupport &m_support) {
+                          dxc::SpecificDllLoader &m_support) {
 
   for (UINT minShaderWaveSize = 4; minShaderWaveSize <= maxWaveSize;
        minShaderWaveSize *= 2) {
@@ -13414,13 +10546,13 @@ void ExecutionTest::WaveSizeTest() {
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6,
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6,
                     /*skipUnsupported*/ false)) {
     return;
   }
 
   // Check Wave support
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
@@ -13442,7 +10574,7 @@ void ExecutionTest::WaveSizeTest() {
   CComPtr<IStream> pStream;
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
   st::ParseShaderOpSetFromStream(pStream, ShaderOpSet.get());
 
   LogCommentFmt(L"Testing WaveSize attribute for shader model 6.6.");
@@ -13454,13 +10586,13 @@ void ExecutionTest::WaveSizeRangeTest() {
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_8,
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_8,
                     /*skipUnsupported*/ false)) {
     return;
   }
 
   // Check Wave support
-  if (!DoesDeviceSupportWaveOps(pDevice)) {
+  if (!doesDeviceSupportWaveOps(pDevice)) {
     // Optional feature, so it's correct to not support it if declared as such.
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
@@ -13482,7 +10614,7 @@ void ExecutionTest::WaveSizeRangeTest() {
   CComPtr<IStream> pStream;
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
   st::ParseShaderOpSetFromStream(pStream, ShaderOpSet.get());
 
   LogCommentFmt(L"Testing WaveSize Range attribute for shader model 6.8.");
@@ -13490,6 +10622,521 @@ void ExecutionTest::WaveSizeRangeTest() {
 
   RunWaveSizeRangeTest(minWaveSize, maxWaveSize, ShaderOpSet, pDevice,
                        m_support);
+}
+
+// Helper: create a SM 6.10 device with HLK-aware skip/fail logic.
+// Returns true if device was created, false if skipped.
+static bool CreateGSMLimitTestDevice(D3D12SDKSelector *D3D12SDK,
+                                     CComPtr<ID3D12Device> &Device) {
+  bool FailIfRequirementsNotMet = false;
+#ifdef _HLK_CONF
+  FailIfRequirementsNotMet = true;
+#endif
+  WEX::TestExecution::RuntimeParameters::TryGetValue(
+      L"FailIfRequirementsNotMet", FailIfRequirementsNotMet);
+
+  const bool SkipUnsupported = !FailIfRequirementsNotMet;
+  if (!D3D12SDK->createDevice(&Device, D3D_SHADER_MODEL_6_10,
+                              SkipUnsupported)) {
+    if (FailIfRequirementsNotMet)
+      LogErrorFmt(L"Device creation failed, resulting in test failure, since "
+                  L"FailIfRequirementsNotMet is set.");
+    return false;
+  }
+  return true;
+}
+
+// Helper: run a GroupSharedLimit shader op test, read back UAV, and verify
+// that the output buffer contains sequential uint values [0, GsmDwords).
+static void RunGSMLimitShaderAndVerify(
+    ID3D12Device *Device, dxc::SpecificDllLoader &Support, LPCSTR OpName,
+    const char *ShaderText, UINT GsmDwords, UINT ShaderIndex,
+    std::shared_ptr<st::ShaderOpSet> ShaderOpSet) {
+  std::shared_ptr<st::ShaderOpTestResult> Test = st::RunShaderOpTestAfterParse(
+      Device, Support, OpName,
+      [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *Op) {
+        VERIFY_IS_TRUE((0 == strncmp(Name, "UAVBuffer0", 10)));
+        Op->Shaders.at(ShaderIndex).Text = ShaderText;
+        Data.resize(sizeof(uint32_t) * GsmDwords);
+        memset(Data.data(), 0, Data.size());
+      },
+      ShaderOpSet);
+
+  MappedData DataUav;
+  Test->Test->GetReadBackData("UAVBuffer0", &DataUav);
+  const uint32_t *OutData = (const uint32_t *)DataUav.data();
+
+  for (UINT I = 0; I < GsmDwords; I++) {
+    VERIFY_ARE_EQUAL(OutData[I], I);
+  }
+}
+
+void ExecutionTest::GroupSharedLimitTest() {
+  WEX::TestExecution::SetVerifyOutput VerifySettings(
+      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
+
+  CComPtr<ID3D12Device> Device;
+  if (!CreateGSMLimitTestDevice(&*D3D12SDK, Device))
+    return;
+
+  const UINT MaxGSMCS = getMaxGroupSharedMemoryCS(Device);
+  LogCommentFmt(L"Device MaxGroupSharedMemoryPerGroupCS: %u bytes", MaxGSMCS);
+
+  // Read shader config
+  CComPtr<IStream> Stream;
+  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
+      std::make_shared<st::ShaderOpSet>();
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &Stream, m_support);
+  st::ParseShaderOpSetFromStream(Stream, ShaderOpSet.get());
+
+  // Test 1: GroupSharedLimit that is >= usage should succeed.
+  // Use 4096 DWORDs (16384 bytes) of TGSM with a limit of 16384 bytes.
+  {
+    static const UINT GSM_DWORDS = 4096;
+
+    LogCommentFmt(L"Test 1: GroupSharedLimit == usage (16384 bytes). "
+                  L"Shader should compile and execute successfully.");
+
+    static const char Shader[] =
+        R"(
+      #define GSM_DWORDS 4096
+      #define NUM_THREADS 64
+      groupshared uint g_shared[GSM_DWORDS]; // 16384 bytes
+      RWStructuredBuffer<uint> g_output : register(u0);
+
+      [GroupSharedLimit(16384)]
+      [numthreads(NUM_THREADS, 1, 1)]
+      void main(uint GI : SV_GroupIndex) {
+        for (uint i = GI; i < GSM_DWORDS; i += NUM_THREADS)
+          g_shared[i] = i;
+        GroupMemoryBarrierWithGroupSync();
+        if (GI == 0) {
+          for (uint j = 0; j < GSM_DWORDS; j++)
+            g_output[j] = g_shared[j];
+        }
+      })";
+
+    RunGSMLimitShaderAndVerify(Device, m_support, "GroupSharedLimitTest",
+                               Shader, GSM_DWORDS, 0, ShaderOpSet);
+    LogCommentFmt(L"Test 1 passed: GroupSharedLimit == usage succeeded.");
+  }
+
+  // Test 2: GroupSharedLimit and usage are larger than the default.
+  // Use 9216 DWORDs (36864 bytes) of TGSM, which exceeds the default 32768,
+  // but set GroupSharedLimit to 36864 so it should succeed.
+  static const UINT GSM_BYTES_TEST2 = 36864;
+  if (MaxGSMCS < GSM_BYTES_TEST2) {
+    LogCommentFmt(L"Test 2 skipped: device max GSM (%u) < %u bytes", MaxGSMCS,
+                  GSM_BYTES_TEST2);
+  } else {
+    static const UINT GSM_DWORDS = GSM_BYTES_TEST2 / sizeof(uint32_t);
+
+    LogCommentFmt(L"Test 2: GroupSharedLimit (%u) and usage (%u bytes), "
+                  L"both above default (32768). "
+                  L"Shader should compile and execute successfully.",
+                  GSM_BYTES_TEST2, GSM_BYTES_TEST2);
+
+    static const char Shader[] =
+        R"(
+      #define GSM_DWORDS 9216
+      #define NUM_THREADS 64
+      groupshared uint g_shared[GSM_DWORDS]; // 36864 bytes
+      RWStructuredBuffer<uint> g_output : register(u0);
+
+      [GroupSharedLimit(36864)]
+      [numthreads(NUM_THREADS, 1, 1)]
+      void main(uint GI : SV_GroupIndex) {
+        for (uint i = GI; i < GSM_DWORDS; i += NUM_THREADS)
+          g_shared[i] = i;
+        GroupMemoryBarrierWithGroupSync();
+        if (GI == 0) {
+          for (uint j = 0; j < GSM_DWORDS; j++)
+            g_output[j] = g_shared[j];
+        }
+      })";
+
+    RunGSMLimitShaderAndVerify(Device, m_support, "GroupSharedLimitTest",
+                               Shader, GSM_DWORDS, 0, ShaderOpSet);
+    LogCommentFmt(L"Test 2 passed: GroupSharedLimit > default succeeded.");
+  }
+
+  // Test 3: No GroupSharedLimit attribute, usage within default (32768 bytes).
+  // The shader should use default limit and succeed.
+  {
+    static const UINT GSM_DWORDS = 8192;
+
+    LogCommentFmt(L"Test 3: No GroupSharedLimit, usage (32768 bytes) <= "
+                  L"default limit. Shader should succeed.");
+
+    static const char Shader[] =
+        R"(
+      #define GSM_DWORDS 8192
+      #define NUM_THREADS 64
+      groupshared uint g_shared[GSM_DWORDS]; // 32768 bytes (default max)
+      RWStructuredBuffer<uint> g_output : register(u0);
+
+      [numthreads(NUM_THREADS, 1, 1)]
+      void main(uint GI : SV_GroupIndex) {
+        for (uint i = GI; i < GSM_DWORDS; i += NUM_THREADS)
+          g_shared[i] = i;
+        GroupMemoryBarrierWithGroupSync();
+        if (GI == 0) {
+          for (uint j = 0; j < GSM_DWORDS; j++)
+            g_output[j] = g_shared[j];
+        }
+      })";
+
+    RunGSMLimitShaderAndVerify(Device, m_support, "GroupSharedLimitTest",
+                               Shader, GSM_DWORDS, 0, ShaderOpSet);
+    LogCommentFmt(L"Test 3 passed: No attribute with default usage succeeded.");
+  }
+}
+
+void ExecutionTest::GroupSharedLimitASTest() {
+  WEX::TestExecution::SetVerifyOutput VerifySettings(
+      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
+
+  CComPtr<ID3D12Device> Device;
+  if (!CreateGSMLimitTestDevice(&*D3D12SDK, Device))
+    return;
+
+  if (!doesDeviceSupportMeshShaders(Device)) {
+    LogCommentFmt(L"Device does not support mesh shaders, skipping.");
+    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+    return;
+  }
+
+  const UINT MaxGSMAS = getMaxGroupSharedMemoryAS(Device);
+  LogCommentFmt(L"Device MaxGroupSharedMemoryPerGroupAS: %u bytes", MaxGSMAS);
+
+  CComPtr<IStream> Stream;
+  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
+      std::make_shared<st::ShaderOpSet>();
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &Stream, m_support);
+  st::ParseShaderOpSetFromStream(Stream, ShaderOpSet.get());
+
+  // Test: AS shader fills groupshared memory and writes to UAV.
+  {
+    static const UINT GSM_DWORDS = 4096;
+
+    LogCommentFmt(L"AS Test: GroupSharedLimit == usage (16384 bytes). "
+                  L"Amplification shader should compile and execute.");
+
+    static const char Shader[] =
+        R"(
+      struct Payload { uint dummy; };
+
+      #define GSM_DWORDS 4096
+      groupshared uint g_shared[GSM_DWORDS]; // 16384 bytes
+      RWStructuredBuffer<uint> g_output : register(u0);
+
+      [GroupSharedLimit(16384)]
+      [numthreads(64, 1, 1)]
+      void ASMain(uint GI : SV_GroupIndex) {
+        for (uint i = GI; i < GSM_DWORDS; i += 64)
+          g_shared[i] = i;
+        GroupMemoryBarrierWithGroupSync();
+        if (GI == 0) {
+          for (uint j = 0; j < GSM_DWORDS; j++)
+            g_output[j] = g_shared[j];
+        }
+        Payload payload;
+        payload.dummy = 0;
+        DispatchMesh(1, 1, 1, payload);
+      }
+
+      struct MeshOutput {
+        float4 pos : SV_Position;
+      };
+
+      [OutputTopology("triangle")]
+      [numthreads(1, 1, 1)]
+      void MSMain(in payload Payload p,
+                  out vertices MeshOutput verts[3],
+                  out indices uint3 tris[1]) {
+        SetMeshOutputCounts(0, 0);
+        verts[0].pos = float4(0, 0, 0, 0);
+      }
+
+      float4 PSMain() : SV_Target { return float4(0,0,0,0); }
+      )";
+
+    RunGSMLimitShaderAndVerify(Device, m_support, "GroupSharedLimitASTest",
+                               Shader, GSM_DWORDS, 0, ShaderOpSet);
+    LogCommentFmt(
+        L"AS Test passed: GroupSharedLimit in amplification shader succeeded.");
+  }
+}
+
+void ExecutionTest::GroupSharedLimitMSTest() {
+  WEX::TestExecution::SetVerifyOutput VerifySettings(
+      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
+
+  CComPtr<ID3D12Device> Device;
+  if (!CreateGSMLimitTestDevice(&*D3D12SDK, Device))
+    return;
+
+  if (!doesDeviceSupportMeshShaders(Device)) {
+    LogCommentFmt(L"Device does not support mesh shaders, skipping.");
+    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+    return;
+  }
+
+  const UINT MaxGSMMS = getMaxGroupSharedMemoryMS(Device);
+  LogCommentFmt(L"Device MaxGroupSharedMemoryPerGroupMS: %u bytes", MaxGSMMS);
+
+  CComPtr<IStream> Stream;
+  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
+      std::make_shared<st::ShaderOpSet>();
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &Stream, m_support);
+  st::ParseShaderOpSetFromStream(Stream, ShaderOpSet.get());
+
+  // Test: MS shader fills groupshared memory and writes to UAV.
+  {
+    static const UINT GSM_DWORDS = 4096;
+
+    LogCommentFmt(L"MS Test: GroupSharedLimit == usage (16384 bytes). "
+                  L"Mesh shader should compile and execute.");
+
+    static const char Shader[] =
+        R"(
+      #define GSM_DWORDS 4096
+      groupshared uint g_shared[GSM_DWORDS]; // 16384 bytes
+      RWStructuredBuffer<uint> g_output : register(u0);
+
+      struct MeshOutput {
+        float4 pos : SV_Position;
+      };
+
+      [GroupSharedLimit(16384)]
+      [OutputTopology("triangle")]
+      [numthreads(64, 1, 1)]
+      void MSMain(uint GI : SV_GroupIndex,
+                  out vertices MeshOutput verts[3],
+                  out indices uint3 tris[1]) {
+        SetMeshOutputCounts(0, 0);
+        verts[0].pos = float4(0, 0, 0, 0);
+        for (uint i = GI; i < GSM_DWORDS; i += 64)
+          g_shared[i] = i;
+        GroupMemoryBarrierWithGroupSync();
+        if (GI == 0) {
+          for (uint j = 0; j < GSM_DWORDS; j++)
+            g_output[j] = g_shared[j];
+        }
+      }
+
+      float4 PSMain() : SV_Target { return float4(0,0,0,0); }
+      )";
+
+    RunGSMLimitShaderAndVerify(Device, m_support, "GroupSharedLimitMSTest",
+                               Shader, GSM_DWORDS, 0, ShaderOpSet);
+    LogCommentFmt(
+        L"MS Test passed: GroupSharedLimit in mesh shader succeeded.");
+  }
+}
+
+void ExecutionTest::GroupWaveIndexTest() {
+  WEX::TestExecution::SetVerifyOutput VerifySettings(
+      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
+
+  BEGIN_TEST_METHOD_PROPERTIES()
+  TEST_METHOD_PROPERTY(L"Kits.TestId", L"c3f60f00-8e91-4acb-b4be-9f483fbe836b")
+  TEST_METHOD_PROPERTY(
+      L"Kits.Specification",
+      L"Device.Graphics.D3D12.DXILCore.ShaderModel610.CoreRequirement")
+  END_TEST_METHOD_PROPERTIES()
+
+  bool FailIfRequirementsNotMet = false;
+#ifdef _HLK_CONF
+  FailIfRequirementsNotMet = true;
+#endif
+  WEX::TestExecution::RuntimeParameters::TryGetValue(
+      L"FailIfRequirementsNotMet", FailIfRequirementsNotMet);
+
+  CComPtr<ID3D12Device> Device;
+  const bool SkipUnsupported = !FailIfRequirementsNotMet;
+  if (!createDevice(&Device, D3D_SHADER_MODEL_6_10, SkipUnsupported)) {
+    if (FailIfRequirementsNotMet)
+      LogErrorFmt(L"Device creation failed, resulting in test failure, since "
+                  L"FailIfRequirementsNotMet is set.");
+    return;
+  }
+
+  // Get supported wave sizes for WaveSize attribute tests.
+  D3D12_FEATURE_DATA_D3D12_OPTIONS1 WaveOpts = {};
+  VERIFY_SUCCEEDED(
+      Device->CheckFeatureSupport((D3D12_FEATURE)D3D12_FEATURE_D3D12_OPTIONS1,
+                                  &WaveOpts, sizeof(WaveOpts)));
+  const UINT MinWaveSize = WaveOpts.WaveLaneCountMin;
+  const UINT MaxWaveSize = WaveOpts.WaveLaneCountMax;
+
+  struct GroupWaveData {
+    uint32_t GroupIndex;
+    uint32_t WaveIndex;
+    uint32_t WaveCount;
+    uint32_t LaneIndex;
+    uint32_t LaneCount;
+    uint32_t FirstLaneGroupIndex;
+  };
+
+  // Shader source uses defines for thread group dimensions and optional
+  // WaveSize attribute, injected via compiler -D options.
+  const char Shader[] =
+      R"(struct GroupWaveData {
+        uint GroupIndex;
+        uint WaveIndex;
+        uint WaveCount;
+        uint LaneIndex;
+        uint LaneCount;
+        uint FirstLaneGroupIndex;
+      };
+      RWStructuredBuffer<GroupWaveData> Data : register(u0);
+
+      WAVE_SIZE_ATTR
+      [numthreads(NUMTHREADS_X, NUMTHREADS_Y, NUMTHREADS_Z)]
+      void main(uint GI : SV_GroupIndex) {
+        GroupWaveData D;
+        D.GroupIndex = GI;
+        D.WaveIndex = GetGroupWaveIndex();
+        D.WaveCount = GetGroupWaveCount();
+        D.LaneIndex = WaveGetLaneIndex();
+        D.LaneCount = WaveGetLaneCount();
+        D.FirstLaneGroupIndex = WaveReadLaneFirst(GI);
+        Data[GI] = D;
+      })";
+
+  CComPtr<IStream> Stream;
+  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
+      std::make_shared<st::ShaderOpSet>();
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &Stream, m_support);
+  st::ParseShaderOpSetFromStream(Stream, ShaderOpSet.get());
+
+  // Test configurations: {numthreadsX, numthreadsY, numthreadsZ, WaveSize}
+  // WaveSize 0 means no [WaveSize] attribute.
+  struct TestConfig {
+    UINT X, Y, Z;
+    UINT WaveSize;
+  };
+
+  std::vector<TestConfig> Configs = {
+      {8, 1, 1, 0},   // 1D small (8 threads)
+      {8, 8, 1, 0},   // 2D medium (64 threads)
+      {16, 16, 1, 0}, // 2D large (256 threads)
+      {32, 32, 1, 0}, // 2D max (1024 threads)
+      {4, 4, 4, 0},   // 3D (64 threads)
+      {10, 1, 1, 0},  // 1D non-power-of-2
+  };
+
+  // Add WaveSize-attributed variants for each supported wave size.
+  for (UINT WS = MinWaveSize; WS <= MaxWaveSize; WS *= 2) {
+    Configs.push_back({8, 8, 1, WS});
+    // Single wave case: numthreads <= WaveSize.
+    if (WS >= 8)
+      Configs.push_back({8, 1, 1, WS});
+  }
+
+  for (const auto &Cfg : Configs) {
+    const UINT NumThreads = Cfg.X * Cfg.Y * Cfg.Z;
+    if (Cfg.WaveSize > 0) {
+      LogCommentFmt(L"Testing [numthreads(%u,%u,%u)] [WaveSize(%u)] "
+                    L"(%u threads)",
+                    Cfg.X, Cfg.Y, Cfg.Z, Cfg.WaveSize, NumThreads);
+    } else {
+      LogCommentFmt(L"Testing [numthreads(%u,%u,%u)] (%u threads)", Cfg.X,
+                    Cfg.Y, Cfg.Z, NumThreads);
+    }
+
+    // Build compiler options with thread group defines.
+    char CompilerOptions[256];
+    if (Cfg.WaveSize > 0) {
+      VERIFY_IS_TRUE(
+          sprintf_s(CompilerOptions, sizeof(CompilerOptions),
+                    "-D NUMTHREADS_X=%u -D NUMTHREADS_Y=%u "
+                    "-D NUMTHREADS_Z=%u -D WAVE_SIZE_ATTR=[wavesize(%u)]",
+                    Cfg.X, Cfg.Y, Cfg.Z, Cfg.WaveSize) != -1);
+    } else {
+      VERIFY_IS_TRUE(sprintf_s(CompilerOptions, sizeof(CompilerOptions),
+                               "-D NUMTHREADS_X=%u -D NUMTHREADS_Y=%u "
+                               "-D NUMTHREADS_Z=%u -D WAVE_SIZE_ATTR=",
+                               Cfg.X, Cfg.Y, Cfg.Z) != -1);
+    }
+
+    std::shared_ptr<st::ShaderOpTestResult> Test =
+        st::RunShaderOpTestAfterParse(
+            Device, m_support, "GroupWaveIndexTest",
+            [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *ShaderOp) {
+              VERIFY_IS_TRUE(0 == strcmp(Name, "UAVBuffer0"));
+              ShaderOp->Shaders.at(0).Text = Shader;
+              ShaderOp->Shaders.at(0).Arguments = CompilerOptions;
+
+              VERIFY_IS_TRUE(sizeof(GroupWaveData) * NumThreads <= Data.size());
+              GroupWaveData *InData = (GroupWaveData *)Data.data();
+              memset(InData, 0, sizeof(GroupWaveData) * NumThreads);
+            },
+            ShaderOpSet);
+
+    MappedData DataUav;
+    Test->Test->GetReadBackData("UAVBuffer0", &DataUav);
+    VERIFY_IS_TRUE(sizeof(GroupWaveData) * NumThreads <= DataUav.size());
+    const GroupWaveData *Results = (const GroupWaveData *)DataUav.data();
+
+    // Verify WaveCount is uniform across all threads and >= 1.
+    const uint32_t GroupWaveCount = Results[0].WaveCount;
+    VERIFY_IS_GREATER_THAN_OR_EQUAL(GroupWaveCount, 1u);
+    for (UINT I = 0; I < NumThreads; ++I) {
+      VERIFY_ARE_EQUAL(Results[I].WaveCount, GroupWaveCount);
+    }
+
+    // Verify WaveCount >= ceil(threadGroupSize / LaneCount) per spec.
+    const uint32_t GroupLaneCount = Results[0].LaneCount;
+    const uint32_t MinWaves =
+        (NumThreads + GroupLaneCount - 1) / GroupLaneCount;
+    LogCommentFmt(L"  waveCount=%u, laneCount=%u, minWaves=%u", GroupWaveCount,
+                  GroupLaneCount, MinWaves);
+    VERIFY_IS_GREATER_THAN_OR_EQUAL(GroupWaveCount, MinWaves);
+
+    // If a specific WaveSize was requested, verify LaneCount matches.
+    if (Cfg.WaveSize > 0) {
+      VERIFY_ARE_EQUAL(GroupLaneCount, Cfg.WaveSize);
+    }
+
+    // Verify WaveIndex is in range [0, WaveCount).
+    for (UINT I = 0; I < NumThreads; ++I) {
+      VERIFY_IS_LESS_THAN(Results[I].WaveIndex, GroupWaveCount);
+    }
+
+    // Group threads by wave using FirstLaneGroupIndex.
+    std::map<uint32_t, std::vector<const GroupWaveData *>> Waves;
+    for (UINT I = 0; I < NumThreads; ++I) {
+      Waves[Results[I].FirstLaneGroupIndex].push_back(&Results[I]);
+    }
+
+    // Verify number of distinct waves matches WaveCount.
+    VERIFY_ARE_EQUAL(Waves.size(), static_cast<size_t>(GroupWaveCount));
+
+    // Verify WaveIndex is uniform within each wave and unique across waves.
+    std::set<uint32_t> SeenWaveIndices;
+    for (auto &WavePair : Waves) {
+      const std::vector<const GroupWaveData *> &Lanes = WavePair.second;
+      VERIFY_IS_GREATER_THAN_OR_EQUAL(Lanes.size(), 1u);
+
+      uint32_t ExpectedWaveIndex = Lanes[0]->WaveIndex;
+      for (size_t J = 1; J < Lanes.size(); ++J) {
+        VERIFY_ARE_EQUAL(Lanes[J]->WaveIndex, ExpectedWaveIndex);
+      }
+
+      VERIFY_IS_TRUE(SeenWaveIndices.find(ExpectedWaveIndex) ==
+                     SeenWaveIndices.end());
+      SeenWaveIndices.insert(ExpectedWaveIndex);
+    }
+
+    // Verify all wave indices from 0 to WaveCount-1 are present.
+    VERIFY_ARE_EQUAL(SeenWaveIndices.size(),
+                     static_cast<size_t>(GroupWaveCount));
+    for (uint32_t I = 0; I < GroupWaveCount; ++I) {
+      VERIFY_IS_TRUE(SeenWaveIndices.count(I) == 1);
+    }
+  }
 }
 
 // Atomic operation testing
@@ -13711,7 +11358,7 @@ void VerifyAtomicResults(const BYTE *uResults, const BYTE *sResults,
   }
 }
 
-void VerifyAtomicsRawTest(std::shared_ptr<ShaderOpTestResult> test,
+void VerifyAtomicsRawTest(std::shared_ptr<st::ShaderOpTestResult> test,
                           uint64_t maxIdx, size_t bitSize) {
 
   size_t stride = 8;
@@ -13760,7 +11407,7 @@ void VerifyAtomicsRawTest(std::shared_ptr<ShaderOpTestResult> test,
                       bitSize);
 }
 
-void VerifyAtomicsTypedTest(std::shared_ptr<ShaderOpTestResult> test,
+void VerifyAtomicsTypedTest(std::shared_ptr<st::ShaderOpTestResult> test,
                             uint64_t maxIdx, size_t bitSize) {
 
   size_t stride = 8;
@@ -13812,7 +11459,7 @@ void VerifyAtomicsTypedTest(std::shared_ptr<ShaderOpTestResult> test,
   VerifyAtomicResults(pUint, pSint + stride, pXchg, stride, maxIdx, bitSize);
 }
 
-void VerifyAtomicsSharedTest(std::shared_ptr<ShaderOpTestResult> test,
+void VerifyAtomicsSharedTest(std::shared_ptr<st::ShaderOpTestResult> test,
                              uint64_t maxIdx, size_t bitSize) {
 
   size_t stride = 8;
@@ -13833,7 +11480,7 @@ void VerifyAtomicsSharedTest(std::shared_ptr<ShaderOpTestResult> test,
                       bitSize);
 }
 
-void VerifyAtomicsTest(std::shared_ptr<ShaderOpTestResult> test,
+void VerifyAtomicsTest(std::shared_ptr<st::ShaderOpTestResult> test,
                        uint64_t maxIdx, size_t bitSize) {
   VerifyAtomicsRawTest(test, maxIdx, bitSize);
   VerifyAtomicsTypedTest(test, maxIdx, bitSize);
@@ -13843,10 +11490,10 @@ TEST_F(ExecutionTest, AtomicsTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
@@ -13858,7 +11505,7 @@ TEST_F(ExecutionTest, AtomicsTest) {
   // Test compute shader
   LogCommentFmt(
       L"Verifying 32-bit integer atomic operations in compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "AtomicsHeap", nullptr, ShaderOpSet);
 
   VerifyAtomicsTest(test, 32 * 32, 32);
@@ -13866,11 +11513,11 @@ TEST_F(ExecutionTest, AtomicsTest) {
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying 32-bit integer atomic operations in "
                   L"amp/mesh/pixel shaders");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                     ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsTest(test, 8 * 8 * 2 + 8 * 8 * 2 + 64 * 64, 32);
     VerifyAtomicsSharedTest(test, 8 * 8 * 2 + 8 * 8 * 2, 32);
   }
@@ -13879,8 +11526,8 @@ TEST_F(ExecutionTest, AtomicsTest) {
   pShaderOp->MS = nullptr;
   LogCommentFmt(
       L"Verifying 32-bit integer atomic operations in vert/pixel shaders");
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                   ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                       nullptr, ShaderOpSet);
   VerifyAtomicsTest(test, 64 * 64 + 6, 32);
 }
 
@@ -13888,13 +11535,13 @@ TEST_F(ExecutionTest, Atomics64Test) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
-  if (!DoesDeviceSupportInt64(pDevice)) {
+  if (!doesDeviceSupportInt64(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
@@ -13917,17 +11564,17 @@ TEST_F(ExecutionTest, Atomics64Test) {
   // Test compute shader
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on raw buffers in "
                 L"compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "AtomicsRoot", nullptr, ShaderOpSet);
   VerifyAtomicsRawTest(test, 32 * 32, 64);
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying 64-bit integer atomic operations on raw buffers "
                   L"in amp/mesh/pixel shader");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot", nullptr,
-                                     ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsRawTest(test, 8 * 8 * 2 + 8 * 8 * 2 + 64 * 64, 64);
   }
 
@@ -13935,8 +11582,8 @@ TEST_F(ExecutionTest, Atomics64Test) {
   pShaderOp->MS = nullptr;
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on raw buffers in "
                 L"vert/pixel shader");
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot", nullptr,
-                                   ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot",
+                                       nullptr, ShaderOpSet);
   VerifyAtomicsRawTest(test, 64 * 64 + 6, 64);
 }
 
@@ -13944,19 +11591,19 @@ TEST_F(ExecutionTest, AtomicsRawHeap64Test) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
-  if (!DoesDeviceSupportInt64(pDevice)) {
+  if (!doesDeviceSupportInt64(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
   }
 
-  if (!DoesDeviceSupportHeap64Atomics(pDevice)) {
+  if (!doesDeviceSupportHeap64Atomics(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support 64-bit atomic operations on heap resources.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -13980,17 +11627,17 @@ TEST_F(ExecutionTest, AtomicsRawHeap64Test) {
   // Test compute shader
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on heap raw "
                 L"buffers in compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "AtomicsHeap", nullptr, ShaderOpSet);
   VerifyAtomicsRawTest(test, 32 * 32, 64);
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying 64-bit integer atomic operations on heap raw "
                   L"buffers in amp/mesh/pixel shader");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                     ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsRawTest(test, 8 * 8 * 2 + 8 * 8 * 2 + 64 * 64, 64);
   }
 
@@ -13998,8 +11645,8 @@ TEST_F(ExecutionTest, AtomicsRawHeap64Test) {
   pShaderOp->MS = nullptr;
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on heap raw "
                 L"buffers in vert/pixel shader");
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                   ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                       nullptr, ShaderOpSet);
   VerifyAtomicsRawTest(test, 64 * 64 + 6, 64);
 }
 
@@ -14007,19 +11654,19 @@ TEST_F(ExecutionTest, AtomicsTyped64Test) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
-  if (!DoesDeviceSupportInt64(pDevice)) {
+  if (!doesDeviceSupportInt64(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
   }
 
-  if (!DoesDeviceSupportTyped64Atomics(pDevice)) {
+  if (!doesDeviceSupportTyped64Atomics(pDevice)) {
     WEX::Logging::Log::Comment(
         L"Device does not support int64 atomic operations on typed resources.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -14043,17 +11690,17 @@ TEST_F(ExecutionTest, AtomicsTyped64Test) {
   // Test compute shader
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on typed "
                 L"resources in compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "AtomicsHeap", nullptr, ShaderOpSet);
   VerifyAtomicsTypedTest(test, 32 * 32, 64);
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying 64-bit integer atomic operations on typed "
                   L"resources in amp/mesh/pixel shader");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                     ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsTypedTest(test, 8 * 8 * 2 + 8 * 8 * 2 + 64 * 64, 64);
   }
 
@@ -14061,8 +11708,8 @@ TEST_F(ExecutionTest, AtomicsTyped64Test) {
   pShaderOp->MS = nullptr;
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on typed "
                 L"resources in vert/pixel shader");
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap", nullptr,
-                                   ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsHeap",
+                                       nullptr, ShaderOpSet);
   VerifyAtomicsTypedTest(test, 64 * 64 + 6, 64);
 }
 
@@ -14070,19 +11717,19 @@ TEST_F(ExecutionTest, AtomicsShared64Test) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice, D3D_SHADER_MODEL_6_6))
+  if (!createDevice(&pDevice, D3D_SHADER_MODEL_6_6))
     return;
 
-  if (!DoesDeviceSupportInt64(pDevice)) {
+  if (!doesDeviceSupportInt64(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support int64 operations.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
     return;
   }
 
-  if (!DoesDeviceSupportShared64Atomics(pDevice)) {
+  if (!doesDeviceSupportShared64Atomics(pDevice)) {
     WEX::Logging::Log::Comment(L"Device does not support int64 atomic "
                                L"operations on groupshared variables.");
     WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
@@ -14103,17 +11750,17 @@ TEST_F(ExecutionTest, AtomicsShared64Test) {
 
   LogCommentFmt(L"Verifying 64-bit integer atomic operations on groupshared "
                 L"variables in compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "AtomicsRoot", nullptr, ShaderOpSet);
   VerifyAtomicsSharedTest(test, 32 * 32, 64);
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying 64-bit integer atomic operations on groupshared "
                   L"variables in amp/mesh/pixel shader");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot", nullptr,
-                                     ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "AtomicsRoot",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsSharedTest(test, 8 * 8 * 2 + 8 * 8 * 2, 64);
   }
 }
@@ -14141,7 +11788,8 @@ void VerifyAtomicFloatResults(const float *results) {
   }
 }
 
-void VerifyAtomicsFloatSharedTest(std::shared_ptr<ShaderOpTestResult> test) {
+void VerifyAtomicsFloatSharedTest(
+    std::shared_ptr<st::ShaderOpTestResult> test) {
   MappedData Data;
   const float *pData = nullptr;
 
@@ -14153,7 +11801,7 @@ void VerifyAtomicsFloatSharedTest(std::shared_ptr<ShaderOpTestResult> test) {
   VerifyAtomicFloatResults(pData);
 }
 
-void VerifyAtomicsFloatTest(std::shared_ptr<ShaderOpTestResult> test) {
+void VerifyAtomicsFloatTest(std::shared_ptr<st::ShaderOpTestResult> test) {
 
   // struct mirroring that in the shader
   struct AtomicStuff {
@@ -14201,10 +11849,10 @@ TEST_F(ExecutionTest, AtomicsFloatTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   CComPtr<ID3D12Device> pDevice;
-  if (!CreateDevice(&pDevice))
+  if (!createDevice(&pDevice))
     return;
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
@@ -14216,18 +11864,18 @@ TEST_F(ExecutionTest, AtomicsFloatTest) {
   // Test compute shader
   LogCommentFmt(
       L"Verifying float cmp/xchg atomic operations in compute shader");
-  std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
+  std::shared_ptr<st::ShaderOpTestResult> test = st::RunShaderOpTestAfterParse(
       pDevice, m_support, "FloatAtomics", nullptr, ShaderOpSet);
   VerifyAtomicsFloatTest(test);
   VerifyAtomicsFloatSharedTest(test);
 
   // Test mesh shader if available
   pShaderOp->CS = nullptr;
-  if (DoesDeviceSupportMeshShaders(pDevice)) {
+  if (doesDeviceSupportMeshShaders(pDevice)) {
     LogCommentFmt(L"Verifying float cmp/xchg atomic operations in "
                   L"amp/mesh/pixel shaders");
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "FloatAtomics",
-                                     nullptr, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "FloatAtomics",
+                                         nullptr, ShaderOpSet);
     VerifyAtomicsFloatTest(test);
     VerifyAtomicsFloatSharedTest(test);
   }
@@ -14236,8 +11884,8 @@ TEST_F(ExecutionTest, AtomicsFloatTest) {
   pShaderOp->MS = nullptr;
   LogCommentFmt(
       L"Verifying float cmp/xchg atomic operations in vert/pixel shaders");
-  test = RunShaderOpTestAfterParse(pDevice, m_support, "FloatAtomics", nullptr,
-                                   ShaderOpSet);
+  test = st::RunShaderOpTestAfterParse(pDevice, m_support, "FloatAtomics",
+                                       nullptr, ShaderOpSet);
   VerifyAtomicsFloatTest(test);
 }
 
@@ -14266,7 +11914,7 @@ TEST_F(ExecutionTest, HelperLaneTest) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
@@ -14281,19 +11929,20 @@ TEST_F(ExecutionTest, HelperLaneTest) {
                   ((UINT)sm & 0x0f));
 
     CComPtr<ID3D12Device> pDevice;
-    if (!CreateDevice(&pDevice, sm, false /* skipUnsupported */))
+    if (!createDevice(&pDevice, sm, false /* skipUnsupported */))
       continue;
 
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "HelperLaneTestNoWave",
-        // this callbacked is called when the test is creating the resource to
-        // run the test
-        [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
-          VERIFY_IS_TRUE(0 == _stricmp(Name, "UAVBuffer0"));
-          std::fill(Data.begin(), Data.end(), (BYTE)0xCC);
-          UNREFERENCED_PARAMETER(pShaderOp);
-        },
-        ShaderOpSet);
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(
+            pDevice, m_support, "HelperLaneTestNoWave",
+            // this callback is called when the test is creating the resource to
+            // run the test
+            [&](LPCSTR Name, std::vector<BYTE> &Data, st::ShaderOp *pShaderOp) {
+              VERIFY_IS_TRUE(0 == _stricmp(Name, "UAVBuffer0"));
+              std::fill(Data.begin(), Data.end(), (BYTE)0xCC);
+              UNREFERENCED_PARAMETER(pShaderOp);
+            },
+            ShaderOpSet);
 
     struct HelperLaneTestResult {
       int32_t is_helper_00;
@@ -14449,7 +12098,7 @@ bool HelperLaneResultLogAndVerify(const wchar_t *testDesc,
   return matches;
 }
 
-bool VerifyHelperLaneWaveResults(ExecutionTest::D3D_SHADER_MODEL sm,
+bool VerifyHelperLaneWaveResults(D3D_SHADER_MODEL sm,
                                  HelperLaneWaveTestResult &testResults,
                                  HelperLaneWaveTestResult &expectedResults,
                                  bool verifyQuads) {
@@ -14517,7 +12166,7 @@ bool VerifyHelperLaneWaveResults(ExecutionTest::D3D_SHADER_MODEL sm,
         quad_tr_exp.is_helper_across_Diag, quad_tr.is_helper_across_Diag);
   }
 
-  if (sm >= ExecutionTest::D3D_SHADER_MODEL_6_5) {
+  if (sm >= D3D_SHADER_MODEL_6_5) {
     HelperLaneWaveTestResult65 &tr65 = testResults.sm65;
     HelperLaneWaveTestResult65 &tr65exp = expectedResults.sm65;
 
@@ -14549,7 +12198,7 @@ bool VerifyHelperLaneWaveResults(ExecutionTest::D3D_SHADER_MODEL sm,
 // to dispatch three waves that each process only a single vertex.
 // So instead of compare with fixed expected result, calculate the correct
 // result from ballot.
-bool VerifyHelperLaneWaveResultsForVS(ExecutionTest::D3D_SHADER_MODEL sm,
+bool VerifyHelperLaneWaveResultsForVS(D3D_SHADER_MODEL sm,
                                       HelperLaneWaveTestResult &testResults) {
   bool passed = true;
   XMUINT4 mask = testResults.sm60.ballot;
@@ -14611,7 +12260,7 @@ bool VerifyHelperLaneWaveResultsForVS(ExecutionTest::D3D_SHADER_MODEL sm,
                                            2 * (countBits - 1), tr60.prefixSum);
   }
 
-  if (sm >= ExecutionTest::D3D_SHADER_MODEL_6_5) {
+  if (sm >= D3D_SHADER_MODEL_6_5) {
     HelperLaneWaveTestResult65 &tr65 = testResults.sm65;
 
     passed &= HelperLaneResultLogAndVerify(
@@ -14666,7 +12315,7 @@ TEST_F(ExecutionTest, HelperLaneTestWave) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
@@ -14687,19 +12336,11 @@ TEST_F(ExecutionTest, HelperLaneTestWave) {
     bool smPassed = true;
 
     CComPtr<ID3D12Device> pDevice;
-    if (!CreateDevice(&pDevice, sm, false /* skipUnsupported */)) {
+    if (!createDevice(&pDevice, sm, false /* skipUnsupported */)) {
       continue;
     }
 
-    if (GetTestParamUseWARP(UseWarpByDefault()) ||
-        IsDeviceBasicAdapter(pDevice)) {
-      WEX::Logging::Log::Comment(
-          L"WARP has a known issue with HelperLaneTestWave.");
-      WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-      return;
-    }
-
-    if (!DoesDeviceSupportWaveOps(pDevice)) {
+    if (!doesDeviceSupportWaveOps(pDevice)) {
       LogCommentFmt(
           L"Device does not support wave operations in shader model 6.%1u",
           ((UINT)sm & 0x0f));
@@ -14730,9 +12371,10 @@ TEST_F(ExecutionTest, HelperLaneTestWave) {
 
     // Test Compute shader
     {
-      std::shared_ptr<ShaderOpTestResult> test =
-          RunShaderOpTestAfterParse(pDevice, m_support, "HelperLaneTestWave",
-                                    CleanUAVBuffer0Buffer, ShaderOpSet);
+      std::shared_ptr<st::ShaderOpTestResult> test =
+          st::RunShaderOpTestAfterParse(pDevice, m_support,
+                                        "HelperLaneTestWave",
+                                        CleanUAVBuffer0Buffer, ShaderOpSet);
 
       MappedData uavData;
       test->Test->GetReadBackData("UAVBuffer0", &uavData);
@@ -14754,9 +12396,10 @@ TEST_F(ExecutionTest, HelperLaneTestWave) {
     // Test Vertex + Pixel shader
     {
       pShaderOp->CS = nullptr;
-      std::shared_ptr<ShaderOpTestResult> test =
-          RunShaderOpTestAfterParse(pDevice, m_support, "HelperLaneTestWave",
-                                    CleanUAVBuffer0Buffer, ShaderOpSet);
+      std::shared_ptr<st::ShaderOpTestResult> test =
+          st::RunShaderOpTestAfterParse(pDevice, m_support,
+                                        "HelperLaneTestWave",
+                                        CleanUAVBuffer0Buffer, ShaderOpSet);
 
       MappedData uavData;
       test->Test->GetReadBackData("UAVBuffer0", &uavData);
@@ -14815,7 +12458,7 @@ TEST_F(ExecutionTest, QuadAnyAll) {
   WEX::TestExecution::SetVerifyOutput verifySettings(
       WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
   CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
+  readHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream, m_support);
 
   std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
       std::make_shared<st::ShaderOpSet>();
@@ -14848,16 +12491,11 @@ TEST_F(ExecutionTest, QuadAnyAll) {
     }
 
     CComPtr<ID3D12Device> pDevice;
-    if (!CreateDevice(&pDevice, sm, false /* skipUnsupported */)) {
+    if (!createDevice(&pDevice, sm, false /* skipUnsupported */)) {
       continue;
     }
 
-    if (IsDeviceBasicAdapter(pDevice)) {
-      WEX::Logging::Log::Comment(L"QuadAny/All fails on basic render driver.");
-      continue;
-    }
-
-    if (!DoesDeviceSupportWaveOps(pDevice)) {
+    if (!doesDeviceSupportWaveOps(pDevice)) {
       LogCommentFmt(
           L"Device does not support wave operations in shader model 6.%1u",
           ((UINT)sm & 0x0f));
@@ -14866,21 +12504,22 @@ TEST_F(ExecutionTest, QuadAnyAll) {
     Skipped = false;
 
     // test compute
-    std::shared_ptr<ShaderOpTestResult> test = RunShaderOpTestAfterParse(
-        pDevice, m_support, "QuadAnyAll", CleanUAVBuffer0Buffer, ShaderOpSet);
+    std::shared_ptr<st::ShaderOpTestResult> test =
+        st::RunShaderOpTestAfterParse(pDevice, m_support, "QuadAnyAll",
+                                      CleanUAVBuffer0Buffer, ShaderOpSet);
 
     MappedData uavData;
     test->Test->GetReadBackData("UAVBuffer0", &uavData);
     bool Result = VerifyQuadAnyAllResults((int2 *)uavData.data());
     VERIFY_IS_TRUE(Result);
 
-    if (sm < D3D_SHADER_MODEL_6_5 || !DoesDeviceSupportMeshShaders(pDevice))
+    if (sm < D3D_SHADER_MODEL_6_5 || !doesDeviceSupportMeshShaders(pDevice))
       continue;
 
     pShaderOp->CS = nullptr;
     // test AS/MS
-    test = RunShaderOpTestAfterParse(pDevice, m_support, "QuadAnyAll",
-                                     CleanUAVBuffer0Buffer, ShaderOpSet);
+    test = st::RunShaderOpTestAfterParse(pDevice, m_support, "QuadAnyAll",
+                                         CleanUAVBuffer0Buffer, ShaderOpSet);
 
     test->Test->GetReadBackData("UAVBuffer0", &uavData);
     Result = VerifyQuadAnyAllResults((int2 *)uavData.data());
@@ -14896,7 +12535,7 @@ TEST_F(ExecutionTest, QuadAnyAll) {
 // input string pointers.
 st::ShaderOpTest::TShaderCallbackFn MakeShaderReplacementCallback(
     std::vector<std::wstring> dxcArgs, std::vector<std::string> lookFors,
-    std::vector<std::string> replacements, dxc::DxcDllSupport &dllSupport) {
+    std::vector<std::string> replacements, dxc::DllLoader &dllSupport) {
 
   auto ShaderInitFn = [dxcArgs, lookFors, replacements, &dllSupport](
                           LPCSTR Name, LPCSTR pText, IDxcBlob **ppShaderBlob,
@@ -15022,97 +12661,6 @@ struct FloatInputUintOutput {
   unsigned int output;
 };
 
-TEST_F(ExecutionTest, IsNormalTest) {
-  WEX::TestExecution::SetVerifyOutput verifySettings(
-      WEX::TestExecution::VerifyOutputSettings::LogOnlyFailures);
-
-  CComPtr<ID3D12Device> pDevice;
-  VERIFY_IS_TRUE(CreateDevice(&pDevice, D3D_SHADER_MODEL_6_0,
-                              false /* skipUnsupported */));
-
-  if (GetTestParamUseWARP(UseWarpByDefault()) ||
-      IsDeviceBasicAdapter(pDevice)) {
-    WEX::Logging::Log::Comment(L"WARP has a known issue with IsNormalTest.");
-    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
-    return;
-  }
-
-  // The input is -Zero, Zero, -Denormal, Denormal, -Infinity, Infinity, -NaN,
-  // Nan, and then 4 normal float numbers. Only the last 4 floats are normal, so
-  // we expect the first 8 results to be 0, and the last 4 to be 1, as defined
-  // by IsNormal.
-  std::vector<float> Validation_Input_Vec = {
-      -0.0,   0.0, -(FLT_MIN / 2), FLT_MIN / 2, -(INFINITY), INFINITY,
-      -(NAN), NAN, 530.99f,        -530.99f,    -122.900f,   .122900f};
-  std::vector<float> *Validation_Input = &Validation_Input_Vec;
-
-  std::vector<unsigned int> Validation_Expected_Vec = {0u, 0u, 0u, 0u, 0u, 0u,
-                                                       0u, 0u, 1u, 1u, 1u, 1u};
-  std::vector<unsigned int> *Validation_Expected = &Validation_Expected_Vec;
-
-  CComPtr<IStream> pStream;
-  ReadHlslDataIntoNewStream(L"ShaderOpArith.xml", &pStream);
-
-  std::shared_ptr<st::ShaderOpSet> ShaderOpSet =
-      std::make_shared<st::ShaderOpSet>();
-  st::ParseShaderOpSetFromStream(pStream, ShaderOpSet.get());
-  st::ShaderOp *pShaderOp = ShaderOpSet->GetShaderOp("IsNormal");
-
-  D3D_SHADER_MODEL sm = D3D_SHADER_MODEL_6_0;
-  LogCommentFmt(L"\r\nVerifying isNormal in shader "
-                L"model 6.%1u",
-                ((UINT)sm & 0x0f));
-
-  size_t count = Validation_Input->size();
-
-  auto ShaderInitFn = MakeShaderReplacementCallback(
-      {L"isSpecialFloat.hlsl", L"-Emain", L"-Tcs_6_0"},
-      // Replace the above with what's below when IsSpecialFloat supports
-      // doubles
-      //{ "@dx.op.isSpecialFloat.f32(i32 8,",  "@dx.op.isSpecialFloat.f64(i32
-      // 8," }, { "@dx.op.isSpecialFloat.f32(i32 11,",
-      //"@dx.op.isSpecialFloat.f64(i32 11," },
-      {"@dx.op.isSpecialFloat.f32(i32 8,"},
-      {"@dx.op.isSpecialFloat.f32(i32 11,"}, m_support);
-
-  auto ResourceInitFn = [&](LPCSTR Name, std::vector<BYTE> &Data,
-                            st::ShaderOp *pShaderOp) {
-    UNREFERENCED_PARAMETER(pShaderOp);
-    VERIFY_IS_TRUE(0 == _stricmp(Name, "g_TestData"));
-    size_t size = sizeof(FloatInputUintOutput) * count;
-    Data.resize(size);
-    FloatInputUintOutput *pPrimitives = (FloatInputUintOutput *)Data.data();
-    for (size_t i = 0; i < count; ++i) {
-      FloatInputUintOutput *p = &pPrimitives[i];
-      float inputFloat = (*Validation_Input)[i % Validation_Input->size()];
-      p->input = inputFloat;
-    }
-  };
-
-  // Test Compute shader
-  {
-    pShaderOp->CS = pShaderOp->GetString("CS60");
-    std::shared_ptr<ShaderOpTestResult> test =
-        RunShaderOpTestAfterParse(pDevice, m_support, "IsNormal",
-                                  ResourceInitFn, ShaderInitFn, ShaderOpSet);
-
-    MappedData data;
-    test->Test->GetReadBackData("g_TestData", &data);
-
-    FloatInputUintOutput *pPrimitives = (FloatInputUintOutput *)data.data();
-    WEX::TestExecution::DisableVerifyExceptions dve;
-    for (unsigned i = 0; i < count; ++i) {
-      FloatInputUintOutput *p = &pPrimitives[i];
-      unsigned int val =
-          (*Validation_Expected)[i % Validation_Expected->size()];
-      LogCommentFmt(
-          L"element #%u, input = %6.8f, output = %6.8f, expected = %d", i,
-          p->input, p->output, val);
-      VERIFY_ARE_EQUAL(p->output, val);
-    }
-  }
-}
-
 #ifndef _HLK_CONF
 static void WriteReadBackDump(st::ShaderOp *pShaderOp, st::ShaderOpTest *pTest,
                               char **pReadBackDump) {
@@ -15180,11 +12728,17 @@ static void WriteReadBackDump(st::ShaderOp *pShaderOp, st::ShaderOpTest *pTest,
 // It's exclusive with the use of the DLL as a TAEF target.
 extern "C" {
 __declspec(dllexport) HRESULT WINAPI
-    InitializeOpTests(void *pStrCtx, st::OutputStringFn pOutputStrFn) {
-  HRESULT hr = ExecutionTest::EnableExperimentalShaderModels();
-  if (FAILED(hr)) {
-    pOutputStrFn(pStrCtx, L"Unable to enable experimental shader models.\r\n.");
-  }
+    InitializeOpTests([[maybe_unused]] void *pStrCtx,
+                      [[maybe_unused]] st::OutputStringFn pOutputStrFn) {
+  // Note: previously, this function would call enableExperimentalMode. Since
+  // InitializeOpTests was only ever called from HLSLHost, as part of a now
+  // defunct test framework it would never be able to set a TAEF parameter to
+  // enable experimental mode. If/when we clean up HLSLHost we can clean this up
+  // as well.
+#ifdef _FORCE_EXPERIMENTAL_SHADERS
+#error "_FORCE_EXPERIMENTAL_SHADERS requires InitializeOpTests to be updated"
+#endif
+
   return S_OK;
 }
 
@@ -15218,7 +12772,7 @@ __declspec(dllexport) HRESULT WINAPI
     pOutputStrFn(pStrCtx, L"Unable to enable info queue for D3D.\r\n.");
   }
   try {
-    dxc::DxcDllSupport m_support;
+    dxc::DxCompilerDllLoader m_support;
     m_support.Initialize();
 
     const char *pName = nullptr;
@@ -15254,7 +12808,7 @@ __declspec(dllexport) HRESULT WINAPI
     std::shared_ptr<st::ShaderOpTest> test =
         std::make_shared<st::ShaderOpTest>();
     test->SetupRenderTarget(pShaderOp, pDevice, pCommandQueue, pRenderTarget);
-    test->SetDxcSupport(&m_support);
+    test->SetSpecificDllLoader(&m_support);
     test->RunShaderOp(pShaderOp);
     test->PresentRenderTarget(pShaderOp, pCommandQueue, pRenderTarget);
 

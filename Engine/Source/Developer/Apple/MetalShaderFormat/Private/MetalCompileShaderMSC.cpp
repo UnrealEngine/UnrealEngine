@@ -442,7 +442,7 @@ static bool ProcessReflection(T* ShaderReflection,
 }
 
 #if PLATFORM_WINDOWS
-static dxc::DxcDllSupport& GetDxcDllHelper()
+static dxc::DxCompilerDllLoader& GetDxcDllHelper()
 {
 	struct DxcDllHelper
 	{
@@ -454,7 +454,7 @@ static dxc::DxcDllSupport& GetDxcDllHelper()
 				//TODO: Do something
 			}
 		}
-		dxc::DxcDllSupport DxcDllSupport;
+		dxc::DxCompilerDllLoader DxcDllSupport;
 	};
 
 	static DxcDllHelper DllHelper;
@@ -474,7 +474,7 @@ static TSet<FString> ReflectDXILResourceNames(const TArray<uint32>& DxilData)
 #if PLATFORM_MAC
 	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
 #elif PLATFORM_WINDOWS
-	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
+	dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
 #endif
 	if (!SUCCEEDED(Result))
@@ -726,7 +726,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 #if PLATFORM_MAC
 	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
 #elif PLATFORM_WINDOWS
-	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
+	dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
 #endif
 	if (!SUCCEEDED(Result))

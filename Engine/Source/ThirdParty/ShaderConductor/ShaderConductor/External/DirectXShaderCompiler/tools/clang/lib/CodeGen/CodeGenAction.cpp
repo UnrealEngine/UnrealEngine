@@ -169,9 +169,10 @@ namespace clang {
 
       // Link LinkModule into this module if present, preserving its validity.
       if (LinkModule) {
-        if (Linker::LinkModules(
-                M, LinkModule.get(),
-                [=](const DiagnosticInfo &DI) { linkerDiagnosticHandler(DI); }))
+        if (Linker::LinkModules(M, LinkModule.get(),
+                                [this](const DiagnosticInfo &DI) {
+                                  linkerDiagnosticHandler(DI);
+                                }))
           return;
       }
 
@@ -237,9 +238,9 @@ namespace clang {
 
     void linkerDiagnosticHandler(const llvm::DiagnosticInfo &DI);
 
-    static void DiagnosticHandler(const llvm::DiagnosticInfo &DI,
+    static void DiagnosticHandler(const llvm::DiagnosticInfo *DI,
                                   void *Context) {
-      ((BackendConsumer *)Context)->DiagnosticHandlerImpl(DI);
+      ((BackendConsumer *)Context)->DiagnosticHandlerImpl(*DI);
     }
 
     void InlineAsmDiagHandler2(const llvm::SMDiagnostic &,
@@ -557,7 +558,7 @@ BackendConsumer::DxilDiagHandler(const llvm::DiagnosticInfoDxil &D) {
 
   // If no location information is available, add function name
   if (Loc.isInvalid()) {
-    auto *DiagClient = dynamic_cast<TextDiagnosticPrinter*>(Diags.getClient());
+    auto *DiagClient = Diags.getClient();
     auto *func = D.getFunction();
     if (DiagClient && func)
       DiagClient->setPrefix("Function: " + func->getName().str());

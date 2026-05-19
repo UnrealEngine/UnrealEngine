@@ -2495,9 +2495,14 @@ public:
                                             DeclAccessPair FoundDecl,
                                             FunctionDecl *Fn);
 
+  // HLSL Change Begin
+  void CollectNamespaceContexts(Scope *,
+                                SmallVectorImpl<const DeclContext *> &);
+  // HLSL Change End
   void AddOverloadedCallCandidates(UnresolvedLookupExpr *ULE,
                                    ArrayRef<Expr *> Args,
                                    OverloadCandidateSet &CandidateSet,
+                                   Scope *S, // HLSL Change
                                    bool PartialOverloading = false);
 
   // An enum used to represent the different possible results of building a
@@ -3804,17 +3809,14 @@ public:
   bool CheckHLSLUnaryExprOrTypeTraitOperand(QualType ExprType, SourceLocation Loc,
                                             UnaryExprOrTypeTrait ExprKind);
   void DiagnoseHLSLDeclAttr(const Decl *D, const Attr *A);
-  void DiagnoseGloballyCoherentMismatch(const Expr *SrcExpr,
-                                        QualType TargetType,
-                                        SourceLocation Loc);
-  bool DiagnoseHLSLMethodCall(const CXXMethodDecl *MD, SourceLocation Loc);
-  void DiagnoseSVForLaunchType(const FunctionDecl *FD,
-                               hlsl::DXIL::NodeLaunchType LaunchTy);
-  void DiagnoseReachableHLSLMethodCall(const CXXMethodDecl *MD,
-                                       SourceLocation Loc,
-                                       const hlsl::ShaderModel *SM,
-                                       hlsl::DXIL::ShaderKind EntrySK,
-                                       const FunctionDecl *EntryDecl);
+  void DiagnoseCoherenceMismatch(const Expr *SrcExpr, QualType TargetType,
+                                 SourceLocation Loc);
+  void CheckHLSLFunctionCall(FunctionDecl *FDecl, CallExpr *TheCall);
+  void DiagnoseReachableHLSLCall(CallExpr *CE, const hlsl::ShaderModel *SM,
+                                 hlsl::DXIL::ShaderKind EntrySK,
+                                 hlsl::DXIL::NodeLaunchType NodeLaunchTy,
+                                 const FunctionDecl *EntryDecl,
+                                 bool locallyVisited);
   // HLSL Change Ends
 
   bool CheckUnaryExprOrTypeTraitOperand(Expr *E, UnaryExprOrTypeTrait ExprKind);
@@ -9107,6 +9109,8 @@ public:
                                 bool isImplicit);
   QualType getHLSLDefaultSpecialization(TemplateDecl *Decl);
   // HLSL Change End - adjust this from T* to T&-like
+
+  void DiagnoseSemanticDecl(hlsl::SemanticDecl *Decl); // HLSL Change
 };
 
 /// \brief RAII object that enters a new expression evaluation context.

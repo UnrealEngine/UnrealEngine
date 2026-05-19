@@ -13,6 +13,7 @@
 #ifdef _WIN32
 
 #include <array>
+#include <set>
 
 #include "dxc/DxilContainer/DxilContainer.h"
 #include "dxc/Support/WinIncludes.h"
@@ -84,7 +85,7 @@ const char *DataKindText[] = {
     "FileStatic", "Global", "Member",      "StaticMember", "Constant",
 };
 
-static void CompileAndGetDebugPart(dxc::DxcDllSupport &dllSupport,
+static void CompileAndGetDebugPart(dxc::DllLoader &dllSupport,
                                    const char *source, const wchar_t *profile,
                                    IDxcBlob **ppDebugPart) {
   CComPtr<IDxcBlob> pContainer;
@@ -156,8 +157,6 @@ public:
   TEST_METHOD(PixTypeManager_SamplersAndResources)
   TEST_METHOD(PixTypeManager_XBoxDiaAssert)
 
-  TEST_METHOD(DxcPixDxilDebugInfo_InstructionOffsets)
-
   TEST_METHOD(PixDebugCompileInfo)
 
   TEST_METHOD(SymbolManager_Embedded2DArray)
@@ -168,6 +167,9 @@ public:
       DxcPixDxilDebugInfo_GlobalBackedGlobalStaticEmbeddedArrays_WithDbgValue)
   TEST_METHOD(
       DxcPixDxilDebugInfo_GlobalBackedGlobalStaticEmbeddedArrays_ArrayInValues)
+
+  TEST_METHOD(DxcPixDxilDebugInfo_InstructionOffsets)
+  TEST_METHOD(DxcPixDxilDebugInfo_InstructionOffsetsInClassMethods)
   TEST_METHOD(DxcPixDxilDebugInfo_DuplicateGlobals)
   TEST_METHOD(DxcPixDxilDebugInfo_StructInheritance)
   TEST_METHOD(DxcPixDxilDebugInfo_StructContainedResource)
@@ -185,8 +187,11 @@ public:
   TEST_METHOD(DxcPixDxilDebugInfo_BitFields_Derived)
   TEST_METHOD(DxcPixDxilDebugInfo_BitFields_Bool)
   TEST_METHOD(DxcPixDxilDebugInfo_BitFields_Overlap)
+  TEST_METHOD(DxcPixDxilDebugInfo_BitFields_uint64)
   TEST_METHOD(DxcPixDxilDebugInfo_Min16SizesAndOffsets_Enabled)
   TEST_METHOD(DxcPixDxilDebugInfo_Min16SizesAndOffsets_Disabled)
+  TEST_METHOD(DxcPixDxilDebugInfo_Min16VectorOffsets_Enabled)
+  TEST_METHOD(DxcPixDxilDebugInfo_Min16VectorOffsets_Disabled)
   TEST_METHOD(
       DxcPixDxilDebugInfo_VariableScopes_InlinedFunctions_TwiceInlinedFunctions)
   TEST_METHOD(
@@ -196,7 +201,7 @@ public:
   TEST_METHOD(DxcPixDxilDebugInfo_VariableScopes_Function)
   TEST_METHOD(DxcPixDxilDebugInfo_VariableScopes_Member)
 
-  dxc::DxcDllSupport m_dllSupport;
+  dxc::DxCompilerDllLoader m_dllSupport;
   VersionSupportInfo m_ver;
 
   void RunSubProgramsCase(const char *hlsl);
@@ -587,7 +592,7 @@ public:
       CComPtr<IDxcBlobEncoding> pDisassembly;
       VERIFY_SUCCEEDED(pCompiler->Disassemble(pProgram, &pDisassembly));
       std::string disText = BlobToUtf8(pDisassembly);
-      CA2W disTextW(disText.c_str(), CP_UTF8);
+      CA2W disTextW(disText.c_str());
       // WEX::Logging::Log::Comment(disTextW);
     }
 
@@ -621,7 +626,7 @@ public:
       CComPtr<IDxcBlobEncoding> pDbgDisassembly;
       VERIFY_SUCCEEDED(pCompiler->Disassemble(pProgramPdb, &pDbgDisassembly));
       std::string disText = BlobToUtf8(pDbgDisassembly);
-      CA2W disTextW(disText.c_str(), CP_UTF8);
+      CA2W disTextW(disText.c_str());
       // WEX::Logging::Log::Comment(disTextW);
     }
 
@@ -636,14 +641,12 @@ public:
   }
 
   void CompileAndRunAnnotationAndGetDebugPart(
-      dxc::DxcDllSupport &dllSupport, const char *source,
-      const wchar_t *profile, IDxcIncludeHandler *includer,
-      IDxcBlob **ppDebugPart,
+      dxc::DllLoader &dllSupport, const char *source, const wchar_t *profile,
+      IDxcIncludeHandler *includer, IDxcBlob **ppDebugPart,
       std::vector<const wchar_t *> extraArgs = {L"-Od"});
   void CompileAndRunAnnotationAndLoadDiaSource(
-      dxc::DxcDllSupport &dllSupport, const char *source,
-      const wchar_t *profile, IDxcIncludeHandler *includer,
-      IDiaDataSource **ppDataSource,
+      dxc::DllLoader &dllSupport, const char *source, const wchar_t *profile,
+      IDxcIncludeHandler *includer, IDiaDataSource **ppDataSource,
       std::vector<const wchar_t *> extraArgs = {L"-Od"});
 
   struct VariableComponentInfo {
@@ -655,11 +658,15 @@ public:
       const char *hlsl, const wchar_t *profile,
       const char *lineAtWhichToExamineVariables,
       std::vector<VariableComponentInfo> const &ExpectedVariables);
-  void RunSizeAndOffsetTestCase(const char *hlsl,
-                                std::array<DWORD, 4> const &memberOffsets,
-                                std::array<DWORD, 4> const &memberSizes,
-                                std::vector<const wchar_t *> extraArgs = {
-                                    L"-Od"});
+  CComPtr<IDxcPixDxilStorage>
+  RunSizeAndOffsetTestCase(const char *hlsl,
+                           std::array<DWORD, 4> const &memberOffsets,
+                           std::array<DWORD, 4> const &memberSizes,
+                           std::vector<const wchar_t *> extraArgs = {L"-Od"});
+  void RunVectorSizeAndOffsetTestCase(const char *hlsl,
+                                      std::array<DWORD, 4> const &memberOffsets,
+                                      std::vector<const wchar_t *> extraArgs = {
+                                          L"-Od"});
   DebuggerInterfaces
   CompileAndCreateDxcDebug(const char *hlsl, const wchar_t *profile,
                            IDxcIncludeHandler *includer = nullptr,
@@ -772,7 +779,7 @@ bool PixDiaTest::InitSupport() {
 }
 
 void PixDiaTest::CompileAndRunAnnotationAndGetDebugPart(
-    dxc::DxcDllSupport &dllSupport, const char *source, const wchar_t *profile,
+    dxc::DllLoader &dllSupport, const char *source, const wchar_t *profile,
     IDxcIncludeHandler *includer, IDxcBlob **ppDebugPart,
     std::vector<const wchar_t *> extraArgs) {
 
@@ -940,7 +947,7 @@ TEST_F(PixDiaTest, CompileWhenDebugThenDIPresent) {
   CComPtr<IDxcBlob> pdbBlob;
   VERIFY_SUCCEEDED(pLib->CreateBlobFromFile(path, nullptr, &fxcBlob));
   std::string s = DumpParts(fxcBlob);
-  CA2W sW(s.c_str(), CP_UTF8);
+  CA2W sW(s.c_str());
   WEX::Logging::Log::Comment(sW);
   VERIFY_SUCCEEDED(CreateDiaSourceFromDxbcBlob(pLib, fxcBlob, &pDiaSource));
   WEX::Logging::Log::Comment(GetDebugInfoAsText(pDiaSource).c_str());
@@ -1013,7 +1020,7 @@ TEST_F(PixDiaTest, DiaLoadBadBitcodeThenFail) {
   VERIFY_FAILED(pDiaSource->loadDataFromIStream(pStream));
 }
 
-static void CompileTestAndLoadDiaSource(dxc::DxcDllSupport &dllSupport,
+static void CompileTestAndLoadDiaSource(dxc::DllLoader &dllSupport,
                                         const char *source,
                                         const wchar_t *profile,
                                         IDiaDataSource **ppDataSource) {
@@ -1033,7 +1040,7 @@ static void CompileTestAndLoadDiaSource(dxc::DxcDllSupport &dllSupport,
   }
 }
 
-static void CompileTestAndLoadDia(dxc::DxcDllSupport &dllSupport,
+static void CompileTestAndLoadDia(dxc::DllLoader &dllSupport,
                                   IDiaDataSource **ppDataSource) {
   CompileTestAndLoadDiaSource(dllSupport, "[numthreads(8,8,1)] void main() { }",
                               L"cs_6_0", ppDataSource);
@@ -1195,7 +1202,7 @@ TEST_F(PixDiaTest, DiaCompileArgs) {
     args.push_back(L"/D");
     args.push_back(DefineList[i]);
   }
-  auto CompileAndGetDebugPart = [&args](dxc::DxcDllSupport &dllSupport,
+  auto CompileAndGetDebugPart = [&args](dxc::DllLoader &dllSupport,
                                         const char *source,
                                         const wchar_t *profile,
                                         IDxcBlob **ppDebugPart) {
@@ -1455,7 +1462,7 @@ TEST_F(PixDiaTest, PixDebugCompileInfo) {
     args.push_back(DefineList[i]);
   }
 
-  auto CompileAndGetDebugPart = [&args](dxc::DxcDllSupport &dllSupport,
+  auto CompileAndGetDebugPart = [&args](dxc::DllLoader &dllSupport,
                                         const char *source,
                                         const wchar_t *profile,
                                         IDxcBlob **ppDebugPart) {
@@ -1523,7 +1530,7 @@ TEST_F(PixDiaTest, PixDebugCompileInfo) {
 }
 
 void PixDiaTest::CompileAndRunAnnotationAndLoadDiaSource(
-    dxc::DxcDllSupport &dllSupport, const char *source, const wchar_t *profile,
+    dxc::DllLoader &dllSupport, const char *source, const wchar_t *profile,
     IDxcIncludeHandler *includer, IDiaDataSource **ppDataSource,
     std::vector<const wchar_t *> extraArgs) {
   CComPtr<IDxcBlob> pDebugContent;
@@ -1914,6 +1921,105 @@ void MyMissShader(inout RayPayload payload)
       }
     }
   }
+}
+
+TEST_F(PixDiaTest, DxcPixDxilDebugInfo_InstructionOffsetsInClassMethods) {
+
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
+  const char *hlsl = R"(
+RWByteAddressBuffer RawUAV: register(u1);
+
+class AClass
+{
+  float Saturate(float f) // StartClassMethod
+  {
+    float l = RawUAV.Load(0);
+    return saturate(f * l);
+  } //EndClassMethod
+};
+
+[numthreads(1, 1, 1)]
+void main()
+{
+    uint orig;
+    AClass aClass;
+    float i = orig;
+    float f = aClass.Saturate(i);
+    uint fi = (uint)f;
+    RawUAV.InterlockedAdd(0, 42, fi);
+}
+
+)";
+
+  auto lines = SplitAndPreserveEmptyLines(std::string(hlsl), '\n');
+
+  CComPtr<IDiaDataSource> pDiaDataSource;
+  CompileAndRunAnnotationAndLoadDiaSource(m_dllSupport, hlsl, L"cs_6_6",
+                                          nullptr, &pDiaDataSource);
+
+  CComPtr<IDiaSession> session;
+  VERIFY_SUCCEEDED(pDiaDataSource->openSession(&session));
+
+  CComPtr<IDxcPixDxilDebugInfoFactory> Factory;
+  VERIFY_SUCCEEDED(session->QueryInterface(IID_PPV_ARGS(&Factory)));
+
+  CComPtr<IDxcPixDxilDebugInfo> dxilDebugger;
+  VERIFY_SUCCEEDED(Factory->NewDxcPixDxilDebugInfo(&dxilDebugger));
+
+  size_t lineAfterMethod = 0;
+  size_t lineBeforeMethod = static_cast<size_t>(-1);
+  for (size_t line = 0; line < lines.size(); ++line) {
+    if (lines[line].find("StartClassMethod") != std::string::npos)
+      lineBeforeMethod = line;
+    if (lines[line].find("EndClassMethod") != std::string::npos)
+      lineAfterMethod = line;
+  }
+
+  VERIFY_IS_TRUE(lineAfterMethod > lineBeforeMethod);
+
+  // For each source line, get the instruction numbers.
+  // For each instruction number, map back to source line.
+  // Some of them better be in the class method
+
+  bool foundClassMethodLines = false;
+
+  for (size_t line = 0; line < lines.size(); ++line) {
+
+    auto lineNumber = static_cast<DWORD>(line);
+
+    constexpr DWORD sourceLocationReaderOnlySupportsColumnZero = 0;
+    CComPtr<IDxcPixDxilInstructionOffsets> offsets;
+    dxilDebugger->InstructionOffsetsFromSourceLocation(
+        defaultFilename, lineNumber, sourceLocationReaderOnlySupportsColumnZero,
+        &offsets);
+
+    auto offsetCount = offsets->GetCount();
+    for (DWORD offsetOrdinal = 0; offsetOrdinal < offsetCount;
+         ++offsetOrdinal) {
+
+      DWORD instructionOffsetFromSource =
+          offsets->GetOffsetByIndex(offsetOrdinal);
+
+      CComPtr<IDxcPixDxilSourceLocations> sourceLocations;
+      VERIFY_SUCCEEDED(dxilDebugger->SourceLocationsFromInstructionOffset(
+          instructionOffsetFromSource, &sourceLocations));
+
+      auto count = sourceLocations->GetCount();
+      for (DWORD sourceLocationOrdinal = 0; sourceLocationOrdinal < count;
+           ++sourceLocationOrdinal) {
+        DWORD lineNumber =
+            sourceLocations->GetLineNumberByIndex(sourceLocationOrdinal);
+
+        if (lineNumber >= lineBeforeMethod && lineNumber <= lineAfterMethod) {
+          foundClassMethodLines = true;
+        }
+      }
+    }
+  }
+
+  VERIFY_IS_TRUE(foundClassMethodLines);
 }
 
 TEST_F(PixDiaTest, PixTypeManager_InheritancePointerTypedef) {
@@ -2696,7 +2802,7 @@ public:
   HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR pFilename,
                                        IDxcBlob **ppIncludeSource) override {
     for (auto const &file : m_files) {
-      std::wstring prependedWithDotHack = L"./" + file.first;
+      std::wstring prependedWithDotHack = L".\\" + file.first;
       if (prependedWithDotHack == std::wstring(pFilename)) {
         CComPtr<IDxcBlobEncoding> blob;
         CreateBlobFromText(m_pixTest->m_dllSupport, file.second.c_str(), &blob);
@@ -2711,10 +2817,10 @@ public:
 void PixDiaTest::RunSubProgramsCase(const char *hlsl) {
   CComPtr<DxcIncludeHandlerForInjectedSourcesForPix> pIncludeHandler =
       new DxcIncludeHandlerForInjectedSourcesForPix(
-          this, {{L"../include1/samefilename.h",
+          this, {{L"..\\include1\\samefilename.h",
                   "float fn1(int c, float v) { for(int i = 0; i< c; ++ i) v += "
                   "sqrt(v); return v; } "},
-                 {L"../include2/samefilename.h",
+                 {L"..\\include2\\samefilename.h",
                   R"(
 float4 fn2( float3 f3, float d, bool sanitize = true )
 {
@@ -2756,8 +2862,9 @@ float4 fn2( float3 f3, float d, bool sanitize = true )
   auto it = sourceLocations.begin();
   VERIFY_IS_FALSE(it == sourceLocations.end());
 
+  const WCHAR *mainFileName = L"source.hlsl";
   // The list of source locations should start with the containing file:
-  while (it != sourceLocations.end() && it->Filename == L"source.hlsl")
+  while (it != sourceLocations.end() && it->Filename == mainFileName)
     it++;
   VERIFY_IS_FALSE(it == sourceLocations.end());
 
@@ -2769,8 +2876,8 @@ float4 fn2( float3 f3, float d, bool sanitize = true )
   VERIFY_IS_FALSE(it == sourceLocations.end());
 
   // Then some more main file:
-  VERIFY_ARE_EQUAL_WSTR(L"source.hlsl", it->Filename);
-  while (it != sourceLocations.end() && it->Filename == L"source.hlsl")
+  VERIFY_ARE_EQUAL_WSTR(mainFileName, it->Filename);
+  while (it != sourceLocations.end() && it->Filename == mainFileName)
     it++;
 
   // And that should be the end:
@@ -2838,15 +2945,14 @@ void main()
   VERIFY_SUCCEEDED(field->QueryInterface(IID_PPV_ARGS(&mike)));
   DWORD secondFieldOffset = 0;
   VERIFY_SUCCEEDED(mike->GetOffsetInBits(&secondFieldOffset));
-  VERIFY_ARE_EQUAL(32, secondFieldOffset);
+  VERIFY_ARE_EQUAL(32u, secondFieldOffset);
 }
 
-void PixDiaTest::RunSizeAndOffsetTestCase(
-    const char *hlsl, std::array<DWORD, 4> const &memberOffsets,
-    std::array<DWORD, 4> const &memberSizes,
-    std::vector<const wchar_t *> extraArgs) {
-  if (m_ver.SkipDxilVersion(1, 5))
-    return;
+CComPtr<IDxcPixDxilStorage>
+PixDiaTest::RunSizeAndOffsetTestCase(const char *hlsl,
+                                     std::array<DWORD, 4> const &memberOffsets,
+                                     std::array<DWORD, 4> const &memberSizes,
+                                     std::vector<const wchar_t *> extraArgs) {
   auto debugInfo =
       CompileAndCreateDxcDebug(hlsl, L"cs_6_5", nullptr, extraArgs).debugInfo;
   auto live = GetLiveVariablesAt(hlsl, "STOP_HERE", debugInfo);
@@ -2856,7 +2962,6 @@ void PixDiaTest::RunSizeAndOffsetTestCase(
   VERIFY_SUCCEEDED(bf->GetType(&bfType));
   CComPtr<IDxcPixStructType> bfStructType;
   VERIFY_SUCCEEDED(bfType->QueryInterface(IID_PPV_ARGS(&bfStructType)));
-  const wchar_t *memberNames[] = {L"first", L"second", L"third", L"fourth"};
   for (size_t i = 0; i < memberOffsets.size(); ++i) {
     CComPtr<IDxcPixStructField> field;
     VERIFY_SUCCEEDED(
@@ -2868,9 +2973,46 @@ void PixDiaTest::RunSizeAndOffsetTestCase(
     VERIFY_SUCCEEDED(field->GetFieldSizeInBits(&sizeInBits));
     VERIFY_ARE_EQUAL(memberSizes[i], sizeInBits);
   }
+  // Check that first and second and third are reported as residing in the same
+  // register (cuz they do!), and that the third does not
+
+  CComPtr<IDxcPixDxilStorage> bfStorage;
+  VERIFY_SUCCEEDED(bf->GetStorage(&bfStorage));
+  return bfStorage;
+}
+
+void RunBitfieldAdjacencyTest(
+    IDxcPixDxilStorage *bfStorage,
+    std::vector<std::vector<wchar_t const *>> const &adjacentRuns) {
+  std::vector<std::set<DWORD>> registersByRun;
+  registersByRun.resize(adjacentRuns.size());
+  for (size_t run = 0; run < adjacentRuns.size(); ++run) {
+    for (auto const &field : adjacentRuns[run]) {
+      CComPtr<IDxcPixDxilStorage> fieldStorage;
+      VERIFY_SUCCEEDED(bfStorage->AccessField(field, &fieldStorage));
+      DWORD reg;
+      VERIFY_SUCCEEDED(fieldStorage->GetRegisterNumber(&reg));
+      registersByRun[run].insert(reg);
+    }
+  }
+  for (size_t run = 0; run < registersByRun.size(); ++run) {
+    {
+      // Every field in this run should have the same register number, so this
+      // set should be of size 1:
+      VERIFY_ARE_EQUAL(1, registersByRun[run].size());
+      // Every adjacent run should have different register numbers:
+      if (run != 0) {
+        VERIFY_ARE_NOT_EQUAL(*registersByRun[run - 1].begin(),
+                             *registersByRun[run].begin());
+      }
+    }
+  }
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_BitFields_Simple) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
   const char *hlsl = R"(
 struct Bitfields
 {
@@ -2894,10 +3036,16 @@ void main()
 }
 
 )";
-  RunSizeAndOffsetTestCase(hlsl, {0, 17, 32, 64}, {17, 15, 3, 32});
+  auto bfStorage =
+      RunSizeAndOffsetTestCase(hlsl, {0, 17, 32, 64}, {17, 15, 3, 32});
+  RunBitfieldAdjacencyTest(bfStorage,
+                           {{L"first", L"second"}, {L"third"}, {L"fourth"}});
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_BitFields_Derived) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
   const char *hlsl = R"(
 struct Bitfields
 {
@@ -2921,10 +3069,16 @@ void main()
 }
 
 )";
-  RunSizeAndOffsetTestCase(hlsl, {0, 17, 32, 64}, {17, 15, 3, 32});
+  auto bfStorage =
+      RunSizeAndOffsetTestCase(hlsl, {0, 17, 32, 64}, {17, 15, 3, 32});
+  RunBitfieldAdjacencyTest(bfStorage,
+                           {{L"first", L"second"}, {L"third"}, {L"fourth"}});
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_BitFields_Bool) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
   const char *hlsl = R"(
 struct Bitfields
 {
@@ -2948,17 +3102,22 @@ void main()
 }
 
 )";
-  RunSizeAndOffsetTestCase(hlsl, {0, 1, 2, 32}, {1, 1, 3, 32});
+  auto bfStorage = RunSizeAndOffsetTestCase(hlsl, {0, 1, 2, 32}, {1, 1, 3, 32});
+  RunBitfieldAdjacencyTest(bfStorage,
+                           {{L"first", L"second", L"third"}, {L"fourth"}});
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_BitFields_Overlap) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
   const char *hlsl = R"(
 struct Bitfields
 {
-    unsigned int first : 20;
-    unsigned int second : 20; // should end up in second DWORD
-    unsigned int third : 3; // should shader second DWORD
-    unsigned int fourth; // should be in third DWORD
+    uint32_t first : 20;
+    uint32_t second : 20; // should end up in second DWORD
+    uint32_t third : 3; // should shader second DWORD
+    uint32_t fourth; // should be in third DWORD
 };
 
 RWStructuredBuffer<int> UAV: register(u0);
@@ -2975,7 +3134,46 @@ void main()
 }
 
 )";
-  RunSizeAndOffsetTestCase(hlsl, {0, 32, 52, 64}, {20, 20, 3, 32});
+  auto bfStorage =
+      RunSizeAndOffsetTestCase(hlsl, {0, 32, 52, 64}, {20, 20, 3, 32});
+  // (PIX #58022343): fields that overlap their storage type are not yet
+  // reflected properly in terms of their packed offsets as maintained via
+  // these PixDxc interfaces based on the dbg.declare data
+  // RunBitfieldAdjacencyTest(bfStorage,
+  //                         {{L"first"}, {L"second", L"third"}, {L"fourth"}});
+}
+
+TEST_F(PixDiaTest, DxcPixDxilDebugInfo_BitFields_uint64) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
+  const char *hlsl = R"(
+struct Bitfields
+{
+    uint64_t first : 20;
+    uint64_t second : 20; // should end up in first uint64 also
+    uint64_t third : 24; // in first
+    uint64_t fourth; // should be in second
+};
+
+RWStructuredBuffer<int> UAV: register(u0);
+
+[numthreads(1, 1, 1)]
+void main()
+{
+  Bitfields bf;
+  bf.first = UAV[0];
+  bf.second = UAV[1];
+  bf.third = UAV[2];
+  bf.fourth = UAV[3];
+  UAV[16] = bf.first + bf.second + bf.third + bf.fourth; //STOP_HERE
+}
+
+)";
+  auto bfStorage =
+      RunSizeAndOffsetTestCase(hlsl, {0, 20, 40, 64}, {20, 20, 24, 64});
+  RunBitfieldAdjacencyTest(bfStorage,
+                           {{L"first", L"second", L"third"}, {L"fourth"}});
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_Alignment_ConstInt) {
@@ -3060,6 +3258,83 @@ void main()
 
 )";
   RunSizeAndOffsetTestCase(hlsl, {0, 32, 64, 96}, {16, 16, 16, 16}, {L"-Od"});
+}
+
+TEST_F(PixDiaTest, DxcPixDxilDebugInfo_Min16VectorOffsets_Enabled) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
+  const char *hlsl = R"(
+RWStructuredBuffer<int> UAV: register(u0);
+
+[numthreads(1, 1, 1)]
+void main()
+{
+  min16float4 vector;
+  vector.x = UAV[0];
+  vector.y = UAV[1];
+  vector.z = UAV[2];
+  vector.w = UAV[3];
+  UAV[16] = vector.x + vector.y + vector.z + vector.w; //STOP_HERE
+}
+
+
+)";
+  RunVectorSizeAndOffsetTestCase(hlsl, {0, 16, 32, 48},
+                                 {L"-Od", L"-enable-16bit-types"});
+}
+
+TEST_F(PixDiaTest, DxcPixDxilDebugInfo_Min16VectorOffsets_Disabled) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+
+  const char *hlsl = R"(
+RWStructuredBuffer<int> UAV: register(u0);
+
+[numthreads(1, 1, 1)]
+void main()
+{
+  min16float4 vector;
+  vector.x = UAV[0];
+  vector.y = UAV[1];
+  vector.z = UAV[2];
+  vector.w = UAV[3];
+  UAV[16] = vector.x + vector.y + vector.z + vector.w; //STOP_HERE
+}
+
+
+)";
+  RunVectorSizeAndOffsetTestCase(hlsl, {0, 32, 64, 96});
+}
+void PixDiaTest::RunVectorSizeAndOffsetTestCase(
+    const char *hlsl, std::array<DWORD, 4> const &memberOffsets,
+    std::vector<const wchar_t *> extraArgs) {
+  if (m_ver.SkipDxilVersion(1, 5))
+    return;
+  auto debugInfo =
+      CompileAndCreateDxcDebug(hlsl, L"cs_6_5", nullptr, extraArgs).debugInfo;
+  auto live = GetLiveVariablesAt(hlsl, "STOP_HERE", debugInfo);
+  CComPtr<IDxcPixVariable> variable;
+  VERIFY_SUCCEEDED(live->GetVariableByName(L"vector", &variable));
+  CComPtr<IDxcPixType> type;
+  VERIFY_SUCCEEDED(variable->GetType(&type));
+
+  CComPtr<IDxcPixType> unAliasedType;
+  VERIFY_SUCCEEDED(UnAliasType(type, &unAliasedType));
+  CComPtr<IDxcPixStructType> structType;
+  VERIFY_SUCCEEDED(unAliasedType->QueryInterface(IID_PPV_ARGS(&structType)));
+
+  DWORD fieldCount = 0;
+  VERIFY_SUCCEEDED(structType->GetNumFields(&fieldCount));
+  VERIFY_ARE_EQUAL(fieldCount, 4u);
+
+  for (size_t i = 0; i < memberOffsets.size(); i++) {
+    CComPtr<IDxcPixStructField> field;
+    VERIFY_SUCCEEDED(structType->GetFieldByIndex(i, &field));
+    DWORD offsetInBits = 0;
+    VERIFY_SUCCEEDED(field->GetOffsetInBits(&offsetInBits));
+    VERIFY_ARE_EQUAL(memberOffsets[i], offsetInBits);
+  }
 }
 
 TEST_F(PixDiaTest, DxcPixDxilDebugInfo_SubProgramsInNamespaces) {
@@ -3319,9 +3594,10 @@ void ClosestHitShader3(inout RayPayload payload, in BuiltInTriangleIntersectionA
 
   // Case: same function called from two places in same top-level function.
   // In this case, we expect the storage for the variable to be in the same
-  // place for both "instances" of the function: as a thread proceeds through
-  // the caller, it will write new values into the variable's storage during
-  // the second or subsequent invocations of the inlined function.
+  // place for both "instances" of the function: as a thread proceeds
+  // through the caller, it will write new values into the variable's
+  // storage during the second or subsequent invocations of the inlined
+  // function.
   DWORD instructionOffset =
       AdvanceUntilFunctionEntered(dxilDebugger, 0, L"ClosestHitShader3");
   instructionOffset = AdvanceUntilFunctionEntered(
@@ -3367,9 +3643,10 @@ TEST_F(PixDiaTest, DxcPixDxilDebugInfo_VariableScopes_ForScopes) {
 
   // Case: same function called from two places in same top-level function.
   // In this case, we expect the storage for the variable to be in the same
-  // place for both "instances" of the function: as a thread proceeds through
-  // the caller, it will write new values into the variable's storage during
-  // the second or subsequent invocations of the inlined function.
+  // place for both "instances" of the function: as a thread proceeds
+  // through the caller, it will write new values into the variable's
+  // storage during the second or subsequent invocations of the inlined
+  // function.
   DWORD instructionOffset =
       AdvanceUntilFunctionEntered(dxilDebugger, 0, L"CSMain");
 
@@ -3414,9 +3691,10 @@ TEST_F(PixDiaTest, DxcPixDxilDebugInfo_VariableScopes_ScopeBraces) {
 
   // Case: same function called from two places in same top-level function.
   // In this case, we expect the storage for the variable to be in the same
-  // place for both "instances" of the function: as a thread proceeds through
-  // the caller, it will write new values into the variable's storage during
-  // the second or subsequent invocations of the inlined function.
+  // place for both "instances" of the function: as a thread proceeds
+  // through the caller, it will write new values into the variable's
+  // storage during the second or subsequent invocations of the inlined
+  // function.
   DWORD instructionOffset =
       AdvanceUntilFunctionEntered(dxilDebugger, 0, L"CSMain");
 
@@ -3461,9 +3739,10 @@ TEST_F(PixDiaTest, DxcPixDxilDebugInfo_VariableScopes_Function) {
 
   // Case: same function called from two places in same top-level function.
   // In this case, we expect the storage for the variable to be in the same
-  // place for both "instances" of the function: as a thread proceeds through
-  // the caller, it will write new values into the variable's storage during
-  // the second or subsequent invocations of the inlined function.
+  // place for both "instances" of the function: as a thread proceeds
+  // through the caller, it will write new values into the variable's
+  // storage during the second or subsequent invocations of the inlined
+  // function.
   DWORD instructionOffset =
       AdvanceUntilFunctionEntered(dxilDebugger, 0, L"CSMain");
 
@@ -3509,9 +3788,10 @@ void CSMain()
 
   // Case: same function called from two places in same top-level function.
   // In this case, we expect the storage for the variable to be in the same
-  // place for both "instances" of the function: as a thread proceeds through
-  // the caller, it will write new values into the variable's storage during
-  // the second or subsequent invocations of the inlined function.
+  // place for both "instances" of the function: as a thread proceeds
+  // through the caller, it will write new values into the variable's
+  // storage during the second or subsequent invocations of the inlined
+  // function.
   DWORD instructionOffset =
       AdvanceUntilFunctionEntered(dxilDebugger, 0, L"CSMain");
 

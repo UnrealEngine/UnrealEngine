@@ -58,7 +58,7 @@ static std::string GetWin32ErrorMessage(DWORD err) {
 void IFT_Data(HRESULT hr, LPCWSTR data) {
   if (SUCCEEDED(hr))
     return;
-  CW2A pData(data, CP_UTF8);
+  CW2A pData(data);
   std::string errMsg;
   if (HRESULT_IS_WIN32ERR(hr)) {
     DWORD err = HRESULT_AS_WIN32ERR(hr);
@@ -73,13 +73,13 @@ void IFT_Data(HRESULT hr, LPCWSTR data) {
   throw ::hlsl::Exception(hr, errMsg);
 }
 
-void EnsureEnabled(DxcDllSupport &dxcSupport) {
+void EnsureEnabled(DXCLibraryDllLoader &dxcSupport) {
   if (!dxcSupport.IsEnabled()) {
     IFT(dxcSupport.Initialize());
   }
 }
 
-void ReadFileIntoBlob(DxcDllSupport &dxcSupport, LPCWSTR pFileName,
+void ReadFileIntoBlob(DllLoader &dxcSupport, LPCWSTR pFileName,
                       IDxcBlobEncoding **ppBlobEncoding) {
   CComPtr<IDxcLibrary> library;
   IFT(dxcSupport.CreateInstance(CLSID_DxcLibrary, &library));

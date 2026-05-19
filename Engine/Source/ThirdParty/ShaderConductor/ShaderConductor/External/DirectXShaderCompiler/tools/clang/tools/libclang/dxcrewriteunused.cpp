@@ -659,8 +659,8 @@ void SetupCompilerForPreprocess(CompilerInstance &compiler,
   if (pDefines) {
     PreprocessorOptions &PPOpts = compiler.getPreprocessorOpts();
     for (size_t i = 0; i < defineCount; ++i) {
-      CW2A utf8Name(pDefines[i].Name, CP_UTF8);
-      CW2A utf8Value(pDefines[i].Value, CP_UTF8);
+      CW2A utf8Name(pDefines[i].Name);
+      CW2A utf8Value(pDefines[i].Value);
       std::string val(utf8Name.m_psz);
       val += "=";
       val += (pDefines[i].Value) ? utf8Value.m_psz : "1";
@@ -672,8 +672,8 @@ void SetupCompilerForPreprocess(CompilerInstance &compiler,
 std::string DefinesToString(DxcDefine *pDefines, UINT32 defineCount) {
   std::string defineStr;
   for (UINT32 i = 0; i < defineCount; i++) {
-    CW2A utf8Name(pDefines[i].Name, CP_UTF8);
-    CW2A utf8Value(pDefines[i].Value, CP_UTF8);
+    CW2A utf8Name(pDefines[i].Name);
+    CW2A utf8Value(pDefines[i].Value);
     defineStr += "#define ";
     defineStr += utf8Name;
     defineStr += " ";
@@ -939,7 +939,9 @@ static HRESULT ReadOptsAndValidate(hlsl::options::MainArgs &mainArgs,
 
   if (0 != hlsl::options::ReadDxcOpts(table,
                                       hlsl::options::HlslFlags::RewriteOption |
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
                                           hlsl::options::HlslFlags::CoreOption,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
                                       mainArgs, opts, outStream)) {
     CComPtr<IDxcBlob> pErrorBlob;
     IFT(pOutputStream->QueryInterface(&pErrorBlob));
@@ -1078,14 +1080,17 @@ static HRESULT DoRewriteUnused(TranslationUnitDecl *tu, LPCSTR pEntryPoint,
   return S_OK;
 }
 
-static HRESULT
-DoRewriteUnused(_In_ DxcLangExtensionsHelper *pHelper, _In_ LPCSTR pFileName,
-                _In_ ASTUnit::RemappedFile *pRemap, _In_ LPCSTR pEntryPoint,
-                _In_ DxcDefine *pDefines, _In_ UINT32 defineCount,
-                _In_ const char **pArgs, _In_ UINT32 argCount,
-                bool bRemoveGlobals, bool bRemoveFunctions,
-                std::string &warnings, std::string &result,
-                _In_opt_ dxcutil::DxcArgsFileSystem *msfPtr) {
+static HRESULT DoRewriteUnused(DxcLangExtensionsHelper *pHelper,
+                               LPCSTR pFileName, ASTUnit::RemappedFile *pRemap,
+                               LPCSTR pEntryPoint, DxcDefine *pDefines,
+                               UINT32 defineCount, 
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
+                               const char **pArgs, UINT32 argCount,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
+                               bool bRemoveGlobals,
+                               bool bRemoveFunctions, std::string &warnings,
+                               std::string &result,
+                               dxcutil::DxcArgsFileSystem *msfPtr) {
 
   raw_string_ostream o(result);
   raw_string_ostream w(warnings);
@@ -1095,9 +1100,11 @@ DoRewriteUnused(_In_ DxcLangExtensionsHelper *pHelper, _In_ LPCSTR pFileName,
   // Parse compiler arguments
   hlsl::options::DxcOpts opts;
   opts.HLSLVersion = hlsl::LangStd::v2015;
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
   hlsl::options::MainArgs optsArgs{static_cast<int>(argCount), pArgs, 0};
   CComPtr<IDxcOperationResult> optsArgResult;
   ReadOptsAndValidate(optsArgs, opts, &optsArgResult);
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
 
   GenerateAST(pHelper, pFileName, pRemap, pDefines, defineCount, astHelper,
               opts, msfPtr, w);
@@ -1679,13 +1686,14 @@ public:
                                  IDxcLangExtensions3>(this, iid, ppvObject);
   }
 
-  HRESULT STDMETHODCALLTYPE RemoveUnusedGlobals(_In_ IDxcBlobEncoding *pSource,
-                                                _In_z_ LPCWSTR pEntryPoint,
-                                                _In_count_(defineCount) DxcDefine *pDefines,
-                                                _In_ UINT32 defineCount,
-                                                _In_count_(argCount) const char **pArgs, _In_ UINT32 argCount,
-                                                _COM_Outptr_ IDxcOperationResult **ppResult) override
-  {
+  HRESULT STDMETHODCALLTYPE RemoveUnusedGlobals(
+      IDxcBlobEncoding *pSource, LPCWSTR pEntryPoint, DxcDefine *pDefines,
+      UINT32 defineCount, 
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
+      const char **pArgs, UINT32 argCount,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
+      IDxcOperationResult **ppResult) override {
+
     if (pSource == nullptr || ppResult == nullptr ||
         (defineCount > 0 && pDefines == nullptr))
       return E_INVALIDARG;
@@ -1713,14 +1721,16 @@ public:
       std::unique_ptr<ASTUnit::RemappedFile> pRemap(
           new ASTUnit::RemappedFile(fakeName, pBuffer.release()));
 
-      CW2A utf8EntryPoint(pEntryPoint, CP_UTF8);
+      CW2A utf8EntryPoint(pEntryPoint);
 
       std::string errors;
       std::string rewrite;
       LPCWSTR pOutputName = nullptr; // TODO: Fill this in
       HRESULT status = DoRewriteUnused(
           &m_langExtensionsHelper, fakeName, pRemap.get(), utf8EntryPoint,
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
           pDefines, defineCount, pArgs, argCount, true /*removeGlobals*/,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
           false /*removeFunctions*/, errors, rewrite, nullptr);
       return DxcResult::Create(
           status, DXC_OUT_HLSL,
@@ -1735,12 +1745,14 @@ public:
     CATCH_CPP_RETURN_HRESULT();
   }
 
-  HRESULT STDMETHODCALLTYPE 
-  RewriteUnchanged(_In_ IDxcBlobEncoding *pSource,
-                   _In_count_(defineCount) DxcDefine *pDefines,
-                   _In_ UINT32 defineCount,
-                   _In_count_(argCount) const char **pArgs, _In_ UINT32 argCount,
-                   _COM_Outptr_ IDxcOperationResult **ppResult) override {
+  HRESULT STDMETHODCALLTYPE RewriteUnchanged(
+      IDxcBlobEncoding *pSource, DxcDefine *pDefines, UINT32 defineCount,
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
+      const char **pArgs, UINT32 argCount,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
+      IDxcOperationResult **ppResult) override {
+    if (pSource == nullptr || ppResult == nullptr ||
+        (defineCount > 0 && pDefines == nullptr))
       return E_POINTER;
 
     *ppResult = nullptr;
@@ -1769,8 +1781,10 @@ public:
 	  // Parse compiler arguments
       hlsl::options::DxcOpts opts;
       opts.HLSLVersion = hlsl::LangStd::v2015;
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
       hlsl::options::MainArgs optsArgs{static_cast<int>(argCount), pArgs, 0};
       ReadOptsAndValidate(optsArgs, opts, ppResult);
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
 
       std::string errors;
       std::string rewrite;
@@ -1789,15 +1803,15 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE RewriteUnchangedWithInclude(
-      _In_ IDxcBlobEncoding *pSource,
+      IDxcBlobEncoding *pSource,
       // Optional file name for pSource. Used in errors and include handlers.
-      _In_opt_ LPCWSTR pSourceName, _In_count_(defineCount) DxcDefine *pDefines,
-      _In_ UINT32 defineCount,
-      _In_count_(argCount) const char **pArgs, _In_ UINT32 argCount,
+      LPCWSTR pSourceName, DxcDefine *pDefines, UINT32 defineCount,
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
+      const char **pArgs, UINT32 argCount,
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
       // user-provided interface to handle #include directives (optional)
-      _In_opt_ IDxcIncludeHandler *pIncludeHandler,
-      _In_ UINT32 rewriteOption,
-      _COM_Outptr_ IDxcOperationResult **ppResult) override {
+      IDxcIncludeHandler *pIncludeHandler, UINT32 rewriteOption,
+      IDxcOperationResult **ppResult) override {
     if (pSource == nullptr || ppResult == nullptr ||
         (defineCount > 0 && pDefines == nullptr))
       return E_POINTER;
@@ -1809,7 +1823,7 @@ public:
     CComPtr<IDxcBlobUtf8> utf8Source;
     IFR(hlsl::DxcGetBlobAsUtf8(pSource, m_pMalloc, &utf8Source));
 
-    CW2A utf8SourceName(pSourceName, CP_UTF8);
+    CW2A utf8SourceName(pSourceName);
     LPCSTR fName = utf8SourceName.m_psz;
 
     try {
@@ -1828,11 +1842,10 @@ public:
 
       hlsl::options::DxcOpts opts;
       opts.HLSLVersion = hlsl::LangStd::v2015;
+// UE Change Begin: Enable HLSL 2021 language version in shader compiler backends.
       hlsl::options::MainArgs optsArgs{static_cast<int>(argCount), pArgs, 0};
       ReadOptsAndValidate(optsArgs, opts, ppResult);
-      // UE Change Begin: Enable Vulkan specific features in rewriter.
-      //opts.GenSPIRV = true;
-      // UE Change End: Enable Vulkan specific features in rewriter.
+// UE Change End: Enable HLSL 2021 language version in shader compiler backends.
 
       opts.RWOpt.SkipFunctionBody |=
           rewriteOption & RewriterOptionMask::SkipFunctionBody;
@@ -1882,7 +1895,7 @@ public:
     CComPtr<IDxcBlobUtf8> utf8Source;
     IFR(hlsl::DxcGetBlobAsUtf8(pSource, m_pMalloc, &utf8Source));
 
-    CW2A utf8SourceName(pSourceName, CP_UTF8);
+    CW2A utf8SourceName(pSourceName);
     LPCSTR fName = utf8SourceName.m_psz;
 
     try {

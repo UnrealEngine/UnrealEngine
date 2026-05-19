@@ -52,7 +52,7 @@ autoconf/autom4te.cache
 # Directories to ignore (do not add trailing '/'s, they skip symlinks).
 #==============================================================================#
 # Build directories
-build*
+/build*/
 # External projects that are tracked independently.
 external/*
 # Clang, which is tracked independently.
@@ -70,6 +70,8 @@ tools/polly
 docs/_build
 # TAEF crash logs.
 WexLogFileOutput/*
+# .cache directory - used by clangd
+.cache
 
 #==============================================================================#
 # Files created in tree by the Go bindings.

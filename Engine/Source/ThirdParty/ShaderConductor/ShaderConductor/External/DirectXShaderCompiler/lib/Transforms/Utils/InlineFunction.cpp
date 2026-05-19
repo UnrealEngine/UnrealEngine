@@ -12,10 +12,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 // UE Change Begin: Relinking over cloning for single-use users
 #include "llvm/ADT/DenseSet.h"
@@ -27,13 +26,13 @@
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Attributes.h"
-#include "llvm/IR/CallSite.h"
 #include "llvm/IR/CFG.h"
+#include "llvm/IR/CallSite.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DerivedTypes.h"
-#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
@@ -41,8 +40,10 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/TimeProfiler.h"
+#include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include <algorithm>
 using namespace llvm;
 
@@ -222,7 +223,7 @@ static void HandleCallsInBlockInlinedThroughInvoke(BasicBlock *BB,
     II->setAttributes(CI->getAttributes());
     
     // Make sure that anything using the call now uses the invoke!  This also
-    // updates the CallGraph if present, because it uses a WeakVH.
+    // updates the CallGraph if present, because it uses a WeakTrackingVH.
     CI->replaceAllUsesWith(II);
 
     // Delete the original call
@@ -295,8 +296,13 @@ static void HandleInlinedInvoke(InvokeInst *II, BasicBlock *FirstNewBlock,
 /// call-site-specific control dependencies).
 // UE Change Begin: Relinking over cloning for single-use users
 static void CloneAliasScopeMetadata(CallSite CS, ValueToValueMapTy &VMap, SetVector<const MDNode *>& MD) {
+  TimeTraceScope TimeScope("CloneAliasScopeMetadata",
+                           [&] { return CS.getCalledFunction()->getName(); });
   const Function *CalledFunc = CS.getCalledFunction();
+  //SetVector<const MDNode *> MD;
+  //...
 // UE Change End: Relinking over cloning for single-use users
+
   // Walk the existing metadata, adding the complete (perhaps cyclic) chain to
   // the set.
   SmallVector<const Metadata *, 16> Queue(MD.begin(), MD.end());
@@ -397,9 +403,11 @@ using ValueAliasScopeMap = DenseMap<const Instruction*, ValueAliasMd>;
 /// non-derived loads, stores and memory intrinsics with the new alias scopes.
 // UE Change Begin: Relinking over cloning for single-use users
 static void GetAliasScopeMetadata(CallSite CS, ValueToValueMapTy &VMap,
-                                     ValueAliasScopeMap &AMap,
-                                     const DataLayout &DL, AliasAnalysis *AA) {
+                                  ValueAliasScopeMap &AMap,
+                                  const DataLayout &DL, AliasAnalysis *AA) {
 // UE Change End: Relinking over cloning for single-use users
+  TimeTraceScope TimeScope("AddAliasScopeMetadata",
+                           [&] { return CS.getCalledFunction()->getName(); });
   if (!EnableNoAliasConversion)
     return;
 
@@ -976,6 +984,7 @@ updateInlinedAtInfo(DebugLoc DL, DILocation *InlinedAtNode, LLVMContext &Ctx,
 /// to encode location where these instructions are inlined.
 static void fixupLineNumbers(Function *Fn, Function::iterator FI,
                              Instruction *TheCall) {
+  TimeTraceScope TimeScope("fixupLineNumbers", [&] { return Fn->getName(); });
   DebugLoc TheCallDL = TheCall->getDebugLoc();
 #if 0 // HLSL Change
   if (!TheCallDL)

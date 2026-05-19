@@ -61,6 +61,18 @@
 #include "llvm/ADT/StringSwitch.h"
 // clang-format on
 
+// These are helper macros for adding slashes down below
+// based on platform. The PP_ prefixed ones are for matching
+// slashes in preprocessed HLSLs, since backslashes that
+// appear in #line directives are double backslashes.
+#ifdef _WIN32
+#define SLASH_W L"\\"
+#define SLASH "\\"
+#else
+#define SLASH_W L"/"
+#define SLASH "/"
+#endif
+
 using namespace std;
 using namespace hlsl_test;
 
@@ -68,9 +80,9 @@ class TestIncludeHandler : public IDxcIncludeHandler {
   DXC_MICROCOM_REF_FIELD(m_dwRef)
 public:
   DXC_MICROCOM_ADDREF_RELEASE_IMPL(m_dwRef)
-  dxc::DxcDllSupport &m_dllSupport;
+  dxc::DxCompilerDllLoader &m_dllSupport;
   HRESULT m_defaultErrorCode = E_FAIL;
-  TestIncludeHandler(dxc::DxcDllSupport &dllSupport)
+  TestIncludeHandler(dxc::DxCompilerDllLoader &dllSupport)
       : m_dwRef(0), m_dllSupport(dllSupport), callIndex(0) {}
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,
                                            void **ppvObject) override {
@@ -175,6 +187,9 @@ public:
   TEST_METHOD(CompileWhenIncludeAbsoluteThenLoadAbsolute)
   TEST_METHOD(CompileWhenIncludeLocalThenLoadRelative)
   TEST_METHOD(CompileWhenIncludeSystemThenLoadNotRelative)
+  TEST_METHOD(CompileWhenAllIncludeCombinations)
+  TEST_METHOD(TestPdbUtilsPathNormalizations)
+  TEST_METHOD(CompileWithIncludeThenTestNoLexicalBlockFile)
   TEST_METHOD(CompileWhenIncludeSystemMissingThenLoadAttempt)
   TEST_METHOD(CompileWhenIncludeFlagsThenIncludeUsed)
   TEST_METHOD(CompileThenCheckDisplayIncludeProcess)
@@ -192,6 +207,13 @@ public:
   void TestEncodingImpl(const void *sourceData, size_t sourceSize,
                         UINT32 codePage, const void *includedData,
                         size_t includedSize, const WCHAR *encoding = nullptr);
+  template <typename T1, typename T2>
+  void TestEncodingImpl(std::basic_string<T1> source, UINT32 codePage,
+                        std::basic_string<T2> included,
+                        const WCHAR *encoding = nullptr) {
+    TestEncodingImpl(source.data(), source.size() * sizeof(T1), codePage,
+                     included.data(), included.size() * sizeof(T2), encoding);
+  }
   TEST_METHOD(CompileWithEncodeFlagTestSource)
 
 #if _ITERATOR_DEBUG_LEVEL == 0
@@ -270,7 +292,7 @@ public:
   TEST_METHOD_PROPERTY(L"Ignore", L"true")
   END_TEST_METHOD()
 
-  dxc::DxcDllSupport m_dllSupport;
+  dxc::DxCompilerDllLoader m_dllSupport;
   VersionSupportInfo m_ver;
 
   void CreateBlobPinned(LPCVOID data, SIZE_T size, UINT32 codePage,
@@ -366,7 +388,7 @@ public:
       CComPtr<IDxcBlobEncoding> pErr;
       IFT(pResult->GetErrorBuffer(&pErr));
       std::string errString(BlobToUtf8(pErr));
-      CA2W errStringW(errString.c_str(), CP_UTF8);
+      CA2W errStringW(errString.c_str());
       WEX::Logging::Log::Comment(L"Failed to compile - errors follow");
       WEX::Logging::Log::Comment(errStringW);
     }
@@ -388,7 +410,7 @@ public:
     FileRunTestResult t =
         FileRunTestResult::RunHashTestFromFileCommands(fullPath);
     if (t.RunResult != 0) {
-      CA2W commentWide(t.ErrorMessage.c_str(), CP_UTF8);
+      CA2W commentWide(t.ErrorMessage.c_str());
       WEX::Logging::Log::Comment(commentWide);
       WEX::Logging::Log::Error(L"Run result is not zero");
     }
@@ -471,7 +493,7 @@ public:
         fullPath,
         /*pPluginToolsPaths*/ nullptr, dumpPath);
     if (t.RunResult != 0) {
-      CA2W commentWide(t.ErrorMessage.c_str(), CP_UTF8);
+      CA2W commentWide(t.ErrorMessage.c_str());
       WEX::Logging::Log::Comment(commentWide);
       WEX::Logging::Log::Error(L"Run result is not zero");
     }
@@ -595,7 +617,7 @@ public:
     if (FAILED(result)) {
       CComPtr<IDxcBlobEncoding> pErrors;
       VERIFY_SUCCEEDED(pResult->GetErrorBuffer(&pErrors));
-      CA2W errorsWide(BlobToUtf8(pErrors).c_str(), CP_UTF8);
+      CA2W errorsWide(BlobToUtf8(pErrors).c_str());
       WEX::Logging::Log::Comment(errorsWide);
     }
     VERIFY_SUCCEEDED(result);
@@ -634,7 +656,7 @@ public:
       CComPtr<IDxcBlobEncoding> pDisassembly;
       VERIFY_SUCCEEDED(pCompiler->Disassemble(pProgram, &pDisassembly));
       std::string disText = BlobToUtf8(pDisassembly);
-      CA2W disTextW(disText.c_str(), CP_UTF8);
+      CA2W disTextW(disText.c_str());
       // WEX::Logging::Log::Comment(disTextW);
     }
 
@@ -665,7 +687,7 @@ public:
       CComPtr<IDxcBlobEncoding> pDbgDisassembly;
       VERIFY_SUCCEEDED(pCompiler->Disassemble(pProgramPdb, &pDbgDisassembly));
       std::string disText = BlobToUtf8(pDbgDisassembly);
-      CA2W disTextW(disText.c_str(), CP_UTF8);
+      CA2W disTextW(disText.c_str());
       // WEX::Logging::Log::Comment(disTextW);
     }
 
@@ -866,7 +888,7 @@ TEST_F(CompilerTest, CompileWhenIncorrectThenFails) {
   std::string errorString(BlobToUtf8(pErrorBuffer));
   VERIFY_ARE_NOT_EQUAL(0U, errorString.size());
   // Useful for examining actual error message:
-  // CA2W errorStringW(errorString.c_str(), CP_UTF8);
+  // CA2W errorStringW(errorString.c_str());
   // WEX::Logging::Log::Comment(errorStringW.m_psz);
 }
 
@@ -894,7 +916,7 @@ TEST_F(CompilerTest, CompileWhenWorksThenDisassembleWorks) {
   std::string disassembleString(BlobToUtf8(pDisassembleBlob));
   VERIFY_ARE_NOT_EQUAL(0U, disassembleString.size());
   // Useful for examining disassembly:
-  // CA2W disassembleStringW(disassembleString.c_str(), CP_UTF8);
+  // CA2W disassembleStringW(disassembleString.c_str());
   // WEX::Logging::Log::Comment(disassembleStringW.m_psz);
 }
 
@@ -1249,7 +1271,7 @@ TEST_F(CompilerTest, CompileThenTestReflectionThreadSizeMS) {
 }
 
 static void VerifyPdbUtil(
-    dxc::DxcDllSupport &dllSupport, IDxcBlob *pBlob, IDxcPdbUtils *pPdbUtils,
+    dxc::DllLoader &dllSupport, IDxcBlob *pBlob, IDxcPdbUtils *pPdbUtils,
     const WCHAR *pMainFileName,
     llvm::ArrayRef<std::pair<const WCHAR *, const WCHAR *>> ExpectedArgs,
     llvm::ArrayRef<std::pair<const WCHAR *, const WCHAR *>> ExpectedFlags,
@@ -1257,6 +1279,9 @@ static void VerifyPdbUtil(
     bool HasVersion, bool IsFullPDB, bool HasHashAndPdbName,
     bool TestReflection, bool TestEntryPoint, const std::string &MainSource,
     const std::string &IncludedFile) {
+
+  std::wstring MainFileName = std::wstring(L"." SLASH_W) + pMainFileName;
+
   VERIFY_SUCCEEDED(pPdbUtils->Load(pBlob));
 
   // Compiler version comparison
@@ -1362,7 +1387,7 @@ static void VerifyPdbUtil(
   {
     CComBSTR pPdbMainFileName;
     VERIFY_SUCCEEDED(pPdbUtils->GetMainFileName(&pPdbMainFileName));
-    VERIFY_ARE_EQUAL_WSTR(pMainFileName, pPdbMainFileName.m_str);
+    VERIFY_ARE_EQUAL(MainFileName, pPdbMainFileName.m_str);
   }
 
   // There is hash and hash is not empty
@@ -1390,7 +1415,7 @@ static void VerifyPdbUtil(
       llvm::StringRef FileContentRef(pFileContentUtf8->GetStringPointer(),
                                      pFileContentUtf8->GetStringLength());
 
-      if (0 == wcscmp(pFileName, pMainFileName)) {
+      if (MainFileName == pFileName.m_str) {
         VERIFY_ARE_EQUAL(FileContentRef, MainSource);
       } else {
         VERIFY_ARE_EQUAL(FileContentRef, IncludedFile);
@@ -1939,7 +1964,7 @@ TEST_F(CompilerTest, CompileThenTestPdbUtilsWarningOpt) {
     CComBSTR pMainFileName;
     VERIFY_SUCCEEDED(pPdbUtils->GetMainFileName(&pMainFileName));
     std::wstring mainFileName = static_cast<const wchar_t *>(pMainFileName);
-    VERIFY_ARE_EQUAL(mainFileName, L"hlsl.hlsl");
+    VERIFY_ARE_EQUAL(mainFileName, L"." SLASH_W L"hlsl.hlsl");
   };
 
   CComPtr<IDxcPdbUtils> pPdbUtils;
@@ -2838,7 +2863,8 @@ TEST_F(CompilerTest, CompileWhenIncludeThenLoadInvoked) {
                                       L"ps_6_0", nullptr, 0, nullptr, 0,
                                       pInclude, &pResult));
   VerifyOperationSucceeded(pResult);
-  VERIFY_ARE_EQUAL_WSTR(L"./helper.h;", pInclude->GetAllFileNames().c_str());
+  VERIFY_ARE_EQUAL_WSTR(L"." SLASH_W L"helper.h;",
+                        pInclude->GetAllFileNames().c_str());
 }
 
 TEST_F(CompilerTest, CompileWhenIncludeThenLoadUsed) {
@@ -2859,7 +2885,348 @@ TEST_F(CompilerTest, CompileWhenIncludeThenLoadUsed) {
                                       L"ps_6_0", nullptr, 0, nullptr, 0,
                                       pInclude, &pResult));
   VerifyOperationSucceeded(pResult);
-  VERIFY_ARE_EQUAL_WSTR(L"./helper.h;", pInclude->GetAllFileNames().c_str());
+  VERIFY_ARE_EQUAL_WSTR(L"." SLASH_W L"helper.h;",
+                        pInclude->GetAllFileNames().c_str());
+}
+
+static std::wstring NormalizeForPlatform(const std::wstring &s) {
+#ifdef _WIN32
+  wchar_t From = L'/';
+  wchar_t To = L'\\';
+#else
+  wchar_t From = L'\\';
+  wchar_t To = L'/';
+#endif
+  std::wstring ret = s;
+  for (wchar_t &c : ret) {
+    if (c == From)
+      c = To;
+  }
+  return ret;
+};
+
+class SimpleIncludeHanlder : public IDxcIncludeHandler {
+  DXC_MICROCOM_REF_FIELD(m_dwRef)
+public:
+  DXC_MICROCOM_ADDREF_RELEASE_IMPL(m_dwRef)
+  dxc::DxCompilerDllLoader &m_dllSupport;
+  HRESULT m_defaultErrorCode = E_FAIL;
+  SimpleIncludeHanlder(dxc::DxCompilerDllLoader &dllSupport)
+      : m_dwRef(0), m_dllSupport(dllSupport) {}
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,
+                                           void **ppvObject) override {
+    return DoBasicQueryInterface<IDxcIncludeHandler>(this, iid, ppvObject);
+  }
+
+  std::wstring Path;
+  std::string Content;
+
+  HRESULT STDMETHODCALLTYPE LoadSource(
+      LPCWSTR pFilename,         // Filename as written in #include statement
+      IDxcBlob **ppIncludeSource // Resultant source object for included file
+      ) override {
+    if (pFilename == Path) {
+      MultiByteStringToBlob(m_dllSupport, Content, CP_UTF8, ppIncludeSource);
+      return S_OK;
+    }
+    return E_FAIL;
+  }
+};
+
+TEST_F(CompilerTest, CompileWithIncludeThenTestNoLexicalBlockFile) {
+  std::string includeFile = R"x(
+    [RootSignature("")]
+    float main(uint x : X) : SV_Target {
+      float ret = 0;
+      if (x) {
+        float other_ret = 1;
+        ret = other_ret;
+      }
+      return ret;
+    }
+    )x";
+  std::string mainFile = R"(
+    #include "include.h"
+  )";
+
+  CComPtr<IDxcCompiler> pCompiler;
+  CComPtr<IDxcOperationResult> pResult;
+  CComPtr<IDxcBlobEncoding> pSource;
+  CComPtr<SimpleIncludeHanlder> pInclude;
+
+  VERIFY_SUCCEEDED(CreateCompiler(&pCompiler));
+  CreateBlobFromText(mainFile.c_str(), &pSource);
+
+  pInclude = new SimpleIncludeHanlder(m_dllSupport);
+  pInclude->Content = includeFile;
+  pInclude->Path = L"." SLASH_W "include.h";
+
+  std::vector<const WCHAR *> args = {L"/Zi", L"/Od"};
+  VERIFY_SUCCEEDED(pCompiler->Compile(pSource, L"MyShader.hlsl", L"main",
+                                      L"ps_6_0", args.data(), args.size(),
+                                      nullptr, 0, pInclude, &pResult));
+
+  CComPtr<IDxcResult> pRealResult;
+  VERIFY_SUCCEEDED(pResult.QueryInterface(&pRealResult));
+
+  CComPtr<IDxcBlob> pDxil;
+  VERIFY_SUCCEEDED(
+      pRealResult->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&pDxil), nullptr));
+
+  CComPtr<IDxcBlobEncoding> pDisasm;
+  VERIFY_SUCCEEDED(pCompiler->Disassemble(pDxil, &pDisasm));
+  CComPtr<IDxcBlobUtf8> pDisasmUtf8;
+  VERIFY_SUCCEEDED(pDisasm.QueryInterface(&pDisasmUtf8));
+
+  std::string disasm(pDisasmUtf8->GetStringPointer(),
+                     pDisasmUtf8->GetStringLength());
+  VERIFY_IS_TRUE(disasm.find("!DILexicalBlock") != std::string::npos);
+  VERIFY_IS_TRUE(disasm.find("!DILexicalBlockFile") == std::string::npos);
+}
+
+TEST_F(CompilerTest, TestPdbUtilsPathNormalizations) {
+#include "TestHeaders/TestPdbUtilsPathNormalizations.h"
+  struct TestCase {
+    std::string MainName;
+    std::string IncludeName;
+  };
+
+  TestCase tests[] = {
+      {R"(main.hlsl)", R"(include.h)"},
+      {R"(.\5Cmain.hlsl)", R"(.\5Cinclude.h)"},
+      {R"(/path/main.hlsl)", R"(/path/include.h)"},
+      {R"(\5Cpath/main.hlsl)", R"(\5Cpath\5Cinclude.h)"},
+      {R"(..\5Cmain.hlsl)", R"(..\5Cinclude.h)"},
+      {R"(..\5Cdir\5Cmain.hlsl)", R"(..\5Cdir\5Cinclude.h)"},
+      {R"(F:\5C\5Cdir\5Cmain.hlsl)", R"(F:\5C\5Cdir\5Cinclude.h)"},
+      {R"(\5C\5Cdir\5Cmain.hlsl)", R"(\5C\5Cdir\5Cinclude.h)"},
+      {R"(\5C\5C\5Cdir\5Cmain.hlsl)", R"(\5C\5C\5Cdir\5Cinclude.h)"},
+      {R"(//dir\5Cmain.hlsl)", R"(//dir/include.h)"},
+      {R"(///dir/main.hlsl)", R"(///dir\5Cinclude.h)"},
+  };
+
+  for (TestCase &test : tests) {
+    std::string oldPdb = kTestPdbUtilsPathNormalizationsIR;
+
+    size_t findPos = std::string::npos;
+    std::string mainPattern = "<MAIN_FILE>";
+    std::string includePattern = "<INCLUDE_FILE>";
+    while ((findPos = oldPdb.find(mainPattern)) != std::string::npos) {
+      oldPdb.replace(oldPdb.begin() + findPos,
+                     oldPdb.begin() + findPos + mainPattern.size(),
+                     test.MainName);
+    }
+    while ((findPos = oldPdb.find(includePattern)) != std::string::npos) {
+      oldPdb.replace(oldPdb.begin() + findPos,
+                     oldPdb.begin() + findPos + includePattern.size(),
+                     test.IncludeName);
+    }
+
+    CComPtr<IDxcAssembler> pAssembler;
+    VERIFY_SUCCEEDED(
+        m_dllSupport.CreateInstance(CLSID_DxcAssembler, &pAssembler));
+    CComPtr<IDxcUtils> pUtils;
+    VERIFY_SUCCEEDED(m_dllSupport.CreateInstance(CLSID_DxcUtils, &pUtils));
+
+    CComPtr<IDxcBlobEncoding> pBlobEncoding;
+    VERIFY_SUCCEEDED(pUtils->CreateBlobFromPinned(oldPdb.data(), oldPdb.size(),
+                                                  CP_UTF8, &pBlobEncoding));
+
+    CComPtr<IDxcOperationResult> pOpResult;
+    VERIFY_SUCCEEDED(
+        pAssembler->AssembleToContainer(pBlobEncoding, &pOpResult));
+    VerifyOperationSucceeded(pOpResult);
+    CComPtr<IDxcBlob> pDxil;
+    VERIFY_SUCCEEDED(pOpResult->GetResult(&pDxil));
+
+    CComPtr<IDxcPdbUtils> pPdbUtils;
+    VERIFY_SUCCEEDED(
+        m_dllSupport.CreateInstance(CLSID_DxcPdbUtils, &pPdbUtils));
+    VERIFY_SUCCEEDED(pPdbUtils->Load(pDxil));
+
+    CComBSTR pMainName;
+    CComBSTR pIncludeName;
+    CComBSTR pMainName2;
+    CComPtr<IDxcBlobEncoding> pIncludeContent;
+    CComPtr<IDxcBlobEncoding> pMainContent;
+    VERIFY_SUCCEEDED(pPdbUtils->GetSourceName(0, &pMainName));
+    VERIFY_SUCCEEDED(pPdbUtils->GetSourceName(1, &pIncludeName));
+    VERIFY_SUCCEEDED(pPdbUtils->GetMainFileName(&pMainName2));
+    VERIFY_SUCCEEDED(pPdbUtils->GetSource(0, &pMainContent));
+    VERIFY_SUCCEEDED(pPdbUtils->GetSource(1, &pIncludeContent));
+
+    VERIFY_ARE_EQUAL(0, wcscmp(pMainName.m_str, pMainName2.m_str));
+
+    CComPtr<IDxcBlobUtf8> pMainContentUtf8;
+    CComPtr<IDxcBlobUtf8> pIncludeContentUtf8;
+    VERIFY_SUCCEEDED(pMainContent.QueryInterface(&pMainContentUtf8));
+    VERIFY_SUCCEEDED(pIncludeContent.QueryInterface(&pIncludeContentUtf8));
+
+    CComPtr<SimpleIncludeHanlder> pRecompileInclude =
+        new SimpleIncludeHanlder(m_dllSupport);
+    pRecompileInclude->Content =
+        std::string(pIncludeContentUtf8->GetStringPointer(),
+                    pIncludeContentUtf8->GetStringLength());
+    pRecompileInclude->Path = pIncludeName;
+
+    CComPtr<IDxcOperationResult> pRecompileOpResult;
+    const WCHAR *args[] = {L"-Zi"};
+
+    CComPtr<IDxcCompiler> pCompiler;
+    VERIFY_SUCCEEDED(CreateCompiler(&pCompiler));
+    VERIFY_SUCCEEDED(pCompiler->Compile(
+        pMainContentUtf8, pMainName, L"main", L"ps_6_0", args, _countof(args),
+        nullptr, 0, pRecompileInclude, &pRecompileOpResult));
+    VerifyOperationSucceeded(pRecompileOpResult);
+  }
+}
+
+TEST_F(CompilerTest, CompileWhenAllIncludeCombinations) {
+  struct File {
+    std::wstring name;
+    std::string content;
+  };
+  struct TestCase {
+    std::wstring mainFileArg;
+    File mainFile;
+    File includeFile;
+    std::vector<const WCHAR *> extraArgs;
+  };
+  std::string commonIncludeFile = "float foo() { return 10; }";
+
+  TestCase tests[] = {
+      {L"main.hlsl",
+       {L".\\main.hlsl",
+        R"(#include "include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\include.h", commonIncludeFile},
+       {}},
+
+      {L"./main.hlsl",
+       {L".\\main.hlsl",
+        R"(#include "include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\include.h", commonIncludeFile},
+       {}},
+
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "include.h"\n
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\..\\include.h", commonIncludeFile},
+       {}},
+
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "include_dir/include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\..\\include_dir\\include.h", commonIncludeFile},
+       {}},
+
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "../include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\..\\..\\include.h", commonIncludeFile},
+       {}},
+
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "second_dir/include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\..\\my_include_dir\\second_dir\\include.h", commonIncludeFile},
+       {L"-I", L"../my_include_dir"}},
+
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "second_dir/include.h"
+           float main() : SV_Target { return foo(); } )"},
+       {L".\\my_include_dir\\second_dir\\include.h", commonIncludeFile},
+       {L"-I", L"my_include_dir"}},
+
+#ifdef _WIN32
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "\\my_include_dir\\second_dir/include.h" // <-- Network path
+           float main() : SV_Target { return foo(); } )"},
+       {L"\\\\my_include_dir\\second_dir\\include.h", commonIncludeFile},
+       {}},
+#else
+      {L"../main.hlsl",
+       {L".\\..\\main.hlsl",
+        R"(#include "/my_include_dir\\second_dir/include.h" // <-- Unix absolute path
+           float main() : SV_Target { return foo(); } )"},
+       {L"/my_include_dir\\second_dir\\include.h", commonIncludeFile},
+       {}},
+#endif
+  };
+
+  for (TestCase &t : tests) {
+    CComPtr<IDxcCompiler> pCompiler;
+    CComPtr<IDxcOperationResult> pResult;
+    CComPtr<IDxcBlobEncoding> pSource;
+    CComPtr<SimpleIncludeHanlder> pInclude;
+
+    VERIFY_SUCCEEDED(CreateCompiler(&pCompiler));
+    CreateBlobFromText(t.mainFile.content.c_str(), &pSource);
+
+    pInclude = new SimpleIncludeHanlder(m_dllSupport);
+    pInclude->Content = t.includeFile.content;
+    pInclude->Path = NormalizeForPlatform(t.includeFile.name);
+
+    std::vector<const WCHAR *> args = {L"-Zi", L"-Qembed_debug"};
+    args.insert(args.end(), t.extraArgs.begin(), t.extraArgs.end());
+
+    VERIFY_SUCCEEDED(pCompiler->Compile(pSource, t.mainFileArg.c_str(), L"main",
+                                        L"ps_6_0", args.data(), args.size(),
+                                        nullptr, 0, pInclude, &pResult));
+
+    CComPtr<IDxcBlob> pPdb;
+    CComPtr<IDxcBlob> pDxil;
+    CComPtr<IDxcResult> pRealResult;
+    VERIFY_SUCCEEDED(pResult.QueryInterface(&pRealResult));
+    VERIFY_SUCCEEDED(
+        pRealResult->GetOutput(DXC_OUT_PDB, IID_PPV_ARGS(&pPdb), nullptr));
+    VERIFY_SUCCEEDED(
+        pRealResult->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&pDxil), nullptr));
+
+    IDxcBlob *debugBlobs[] = {pPdb, pDxil};
+    for (IDxcBlob *pDbgBlob : debugBlobs) {
+      CComPtr<IDxcPdbUtils> pPdbUtils;
+      VERIFY_SUCCEEDED(
+          m_dllSupport.CreateInstance(CLSID_DxcPdbUtils, &pPdbUtils));
+      VERIFY_SUCCEEDED(pPdbUtils->Load(pDbgBlob));
+
+      CComBSTR pMainFileName;
+      VERIFY_SUCCEEDED(pPdbUtils->GetMainFileName(&pMainFileName));
+      VERIFY_ARE_EQUAL(NormalizeForPlatform(t.mainFile.name),
+                       pMainFileName.m_str);
+
+      pMainFileName.Empty();
+      VERIFY_SUCCEEDED(pPdbUtils->GetSourceName(0, &pMainFileName));
+      VERIFY_ARE_EQUAL(NormalizeForPlatform(t.mainFile.name),
+                       pMainFileName.m_str);
+
+      CComBSTR pIncludeName;
+      VERIFY_SUCCEEDED(pPdbUtils->GetSourceName(1, &pIncludeName));
+      VERIFY_ARE_EQUAL(NormalizeForPlatform(t.includeFile.name),
+                       pIncludeName.m_str);
+
+      CComPtr<IDxcBlobEncoding> pMainSource;
+      VERIFY_SUCCEEDED(pPdbUtils->GetSource(0, &pMainSource));
+
+      CComPtr<SimpleIncludeHanlder> pRecompileInclude =
+          new SimpleIncludeHanlder(m_dllSupport);
+      pRecompileInclude->Content = t.includeFile.content;
+      pRecompileInclude->Path = pIncludeName;
+
+      CComPtr<IDxcOperationResult> pRecompileOpResult;
+      VERIFY_SUCCEEDED(pCompiler->Compile(
+          pMainSource, pMainFileName, L"main", L"ps_6_0", args.data(),
+          args.size(), nullptr, 0, pRecompileInclude, &pRecompileOpResult));
+      VerifyOperationSucceeded(pRecompileOpResult);
+    }
+  }
 }
 
 TEST_F(CompilerTest, CompileWhenIncludeAbsoluteThenLoadAbsolute) {
@@ -2912,7 +3279,7 @@ TEST_F(CompilerTest, CompileWhenIncludeLocalThenLoadRelative) {
                                       pInclude, &pResult));
   VerifyOperationSucceeded(pResult);
 #ifdef _WIN32 // OS-specific directory dividers
-  VERIFY_ARE_EQUAL_WSTR(L"./..\\helper.h;",
+  VERIFY_ARE_EQUAL_WSTR(L".\\..\\helper.h;",
                         pInclude->GetAllFileNames().c_str());
 #else
   VERIFY_ARE_EQUAL_WSTR(L"./../helper.h;", pInclude->GetAllFileNames().c_str());
@@ -2940,7 +3307,7 @@ TEST_F(CompilerTest, CompileWhenIncludeSystemThenLoadNotRelative) {
                                       0, pInclude, &pResult));
   VerifyOperationSucceeded(pResult);
 #ifdef _WIN32 // OS-specific directory dividers
-  VERIFY_ARE_EQUAL_WSTR(L"./subdir/other/file.h;./foo\\helper.h;",
+  VERIFY_ARE_EQUAL_WSTR(L".\\subdir\\other\\file.h;.\\foo\\helper.h;",
                         pInclude->GetAllFileNames().c_str());
 #else
   VERIFY_ARE_EQUAL_WSTR(L"./subdir/other/file.h;./foo/helper.h;",
@@ -2971,8 +3338,13 @@ TEST_F(CompilerTest, CompileWhenIncludeSystemMissingThenLoadAttempt) {
       std::string::npos,
       failLog.find("<angled>")); // error message should prompt to use <angled>
                                  // rather than "quotes"
+#ifdef _WIN32
+  VERIFY_ARE_EQUAL_WSTR(L".\\subdir\\other\\file.h;.\\subdir\\other\\helper.h;",
+                        pInclude->GetAllFileNames().c_str());
+#else
   VERIFY_ARE_EQUAL_WSTR(L"./subdir/other/file.h;./subdir/other/helper.h;",
                         pInclude->GetAllFileNames().c_str());
+#endif
 }
 
 TEST_F(CompilerTest, CompileWhenIncludeFlagsThenIncludeUsed) {
@@ -3162,7 +3534,8 @@ TEST_F(CompilerTest, CompileWhenIncludeEmptyThenOK) {
                                       L"ps_6_0", nullptr, 0, nullptr, 0,
                                       pInclude, &pResult));
   VerifyOperationSucceeded(pResult);
-  VERIFY_ARE_EQUAL_WSTR(L"./empty.h;", pInclude->GetAllFileNames().c_str());
+  VERIFY_ARE_EQUAL_WSTR(L"." SLASH_W L"empty.h;",
+                        pInclude->GetAllFileNames().c_str());
 }
 
 static const char EmptyCompute[] = "[numthreads(8,8,1)] void main() { }";
@@ -3270,54 +3643,47 @@ void CompilerTest::TestEncodingImpl(const void *sourceData, size_t sourceSize,
 
 TEST_F(CompilerTest, CompileWithEncodeFlagTestSource) {
 
-  std::string sourceUtf8 = "#include \"include.hlsl\"\r\n"
-                           "float4 main() : SV_Target { return 0; }";
-  std::string includeUtf8 = "// Comment\n";
+  std::string SourceUtf8 = "#include \"include.hlsl\"\n"
+                           "float4 main() : SV_Target { return Buf[0]; }";
+  std::string IncludeUtf8 = "Buffer<float4> Buf;\n";
   std::string utf8BOM = "\xEF"
                         "\xBB"
                         "\xBF"; // UTF-8 BOM
-  std::string includeUtf8BOM = utf8BOM + includeUtf8;
+  std::string IncludeUtf8BOM = utf8BOM + IncludeUtf8;
 
-  std::wstring sourceWide = L"#include \"include.hlsl\"\r\n"
-                            L"float4 main() : SV_Target { return 0; }";
-  std::wstring includeWide = L"// Comments\n";
-  std::wstring utf16BOM = L"\xFEFF"; // UTF-16 LE BOM
-  std::wstring includeUtf16BOM = utf16BOM + includeWide;
+  std::wstring SourceWide = L"#include \"include.hlsl\"\n"
+                            L"float4 main() : SV_Target { return Buf[0]; }";
+  std::wstring IncludeWide = L"Buffer<float4> Buf;\n";
+
+  // Windows: UTF-16 BOM is '\xFEFF'
+  // *nix: UTF-32 BOM is L'\x0000FEFF'
+  // Thus, BOM wide character value is identical for UTF-16 and UTF-32.
+  // Endianess will be native, since we are using wide strings directly.
+  std::wstring WideBOM = L"\xFEFF";
+
+  std::wstring IncludeWideBOM = WideBOM + IncludeWide;
 
   // Included files interpreted with encoding option if no BOM
-  TestEncodingImpl(sourceUtf8.data(), sourceUtf8.size(), DXC_CP_UTF8,
-                   includeUtf8.data(), includeUtf8.size(), L"utf8");
-
-  TestEncodingImpl(sourceWide.data(), sourceWide.size() * sizeof(L'A'),
-                   DXC_CP_WIDE, includeWide.data(),
-                   includeWide.size() * sizeof(L'A'), L"wide");
+  TestEncodingImpl(SourceUtf8, DXC_CP_UTF8, IncludeUtf8, L"utf8");
+  TestEncodingImpl(SourceWide, DXC_CP_WIDE, IncludeWide, L"wide");
 
   // Encoding option ignored if BOM present
-  TestEncodingImpl(sourceUtf8.data(), sourceUtf8.size(), DXC_CP_UTF8,
-                   includeUtf8BOM.data(), includeUtf8BOM.size(), L"wide");
+  TestEncodingImpl(SourceUtf8, DXC_CP_UTF8, IncludeUtf8BOM, L"wide");
+  TestEncodingImpl(SourceWide, DXC_CP_WIDE, IncludeWideBOM, L"utf8");
 
-  TestEncodingImpl(sourceWide.data(), sourceWide.size() * sizeof(L'A'),
-                   DXC_CP_WIDE, includeUtf16BOM.data(),
-                   includeUtf16BOM.size() * sizeof(L'A'), L"utf8");
+  // Encoding option ignored if BOM present - different encoding for source
+  TestEncodingImpl(SourceWide, DXC_CP_WIDE, IncludeUtf8BOM, L"wide");
+  TestEncodingImpl(SourceUtf8, DXC_CP_UTF8, IncludeWideBOM, L"utf8");
 
   // Source file interpreted according to DxcBuffer encoding if not CP_ACP
   // Included files interpreted with encoding option if no BOM
-  TestEncodingImpl(sourceUtf8.data(), sourceUtf8.size(), DXC_CP_UTF8,
-                   includeWide.data(), includeWide.size() * sizeof(L'A'),
-                   L"wide");
-
-  TestEncodingImpl(sourceWide.data(), sourceWide.size() * sizeof(L'A'),
-                   DXC_CP_WIDE, includeUtf8.data(), includeUtf8.size(),
-                   L"utf8");
+  TestEncodingImpl(SourceUtf8, DXC_CP_UTF8, IncludeWide, L"wide");
+  TestEncodingImpl(SourceWide, DXC_CP_WIDE, IncludeUtf8, L"utf8");
 
   // Source file interpreted by encoding option if source DxcBuffer encoding =
   // CP_ACP (default)
-  TestEncodingImpl(sourceUtf8.data(), sourceUtf8.size(), DXC_CP_ACP,
-                   includeUtf8.data(), includeUtf8.size(), L"utf8");
-
-  TestEncodingImpl(sourceWide.data(), sourceWide.size() * sizeof(L'A'),
-                   DXC_CP_ACP, includeWide.data(),
-                   includeWide.size() * sizeof(L'A'), L"wide");
+  TestEncodingImpl(SourceUtf8, DXC_CP_ACP, IncludeUtf8, L"utf8");
+  TestEncodingImpl(SourceWide, DXC_CP_ACP, IncludeWide, L"wide");
 }
 
 TEST_F(CompilerTest, CompileWhenODumpThenOptimizerMatch) {
@@ -4250,14 +4616,13 @@ TEST_F(CompilerTest, PreprocessWhenExpandTokenPastingOperandThenAccept) {
   CComPtr<IDxcBlob> pOutText;
   VERIFY_SUCCEEDED(pResult->GetResult(&pOutText));
   std::string text(BlobToUtf8(pOutText));
-  VERIFY_ARE_EQUAL_STR(R"(#line 1 "file.hlsl"
-#line 12 "file.hlsl"
-    Texture2D<float4> resource_set_10_bind_5_tex;
-
-  float4 main() : SV_Target{
-    return resource_set_10_bind_5_tex[uint2(1, 2)];
-  }
-)",
+  VERIFY_ARE_EQUAL_STR("#line 1 \"file.hlsl\"\n"
+                       "#line 12 \"file.hlsl\"\n"
+                       "    Texture2D<float4> resource_set_10_bind_5_tex;\n"
+                       "\n"
+                       "  float4 main() : SV_Target{\n"
+                       "    return resource_set_10_bind_5_tex[uint2(1, 2)];\n"
+                       "  }\n",
                        text.c_str());
 }
 

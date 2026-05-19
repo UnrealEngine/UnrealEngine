@@ -11,9 +11,12 @@
 
 #pragma once
 
-#include "dxc/DxilContainer/DxilContainer.h"
+// Include Windows header early for DxilHash.h.
 #include "dxc/Support/Global.h"
 #include "dxc/Support/WinIncludes.h"
+
+#include "dxc/DxilContainer/DxilContainer.h"
+#include "dxc/DxilHash/DxilHash.h"
 #include "dxc/Support/microcom.h"
 #include "dxc/dxcapi.h"
 #include "llvm/ADT/SmallVector.h"
@@ -42,10 +45,10 @@ public:
     return DoBasicQueryInterface<IDxcContainerBuilder>(this, riid, ppvObject);
   }
 
-  void Init(const char *warning = nullptr) {
-    m_warning = warning;
+  void Init() {
     m_RequireValidation = false;
     m_HasPrivateData = false;
+    m_HashFunction = nullptr;
   }
 
 protected:
@@ -63,9 +66,15 @@ private:
 
   PartList m_parts;
   CComPtr<IDxcBlob> m_pContainer;
-  const char *m_warning;
   bool m_RequireValidation;
   bool m_HasPrivateData;
+  // Function to compute hash when valid dxil container is built
+  // This is nullptr if loaded container has invalid hash
+  HASH_FUNCTION_PROTO *m_HashFunction;
+
+  void DetermineHashFunctionFromContainerContents(
+      const DxilContainerHeader *ContainerHeader);
+  void HashAndUpdate(DxilContainerHeader *ContainerHeader);
 
   UINT32 ComputeContainerSize();
   HRESULT UpdateContainerHeader(AbstractMemoryStream *pStream,
