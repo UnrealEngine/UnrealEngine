@@ -37,4 +37,22 @@ namespace UE::Mass
 			break;
 		}
 	}
+
+	void FElementBitSet::OnModuleInitialized()
+	{
+		FStructTracker& Tracker = FElementBitSetBaseStructTrackerWrapper::StructTracker;
+		OnTypeRegisteredDelegateHandle = Tracker.OnTypeRegistered.AddStatic(&FElementBitSet::OnTypeRegistered);
+
+		// also check if there's already something registered in FElementBitSet's FStructTracker
+		// in case there were types registered before this function call
+		const int32 NumTypes = Tracker.Num();
+		for (int32 Index = 0; Index < NumTypes; ++Index)
+		{
+			if (const UStruct* Type = Tracker.GetStructType(Index))
+			{
+				// OnTypeRegistered uses AddAtIndex, which is idempotent.
+				OnTypeRegistered(Type, Index);
+			}
+		}
+	}
 } // namespace UE::Mass
