@@ -156,7 +156,13 @@ namespace uba
 			Sleep(1);
 			dirLock.Enter();
 		}
-		UBA_ASSERT(dir.populatedOffset == 1);
+
+		// WriteDirectoryEntriesInternal's isRefresh branch writes [prev=snapshotLatestOffset][itemCount]
+		// with NO root preamble. If we entered with populatedOffset!=1, dir.latestOffset is 0, and the
+		// resulting entry has prev_offset=0 which aliases onto the parser's root-entry grammar in
+		// PopulateDirectoryRecursive — producing a bogus itemCount and walking off the page.
+		if (dir.populatedOffset != 1)
+			return m_logger.Error(TC("Refusing to refresh dir '%.*s': dir not populated. dirKey=%s populatedOffset=%u latestOffset=%u dirFilesCached=%zu forceRegister=%u"), fixedDirPath.count, fixedDirPath.data, KeyToString(dirKey).data, dir.populatedOffset, dir.latestOffset, dir.files.size(), forceRegister);
 
 		DirTableOffset tableOffset;
 		return WriteDirectoryEntriesInternal(tableOffset, dir, dirKey, fixedDirPath, true);
@@ -974,9 +980,7 @@ namespace uba
 		UBA_ASSERT(dir.populatedOffset != 3);
 
 		if (dir.latestOffset != InvalidTableOffset && !isRefresh)
-		{
 			isRefresh = true;
-		}
 
 		auto& dirTable = m_directoryTable;
 
