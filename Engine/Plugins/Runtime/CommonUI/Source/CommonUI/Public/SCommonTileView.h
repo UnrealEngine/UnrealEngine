@@ -223,6 +223,51 @@ public:
 			}
 		}
 
+		// Jagged-rescue for gpScroll-disabled tile views: reach the partial last row when
+		// SListView's gate would otherwise block. Regular next-row falls through to super.
+		if (!this->bIsGamepadScrollingEnabled
+			&& this->HasValidItemsSource()
+			&& TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
+		{
+			const TArrayView<const ItemType> Items = this->GetItems();
+			const int32 NumItems = Items.Num();
+			const int32 NumItemsPerLine = this->GetNumItemsPerLine();
+			if (NumItems > 0 && NumItemsPerLine > 0)
+			{
+				const int32 CurSelectionIndex = Items.Find(
+					TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(this->SelectorItem));
+
+				const EUINavigation NavType = InNavigationEvent.GetNavigationType();
+				const bool bNavForward = (this->Orientation == Orient_Vertical   && NavType == EUINavigation::Down) ||
+				                         (this->Orientation == Orient_Horizontal && NavType == EUINavigation::Right);
+
+				if (bNavForward)
+				{
+					int32 AttemptSelectIndex = CurSelectionIndex + NumItemsPerLine;
+					if (!Items.IsValidIndex(AttemptSelectIndex))
+					{
+						const int32 NumLines = FMath::CeilToInt(static_cast<float>(NumItems) / static_cast<float>(NumItemsPerLine));
+						const int32 CurLine  = FMath::CeilToInt(static_cast<float>(CurSelectionIndex + 1) / static_cast<float>(NumItemsPerLine));
+						// Cap by generated rows so we never rescue into a culled tile.
+						const int32 GeneratedItems = static_cast<int32>(this->GetNumLiveWidgets());
+						const int32 GeneratedLines = FMath::CeilToInt(static_cast<float>(GeneratedItems) / static_cast<float>(NumItemsPerLine));
+						const int32 EffectiveLines = FMath::Min(NumLines, GeneratedLines);
+						if (CurLine < EffectiveLines)
+						{
+							AttemptSelectIndex = NumItems - 1;
+							TOptional<ItemType> ItemToSelect = this->Private_FindNextSelectableOrNavigableWithIndexAndDirection(
+								Items[AttemptSelectIndex], AttemptSelectIndex, AttemptSelectIndex >= CurSelectionIndex);
+							if (ItemToSelect.IsSet())
+							{
+								this->NavigationSelect(ItemToSelect.GetValue(), InNavigationEvent);
+								return FNavigationReply::Explicit(nullptr);
+							}
+						}
+					}
+				}
+			}
+		}
+
 		// No intra-entry target found: let STileView handle navigation.
 		const FNavigationReply Reply = STileView<ItemType>::OnNavigation(MyGeometry, InNavigationEvent);
 
@@ -283,11 +328,45 @@ public:
 							}
 							else
 							{
-								// Target is partially clipped: defer cross-entry proximate focus to
-								// NotifyItemScrolledIntoView so ScrollIntoView can bring the entry fully into view first.
-								// Consumed by NotifyItemScrolledIntoView
-								this->PendingScrollContextWidget = SourceWidget;
-								this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
+								// Apply the configured alignment to the focused tile's rect, not the row's.
+								const FTableViewDimensions ChildStartDims(this->Orientation, FVector2D(ChildRect.Left, ChildRect.Top));
+								const FTableViewDimensions ChildEndDims(this->Orientation, FVector2D(ChildRect.Right, ChildRect.Bottom));
+								const FTableViewDimensions ListStartDims(this->Orientation, FVector2D(ListRect.Left, ListRect.Top));
+								const FTableViewDimensions ListEndDims(this->Orientation, FVector2D(ListRect.Right, ListRect.Bottom));
+
+								float ScrollDelta = 0.f;
+								switch (this->ScrollIntoViewAlignment)
+								{
+								case EScrollIntoViewAlignment::IntoView:
+									if (ChildEndDims.ScrollAxis > ListEndDims.ScrollAxis)
+										ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
+									else if (ChildStartDims.ScrollAxis < ListStartDims.ScrollAxis)
+										ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
+									break;
+								case EScrollIntoViewAlignment::CenterAligned:
+									ScrollDelta = ((ChildStartDims.ScrollAxis + ChildEndDims.ScrollAxis) * 0.5f)
+										- ((ListStartDims.ScrollAxis + ListEndDims.ScrollAxis) * 0.5f);
+									break;
+								case EScrollIntoViewAlignment::TopOrLeft:
+									ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
+									break;
+								case EScrollIntoViewAlignment::BottomOrRight:
+									ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
+									break;
+								}
+
+								if (ScrollDelta != 0.f)
+								{
+									this->ScrollBy(this->GetCachedGeometry(), ScrollDelta, EAllowOverscroll::No);
+								}
+
+								// Focus before clearing the navigate flag so the OnFocusChanging clip-scroll early-returns.
+								FSlateApplication::Get().SetUserFocus(
+									InNavigationEvent.GetUserIndex(),
+									ProximateChild.ToSharedRef(),
+									EFocusCause::Navigation);
+
+								this->CancelScrollIntoView();
 							}
 						}
 						else

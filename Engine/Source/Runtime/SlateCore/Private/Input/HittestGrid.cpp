@@ -38,12 +38,6 @@ static FAutoConsoleVariableRef CVarEnableNavigationExperimental(
 	GEnableNavigationExperimental,
 	TEXT("If true, will use experimental navigation system"));
 
-static bool GEnableNavigationNearestCenterTiebreak = true;
-static FAutoConsoleVariableRef CVarEnableNavigationNearestCenterTiebreak(
-	TEXT("Slate.Navigation.NearestCenterTiebreak"),
-	GEnableNavigationNearestCenterTiebreak,
-	TEXT("If true (default), when navigation candidates are equidistant on the navigation axis the candidate whose center is closest to the source center wins."));
-
 #if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 FHittestGrid::FDebuggingFindNextFocusableWidget FHittestGrid::OnFindNextFocusableWidgetExecuted;
 #endif //WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
@@ -451,9 +445,9 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 						continue;
 					}
 
-					// Equidistant on the navigation axis: optionally prefer the candidate whose center
-					// is closest to the source center. Gated by Slate.Navigation.NearestCenterTiebreak.
-					if (GEnableNavigationNearestCenterTiebreak && CompareFunc(TestDestSide, BestDestSide))
+					// Equidistant on the navigation axis: prefer the candidate whose center
+					// is closest to the source center.
+					if (CompareFunc(TestDestSide, BestDestSide))
 					{
 						const float BestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), BestWidgetRect.GetCenter());
 						const float TestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), TestCandidateRect.GetCenter());

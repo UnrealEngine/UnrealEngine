@@ -141,6 +141,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void SetScrollIntoViewAlignment (EScrollIntoViewAlignment NewScrollIntoViewAlignment);
 
+	/** Sets whether spatially proximate focus routing is enabled for this list view at runtime. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void SetEnableProximateEntryNavigation(bool bNewValue);
+
 	/** Sets padding around the scrollbar. */
 	UFUNCTION(Category = ListView)
 	UMG_API void SetScrollBarPadding(const FMargin& InScrollBarPadding);
