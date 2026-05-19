@@ -12,6 +12,7 @@ using Jupiter.DataStore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 namespace Jupiter.Implementation;
@@ -22,16 +23,18 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly IConnectionMultiplexer _redisConnection;
 	private readonly ILogger<RedisDataStoreTableLog> _logger;
+	private readonly Tracer _tracer;
 	private readonly ICloudEventPublisher _cloudEventPublisher;
 	private readonly ICloudEventSource _cloudEventSource;
 	private DataStoreSegmentId? _currentSegmentId;
-	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ILogger<RedisDataStoreTableLog> logger, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
+	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ILogger<RedisDataStoreTableLog> logger, Tracer tracer, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
 	{
 		_filesystemTableLog = ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(provider, keyspaceId, type, prefix);
 
 		_settings = settings;
 		_redisConnection = redisConnection;
 		_logger = logger;
+		_tracer = tracer;
 		_cloudEventPublisher = cloudEventPublisher;
 		_cloudEventSource = cloudEventSource;
 		Keyspace = keyspaceId;
@@ -131,15 +134,20 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 		RedisKey lockKey = BuildRedisKeyForSegmentFlushLock(Keyspace, Type, Prefix, oldSegmentId);
 		string identity = System.Net.Dns.GetHostName();
 		bool lockAcquired = false;
+
+		bool segmentWasWritten = false;
 		try
 		{
+			double lockDurationMinutes = 2.0;
 			// we hold the lock for 2 minutes, thus assume that this flush always is faster than that. we should extend the lock if that isn't the case
-			lockAcquired = await db.LockTakeAsync(lockKey, identity, TimeSpan.FromMinutes(2.0));
+			lockAcquired = await db.LockTakeAsync(lockKey, identity, TimeSpan.FromMinutes(lockDurationMinutes));
 			if (!lockAcquired)
 			{
 				// something else is processing this segment
 				return;
 			}
+
+			DateTime lockedAcquiredAt = DateTime.Now;
 
 			// we allocate the new segment id so that any write that happens goes to this new segment before we start flushing
 			DataStoreSegmentId newSegmentId = await AllocateSegmentIdAsync(force: true);
@@ -148,6 +156,9 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 			{
 				// we wait a while to make sure any write that needed to happen has happened
 				await Task.Delay(TimeSpan.FromMilliseconds(100));
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("datastore.flush_segment").SetAttribute("operation.name", "datastore.flush_segment").SetAttribute("resource.name", oldSegmentId.ToString()).
+					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
@@ -179,10 +190,17 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 					tempTableLog.Flush();
 
 					await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
+
+					segmentWasWritten = true;
 				}
 
 				// we have finished processing this segment so we can delete it
 				await db.KeyDeleteAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId));
+
+				if (DateTime.Now - lockedAcquiredAt > TimeSpan.FromMinutes(lockDurationMinutes))
+				{
+					_logger.LogWarning("Redis lock was held for more then the lock expire duration of {Duration} minutes. Increase the lock duration.", lockDurationMinutes);
+				}
 			}
 		}
 		finally
@@ -193,8 +211,11 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 			}
 		}
 
-		// publish that the segment is now flushed and ready to be consumed
-		await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(Keyspace, Type, Prefix, oldSegmentId));
+		if (segmentWasWritten)
+		{
+			// publish that the segment is now flushed and ready to be consumed
+			await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(Keyspace, Type, Prefix, oldSegmentId));
+		}
 	}
 
 	private async Task<DataStoreSegmentId> AllocateSegmentIdAsync(bool force = false)
