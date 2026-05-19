@@ -108,7 +108,6 @@ FLinuxApplication* FLinuxApplication::CreateLinuxApplication()
 	check(InitializedSubsystems & SDL_INIT_EVENTS);
 	check(InitializedSubsystems & SDL_INIT_JOYSTICK);
 	check(InitializedSubsystems & SDL_INIT_GAMEPAD);
- 	check(InitializedSubsystems & SDL_INIT_HAPTIC);
 #endif // DO_CHECK
 
 	LinuxApplication = new FLinuxApplication();
@@ -179,11 +178,6 @@ void FLinuxApplication::DestroyApplication()
 		if(ControllerIt.Value().Controller != nullptr)
 		{
 			SDL_CloseGamepad(ControllerIt.Value().Controller);
-		}
-
-		if(ControllerIt.Value().Haptic != nullptr)
-		{
-			SDL_CloseHaptic(ControllerIt.Value().Haptic);
 		}
 	}
 	ControllerStates.Empty();
@@ -1394,10 +1388,7 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 		}
 		ControllerIt.Value().AxisEvents.Empty();
 
-		if (ControllerIt.Value().Haptic != nullptr)
-		{
-			ControllerIt.Value().UpdateHapticEffect();
-		}
+		ControllerIt.Value().UpdateHapticEffect();
 	}
 
 	if (!bHasLoadedInputPlugins)
@@ -2107,23 +2098,20 @@ void FLinuxApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceF
 		int32 ControllerIndex = UE::Input::ConvertInputDeviceToInt(ControllerState.DeviceId);
 		if (ControllerIndex == ControllerId)
 		{
-			if (ControllerState.Haptic != nullptr)
+			switch (ChannelType)
 			{
-				switch (ChannelType)
-				{
-				case FForceFeedbackChannelType::LEFT_LARGE:
-					ControllerState.ForceFeedbackValues.LeftLarge = Value;
-					break;
-				case FForceFeedbackChannelType::LEFT_SMALL:
-					ControllerState.ForceFeedbackValues.LeftSmall = Value;
-					break;
-				case FForceFeedbackChannelType::RIGHT_LARGE:
-					ControllerState.ForceFeedbackValues.RightLarge = Value;
-					break;
-				case FForceFeedbackChannelType::RIGHT_SMALL:
-					ControllerState.ForceFeedbackValues.RightSmall = Value;
-					break;
-				}
+			case FForceFeedbackChannelType::LEFT_LARGE:
+				ControllerState.ForceFeedbackValues.LeftLarge = Value;
+				break;
+			case FForceFeedbackChannelType::LEFT_SMALL:
+				ControllerState.ForceFeedbackValues.LeftSmall = Value;
+				break;
+			case FForceFeedbackChannelType::RIGHT_LARGE:
+				ControllerState.ForceFeedbackValues.RightLarge = Value;
+				break;
+			case FForceFeedbackChannelType::RIGHT_SMALL:
+				ControllerState.ForceFeedbackValues.RightSmall = Value;
+				break;
 			}
 			break;
 		}
@@ -2148,10 +2136,7 @@ void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const 
 		int32 ControllerIndex = UE::Input::ConvertInputDeviceToInt(ControllerState.DeviceId);
 		if (ControllerIndex == ControllerId)
 		{
-			if (ControllerState.Haptic != nullptr)
-			{
-				ControllerState.ForceFeedbackValues = Values;
-			}
+			ControllerState.ForceFeedbackValues = Values;
 			break;
 		}
 	}
@@ -2184,76 +2169,21 @@ void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, 
 
 void FLinuxApplication::SDLControllerState::UpdateHapticEffect()
 {
-	if (Haptic == nullptr)
+	if (Controller == nullptr)
 	{
 		return;
 	}
 
-	float LargeValue = FMath::Max(ForceFeedbackValues.LeftLarge, ForceFeedbackValues.RightLarge);
-	float SmallValue = FMath::Max(ForceFeedbackValues.LeftSmall, ForceFeedbackValues.RightSmall);
+	const float LargeValue = FMath::Max(ForceFeedbackValues.LeftLarge, ForceFeedbackValues.RightLarge);
+	const float SmallValue = FMath::Max(ForceFeedbackValues.LeftSmall, ForceFeedbackValues.RightSmall);
 
-	if (FMath::IsNearlyEqual(SmallValue, 0.0f) && FMath::IsNearlyEqual(LargeValue, 0.0f))
-	{
-		if (EffectId >= 0 && bEffectRunning)
-		{
-			SDL_StopHapticEffect(Haptic, EffectId);
-			bEffectRunning = false;
-		}
-		return;
-	}
+	const uint16 LowFrequencyRumble  = (uint16)(FMath::Clamp(LargeValue, 0.0f, 1.0f) * 65535.0f);
+	const uint16 HighFrequencyRumble = (uint16)(FMath::Clamp(SmallValue, 0.0f, 1.0f) * 65535.0f);
 
-	SDL_HapticEffect Effect;
-	FMemory::Memzero(Effect);
-
-	if (SDL_GetHapticFeatures(Haptic) & SDL_HAPTIC_LEFTRIGHT)
+	if (!SDL_RumbleGamepad(Controller, LowFrequencyRumble, HighFrequencyRumble, 1000))
 	{
-		Effect.type = SDL_HAPTIC_LEFTRIGHT;
-		Effect.leftright.length = 1000;
-		Effect.leftright.large_magnitude = (uint16)(32767.0f * LargeValue);
-		Effect.leftright.small_magnitude = (uint16)(32767.0f * SmallValue);
+		UE_LOGF(LogLinux, Warning, "SDL_RumbleGamepad failed: %s", SDL_GetError());
 	}
-	else if (SDL_GetHapticFeatures(Haptic) & SDL_HAPTIC_SINE)
-	{
-		Effect.type = SDL_HAPTIC_SINE;
-		Effect.periodic.length = 1000;
-		Effect.periodic.period = 1000;
-		Effect.periodic.magnitude = (uint16)(32767.0f * FMath::Max(SmallValue, LargeValue));
-	}
-	else
-	{
-		UE_LOGF(LogLinux, Warning, "No available haptic effects");
-		SDL_CloseHaptic(Haptic);
-		Haptic = nullptr;
-		return;
-	}
-
-	if (EffectId < 0)
-	{
-		EffectId = SDL_CreateHapticEffect(Haptic, &Effect);
-		if (EffectId < 0)
-		{
-			UE_LOGF(LogLinux, Warning, "Failed to create haptic effect: %ls", UTF8_TO_TCHAR(SDL_GetError()) );
-			SDL_CloseHaptic(Haptic);
-			Haptic = nullptr;
-			return;
-		}
-	}
-
-	if (SDL_UpdateHapticEffect(Haptic, EffectId, &Effect) < 0)
-	{
-		SDL_DestroyHapticEffect(Haptic, EffectId);
-		EffectId = SDL_CreateHapticEffect(Haptic, &Effect);
-		if (EffectId < 0)
-		{
-			UE_LOGF(LogLinux, Warning, "Failed to update and recreate haptic effect: %ls", UTF8_TO_TCHAR(SDL_GetError()) );
-			SDL_CloseHaptic(Haptic);
-			Haptic = nullptr;
-			return;
-		}
-	}
-
-	SDL_RunHapticEffect(Haptic, EffectId, 1);
-	bEffectRunning = true;
 }
 
 void FLinuxApplication::AddGameController(SDL_JoystickID Id)
@@ -2285,21 +2215,15 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 	auto& ControllerState = ControllerStates.Add(Id);
 	ControllerState.Controller = Controller;
 
+	const SDL_PropertiesID GamepadProps = SDL_GetGamepadProperties(Controller);
+	const bool bHasRumble = SDL_GetBooleanProperty(GamepadProps, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+	const bool bHasTriggerRumble = SDL_GetBooleanProperty(GamepadProps, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
+	UE_LOGF(LogLinux, Log, "Gamepad %i '%s' caps: rumble=%d trigger_rumble=%d",
+		FirstUnusedIndex, SDL_GetGamepadName(Controller),
+		bHasRumble ? 1 : 0, bHasTriggerRumble ? 1 : 0);
+
 	FPlatformUserId UserId = FPlatformUserId::CreateFromInternalId(FirstUnusedIndex);
 	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(FirstUnusedIndex, UserId, ControllerState.DeviceId);
-
-	// Check for haptic support.
-	ControllerState.Haptic = SDL_OpenHapticFromJoystick(SDL_GetGamepadJoystick(Controller));
-
-	if (ControllerState.Haptic != nullptr)
-	{
-		if ((SDL_GetHapticFeatures(ControllerState.Haptic) & (SDL_HAPTIC_SINE | SDL_HAPTIC_LEFTRIGHT)) == 0)
-		{
-			UE_LOGF(LogLinux, Warning, "No supported haptic effects for controller %i", ControllerState.DeviceId.GetId());
-			SDL_CloseHaptic(ControllerState.Haptic);
-			ControllerState.Haptic = nullptr;
-		}
-	}
 
 	{
 		static const FName LinuxGamepadInputDeviceName(TEXT("FLinuxApplication"));
@@ -2321,11 +2245,6 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 
 	SDLControllerState& ControllerState = ControllerStates[Id];
 	UE_LOGF(LogLinux, Verbose, "Removing controller %i '%ls'", ControllerState.DeviceId.GetId(), UTF8_TO_TCHAR(SDL_GetGamepadName(ControllerState.Controller)));
-
-	if (ControllerState.Haptic != nullptr)
-	{
-		SDL_CloseHaptic(ControllerState.Haptic);
-	}
 
 	SDL_CloseGamepad(ControllerState.Controller);
 

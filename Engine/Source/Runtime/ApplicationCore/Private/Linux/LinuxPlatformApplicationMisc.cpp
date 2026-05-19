@@ -388,8 +388,8 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 		}
 
-		// do we need SDL_INIT_HAPTIC, SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
-		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_HAPTIC | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
+		// do we need SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
+		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
 		{
 			FString ErrorMessage = UTF8_TO_TCHAR(SDL_GetError());
 			if(ErrorMessage != FString("No message system available"))
