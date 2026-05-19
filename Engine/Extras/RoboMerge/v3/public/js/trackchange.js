@@ -72,7 +72,7 @@ function getStreamGraphName(streamDisplayName) {
 	return match ? match[1] : streamDisplayName
 }
 
-function generateChangeList(dataObj) {
+async function generateChangeList(dataObj) {
 
 	const swarmURL = dataObj.swarmURL || ''
 	let html = '<div style="margin: auto; width: 80%;"><table class="table"><tbody>'
@@ -211,10 +211,15 @@ function createGraph(changes) {
     return graphContainer;
 }
 
-function buildResults(data) {
+async function buildResults(data) {
 	if (Object.keys(data.data.changes).length > 0) {
 		const $successPanel = $('#success-panel');
-		$('#changes', $successPanel).html(generateChangeList(data.data));
+		if (data.data.partialMessage) {
+			$('#partial-banner', $successPanel)
+				.text(data.data.partialMessage)
+				.show();
+		}
+		$('#changes', $successPanel).html(await generateChangeList(data.data));
 		$successPanel.show();
 		$('#graph').append(createGraph(data.data.changes))
 	} else {
@@ -228,15 +233,35 @@ function buildResults(data) {
 	receivedTrackingResults()
 }
 
+function friendlyErrorMessage(error) {
+	const status = error.status;
+	const respText = error.responseText || '';
+	// Upstream proxy (nginx, ALB) error pages are HTML. Don't dump the raw
+	// HTML body into the error pane — translate to something the user can act on.
+	const isHtmlResponse = /<html|<!doctype/i.test(respText);
+	if (isHtmlResponse || status >= 500) {
+		if (status === 504) {
+			return 'Robomerge took too long tracing this CL. Try again, or narrow the trace with the bots / streams / depots filters described below.';
+		}
+		if (status === 502 || status === 503) {
+			return `Upstream proxy returned ${status}. Robomerge may be restarting or unreachable — try again in a moment.`;
+		}
+		if (status >= 500) {
+			return `Server returned ${status}. Try again, and report it if it keeps happening.`;
+		}
+	}
+	if (respText) {
+		return respText.replace(/\t/g, '    ');
+	}
+	return 'Internal error: ' + (error.message || 'unknown');
+}
+
 function doit(query) {
 	$.get(query)
 	.then(data => buildResults(data))
 	.catch(error => {
 		const $errorPanel = $('#error-panel');
-		const errorMsg = error.responseText
-			? error.responseText.replace(/\t/g, '    ')
-			: 'Internal error: ' + error.message;
-		$('pre', $errorPanel).text(errorMsg);
+		$('pre', $errorPanel).text(friendlyErrorMessage(error));
 		$errorPanel.show();
 		receivedTrackingResults()
 	});

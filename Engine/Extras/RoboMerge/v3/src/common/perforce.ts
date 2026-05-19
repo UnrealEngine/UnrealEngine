@@ -85,7 +85,7 @@ export interface ExclusiveFileDetails {
 	client: string
 }
 
-interface DescribeEntry {
+export interface DescribeEntry {
 	depotFile: string
 	action: string
 	rev: number
@@ -218,6 +218,17 @@ class CommandRecord {
 	}
 }
 
+
+export interface IntegratedRecord {
+	change: number
+	how: string
+	toFile: string
+	fromFile: string
+	startFromRev: string
+	endFromRev: string
+	startToRev: string
+	endToRev: string
+}
 
 export interface Change {
 	// from Perforce (ztag)
@@ -688,15 +699,18 @@ export class PerforceContext {
 	 * Get a list of changes in a path since a specific CL
 	 * @return Promise to list of changelists
 	 */
-	changes(path_in: string, opts?: ChangesOpts): Promise<Change[]> {
+	changes(path_in: string | string[], opts?: ChangesOpts): Promise<Change[]> {
+		const paths = typeof path_in === 'string' ? [path_in] : path_in
+		if (paths.length === 0) {
+			return Promise.resolve([])
+		}
 		opts = opts || {}
 		const rangeStr = opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : '')
 		const range = rangeStr ? '@' + rangeStr : ''
-		const path = path_in + range
 		const args = ['changes', '-l',
 			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
 			...(opts.limit ? [`-m${opts.limit}`] : []),
-			path];
+			...paths.map(p => p + range)];
 
 		return this.execAndParse(null, args, {quiet: opts.quiet||true}, {
 			expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
@@ -1298,7 +1312,7 @@ export class PerforceContext {
 				promises.push(...files.map(([file, targetDepotFile]) => {
 					return this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
 					.then(integrated => {
-						const integ = integrated.find(integ => parseInt(integ.change) == source.changelist)
+						const integ = integrated.find(integ => integ.change == source.changelist)
 						if (integ) {
 							const targetMoveAddDepotFile = target.stream! + integ.fromFile.substring(sourceStreamLength)
 							return targetP4.sync(roboWorkspace, targetDepotFile, {quiet: p4quiet})
@@ -2095,8 +2109,17 @@ export class PerforceContext {
 		}
 	}
 
-	async integrated(roboWorkspace: RoboWorkspace, depotPath: string, opts?: IntegratedOpts)
+	// Pass one or more depot paths. When multiple are passed, records come back as a
+	// single stream — caller demultiplexes by the toFile field on each record. Paths
+	// with no integration history emit a warning record (no toFile); we filter those
+	// out internally so callers get a typed IntegratedRecord[]. If all paths fail,
+	// p4 exits non-zero and we return [].
+	async integrated(roboWorkspace: RoboWorkspace, depotPath: string | string[], opts?: IntegratedOpts): Promise<IntegratedRecord[]>
 	{
+		const paths = typeof depotPath === 'string' ? [depotPath] : depotPath
+		if (paths.length === 0) {
+			return []
+		}
 		let args = ['integrated']
 		if (opts) {
 			if (opts.intoOnly) {
@@ -2107,10 +2130,11 @@ export class PerforceContext {
 				args.push(opts.startCL.toString())
 			}
 		}
-		args.push(depotPath)
+		args.push(...paths)
 
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			const records = await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			return (records as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
