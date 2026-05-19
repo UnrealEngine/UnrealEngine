@@ -158,6 +158,8 @@ enum class ECookMetadataCustomFieldType : uint8
 	String
 };
 
+UE_API FString LexToString(ECookMetadataCustomFieldType);
+
 /** The name and dependency information for a plugin that was enabled during cooking. */
 struct FCookMetadataPluginEntry
 {

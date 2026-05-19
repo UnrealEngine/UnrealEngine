@@ -12,6 +12,17 @@
 
 namespace UE::Cook
 {
+FString LexToString(ECookMetadataCustomFieldType InType)
+{
+	switch (InType)
+	{
+	case ECookMetadataCustomFieldType::Unknown: return TEXT("Unknown");
+	case ECookMetadataCustomFieldType::Bool: return TEXT("Bool");
+	case ECookMetadataCustomFieldType::String: return TEXT("String");
+	}
+	check(false);
+	return FString();
+}
 
 const FString& GetCookMetadataFilename()
 {
