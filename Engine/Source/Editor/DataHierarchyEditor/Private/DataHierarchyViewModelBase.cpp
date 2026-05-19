@@ -1219,50 +1219,77 @@ TOptional<EItemDropZone> FHierarchyElementViewModel::OnCanRowAcceptDrop(const FD
 	{
 		TArray<FDraggedElementEntry> TopLevelEntries = DragDropOp->GetDragContext().GetTopLevelEntries();
 
-		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		// Single-drop.
+		if (TopLevelEntries.Num() == 1)
 		{
-			TSharedPtr<FHierarchyElementViewModel> DraggedElement = Entry.Element.Pin();
-			if(!DraggedElement.IsValid())
+			TSharedPtr<FHierarchyElementViewModel> DraggedElement = TopLevelEntries[0].Element.Pin();
+			if (!DraggedElement.IsValid())
 			{
-				continue;
+				return TOptional<EItemDropZone>();
 			}
 
-			FResultWithUserFeedback Results = CanDropOn(DraggedElement, ItemDropZone);
-			if(Results == false)
+			FResultWithUserFeedback Result = CanDropOn(DraggedElement, ItemDropZone);
+			if (Result.UserFeedback.IsSet())
 			{
-				if(Results.UserFeedback.IsSet())
+				DragDropOp->SetDescription(Result.UserFeedback.GetValue());
+			}
+
+			return Result.bResult ? TOptional<EItemDropZone>(ItemDropZone) : TOptional<EItemDropZone>();
+		}
+
+		// Multi-drop.
+		if (TopLevelEntries.Num() > 1)
+		{
+			int32 SuccessCount = 0;
+			int32 TotalCount = 0;
+			FText RejectionMessage;
+			for (const FDraggedElementEntry& Entry : TopLevelEntries)
+			{
+				TSharedPtr<FHierarchyElementViewModel> DraggedElement = Entry.Element.Pin();
+				if (!DraggedElement.IsValid())
 				{
-					DragDropOp->SetDescription(Results.UserFeedback.GetValue());
+					continue;
+				}
+
+				++TotalCount;
+				FResultWithUserFeedback Result = CanDropOn(DraggedElement, ItemDropZone);
+				if (Result.bResult)
+				{
+					++SuccessCount;
+				}
+				else if (RejectionMessage.IsEmpty() && Result.UserFeedback.IsSet())
+				{
+					RejectionMessage = Result.UserFeedback.GetValue();
+				}
+			}
+
+			if (SuccessCount == 0)
+			{
+				if (RejectionMessage.IsEmpty() == false)
+				{
+					DragDropOp->SetDescription(RejectionMessage);
 				}
 				return TOptional<EItemDropZone>();
 			}
-		}
 
-		// All passed -- set a combined description
-		if(TopLevelEntries.Num() == 1)
-		{
-			TSharedPtr<FHierarchyElementViewModel> DraggedElement = TopLevelEntries[0].Element.Pin();
-			FResultWithUserFeedback Results = CanDropOn(DraggedElement, ItemDropZone);
-			if(Results.UserFeedback.IsSet())
-			{
-				DragDropOp->SetDescription(Results.UserFeedback.GetValue());
-			}
-		}
-		else if(TopLevelEntries.Num() > 1)
-		{
+			const bool bAddingItems = TopLevelEntries[0].Element.IsValid() && (TopLevelEntries[0].Element.Pin()->IsForHierarchy() == false);
+			const FText TargetText = this->ToStringAsText();
 			FText MultiDropDescription;
-			if(TopLevelEntries[0].Element.IsValid() && TopLevelEntries[0].Element.Pin()->IsForHierarchy() == false)
+			if (SuccessCount == TotalCount)
 			{
-				MultiDropDescription = FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropAdd", "Add {0} items to {1}"), TopLevelEntries.Num(), this->ToStringAsText());
+				const FText FormatText = bAddingItems ? LOCTEXT("MultiDropAdd", "Add {0} items to {1}") : LOCTEXT("MultiDropMove", "Move {0} items to {1}");
+				MultiDropDescription = FText::Format(FormatText, TotalCount, TargetText);
 			}
 			else
 			{
-				MultiDropDescription = FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropMove", "Move {0} items to {1}"), TopLevelEntries.Num(), this->ToStringAsText());
+				const FText FormatText = bAddingItems ? LOCTEXT("MultiDropAddPartial", "Add {0} of {1} items to {2}") : LOCTEXT("MultiDropMovePartial", "Move {0} of {1} items to {2}");
+				MultiDropDescription = FText::Format(FormatText, SuccessCount, TotalCount, TargetText);
 			}
-			DragDropOp->SetDescription(MultiDropDescription);
-		}
 
-		return ItemDropZone;
+			DragDropOp->SetDescription(MultiDropDescription);
+
+			return ItemDropZone;
+		}
 	}
 
 	return TOptional<EItemDropZone>();
@@ -1280,7 +1307,7 @@ FReply FHierarchyElementViewModel::OnDroppedOnRow(const FDragDropEvent& DragDrop
 		for(const FDraggedElementEntry& Entry : TopLevelEntries)
 		{
 			TSharedPtr<FHierarchyElementViewModel> DroppedElement = Entry.Element.Pin();
-			if(DroppedElement.IsValid())
+			if (DroppedElement.IsValid() && CanDropOn(DroppedElement, ItemDropZone).bResult)
 			{
 				OnDroppedOn(DroppedElement, ItemDropZone);
 			}

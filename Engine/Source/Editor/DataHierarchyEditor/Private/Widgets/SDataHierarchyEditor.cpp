@@ -248,15 +248,15 @@ bool SHierarchySection::OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropO
 		TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = StaticCastSharedPtr<FHierarchyDragDropOp>(DragDropOperation);
 		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
 
+		// Accept if at least one entry can be dropped. Partial multi-select is still allowed.
 		for(const FDraggedElementEntry& Entry : TopLevelEntries)
 		{
 			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
-			if(!DraggedItem.IsValid() || !SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, InItemDropZone).bResult)
+			if (DraggedItem.IsValid() && SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, InItemDropZone).bResult)
 			{
-				return false;
+				return true;
 			}
 		}
-		return TopLevelEntries.Num() > 0;
 	}
 
 	return false;
@@ -276,7 +276,7 @@ FReply SHierarchySection::OnDroppedOn(const FGeometry&, const FDragDropEvent& Dr
 		for(const FDraggedElementEntry& Entry : TopLevelEntries)
 		{
 			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
-			if(DraggedItem.IsValid())
+			if (DraggedItem.IsValid() && SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, DropZone).bResult)
 			{
 				SectionViewModelWeak.Pin()->OnDroppedOn(DraggedItem, DropZone);
 			}
@@ -380,47 +380,73 @@ FReply SHierarchySection::OnDragOver(const FGeometry& MyGeometry, const FDragDro
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
 		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
-		bool bAllCanDrop = true;
-		FText FirstFailureFeedback;
-
 		TopLevelEntries.RemoveAll([](FDraggedElementEntry& Entry)
 		{
 			return !Entry.Element.IsValid();
 		});
-		
-		for(const FDraggedElementEntry& Entry : TopLevelEntries)
-		{
-			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
-			
-			FHierarchyElementViewModel::FResultWithUserFeedback Results = SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, ItemHoverZone);
-			if(Results == false)
-			{
-				bAllCanDrop = false;
-				FirstFailureFeedback = Results.UserFeedback.Get(FText::GetEmpty());
-				break;
-			}
-		}
 
-		if(bAllCanDrop && TopLevelEntries.Num() > 0)
+		const TSharedPtr<FHierarchySectionViewModel> SectionViewModel = SectionViewModelWeak.Pin();
+
+		// Single-drop.
+		if (TopLevelEntries.Num() == 1)
 		{
-			CurrentItemDropZone = ItemHoverZone;
-			// Use feedback from single element, or generic multi-element description
-			if(TopLevelEntries.Num() == 1)
+			const TSharedPtr<FHierarchyElementViewModel> DraggedItem = TopLevelEntries[0].Element.Pin();
+			const FHierarchyElementViewModel::FResultWithUserFeedback Result = SectionViewModel->CanDropOn(DraggedItem, ItemHoverZone);
+			if (Result.bResult)
 			{
-				FHierarchyElementViewModel::FResultWithUserFeedback Results = SectionViewModelWeak.Pin()->CanDropOn(TopLevelEntries[0].Element.Pin(), ItemHoverZone);
-				HierarchyDragDropOp->SetDescription(Results.UserFeedback.Get(FText::GetEmpty()));
+				CurrentItemDropZone = ItemHoverZone;
 			}
 			else
 			{
-				HierarchyDragDropOp->SetDescription(FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropOnSection", "Move {0} items to section {1}"), TopLevelEntries.Num(), SectionViewModelWeak.Pin()->GetSectionNameAsText()));
+				CurrentItemDropZone.Reset();
 			}
-		}
-		else
-		{
-			CurrentItemDropZone.Reset();
-			HierarchyDragDropOp->SetDescription(FirstFailureFeedback);
+			HierarchyDragDropOp->SetDescription(Result.UserFeedback.Get(FText::GetEmpty()));
+			return FReply::Handled();
 		}
 
+		// Multi-drop.
+		if (TopLevelEntries.Num() > 1)
+		{
+			int32 ValidCount = 0;
+			FText RejectionMessage;
+			for (const FDraggedElementEntry& Entry : TopLevelEntries)
+			{
+				const TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
+				FHierarchyElementViewModel::FResultWithUserFeedback Result = SectionViewModel->CanDropOn(DraggedItem, ItemHoverZone);
+				if (Result.bResult)
+				{
+					++ValidCount;
+				}
+				else if (RejectionMessage.IsEmpty())
+				{
+					RejectionMessage = Result.UserFeedback.Get(FText::GetEmpty());
+				}
+			}
+
+			const int32 TotalCount = TopLevelEntries.Num();
+			if (ValidCount == 0)
+			{
+				CurrentItemDropZone.Reset();
+				HierarchyDragDropOp->SetDescription(RejectionMessage);
+			}
+			else
+			{
+				CurrentItemDropZone = ItemHoverZone;
+				if (ValidCount == TotalCount)
+				{
+					HierarchyDragDropOp->SetDescription(FText::Format(LOCTEXT("MultiDropOnSection", "Move {0} items to section {1}"), TotalCount, SectionViewModel->GetSectionNameAsText()));
+				}
+				else
+				{
+					HierarchyDragDropOp->SetDescription(FText::Format(LOCTEXT("MultiDropOnSectionPartial", "Move {0} of {1} items to section {2}"), ValidCount, TotalCount, SectionViewModel->GetSectionNameAsText()));
+				}
+			}
+			return FReply::Handled();
+		}
+
+		// No valid entries to evaluate
+		CurrentItemDropZone.Reset();
+		HierarchyDragDropOp->SetDescription(FText::GetEmpty());
 		return FReply::Handled();
 	}
 
