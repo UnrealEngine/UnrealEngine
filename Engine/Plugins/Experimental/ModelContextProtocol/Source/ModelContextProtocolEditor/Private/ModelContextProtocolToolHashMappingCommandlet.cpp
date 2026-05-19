@@ -5,13 +5,13 @@
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocolAnalytics.h"
-#include "ModelContextProtocolDeferredToolLoader.h"
+#include "ModelContextProtocolToolSearch.h"
+#include "ModelContextProtocolSettings.h"
 
 #include "Commandlets/Commandlet.h"
 #include "Containers/SortedMap.h"
 #include "Containers/Set.h"
 #include "HAL/FileManager.h"
-#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
@@ -39,23 +39,9 @@ namespace
 		return FPaths::ConvertRelativePathToFull(OutputPath);
 	}
 
-	bool ForceEagerToolLoading()
+	void DisableToolSearch()
 	{
-		// The cvar is registered unconditionally at MCP module startup, so absence here means the module is unloaded or broken. Bail rather than silently run under the `bDeferredToolLoading = true` default (see `ModelContextProtocol.cpp`) which would produce an empty mapping.
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ModelContextProtocol.DeferredToolLoading"));
-		if (!CVar)
-		{
-			UE_LOGF(LogModelContextProtocolToolHashMapping, Error, "ModelContextProtocol.DeferredToolLoading cvar is unregistered; the MCP module is not initialized.");
-			return false;
-		}
-
-		CVar->Set(0, ECVF_SetByConsole);
-		if (CVar->GetInt() != 0)
-		{
-			UE_LOGF(LogModelContextProtocolToolHashMapping, Error, "Failed to disable ModelContextProtocol.DeferredToolLoading; a higher-priority source is holding it at %d. Re-run without -dpcvars or with an explicit override.", CVar->GetInt());
-			return false;
-		}
-		return true;
+		GetMutableDefault<UModelContextProtocolSettings>()->bEnableToolSearch = false;
 	}
 
 	void CollectToolNames(const IModelContextProtocolModule& Module, TSet<FString>& OutNames)
@@ -64,10 +50,10 @@ namespace
 		{
 			OutNames.Add(Tool->GetName());
 		}
-		// Deferred-mode sentinels never appear in eager-mode GetTools() but must be in the mapping so analytics records from deferred-mode sessions can be decoded.
-		OutNames.Add(UE::ModelContextProtocol::DeferredToolLoader::ListToolsetsName);
-		OutNames.Add(UE::ModelContextProtocol::DeferredToolLoader::DescribeToolsetName);
-		OutNames.Add(UE::ModelContextProtocol::DeferredToolLoader::LoadToolsetName);
+		// Tool-search-mode meta-tools never appear in eager-mode GetTools() but must be in the mapping so analytics records from tool-search sessions can be decoded.
+		OutNames.Add(UE::ModelContextProtocol::ListToolsetsName);
+		OutNames.Add(UE::ModelContextProtocol::DescribeToolsetName);
+		OutNames.Add(UE::ModelContextProtocol::CallToolName);
 	}
 
 	FString SerializeMapping(const TSortedMap<FString, FString>& Tools, const TSortedMap<FString, FString>& Toolsets)
@@ -142,10 +128,7 @@ int32 UModelContextProtocolToolHashMappingCommandlet::Main(const FString& Params
 		return 1;
 	}
 
-	if (!ForceEagerToolLoading())
-	{
-		return 1;
-	}
+	DisableToolSearch();
 
 	// Commandlets do not run the normal editor tick loop, so any async work kicked off by -ExecCmds (e.g. GameFeature.Activate) would be frozen mid-load when we enumerate. Manually drive engine frames for a configurable window so GFP activations and their downstream OnToolsetRegistered -> MCP adapter re-registration callbacks can complete.
 	float TickEngineSeconds = 30.0f;
@@ -163,7 +146,7 @@ int32 UModelContextProtocolToolHashMappingCommandlet::Main(const FString& Params
 		}
 	}
 
-	// Finalize eager-mode state: even if something activated a toolset in deferred mode before we flipped the cvar, this re-broadcast forces every OnRefreshTools subscriber (notably the ToolsetRegistry adapter manager) to re-register under the now-eager cvar.
+	// Finalize tool-search-disabled state: even if something activated a toolset in tool-search mode before we flipped the setting, this re-broadcast forces every OnRefreshTools subscriber (notably the ToolsetRegistry adapter manager) to re-register with tool search disabled.
 	Module->RefreshTools();
 
 	TSet<FString> Names;

@@ -4,8 +4,9 @@
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolDeferredToolLoader.h"
+#include "ModelContextProtocolToolSearch.h"
 #include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolToolResults.h"
 
 #include "Editor.h"
@@ -15,7 +16,7 @@
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
-namespace
+namespace UE::ModelContextProtocol::Private
 {
 	UE::ToolsetRegistry::FToolsetRegistry* GetToolsetRegistry()
 	{
@@ -34,7 +35,7 @@ FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolNa
 
 void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete)
 {
-	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = GetToolsetRegistry();
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
 	{
 		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("ToolsetRegistry not available")));
@@ -48,15 +49,16 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 		return;
 	}
 
-	FString ArgumentsJson;
+	FString ArgumentsJson = TEXT("{}");
 	if (Params.IsValid())
 	{
+		ArgumentsJson.Reset();
 		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ArgumentsJson);
-		FJsonSerializer::Serialize(Params.ToSharedRef(), Writer);
-	}
-	else
-	{
-		ArgumentsJson = TEXT("{}");
+		if (!FJsonSerializer::Serialize(Params.ToSharedRef(), Writer))
+		{
+			OnComplete(UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Failed to serialize arguments JSON for tool '%s'."), *ToolName)));
+			return;
+		}
 	}
 
 	UE_LOGF(LogModelContextProtocol, Log, "Running ToolsetRegistry tool: '%ls'", *ToolName);
@@ -139,7 +141,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 {
 	DeregisterTools(false);
 
-	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = GetToolsetRegistry();
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
 	{
 		return;
@@ -151,62 +153,50 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 		return;
 	}
 
-	if (UE::ModelContextProtocol::bDeferredToolLoading)
+	if (GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch)
 	{
-		// Deferred mode: register discovery and loading tools
-		// instead of all tool schemas.
-		auto RegisterDeferredTool =
-			[Module, this](const TSharedRef<IModelContextProtocolTool>& Tool)
+		// Tool-search mode: register only the discovery and dispatch meta-tools; toolset tools are never registered as native MCP tools.
+		auto RegisterMetaTool = [Module, this](const TSharedRef<IModelContextProtocolTool>& Tool)
 		{
 			if (Module->AddTool(Tool))
 			{
-				DeferredTools.Add(Tool);
+				MetaTools.Add(Tool);
 			}
 		};
 
-		RegisterDeferredTool(MakeShared<FListToolsetsTool>(
-			FListToolsetsDelegate([this]()
-			{
-				return GetToolsetCatalogText();
-			})));
+		RegisterMetaTool(MakeShared<FListToolsetsTool>(FListToolsetsDelegate([this]()
+		{
+			return GetToolsetCatalogText();
+		})));
 
-		RegisterDeferredTool(MakeShared<FDescribeToolsetTool>(
-			FDescribeToolsetDelegate([this](const FString& ToolsetName)
-			{
-				return GetToolsetSchemaText(ToolsetName);
-			})));
+		RegisterMetaTool(MakeShared<FDescribeToolsetTool>(FDescribeToolsetDelegate([this](const FString& ToolsetName)
+		{
+			return GetToolsetSchemaText(ToolsetName);
+		})));
 
-		RegisterDeferredTool(MakeShared<FLoadToolsetTool>(
-			FLoadToolsetDelegate(
-				[this](const FString& ToolsetName, FString& OutResultText)
-			{
-				return RegisterToolset(ToolsetName, OutResultText);
-			})));
+		RegisterMetaTool(MakeShared<FCallTool>(FCallToolDelegate(
+			[this](const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete)
+		{
+			DispatchToolCall(ToolsetName, ToolName, Arguments, RequestId, OnComplete);
+		})));
 
 		int32 ToolsetCount = 0;
-		ToolsetRegistry->ForEachToolset(
-			[&ToolsetCount](const FString&, const UE::ToolsetRegistry::FToolset&)
+		ToolsetRegistry->ForEachToolset([&ToolsetCount](const FString&, const UE::ToolsetRegistry::FToolset&)
 		{
 			ToolsetCount++;
 		});
 
-		UE_LOGF(LogModelContextProtocol, Log,
-			"Deferred tool loading: registered %d deferred tools "
-			"with %d toolsets in catalog",
-			DeferredTools.Num(), ToolsetCount);
+		UE_LOGF(LogModelContextProtocol, Log, "Tool search enabled: registered %d meta-tools (%d toolsets discoverable via list_toolsets)", MetaTools.Num(), ToolsetCount);
 	}
 	else
 	{
-		// Eager mode: register all tools from all toolsets.
-		ToolsetRegistry->ForEachToolset(
-			[this](const FString&, const UE::ToolsetRegistry::FToolset& Toolset)
+		// Eager mode: register every toolset's tools as native MCP tools.
+		ToolsetRegistry->ForEachToolset([this](const FString&, const UE::ToolsetRegistry::FToolset& Toolset)
 		{
 			RegisterToolsFromSchema(Toolset.GetJsonSchema());
 		});
 
-		UE_LOGF(LogModelContextProtocol, Log,
-			"Registered %d ToolsetRegistry tool adapters",
-			RegisteredAdapters.Num());
+		UE_LOGF(LogModelContextProtocol, Log, "Tool search disabled: registered %d ToolsetRegistry tool adapters", RegisteredAdapters.Num());
 	}
 }
 
@@ -219,15 +209,14 @@ void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 			Module->RemoveTool(Adapter);
 		}
 
-		for (const TSharedRef<IModelContextProtocolTool>& Tool : DeferredTools)
+		for (const TSharedRef<IModelContextProtocolTool>& Tool : MetaTools)
 		{
 			Module->RemoveTool(Tool);
 		}
 	}
 
 	RegisteredAdapters.Reset();
-	DeferredTools.Reset();
-	LoadedToolsetNames.Reset();
+	MetaTools.Reset();
 
 	if (bBroadcast)
 	{
@@ -241,108 +230,76 @@ void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 	}
 }
 
-bool FToolsetRegistryToolAdapterManager::RegisterToolset(
-	const FString& ToolsetName, FString& OutResultText)
+void FToolsetRegistryToolAdapterManager::DispatchToolCall(const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete) const
 {
-	if (LoadedToolsetNames.Contains(ToolsetName))
+	if (!ToolsetName.IsEmpty())
 	{
-		OutResultText = FString::Printf(
-			TEXT("Toolset '%s' is already loaded."), *ToolsetName);
-		return true;
-	}
-
-	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = GetToolsetRegistry();
-	if (!ToolsetRegistry)
-	{
-		OutResultText = TEXT("ToolsetRegistry not available.");
-		return false;
-	}
-
-	TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset = ToolsetRegistry->Find(ToolsetName);
-	if (!Toolset.IsValid())
-	{
-		TArray<FString> Names;
-		ToolsetRegistry->ForEachToolset(
-			[&Names](const FString& Name, const UE::ToolsetRegistry::FToolset&)
+		UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
+		if (!ToolsetRegistry)
 		{
-			Names.Add(Name);
-		});
-		OutResultText = FString::Printf(
-			TEXT("Toolset '%s' not found. Available toolsets: %s"),
-			*ToolsetName, *FString::Join(Names, TEXT(", ")));
-		return false;
-	}
-
-	const FString SchemaJson = Toolset->GetJsonSchema();
-	int32 ToolCount = RegisterToolsFromSchema(SchemaJson);
-	if (ToolCount == 0)
-	{
-		OutResultText = FString::Printf(
-			TEXT("Toolset '%s' found but contains no tools."),
-			*ToolsetName);
-		return false;
-	}
-
-	LoadedToolsetNames.Add(ToolsetName);
-
-	// Broadcast tools/list_changed so clients re-fetch the tool list.
-	if (IModelContextProtocolModule* const Module = IModelContextProtocolModule::Get())
-	{
-		if (FModelContextProtocolServer* const Server = Module->GetServer())
-		{
-			Server->BroadcastToolsListChanged();
+			OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("ToolsetRegistry not available")));
+			return;
 		}
-	}
 
-	// Build a lightweight summary. Full schemas are redundant here
-	// because the tools are now registered as native MCP tools and
-	// the client will re-fetch them via tools/list_changed.
-	OutResultText = FString::Printf(
-		TEXT("Loaded %d tools from '%s':\n"), ToolCount, *ToolsetName);
-
-	// Reuse SchemaJson from above to list tool names in the summary.
-	TSharedPtr<FJsonObject> Schema;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SchemaJson);
-	if (FJsonSerializer::Deserialize(Reader, Schema) && Schema.IsValid())
-	{
-		const TArray<TSharedPtr<FJsonValue>>* ToolsField = nullptr;
-		if (Schema->TryGetArrayField(TEXT("tools"), ToolsField) && ToolsField)
+		FString ArgumentsJson = TEXT("{}");
+		if (Arguments.IsValid())
 		{
-			for (const TSharedPtr<FJsonValue>& ToolValue : *ToolsField)
+			ArgumentsJson.Reset();
+			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ArgumentsJson);
+			if (!FJsonSerializer::Serialize(Arguments.ToSharedRef(), Writer))
 			{
-				const TSharedPtr<FJsonObject>& ToolObj = ToolValue->AsObject();
-				if (!ToolObj.IsValid())
-				{
-					continue;
-				}
-
-				FString ToolName;
-				ToolObj->TryGetStringField(TEXT("name"), ToolName);
-
-				FString ToolDescription;
-				ToolObj->TryGetStringField(TEXT("description"), ToolDescription);
-				if (ToolDescription.Len() > 80)
-				{
-					ToolDescription.LeftInline(77);
-					ToolDescription += TEXT("...");
-				}
-
-				OutResultText += FString::Printf(
-					TEXT("- %s -- %s\n"), *ToolName, *ToolDescription);
+				OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Failed to serialize arguments JSON for toolset dispatch.")));
+				return;
 			}
 		}
+
+		UE_LOGF(LogModelContextProtocol, Log, "Dispatching toolset tool: '%ls.%ls'", *ToolsetName, *ToolName);
+
+		ToolsetRegistry->ExecuteTool(UE::ToolsetRegistry::FToolDescriptor{ToolsetName, ToolName}, ArgumentsJson).Then([OnComplete](TFuture<TValueOrError<FString, FString>> Future)
+		{
+			TValueOrError<FString, FString> Result = Future.Get();
+			if (Result.HasError())
+			{
+				OnComplete(UE::ModelContextProtocol::MakeErrorResult(Result.GetError()));
+			}
+			else
+			{
+				OnComplete(UE::ModelContextProtocol::MakeTextResult(Result.GetValue()));
+			}
+		});
+		return;
 	}
 
-	UE_LOGF(
-		LogModelContextProtocol, Log, "Deferred tool loading: loaded toolset '%ls' (%d tools)",
-		*ToolsetName, ToolCount);
+	// Top-level self-dispatch through call_tool would recurse; reject explicitly. The toolset-qualified shape `(toolset_name=X, tool_name=call_tool)` is left to the toolset registry to reject as "tool not found", which preserves the freedom for a toolset to legitimately own a tool literally named `call_tool` should that ever happen.
+	// `IModelContextProtocolModule::FindTool` is documented case-insensitive, so the guard matches its semantics: a mixed-case `Call_Tool` resolves to the meta-tool via FindTool and must therefore also be rejected here.
+	if (ToolName.Equals(UE::ModelContextProtocol::CallToolName, ESearchCase::IgnoreCase))
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("call_tool cannot dispatch to itself")));
+		return;
+	}
 
-	return true;
+	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+	if (!Module)
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("MCP module not available")));
+		return;
+	}
+
+	TSharedPtr<IModelContextProtocolTool> Tool = Module->FindTool(ToolName);
+	if (!Tool.IsValid())
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' not found"), *ToolName)));
+		return;
+	}
+
+	UE_LOGF(LogModelContextProtocol, Log, "Dispatching top-level tool: '%ls'", *ToolName);
+
+	Tool->RunAsync(RequestId, Arguments, OnComplete);
 }
 
 FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const
 {
-	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = GetToolsetRegistry();
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
 	{
 		return FString();
@@ -366,7 +323,7 @@ FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const
 TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSchemaText(
 	const FString& ToolsetName) const
 {
-	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = GetToolsetRegistry();
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
 	{
 		return MakeError(TEXT("ToolsetRegistry not available."));

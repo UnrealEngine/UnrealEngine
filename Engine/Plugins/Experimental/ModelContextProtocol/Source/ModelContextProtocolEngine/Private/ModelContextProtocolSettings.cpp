@@ -7,14 +7,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolSettings)
 
-bool UE::ModelContextProtocol::ShouldAutoStartServer()
+FString UE::ModelContextProtocol::GetServerUrlPath()
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("StartModelContextProtocolServer")))
-	{
-		return true;
-	}
-	
-	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
+	return GetDefault<UModelContextProtocolSettings>()->ServerUrlPath;
 }
 
 uint32 UE::ModelContextProtocol::GetServerPortNumber()
@@ -32,7 +27,23 @@ uint32 UE::ModelContextProtocol::GetServerPortNumber()
 	return GetDefault<UModelContextProtocolSettings>()->ServerPortNumber;
 }
 
-FString UE::ModelContextProtocol::GetServerUrlPath()
+bool UE::ModelContextProtocol::ShouldAutoStartServer()
 {
-	return GetDefault<UModelContextProtocolSettings>()->ServerUrlPath;
+	if (FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolStartServer")))
+	{
+		return true;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("StartModelContextProtocolServer")))
+	{
+		static bool bDeprecationWarned = false;
+		if (!bDeprecationWarned)
+		{
+			bDeprecationWarned = true;
+			UE_LOGF(LogModelContextProtocol, Warning, "-StartModelContextProtocolServer is deprecated; use -ModelContextProtocolStartServer instead.");
+		}
+		return true;
+	}
+
+	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
 }
