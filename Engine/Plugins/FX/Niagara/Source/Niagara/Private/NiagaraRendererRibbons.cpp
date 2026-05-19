@@ -1148,7 +1148,107 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 
 	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
 	const uint32 VisibilityMap = Collector.GetVisibilityMap();
-	
+
+	// Pick the visible view that demands the highest tessellation since the BLAS is shared by all views.
+	// Only meaningful on the CPU-init path; the GPU-init path uses a view-independent fixed tessellation factor (see CalculateIndexBufferConfiguration).
+	int32 BLASViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+	if (!bDataGeneratedOnGpu && Views.Num() > 1)
+	{
+		int32 HighestTessellation = 1;
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			if ((VisibilityMap & (1 << ViewIndex)) == 0)
+			{
+				continue;
+			}
+			const FSceneView* CandidateView = Views[ViewIndex];
+			const int32 Tess = CalculateTessellationFactor(SceneProxy, CandidateView, CandidateView->ViewMatrices.GetViewOrigin());
+			if (Tess > HighestTessellation)
+			{
+				HighestTessellation = Tess;
+				BLASViewIndex = ViewIndex;
+			}
+		}
+	}
+
+	checkf(Views.IsValidIndex(BLASViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+	const FSceneView* BLASView = Views[BLASViewIndex];
+	const FVector BLASViewOrigin = BLASView->ViewMatrices.GetViewOrigin();
+
+	FNiagaraRibbonMeshCollectorResources& RenderingResources = Collector.AllocateOneFrameResource<FNiagaraRibbonMeshCollectorResources>();
+	FNiagaraRibbonRenderingFrameViewResources* RenderingViewResources = RenderingResources.RibbonResources->ViewResources.Add_GetRef(MakeShared<FNiagaraRibbonRenderingFrameViewResources>()).Get();
+	RenderingViewResources->IndexGenerationSettings = CalculateIndexBufferConfiguration(DynamicDataRibbon->GenerationOutput, SourceParticleData, SceneProxy, BLASView, BLASViewOrigin, DynamicDataRibbon->bUseGPUInit, DynamicDataRibbon->bIsGPUSystem);
+
+	if (!RenderingViewResources->VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
+	{
+		return;
+	}
+
+	FNiagaraGpuRibbonsDataManager& GpuRibbonDataManager = ComputeDispatchInterface->GetOrCreateDataManager<FNiagaraGpuRibbonsDataManager>();
+
+	InitializeVertexBuffersResources(RHICmdList, DynamicDataRibbon, SourceParticleData, Collector.GetDynamicReadBuffer(), RenderingResources.RibbonResources, DynamicDataRibbon->bUseGPUInit);
+
+	GenerateIndexBufferForView(RHICmdList, GpuRibbonDataManager, Collector, RenderingViewResources->IndexGenerationSettings, DynamicDataRibbon, RenderingViewResources, BLASView, BLASViewOrigin);
+
+	SetupPerViewUniformBuffer(RenderingViewResources->IndexGenerationSettings, BLASView, *BLASView->Family, SceneProxy, RenderingViewResources->UniformBuffer);
+
+	if (RenderingViewResources->IndexGenerationSettings.TotalNumIndices <= 0)
+	{
+		return;
+	}
+
+	FMeshBatch MeshBatch;
+	SetupMeshBatchAndCollectorResourceForView(RHICmdList, RenderingViewResources->IndexGenerationSettings, DynamicDataRibbon, SourceParticleData, BLASView, *BLASView->Family, SceneProxy, RenderingResources.RibbonResources, RenderingViewResources, MeshBatch, DynamicDataRibbon->bUseGPUInit);
+
+	// Get the Vertex / Triangle counts, this is known for CPU but unknown for GPU
+	const uint32 VertexCount = bDataGeneratedOnGpu ? RenderingViewResources->IndexGenerationSettings.TotalNumIndices : MeshBatch.Elements[0].NumPrimitives * 3;
+	const uint32 TriangleCount = bDataGeneratedOnGpu ? RenderingViewResources->IndexGenerationSettings.TotalNumIndices / 3 : MeshBatch.Elements[0].NumPrimitives;
+	if (TriangleCount == 0)
+	{
+		return;
+	}
+
+	TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+	CollectorMeshBatches.Add(MeshBatch);
+
+	FRayTracingInstance RayTracingInstance;
+	RayTracingInstance.Geometry = &RayTracingGeometry;
+	RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
+	if (bDataGeneratedOnGpu == false)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
+		RayTracingGeometry.Initializer.IndexBuffer = RenderingViewResources->IndexBuffer->IndexBufferRHI;
+		RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	RayTracingInstance.MaterialsView = CollectorMeshBatches;
+
+	// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
+	FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
+
+	if (bDataGeneratedOnGpu)
+	{
+		//-TODO: We can optimize this to potentially share the data
+		GpuRibbonDataManager.RegisterRenderer(this, SourceParticleData, RenderingResources.RibbonResources);
+	}
+
+	// A single ray tracing geometry is reused by all views
+	// TODO: Support per-view ray tracing geometry when using ENiagaraRibbonFacingMode::Screen
+	{
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CollectorMeshBatches;
+		UpdateParams.bUsingIndirectDraw = bDataGeneratedOnGpu;
+		UpdateParams.NumVertices = VertexCount;
+		UpdateParams.VertexBufferSize = VertexCount * static_cast<uint32>(sizeof(FVector3f));
+		UpdateParams.NumTriangles = TriangleCount;
+		UpdateParams.Geometry = &RayTracingGeometry;
+		UpdateParams.Buffer = VertexBuffer;
+		UpdateParams.bApplyWorldPositionOffset = true;
+
+		Collector.AddRayTracingGeometryUpdate(BLASViewIndex, MoveTemp(UpdateParams));
+	}
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if ((VisibilityMap & (1 << ViewIndex)) == 0)
@@ -1156,87 +1256,7 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			continue;
 		}
 
-		const FSceneView* View = Views[ViewIndex];
-		check(View);
-
-		auto ViewFamily = View->Family;
-		// Setup material for our ray tracing instance
-
-		const FVector ViewOriginForDistanceCulling = View->ViewMatrices.GetViewOrigin();
-
-		FNiagaraRibbonMeshCollectorResources& RenderingResources = Collector.AllocateOneFrameResource<FNiagaraRibbonMeshCollectorResources>();
-		FNiagaraRibbonRenderingFrameViewResources* RenderingViewResources = RenderingResources.RibbonResources->ViewResources.Add_GetRef(MakeShared<FNiagaraRibbonRenderingFrameViewResources>()).Get();
-		RenderingViewResources->IndexGenerationSettings = CalculateIndexBufferConfiguration(DynamicDataRibbon->GenerationOutput, SourceParticleData, SceneProxy, View, ViewOriginForDistanceCulling, DynamicDataRibbon->bUseGPUInit, DynamicDataRibbon->bIsGPUSystem);
-
-		if (!RenderingViewResources->VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
-		{
-			continue;
-		}
-
-		FNiagaraGpuRibbonsDataManager& GpuRibbonDataManager = ComputeDispatchInterface->GetOrCreateDataManager<FNiagaraGpuRibbonsDataManager>();
-
-		InitializeVertexBuffersResources(RHICmdList, DynamicDataRibbon, SourceParticleData, Collector.GetDynamicReadBuffer(), RenderingResources.RibbonResources, DynamicDataRibbon->bUseGPUInit);
-
-		GenerateIndexBufferForView(RHICmdList, GpuRibbonDataManager, Collector, RenderingViewResources->IndexGenerationSettings, DynamicDataRibbon, RenderingViewResources, View, ViewOriginForDistanceCulling);
-
-		SetupPerViewUniformBuffer(RenderingViewResources->IndexGenerationSettings, View, *ViewFamily, SceneProxy, RenderingViewResources->UniformBuffer);
-
-		if (RenderingViewResources->IndexGenerationSettings.TotalNumIndices <= 0)
-		{
-			continue;
-		}
-
-		FMeshBatch MeshBatch;
-		SetupMeshBatchAndCollectorResourceForView(RHICmdList, RenderingViewResources->IndexGenerationSettings, DynamicDataRibbon, SourceParticleData, View, *ViewFamily, SceneProxy, RenderingResources.RibbonResources, RenderingViewResources, MeshBatch, DynamicDataRibbon->bUseGPUInit);
-
-		// Get the Vertex / Triangle counts, this is known for CPU but unknown for GPU
-		const uint32 VertexCount = bDataGeneratedOnGpu ? RenderingViewResources->IndexGenerationSettings.TotalNumIndices : MeshBatch.Elements[0].NumPrimitives * 3;
-		const uint32 TriangleCount = bDataGeneratedOnGpu ? RenderingViewResources->IndexGenerationSettings.TotalNumIndices / 3 : MeshBatch.Elements[0].NumPrimitives;
-		if (TriangleCount == 0)
-		{
-			continue;
-		}
-
-		TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
-		CollectorMeshBatches.Add(MeshBatch);
-
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = &RayTracingGeometry;
-		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
-		if (bDataGeneratedOnGpu == false)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// TODO: Shouldn't directly modify FRayTracingGeometry initializer
-			RayTracingGeometry.Initializer.IndexBuffer = RenderingViewResources->IndexBuffer->IndexBufferRHI;
-			RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-		RayTracingInstance.MaterialsView = CollectorMeshBatches;
-
-		// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
-		FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
-
-		if (bDataGeneratedOnGpu)
-		{
-			//-TODO: We can optimize this to potentially share the data
-			GpuRibbonDataManager.RegisterRenderer(this, SourceParticleData, RenderingResources.RibbonResources);
-		}
-
-		{
-			FRayTracingDynamicGeometryUpdateParams UpdateParams;
-			UpdateParams.MeshBatchesView = CollectorMeshBatches;
-			UpdateParams.bUsingIndirectDraw = bDataGeneratedOnGpu;
-			UpdateParams.NumVertices = VertexCount;
-			UpdateParams.VertexBufferSize = VertexCount * static_cast<uint32>(sizeof(FVector3f));
-			UpdateParams.NumTriangles = TriangleCount;
-			UpdateParams.Geometry = &RayTracingGeometry;
-			UpdateParams.Buffer = VertexBuffer;
-			UpdateParams.bApplyWorldPositionOffset = true;
-
-			Collector.AddRayTracingGeometryUpdate(ViewIndex, MoveTemp(UpdateParams));
-		}
-
-		Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
+		Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 	}
 }
 #endif
