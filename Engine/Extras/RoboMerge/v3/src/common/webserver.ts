@@ -335,7 +335,13 @@ export class WebServer {
 			}
 		}
 
-		headers['Content-Type'] = 'text/plain'
+		// Only fall back to text/plain when the handler didn't supply its own
+		// Content-Type. Some handlers (e.g. the HTML-wrapped API pages, slack
+		// forward) return `{ statusCode, message, headers: [...]}` and rely on
+		// that header surviving the response build.
+		if (!headers['Content-Type']) {
+			headers['Content-Type'] = 'text/plain'
+		}
 		response.writeHead(code, headers)
 		response.end(content.toString())
 	}

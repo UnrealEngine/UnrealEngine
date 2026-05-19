@@ -25,6 +25,8 @@ header img {
 body {
 	/* This bottom margin ensures we keep enough space on the bottom of each page for the log bar. */
 	margin-bottom: 6rem;
+	background-color: var(--rm-bg, #fff);
+	color: var(--rm-fg, inherit);
 }
 
 a {
@@ -337,48 +339,92 @@ input[type="radio"] {
 	height: 80px;
 }
 
+/* Legend arrows.
+   Each .X-arrow is an inline SVG used as a CSS mask. The actual color of the
+   arrow comes from `background-color`, so dark mode only has to override the
+   color (see darkmode.css) — no second copy of the shape. Four shapes cover
+   all 7 arrow variants. All arrows point LEFT, matching the historical
+   /img/arrows.png sprite. */
 .arrow {
 	width: 100px;
 	height: 20px;
-	position: absolute;
-	background-image: url("/img/arrows.png");
-
 	margin: 3px;
+	flex: 0 0 100px;
+	background-color: currentColor;
+	-webkit-mask-size: contain;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+
+	--arrow-shape-solid: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20'><line x1='14' y1='10' x2='96' y2='10' stroke='black' stroke-width='2'/><polygon points='16,4 4,10 16,16' fill='black'/></svg>");
+	--arrow-shape-dashed: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20'><line x1='14' y1='10' x2='96' y2='10' stroke='black' stroke-width='2' stroke-dasharray='6,3'/><polygon points='16,4 4,10 16,16' fill='black'/></svg>");
+	--arrow-shape-dashed-open-diamond: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20'><line x1='22' y1='10' x2='96' y2='10' stroke='black' stroke-width='2' stroke-dasharray='6,3'/><polygon points='22,10 13,4 4,10 13,16' fill='none' stroke='black' stroke-width='2'/></svg>");
+	--arrow-shape-solid-filled-diamond: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20'><line x1='22' y1='10' x2='96' y2='10' stroke='black' stroke-width='2'/><polygon points='22,10 13,4 4,10 13,16' fill='black'/></svg>");
 }
 
 .arrow-label {
 	font-size: 8pt;
-	padding-left: 110px;
-	padding-top: 5px;
-	padding-bottom: 8px;
+	padding-left: 10px;
+	flex: 1 1 auto;
+}
+
+/* Use flex on each legend row so the arrow tip and the label text share a
+   vertical centerline. The table tags are kept so existing markup still works,
+   but we override their layout. */
+.graph-key tr {
+	display: flex;
+	align-items: center;
+	min-height: 26px;
+}
+.graph-key td.arrow {
+	display: block;
+}
+.graph-key td.arrow-label {
+	display: block;
 }
 
 .auto-merge-arrow {
-	background-position: -3px 0px;
+	color: #000;
+	-webkit-mask-image: var(--arrow-shape-solid);
+	        mask-image: var(--arrow-shape-solid);
 }
 
 .gated-auto-merge-arrow {
-	background-position: -3px -87px;
+	color: #ff8c00;
+	-webkit-mask-image: var(--arrow-shape-solid);
+	        mask-image: var(--arrow-shape-solid);
 }
 
 .red-arrow {
-	background-position: -3px -105px;
+	color: #ff0000;
+	-webkit-mask-image: var(--arrow-shape-dashed);
+	        mask-image: var(--arrow-shape-dashed);
 }
 
 .on-request-arrow {
-	background-position: -3px -18px;
+	color: #a9a9a9;
+	-webkit-mask-image: var(--arrow-shape-dashed);
+	        mask-image: var(--arrow-shape-dashed);
 }
 
+/* defaultFlow edges are emitted solid by flow.graph.js's EDGE_STYLES table
+   (just a color, no style: dashed), so the legend swatch matches that. */
 .default-flow-arrow {
-	background-position: -3px -35px;
+	color: #0000ff;
+	-webkit-mask-image: var(--arrow-shape-solid);
+	        mask-image: var(--arrow-shape-solid);
 }
 
 .block-assets-arrow {
-	background-position: -3px -52px;
+	color: #a9a9a9;
+	-webkit-mask-image: var(--arrow-shape-dashed-open-diamond);
+	        mask-image: var(--arrow-shape-dashed-open-diamond);
 }
 
 .roboshelf-arrow {
-	background-position: -3px -69px;
+	color: #800080;
+	-webkit-mask-image: var(--arrow-shape-solid-filled-diamond);
+	        mask-image: var(--arrow-shape-solid-filled-diamond);
 }
 
 .dead-bot {
@@ -422,4 +468,16 @@ label.workspaceInexactMatch {
 
 .warning {
 	color: orange;
+}
+
+/* Bootstrap pairs .bg-warning (bright yellow #ffc107) with .text-white in
+   places like the stomp.html card headers — a notorious low-contrast combo
+   (≈1.5:1, well below WCAG AA). Force a dark foreground on any element
+   that carries both classes; specificity-wise (.bg-warning.text-white is
+   two classes) plus !important beats the .text-white utility's own
+   !important so this actually wins. Same fix improves contrast in both
+   light and dark mode. */
+.bg-warning.text-white,
+.bg-warning .text-white {
+	color: #212529 !important;
 }

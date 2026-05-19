@@ -154,6 +154,15 @@ export class RoboServer {
 		}
 
 		this.server.addFileMapping('/allbots', 'allbots.html')
+
+		// Visual-only mock pages under /mocks/. These serve canned data so the
+		// dashboard, skip, stomp, and trackchange flows can be evaluated for
+		// correctness without putting a live server into a specific state.
+		this.server.addFileMapping('/mocks', 'mocks/index.html')
+		this.server.addFileMapping('/mocks/', 'mocks/index.html')
+		this.server.addFileMapping('/mocks/*.html', 'mocks/$1.html')
+		this.server.addFileMapping('/mocks/*.js', 'mocks/$1.js')
+
 		this.server.addFileMapping('/js/*.js', 'js/$1.js')
 		this.server.addFileMapping('/css/*.css', 'css/$1.css')
 		this.server.addFileMapping('/img/*.png', 'images/$1.png')
@@ -368,18 +377,80 @@ class RoboWebApp implements AppInterface {
 	@Handler('GET', '/help', {filetype: 'text/html'}) 
 	renderHelp() { return RoboWebApp.renderMarkdownFile('README.md') }
 
-	@Handler('GET', '/contact', {filetype: 'text/html'}) 
+	@Handler('GET', '/contact', {filetype: 'text/html'})
 	renderContactInfo() { return RoboWebApp.renderMarkdownFile('ContactInfo.md') }
+
+	// Browsers open /api/* endpoints directly when the user clicks a footer
+	// button (Logs / Last Crash / P4 Tasks / Branch Data). The raw text/JSON
+	// rendered by the browser doesn't pick up the dark-mode CSS. When the
+	// request looks like a browser navigation (Accept: text/html), wrap the
+	// payload in a minimal HTML doc that loads the theme stylesheets.
+	// XHR/curl callers (Accept: application/json or */*) still get raw data.
+	private wantsHtml(): boolean {
+		const accept = this.request.headers?.['accept']
+		const acceptStr: string = Array.isArray(accept) ? (accept[0] || '') : (accept || '')
+		return typeof acceptStr === 'string' && acceptStr.indexOf('text/html') !== -1
+	}
+
+	private wrapApiHtml(rawContent: any, title: string): any {
+		// Accept strings, plain objects, anything. Strings render as-is;
+		// everything else is pretty-printed JSON so "[object Object]" never
+		// leaks through (the last_crash endpoint, for example, returns an
+		// object describing the crash, not a string).
+		const text = typeof rawContent === 'string'
+			? rawContent
+			: JSON.stringify(rawContent, null, 2)
+		const escaped = text
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+		const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ROBOMERGE - ${title}</title>
+<link rel="icon" href="/img/robo-r.png" type="image/png">
+<link rel="stylesheet" href="/css/main.css">
+<link rel="stylesheet" href="/css/darkmode.css">
+<script src="/js/dark-mode.js"></script>
+<style>
+	body { margin: 0; padding: 0 0 2em 0; font-family: sans-serif; }
+	.api-header { display: flex; align-items: center; padding: 0.5em 1em; border-bottom: 1px solid var(--rm-table-border, #ddd); }
+	.api-header img { height: 2em; margin-right: 0.75em; }
+	.api-header h1 { margin: 0; font-size: 1rem; font-weight: 600; opacity: 0.8; }
+	.api-header .spacer { flex: 1 1 auto; }
+	.api-header a { font-size: 0.875rem; }
+	pre.api-output { margin: 1em; padding: 1em; border: 1px solid var(--rm-table-border, #ddd); border-radius: 4px; background: var(--rm-card-bg, #fafafa); overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="api-header">
+	<a href="/"><img id="logoimg" src="/img/logo.png" alt="Robomerge"></a>
+	<h1>${title}</h1>
+	<span class="spacer"></span>
+	<a href="/">Back to dashboard</a>
+</div>
+<pre class="api-output">${escaped}</pre>
+</body>
+</html>`
+		return {
+			statusCode: 200,
+			message: html,
+			headers: [['Content-Type', 'text/html; charset=utf-8']]
+		}
+	}
 
 	@SecureHandler('GET', '/api/logs', {requiredTags: ['fte']})
 	getLogs() {
 		// logs are only available in IPC mode
-		return this.functions.getLogTail ? this.functions.getLogTail() : '<logs not available>'
+		const raw = this.functions.getLogTail ? this.functions.getLogTail() : '<logs not available>'
+		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Logs') : raw
 	}
 
 	@SecureHandler('GET', '/api/last_crash')
 	getLastCrash() {
-		return this.functions.getLastCrash && this.functions.getLastCrash() || 'No crashes (yay!).'
+		const raw = (this.functions.getLastCrash && this.functions.getLastCrash()) || 'No crashes (yay!).'
+		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Last Crash') : raw
 	}
 
 	@SecureHandler('POST', '/api/control/start', {requiredTags: ['fte']})
@@ -551,15 +622,19 @@ class RoboWebApp implements AppInterface {
 			}
 		}
 
+		const respond = (data: any) => this.wantsHtml()
+			? this.wrapApiHtml(JSON.stringify(data, null, 2), 'Branch Data')
+			: data
+
 		if (!status) {
 			Sentry.withScope((scope) => {
 				setDebugData(scope, status)
 				Sentry.captureMessage('getBranches returned a null or undefined result', 'warning')
 			})
-			return onlyAuthData
+			return respond(onlyAuthData)
 		}
 		else if (status.statusCode && status.statusCode === 503) { // Handle 503 as Robomerge is still starting up
-			return onlyAuthData
+			return respond(onlyAuthData)
 		}
 		else if (status.statusCode && status.statusCode !== 200) {
 			// Unknown error case. Log it in Sentry but continue
@@ -567,7 +642,7 @@ class RoboWebApp implements AppInterface {
 				setDebugData(scope, status)
 				Sentry.captureMessage('Warning: getBranches returned a status code that was neither 200 nor 503')
 			})
-			return onlyAuthData
+			return respond(onlyAuthData)
 		}
 
 		const statusFromIPC = Status.fromIPC(status, this.webAppLogger)
@@ -578,10 +653,10 @@ class RoboWebApp implements AppInterface {
 				setDebugData(scope, status)
 				Sentry.captureMessage('Status.fromIPC() returned a null result') // This shouldn't happen after our error catching.
 			})
-			return onlyAuthData
+			return respond(onlyAuthData)
 		}
-		
-		return statusFromIPC.getForUser(this.authData) 
+
+		return respond(statusFromIPC.getForUser(this.authData))
 	}
 
 	@SecureHandler('GET', '/api/bot/*/branch/*')
@@ -634,7 +709,8 @@ class RoboWebApp implements AppInterface {
 
 	@SecureHandler('GET', '/api/p4tasks', {requiredTags: ['fte']})
 	async getP4Tasks() {
-		return (await this.sendMessage('getp4tasks')).data || []
+		const data = (await this.sendMessage('getp4tasks')).data || []
+		return this.wantsHtml() ? this.wrapApiHtml(JSON.stringify(data, null, 2), 'P4 Tasks') : data
 	}
 
 	@SecureHandler('POST', '/api/crashserver', {requiredTags: ['admin']})

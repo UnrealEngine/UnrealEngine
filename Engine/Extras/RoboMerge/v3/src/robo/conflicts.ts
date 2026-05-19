@@ -28,6 +28,27 @@ function conflictMatchesByChangeCl(conflict: PersistentConflict, changeCl: numbe
 
 const MAX_SNAPSHOT_ENTRIES = 500
 
+// Strip robomerge bookkeeping that rotates each retry but doesn't reflect a real change in
+// the failure cause. The fingerprint is used for circumstance-change detection; the original
+// description is preserved verbatim on the Failure for display. Without this, e.g. a commit
+// validator failure whose hint reads `p4 submit -c <N>` produces a different fingerprint on
+// every retry because robomerge allocates a fresh dest CL each time, which fires a spurious
+// "circumstances have changed" notification on every poll cycle.
+const TRANSIENT_PATTERNS: [RegExp, string][] = [
+	[/-c\s+\d+/g, '-c <CL>'],                  // p4 submit hint with rotating CL
+	[/\bchange \d+\b/gi, 'change <CL>'],       // generic p4 "change N" references
+	[/^\s*(?:STDERR|STDOUT):\s*$/gm, ''],      // section labels emitted by exec wrappers
+	[/\s+/g, ' '],                             // collapse whitespace runs (apply last)
+]
+
+function normalizeForFingerprint(s: string): string {
+	let out = s
+	for (const [re, replacement] of TRANSIENT_PATTERNS) {
+		out = out.replace(re, replacement)
+	}
+	return out.trim()
+}
+
 function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncated: boolean } {
 	let entries: string[]
 	if (blockage.failure.kind === 'Merge conflict' && blockage.failure.details) {
@@ -40,8 +61,10 @@ function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncat
 			.sort()
 	}
 	else {
-		// Syntax error and all other kinds: snapshot the description text for change detection
-		entries = blockage.failure.description ? [blockage.failure.description] : []
+		// Syntax error and all other kinds: snapshot the description text for change detection,
+		// normalized so transient bot bookkeeping (rotating CL numbers, etc.) doesn't trigger
+		// false positives.
+		entries = blockage.failure.description ? [normalizeForFingerprint(blockage.failure.description)] : []
 	}
 	const truncated = entries.length > MAX_SNAPSHOT_ENTRIES
 	return { snapshot: entries.slice(0, MAX_SNAPSHOT_ENTRIES), truncated }

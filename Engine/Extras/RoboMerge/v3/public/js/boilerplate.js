@@ -654,53 +654,87 @@ function checkDate(beginning, end, check) {
 	return beginning <= check && check <= end
 }
 
+// Logos whose wordmark is painted black on transparent — these have a
+// hand-tuned dark-mode twin (white wordmark, same colored decorations).
+// Other seasonal variants are color-bright enough on transparent that no
+// dark-mode variant is needed; per-image filter overrides in darkmode.css
+// handle them.
+const HOLIDAY_LOGOS_WITH_DARK_VARIANT = new Set(['stpatricks', 'holiday'])
+
+function pickHolidayLogoSrc(name) {
+	if (HOLIDAY_LOGOS_WITH_DARK_VARIANT.has(name) &&
+		document.documentElement.classList.contains('dark')) {
+		return `/img/logo-${name}-dark.png`
+	}
+	return `/img/logo-${name}.png`
+}
+
 function processHolidays() {
 	const now = new Date()
 	const currentYear = now.getFullYear()
+	const $logo = $('img#logoimg')
+
+	// `data-holiday` on the logo records which variant is active so the
+	// theme-change listener below can re-pick the right src when the user
+	// toggles dark/light without re-running the date math.
+	const apply = (name, title) => {
+		$logo.first().attr('data-holiday', name)
+		             .attr('src', pickHolidayLogoSrc(name))
+		             .attr('title', title)
+		$('body').first().addClass(name)
+	}
 
 	// Valentine's Day
 	if (checkDate(
 		new Date(currentYear, 1, 8, 0, 0, 0),
 		new Date(currentYear, 1, 15, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-valentines.png').attr('title', "Happy Valentine's Day!")
-		$('body').first().addClass('valentines')
+		apply('valentines', "Happy Valentine's Day!")
 	}
 	// St. Patrick's Day
 	else if (checkDate(
 		new Date(currentYear, 2, 11, 0, 0, 0),
 		new Date(currentYear, 2, 18, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-stpatricks.png').attr('title', "Happy St. Paddy's Day!")
-		$('body').first().addClass('stpatricks')
+		apply('stpatricks', "Happy St. Paddy's Day!")
 	}
 	// Hallowe'en
 	else if (checkDate(
 		new Date(currentYear, 9, 29, 0, 0, 0),
 		new Date(currentYear, 10, 2, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-halloween.png').attr('title', "Happy Halloween!")
-		$('body').first().addClass('halloween')
+		apply('halloween', "Happy Halloween!")
 	}
 	// Christmas
 	else if (checkDate(
 		new Date(currentYear, 11, 23, 0, 0, 0),
 		new Date(currentYear, 11, 28, 0, 0, 0),
 		now)) {
-		const $logo = $('img#logoimg')
-		$logo.first().attr('src', '/img/logo-holiday.png').attr('title', "Happy Holidays!")
-		$('body').first().add($logo).addClass('holiday')
+		apply('holiday', "Happy Holidays!")
+		// processHolidays historically also tagged the logo element with
+		// the class; keep that for any CSS that targets #logoimg.holiday.
+		$logo.addClass('holiday')
 	}
 	// Star Wars Day
 	else if (checkDate(
 		new Date(currentYear, 4, 3, 0, 0, 0),
 		new Date(currentYear, 4, 5, 0, 0, 0),
 		now)) {
-		const $logo = $('img#logoimg')
-		$logo.first().attr('src', '/img/logo-starwars.png').attr('title', "May the 4th Be With You!")
-		$('body').first().add($logo).addClass('starwars')
+		apply('starwars', "May the 4th Be With You!")
+		$logo.addClass('starwars')
 	}
 }
+
+// When the user toggles dark/light mid-session, re-pick the logo src so the
+// hand-tuned dark variants swap in (stpatricks, holiday). Variants without
+// a dark twin are no-ops here.
+document.addEventListener('rm-theme-change', function () {
+	const $logo = $('img#logoimg')
+	const name = $logo.attr('data-holiday')
+	if (name) {
+		$logo.attr('src', pickHolidayLogoSrc(name))
+	}
+})
 
 /*********************************
  * BRANCH TABLE HELPER FUNCTIONS *
@@ -748,21 +782,28 @@ function getConflict(nodeConflictArray, targetBranch=null, cl=null) {
 
 // Helper function to help use format duration status text
 function printDurationInfo(stopString, millis) {
+	// Colors come from CSS variables so they adapt per theme. The variables map
+	// to readable light-mode colors (gray/orange/red) by default and to higher-
+	// contrast equivalents under html.dark.
+	const GRAY = 'var(--rm-status-aging-mild)';
+	const ORANGE = 'var(--rm-status-retrying)';
+	const RED = 'var(--rm-status-aging-bad)';
+
 	let time = millis / 1000; // starting off in seconds
 	if (time < 60) {
-		return [`${stopString} less than a minute ago`, 'gray'];
+		return [`${stopString} less than a minute ago`, GRAY];
 	}
 	time = Math.round(time / 60);
 	if (time < 120) {
-		return [`${stopString} ${time} minute${time < 2 ? '' : 's'} ago`, time < 10 ? 'gray' : time < 20 ? 'orange' : 'red'];
+		return [`${stopString} ${time} minute${time < 2 ? '' : 's'} ago`, time < 10 ? GRAY : time < 20 ? ORANGE : RED];
 	}
 
 	time = Math.round(time / 60);
 	if (time < 36) {
-		return [`${stopString} ${time} hours ago`, 'red'];
+		return [`${stopString} ${time} hours ago`, RED];
 	}
 
-	return [`${stopString} for more than a day`, 'red'];
+	return [`${stopString} for more than a day`, RED];
 }
 
 // Helper function to create action buttons
@@ -1308,7 +1349,7 @@ function preRenderStatusCell_Node(nodeData) {
 		$('<div class="blockageinfo">')
 			.text('ENTIRELY BLOCKED')
 			.addClass('important-status')
-			.css('color', 'DARKRED')
+			.css('color', 'var(--rm-status-blocked)')
 			.appendTo(statusCell)
 	}
 
@@ -1322,7 +1363,7 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 		$('<div class="blockageinfo">')
 			.text('BLOCKED')
 			.addClass('important-status')
-			.css('color', 'DARKRED')
+			.css('color', 'var(--rm-status-blocked)')
 			.appendTo(statusCell)
 	}
 	else if (!edgeData.is_paused) {
@@ -1330,7 +1371,7 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 		// that we'll not be receiving any work.
 		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_cl) {
 			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_cl && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
-			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'LIGHTBLUE' : 'ORANGE'
+			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
 			$('<div>')
 				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
@@ -1362,7 +1403,7 @@ function renderStatusCell_Common(statusCell, data) {
 		let pauseInfo = $('<div>')
 			.text('PAUSED')
 			.addClass('important-status')
-			.css('color', 'ORANGE')
+			.css('color', 'var(--rm-status-retrying)')
 			.prependTo(statusCell)
 
 		let [pausedDurationStr, pausedDurationColor] = printDurationInfo('Paused', 
@@ -1403,15 +1444,15 @@ function renderStatusCell_Common(statusCell, data) {
 		}
 	}
 
-	let text = null, color = 'GREEN'
+	let text = null, color = 'var(--rm-status-running)'
 	// If the node is currently processing (active) display as such
 	if (data.deferred_cl) {
 		text = 'DEFERRED'
-		color = 'LIGHTBLUE'
+		color = 'var(--rm-status-deferred)'
 	}
 	else if (data.retry_cl) {
 		text = 'RETRYING'
-		color = 'ORANGE'
+		color = 'var(--rm-status-retrying)'
 	}
 	else if (data.is_active) {
 		text = 'ACTIVE'
@@ -1951,8 +1992,12 @@ function drawCanvas(edgeTableRow) {
 	context.clearRect(0, 0, canvasWidth, canvasHeight);
 	context.fillStyle = $(edgeTableRow).find('.erow').css('background-color')
 	context.fillRect(0, 0, canvasWidth, canvasHeight)
-  
-	// Configure line here
+
+	// Configure line here. Stroke color comes from the active theme so the
+	// guidelines stay readable in both light and dark mode.
+	const canvasStroke = getComputedStyle(document.documentElement)
+		.getPropertyValue('--rm-canvas-stroke').trim() || '#000';
+	context.strokeStyle = canvasStroke;
 	context.lineWidth = 2;
 	context.lineJoin = "miter";
 	context.shadowBlur = 1;
@@ -1962,9 +2007,22 @@ function drawCanvas(edgeTableRow) {
 	let previousY = 0;
 	const edgeRows = $(edgeTableRow).find(".erow");
 	edgeRows.each(function(_eRowIndex, edgeRow) {
-	  const edgeRowHeight = $(edgeRow).outerHeight(true);
-	  const edgeRowPos = $(edgeRow).position();
-	  const targetY = edgeRowPos.top + edgeRowHeight / 2;
+	  // Aim the arrow tip at the vertical center of the edge name itself.
+	  // Falling back to the row center misaligns whenever the row is taller
+	  // than the name alone (e.g. when the namecell also has a status message,
+	  // rootpath, or pause/conflict info-block beneath the name).
+	  const $name = $(edgeRow).find('.namecell .element-name').first();
+	  let targetY;
+	  if ($name.length > 0 && $name[0].offsetHeight > 0) {
+		const $offsetParent = $(canvas[0]).offsetParent();
+		const nameOffset = $name.offset();
+		const parentOffset = $offsetParent.offset();
+		targetY = nameOffset.top - parentOffset.top + $name.outerHeight() / 2;
+	  } else {
+		const edgeRowHeight = $(edgeRow).outerHeight(true);
+		const edgeRowPos = $(edgeRow).position();
+		targetY = edgeRowPos.top + edgeRowHeight / 2;
+	  }
   
 	  // Move to the center of the div on the X access, and start where we last left off
 	  context.moveTo(canvasWidth / 2, previousY);
@@ -1999,6 +2057,12 @@ function drawAllCanvases(graphTable) {
 		drawCanvas(edgeTableRow);
 	})
 }
+
+// Redraw the connector canvases as soon as the theme flips so the stroke
+// color updates without waiting for the next auto-refresh.
+document.addEventListener('rm-theme-change', function () {
+	drawAllCanvases();
+});
 
 /******************************
  * END BRANCH TABLE FUNCTIONS *

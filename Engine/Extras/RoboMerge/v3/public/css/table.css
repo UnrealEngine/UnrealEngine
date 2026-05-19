@@ -95,6 +95,16 @@
     width: 100%;
     overflow: visible; /* Changed from auto to allow CL menu dropdowns to extend beyond cell */
   }
+
+  /* When a namecell has no info-block (no pause / blockage / deferred card
+     stacked below the name) vertical-center its content so element-name and
+     depot path are anchored to the row's middle — lining up with the canvas
+     connector arrow which aims at the element-name's vertical center. When
+     an info-block IS present the cell is already tall enough that the natural
+     top-down flow reads correctly, so that case stays top-aligned. */
+  .namecell:not(:has(.info-block)) {
+    justify-content: center;
+  }
   
   /* Status */
   .statuscell {

@@ -51,15 +51,19 @@ class Graph {
         this.linkInward = new Set();
         this.connectedNodes = new Set();
         this.branchList = [];
+        // edge style keys actually emitted on this graph — used by the legend
+        // to hide rows whose arrow type doesn't appear in the rendered dot.
+        this.usedEdgeStyles = new Set();
     }
     
     singleBot(botName) {
         this.branchList = this.allBranches.filter(b => b.bot === botName);
         this.addNodesAndEdges(false);
         const title = this.options.aliases.length > 0 ? botName + ' (' + this.options.aliases.join(", ") + ')': botName
-        return this.makeGraph(title, botName + ' integration paths');
+        const lines = this.makeGraph(title, botName + ' integration paths');
+        return { lines, usedEdgeStyles: this.usedEdgeStyles };
     }
-    
+
     allBots() {
         this.branchList = this.options.botsToShow
             ? this.allBranches.filter(b => this.options.botsToShow.indexOf(b.bot) >= 0)
@@ -73,7 +77,8 @@ class Graph {
             title = `Bots: ${this.options.botsToShow.join(',')}`;
         }
 
-        return this.makeGraph(title, 'Flow including shared bots');
+        const lines = this.makeGraph(title, 'Flow including shared bots');
+        return { lines, usedEdgeStyles: this.usedEdgeStyles };
     }
 
     addNodesAndEdges(grouped) {
@@ -212,6 +217,7 @@ class Graph {
         const edgeStyle = isForced ? (isGated ? 'gated' : 'forced') :
                 hasEdge(srcInfo.defaultDests, dstInfo) ? 'defaultFlow' :
                     hasEdge(srcInfo.blockAssetDests, dstInfo) ? 'blockAssets' : 'onRequest';
+        this.usedEdgeStyles.add(edgeStyle);
         const styles = [...EDGE_STYLES[edgeStyle]];
 
         // prepare the tool tip of the edge to be as informative as possible

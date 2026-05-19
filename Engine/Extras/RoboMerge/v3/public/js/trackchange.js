@@ -142,8 +142,12 @@ function createGraph(changes) {
 		const attrStrs = attrs.map(([key, value]) => `${key}=${value}`)
 		lines.push(`_${change} [${attrStrs.join(', ')}];`);	
 	}
+	// Track which mergeMethods this graph actually uses so we can prune the
+	// legend down to only the relevant rows below.
+	const usedMergeMethods = new Set();
 	for (let change in changes) {
 		if (changes[change].sourceCL in changes) {
+			usedMergeMethods.add(changes[change].mergeMethod);
 			if (changes[change].mergeMethod == "automerge") {
 				lines.push(`_${changes[change].sourceCL} -> _${change};`)
 			} else {
@@ -154,16 +158,45 @@ function createGraph(changes) {
 	}
 	lines.push('}')
 
-    const graphContainer = $('<div>').css({textAlign: 'center', width: '100%', overflowX: 'auto'});
-    const flowGraph = $('<div class="flow-graph">').css({display: 'inline-block', float: 'none', verticalAlign: 'top', minWidth: '400px'}).appendTo(graphContainer);
+	// mergeMethod → legend row's .arrow CSS class. Keep in sync with the
+	// trackchange.html legend (Auto merge / Merge w/ conflict / Manual merge
+	// / Populate / Transfer).
+	const LEGEND_CLASS_BY_MERGE_METHOD = {
+		automerge:           'auto-merge-arrow',
+		merge_with_conflict: 'red-arrow',
+		manual_merge:        'on-request-arrow',
+		populate:            'default-flow-arrow',
+		transfer:            'gated-auto-merge-arrow'
+	};
+	const keepClasses = new Set();
+	usedMergeMethods.forEach(m => {
+		const cls = LEGEND_CLASS_BY_MERGE_METHOD[m];
+		if (cls) keepClasses.add(cls);
+	});
+
+    // Column layout: scrollable graph on top, centered legend underneath.
+    // The legend lives outside the scroll container so it stays steady when
+    // the user pans the graph left/right.
+    const graphContainer = $('<div>').css({display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%'});
+    const scroller = $('<div>').css({
+        width: '100%',
+        overflowX: 'auto',
+        textAlign: 'center'
+    }).appendTo(graphContainer);
+    const flowGraph = $('<div class="flow-graph">').css({display: 'inline-block', float: 'none', verticalAlign: 'top', minWidth: '400px'}).appendTo(scroller);
     flowGraph.append($('<div>').css('text-align', 'center').text("Building graph..."));
     renderGraph(lines.join('\n'))
         .then(svg => {
-        $('#graph-key-template')
+        const $legend = $('#graph-key-template')
             .clone()
             .removeAttr('id')
-            .css({display: 'inline-block', verticalAlign: 'top', marginLeft: '40px'})
-            .appendTo(graphContainer);
+            .removeClass('initiallyHidden')     // template was hidden — show the clone
+            .css({display: 'inline-block', marginTop: '20px'});
+        // Show only rows whose arrow type appears in this changelist fanout.
+        if (typeof pruneLegendByClasses === 'function') {
+            pruneLegendByClasses($legend, keepClasses);
+        }
+        $legend.appendTo(graphContainer);
         const span = $('<div style="margin: auto; display: flex; justify-content: center;">').html(svg);
         const svgEl = $('svg', span).addClass('branch-graph');
         const naturalHeight = parseInt(svgEl.attr('height'));
@@ -172,8 +205,10 @@ function createGraph(changes) {
         svgEl.attr('height', height + 'px').css('vertical-align', 'top');
         flowGraph.empty();
         flowGraph.append(span);
+        // Apply theme-aware node coloring (custom fills → outlines on dark).
+        if (typeof applyThemeToNodeColors === 'function') applyThemeToNodeColors(svgEl[0]);
     });
-    return graphContainer;	
+    return graphContainer;
 }
 
 function buildResults(data) {
