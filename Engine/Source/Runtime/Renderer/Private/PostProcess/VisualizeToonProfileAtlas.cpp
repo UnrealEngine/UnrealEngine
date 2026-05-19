@@ -15,11 +15,6 @@ FScreenPassTexture AddToonProfileAtlasVisualizationPasses(FRDGBuilder& GraphBuil
 
 #if WITH_EDITOR
 
-	//	if (!IsLightFunctionAtlasEnabled())
-	//	{
-	//		return MoveTemp(OutputRT);
-	//	}
-
 	if (!OutputRT.IsValid())
 	{
 		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeToonProfileAtlas"));
