@@ -226,6 +226,7 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 					.Severity(EMessageSeverity::Warning)
 					.Context(*this)
 					.BaseObject(false)
+					.CustomizableObject(GraphTraversal::GetObject(*this))
 					.Log();
 				
 				// Create a new modifier pin (th e

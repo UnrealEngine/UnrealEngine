@@ -454,6 +454,12 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		return;
 	}
 	
+	// Clear all previous log messages
+	if (TSharedPtr<class IMutableEditorLogger> Logger = CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		Logger->ClearLogMessageList();
+	}
+	
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -1810,13 +1816,13 @@ void FCustomizableObjectCompiler::CompilerLog(const FText& Message, const TArray
 {
 	if (CompilationLogsContainer.AddMessage(Message, Context, MessageSeverity, SpamBin)) // Cache the message for later reference
 	{
-			FCustomizableObjectEditorLogger::CreateLog(Message)
-			.Severity(MessageSeverity)
-			.Context(Context)
-			.BaseObject(bAddBaseObjectInfo)
-			.SpamBin(SpamBin)
-			.CustomizableObject(CurrentRequest ? CurrentRequest->GetCustomizableObject() : nullptr)
-			.Log(); 
+		FCustomizableObjectEditorLogger::CreateLog(Message)
+		.Severity(MessageSeverity)
+		.Context(Context)
+		.BaseObject(bAddBaseObjectInfo)
+		.SpamBin(SpamBin)
+		.CustomizableObject(CurrentRequest ? CurrentRequest->GetCustomizableObject() : nullptr)
+		.Log(); 
 	}
 }
 

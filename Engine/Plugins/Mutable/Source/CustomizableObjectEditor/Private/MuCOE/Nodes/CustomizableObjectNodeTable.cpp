@@ -681,6 +681,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						.Category(ELoggerCategory::General)
 						.Severity(EMessageSeverity::Warning)
 						.Context(*this)
+						.CustomizableObject(GraphTraversal::GetObject(*this))
 						.Log();
 				}
 			}
@@ -727,6 +728,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 				.Category(ELoggerCategory::General)
 				.Severity(EMessageSeverity::Warning)
 				.Context(*this)
+				.CustomizableObject(GraphTraversal::GetObject(*this))
 				.Log();
 		}
 
@@ -747,6 +749,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 			.BaseObject()
 			.Severity(EMessageSeverity::Warning)
 			.Context(*this)
+			.CustomizableObject(GraphTraversal::GetObject(*this))
 			.Log();
 	}
 }

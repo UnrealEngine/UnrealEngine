@@ -1069,6 +1069,7 @@ int32 UCONodeSkeletalMeshSection::GetImageUVLayout(const int32 ImageIndex) const
 		FCustomizableObjectEditorLogger::CreateLog(Msg)
 			.Severity(EMessageSeverity::Warning)
 			.Context(*this)
+			.CustomizableObject(GraphTraversal::GetObject(*this))
 			.Log();
 		
 		return 0;

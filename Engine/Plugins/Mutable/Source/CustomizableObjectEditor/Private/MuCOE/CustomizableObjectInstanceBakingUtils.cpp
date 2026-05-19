@@ -355,6 +355,7 @@ void OnInstanceUpdateFinish(const FUpdateContext& Result)
 	.Category(ELoggerCategory::COInstanceBaking)
 	.CustomNotification()
 	.Notification(true)
+	.CustomizableObject(Result.Instance->GetCustomizableObject())
 	.Log();
 
 	// Allow the baking of more instances once the bake of this one has completed (or at least until the callbacks have been broadcast)
@@ -406,7 +407,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
 {
 	check(InInstance.GetCustomizableObject() && InInstance.GetCustomizableObject()->IsCompiled());
-	ensureMsgf(bIsBakeOperationAlreadyScheduled, TEXT("In order to perform an update for baking you first need to schedule a compilation for bakng. That will ensure the compilation settings are the appropaite bor a bake."));	
+	ensureMsgf(bIsBakeOperationAlreadyScheduled, TEXT("In order to perform an update for baking you first need to schedule a compilation for baking. That will ensure the compilation settings are the appropaite bor a bake."));	
 
 	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
 	
@@ -429,6 +430,7 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 	.Category(ELoggerCategory::COInstanceBaking)
 	.CustomNotification()
 	.Notification(true)
+	.CustomizableObject(InInstance.GetCustomizableObject())
 	.Log();
 }
 
@@ -501,6 +503,7 @@ bool BakeCustomizableObjectInstance(
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)
+		.CustomizableObject(InstanceCO)
 		.Log();
 
 		return false;
@@ -513,6 +516,7 @@ bool BakeCustomizableObjectInstance(
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)
+		.CustomizableObject(InstanceCO)
 		.Log();
 
 		return false;
@@ -555,6 +559,7 @@ bool BakeCustomizableObjectInstance(
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)
+		.CustomizableObject(InstanceCO)
 		.Log();
 	}
 	

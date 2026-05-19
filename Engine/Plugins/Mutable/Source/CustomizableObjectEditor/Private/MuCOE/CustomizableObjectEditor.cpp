@@ -1373,11 +1373,6 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 	//Ensure the Stats tab is open and empty
 	GetTabManager()->TryInvokeTab(FCustomizableObjectEditor::StatsTabId);
 
-	if (CustomizableObject->GetPrivate()->CompilationLogger)
-	{
-		CustomizableObject->GetPrivate()->CompilationLogger->ClearLogMessageList();
-	}
-	
 	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 }
 

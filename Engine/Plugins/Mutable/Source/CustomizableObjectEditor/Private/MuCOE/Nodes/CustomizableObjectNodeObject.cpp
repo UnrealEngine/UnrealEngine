@@ -457,6 +457,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						.Severity(EMessageSeverity::Warning)
 						.Context(*this)
 						.BaseObject(true)
+						.CustomizableObject(GraphTraversal::GetObject(*this))
 						.Log();
 				}
 
