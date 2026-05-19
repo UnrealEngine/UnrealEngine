@@ -5,12 +5,14 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 #include "EdGraphSchema_K2.h"
+#include "IWorkspaceEditor.h"
 
 struct FAnimNextVariableBindingData;
 class UUAFSystem;
 class UUAFRigVMAssetEditorData;
 struct FAnimNextParamType;
 class URigVMController;
+class URigVMLibraryNode;
 struct FAnimNextWorkspaceAssetRegistryExports;
 class SWidget;
 class URigVMUnitNode;
@@ -42,6 +44,11 @@ struct FUtils
 	static UAFEDITOR_API bool AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder);
 
 	static UAFEDITOR_API void GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutCategoryMetadata, FString& OutDisplayNameMetadata, FString& OutMenuDescSuffixMetadata);
+
+	static UAFEDITOR_API bool OpenFunctionInWorkspace(
+		const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor,
+		const URigVMLibraryNode* FunctionNode,
+		FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument);
 };
 
 }

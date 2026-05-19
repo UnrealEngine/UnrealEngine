@@ -4,6 +4,7 @@
 
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "EditorUtils.h"
 #include "FunctionOutlinerEntry.h"
 #include "FunctionsOutlinerCollapsedGraphItem.h"
 #include "FunctionsOutlinerView.h"
@@ -563,29 +564,7 @@ bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr It
 		{
 			if (FunctionItem->WeakLibraryNode.IsValid())
 			{
-				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
-				UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
-				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
-
-				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
-				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
-				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
-				{
-					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport)}, OpenDocumentCause);
-					return true;
-				}
-
-				if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
-				{
-					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
-					{
-						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-						{
-							WorkspaceEditor->OpenObjects({ContainedEdGraph}, OpenDocumentCause);
-							return true;
-						}
-					}
-				}
+				return FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionItem->WeakLibraryNode.Get(), OpenDocumentCause);
 			}
 		}
 		else if (FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())

@@ -2,13 +2,17 @@
 
 #include "EditorUtils.h"
 
+#include "AnimNextRigVMAsset.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "IAnimNextUncookedOnlyModule.h"
+#include "IWorkspaceEditorModule.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "Param/ParamType.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Module/AnimNextModule.h"
 #include "PropertyBagDetails.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "UncookedOnlyUtils.h"
 #include "Modules/ModuleManager.h"
 #include "Param/RigVMDispatch_GetParameter.h"
@@ -425,6 +429,43 @@ void FUtils::GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutC
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::CategoryMetaName, &OutCategoryMetadata);
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &OutDisplayNameMetadata);
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &OutMenuDescSuffixMetadata);
+}
+
+bool FUtils::OpenFunctionInWorkspace(
+	const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor,
+	const URigVMLibraryNode* FunctionNode,
+	FDocumentTracker::EOpenDocumentCause OpenCause)
+{
+	if (!FunctionNode)
+	{
+		return false;
+	}
+
+	const UE::Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+	const FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
+
+	UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
+	const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
+	const FWorkspaceOutlinerItemExport AssetExport = UE::UAF::UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
+	if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+	{
+		WorkspaceEditor->OpenExports({ UE::UAF::UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport) }, OpenCause);
+		return true;
+	}
+
+	if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
+	{
+		if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+		{
+			if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
+			{
+				WorkspaceEditor->OpenObjects({ ContainedEdGraph }, OpenCause);
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 } // end namespace

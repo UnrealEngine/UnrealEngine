@@ -3,7 +3,10 @@
 #include "FindInGraph.h"
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Editor.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SNullWidget.h"
 #include "Styling/AppStyle.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraph/EdGraphNode.h"
@@ -130,6 +133,69 @@ FString FFindInGraphResult::GetValueText() const
 	return DisplayVal;
 }
 
+TSharedPtr<FFindInGraphGroupResult> FFindInGraphResult::GetFirstParentGroup() const
+{
+	for (TSharedPtr<FFindInGraphResult> ParentPinned = Parent.Pin(); ParentPinned.IsValid(); ParentPinned = ParentPinned->Parent.Pin())
+	{
+		if (ParentPinned->IsGroup())
+		{
+			return StaticCastSharedPtr<FFindInGraphGroupResult>(ParentPinned);
+		}
+	}
+	return nullptr;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FFindInGraphGroupResult
+
+FFindInGraphGroupResult::FFindInGraphGroupResult(const FFindInGraphResult::FCreateParams& InBaseParams, const FGroupCreateParams& InGroupParams)
+	: FFindInGraphResult(InBaseParams)
+	, GroupKey(InGroupParams.GroupKey)
+	, CategoryText(InGroupParams.CategoryText)
+	, TargetObject(InGroupParams.TargetObject)
+	, IconBrush(InGroupParams.IconBrush)
+{
+}
+
+void FFindInGraphGroupResult::SelectGroup(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit)
+{
+	if (const UObject* Target = TargetObject.Get())
+	{
+		if (GEditor)
+		{
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSubsystem->OpenEditorForAsset(Target);
+			}
+		}
+	}
+}
+
+FReply FFindInGraphGroupResult::OnClick(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit)
+{
+	SelectGroup(AssetEditorToolkit);
+	return FReply::Handled();
+}
+
+FText FFindInGraphGroupResult::GetCategory() const
+{
+	return CategoryText;
+}
+
+TSharedRef<SWidget> FFindInGraphGroupResult::CreateIcon() const
+{
+	if (!IconBrush)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SImage)
+		.Image(IconBrush)
+		.ColorAndOpacity(FSlateColor::UseForeground())
+		.ToolTipText(GetCategory());
+}
+
+
 //////////////////////////////////////////////////////////////////////////
 // SFindInGraph
 
@@ -237,6 +303,10 @@ void SFindInGraph::InitiateSearch()
 	}
 	ItemsFound.Empty();
 
+	// New search, re-init result tree
+	RootSearchResult = MakeSearchResult({ FString("GraphSearchTreeRoot") });
+	RootSearchResultTreeGroup = FSearchResultTreeGroup{};
+
 	if (Tokens.Num() > 0)
 	{
 		HighlightText = FText::FromString(SearchValue);
@@ -253,7 +323,7 @@ void SFindInGraph::InitiateSearch()
 
 	for (FSearchResult& ItemFound : ItemsFound)
 	{
-		TreeView->SetItemExpansion(ItemFound, true);
+		ExpandRecursively(ItemFound);
 	}
 }
 
@@ -264,8 +334,6 @@ const UEdGraph* SFindInGraph::GetGraph()
 
 void SFindInGraph::MatchTokens(const TArray<FString> &Tokens)
 {
-	RootSearchResult.Reset();
-
 	if (const UEdGraph* Graph = GetGraph())
 	{
 		MatchTokensInGraph(Graph, Tokens);
@@ -284,7 +352,8 @@ void SFindInGraph::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FStrin
 		return;
 	}
 
-	RootSearchResult = MakeSearchResult({ FString("GraphSearchTreeRoot") });
+	// Parent for all nodes in this graph, only created / assigned for nodes that actually pass filter
+	TOptional<TSharedPtr<FFindInGraphGroupResult>> ParentGroup;
 
 	for (UEdGraphNode* Node : Graph->Nodes)
 	{
@@ -292,10 +361,9 @@ void SFindInGraph::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FStrin
 		const FString NodeType = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
 
 		FSearchResult NodeResult = MakeSearchResult(
-		{ 
-			.Value = NodeName == NodeType ? NodeName : NodeName + " - " + NodeType, 
-			.Parent = RootSearchResult, 
-			.GraphNode = Node 
+		{
+			.Value = NodeName == NodeType ? NodeName : NodeName + " - " + NodeType,
+			.GraphNode = Node
 		});
 
 		FString NodeSearchString = NodeName + NodeType + Node->NodeComment;
@@ -314,11 +382,11 @@ void SFindInGraph::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FStrin
 			if (Pin && Pin->PinFriendlyName.CompareTo(FText::FromString(TEXT(" "))) != 0)
 			{
 				FText PinName = Pin->GetSchema()->GetPinDisplayName(Pin);
-				FString PinSearchString = Pin->PinName.ToString() 
-					+ Pin->PinFriendlyName.ToString() 
-					+ Pin->DefaultValue 
-					+ Pin->PinType.PinCategory.ToString() 
-					+ Pin->PinType.PinSubCategory.ToString() 
+				FString PinSearchString = PinName.ToString()
+					+ Pin->PinFriendlyName.ToString()
+					+ Pin->DefaultValue
+					+ Pin->PinType.PinCategory.ToString()
+					+ Pin->PinType.PinSubCategory.ToString()
 					+ (Pin->PinType.PinSubCategoryObject.IsValid() ? Pin->PinType.PinSubCategoryObject.Get()->GetFullName() : TEXT(""));
 
 				PinSearchString = PinSearchString.Replace(TEXT(" "), TEXT(""));
@@ -337,13 +405,102 @@ void SFindInGraph::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FStrin
 
 		if ((NodeResult->Children.Num() > 0) || bNodeMatchesSearch)
 		{
-			ItemsFound.Add(NodeResult);
+			if (!ParentGroup.IsSet())
+			{
+				ParentGroup = GetOrCreateGroupParentForGraph(Graph);
+			}
+
+			TSharedPtr<FFindInGraphGroupResult> ParentGroupPtr = ParentGroup.GetValue();
+			NodeResult->Parent = ParentGroupPtr ? ParentGroupPtr : RootSearchResult;
+
+			if (ParentGroupPtr)
+			{
+				ParentGroupPtr->Children.Add(NodeResult);
+			}
+			else
+			{
+				ItemsFound.Add(NodeResult);
+			}
 		}
 	}
 
 	for (const UEdGraph* Subgraph : Graph->SubGraphs)
 	{
 		MatchTokensInGraph(Subgraph, Tokens);
+	}
+}
+
+void SFindInGraph::GetGroupHierarchyForGraph(const UEdGraph* Graph, TArray<FFindInGraphGroupResult::FGroupCreateParams>& OutGroups) const
+{
+	// Default: No grouping. Subclasses override to emit Asset, Graph, etc group rows.
+}
+
+TSharedPtr<FFindInGraphGroupResult> SFindInGraph::MakeGroupSearchResult(const FFindInGraphResult::FCreateParams& InBaseParams, const FFindInGraphGroupResult::FGroupCreateParams& InGroupParams)
+{
+	return MakeShared<FFindInGraphGroupResult>(InBaseParams, InGroupParams);
+}
+
+TSharedPtr<FFindInGraphGroupResult> SFindInGraph::GetOrCreateGroupParentForGraph(const UEdGraph* Graph)
+{
+	TArray<FFindInGraphGroupResult::FGroupCreateParams> OutGroups;
+	GetGroupHierarchyForGraph(Graph, OutGroups);
+
+	if (OutGroups.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	FSearchResultTreeGroup* CurrentGroup = &RootSearchResultTreeGroup;
+	TSharedPtr<FFindInGraphGroupResult> CurrentParentResult;
+
+	for (int32 DepthIndex = 0; DepthIndex < OutGroups.Num(); ++DepthIndex)
+	{
+		const FFindInGraphGroupResult::FGroupCreateParams& Group = OutGroups[DepthIndex];
+
+		// See if we already have the desired group at this tree depth
+		if (TSharedPtr<FSearchResultTreeGroup>* ExistingGroup = CurrentGroup->ChildGroups.Find(Group.GroupKey))
+		{
+			CurrentGroup = ExistingGroup->Get();
+			CurrentParentResult = CurrentGroup->GroupRowItem;
+			continue;
+		}
+
+		// Group not found, create
+		TSharedPtr<FFindInGraphResult> ParentForNewGroup = CurrentParentResult.IsValid() ? CurrentParentResult : RootSearchResult;
+		FFindInGraphResult::FCreateParams BaseCreateParams{ .Value = Group.DisplayText, .Parent = ParentForNewGroup };
+		TSharedPtr<FFindInGraphGroupResult> NewGroupRowItem = MakeGroupSearchResult(BaseCreateParams, Group);
+
+		if (DepthIndex == 0)
+		{
+			ItemsFound.Add(NewGroupRowItem);
+		}
+		else if (CurrentParentResult.IsValid())
+		{
+			CurrentParentResult->Children.Add(NewGroupRowItem);
+		}
+
+		TSharedPtr<FSearchResultTreeGroup> NewGroup = MakeShared<FSearchResultTreeGroup>();
+		NewGroup->GroupRowItem = NewGroupRowItem;
+
+		CurrentGroup->ChildGroups.Add(Group.GroupKey, NewGroup);
+		CurrentGroup = NewGroup.Get();
+		CurrentParentResult = NewGroupRowItem;
+	}
+
+	return CurrentParentResult;
+}
+
+void SFindInGraph::ExpandRecursively(const FSearchResult& Item)
+{
+	if (!Item.IsValid() || !TreeView.IsValid())
+	{
+		return;
+	}
+
+	TreeView->SetItemExpansion(Item, true);
+	for (const FSearchResult& Child : Item->Children)
+	{
+		ExpandRecursively(Child);
 	}
 }
 
