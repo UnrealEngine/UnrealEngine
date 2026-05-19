@@ -240,6 +240,7 @@ void UCustomizableObjectNode::FixupReconstructPins(UCustomizableObjectNodeRemapP
 			.BaseObject()
 			.Severity(EMessageSeverity::Warning)
 			.Context(*this)
+			.CustomizableObject(GraphTraversal::GetObject(*this))
 			.Log();
 		}
 
