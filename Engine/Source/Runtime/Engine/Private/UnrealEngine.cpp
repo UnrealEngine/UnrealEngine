@@ -5483,6 +5483,7 @@ struct FSubItem
 
 MSVC_PRAGMA(warning(push))
 MSVC_PRAGMA(warning(disable : 4717))
+MSVC_PRAGMA(warning(disable : 6387)) // CauseCrtError intentionally passes nullptr to printf
 
 #if defined (__clang__) 
 #pragma clang diagnostic push
