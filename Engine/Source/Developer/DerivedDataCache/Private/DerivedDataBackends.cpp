@@ -33,7 +33,6 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
-#include "PakFileCacheStore.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinaryPackage.h"
@@ -65,12 +64,11 @@ ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner);
 ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, ICacheStoreOwner& Owner);
 
 /**
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
@@ -115,9 +113,7 @@ protected:
 		RootCache = nullptr;
 		VerifyCache = nullptr;
 		MemoryCache = nullptr;
-		WritePakCache = nullptr;
 		Hierarchy = nullptr;
-		ReadPakCache.Empty();
 		ActiveGraphName.Empty();
 	}
 
@@ -224,27 +220,8 @@ private:
 				}
 				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
 				{
-					const bool bIsWritable = NodeType == TEXT("WritePak");
-					if (bIsWritable && WritePakCache)
+					if (ICacheStore* PakStore = CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						UE_LOGF(LogDerivedDataCache, Warning, "Unable to create %ls pak cache because only one pak cache write node is supported.", *StoreName);
-						return false;
-					}
-					if (IPakFileCacheStore* PakStore = CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						check(bIsWritable == PakStore->IsWritable());
-						if (bIsWritable)
-						{
-							FString PakFilename;
-							FParse::Value(*Entry, TEXT("Filename="), PakFilename);
-							ReadPakFilename = PakFilename;
-							WritePakFilename = PakStore->GetFilename();
-							WritePakCache = PakStore;
-						}
-						else
-						{
-							ReadPakCache.Add(PakStore);
-						}
 						InParsedNodes.Add(StoreName, PakStore);
 						return true;
 					}
@@ -437,73 +414,17 @@ private:
 	virtual void WaitForQuiescence(bool bShutdown) override
 	{
 		check(Hierarchy);
-
 		if (bShutdown)
 		{
 			Hierarchy->SetShuttingDown();
 		}
-
 		Hierarchy->WaitForIdle();
-
-		if (bShutdown)
-		{
-			FString MergePaks;
-			if (WritePakCache && WritePakCache->IsWritable() && FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
-			{
-				TArray<FString> MergePakList;
-				MergePaks.FString::ParseIntoArray(MergePakList, TEXT("+"));
-
-				for(const FString& MergePakName : MergePakList)
-				{
-					TUniquePtr<IPakFileCacheStore> ReadPak(
-						CreateReadPakFileCacheStore(TEXT("Merge"), *FPaths::Combine(*FPaths::GetPath(WritePakFilename), *MergePakName), *Hierarchy));
-					WritePakCache->MergeCache(ReadPak.Get());
-				}
-			}
-			for (int32 ReadPakIndex = 0; ReadPakIndex < ReadPakCache.Num(); ReadPakIndex++)
-			{
-				ReadPakCache[ReadPakIndex]->Close();
-			}
-			ReadPakCache.Empty();
-			if (WritePakCache && WritePakCache->IsWritable())
-			{
-				WritePakCache->Close();
-				WritePakCache = nullptr;
-				if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*WritePakFilename))
-				{
-					UE_LOGF(LogDerivedDataCache, Error, "Pak file %ls was not produced?", *WritePakFilename);
-				}
-				else
-				{
-					if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ReadPakFilename))
-					{
-						FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*ReadPakFilename, false);
-						if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*ReadPakFilename))
-						{
-							UE_LOGF(LogDerivedDataCache, Error, "Could not delete the pak file %ls to overwrite it with a new one.", *ReadPakFilename);
-						}
-					}
-					if (!IPakFileCacheStore::SortAndCopy(WritePakFilename, ReadPakFilename))
-					{
-						UE_LOGF(LogDerivedDataCache, Error, "Couldn't sort pak file (%ls)", *WritePakFilename);
-					}
-					else if (!IFileManager::Get().Delete(*WritePakFilename))
-					{
-						UE_LOGF(LogDerivedDataCache, Error, "Couldn't delete pak file (%ls)", *WritePakFilename);
-					}
-					else
-					{
-						UE_LOGF(LogDerivedDataCache, Display, "Successfully wrote %ls.", *ReadPakFilename);
-					}
-				}
-			}
-		}
 	}
 
 	/** Get whether a shared cache is in use */
 	virtual bool GetUsingSharedDDC() const override
 	{
-		return bUsingSharedDDC;
+		return false;
 	}
 
 	virtual void AddToAsyncCompletionCounter(int32 Addend) override
@@ -628,8 +549,6 @@ private:
 	}
 
 	FString											ActiveGraphName;
-	FString											ReadPakFilename;
-	FString											WritePakFilename;
 
 	/** Root of the graph */
 	ICache* RootCache = nullptr;
@@ -637,13 +556,7 @@ private:
 
 	/** Instances of backend interfaces which exist in only one copy */
 	IMemoryCacheStore* MemoryCache = nullptr;
-	IPakFileCacheStore* WritePakCache = nullptr;
 	ICacheStoreOwner* Hierarchy = nullptr;
-	/** Support for multiple read only pak files. */
-	TArray<IPakFileCacheStore*> ReadPakCache;
-
-	/** Whether a shared cache is in use */
-	bool bUsingSharedDDC = false;
 };
 
 class FDerivedDataBackendStaticGraph final : public FDerivedDataBackendGraph

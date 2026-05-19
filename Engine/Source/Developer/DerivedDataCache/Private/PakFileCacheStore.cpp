@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PakFileCacheStore.h"
-
 #include "Algo/Accumulate.h"
 #include "Algo/StableSort.h"
 #include "Algo/Transform.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Compression/OodleDataCompression.h"
 #include "DerivedDataBackendInterface.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheUsageStats.h"
@@ -19,8 +20,11 @@
 #include "HAL/PlatformFileManager.h"
 #include "HashingArchiveProxy.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
@@ -41,7 +45,8 @@ namespace UE::DerivedData
 
 /**
  * File-I/O machinery for the pak-style DDC. This is the part of the store that does not
- * require an ICacheStoreOwner, so it can be used directly by IPakFileCacheStore::SortAndCopy.
+ * require an ICacheStoreOwner. It can be used directly by SortAndCopy and for transient
+ * merge readers during shutdown.
  */
 class FPakFileCacheStoreData
 {
@@ -114,30 +119,21 @@ private:
 /**
  * A simple thread safe, pak file based backend.
  */
-class FPakFileCacheStore : public IPakFileCacheStore
+class FPakFileCacheStore : public ICacheStore
 {
 public:
 	FPakFileCacheStore(const TCHAR* InName, const TCHAR* InCachePath, bool bInWriting, ICacheStoreOwner& InOwner);
 	~FPakFileCacheStore();
 
-	void Close() final;
+	void Close();
 
-	bool IsWritable() const final { return Data.IsWritable(); }
+	bool IsWritable() const { return Data.IsWritable(); }
 
 	bool CachedDataProbablyExists(const TCHAR* CacheKey) { return Data.CachedDataProbablyExists(CacheKey); }
 	bool GetCachedData(const TCHAR* CacheKey, TArray<uint8>& OutData) { return Data.GetCachedData(CacheKey, OutData); }
 	void PutCachedData(const TCHAR* CacheKey, TArrayView<const uint8> InData, bool bPutEvenIfExists) { Data.PutCachedData(CacheKey, InData, bPutEvenIfExists); }
 
-	/**
-	 * Merges another cache file into this one.
-	 * @return true on success
-	 */
-	void MergeCache(IPakFileCacheStore* OtherPak) final;
-
-	const FString& GetFilename() const final
-	{
-		return Data.GetCachePath();
-	}
+	void PostOwnerWaitForIdle() final;
 
 	// ICacheStore
 
@@ -165,6 +161,13 @@ public:
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
+
+private:
+	/** Merge the contents of another pak (described by its data layer) into this one. Used during shutdown of a writable pak. */
+	void MergeCache(FPakFileCacheStoreData& OtherData);
+
+	/** Read InputFilename, sort the keys, and write a fresh sorted pak to OutputFilename plus a .csv TOC for debugging. */
+	static bool SortAndCopy(const FString& InputFilename, const FString& OutputFilename);
 
 protected:
 	void PutInternal(
@@ -232,6 +235,8 @@ private:
 		FRequestStats& Stats);
 
 private:
+	/** Path to the pak file. For writable paks, data is written to a temporary file and copied here on shutdown. */
+	FString CachePath;
 	FPakFileCacheStoreData Data;
 
 	/** Maximum total size of compressed data stored within a record package with multiple attachments. */
@@ -242,6 +247,10 @@ private:
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
 	FCacheStoreIndex StoreIndex;
+
+	/** Active pak file cache stores. A writable pak searches this on shutdown to find its paired ReadPak by CachePath. */
+	inline static TArray<FPakFileCacheStore*> Instances;
+	inline static FMutex InstancesMutex;
 };
 
 FPakFileCacheStoreData::FPakFileCacheStoreData(const TCHAR* InCachePath, const bool bInWriting)
@@ -306,24 +315,103 @@ void FPakFileCacheStoreData::Close()
 }
 
 FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const InCachePath, const bool bInWriting, ICacheStoreOwner& InOwner)
-	: Data(InCachePath, bInWriting)
+	: CachePath(InCachePath)
+	, Data(bInWriting ? *(CachePath + TEXT(".") + FGuid::NewGuid().ToString()) : *CachePath, bInWriting)
 	, StoreOwner(InOwner)
 {
 	const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bInWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
 	StoreIndex = StoreOwner.Add({InName}, this, Flags);
-	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Pak File"), InName, InCachePath);
+	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
+
+	{
+		TUniqueLock Lock(InstancesMutex);
+		Instances.Add(this);
+	}
 }
 
 FPakFileCacheStore::~FPakFileCacheStore()
 {
+	{
+		TUniqueLock Lock(InstancesMutex);
+		Instances.Remove(this);
+	}
 	Close();
 	StoreOwner.DestroyStats(StoreStats);
 }
 
 void FPakFileCacheStore::Close()
 {
-	StoreOwner.WaitForIdle();
 	Data.Close();
+}
+
+void FPakFileCacheStore::PostOwnerWaitForIdle()
+{
+	if (!StoreOwner.IsShuttingDown() || !Data.IsWritable())
+	{
+		return;
+	}
+
+	// 1. Apply MergePaks from the command line. Paths are resolved against the destination directory.
+	if (FString MergePaks; FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
+	{
+		TArray<FString> MergePakList;
+		MergePaks.ParseIntoArray(MergePakList, TEXT("+"));
+		const FString MergeDir = FPaths::GetPath(CachePath);
+		for (const FString& MergePakName : MergePakList)
+		{
+			FPakFileCacheStoreData MergeData(*FPaths::Combine(MergeDir, *MergePakName), /*bWriting*/ false);
+			if (!MergeData.IsClosed())
+			{
+				MergeCache(MergeData);
+			}
+		}
+	}
+
+	// 2. Find and close the paired ReadPak so the destination file is unlocked before SortAndCopy.
+	{
+		TUniqueLock Lock(InstancesMutex);
+		for (FPakFileCacheStore* Instance : Instances)
+		{
+			if (Instance != this && !Instance->Data.IsWritable() && Instance->CachePath == CachePath)
+			{
+				Instance->Close();
+				break;
+			}
+		}
+	}
+
+	// 3. Save and close our own data, which writes the temp file to disk.
+	const FString WriteCachePath = Data.GetCachePath();
+	Data.Close();
+
+	// 4. Replace the destination with the sorted contents of the temp file.
+	IPlatformFile& Platform = FPlatformFileManager::Get().GetPlatformFile();
+	if (!Platform.FileExists(*WriteCachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Pak file %ls was not produced?", *WriteCachePath);
+		return;
+	}
+	if (Platform.FileExists(*CachePath))
+	{
+		Platform.SetReadOnly(*CachePath, false);
+		if (!Platform.DeleteFile(*CachePath))
+		{
+			UE_LOGF(LogDerivedDataCache, Error,
+				"Could not delete the pak file %ls to overwrite it with a new one.", *CachePath);
+		}
+	}
+	if (!SortAndCopy(WriteCachePath, CachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Couldn't sort pak file (%ls)", *WriteCachePath);
+	}
+	else if (!IFileManager::Get().Delete(*WriteCachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Couldn't delete pak file (%ls)", *WriteCachePath);
+	}
+	else
+	{
+		UE_LOGF(LogDerivedDataCache, Display, "Successfully wrote %ls.", *CachePath);
+	}
 }
 
 bool FPakFileCacheStoreData::CachedDataProbablyExists(const TCHAR* CacheKey)
@@ -604,13 +692,11 @@ bool FPakFileCacheStoreData::LoadCache(const TCHAR* InFilename)
 	return true;
 }
 
-void FPakFileCacheStore::MergeCache(IPakFileCacheStore* OtherPakInterface)
+void FPakFileCacheStore::MergeCache(FPakFileCacheStoreData& OtherData)
 {
-	FPakFileCacheStore* OtherPak = static_cast<FPakFileCacheStore*>(OtherPakInterface);
-
 	// Get all the existing keys
 	TArray<FString> KeyNames;
-	OtherPak->Data.GetCacheItems().GenerateKeyArray(KeyNames);
+	OtherData.GetCacheItems().GenerateKeyArray(KeyNames);
 
 	// Find all the keys to copy
 	TArray<FString> CopyKeyNames;
@@ -628,14 +714,14 @@ void FPakFileCacheStore::MergeCache(IPakFileCacheStore* OtherPakInterface)
 	for(const FString& CopyKeyName : CopyKeyNames)
 	{
 		Buffer.Reset();
-		if (OtherPak->Data.GetCachedData(*CopyKeyName, Buffer))
+		if (OtherData.GetCachedData(*CopyKeyName, Buffer))
 		{
 			Data.PutCachedData(*CopyKeyName, Buffer, false);
 		}
 	}
 }
 
-bool IPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString &OutputFilename)
+bool FPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString &OutputFilename)
 {
 	// Open the input and output files
 	FPakFileCacheStoreData InputPak(*InputFilename, /*bWriting*/ false);
@@ -1709,12 +1795,7 @@ FValue FCompressedPakFileCacheStore::Compress(const FValue& Value)
 	return FValue(FCompressedBuffer::Compress(Data, RequiredCompressor, MinRequiredCompressionLevel, BlockSize));
 }
 
-IPakFileCacheStore* CreateReadPakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, ICacheStoreOwner& Owner)
-{
-	return new FPakFileCacheStore(Name, CachePath, /*bWriting*/ false, Owner);
-}
-
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FString NodeType;
 	FParse::Value(Config, TEXT("Type="), NodeType);
@@ -1732,13 +1813,11 @@ IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Conf
 
 	if (bWriting)
 	{
-		FGuid TempGuid = FGuid::NewGuid();
-		FString WriteFilename = Filename + TEXT(".") + TempGuid.ToString();
 		if (bCompressed)
 		{
-			return new FCompressedPakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, Owner);
+			return new FCompressedPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
 		}
-		return new FPakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, Owner);
+		return new FPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
 	}
 	else
 	{
