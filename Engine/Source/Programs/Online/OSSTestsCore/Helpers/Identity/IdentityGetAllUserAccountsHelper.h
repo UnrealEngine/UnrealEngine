@@ -28,7 +28,7 @@ struct FIdentityGetAllUserAccountsStep : public FTestPipeline::FStep
 		TArray<TSharedPtr<FUserOnlineAccount>> UserAccounts = OnlineIdentityPtr->GetAllUserAccounts();
 		REQUIRE(!UserAccounts.IsEmpty());
 
-		for (const FUniqueNetIdPtr UniqueNetId : *UserUniqueNetIds)
+		for (const FUniqueNetIdPtr& UniqueNetId : *UserUniqueNetIds)
 		{
 			const FString UniqueName = UniqueNetId->ToString();
 			const bool bUserAccountExists = UserAccounts.ContainsByPredicate([&UniqueName](const TSharedPtr<FUserOnlineAccount>& UserAccount)
