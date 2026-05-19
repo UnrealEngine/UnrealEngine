@@ -88,7 +88,7 @@ private:
 	void OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, ESandboxFileChange InOldState, ESandboxFileChange InNewState);
 
 	/** Saves the manifest file. */
-	bool SaveManifest() const;
+	bool SaveManifest();
 	
 	/** Processes pending work. */
 	void OnEndOfFrame();

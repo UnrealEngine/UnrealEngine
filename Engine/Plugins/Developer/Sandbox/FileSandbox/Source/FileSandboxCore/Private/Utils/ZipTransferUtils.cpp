@@ -12,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "MountPointUtils.h"
 #include "SandboxFileUtils.h"
 #include "FileChange/EFileChangeAction.h"
 #include "FileUtilities/ZipFileMetaData.h"
@@ -376,8 +377,8 @@ bool ImportSandboxFromZip(const FImportInspectionResult& InInspection, const FSt
 {
 	const FString ManifestFilePath = FPaths::Combine(InInspection.SandboxName, FileSandboxCore::GetManifestFileName());
 	const FString MetadataFilePath = FPaths::Combine(InInspection.SandboxName, FileSandboxCore::GetMetadataFileName());
-	return ImportDetail::ImportFromZip(*InInspection.Reader, InInspection.AllFileNames, InSandboxTargetRoot, 
-		[&InInspection, &ManifestFilePath, &MetadataFilePath](const FString& InFileName) -> const TArray<uint8>* 
+	const bool bImported = ImportDetail::ImportFromZip(*InInspection.Reader, InInspection.AllFileNames, InSandboxTargetRoot,
+		[&InInspection, &ManifestFilePath, &MetadataFilePath](const FString& InFileName) -> const TArray<uint8>*
 		{
 			if (InFileName == ManifestFilePath)
 			{
@@ -389,5 +390,23 @@ bool ImportSandboxFromZip(const FImportInspectionResult& InInspection, const FSt
 			}
 			return nullptr;
 		});
+
+	if (!bImported)
+	{
+		return false;
+	}
+
+	// The zip may have been produced on another machine, or with the .uproject in a different
+	// location, so the file paths and mount points recorded in the manifest do not necessarily
+	// resolve here. Rewrite them against the engine's currently-registered mount points and
+	// persist the result back to disk.
+	TOptional<FFileSandboxCore_ManifestData> Manifest = FileSandboxCore::LoadManifest(InSandboxTargetRoot);
+	if (!Manifest.IsSet())
+	{
+		return false;
+	}
+
+	FileSandboxCore::MigrateManifestFilePaths(*Manifest);
+	return FileSandboxCore::SaveManifest(*Manifest, InSandboxTargetRoot);
 }
 }

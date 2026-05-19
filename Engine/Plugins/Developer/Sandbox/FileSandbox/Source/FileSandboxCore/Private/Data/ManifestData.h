@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AbsoluteFilePathArray.h"
+#include "MountPointInfo.h"
 #include "TimedAbsoluteFilePathArray.h"
 #include "Data/VersionInfo.h"
 #include "ManifestData.generated.h"
@@ -44,10 +45,24 @@ struct FFileSandboxCore_ManifestData
 	UPROPERTY()
 	FFileSandboxCore_VersionInfo VersionInfo;
 
+	/**
+	 * The mount points that were referenced by either DeletedFiles, ModifiedFiles, or AddedFiles when the manifest was last saved.
+	 * This information is used to migrate file paths when a sandbox instance is created in case a mount point location changes, e.g. when importing
+	 * a sandbox or if the user changes the location of the underlying uproject.
+	 */
+	UPROPERTY()
+	FFileSandboxCore_MountPointsInfo MountPoints;
+
 	void Empty()
 	{
 		DeletedFiles.Empty();
 		ModifiedFiles.Empty();
 		AddedFiles.Empty();
+	}
+	
+	void Initialize()
+	{
+		VersionInfo.Initialize();
+		MountPoints.Initialize();
 	}
 };
