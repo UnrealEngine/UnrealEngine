@@ -170,6 +170,7 @@ public:
 
 	/**
 	 * Set the given string binding from its name or index.
+	 * Note that strings must be converted to UTF8 before being passed to SQLite.
 	 */
 	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const TCHAR* InValue);
 	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const TCHAR* InValue);
@@ -179,6 +180,12 @@ public:
 	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FName InValue);
 	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FText& InValue);
 	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FText& InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, FStringView InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, FStringView InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, FAnsiStringView InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, FAnsiStringView InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, FUtf8StringView InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, FUtf8StringView InValue);
 
 	/**
 	 * Set the given blob binding from its name or index.
