@@ -688,14 +688,16 @@ void FLocalBlockAllocator::CoalesceAll()
 			FSliceHeader* Next = GetNextSlice(BlockHeader, Slice);
 			while (Next != nullptr && IsSliceFree(Next))
 			{
+				// Hoist read while loop guard still proves Next != nullptr; silences MSVC C28182.
+				const uint32 NextSize = Next->SizeAndFlags & SIZE_MASK;
 				FSliceHeader* NextNext = GetNextSlice(BlockHeader, Next);
 				if (NextNext != nullptr)
 				{
 					const uint32 SliceOffset = (uint32)((const uint8*)Slice - BlockHeader.MemoryBlock);
 					SetPrevSliceOffset(NextNext, SliceOffset);
 				}
-				// Mask Next's flags so Slice's IsFree=1 is preserved after the add.
-				Slice->SizeAndFlags += (Next->SizeAndFlags & SIZE_MASK);
+				// Add only Next's size; preserves Slice's IsFree bit.
+				Slice->SizeAndFlags += NextSize;
 				Next = NextNext;
 			}
 

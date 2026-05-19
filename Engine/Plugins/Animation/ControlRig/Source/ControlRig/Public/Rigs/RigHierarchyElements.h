@@ -250,62 +250,62 @@ public:
 	UE_DEPRECATED(5.9, "Use URigHierarchy::Num(ERigElementType) to count elements by type.")
 	static int32 GetElementTypeCount() { return 0; }
 
-	UE_DEPRECATED(5.9, TEXT("IsSelected has been deprecated, please use the hierarchy IsSelected(FRigBaseElement*) function."))
+	UE_DEPRECATED(5.9, "IsSelected has been deprecated, please use the hierarchy IsSelected(FRigBaseElement*) function.")
 	bool IsSelected() const { ensureMsgf(false, TEXT("IsSelected() is deprecated. Use URigHierarchy::IsSelected(FRigBaseElement*).")); return false; }
 
-	UE_DEPRECATED(5.9, TEXT("GetOwner has been deprecated. Access hierarchy context through the owning URigHierarchy directly."))
+	UE_DEPRECATED(5.9, "GetOwner has been deprecated. Access hierarchy context through the owning URigHierarchy directly.")
 	const URigHierarchy* GetOwner() const { ensureMsgf(false, TEXT("GetOwner() is deprecated.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetOwner has been deprecated. Access hierarchy context through the owning URigHierarchy directly."))
+	UE_DEPRECATED(5.9, "GetOwner has been deprecated. Access hierarchy context through the owning URigHierarchy directly.")
 	URigHierarchy* GetOwner() { ensureMsgf(false, TEXT("GetOwner() is deprecated.")); return nullptr; }
 
-	UE_DEPRECATED(5.9, TEXT("GetOwnerHierarchy has been deprecated."))
+	UE_DEPRECATED(5.9, "GetOwnerHierarchy has been deprecated.")
 	const URigHierarchy* GetOwnerHierarchy() const { ensureMsgf(false, TEXT("GetOwnerHierarchy() is deprecated.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetOwnerHierarchy has been deprecated."))
+	UE_DEPRECATED(5.9, "GetOwnerHierarchy has been deprecated.")
 	URigHierarchy* GetOwnerHierarchy() { ensureMsgf(false, TEXT("GetOwnerHierarchy() is deprecated.")); return nullptr; }
 
-	UE_DEPRECATED(5.9, TEXT("GetMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead."))
+	UE_DEPRECATED(5.9, "GetMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead.")
 	FRigBaseMetadata* GetMetadata(const FName& InName, ERigMetadataType InType = ERigMetadataType::Invalid) { ensureMsgf(false, TEXT("GetMetadata() is deprecated. Use URigHierarchy::FindOrCreateMetadataForElement.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead."))
+	UE_DEPRECATED(5.9, "GetMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead.")
 	const FRigBaseMetadata* GetMetadata(const FName& InName, ERigMetadataType InType) const { ensureMsgf(false, TEXT("GetMetadata() is deprecated. Use URigHierarchy::FindOrCreateMetadataForElement.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("SetMetadata has been deprecated. Please use URigHierarchy::SetMetadata<T> instead."))
+	UE_DEPRECATED(5.9, "SetMetadata has been deprecated. Please use URigHierarchy::SetMetadata<T> instead.")
 	bool SetMetadata(const FName& InName, ERigMetadataType InType, const void* InData, int32 InSize) { ensureMsgf(false, TEXT("SetMetadata() is deprecated. Use URigHierarchy::SetMetadata<T>.")); return false; }
-	UE_DEPRECATED(5.9, TEXT("SetupValidMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead."))
+	UE_DEPRECATED(5.9, "SetupValidMetadata has been deprecated. Please use URigHierarchy::FindOrCreateMetadataForElement instead.")
 	FRigBaseMetadata* SetupValidMetadata(const FName& InName, ERigMetadataType InType) { ensureMsgf(false, TEXT("SetupValidMetadata() is deprecated. Use URigHierarchy::FindOrCreateMetadataForElement.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("RemoveMetadata has been deprecated. Please use URigHierarchy::RemoveMetadataForElement instead."))
+	UE_DEPRECATED(5.9, "RemoveMetadata has been deprecated. Please use URigHierarchy::RemoveMetadataForElement instead.")
 	bool RemoveMetadata(const FName& InName) { ensureMsgf(false, TEXT("RemoveMetadata() is deprecated. Use URigHierarchy::RemoveMetadataForElement.")); return false; }
-	UE_DEPRECATED(5.9, TEXT("RemoveAllMetadata has been deprecated. Please use URigHierarchy::RemoveAllMetadataForElement instead."))
+	UE_DEPRECATED(5.9, "RemoveAllMetadata has been deprecated. Please use URigHierarchy::RemoveAllMetadataForElement instead.")
 	bool RemoveAllMetadata() { ensureMsgf(false, TEXT("RemoveAllMetadata() is deprecated. Use URigHierarchy::RemoveAllMetadataForElement.")); return false; }
 
-	UE_DEPRECATED(5.9, TEXT("NotifyMetadataTagChanged has been deprecated. Please use URigHierarchy::OnMetadataTagChanged instead."))
+	UE_DEPRECATED(5.9, "NotifyMetadataTagChanged has been deprecated. Please use URigHierarchy::OnMetadataTagChanged instead.")
 	void NotifyMetadataTagChanged(const FName& InTag, bool bAdded) { ensureMsgf(false, TEXT("NotifyMetadataTagChanged() is deprecated. Use URigHierarchy::OnMetadataTagChanged.")); }
 
 	// Components
-	UE_DEPRECATED(5.9, TEXT("GetComponentIndices has been deprecated. Please use Hierarchy GetComponentIndices instead."))
+	UE_DEPRECATED(5.9, "GetComponentIndices has been deprecated. Please use Hierarchy GetComponentIndices instead.")
 	const TArray<int32>& GetComponentIndices() const { static const TArray<int32> Dummy; ensureMsgf(false, TEXT("GetComponentIndices() is deprecated. Use URigHierarchy::GetComponentIndices.")); return Dummy; }
 
-	UE_DEPRECATED(5.9, TEXT("NumComponents has been deprecated. Please use Hierarchy NumComponents instead."))
+	UE_DEPRECATED(5.9, "NumComponents has been deprecated. Please use Hierarchy NumComponents instead.")
 	int32 NumComponents() const { ensureMsgf(false, TEXT("NumComponents() is deprecated. Use URigHierarchy::NumComponents.")); return 0; }
-	UE_DEPRECATED(5.9, TEXT("GetComponent has been deprecated. Please use Hierarchy GetComponent instead."))
+	UE_DEPRECATED(5.9, "GetComponent has been deprecated. Please use Hierarchy GetComponent instead.")
 	const FRigBaseComponent* GetComponent(const FRigHierarchyStorage& InStorage, int32 InIndex) const { ensureMsgf(false, TEXT("GetComponent() is deprecated. Use URigHierarchy::GetComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetComponent has been deprecated. Please use Hierarchy GetComponent instead."))
+	UE_DEPRECATED(5.9, "GetComponent has been deprecated. Please use Hierarchy GetComponent instead.")
 	FRigBaseComponent* GetComponent(FRigHierarchyStorage& InStorage, int32 InIndex) { ensureMsgf(false, TEXT("GetComponent() is deprecated. Use URigHierarchy::GetComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("FindComponent has been deprecated. Please use Hierarchy FindComponent instead."))
+	UE_DEPRECATED(5.9, "FindComponent has been deprecated. Please use Hierarchy FindComponent instead.")
 	const FRigBaseComponent* FindComponent(const FRigHierarchyStorage& InStorage, const FName& InName) const { ensureMsgf(false, TEXT("FindComponent() is deprecated. Use URigHierarchy::FindComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("FindComponent has been deprecated. Please use Hierarchy FindComponent instead."))
+	UE_DEPRECATED(5.9, "FindComponent has been deprecated. Please use Hierarchy FindComponent instead.")
 	FRigBaseComponent* FindComponent(FRigHierarchyStorage& InStorage, const FName& InName) { ensureMsgf(false, TEXT("FindComponent() is deprecated. Use URigHierarchy::FindComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead."))
+	UE_DEPRECATED(5.9, "GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead.")
 	const FRigBaseComponent* GetFirstComponent(const FRigHierarchyStorage& InStorage, const UScriptStruct* InComponentStruct) const { ensureMsgf(false, TEXT("GetFirstComponent() is deprecated. Use URigHierarchy::GetFirstComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead."))
+	UE_DEPRECATED(5.9, "GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead.")
 	FRigBaseComponent* GetFirstComponent(FRigHierarchyStorage& InStorage, const UScriptStruct* InComponentStruct) { ensureMsgf(false, TEXT("GetFirstComponent() is deprecated. Use URigHierarchy::GetFirstComponent.")); return nullptr; }
-	UE_DEPRECATED(5.9, TEXT("GetComponentKeys has been deprecated. Please use Hierarchy GetComponentKeys instead."))
+	UE_DEPRECATED(5.9, "GetComponentKeys has been deprecated. Please use Hierarchy GetComponentKeys instead.")
 	TArray<FRigComponentKey> GetComponentKeys(const FRigHierarchyStorage& InStorage) const { ensureMsgf(false, TEXT("GetComponentKeys() is deprecated. Use URigHierarchy::GetComponentKeys.")); return TArray<FRigComponentKey>(); }
 
 	template<typename T>
-	UE_DEPRECATED(5.9, TEXT("GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead."))
+	UE_DEPRECATED(5.9, "GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead.")
 	const T* GetFirstComponent(const FRigHierarchyStorage& InStorage) const { ensureMsgf(false, TEXT("GetFirstComponent<T>() is deprecated. Use URigHierarchy::GetFirstComponent.")); return nullptr; }
 
 	template<typename T>
-	UE_DEPRECATED(5.9, TEXT("GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead."))
+	UE_DEPRECATED(5.9, "GetFirstComponent has been deprecated. Please use Hierarchy GetFirstComponent instead.")
 	T* GetFirstComponent(const FRigHierarchyStorage& InStorage) { ensureMsgf(false, TEXT("GetFirstComponent<T>() is deprecated. Use URigHierarchy::GetFirstComponent.")); return nullptr; }
 
 	UE_DEPRECATED(5.9, "Pass URigHierarchy* as the second argument.")
