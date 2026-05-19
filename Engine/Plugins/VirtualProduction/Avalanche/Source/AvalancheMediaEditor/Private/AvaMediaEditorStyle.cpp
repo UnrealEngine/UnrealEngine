@@ -47,7 +47,6 @@ FAvaMediaEditorStyle::FAvaMediaEditorStyle()
 	Set("AvaRundown.ReimportPage"    , new IMAGE_BRUSH_SVG("Icons/MediaIcons/ReimportPage" , Icon16x16));
 	Set("AvaRundown.EditPageSource"  , new IMAGE_BRUSH_SVG("Icons/MediaIcons/OpenAsset"	   , Icon16x16));
 	Set("AvaRundown.Play"            , new IMAGE_BRUSH_SVG("Icons/MediaIcons/Play"         , Icon16x16));
-	Set("AvaRundown.LoadPage"        , new IMAGE_BRUSH_SVG("Icons/MediaIcons/LoadPage"     , Icon16x16));
 	Set("AvaRundown.UpdateValues"    , new IMAGE_BRUSH_SVG("Icons/MediaIcons/UpdateValues" , Icon16x16));
 	Set("AvaRundown.Stop"            , new IMAGE_BRUSH_SVG("Icons/MediaIcons/Stop"         , Icon16x16));
 	Set("AvaRundown.ForceStop"       , new IMAGE_BRUSH_SVG("Icons/MediaIcons/Stop"         , Icon16x16));
@@ -60,6 +59,11 @@ FAvaMediaEditorStyle::FAvaMediaEditorStyle()
 	Set("AvaRundown.PreviewContinue" , new IMAGE_BRUSH_SVG("Icons/MediaIcons/Continue"     , Icon16x16));
 	Set("AvaRundown.PreviewPlayNext" , new IMAGE_BRUSH_SVG("Icons/MediaIcons/PlayNext"     , Icon16x16));
 	Set("AvaRundown.TakeToProgram"   , new IMAGE_BRUSH_SVG("Icons/MediaIcons/Play"		   , Icon16x16));
+
+	// All load page commands have the same icon. If this is ever going to change consider enabling icon visibility in MakeLoadPageOptionsMenu() (SAvaRundownShowControl.cpp)
+	Set("AvaRundown.LoadAllPages"     , new IMAGE_BRUSH_SVG("Icons/MediaIcons/LoadPage", Icon16x16));
+	Set("AvaRundown.LoadNextPages"    , new IMAGE_BRUSH_SVG("Icons/MediaIcons/LoadPage", Icon16x16));
+	Set("AvaRundown.LoadSelectedPages", new IMAGE_BRUSH_SVG("Icons/MediaIcons/LoadPage", Icon16x16));
 
 	//Broadcast
 	Set("AvaMediaEditor.OutputIcon"           , new IMAGE_BRUSH("Icons/MediaIcons/MediaOutput"     , Icon20x20));

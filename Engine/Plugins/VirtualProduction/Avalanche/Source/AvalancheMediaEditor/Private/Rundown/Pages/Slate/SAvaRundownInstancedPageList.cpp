@@ -296,7 +296,15 @@ void SAvaRundownInstancedPageList::BindCommands()
 			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::PlaySelectedPage),
 			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanPlaySelectedPage));
 
-		CommandList->MapAction(RundownCommands.LoadPage,
+		CommandList->MapAction(RundownCommands.LoadAllPages,
+			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadAllPages),
+			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadAllPages));
+
+		CommandList->MapAction(RundownCommands.LoadNextPages,
+			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadNextPages),
+			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadNextPages));
+
+		CommandList->MapAction(RundownCommands.LoadSelectedPages,
 			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadSelectedPages),
 			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadSelectedPages));
 
@@ -1132,24 +1140,73 @@ bool SAvaRundownInstancedPageList::CanPlaySelectedPage() const
 	return !PageIds.IsEmpty();
 }
 
-bool SAvaRundownInstancedPageList::CanLoadSelectedPages() const
+bool SAvaRundownInstancedPageList::CanLoadAllPages() const
 {
-	const TArray<int32> PageIds = GetPagesToLoad();
-	return !PageIds.IsEmpty();
+	return CanLoadPages(GetAllPageIds());
 }
 
-void SAvaRundownInstancedPageList::LoadSelectedPages() const
+void SAvaRundownInstancedPageList::LoadAllPages()
 {
-	if (UAvaRundown* Rundown = GetRundown())
+	LoadPages(GetAllPageIds());
+}
+
+bool SAvaRundownInstancedPageList::CanLoadNextPages() const
+{
+	const int32 NextPageId = GetNextPageIdToLoad();
+	return CanLoadPages(MakeArrayView(&NextPageId, 1));
+}
+
+void SAvaRundownInstancedPageList::LoadNextPages()
+{
+	const int32 NextPageId = GetNextPageIdToLoad();
+	LoadPages(MakeArrayView(&NextPageId, 1));
+}
+
+bool SAvaRundownInstancedPageList::CanLoadSelectedPages() const
+{
+	return CanLoadPages(SelectedPageIds);
+}
+
+void SAvaRundownInstancedPageList::LoadSelectedPages()
+{
+	LoadPages(SelectedPageIds);
+}
+
+bool SAvaRundownInstancedPageList::CanLoadPages(TConstArrayView<int32> InPageIds) const
+{
+	const UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
 	{
-		const TArray<int32> PageIds = GetPagesToLoad();
+		return false;
+	}
 
-		// Settings to load program, not preview
-		constexpr bool bIsPreview = false;
-		const FName PreviewChannel = NAME_None;
+	constexpr bool bIsPreview = false;
 
-		IAvaRundownPageLoadingManager& PageLoadingManager = Rundown->GetPageLoadingManager();
-		for (int32 PageId : PageIds)
+	for (int32 PageId : InPageIds)
+	{
+		if (Rundown->CanPlayPage(PageId, bIsPreview))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void SAvaRundownInstancedPageList::LoadPages(TConstArrayView<int32> InPageIds)
+{
+	UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
+	{
+		return;
+	}
+
+	constexpr bool bIsPreview = false;
+	const FName PreviewChannel = NAME_None;
+
+	IAvaRundownPageLoadingManager& PageLoadingManager = Rundown->GetPageLoadingManager();
+	for (int32 PageId : InPageIds)
+	{
+		if (Rundown->CanPlayPage(PageId, bIsPreview))
 		{
 			PageLoadingManager.RequestLoadPage(PageId, bIsPreview, PreviewChannel);
 		}
@@ -1422,6 +1479,20 @@ TArray<int32> SAvaRundownInstancedPageList::FilterPageSetForProgram(FFilterPageF
 	}
 }
 
+TArray<int32> SAvaRundownInstancedPageList::GetAllPageIds() const
+{
+	TArray<int32> PageIds;
+	PageIds.Reserve(PageViews.Num());
+	for (const FAvaRundownPageViewPtr& PageView : PageViews)
+	{
+		if (PageView.IsValid())
+		{
+			PageIds.Add(PageView->GetPageId());
+		}
+	}
+	return PageIds;
+}
+
 TArray<int32> SAvaRundownInstancedPageList::GetPagesToTakeIn() const
 {
 	auto KeepPagesToPlay = [](const UAvaRundown* InRundown, const TArray<int32>& InPageIds)
@@ -1504,23 +1575,19 @@ TArray<int32> SAvaRundownInstancedPageList::GetPagesToUpdate() const
 	return FilterPageSetForProgram(KeepPagesToUpdate, PageSet);
 }
 
-TArray<int32> SAvaRundownInstancedPageList::GetPagesToLoad() const
+int32 SAvaRundownInstancedPageList::GetNextPageIdToLoad() const
 {
-	// Only allow pages that can be played.
-	auto FilterPagesToLoad = [](const UAvaRundown* InRundown, const TArray<int32>& InPageIds)
-		{
-			TArray<int32> OutPageIds;
-			OutPageIds.Reserve(InPageIds.Num());
-			for (int32 PageId : InPageIds)
-			{
-				if (InRundown->CanPlayPage(PageId, false))
-				{
-					OutPageIds.Add(PageId);
-				}
-			}
-			return OutPageIds;
-		};
-	return FilterSelectedPages(FilterPagesToLoad);
+	const UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
+	{
+		return FAvaRundownPage::InvalidPageId;
+	}
+
+	// Try to use the program context if available. If not playing program, use preview loading
+	const FAvaRundownPageListPlaybackContextCollection* const ContextCollection = Rundown->GetPageListPlaybackContextCollection();
+	const bool bUseProgramContext = ContextCollection && ContextCollection->GetContext(/*bPreview*/false, /*PreviewChannel*/NAME_None).IsValid();
+
+	return bUseProgramContext ? GetPageIdToTakeNext() : GetPageIdToPreviewNext();
 }
 
 int32 SAvaRundownInstancedPageList::GetPageIdToTakeNext() const

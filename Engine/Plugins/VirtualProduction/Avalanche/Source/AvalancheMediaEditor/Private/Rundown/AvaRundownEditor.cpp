@@ -593,6 +593,48 @@ void FAvaRundownEditor::PlayNextPage()
 	}
 }
 
+bool FAvaRundownEditor::CanLoadAllPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadAllPages();
+}
+
+void FAvaRundownEditor::LoadAllPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadAllPages();
+	}
+}
+
+bool FAvaRundownEditor::CanLoadNextPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadNextPages();
+}
+
+void FAvaRundownEditor::LoadNextPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadNextPages();
+	}
+}
+
+bool FAvaRundownEditor::CanLoadSelectedPages() const
+{
+	const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget();
+	return ActivePageList && ActivePageList->CanLoadSelectedPages();
+}
+
+void FAvaRundownEditor::LoadSelectedPages()
+{
+	if (const TSharedPtr<SAvaRundownInstancedPageList> ActivePageList = GetActiveListWidget())
+	{
+		ActivePageList->LoadSelectedPages();
+	}
+}
+
 bool FAvaRundownEditor::CanPreviewPlaySelectedPage() const
 {
 	const TSharedPtr<SAvaRundownInstancedPageList> ActiveWidget = GetActiveListWidget();
@@ -1144,6 +1186,18 @@ void FAvaRundownEditor::CreateRundownCommands()
 		ToolkitCommands->MapAction(RundownCommands.PlayNext,
 			FExecuteAction::CreateSP(this, &FAvaRundownEditor::PlayNextPage),
 			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanPlayNextPage));
+
+		ToolkitCommands->MapAction(RundownCommands.LoadAllPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadAllPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadAllPages));
+
+		ToolkitCommands->MapAction(RundownCommands.LoadNextPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadNextPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadNextPages));
+
+		ToolkitCommands->MapAction(RundownCommands.LoadSelectedPages,
+			FExecuteAction::CreateSP(this, &FAvaRundownEditor::LoadSelectedPages),
+			FCanExecuteAction::CreateSP(this, &FAvaRundownEditor::CanLoadSelectedPages));
 
 		ToolkitCommands->MapAction(RundownCommands.PreviewFrame,
 			FExecuteAction::CreateSP(this, &FAvaRundownEditor::PreviewPlaySelectedPage, true),

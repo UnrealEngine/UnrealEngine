@@ -157,12 +157,14 @@ void FAvaRundownPageContextMenu::PopulatePageContextMenu(UToolMenu& InMenu, UAva
 		FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("ShowControlOperations"), LOCTEXT("ShowControlOperationsHeader", "Show Control Actions"));
 
 		Section.AddMenuEntry(RundownCommands.Play);
-		Section.AddMenuEntry(RundownCommands.LoadPage);
 		Section.AddMenuEntry(RundownCommands.UpdateValues);
 		Section.AddMenuEntry(RundownCommands.Continue);
 		Section.AddMenuEntry(RundownCommands.Stop);
 		Section.AddMenuEntry(RundownCommands.ForceStop);
 		Section.AddMenuEntry(RundownCommands.PlayNext);
+		Section.AddMenuEntry(RundownCommands.LoadAllPages);
+		Section.AddMenuEntry(RundownCommands.LoadNextPages);
+		Section.AddMenuEntry(RundownCommands.LoadSelectedPages);
 	}
 
 	// Preview Actions
