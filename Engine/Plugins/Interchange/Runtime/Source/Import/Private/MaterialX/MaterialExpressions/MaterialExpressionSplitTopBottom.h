@@ -27,15 +27,16 @@ class UMaterialExpressionMaterialXSplitTopBottom : public UMaterialExpression
 	FExpressionInput Center;
 
 	/** only used if A is not hooked up */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionMultiply, meta = (OverridingInputProperty = "Center"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionSplitTopBottom, meta = (OverridingInputProperty = "Center"))
 	float ConstCenter;
 
 	/** only used if Coordinates is not hooked up */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionTextureSample, meta = (OverridingInputProperty = "Coordinates"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionSplitTopBottom, meta = (OverridingInputProperty = "Coordinates"))
 	uint8 ConstCoordinate;
 
 	//~ Begin UMaterialExpressionMaterialX Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif

@@ -2,6 +2,7 @@
 
 #include "MaterialExpressionAppend4Vector.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionAppend4Vector)
 
@@ -54,6 +55,15 @@ int32 UMaterialExpressionMaterialXAppend4Vector::Compile(FMaterialCompiler* Comp
 			   Compiler->AppendVector(Arg2,
 			   Compiler->AppendVector(Arg3, Arg4)));
 	}
+}
+
+void UMaterialExpressionMaterialXAppend4Vector::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef CValue = Em.Input(&C);
+	MIR::FValueRef DValue = Em.Input(&D);
+	Em.Output(0, Em.Vector(AValue, BValue, CValue, DValue));
 }
 
 void UMaterialExpressionMaterialXAppend4Vector::GetCaption(TArray<FString>& OutCaptions) const

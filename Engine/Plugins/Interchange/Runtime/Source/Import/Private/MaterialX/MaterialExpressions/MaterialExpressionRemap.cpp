@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionRemap.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRemap)
 
@@ -49,6 +50,22 @@ int32 UMaterialExpressionMaterialXRemap::Compile(FMaterialCompiler* Compiler, in
 	const int32 Delta = Compiler->Div(TargetDelta, InputDelta);
 
 	return Compiler->Add(TargetLowIndex, Compiler->Mul(Compiler->Sub(Input.Compile(Compiler), InputLowIndex), Delta));
+}
+
+void UMaterialExpressionMaterialXRemap::Build(MIR::FEmitter& Em)
+{
+	// TargetLow + (Input - InputLow) * (TargetHigh - TargetLow) / (InputHigh - InputLow)
+	MIR::FValueRef InputValue = Em.Input(&Input);
+	MIR::FValueRef InputLowValue = Em.InputDefaultFloat(&InputLow, InputLowDefault);
+	MIR::FValueRef InputHighValue = Em.InputDefaultFloat(&InputHigh, InputHighDefault);
+	MIR::FValueRef TargetLowValue = Em.InputDefaultFloat(&TargetLow, TargetLowDefault);
+	MIR::FValueRef TargetHighValue = Em.InputDefaultFloat(&TargetHigh, TargetHighDefault);
+
+	MIR::FValueRef InputDelta = Em.Subtract(InputHighValue, InputLowValue);
+	MIR::FValueRef TargetDelta = Em.Subtract(TargetHighValue, TargetLowValue);
+	MIR::FValueRef Delta = Em.Divide(TargetDelta, InputDelta);
+
+	Em.Output(0, Em.Add(TargetLowValue, Em.Multiply(Em.Subtract(InputValue, InputLowValue), Delta)));
 }
 
 void UMaterialExpressionMaterialXRemap::GetCaption(TArray<FString>& OutCaptions) const

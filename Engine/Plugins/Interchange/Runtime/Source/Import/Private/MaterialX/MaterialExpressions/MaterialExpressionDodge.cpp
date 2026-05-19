@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionDodge.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDodge)
 
@@ -47,6 +48,21 @@ int32 UMaterialExpressionMaterialXDodge::Compile(FMaterialCompiler* Compiler, in
 	int32 Result = Compiler->Lerp(IndexB, Dodge, IndexAlpha);
 
 	return Compiler->If(Compiler->Abs(Sub), Zero, Result, Result, Zero, Compiler->Constant(0.00001f));
+}
+
+void UMaterialExpressionMaterialXDodge::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.f);
+	MIR::FValueRef SubValue = Em.Subtract(One, AValue);
+	MIR::FValueRef DodgeValue = Em.Divide(BValue, SubValue);
+	// B/Sub may be inf/nan when Sub==0. The legacy translator wires up an If(|Sub|, 0, ...)
+	// guard that always evaluates to the "result" branch (since |Sub| >= 0), so the guard
+	// is a no-op. Matching legacy: just return the lerp directly.
+	Em.Output(0, Em.Lerp(BValue, DodgeValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXDodge::GetCaption(TArray<FString>& OutCaptions) const

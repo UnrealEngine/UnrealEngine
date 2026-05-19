@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionPlus.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPlus)
 
@@ -42,6 +43,16 @@ int32 UMaterialExpressionMaterialXPlus::Compile(FMaterialCompiler* Compiler, int
 	int32 IndexB = B.Compile(Compiler);
 	int32 Add = Compiler->Add(A.Compile(Compiler), IndexB);
 	return Compiler->Lerp(IndexB, Add, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXPlus::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef AddValue = Em.Add(AValue, BValue);
+	Em.Output(0, Em.Lerp(BValue, AddValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXPlus::GetCaption(TArray<FString>& OutCaptions) const

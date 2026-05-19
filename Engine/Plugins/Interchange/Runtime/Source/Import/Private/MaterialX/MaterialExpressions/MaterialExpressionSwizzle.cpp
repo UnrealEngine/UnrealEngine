@@ -2,6 +2,7 @@
 
 #include "MaterialX/MaterialExpressions/MaterialExpressionSwizzle.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSwizzle)
 
@@ -130,6 +131,54 @@ int32 UMaterialExpressionMaterialXSwizzle::Compile(FMaterialCompiler* Compiler, 
 	}
 
 	return Res;
+}
+
+void UMaterialExpressionMaterialXSwizzle::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+
+	if (Channels.Len() > 4)
+	{
+		Em.Error(TEXT("Too many channels"));
+		return;
+	}
+
+	if (Channels.IsEmpty())
+	{
+		Em.Output(0, InputValue);
+		return;
+	}
+
+	MIR::FSwizzleMask Mask;
+	bool bHasRGBA = false;
+	bool bHasXYZW = false;
+	for (int32 i = 0; i < Channels.Len(); ++i)
+	{
+		const TCHAR Channel = Channels[i];
+		MIR::EVectorComponent Component = MIR::EVectorComponent::X;
+		switch (Channel)
+		{
+		case TEXT('x'): Component = MIR::EVectorComponent::X; bHasXYZW = true; break;
+		case TEXT('y'): Component = MIR::EVectorComponent::Y; bHasXYZW = true; break;
+		case TEXT('z'): Component = MIR::EVectorComponent::Z; bHasXYZW = true; break;
+		case TEXT('w'): Component = MIR::EVectorComponent::W; bHasXYZW = true; break;
+		case TEXT('r'): Component = MIR::EVectorComponent::X; bHasRGBA = true; break;
+		case TEXT('g'): Component = MIR::EVectorComponent::Y; bHasRGBA = true; break;
+		case TEXT('b'): Component = MIR::EVectorComponent::Z; bHasRGBA = true; break;
+		case TEXT('a'): Component = MIR::EVectorComponent::W; bHasRGBA = true; break;
+		default:
+			Em.Errorf(TEXT("%c is not recognized as a valid channel"), Channel);
+			return;
+		}
+		if (bHasRGBA && bHasXYZW)
+		{
+			Em.Error(TEXT("Cannot mix rgba and xyzw channels"));
+			return;
+		}
+		Mask.Append(Component);
+	}
+
+	Em.Output(0, Em.Swizzle(InputValue, Mask));
 }
 
 void UMaterialExpressionMaterialXSwizzle::GetCaption(TArray<FString>& OutCaptions) const

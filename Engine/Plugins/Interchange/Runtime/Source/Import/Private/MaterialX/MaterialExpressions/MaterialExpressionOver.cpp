@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionOver.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionOver)
 
@@ -48,6 +49,19 @@ int32 UMaterialExpressionMaterialXOver::Compile(FMaterialCompiler* Compiler, int
 	int32 Over = Compiler->Add(IndexA, Compiler->Mul(IndexB, IndexOneMinusAlphaA));
 
 	return Compiler->Lerp(IndexB, Over, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXOver::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	// A + B * (1 - a)
+	MIR::FValueRef AlphaA = Em.Swizzle(AValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef OneMinusAlphaA = Em.Subtract(Em.ConstantFloat(1.f), AlphaA);
+	MIR::FValueRef OverValue = Em.Add(AValue, Em.Multiply(BValue, OneMinusAlphaA));
+	Em.Output(0, Em.Lerp(BValue, OverValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXOver::GetCaption(TArray<FString>& OutCaptions) const

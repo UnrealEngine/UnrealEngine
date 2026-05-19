@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionMask.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMask)
 
@@ -45,6 +46,18 @@ int32 UMaterialExpressionMaterialXMask::Compile(FMaterialCompiler* Compiler, int
 	int32 Mask = Compiler->Mul(IndexB, Compiler->ComponentMask(IndexA, false, false, false, true));
 
 	return Compiler->Lerp(IndexB, Mask, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXMask::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	// B * a
+	MIR::FValueRef AlphaA = Em.Swizzle(AValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef MaskValue = Em.Multiply(BValue, AlphaA);
+	Em.Output(0, Em.Lerp(BValue, MaskValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXMask::GetCaption(TArray<FString>& OutCaptions) const

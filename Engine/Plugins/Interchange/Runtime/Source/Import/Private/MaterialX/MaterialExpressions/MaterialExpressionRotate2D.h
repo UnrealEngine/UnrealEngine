@@ -22,11 +22,12 @@ class UE_DEPRECATED(5.5, "UMaterialExpressionMaterialXRotate2D is now deprecated
 	FExpressionInput RotationAngle;
 
 	/** only used if RotationAngle is not hooked up */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionAngle, meta = (OverridingInputProperty = "RotationAngle"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionRotate2D, meta = (OverridingInputProperty = "RotationAngle"))
 	float ConstRotationAngle = 0.f;
 
 	//~ Begin UMaterialExpressionMaterialX Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;

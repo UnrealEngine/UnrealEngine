@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionDisjointOver.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDisjointOver)
 
@@ -59,6 +60,39 @@ int32 UMaterialExpressionMaterialXDisjointOver::Compile(FMaterialCompiler* Compi
 
 	int32 IndexAppend = Compiler->AppendVector(Result, ResultAlpha);
 	return Compiler->Lerp(IndexB, IndexAppend, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXDisjointOver::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef AlphaA = Em.Swizzle(AValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef AlphaB = Em.Swizzle(BValue, MIR::FSwizzleMask(false, false, false, true));
+	MIR::FValueRef SumAlpha = Em.Add(AlphaA, AlphaB);
+
+	MIR::FValueRef RgbA = Em.Swizzle(AValue, MIR::FSwizzleMask(true, true, true, false));
+	MIR::FValueRef RgbB = Em.Swizzle(BValue, MIR::FSwizzleMask(true, true, true, false));
+	MIR::FValueRef SumRgb = Em.Add(RgbA, RgbB);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.f);
+	MIR::FValueRef X = Em.Divide(Em.Subtract(One, AlphaA), AlphaB);
+	MIR::FValueRef Disjoint = Em.Add(RgbA, Em.Multiply(RgbB, X));
+
+	// Legacy semantics: If(SumAlpha, 1, Disjoint, SumRgb, SumRgb, 0.00001):
+	//   SumAlpha < 1            -> SumRgb
+	//   SumAlpha == 1 (eps)     -> SumRgb
+	//   SumAlpha > 1            -> Disjoint
+	MIR::FValueRef Threshold = Em.ConstantFloat(0.00001f);
+	MIR::FValueRef LessCond = Em.LessThan(SumAlpha, One);
+	MIR::FValueRef Result = Em.Branch(LessCond, SumRgb, Disjoint);
+	MIR::FValueRef EqualsCond = Em.LessThanOrEquals(Em.Abs(Em.Subtract(SumAlpha, One)), Threshold);
+	Result = Em.Branch(EqualsCond, SumRgb, Result);
+
+	MIR::FValueRef ResultAlpha = Em.Min(SumAlpha, One);
+	MIR::FValueRef Appended = Em.Vector(Result, ResultAlpha);
+	Em.Output(0, Em.Lerp(BValue, Appended, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXDisjointOver::GetCaption(TArray<FString>& OutCaptions) const

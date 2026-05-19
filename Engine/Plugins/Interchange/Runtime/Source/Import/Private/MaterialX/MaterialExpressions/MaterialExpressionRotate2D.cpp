@@ -3,6 +3,7 @@
 #include "MaterialExpressionRotate2D.h"
 #include "MaterialCompiler.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRotate2D)
 
@@ -51,6 +52,24 @@ int32 UMaterialExpressionMaterialXRotate2D::Compile(FMaterialCompiler* Compiler,
 		Compiler->Sub(Compiler->Mul(CA, InputY),
 					  Compiler->Mul(SA, InputX))
 	);
+}
+
+void UMaterialExpressionMaterialXRotate2D::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+	MIR::FValueRef AngleValue = Em.InputDefaultFloat(&RotationAngle, ConstRotationAngle);
+
+	MIR::FValueRef Radians = Em.Multiply(AngleValue, Em.ConstantFloat(float(UE_PI) / 180.f));
+	MIR::FValueRef SA = Em.Sin(Radians);
+	MIR::FValueRef CA = Em.Cos(Radians);
+
+	MIR::FValueRef InputX = Em.Swizzle(InputValue, MIR::FSwizzleMask(true, false, false, false));
+	MIR::FValueRef InputY = Em.Swizzle(InputValue, MIR::FSwizzleMask(false, true, false, false));
+
+	MIR::FValueRef X = Em.Add(Em.Multiply(CA, InputX), Em.Multiply(SA, InputY));
+	MIR::FValueRef Y = Em.Subtract(Em.Multiply(CA, InputY), Em.Multiply(SA, InputX));
+
+	Em.Output(0, Em.Vector(X, Y));
 }
 
 void UMaterialExpressionMaterialXRotate2D::GetCaption(TArray<FString>& OutCaptions) const

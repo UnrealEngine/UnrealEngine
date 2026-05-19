@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionPower.h"
 #include "Materials/MaterialExpressionSign.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRange)
 
@@ -125,6 +126,51 @@ int32 UMaterialExpressionMaterialXRange::Compile(FMaterialCompiler* Compiler, in
 			return Remap2->Compile(Compiler, OutputIndex);
 		}
 	}
+}
+
+void UMaterialExpressionMaterialXRange::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+	MIR::FValueRef InputLowValue = Em.InputDefaultFloat(&InputLow, ConstInputLow);
+	MIR::FValueRef InputHighValue = Em.InputDefaultFloat(&InputHigh, ConstInputHigh);
+	MIR::FValueRef TargetLowValue = Em.InputDefaultFloat(&TargetLow, ConstTargetLow);
+	MIR::FValueRef TargetHighValue = Em.InputDefaultFloat(&TargetHigh, ConstTargetHigh);
+	MIR::FValueRef GammaValue = Em.InputDefaultFloat(&Gamma, ConstGamma);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.f);
+
+	// Remap1: Input → [0, 1] using (Input - InputLow) / (InputHigh - InputLow)
+	MIR::FValueRef Remap1 = Em.Divide(Em.Subtract(InputValue, InputLowValue), Em.Subtract(InputHighValue, InputLowValue));
+	// Gamma correct with sign preservation: sign(Remap1) * pow(abs(Remap1), 1/Gamma)
+	MIR::FValueRef InvGamma = Em.Divide(One, GammaValue);
+	MIR::FValueRef AbsRemap1 = Em.Abs(Remap1);
+	MIR::FValueRef PowValue = Em.Pow(AbsRemap1, InvGamma);
+	MIR::FValueRef SignValue = Em.Sign(Remap1);
+	MIR::FValueRef GammaSign = Em.Multiply(PowValue, SignValue);
+	// Remap2: [0, 1] → [TargetLow, TargetHigh]
+	MIR::FValueRef Remap2 = Em.Add(TargetLowValue, Em.Multiply(GammaSign, Em.Subtract(TargetHighValue, TargetLowValue)));
+
+	MIR::FValueRef ClampedValue = Em.Clamp(Remap2, TargetLowValue, TargetHighValue);
+
+	MIR::FValueRef OutputValue;
+	if (Clamp.GetTracedInput().Expression)
+	{
+		// Legacy: If(Clamp, 1, Remap2, Clamped, Remap2, default-threshold) → equals branch yields Clamped, else Remap2.
+		MIR::FValueRef ClampInputValue = Em.Input(&Clamp);
+		MIR::FValueRef Threshold = Em.ConstantFloat(0.00001f);
+		MIR::FValueRef EqualsCond = Em.LessThanOrEquals(Em.Abs(Em.Subtract(ClampInputValue, One)), Threshold);
+		OutputValue = Em.Branch(EqualsCond, ClampedValue, Remap2);
+	}
+	else if (bConstClamp)
+	{
+		OutputValue = ClampedValue;
+	}
+	else
+	{
+		OutputValue = Remap2;
+	}
+
+	Em.Output(0, OutputValue);
 }
 
 void UMaterialExpressionMaterialXRange::GetCaption(TArray<FString>& OutCaptions) const

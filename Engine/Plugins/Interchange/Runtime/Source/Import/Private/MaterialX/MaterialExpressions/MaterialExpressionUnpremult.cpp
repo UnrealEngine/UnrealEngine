@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionUnpremult.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionUnpremult)
 
@@ -38,6 +39,20 @@ int32 UMaterialExpressionMaterialXUnpremult::Compile(FMaterialCompiler* Compiler
 
 	int32 Unpremult = Compiler->AppendVector(Compiler->Div(RGB, Alpha), Alpha);
 	return Compiler->If(Alpha, Compiler->Constant(0.f), Unpremult, IndexInput, Unpremult, Compiler->Constant(0.00001f));
+}
+
+void UMaterialExpressionMaterialXUnpremult::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+
+	MIR::FValueRef RgbValue = Em.Swizzle(InputValue, MIR::FSwizzleMask(true, true, true, false));
+	MIR::FValueRef AlphaChannel = Em.Swizzle(InputValue, MIR::FSwizzleMask(false, false, false, true));
+
+	MIR::FValueRef Unpremult = Em.Vector(Em.Divide(RgbValue, AlphaChannel), AlphaChannel);
+	// Legacy If(Alpha, 0, Unpremult, Input, Unpremult, threshold): |Alpha| <= threshold -> Input (passthrough), else Unpremult.
+	MIR::FValueRef Threshold = Em.ConstantFloat(0.00001f);
+	MIR::FValueRef EqualsCond = Em.LessThanOrEquals(Em.Abs(AlphaChannel), Threshold);
+	Em.Output(0, Em.Branch(EqualsCond, InputValue, Unpremult));
 }
 
 void UMaterialExpressionMaterialXUnpremult::GetCaption(TArray<FString>& OutCaptions) const

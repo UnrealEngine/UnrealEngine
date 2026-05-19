@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionPremult.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPremult)
 
@@ -36,6 +37,15 @@ int32 UMaterialExpressionMaterialXPremult::Compile(FMaterialCompiler* Compiler, 
 	int32 RGB = Compiler->ComponentMask(IndexInput, true, true, true, false);
 	int32 Alpha = Compiler->ComponentMask(IndexInput, false, false, false, true);
 	return Compiler->AppendVector(Compiler->Mul(RGB, Alpha), Alpha);
+}
+
+void UMaterialExpressionMaterialXPremult::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+
+	MIR::FValueRef RgbValue = Em.Swizzle(InputValue, MIR::FSwizzleMask(true, true, true, false));
+	MIR::FValueRef AlphaChannel = Em.Swizzle(InputValue, MIR::FSwizzleMask(false, false, false, true));
+	Em.Output(0, Em.Vector(Em.Multiply(RgbValue, AlphaChannel), AlphaChannel));
 }
 
 void UMaterialExpressionMaterialXPremult::GetCaption(TArray<FString>& OutCaptions) const

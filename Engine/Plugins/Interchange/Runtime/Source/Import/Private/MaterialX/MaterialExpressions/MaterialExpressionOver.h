@@ -32,11 +32,12 @@ class UMaterialExpressionMaterialXOver : public UMaterialExpression
 	FExpressionInput Alpha;
 
 	/** only used if Alpha is not hooked up */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionLinearInterpolate, meta = (OverridingInputProperty = "Alpha"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionOver, meta = (OverridingInputProperty = "Alpha"))
 	float ConstAlpha = 1.f;
 
 	//~ Begin UMaterialExpressionMaterialX Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif

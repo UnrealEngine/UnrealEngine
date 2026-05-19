@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionSplitTopBottom.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSplitTopBottom)
 
@@ -48,6 +50,26 @@ int32 UMaterialExpressionMaterialXSplitTopBottom::Compile(FMaterialCompiler* Com
 	int32 AAStep = Compiler->SmoothStep(Compiler->Sub(CenterIndex, AFWidth), Compiler->Add(CenterIndex, AFWidth), TexcoordYIndex);
 
 	return Compiler->Lerp(B.Compile(Compiler), A.Compile(Compiler), AAStep);
+}
+
+void UMaterialExpressionMaterialXSplitTopBottom::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+
+	MIR::FValueRef CoordsValue = Coordinates.GetTracedInput().Expression
+		? Em.Input(&Coordinates)
+		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+	MIR::FValueRef CenterValue = Em.InputDefaultFloat(&Center, ConstCenter);
+
+	MIR::FValueRef V = Em.Swizzle(CoordsValue, MIR::FSwizzleMask(false, true, false, false));
+	MIR::FValueRef InvSqrt2 = Em.ConstantFloat(0.70710678118654757f);
+	MIR::FValueRef DDxV = Em.PartialDerivative(V, MIR::EDerivativeAxis::X);
+	MIR::FValueRef DDyV = Em.PartialDerivative(V, MIR::EDerivativeAxis::Y);
+	MIR::FValueRef AFWidth = Em.Multiply(Em.Length(Em.Vector(DDxV, DDyV)), InvSqrt2);
+	MIR::FValueRef AAStep = Em.Smoothstep(Em.Subtract(CenterValue, AFWidth), Em.Add(CenterValue, AFWidth), V);
+
+	Em.Output(0, Em.Lerp(BValue, AValue, AAStep));
 }
 
 void UMaterialExpressionMaterialXSplitTopBottom::GetCaption(TArray<FString>& OutCaptions) const

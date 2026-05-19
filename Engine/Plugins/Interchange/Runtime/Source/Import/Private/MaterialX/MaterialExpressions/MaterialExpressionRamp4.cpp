@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionRamp4.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRamp4)
 
@@ -61,6 +63,32 @@ int32 UMaterialExpressionMaterialXRamp4::Compile(FMaterialCompiler* Compiler, in
 	int32 MixBot = Compiler->Lerp(IndexValueBL, IndexValueBR, S);
 
 	return Compiler->Lerp(MixBot, MixTop, T);
+}
+
+void UMaterialExpressionMaterialXRamp4::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef CValue = Em.Input(&C);
+	MIR::FValueRef DValue = Em.Input(&D);
+
+	MIR::FValueRef CoordsValue;
+	if (Coordinates.GetTracedInput().Expression)
+	{
+		CoordsValue = Em.Input(&Coordinates);
+	}
+	else
+	{
+		CoordsValue = MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+	}
+
+	MIR::FValueRef TexClamp = Em.Saturate(CoordsValue);
+	MIR::FValueRef S = Em.Swizzle(TexClamp, MIR::FSwizzleMask(true, false, false, false));
+	MIR::FValueRef T = Em.Swizzle(TexClamp, MIR::FSwizzleMask(false, true, false, false));
+
+	MIR::FValueRef MixTop = Em.Lerp(AValue, BValue, S);
+	MIR::FValueRef MixBot = Em.Lerp(CValue, DValue, S);
+	Em.Output(0, Em.Lerp(MixBot, MixTop, T));
 }
 
 void UMaterialExpressionMaterialXRamp4::GetCaption(TArray<FString>& OutCaptions) const

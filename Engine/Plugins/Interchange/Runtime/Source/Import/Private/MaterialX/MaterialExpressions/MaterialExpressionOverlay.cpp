@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionOverlay.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionOverlay)
 
@@ -58,6 +59,33 @@ int32 UMaterialExpressionMaterialXOverlay::Compile(FMaterialCompiler* Compiler, 
 								 Compiler->Constant(0.00001f));
 
 	return Compiler->Lerp(IndexB, Overlay, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXOverlay::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.f);
+	MIR::FValueRef Two = Em.ConstantFloat(2.f);
+	MIR::FValueRef Half = Em.ConstantFloat(0.5f);
+
+	// Screen = 1 - 2*(1-A)*(1-B)
+	MIR::FValueRef ScreenValue = Em.Subtract(One,
+		Em.Multiply(Two, Em.Multiply(Em.Subtract(One, AValue), Em.Subtract(One, BValue))));
+	// MulValue = 2*A*B
+	MIR::FValueRef MulValue = Em.Multiply(Em.Multiply(Two, AValue), BValue);
+
+	// Legacy: If(B, 0.5, Screen, Screen, 2AB, threshold)
+	//   B > 0.5 -> Screen, B == 0.5 -> Screen, B < 0.5 -> 2AB
+	MIR::FValueRef Threshold = Em.ConstantFloat(0.00001f);
+	MIR::FValueRef LessCond = Em.LessThan(BValue, Half);
+	MIR::FValueRef OverlayValue = Em.Branch(LessCond, MulValue, ScreenValue);
+	MIR::FValueRef EqualsCond = Em.LessThanOrEquals(Em.Abs(Em.Subtract(BValue, Half)), Threshold);
+	OverlayValue = Em.Branch(EqualsCond, ScreenValue, OverlayValue);
+
+	Em.Output(0, Em.Lerp(BValue, OverlayValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXOverlay::GetCaption(TArray<FString>& OutCaptions) const

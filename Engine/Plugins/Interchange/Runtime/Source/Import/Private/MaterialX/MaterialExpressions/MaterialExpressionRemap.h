@@ -29,20 +29,21 @@ class UMaterialExpressionMaterialXRemap : public UMaterialExpression
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'MaxDefault1' if not specified"))
 	FExpressionInput TargetHigh;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionClamp, meta = (OverridingInputProperty = "InputLow"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionRemap, meta = (OverridingInputProperty = "InputLow"))
 	float InputLowDefault;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionClamp, meta = (OverridingInputProperty = "InputHigh"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionRemap, meta = (OverridingInputProperty = "InputHigh"))
 	float InputHighDefault;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionClamp, meta = (OverridingInputProperty = "TargetLow"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionRemap, meta = (OverridingInputProperty = "TargetLow"))
 	float TargetLowDefault;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionClamp, meta = (OverridingInputProperty = "TargetHigh"))
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionRemap, meta = (OverridingInputProperty = "TargetHigh"))
 	float TargetHighDefault;
 
 	//~ Begin UMaterialExpressionMaterialX Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 

@@ -2,6 +2,7 @@
 
 #include "MaterialExpressionLuminance.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLuminance)
 
@@ -43,6 +44,15 @@ int32 UMaterialExpressionMaterialXLuminance::Compile(FMaterialCompiler* Compiler
 	}
 
 	return Compiler->Dot(Compiler->ComponentMask(InputIndex, true, true, true, false), LuminanceFactorsIndex);
+}
+
+void UMaterialExpressionMaterialXLuminance::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+
+	MIR::FValueRef FactorsValue = Em.ConstantFloat3({ LuminanceFactors.R, LuminanceFactors.G, LuminanceFactors.B });
+	MIR::FValueRef RgbValue = Em.Swizzle(InputValue, MIR::FSwizzleMask(true, true, true, false));
+	Em.Output(0, Em.Dot(RgbValue, FactorsValue));
 }
 
 void UMaterialExpressionMaterialXLuminance::GetCaption(TArray<FString>& OutCaptions) const
