@@ -2584,20 +2584,17 @@ FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 			}
 	case EWeightEditMode::Mesh:
 		{
-			FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
 			static const TArray<int32> Dummy;
 			const TArray<int32>& SelectedVertices = MeshSelector ? MeshSelector->GetSelectedVertices() : Dummy;
 			if (!SelectedVertices.IsEmpty())
 			{
 				const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
 				const FTransform3d Transform(PreviewMesh->GetTransform());
+				FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
 				for (const int32 VertexID : SelectedVertices)
 				{
 					Bounds.Contain(Transform.TransformPosition(Mesh->GetVertex(VertexID)));
 				}
-			}
-			if (Bounds.MaxDim() > FMathf::ZeroTolerance)
-			{
 				return static_cast<FBox>(Bounds);
 			}
 		}
