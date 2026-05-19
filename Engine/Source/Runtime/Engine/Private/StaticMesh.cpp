@@ -2341,7 +2341,8 @@ void FStaticMeshRayTracingProxy::Serialize(FArchive& Ar, UObject* Owner, FStatic
 ------------------------------------------------------------------------------*/
 
 FStaticMeshRenderData::FStaticMeshRenderData()
-	: bLODsShareStaticLighting(false)
+	: Bounds(ForceInitToZero)
+	, bLODsShareStaticLighting(false)
 	, bHasNaniteFallbackMesh(false)
 	, bReadyForStreaming(false)
 	, NumInlinedLODs(0)
