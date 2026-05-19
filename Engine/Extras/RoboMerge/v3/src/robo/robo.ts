@@ -622,7 +622,9 @@ function shutdown(exitCode: number, logger: ContextualLogger) {
 	// record the exit code
 	let finalExitCode = exitCode || 0;
 
-	robo.stop()
+	if (robo) {
+		robo.stop()
+	}
 
 	// figure out how many stop callbacks to wait for
 	let callCount = 1;
@@ -639,9 +641,11 @@ function shutdown(exitCode: number, logger: ContextualLogger) {
 	}
 
 	// stop all the branch bots
-	for (let graphBot of robo.graphBots.values()) {
-		++callCount;
-		graphBot.stop(callback);
+	if (robo) {
+		for (let graphBot of robo.graphBots.values()) {
+			++callCount;
+			graphBot.stop(callback);
+		}
 	}
 
 	// make sure this gets called at least once (matches starting callCount at 1)
