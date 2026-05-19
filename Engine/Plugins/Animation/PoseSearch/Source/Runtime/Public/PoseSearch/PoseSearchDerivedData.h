@@ -52,6 +52,7 @@ namespace UE::PoseSearch
 		void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 		void OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain);
 		void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+		void OnAssetsPreDelete(TArray<UObject*> const& ObjectsForDelete);
 
 		void Shutdown();
 		void StartQueuedTasks(int32 MaxActiveTasks);
@@ -89,6 +90,7 @@ namespace UE::PoseSearch
 		FDelegateHandle OnPackageReloadedHandle;
 		FDelegateHandle OnPreObjectPropertyChangedHandle;
 		FDelegateHandle OnObjectPropertyChangedHandle;
+		FDelegateHandle OnAssetsPreDeleteHandle;
 
 		// Experimental, this feature might be removed without warning, not for production use
 		FPartialKeyHashes PartialKeyHashes;

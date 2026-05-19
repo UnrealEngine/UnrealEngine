@@ -11,6 +11,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "Editor.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
 #if ENABLE_ANIM_DEBUG
@@ -2340,7 +2341,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 void FPoseSearchDatabaseAsyncCacheTask::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	const EState State = GetState();
-	if (State != EState::Ended && State != EState::Failed)
+	if (State != EState::Ended && State != EState::Failed && State != EState::Cancelled)
 	{
 		if (Database.IsValid())
 		{
@@ -2380,6 +2381,7 @@ FAsyncPoseSearchDatabasesManagement::FAsyncPoseSearchDatabasesManagement()
 	OnPackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnPackageReloaded);
 	OnPreObjectPropertyChangedHandle = FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnPreObjectPropertyChanged);
 	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnObjectPropertyChanged);
+	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete);
 
 	FCoreDelegates::OnPreExit.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::Shutdown);
 }
@@ -2553,6 +2555,44 @@ void FAsyncPoseSearchDatabasesManagement::OnObjectPropertyChanged(UObject* InObj
 	PostModified(InObject, FKeyBuilder::ShouldIncludeFlagsToCheck);
 }
 
+void FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete(TArray<UObject*> const& ObjectsForDelete)
+{
+	ensure(IsInGameThread());
+
+	FScopeLock Lock(&Mutex);
+
+	if (!Tasks.IsEmpty())
+	{
+		TMap<const UObject*, TArray<FPoseSearchDatabaseAsyncCacheTask*>> MappedAsyncCacheTasks;
+		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+		{
+			FPoseSearchDatabaseAsyncCacheTask* AsyncCacheTask = TaskPtr.Get();
+			check(AsyncCacheTask);
+
+			const UPoseSearchDatabase* Database = TaskPtr->GetDatabase();
+			check(Database);
+
+			MappedAsyncCacheTasks.Add(Database).Add(AsyncCacheTask);
+			
+			if (const UObject* NonPackageOuter = GetNonPackageOuter(Database))
+			{
+				MappedAsyncCacheTasks.Add(NonPackageOuter).Add(AsyncCacheTask);
+			}
+		}
+
+		for (UObject* ObjectForDelete : ObjectsForDelete)
+		{
+			if (TArray<FPoseSearchDatabaseAsyncCacheTask*>* AsyncCacheTasks = MappedAsyncCacheTasks.Find(ObjectForDelete))
+			{
+				for (FPoseSearchDatabaseAsyncCacheTask* AsyncCacheTask : *AsyncCacheTasks)
+				{
+					AsyncCacheTask->Cancel();
+				}
+			}
+		}
+	}
+}
+
 void FAsyncPoseSearchDatabasesManagement::Shutdown()
 {
 	FScopeLock Lock(&Mutex);
@@ -2573,6 +2613,9 @@ void FAsyncPoseSearchDatabasesManagement::Shutdown()
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 	OnObjectPropertyChangedHandle.Reset();
+
+	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	OnAssetsPreDeleteHandle.Reset();
 }
 
 void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)

@@ -17,7 +17,7 @@ namespace UE::PoseSearch
 using HashDigestType = FBlake3Hash;
 using HashBuilderType = FBlake3;
 
-static UObject* GetNonPackageOuter(UObject* Object)
+static UObject* GetNonPackageOuter(const UObject* Object)
 {
 	if (UObject* Outer = Object->GetOuter())
 	{
