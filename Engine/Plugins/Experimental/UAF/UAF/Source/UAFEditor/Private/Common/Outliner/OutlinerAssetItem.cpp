@@ -30,6 +30,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SWrapBox.h"
 
 #include "CommonOutlinerMode.h"
 
@@ -135,10 +136,12 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.Padding(0.0f, 0.0f)
-			.AutoWidth()
+			.FillWidth(1.0f)
 			[
-				SAssignNew(ImplementedSharedVariablesHBox, SHorizontalBox)
-				.Clipping(EWidgetClipping::OnDemand)
+				SAssignNew(ImplementedSharedVariablesHBox, SWrapBox)
+				.UseAllottedSize(true)
+				.Orientation(Orient_Horizontal)
+				.InnerSlotPadding(FVector2D(0.0f, 2.0f))
 			]
 
 			+SHorizontalBox::Slot()
@@ -158,14 +161,21 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			{
 				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
 				const FString SharedVariablesAssetPath = SharedVariablesPath.GetAssetPathString();
-				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetPath)).Desaturate(0.4f);
+				const FLinearColor BackgroundColor = [&SharedVariablesAssetPath]() -> FLinearColor
+				{
+					FRandomStream RandomStream(GetTypeHash(SharedVariablesAssetPath));
+					const float Hue = RandomStream.GetFraction() * 360.0f;
+					// Saturation level between 0.35 - 0.8
+					const float Saturation = FMath::Lerp(0.35f, 0.8f, RandomStream.GetFraction());
+					constexpr float Value = 0.2f; 
+					return FLinearColor(Hue, Saturation, Value).HSVToLinearRGB();
+				}();
 
 				const FButtonStyle& CloseButtonStyle = FUAFStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
 				TSharedPtr<SBorder> SharedVariablesBorderWidget;
 				ImplementedSharedVariablesHBox->AddSlot()
 				.VAlign(VAlign_Center)
 				.Padding(2.f, 0.f)
-				.AutoWidth()
 				[
 					SAssignNew(SharedVariablesBorderWidget, SBorder)
 					.BorderImage(FUAFStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
@@ -391,7 +401,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 
 	TWeakPtr<FOutlinerAssetItem> TreeItem;
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
-	TSharedPtr<SHorizontalBox> ImplementedSharedVariablesHBox;
+	TSharedPtr<SWrapBox> ImplementedSharedVariablesHBox;
 };
 
 FOutlinerAssetItem::FOutlinerAssetItem(FSceneOutlinerTreeItemType InType, const FItemData& InItemData)
