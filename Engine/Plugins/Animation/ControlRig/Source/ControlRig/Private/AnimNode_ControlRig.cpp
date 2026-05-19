@@ -142,6 +142,7 @@ void FAnimNode_ControlRig::Update_AnyThread(const FAnimationUpdateContext& Conte
 void FAnimNode_ControlRig::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::Initialize_AnyThread);
 
 	FAnimNode_ControlRigBase::Initialize_AnyThread(Context);
 
@@ -165,6 +166,7 @@ void FAnimNode_ControlRig::Initialize_AnyThread(const FAnimationInitializeContex
 void FAnimNode_ControlRig::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::CacheBones_AnyThread);
 
 	// make sure the inputs on the node are evaluated before propagating the inputs
 	GetEvaluateGraphExposedInputs().Execute(Context);
@@ -210,7 +212,7 @@ void FAnimNode_ControlRig::Evaluate_AnyThread(FPoseContext & Output)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(ControlRig, !IsInGameThread());
 
-	// evaluate 
+	// evaluate
 	FAnimNode_ControlRigBase::Evaluate_AnyThread(Output);
 }
 
@@ -278,6 +280,7 @@ void FAnimNode_ControlRig::SetControlRigClass(TSubclassOf<UControlRig> InControl
 
 bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::UpdateControlRigIfNeeded);
 	FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
 	if (RigSource.IsValid() && RigSource.Get() != nullptr)
 	{
@@ -420,11 +423,13 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *DestPropertyNames[PropIdx].ToString()));
 								}
 
-								if(NewControlElement->Settings.ControlType != OldControlElement->Settings.ControlType)
+								const FControlSettingsTopology& NewControlElementSettings = NewHierarchy->GetControlSettingsTopology(NewControlElement);
+								const FControlSettingsTopology& OldControlElementSettings = OldHierarchy->GetControlSettingsTopology(OldControlElement);
+								if(NewControlElementSettings.ControlType != OldControlElementSettings.ControlType)
 								{
 									static const UEnum* ControlTypeEnum = StaticEnum<ERigControlType>();
-									const FString OldType = ControlTypeEnum->GetDisplayNameTextByValue((int64)OldControlElement->Settings.ControlType).ToString();
-									const FString NewType = ControlTypeEnum->GetDisplayNameTextByValue((int64)NewControlElement->Settings.ControlType).ToString();
+									const FString OldType = ControlTypeEnum->GetDisplayNameTextByValue((int64)OldControlElementSettings.ControlType).ToString();
+									const FString NewType = ControlTypeEnum->GetDisplayNameTextByValue((int64)NewControlElementSettings.ControlType).ToString();
 									static constexpr TCHAR Format[] = TEXT("Control '%s' has the incorrect type (is '%s', expected '%s').");
 									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *DestPropertyNames[PropIdx].ToString(), *NewType, *OldType));
 								}
@@ -501,6 +506,7 @@ void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance,
 
 void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetClass)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRig::InitializeProperties);
 	// Full base override, no Super calling
 
 	// Call helper to setup data

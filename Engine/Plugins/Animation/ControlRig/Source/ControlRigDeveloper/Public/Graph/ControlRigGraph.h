@@ -89,7 +89,7 @@ private:
 	{
         TArray<FRigVMStringWithTag> Names;
 		UE::TScopeLock Lock(InHierarchy->ElementsLock);
-		for (auto Element : *InHierarchy)
+		for (const FRigBaseElement* Element : InHierarchy->GetElements())
 		{
 			if(Element->IsA<T>())
 			{

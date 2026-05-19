@@ -1186,17 +1186,14 @@ void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif
 {
 	using namespace UE::ControlRigEditor;
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-	
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementSelected:
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			FString ModuleOrConnectorName = InHierarchy->GetModuleName(InElement->GetKey());
+			FString ModuleOrConnectorName = InHierarchy->GetModuleName(InSubject.ElementKey);
 
-			if(const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(InElement))
+			if(const FRigConnectorElement* Connector = InHierarchy->Find<FRigConnectorElement>(InSubject.ElementKey))
 			{
 				if(Connector->IsPrimary())
             	{

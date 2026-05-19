@@ -609,7 +609,7 @@ bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 			{
 				// Enter the refresh block when: this is a fresh AnimInstance, OR the rig is not
 				// yet tracked, OR the rig has been re-initialized in place (Runtime Asset recompile).
-				// The last case is specific to Runtime Asset-backed rigs — BP rigs get a new
+				// The last case is specific to Runtime Asset-backed rigs -- BP rigs get a new
 				// UniqueID from reinstancing, so !HasControlRigTrack handles them naturally.
 				if (bWasCreated || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()) || ControlRig->NeedsInstanceInitialization())
 				{
@@ -867,7 +867,8 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 									{
 										if (FRigControlElement* ControlElement = ControlRig->FindControl(Value.Name))
 										{
-											if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+											const FControlSettingsTopology& TopologyControlSettings = RigHierarchy->GetControlSettingsTopology(ControlElement);
+											if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 											{
 												RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, Value.Value);
 											}
@@ -879,7 +880,8 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 									{
 										if (FRigControlElement* ControlElement = ControlRig->FindControl(Value.Name))
 										{
-											switch (ControlElement->Settings.ControlType)
+											const FControlSettingsTopology& TopologyControlSettings = RigHierarchy->GetControlSettingsTopology(ControlElement);
+											switch (TopologyControlSettings.ControlType)
 											{
 											case ERigControlType::Transform:
 												{
@@ -975,12 +977,13 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 		if (UControlRig* ControlRig = Cast<UControlRig>(&Object))
 		{
 			URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-			TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+			TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
 			FRigControlValue Value;
 			
 			for (FRigControlElement* ControlElement : Controls)
 			{
-				switch (ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& TopologyControlSettings = RigHierarchy->GetControlSettingsTopology(ControlElement);
+				switch (TopologyControlSettings.ControlType)
 				{
 					case ERigControlType::Bool:
 					{
@@ -1019,7 +1022,7 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 						SpaceValue.SpaceType = EMovieSceneControlRigSpaceType::Parent;
 						Token.SpaceValues.Add(FControlSpaceAndValue(ControlElement->GetFName(), SpaceValue));
 						FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-						if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+						if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 						{
 							FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
 							Val = FVector3f(Vector.X, Vector.Y, Vector.Z);
@@ -1445,12 +1448,15 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 				{
 					if (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(BoolNameAndValue.ParameterName))
 					{
-						FRigControlElement* RigControl = ControlRig->FindControl(BoolNameAndValue.ParameterName);
-						if (RigControl && RigControl->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-							RigControl->Settings.AnimationType != ERigControlAnimationType::VisualCue
-							&& RigControl->Settings.ControlType == ERigControlType::Bool)
+						if (FRigControlElement* RigControl = ControlRig->FindControl(BoolNameAndValue.ParameterName))
 						{
-							ControlRig->SetControlValue<bool>(BoolNameAndValue.ParameterName, BoolNameAndValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+							const FControlSettingsTopology& RigControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(RigControl);
+							if (RigControlSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+								RigControlSettings.AnimationType != ERigControlAnimationType::VisualCue
+								&& RigControlSettings.ControlType == ERigControlType::Bool)
+							{
+								ControlRig->SetControlValue<bool>(BoolNameAndValue.ParameterName, BoolNameAndValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+							}
 						}
 					}
 				}
@@ -1459,12 +1465,15 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 				{
 					if (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(IntegerNameAndValue.ParameterName))
 					{
-						FRigControlElement* RigControl = ControlRig->FindControl(IntegerNameAndValue.ParameterName);
-						if (RigControl && RigControl->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-							RigControl->Settings.AnimationType != ERigControlAnimationType::VisualCue
-							&& RigControl->Settings.ControlType == ERigControlType::Integer)
+						if (FRigControlElement* RigControl = ControlRig->FindControl(IntegerNameAndValue.ParameterName))
 						{
-							ControlRig->SetControlValue<int32>(IntegerNameAndValue.ParameterName, IntegerNameAndValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+							const FControlSettingsTopology& RigControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(RigControl);
+							if (RigControlSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+								RigControlSettings.AnimationType != ERigControlAnimationType::VisualCue
+								&& RigControlSettings.ControlType == ERigControlType::Integer)
+							{
+								ControlRig->SetControlValue<int32>(IntegerNameAndValue.ParameterName, IntegerNameAndValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+							}
 						}
 					}
 				}
@@ -1655,13 +1664,16 @@ struct TControlRigParameterActuatorFloat : TMovieSceneBlendingActuator<FControlR
 
 		if (ControlRig)
 		{
-			FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-			if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-				ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue
-				&& (ControlElement->Settings.ControlType == ERigControlType::Float || ControlElement->Settings.ControlType == ERigControlType::ScaleFloat))
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 			{
-				const float Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
-				return FControlRigTrackTokenFloat(Val);
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+					ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue
+					&& (ControlElementSettings.ControlType == ERigControlType::Float || ControlElementSettings.ControlType == ERigControlType::ScaleFloat))
+				{
+					const float Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
+					return FControlRigTrackTokenFloat(Val);
+				}
 			}
 
 		}
@@ -1683,12 +1695,15 @@ struct TControlRigParameterActuatorFloat : TMovieSceneBlendingActuator<FControlR
 
 			if (ControlRig && (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(ParameterName)))
 			{
-				FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-				if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-					ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue &&
-					(ControlElement->Settings.ControlType == ERigControlType::Float || ControlElement->Settings.ControlType == ERigControlType::ScaleFloat))
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 				{
-					ControlRig->SetControlValue<float>(ParameterName, InFinalValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+					const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+					if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+						ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue &&
+						(ControlElementSettings.ControlType == ERigControlType::Float || ControlElementSettings.ControlType == ERigControlType::ScaleFloat))
+					{
+						ControlRig->SetControlValue<float>(ParameterName, InFinalValue.Value, true, EControlRigSetKey::Never,bSetupUndo);
+					}
 				}
 			}
 
@@ -1729,13 +1744,16 @@ struct TControlRigParameterActuatorVector2D : TMovieSceneBlendingActuator<FContr
 
 		if (ControlRig)
 		{
-			FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-			if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-				ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue
-				&& (ControlElement->Settings.ControlType == ERigControlType::Vector2D))
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 			{
-				FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-				return FControlRigTrackTokenVector2D(FVector2D(Val.X, Val.Y));
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+					ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue
+					&& (ControlElementSettings.ControlType == ERigControlType::Vector2D))
+				{
+					FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
+					return FControlRigTrackTokenVector2D(FVector2D(Val.X, Val.Y));
+				}
 			}
 		}
 		return FControlRigTrackTokenVector2D();
@@ -1757,13 +1775,16 @@ struct TControlRigParameterActuatorVector2D : TMovieSceneBlendingActuator<FContr
 
 			if (ControlRig && (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(ParameterName)))
 			{
-				FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-				if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-					ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue
-					&& (ControlElement->Settings.ControlType == ERigControlType::Vector2D))
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 				{
-					const FVector3f Value(InFinalValue.Value.X, InFinalValue.Value.Y, 0.f);
-					ControlRig->SetControlValue<FVector3f>(ParameterName, Value, true, EControlRigSetKey::Never,bSetupUndo);
+					const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+					if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+						ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue
+						&& (ControlElementSettings.ControlType == ERigControlType::Vector2D))
+					{
+						const FVector3f Value(InFinalValue.Value.X, InFinalValue.Value.Y, 0.f);
+						ControlRig->SetControlValue<FVector3f>(ParameterName, Value, true, EControlRigSetKey::Never,bSetupUndo);
+					}
 				}
 			}
 
@@ -1802,19 +1823,21 @@ struct TControlRigParameterActuatorVector : TMovieSceneBlendingActuator<FControl
 
 		if (ControlRig)
 		{
-			FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-			
-			if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-				ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue
-				&& (ControlElement->Settings.ControlType == ERigControlType::Position || ControlElement->Settings.ControlType == ERigControlType::Scale || ControlElement->Settings.ControlType == ERigControlType::Rotator))
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 			{
-				FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-				if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+					ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue
+					&& (ControlElementSettings.ControlType == ERigControlType::Position || ControlElementSettings.ControlType == ERigControlType::Scale || ControlElementSettings.ControlType == ERigControlType::Rotator))
 				{
-					FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
-					Val = FVector3f(Vector.X, Vector.Y, Vector.Z);
+					FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
+					if (ControlElementSettings.ControlType == ERigControlType::Rotator)
+					{
+						FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
+						Val = FVector3f(Vector.X, Vector.Y, Vector.Z);
+					}
+					return FControlRigTrackTokenVector((FVector)Val);
 				}
-				return FControlRigTrackTokenVector((FVector)Val);
 			}
 		}
 		return FControlRigTrackTokenVector();
@@ -1834,22 +1857,25 @@ struct TControlRigParameterActuatorVector : TMovieSceneBlendingActuator<FControl
 
 			if (ControlRig && (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(ParameterName)))
 			{
-				FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-				if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-					ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue
-					&& (ControlElement->Settings.ControlType == ERigControlType::Position || ControlElement->Settings.ControlType == ERigControlType::Scale || ControlElement->Settings.ControlType == ERigControlType::Rotator))
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 				{
-					if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Rotator)
+					const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+					if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+						ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue
+						&& (ControlElementSettings.ControlType == ERigControlType::Position || ControlElementSettings.ControlType == ERigControlType::Scale || ControlElementSettings.ControlType == ERigControlType::Rotator))
 					{
-						URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-						const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, InFinalValue.Value));
+						if (ControlElementSettings.ControlType == ERigControlType::Rotator)
+						{
+							URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+							const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, InFinalValue.Value));
 						
-						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, InFinalValue.Value);
-						ControlRig->SetControlValue<FRotator>(ParameterName, Rotator, true, EControlRigSetKey::Never, bSetupUndo);
-					}
-					else
-					{
-						ControlRig->SetControlValue<FVector3f>(ParameterName, (FVector3f)InFinalValue.Value, true, EControlRigSetKey::Never, bSetupUndo);
+							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, InFinalValue.Value);
+							ControlRig->SetControlValue<FRotator>(ParameterName, Rotator, true, EControlRigSetKey::Never, bSetupUndo);
+						}
+						else
+						{
+							ControlRig->SetControlValue<FVector3f>(ParameterName, (FVector3f)InFinalValue.Value, true, EControlRigSetKey::Never, bSetupUndo);
+						}
 					}
 				}
 			}
@@ -1890,33 +1916,37 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 		if (ControlRig && Section && (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(ParameterName)))
 		{
 			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-			FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-			if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-				ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue)
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 			{
-				if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Transform)
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+					ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue)
 				{
-					const FTransform Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();
-					FEulerTransform EulerTransform(Val);
-					FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
-					EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
-					return FControlRigTrackTokenTransform(EulerTransform);
-				}
-				else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
-				{
-					FTransformNoScale ValNoScale = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
-					FTransform Val = ValNoScale;
-					FEulerTransform EulerTransform(Val);
-					FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
-					EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
-					return FControlRigTrackTokenTransform(EulerTransform);
-				}
-				else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
-				{
-					FEulerTransform EulerTransform = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
-					FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
-					EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
-					return FControlRigTrackTokenTransform(EulerTransform);
+					const ERigControlType ControlType = ControlElementSettings.ControlType;
+					if (ControlType == ERigControlType::Transform)
+					{
+						const FTransform Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();
+						FEulerTransform EulerTransform(Val);
+						FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
+						EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
+						return FControlRigTrackTokenTransform(EulerTransform);
+					}
+					else if (ControlType == ERigControlType::TransformNoScale)
+					{
+						FTransformNoScale ValNoScale = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
+						FTransform Val = ValNoScale;
+						FEulerTransform EulerTransform(Val);
+						FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
+						EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
+						return FControlRigTrackTokenTransform(EulerTransform);
+					}
+					else if (ControlType == ERigControlType::EulerTransform)
+					{
+						FEulerTransform EulerTransform = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
+						FVector Vector = ControlRig->GetControlSpecifiedEulerAngle(ControlElement);
+						EulerTransform.Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
+						return FControlRigTrackTokenTransform(EulerTransform);
+					}
 				}
 			}
 		}
@@ -1946,33 +1976,37 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 			if (ControlRig && (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(ParameterName)))
 			{
 				URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-				FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
-				if (ControlElement && ControlElement->Settings.AnimationType != ERigControlAnimationType::ProxyControl &&
-					ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue)
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName))
 				{
-					if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Transform)
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if (ControlElementSettings.AnimationType != ERigControlAnimationType::ProxyControl &&
+						ControlElementSettings.AnimationType != ERigControlAnimationType::VisualCue)
 					{
-						FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
-						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-						ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ParameterName, InFinalValue.Value.ToFTransform(), true, EControlRigSetKey::Never, bSetupUndo);
-					}
-					else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
-					{
-						const FTransformNoScale NoScale = InFinalValue.Value.ToFTransform();
-						FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
-						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-						ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ParameterName, NoScale, true, EControlRigSetKey::Never, bSetupUndo);
-					}
-					else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
-					{
-						FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
-						FQuat Quat = Hierarchy->GetControlQuaternion(ControlElement, EulerAngle);
-						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-						FRotator UERotator(Quat);
-						FEulerTransform Transform = InFinalValue.Value;
-						Transform.Rotation = UERotator;
-						ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ParameterName, Transform, true, EControlRigSetKey::Never, bSetupUndo);	
-						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+						const ERigControlType ControlType = ControlElementSettings.ControlType;
+						if (ControlType == ERigControlType::Transform)
+						{
+							FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
+							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+							ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ParameterName, InFinalValue.Value.ToFTransform(), true, EControlRigSetKey::Never, bSetupUndo);
+						}
+						else if (ControlType == ERigControlType::TransformNoScale)
+						{
+							const FTransformNoScale NoScale = InFinalValue.Value.ToFTransform();
+							FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
+							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+							ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ParameterName, NoScale, true, EControlRigSetKey::Never, bSetupUndo);
+						}
+						else if (ControlType == ERigControlType::EulerTransform)
+						{
+							FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
+							FQuat Quat = Hierarchy->GetControlQuaternion(ControlElement, EulerAngle);
+							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+							FRotator UERotator(Quat);
+							FEulerTransform Transform = InFinalValue.Value;
+							Transform.Rotation = UERotator;
+							ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ParameterName, Transform, true, EControlRigSetKey::Never, bSetupUndo);
+							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+						}
 					}
 				}
 			}

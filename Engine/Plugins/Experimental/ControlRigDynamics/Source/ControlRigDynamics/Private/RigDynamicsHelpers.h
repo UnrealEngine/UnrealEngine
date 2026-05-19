@@ -146,17 +146,19 @@ inline const FRigDynamicsConeLimitComponent* GetConeLimit(
 inline FTransform GetGlobalTransform(const URigHierarchy& Hierarchy, const FRigBaseComponent& Component)
 {
 	// Since all components are owned, they must have an element
-	check(Component.GetElement());
-	return Hierarchy.GetGlobalTransform(Component.GetElement()->GetIndex());
+	const int32 ElementIndex = Hierarchy.GetIndex(Component.GetElementKey());
+	check(ElementIndex != INDEX_NONE);
+	return Hierarchy.GetGlobalTransform(ElementIndex);
 }
 
 //======================================================================================================================
-// Gets the location from the element that owns this component. 
+// Gets the location from the element that owns this component.
 inline FVector GetGlobalLocation(const URigHierarchy& Hierarchy, const FRigBaseComponent& Component)
 {
 	// Since all components are owned, they must have an element
-	check(Component.GetElement());
-	return Hierarchy.GetGlobalTransform(Component.GetElement()->GetIndex()).GetLocation();
+	const int32 ElementIndex = Hierarchy.GetIndex(Component.GetElementKey());
+	check(ElementIndex != INDEX_NONE);
+	return Hierarchy.GetGlobalTransform(ElementIndex).GetLocation();
 }
 
 //======================================================================================================================

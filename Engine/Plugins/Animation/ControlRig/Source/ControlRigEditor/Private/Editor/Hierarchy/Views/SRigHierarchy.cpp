@@ -195,7 +195,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 	];
 
 	bIsChangingRigHierarchy = false;
-	LastHierarchyHash = INDEX_NONE;
+	LastHierarchyVersion = TNumericLimits<uint32>::Max();
 	bIsConstructionEventRunning = false;
 	
 	RefreshTreeView();
@@ -722,12 +722,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
-	if(InElement)
+	if(InSubject.ElementKey.IsValid())
 	{
-		if(InElement->IsTypeOf(ERigElementType::Curve))
+		if(InSubject.ElementKey.IsTypeOf(ERigElementType::Curve))
 		{
 			return;
 		}
@@ -737,9 +734,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 	{
 		case ERigHierarchyNotification::ElementAdded:
 		{
-			if(InElement)
+			if(const FRigBaseElement* Element = InHierarchy->Find(InSubject.ElementKey))
 			{
-				if(TreeView->AddElement(InElement))
+				if(TreeView->AddElement(Element))
 				{
 					RefreshTreeView(false);
 				}
@@ -748,9 +745,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ElementRemoved:
 		{
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				if(TreeView->RemoveElement(InElement->GetKey()))
+				if(TreeView->RemoveElement(InSubject.ElementKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -759,9 +756,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentAdded:
 		{
-			if(InComponent)
+			if(const FRigBaseComponent* Component = InHierarchy->FindComponent(InSubject.ComponentKey))
 			{
-				if(TreeView->AddComponent(InComponent))
+				if(TreeView->AddComponent(Component))
 				{
 					RefreshTreeView(false);
 				}
@@ -770,9 +767,9 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentRemoved:
 		{
-			if(InComponent)
+			if(InSubject.ComponentKey.Name != NAME_None)
 			{
-				if(TreeView->RemoveElement(InComponent->GetKey()))
+				if(TreeView->RemoveElement(InSubject.ComponentKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -782,10 +779,10 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::ParentChanged:
 		{
 			check(InHierarchy);
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				const FRigElementKey ParentKey = InHierarchy->GetFirstParent(InElement->GetKey());
-				if(TreeView->ReparentElement(InElement->GetKey(), ParentKey))
+				const FRigElementKey ParentKey = InHierarchy->GetFirstParent(InSubject.ElementKey);
+				if(TreeView->ReparentElement(InSubject.ElementKey, ParentKey))
 				{
 					RefreshTreeView(false);
 				}
@@ -796,12 +793,12 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		{
 			if(URigHierarchy* Hierarchy = GetHierarchy())
 			{
-				if(InElement)
+				if(InSubject.ElementKey.IsValid())
 				{
-					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
+					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InSubject.ElementKey);
 					if(ParentWeights.Num() > 0)
 					{
-						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
+						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InSubject.ElementKey);
 						check(ParentKeys.Num() == ParentWeights.Num());
 						for(int32 ParentIndex=0;ParentIndex<ParentKeys.Num();ParentIndex++)
 						{
@@ -810,7 +807,7 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 								continue;
 							}
 
-							if(TreeView->ReparentElement(InElement->GetKey(), ParentKeys[ParentIndex]))
+							if(TreeView->ReparentElement(InSubject.ElementKey, ParentKeys[ParentIndex]))
 							{
 								RefreshTreeView(false);
 							}
@@ -835,17 +832,17 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::ComponentSelected:
 		case ERigHierarchyNotification::ComponentDeselected:
 		{
-			if(InElement || InComponent)
+			const bool bIsComponent = InSubject.ComponentKey.Name != NAME_None;
+			if(InSubject.ElementKey.IsValid() || bIsComponent)
 			{
 				const bool bSelected =
-					(InNotif == ERigHierarchyNotification::ElementSelected) || 
-					(InNotif == ERigHierarchyNotification::ComponentSelected);;
+					(InNotif == ERigHierarchyNotification::ElementSelected) ||
+					(InNotif == ERigHierarchyNotification::ComponentSelected);
 
-				const FRigHierarchyKey Key =
-					InElement ?
-					FRigHierarchyKey(InElement->GetKey()) :
-					FRigHierarchyKey(InComponent->GetKey()) ;
-					
+				const FRigHierarchyKey Key = bIsComponent
+					? FRigHierarchyKey(InSubject.ComponentKey)
+					: FRigHierarchyKey(InSubject.ElementKey);
+
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
 					TSharedPtr<FRigHierarchyTreeElement> Found = TreeView->FindElement(Key, TreeView->RootElements[RootIndex]);
@@ -877,14 +874,15 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::SocketColorChanged:
 		{
 			// update color and other settings of the item
-			if(InElement && (
-				(InElement->GetType() == ERigElementType::Control) ||
-				(InElement->GetType() == ERigElementType::Connector) ||
-				(InElement->GetType() == ERigElementType::Socket)))
+			const ERigElementType ElementType = InSubject.ElementKey.Type;
+			if(InSubject.ElementKey.IsValid() && (
+				(ElementType == ERigElementType::Control) ||
+				(ElementType == ERigElementType::Connector) ||
+				(ElementType == ERigElementType::Socket)))
 			{
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
-					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InElement->GetKey(), TreeView->RootElements[RootIndex]);
+					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InSubject.ElementKey, TreeView->RootElements[RootIndex]);
 					if (TreeElement.IsValid())
 					{
 						const FRigHierarchyTreeDisplaySettings& Settings = TreeView->GetRigTreeDelegates().GetDisplaySettings();
@@ -896,11 +894,11 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		}
 		case ERigHierarchyNotification::ComponentContentChanged:
 		{
-			if(InComponent)
+			if(InSubject.ComponentKey.Name != NAME_None)
 			{
 				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
 				{
-					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InComponent->GetKey(), TreeView->RootElements[RootIndex]);
+					TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(InSubject.ComponentKey, TreeView->RootElements[RootIndex]);
 					if (TreeElement.IsValid())
 					{
 						const FRigHierarchyTreeDisplaySettings& Settings = TreeView->GetRigTreeDelegates().GetDisplaySettings();
@@ -939,24 +937,15 @@ void SRigHierarchy::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNo
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	if(IsInGameThread())
 	{
 		OnHierarchyModified(InNotif, InHierarchy, InSubject);
 	}
 	else
 	{
-		FRigElementKey Key;
-		if(InElement)
-		{
-			Key = InElement->GetKey();
-		}
-
 		TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key = InSubject.ElementKey]()
         {
             if(!WeakHierarchy.IsValid())
             {
@@ -966,7 +955,7 @@ void SRigHierarchy::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNo
             {
 	            OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
             }
-			
+
         });
 	}
 }
@@ -1065,7 +1054,7 @@ void SRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 		ControlRig->OnPreConstructionForUI_AnyThread().AddSP(this, &SRigHierarchy::OnPreConstruction_AnyThread);
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().AddSP(this, &SRigHierarchy::OnPostConstruction_AnyThread);
-		LastHierarchyHash = INDEX_NONE;
+		LastHierarchyVersion = TNumericLimits<uint32>::Max();
 	}
 
 	RefreshTreeView();
@@ -1091,13 +1080,10 @@ void SRigHierarchy::OnPostConstruction_AnyThread(UControlRig* InRig, const FName
 	bIsConstructionEventRunning = false;
 
 	const URigHierarchy* Hierarchy = InRig->GetHierarchy();
-	const int32 HierarchyHash = HashCombine(
-		Hierarchy->GetTopologyHash(false),
-		InRig->ElementKeyRedirector.GetHash());
-
-	if(LastHierarchyHash != HierarchyHash)
+	const uint32 HierarchyVersion = Hierarchy->GetTopologyVersion();
+	if(LastHierarchyVersion != HierarchyVersion)
 	{
-		LastHierarchyHash = HierarchyHash;
+		LastHierarchyVersion = HierarchyVersion;
 		
 		auto Task = [this]()
 		{
@@ -2325,7 +2311,7 @@ void SRigHierarchy::HandleDeleteItem()
 				{
 					if (FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(SelectedKey.GetElement()))
 					{
-						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
+						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->HasParent())
 						{
 							if (!bConfirmedByUser)
 							{
@@ -2549,7 +2535,7 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 							}
 						}
 
-						const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors(false);
+						const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectorElements();
 						const bool bIsPrimary = !Connectors.ContainsByPredicate([](const FRigConnectorElement* Connector) { return Connector->IsPrimary(); });
 						
 						FRigConnectorSettings Settings;
@@ -2755,7 +2741,8 @@ bool SRigHierarchy::CanRenameItem() const
 				{
 					if(FRigControlElement* ControlElement = DebuggedHierarchy->Find<FRigControlElement>(Key.GetElement()))
 					{
-						if(ControlElement->Settings.bIsTransientControl)
+						const FControlSettingsTopology& ControlElementSettings = DebuggedHierarchy->GetControlSettingsTopology(ControlElement);
+						if(ControlElementSettings.bIsTransientControl)
 						{
 							return false;
 						}
@@ -2988,7 +2975,7 @@ URigHierarchy* SRigHierarchy::GetDefaultHierarchy() const
 
 FName SRigHierarchy::CreateUniqueName(const FName& InBaseName, ERigElementType InElementType) const
 {
-	return GetHierarchy()->GetSafeNewName(InBaseName, InElementType);
+	return GetHierarchy()->GetSafeNewName(FRigName(InBaseName), InElementType);
 }
 
 void SRigHierarchy::PostRedo(bool bSuccess) 
@@ -3476,7 +3463,7 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 					if(TargetItem.IsValid() && !ModuleName.IsNone())
 					{
 						FRigElementKey PrimaryConnectorKey;
-						TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetElementsOfType<FRigConnectorElement>();
+						TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectorElements();
 
 						const FString ModuleNameString = ModuleName.ToString();
 						for (FRigConnectorElement* Connector : Connectors)
@@ -3931,7 +3918,8 @@ void SRigHierarchy::HandleZeroControlShape()
 			}
 			if (FRigControlElement* ControlElement = DebuggedHierarchy->Find<FRigControlElement>(SelectedItem->Key.GetElement()))
 			{
-				if (!ControlElement->Settings.SupportsShape())
+				const FControlSettingsTopology& ControlElementSettings = DebuggedHierarchy->GetControlSettingsTopology(ControlElement);
+				if (!ControlElementSettings.SupportsShape())
 				{
 					continue;
 				}
@@ -4313,7 +4301,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 				{
 					if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(DraggedKey.GetElement()))
 					{
-						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
+						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->HasParent())
 						{
 							FText ConfirmText = bMatchTransforms ?
 								LOCTEXT("ConfirmMatchTransform", "Matching transforms of imported(white) bones can cause issues with animation - are you sure ?") :

@@ -40,7 +40,7 @@ TPair<const FChannelMapInfo*, int32> FControlRigSequencerHelpers::GetInfoAndNumF
 		return 0;
 	};
 
-	const int32 NumFloatChannels = ControlElement ? GetNumFloatChannels(ControlElement->Settings.ControlType) : 0;
+	const int32 NumFloatChannels = ControlElement ? GetNumFloatChannels(InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType) : 0;
 	const FChannelMapInfo* ChannelInfo = InSection ? InSection->ControlChannelMap.Find(InControlName) : nullptr;
 
 	return { ChannelInfo, NumFloatChannels };
@@ -89,7 +89,9 @@ TArrayView<FMovieSceneBoolChannel*> FControlRigSequencerHelpers::GetBoolChannels
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Bool)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
@@ -121,7 +123,8 @@ TArrayView<FMovieSceneByteChannel*> FControlRigSequencerHelpers::GetByteChannels
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Integer && ControlElement->Settings.ControlEnum)
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Integer && ControlSettings.ControlEnum)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
@@ -151,7 +154,8 @@ TArrayView<FMovieSceneIntegerChannel*> FControlRigSequencerHelpers::GetIntegerCh
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Integer && ControlElement->Settings.ControlEnum == nullptr)
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Integer && ControlSettings.ControlEnum == nullptr)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;

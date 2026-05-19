@@ -48,4 +48,11 @@ class INodeMappingProviderInterface
 
 	/** Returns nodes that needs for them to map */
 	virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const = 0;
+	virtual TArray<FName> GetMappableNodeNames() const
+	{
+		TArray<FName> OutNames;
+		TArray<FNodeItem> OutNodeItems;
+		GetMappableNodeData(OutNames, OutNodeItems);
+		return OutNames;
+	}
 };

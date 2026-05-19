@@ -46,23 +46,26 @@ bool UAnimDetailsProxyEnum::PropertyIsOnProxy(const FProperty* Property, const F
 
 void UAnimDetailsProxyEnum::AdoptValues(const ERigControlValueType RigControlValueType)
 {
-	UControlRig* ControlRig = GetControlRig();
-	FRigControlElement* ControlElement = GetControlElement();
-	if (ControlRig &&
-		ControlElement &&
-		ControlElement->Settings.ControlEnum)
+	if (UControlRig* ControlRig = GetControlRig())
 	{
-		UEnum& EnumType = *ControlElement->Settings.ControlEnum;
+		if (FRigControlElement* ControlElement = GetControlElement())
+		{
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (ControlElementSettings.ControlEnum)
+			{
+				UEnum& EnumType = *ControlElementSettings.ControlEnum;
 
-		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+				const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
 
-		FAnimDetailsEnum EnumValue;
-		EnumValue.EnumType = &EnumType;
-		EnumValue.EnumIndex = ControlValue.Get<int32>();
+				FAnimDetailsEnum EnumValue;
+				EnumValue.EnumType = &EnumType;
+				EnumValue.EnumIndex = ControlValue.Get<int32>();
 
-		constexpr const TCHAR* PropertyName = TEXT("Enum");
-		FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
-		Binding.CallFunction<FAnimDetailsEnum>(*this, EnumValue);
+				constexpr const TCHAR* PropertyName = TEXT("Enum");
+				FTrackInstancePropertyBindings Binding(PropertyName, PropertyName);
+				Binding.CallFunction<FAnimDetailsEnum>(*this, EnumValue);
+			}
+		}
 	}
 
 	// Not implemented for sequencer items (altho they have an enum type @todo)

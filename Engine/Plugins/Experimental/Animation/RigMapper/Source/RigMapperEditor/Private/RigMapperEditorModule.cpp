@@ -733,15 +733,15 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 			{
 				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
 
-				for (FRigControlElement* Control : Hierarchy->GetControls())
+				for (FRigControlElement* Control : Hierarchy->GetControlElements())
 				{
-					if (Control->Settings.ControlType == ERigControlType::Float)
+					if (Hierarchy->GetControlType(Control) == ERigControlType::Float)
 					{
 						OutCurveNames.Add(Control->GetFName());
 					}
 				}
 
-				for (FRigCurveElement* Curve : Hierarchy->GetCurves())
+				for (FRigCurveElement* Curve : Hierarchy->GetCurveElements())
 				{
 					OutCurveNames.Add(Curve->GetFName());
 				}

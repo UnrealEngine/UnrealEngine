@@ -71,7 +71,8 @@ namespace UE::ControlRigEditor
 
 			const TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlName, Section);
 
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlSettings.ControlType)
 			{
 			case ERigControlType::Float:
 			case ERigControlType::ScaleFloat:
@@ -253,7 +254,8 @@ namespace UE::ControlRigEditor
 				return SectionKeyedStatus;
 			}
 			
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& TopologyControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (TopologyControlSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -384,7 +386,8 @@ namespace UE::ControlRigEditor
 
 			Section->Modify();
 
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -734,7 +737,8 @@ void UAnimDetailsProxyBase::SetControlFromControlRig(UControlRig* InControlRig, 
 
 		// Test if this yields a valid proxy
 		const FRigControlElement* ControlElement = GetControlElement();
-		const bool bValidControlElement = ControlElement && GetSupportedControlTypes().Contains(ControlElement->Settings.ControlType);
+		const bool bValidControlElement = ControlElement &&
+			GetSupportedControlTypes().Contains(Hierarchy->GetControlSettingsTopology(ControlElement).ControlType);
 		
 		if (!ensureMsgf(bValidControlElement, TEXT("Created invalid anim details proxy, control element is invalid, or control type does not match proxy type")))
 		{
@@ -1016,8 +1020,12 @@ void UAnimDetailsProxyBase::UpdateOverrideableProperties()
 {
 	if(const FRigControlElement* ControlElement = GetControlElement())
 	{
-		DisplayName = ControlElement->GetDisplayName().ToString();
-		Shape.ConfigureFrom(ControlElement, ControlElement->Settings);
+		if (const URigHierarchy* Hierarchy = WeakControlRig.IsValid() ? WeakControlRig->GetHierarchy() : nullptr)
+		{
+			const FRigControlSettings ControlSettings = Hierarchy->MakeControlSettings(ControlElement);
+			DisplayName = ControlElement->GetDisplayName().ToString();
+			Shape.ConfigureFrom(Hierarchy, ControlElement, ControlSettings);
+		}
 	}
 }
 

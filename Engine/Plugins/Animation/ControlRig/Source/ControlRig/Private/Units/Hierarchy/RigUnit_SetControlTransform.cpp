@@ -181,7 +181,9 @@ FRigUnit_SetControlVector_Execute()
 		const FRigElementKey Key(Control, ERigElementType::Control);
 		if (CachedControlIndex.UpdateCache(Key, Hierarchy))
 		{
-			const ERigControlType ControlType = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex)->Settings.ControlType;
+			const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+			const ERigControlType ControlType = ControlElementSettings.ControlType;
 			
 			FTransform Transform = FTransform::Identity;
 			if (Space == ERigVMTransformSpace::GlobalSpace)

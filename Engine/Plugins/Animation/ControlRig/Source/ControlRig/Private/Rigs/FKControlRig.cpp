@@ -215,30 +215,33 @@ bool UFKControlRig::Execute_Internal(const FName& InEventName)
 			const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
 			const int32 ControlIndex = GetHierarchy()->GetIndex(ControlKey);
 			
-			switch (ApplyMode)
+			if (ControlIndex != INDEX_NONE)
 			{
-				case EControlRigFKRigExecuteMode::Replace:
-				case EControlRigFKRigExecuteMode::Additive:
+				switch (ApplyMode)
 				{
-					// during inversion we assume Replace Mode
-					FRigControlElement* Control = GetHierarchy()->GetChecked<FRigControlElement>(ControlIndex);
-					const FTransform Offset = GetHierarchy()->GetControlOffsetTransform(Control, ERigTransformType::InitialLocal);
-					const FTransform Current = GetHierarchy()->GetTransform(BoneElement, ERigTransformType::CurrentLocal);
-			
-					FTransform Transform = Current.GetRelativeTransform(Offset);
-					Transform.NormalizeRotation();
+					case EControlRigFKRigExecuteMode::Replace:
+					case EControlRigFKRigExecuteMode::Additive:
+					{
+						// during inversion we assume Replace Mode
+						FRigControlElement* Control = GetHierarchy()->GetChecked<FRigControlElement>(ControlIndex);
+						const FTransform Offset = GetHierarchy()->GetControlOffsetTransform(Control, ERigTransformType::InitialLocal);
+						const FTransform Current = GetHierarchy()->GetTransform(BoneElement, ERigTransformType::CurrentLocal);
+				
+						FTransform Transform = Current.GetRelativeTransform(Offset);
+						Transform.NormalizeRotation();
 
-					SetControlValue(ControlName, FRigControlValue::Make(FEulerTransform(Transform)), bNotify, Context, bSetupUndo, false, true);
-					break;
-				}
+						SetControlValue(ControlName, FRigControlValue::Make(FEulerTransform(Transform)), bNotify, Context, bSetupUndo, false, true);
+						break;
+					}
 
-				case EControlRigFKRigExecuteMode::Direct:
-				{
-					FTransform Transform = GetHierarchy()->GetTransform(BoneElement, ERigTransformType::CurrentLocal);
-					Transform.NormalizeRotation();
-					SetControlValue(ControlName, FRigControlValue::Make(FEulerTransform(Transform)), bNotify, Context, bSetupUndo, false, true);
+					case EControlRigFKRigExecuteMode::Direct:
+					{
+						FTransform Transform = GetHierarchy()->GetTransform(BoneElement, ERigTransformType::CurrentLocal);
+						Transform.NormalizeRotation();
+						SetControlValue(ControlName, FRigControlValue::Make(FEulerTransform(Transform)), bNotify, Context, bSetupUndo, false, true);
 
-					break;
+						break;
+					}
 				}
 			}
 
@@ -250,9 +253,11 @@ bool UFKControlRig::Execute_Internal(const FName& InEventName)
 			const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
 			const int32 ControlIndex = GetHierarchy()->GetIndex(ControlKey);
 
-			const float CurveValue = GetHierarchy()->GetCurveValue(CurveElement);
-			SetControlValue(ControlName, FRigControlValue::Make(CurveValue), bNotify, Context, bSetupUndo);
-
+			if (ControlIndex != INDEX_NONE)
+			{
+				const float CurveValue = GetHierarchy()->GetCurveValue(CurveElement);
+				SetControlValue(ControlName, FRigControlValue::Make(CurveValue), bNotify, Context, bSetupUndo);
+			}
 			return true;
 		});
 	}
@@ -360,7 +365,37 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 {
 	PostInitInstanceIfRequired();
 
-	GetHierarchy()->Reset();
+	const TArray<FMeshBoneInfo>& BoneInfos = InReferenceSkeleton.GetRefBoneInfo();
+	const int32 NumSkeletonBones = BoneInfos.Num();
+	const int32 NumSkeletonCurves = (InitializationOptions.bImportCurves && InSkeleton != nullptr)
+		? InSkeleton->GetNumCurveMetaData() : 0;
+
+	// Bone-element count: ImportBones imports every bone in BoneInfos regardless of the
+	// InitializationOptions.BoneNames filter (BoneNames only restricts which bones get a control).
+	const int32 NumHintBones = NumSkeletonBones;
+
+	// Curve-element count: curves are added only inside the bGenerateCurveControls block.
+	// CurveNames overrides skeleton curves when non-empty.
+	const int32 NumHintCurves = InitializationOptions.bGenerateCurveControls
+		? (InitializationOptions.CurveNames.Num() > 0
+			? InitializationOptions.CurveNames.Num()
+			: NumSkeletonCurves)
+		: 0;
+
+	// Bone-control count: when bGenerateBoneControls is on, BoneNames limits the count if set.
+	// When off, reserve NumSkeletonBones so AnimSequencerController can add up to that many on demand.
+	const int32 NumHintBoneControls = InitializationOptions.bGenerateBoneControls
+		? (InitializationOptions.BoneNames.Num() > 0
+			? InitializationOptions.BoneNames.Num()
+			: NumSkeletonBones)
+		: NumSkeletonBones;
+
+	// Curve controls are 1:1 with imported curve elements.
+	const int32 NumHintControls = NumHintBoneControls + NumHintCurves;
+
+	const FRigHierarchyElementsInfo ElementsInfo(NumHintBones, NumHintCurves, NumHintControls);
+	GetHierarchy()->Reset(ElementsInfo);
+
 	if (URigHierarchyController* Controller = GetHierarchy()->GetController(true))
 	{
 		// determine the max element name length
@@ -377,14 +412,15 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 			});
 		}
 
-		const TArray<FMeshBoneInfo> BoneInfos = InReferenceSkeleton.GetRefBoneInfo();
 		for (const FMeshBoneInfo& BoneInfo : BoneInfos)
 		{
 			MaxElementName = FMath::Max<int32>(MaxElementName, BoneInfo.Name.GetStringLength() + 8 ); // _CONTROL suffix  
 		}
 		GetHierarchy()->SetMaxNameLength(MaxElementName);
 		
-		Controller->ImportBones(InReferenceSkeleton, NAME_None, false, false, true, false);
+		
+		const TArray<FTransform>& BoneTransforms = InReferenceSkeleton.GetRefBonePose();
+		Controller->ImportBones(BoneInfos, BoneTransforms, NAME_None, false, false, true, false);
 
 		if (InitializationOptions.bGenerateCurveControls)
 		{
@@ -447,6 +483,8 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 		
 		if (InitializationOptions.bGenerateCurveControls)
 		{
+			FRigHierarchyStorage& HierarchyStorage = GetHierarchy()->GetRigHierarchyStorage();
+
 			GetHierarchy()->ForEach<FRigCurveElement>([&](const FRigCurveElement* CurveElement) -> bool
 			{
 				const FName ControlName = GetControlName(CurveElement->GetFName(), CurveElement->GetType());
@@ -457,7 +495,7 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 
 				const FName DisplayCurveControlName(*(CurveElement->GetFName().ToString() + TEXT(" Curve")));
 				Settings.DisplayName = DisplayCurveControlName;
-				Controller->AddControl(ControlName, FRigElementKey(), Settings, FRigControlValue::Make(CurveElement->Get()), FTransform::Identity, FTransform::Identity, false);
+				Controller->AddControl(ControlName, FRigElementKey(), Settings, FRigControlValue::Make(CurveElement->Get(HierarchyStorage)), FTransform::Identity, FTransform::Identity, false);
 				
 				return true;
 			});
@@ -553,11 +591,12 @@ void UFKControlRig::SetApplyMode(EControlRigFKRigExecuteMode InMode)
 
 			Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 				{
 					SetControlValue<FEulerTransform>(ControlElement->GetFName(), FEulerTransform::Identity, true, Context, bSetupUndo);
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::Float)
+				else if (TopologyControlSettings.ControlType == ERigControlType::Float)
 				{
 					SetControlValue<float>(ControlElement->GetFName(), 0.f, true, Context, bSetupUndo);
 				}
@@ -573,13 +612,14 @@ void UFKControlRig::SetApplyMode(EControlRigFKRigExecuteMode InMode)
 
 			Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 				{
 					const FRigControlValue::FEulerTransform_Float InitValue =
 						GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Initial).Get<FRigControlValue::FEulerTransform_Float>();
 					SetControlValue<FRigControlValue::FEulerTransform_Float>(ControlElement->GetFName(), InitValue, true, Context, bSetupUndo);
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::Float)
+				else if (TopologyControlSettings.ControlType == ERigControlType::Float)
 				{
 					const float InitValue = GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Initial).Get<float>();
 					SetControlValue<float>(ControlElement->GetFName(), InitValue, true, Context, bSetupUndo);

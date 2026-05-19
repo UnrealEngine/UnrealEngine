@@ -4029,7 +4029,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 		}
 
 		RigJointIndexToRefSkeletonIndex.Reset();
-		for (FRigBoneElement* RigBone : Hierarchy->GetBones())
+		for (const FRigBoneElement* RigBone : Hierarchy->GetBoneElements())
 		{
 			RigJointIndexToRefSkeletonIndex.Add(InRefSkeleton.FindBoneIndex(RigBone->GetFName()));
 		}
@@ -4148,13 +4148,12 @@ bool UnrealToUsd::ConvertControlRigSection(
 	// explaining the situation though.
 	if (InBlendShapeMap && InSkelRoot)
 	{
-		TArray<FRigCurveElement*> CurveElements = InitialHierarchy->GetCurves();
+		const TArray<FRigCurveElement*>& CurveElements = InitialHierarchy->GetCurveElements();
 
 		CurveNames.reserve(CurveElements.Num());
-		for (int32 Index = 0; Index < CurveElements.Num(); ++Index)
+		for (FRigCurveElement* Curve : CurveElements)
 		{
-			FRigCurveElement* Element = CurveElements[Index];
-			const FString& CurveNameString = Element->GetName();
+			const FString& CurveNameString = Curve->GetName();
 
 			CurveNames.push_back(UnrealToUsd::ConvertToken(*CurveNameString).Get());
 		}
@@ -4320,15 +4319,15 @@ bool UnrealToUsd::ConvertControlRigSection(
 
 		// Sadly we have to fetch these each frame as these are regenerated on each evaluation of the Sequencer
 		// (c.f. FControlRigBindingHelper::BindToSequencerInstance, URigHierarchy::CopyHierarchy)
-		TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBones();
+		const TArray<FRigBoneElement*>& BoneElements = Hierarchy->GetBoneElements();
 
 		if (CurvesValuesForTime.size() > 0)
 		{
-			TArray<FRigCurveElement*> CurveElements = Hierarchy->GetCurves();
+			const TArray<FRigCurveElement*>& CurveElements = Hierarchy->GetCurveElements();
 			for (int32 ElementIndex = 0; ElementIndex < CurveElements.Num(); ++ElementIndex)
 			{
-				FRigCurveElement* Element = CurveElements[ElementIndex];
-				CurvesValuesForTime[ElementIndex] = Hierarchy->GetCurveValue(Element);
+				FRigCurveElement* CurveElement = CurveElements[ElementIndex];
+				CurvesValuesForTime[ElementIndex] = Hierarchy->GetCurveValue(CurveElement);
 			}
 
 			BlendShapeWeightsAttr.Set(CurvesValuesForTime, pxr::UsdTimeCode(UsdTimeCode));
@@ -4336,7 +4335,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 
 		for (int32 RigBoneIndex = 0; RigBoneIndex < BoneElements.Num(); ++RigBoneIndex)
 		{
-			FRigBoneElement* El = BoneElements[RigBoneIndex];
+			FRigBoneElement* BoneElement = BoneElements[RigBoneIndex];
 
 			// Our skeleton doesn't have this rig bone
 			int32 RefSkeletonBoneIndex = RigJointIndexToRefSkeletonIndex[RigBoneIndex];
@@ -4345,7 +4344,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 				continue;
 			}
 
-			GlobalUEJointTransformsForFrame[RefSkeletonBoneIndex] = Hierarchy->GetTransform(El, ERigTransformType::CurrentGlobal);
+			GlobalUEJointTransformsForFrame[RefSkeletonBoneIndex] = Hierarchy->GetTransform(BoneElement, ERigTransformType::CurrentGlobal);
 
 			FTransform UsdTransform;
 

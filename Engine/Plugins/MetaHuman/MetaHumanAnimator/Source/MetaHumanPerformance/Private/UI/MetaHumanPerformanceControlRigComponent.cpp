@@ -46,8 +46,9 @@ void UMetaHumanPerformanceControlRigComponent::UpdateControlRigShapes()
 
 			if (FRigControlElement* ControlElement = ControlRig->FindControl(ShapeActor->ControlName))
 			{
-				const bool bIsVisible = ControlElement->Settings.IsVisible() && bIsComponentVisible;
-				ShapeActor->SetShapeColor(ShapeActor->OverrideColor.A < SMALL_NUMBER ? ControlElement->Settings.ShapeColor : ShapeActor->OverrideColor);
+				const FRigControlSettings ControlElementSettings = ControlRig->GetHierarchy()->MakeControlSettings(ControlElement);
+				const bool bIsVisible = ControlElementSettings.IsVisible() && bIsComponentVisible;
+				ShapeActor->SetShapeColor(ShapeActor->OverrideColor.A < SMALL_NUMBER ? ControlRig->GetHierarchy()->GetControlSettingsShapeData(ControlElement).ShapeColor : ShapeActor->OverrideColor);
 				ShapeActor->SetIsTemporarilyHiddenInEditor(!bIsVisible);
 			}
 		}
@@ -118,11 +119,12 @@ void UMetaHumanPerformanceControlRigComponent::SpawnControlRigShapes()
 		// Start by destroying existing shapes so we can create new ones
 		DestroyControlRigShapes();
 
-		const TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+		TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
 		const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = ControlRig->GetShapeLibraries();
 		for (FRigControlElement* ControlElement : Controls)
 		{
-			if (!ControlElement->Settings.SupportsShape())
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (!ControlElementSettings.SupportsShape())
 			{
 				continue;
 			}
@@ -133,18 +135,19 @@ void UMetaHumanPerformanceControlRigComponent::SpawnControlRigShapes()
 				continue;
 			}
 
+			const FRigControlShapeData& ShapeData = ControlRig->GetHierarchy()->GetControlSettingsShapeData(ControlElement);
 			FControlShapeActorCreationParam Param;
 			Param.ManipObj = ControlRig;
 			Param.ControlRigIndex = 0;
 			Param.ControlRig = ControlRig;
 			Param.ControlName = ControlElement->GetFName();
-			Param.ShapeName = ControlElement->Settings.ShapeName;
+			Param.ShapeName = ShapeData.ShapeName;
 			Param.SpawnTransform = ControlRig->GetControlGlobalTransform(ControlElement->GetFName());
 			Param.ShapeTransform = ControlRig->GetHierarchy()->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
 			constexpr bool bRespectVisibility = false;
-			Param.bSelectable = ControlElement->Settings.IsSelectable(bRespectVisibility);
+			Param.bSelectable = ControlElementSettings.IsSelectable(bRespectVisibility);
 
-			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, {}))
+			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ShapeData.ShapeName, ShapeLibraries, {}))
 			{
 				Param.MeshTransform = ShapeDef->Transform;
 				Param.Proxy = ShapeDef->GetShapeProxy();
@@ -152,7 +155,7 @@ void UMetaHumanPerformanceControlRigComponent::SpawnControlRigShapes()
 				Param.ColorParameterName = ShapeDef->Library->MaterialColorParameter;
 			}
 
-			Param.Color = ControlElement->Settings.ShapeColor;
+			Param.Color = ShapeData.ShapeColor;
 
 			if (AControlRigShapeActor* ShapeActor = FControlRigShapeHelper::CreateDefaultShapeActor(GetWorld(), Param))
 			{

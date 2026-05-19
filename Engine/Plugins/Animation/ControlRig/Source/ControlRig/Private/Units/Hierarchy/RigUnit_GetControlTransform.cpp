@@ -113,8 +113,8 @@ FRigUnit_GetControlVector_Execute()
 					break;
 				}
 			}
-
-			const ERigControlType ControlType = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex)->Settings.ControlType;
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex));
+			const ERigControlType ControlType = ControlElementSettings.ControlType;
 			
 			if(ControlType == ERigControlType::Position)
 			{

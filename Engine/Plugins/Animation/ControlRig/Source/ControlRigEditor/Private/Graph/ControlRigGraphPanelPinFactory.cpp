@@ -309,7 +309,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 
 									if(const FRigBaseElement* Element = Hierarchy->Find<FRigBaseElement>(ElementKey))
 									{
-										TArray<FRigComponentKey> ComponentKeys = Element->GetComponentKeys();
+										TArray<FRigComponentKey> ComponentKeys = Hierarchy->GetComponentKeys(Element);
 										ComponentKeys.Sort();
 										for(const FRigComponentKey& ComponentKey : ComponentKeys)
 										{
@@ -564,11 +564,14 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 
 									if(MetadataTagNames.MetadataTagVersion != MetadataTagVersion)
 									{
-										TArray<FName> Tags; 
-										for(int32 ElementIndex=0; ElementIndex < ControlRig->GetHierarchy()->Num(); ElementIndex++)
+										TArray<FName> Tags;
+
+										URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+										const int32 NumElem = Hierarchy->Num();
+										for(int32 ElementIndex=0; ElementIndex < NumElem; ElementIndex++)
 										{
-											const FRigBaseElement* Element = ControlRig->GetHierarchy()->Get(ElementIndex);
-											if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+											const FRigBaseElement* Element = Hierarchy->Get(ElementIndex);
+											if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 											{
 												for(const FName& Tag : Md->GetValue())
 												{

@@ -191,12 +191,13 @@ void AControlRigControlActor::Refresh()
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 		Hierarchy->ForEach<FRigControlElement>([this, ShapeLibraries, Hierarchy, &ProviderRegistry](FRigControlElement* ControlElement) -> bool
         {
-			if (!ControlElement->Settings.SupportsShape())
+			const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+			if (!TopologyControlSettings.SupportsShape())
 			{
 				return true;
 			}
 
-			switch (ControlElement->Settings.ControlType)
+			switch (TopologyControlSettings.ControlType)
 			{
 				case ERigControlType::Float:
 				case ERigControlType::ScaleFloat:
@@ -209,7 +210,8 @@ void AControlRigControlActor::Refresh()
 				case ERigControlType::TransformNoScale:
 				case ERigControlType::EulerTransform:
 				{
-					if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, ControlRig->ShapeLibraryNameMap))
+					const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+					if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, ControlRig->ShapeLibraryNameMap))
 					{
 						UMaterialInterface* BaseMaterial = nullptr;
 						if (MaterialOverride && !ColorParameter.IsEmpty())
@@ -280,20 +282,30 @@ void AControlRigControlActor::Refresh()
 		USceneComponent* Component = Components[GizmoIndex];
 		const FRigElementKey ControlKey(ControlNames[GizmoIndex], ERigElementType::Control);
 		const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey);
-		const bool bVisible = ControlElement && ControlElement->Settings.IsVisible();
+		if (ControlElement == nullptr)
+		{
+			if (Component && Component->IsVisible())
+			{
+				Component->SetVisibility(false);
+			}
+			continue;
+		}
+		const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+		const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+		const bool bVisible = ControlShapeData.IsVisible(ControlSettings);
 
 		if (Component && Component->IsVisible() != bVisible)
 		{
 			Component->SetVisibility(bVisible);
 		}
-		if (Component == nullptr || ControlElement == nullptr)
+		if (Component == nullptr)
 		{
 			continue;
 		}
 
 		FTransform ControlTransform = ControlRig->GetControlGlobalTransform(ControlNames[GizmoIndex]);
 		Component->SetRelativeTransform(ShapeTransforms[GizmoIndex] * ControlTransform);
-		Materials[GizmoIndex]->SetVectorParameterValue(ColorParameterName, FVector(ControlElement->Settings.ShapeColor));
+		Materials[GizmoIndex]->SetVectorParameterValue(ColorParameterName, FVector(ControlShapeData.ShapeColor));
 	}
 }
 

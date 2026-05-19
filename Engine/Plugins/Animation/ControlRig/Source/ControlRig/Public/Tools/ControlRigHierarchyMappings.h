@@ -108,6 +108,11 @@ struct FControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
 
+	// After PerformUpdateToDate re-commits mappings mid-frame, PostLinked leaves
+	// local=not-dirty/global=dirty (input-copy state). FK has already run -- flip to
+	// global=not-dirty/local=dirty so ConvertToLocalPose re-derives locals from FK globals.
+	UE_API void UpdateDirtyStatesAfterEvaluate(URigHierarchy* InHierarchy);
+
 private:
 	UE_API void SetEnablePoseAdapter(bool bInEnablePoseAdapter);
 

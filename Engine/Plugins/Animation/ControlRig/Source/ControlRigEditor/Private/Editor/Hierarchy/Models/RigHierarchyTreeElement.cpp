@@ -65,7 +65,8 @@ void FRigHierarchyTreeElement::RefreshDisplaySettings(const URigHierarchy* InHie
 
 			if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 			{
-				bIsTransient = ControlElement->Settings.bIsTransientControl;
+				const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				bIsTransient = ControlElementSettings.bIsTransientControl;
 				bIsAnimationChannel = ControlElement->IsAnimationChannel();
 				if (bIsAnimationChannel)
 				{

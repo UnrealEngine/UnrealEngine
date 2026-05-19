@@ -61,7 +61,7 @@ FRigUnit_PBIK_Execute()
 		}
 		
 		// create solver bone index to elements index map
-		TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBones(true);
+		TArray<FRigBoneElement*> BoneElements = Hierarchy->GetBonesDepthFirst();
 		for (int B = 0; B < BoneElements.Num(); ++B)
 		{
 			WorkData.SolverBoneToElementIndex.Add(BoneElements[B]->GetIndex());

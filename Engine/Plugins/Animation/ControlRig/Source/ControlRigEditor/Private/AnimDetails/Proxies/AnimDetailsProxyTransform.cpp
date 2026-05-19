@@ -66,7 +66,7 @@ namespace UE::ControlRigEditor
 		{
 			FEulerTransform EulerTransform = FEulerTransform::Identity;
 
-			switch (ControlElement->Settings.ControlType)
+			switch (ControlRig->GetHierarchy()->GetControlType(ControlElement))
 			{
 			case ERigControlType::Transform:
 			{
@@ -598,7 +598,7 @@ void UAnimDetailsProxyTransform::SetControlRigElementValueFromCurrent(const FRig
 		AdoptValues(ERigControlValueType::Current);
 		return;
 	}
-	switch (ControlElement->Settings.ControlType)
+	switch (ControlRig->GetHierarchy()->GetControlType(ControlElement))
 	{
 	case ERigControlType::Transform:
 	{

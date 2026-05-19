@@ -164,8 +164,7 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 				(Params.ControlRig->IsConstructionRequired() && bRunPrepareForExecution))
 			{
 				//UpdateGetAssetUserDataDelegate(Params.ControlRig);
-				Params.ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
-				Params.ControlRig->Execute(FRigUnit_PostPrepareForExecution::EventName);
+				Params.ControlRig->ExecuteConstructionEvents();
 			}
 
 			// UpdateInputOutputMappingIfRequired was done in CacheBones, but there is no AnimNext equivalent

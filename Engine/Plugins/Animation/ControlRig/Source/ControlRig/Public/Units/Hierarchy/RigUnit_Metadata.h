@@ -322,7 +322,7 @@ protected:
 			if(!Equals<ValueType>(Md->GetValue(), Value))
 			{
 				Md->GetValue() = Value;
-				ExecuteContext.Hierarchy->MetadataVersion++;
+				ExecuteContext.Hierarchy->IncrementMetadataVersion();
 			}
 			Success = true;
 		}
@@ -1004,7 +1004,7 @@ protected:
 			if(!Equals<ValueType>(Md->GetValue(), Value))
 			{
 				Md->GetValue() = Value;
-				ExecuteContext.Hierarchy->MetadataVersion++;
+				ExecuteContext.Hierarchy->IncrementMetadataVersion();
 			}
 			Success = true;
 		}

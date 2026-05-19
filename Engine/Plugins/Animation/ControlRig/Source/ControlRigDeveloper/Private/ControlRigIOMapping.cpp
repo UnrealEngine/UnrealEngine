@@ -325,11 +325,12 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigCon
 						{
 							if (Hierarchy->IsAnimatable(ControlElement))
 							{
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 								FControlsInfo Info;
 								Info.Name = ControlElement->GetFName();
 								Info.DisplayName = ControlElement->GetName();
 								Info.PinType = TemplateRig->GetHierarchy()->GetControlPinType(ControlElement);
-								Info.ControlType = ControlElement->Settings.ControlType;
+								Info.ControlType = ControlElementSettings.ControlType;
 								Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, true);
 								ControlsInfo.Add(Info);
 							}

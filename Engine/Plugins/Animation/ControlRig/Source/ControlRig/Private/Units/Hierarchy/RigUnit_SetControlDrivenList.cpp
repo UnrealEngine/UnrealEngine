@@ -18,8 +18,11 @@ FRigUnit_GetControlDrivenList_Execute()
 	{
 		if (CachedControlIndex.UpdateCache(FRigElementKey(Control, ERigElementType::Control), Hierarchy))
 		{
-			const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
-			Driven = ControlElement->Settings.DrivenControls;
+			if (const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex))
+			{
+				const FControlSettingsData& ControlSettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+				Driven = ControlSettingsData.DrivenControls;
+			}
 		}
 	}
 }
@@ -32,12 +35,15 @@ FRigUnit_SetControlDrivenList_Execute()
 	{
 		if (CachedControlIndex.UpdateCache(FRigElementKey(Control, ERigElementType::Control), Hierarchy))
 		{
-			FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
-			if(ControlElement->Settings.DrivenControls != Driven)
+			if (FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex))
 			{
-				Swap(ControlElement->Settings.DrivenControls, ControlElement->Settings.PreviouslyDrivenControls);
-				ControlElement->Settings.DrivenControls = Driven;
-				Hierarchy->Notify(ERigHierarchyNotification::ControlDrivenListChanged, ControlElement);
+				FControlSettingsData& ControlSettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+				if(ControlSettingsData.DrivenControls != Driven)
+				{
+					Swap(ControlSettingsData.DrivenControls, ControlSettingsData.PreviouslyDrivenControls);
+					ControlSettingsData.DrivenControls = Driven;
+					Hierarchy->Notify(ERigHierarchyNotification::ControlDrivenListChanged, ControlElement);
+				}
 			}
 		}
 	}

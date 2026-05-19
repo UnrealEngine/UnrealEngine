@@ -12,6 +12,8 @@
 
 #define UE_API CONTROLRIG_API
 
+enum class ERemoveAllParents : uint8 { No = 0, Yes = 1 };
+
 UCLASS(MinimalAPI, BlueprintType)
 class URigHierarchyController : public UObject
 {
@@ -147,7 +149,30 @@ public:
 	{
 		return SetSelection(TArray<FRigElementKey>(), false, bSetupUndo);
 	}
-	
+
+	bool ClearSelection(ERigElementType InTypeFilter, bool bSetupUndo = false)
+	{
+		if (InTypeFilter == ERigElementType::All)
+		{
+			return SetSelection(TArray<FRigElementKey>(), false, bSetupUndo);
+		}
+		const URigHierarchy* Hierarchy = GetHierarchy();
+		if (Hierarchy == nullptr)
+		{
+			return false;
+		}
+		const TArray<FRigElementKey> AllSelected = Hierarchy->GetSelectedKeys();
+		TArray<FRigElementKey> KeysToKeep;
+		for (const FRigElementKey& Key : AllSelected)
+		{
+			if (((uint32)Key.Type & (uint32)InTypeFilter) == 0)
+			{
+				KeysToKeep.Add(Key);
+			}
+		}
+		return SetSelection(KeysToKeep, false, bSetupUndo);
+	}
+
 	/**
 	 * Adds a bone to the hierarchy
 	 * @param InName The suggested name of the new bone - will eventually be corrected by the namespace
@@ -220,7 +245,7 @@ public:
 		return AddControl(InName, InParent, InSettings, InValue, FTransform::Identity, FTransform::Identity, bSetupUndo, bPrintPythonCommand);
 	}
 
-		/**
+	/**
 	 * Adds a control to the hierarchy
 	 * @param InName The suggested name of the new animation channel - will eventually be corrected by the namespace
 	 * @param InParentControl The parent of the new animation channel.
@@ -245,7 +270,7 @@ public:
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return The key for the newly created animation channel.
 	 */
-	UFUNCTION(BlueprintCallable, Category = URigHierarchyController, meta = (DisplayName = "Add Control", ScriptName = "AddAnimationChannel"))
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController, meta = (DisplayName = "Add Animation Channel", ScriptName = "AddAnimationChannel"))
     FRigElementKey AddAnimationChannel_ForBlueprint(
         FName InName,
         FRigElementKey InParentControl,
@@ -334,6 +359,24 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
     UE_API bool SetControlSettings(FRigElementKey InKey, FRigControlSettings InSettings, bool bSetupUndo = false) const;
+
+	/**
+	 * Returns the data layer of control settings (ShapeSettings, Customization, DrivenControls) for the given control.
+	 * @param InKey The key of the control to query
+	 * @return The current data settings for the control, or a default-constructed struct if not found
+	 */
+	UFUNCTION(BlueprintPure, Category = URigHierarchyController)
+	UE_API FControlSettingsData GetControlData(FRigElementKey InKey) const;
+
+	/**
+	 * Sets the data layer of control settings (ShapeSettings, Customization, DrivenControls) without triggering topology comparison or COW.
+	 * @param InKey The key of the control to update
+	 * @param InData The new data values to apply
+	 * @param bSetupUndo If true, marks the object for undo / redo
+	 * @return Returns true if the data has been set correctly
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	UE_API bool SetControlData(FRigElementKey InKey, const FControlSettingsData& InData, bool bSetupUndo = false) const;
 
 	/**
 	 * Adds a component to the hierarchy
@@ -653,7 +696,7 @@ public:
 		bool bPrintPythonCommands = false);
 
 	/**
-	* Imports the content of a RigHierachyContainer (the hierarchy v1 pre 5.0)
+	* Imports the content of a RigHierarchyContainer (the hierarchy v1 pre 5.0)
 	* This is used for backwards compatbility only during load and does not support undo.
 	* @param InContainer The input hierarchy container
 	*/
@@ -717,6 +760,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
 	UE_API bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, FName InDisplayLabel = NAME_None, bool bSetupUndo = false);
 
+	UE_API bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, ERemoveAllParents bRemoveAllParents, FName InDisplayLabel, bool bSetupUndo);
+	
 	/**
 	* Adds a new parent to an element. For elements that allow only one parent the parent will be replaced (Same as ::SetParent).
 	* @param InChild The element to add the parent for
@@ -727,7 +772,69 @@ public:
 	* @param InDisplayLabel The optional display label to use for the parent constraint / space.
 	* @return Returns true if successful.
 	*/
-	UE_API bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false, const FName& InDisplayLabel = NAME_None);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::AddParent instead.")
+	bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false, const FName& InDisplayLabel = NAME_None)
+	{
+		if (InChild == nullptr || InParent == nullptr)
+		{
+			return false;
+		}
+		return AddParent(InChild->GetKey(), InParent->GetKey(), InWeight, bMaintainGlobalTransform, bRemoveAllParents ? ERemoveAllParents::Yes : ERemoveAllParents::No, InDisplayLabel, false);
+	}
+
+	/**
+	 * Switches a multi parent element to a single parent.
+	 * This sets the new parent's weight to 1.0 and disables
+	 * weights for all other potential parents.
+	 * @param InChild The key of the multi parented element
+	 * @param InParent The key of the parent to look up the weight for
+	 * @param bInitial If true the initial weights will be used
+	 * @param bAffectChildren If set to false children will not move (maintain global).
+	 * @return Returns true if changing the weight was successful
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial = false, bool bAffectChildren = true)
+	{
+		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, FEmptyRigDependenciesProvider(), nullptr);
+	}
+
+	/**
+	 * Switches a multi parent element to a single parent.
+	 * This sets the new parent's weight to 1.0 and disables
+	 * weights for all other potential parents.
+	 * @param InChild The multi parented element
+	 * @param InParent The parent to look up the weight for
+	 * @param bInitial If true the initial weights will be used
+	 * @param bAffectChildren If set to false children will not move (maintain global).
+	 * @param InDependencyProvider An additional object providing dependencies to respect
+	 * @param OutFailureReason An optional pointer to retrieve the reason for failure
+	 * @return Returns true if changing the weight was successful
+	 */
+	UE_API bool SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason);
+
+	/**
+	 * Switches a multi parent element to its first parent
+	 * @param InChild The key of the multi parented element
+	 * @param bInitial If true the initial weights will be used
+	 * @param bAffectChildren If set to false children will not move (maintain global).
+	 * @return Returns true if changing the weight was successful
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SwitchToDefaultParent(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true)
+	{
+		return SwitchToParent(InChild, URigHierarchy::GetDefaultParentKey(), bInitial, bAffectChildren);
+	}
+
+	/**
+	 * Switches a multi parent element to world space.
+	 * This injects a world space reference.
+	 * @param InChild The key of the multi parented element
+	 * @param bInitial If true the initial weights will be used
+	 * @param bAffectChildren If set to false children will not move (maintain global).
+	 * @return Returns true if changing the weight was successful
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	UE_API bool SwitchToWorldSpace(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Removes an existing parent from an element in the hierarchy. For elements that allow only one parent the element will be unparented (same as ::RemoveAllParents)
@@ -783,7 +890,15 @@ public:
 	 * @param InDisplayLabel The optional display label to use for the space
 	 * @return Returns true if successful.
 	 */
-	UE_API bool AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel = NAME_None);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::AddAvailableSpace instead.")
+	bool AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel = NAME_None)
+	{
+		if (InControlElement == nullptr || InSpaceElement == nullptr)
+		{
+			return false;
+		}
+		return AddAvailableSpace(InControlElement->GetKey(), InSpaceElement->GetKey(), InDisplayLabel, false);
+	}
 
 	/**
 	 * Removes an available space from the given control
@@ -969,7 +1084,19 @@ private:
 	 * @return The safe name of the element to create.
 	 */
 	UE_API FName GetSafeNewName(const FName& InDesiredName, ERigElementType InElementType, bool bAllowNameSpace = true) const;
-	
+
+	/**
+	 * Initializes new element parent
+	 * @param InNewElement The new element we are initializing
+	 * @param InFirstParent The (optional) parent of the new bone. If you don't need a parent, pass nullptr
+	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
+	 */
+	UE_DEPRECATED(5.9, "Use URigHierarchy::InitializeElement instead.")
+	void InitializeElementParent(FRigBaseElement* InNewElement, FRigBaseElement* InFirstParent, bool bInMaintainGlobalTransform)
+	{
+		ensureMsgf(false, TEXT("InitializeElementParent(FRigBaseElement*) is deprecated."));
+	}
+
 	/**
 	 * Adds a new element to the hierarchy
 	 * @param InElementToAdd The new element to add to the hierarchy 
@@ -978,7 +1105,12 @@ private:
 	 * @param InDesiredName The original desired name
 	 * @return The index of the newly added element
 	 */
-	UE_API int32 AddElement(FRigBaseElement* InElementToAdd, FRigBaseElement* InFirstParent, bool bMaintainGlobalTransform, const FName& InDesiredName = NAME_None);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::AddElement instead.")
+	int32 AddElement(FRigBaseElement* InElementToAdd, FRigBaseElement* InFirstParent, bool bMaintainGlobalTransform, const FName& InDesiredName = NAME_None)
+	{
+		ensureMsgf(false, TEXT("AddElement(FRigBaseElement*) is deprecated."));
+		return INDEX_NONE;
+	}
 
 	/**
 	 * Removes an existing element from the hierarchy.
@@ -994,7 +1126,15 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a rename
 	 * @return Returns true if successful.
 	 */
-    UE_API bool RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::RenameElement instead.")
+	bool RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false)
+	{
+		if (InElement == nullptr)
+		{
+			return false;
+		}
+		return RenameElement(InElement->GetKey(), InName, bSetupUndoRedo, false, bClearSelection).IsValid();
+	}
 
 	/**
 	 * Renames an existing component in the hierarchy
@@ -1003,7 +1143,12 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a rename
 	 * @return Returns true if successful.
 	 */
-	UE_API bool RenameComponent(FRigBaseComponent* InComponent, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::RenameComponent instead.")
+	bool RenameComponent(FRigBaseComponent* InComponent, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false)
+	{
+		ensureMsgf(false, TEXT("RenameComponent(FRigBaseComponent*) is deprecated."));
+		return false;
+	}
 
 	/**
 	 * Reparents an existing component in the hierarchy
@@ -1012,7 +1157,12 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a reparenting
 	 * @return Returns true if successful.
 	 */
-	UE_API bool ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection = true, bool bSetupUndoRedo = false);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::ReparentComponent instead.")
+	bool ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection = true, bool bSetupUndoRedo = false)
+	{
+		ensureMsgf(false, TEXT("ReparentComponent(FRigBaseComponent*) is deprecated."));
+		return false;
+	}
 
 	/**
 	 * Changes the element's index within its default parent (or the top level)
@@ -1020,7 +1170,15 @@ private:
 	 * @param InIndex The new index of the element to take within its default parent (or the top level)
 	 * @return Returns true if the element has been reordered accordingly
 	 */
-	UE_API bool ReorderElement(FRigBaseElement* InElement, int32 InIndex);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::ReorderElement instead.")
+	bool ReorderElement(FRigBaseElement* InElement, int32 InIndex)
+	{
+		if (InElement == nullptr)
+		{
+			return false;
+		}
+		return ReorderElement(InElement->GetKey(), InIndex, false, false);
+	}
 
 	/**
  	 * Sets the display name on a control
@@ -1029,7 +1187,15 @@ private:
  	 * @param bRenameElement True if the control should also be renamed
  	 * @return Returns true if successful.
  	 */
-	UE_API FName SetDisplayName(FRigControlElement* InControlElement, const FName &InDisplayName, bool bRenameElement = false);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::SetDisplayName instead.")
+	FName SetDisplayName(FRigControlElement* InControlElement, const FName &InDisplayName, bool bRenameElement = false)
+	{
+		if (InControlElement == nullptr)
+		{
+			return NAME_None;
+		}
+		return SetDisplayName(InControlElement->GetKey(), InDisplayName, bRenameElement, false, false);
+	}
 
 	/**
 	 * Removes an existing parent from an element in the hierarchy. For elements that allow only one parent the element will be unparented (same as ::RemoveAllParents)
@@ -1038,7 +1204,15 @@ private:
 	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
 	 * @return Returns true if successful.
 	 */
-	UE_API bool RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::RemoveParent instead.")
+	bool RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true)
+	{
+		if (InChild == nullptr || InParent == nullptr)
+		{
+			return false;
+		}
+		return RemoveParent(InChild->GetKey(), InParent->GetKey(), bMaintainGlobalTransform, false, false);
+	}
 
 	/**
 	 * Removes all parents from an element in the hierarchy.
@@ -1046,7 +1220,15 @@ private:
 	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
 	 * @return Returns true if successful.
 	 */
-	UE_API bool RemoveAllParents(FRigBaseElement* InChild, bool bMaintainGlobalTransform = true);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::RemoveAllParents instead.")
+	bool RemoveAllParents(FRigBaseElement* InChild, bool bMaintainGlobalTransform = true)
+	{
+		if (InChild == nullptr)
+		{
+			return false;
+		}
+		return RemoveAllParents(InChild->GetKey(), bMaintainGlobalTransform, false, false);
+	}
 
 	/**
 	 * Sets a new parent to an element. For elements that allow more than one parent the parent list will be replaced.
@@ -1055,7 +1237,15 @@ private:
 	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
 	 * @return Returns true if successful.
  	 */
-	UE_API bool SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::SetParent instead.")
+	bool SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true)
+	{
+		if (InChild == nullptr || InParent == nullptr)
+		{
+			return false;
+		}
+		return SetParent(InChild->GetKey(), InParent->GetKey(), bMaintainGlobalTransform, false, false);
+	}
 
 	/**
 	 * Removes an available space from the given control
@@ -1063,7 +1253,15 @@ private:
 	 * @param InSpaceElement The space element to remove from the available spaces list
 	 * @return Returns true if successful.
 	 */
-	UE_API bool RemoveAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::RemoveAvailableSpace instead.")
+	bool RemoveAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement)
+	{
+		if (InControlElement == nullptr || InSpaceElement == nullptr)
+		{
+			return false;
+		}
+		return RemoveAvailableSpace(InControlElement->GetKey(), InSpaceElement->GetKey(), false, false);
+	}
 
 	/**
 	 * Reorders an available space for the given control
@@ -1072,7 +1270,15 @@ private:
 	 * @param InIndex The new index of the available space
 	 * @return Returns true if successful.
 	 */
-	UE_API bool SetAvailableSpaceIndex(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, int32 InIndex);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::SetAvailableSpaceIndex instead.")
+	bool SetAvailableSpaceIndex(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, int32 InIndex)
+	{
+		if (InControlElement == nullptr || InSpaceElement == nullptr)
+		{
+			return false;
+		}
+		return SetAvailableSpaceIndex(InControlElement->GetKey(), InSpaceElement->GetKey(), InIndex, false, false);
+	}
 
 	/**
 	 * Updates the label on an available space
@@ -1081,7 +1287,15 @@ private:
 	 * @param InDisplayLabel The new label of the available space
 	 * @return Returns true if successful.
 	 */
-	UE_API bool SetAvailableSpaceLabel(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::SetAvailableSpaceLabel instead.")
+	bool SetAvailableSpaceLabel(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel)
+	{
+		if (InControlElement == nullptr || InSpaceElement == nullptr)
+		{
+			return false;
+		}
+		return SetAvailableSpaceLabel(InControlElement->GetKey(), InSpaceElement->GetKey(), InDisplayLabel, false, false);
+	}
 
 	/**
 	 * Adds a new element to the dirty list of the given parent.
@@ -1090,7 +1304,11 @@ private:
 	 * @param InElementToAdd The child element to add to the dirty list
 	 * @param InHierarchyDistance The distance of number of elements in the hierarchy
 	 */
-	UE_API void AddElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToAdd, int32 InHierarchyDistance = 1) const;
+	UE_DEPRECATED(5.9, "Use URigHierarchy::AddElementToDirty instead.")
+	void AddElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToAdd, int32 InHierarchyDistance = 1) const
+	{
+		ensureMsgf(false, TEXT("AddElementToDirty(FRigBaseElement*) is deprecated."));
+	}
 
 	/**
 	 * Remove an existing element to the dirty list of the given parent.
@@ -1098,14 +1316,22 @@ private:
 	 * @param InParent The parent element to change the dirty list for
 	 * @param InElementToRemove The child element to remove from the dirty list
 	 */
-	UE_API void RemoveElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToRemove) const;
+	UE_DEPRECATED(5.9, "Element-dirty book-keeping is now handled internally by URigHierarchy when parent links change; manual calls are no longer required.")
+	void RemoveElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToRemove) const
+	{
+		ensureMsgf(false, TEXT("RemoveElementToDirty(FRigBaseElement*) is deprecated."));
+	}
 
 #if WITH_EDITOR
 	static UE_API USkeletalMesh* GetSkeletalMeshFromAssetPath(const FString& InAssetPath);
 	static UE_API USkeleton* GetSkeletonFromAssetPath(const FString& InAssetPath);
 #endif
 
-	UE_API void UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::UpdateComponentsOnHierarchyKeyChange instead.")
+	void UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo)
+	{
+		ensureMsgf(false, TEXT("UpdateComponentsOnHierarchyKeyChange is deprecated."));
+	}
 
 	/**
 	 * Adds a newly created transform element to the hierarchy
@@ -1116,7 +1342,22 @@ private:
  	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
 	 * @param InName The original desired name.
 	 */
-	UE_API void AddTransformElementInternal(FRigTransformElement* InNewElement, FRigBaseElement* InParent, const FTransform& InInitialTransform, const bool bTransformInGlobal, const bool bMaintainGlobalTransform, const FName InName);
+	UE_DEPRECATED(5.9, "Use URigHierarchy::InitializeElement instead.")
+	void AddTransformElementInternal(FRigTransformElement* InNewElement, FRigBaseElement* InParent, const FTransform& InInitialTransform, const bool bTransformInGlobal, const bool bMaintainGlobalTransform, const FName InName)
+	{
+		ensureMsgf(false, TEXT("AddTransformElementInternal(FRigTransformElement*) is deprecated."));
+	}
+
+	/**
+	 * Initializes newly created element transforms
+	 * @param InHiearchy The target hierarchy
+	 * @param InNewElement The new transform element previously created.
+	 * @param InParent The (optional) parent of the new transform element (this can be null).
+	 * @param InInitialTransform The initial transform for the new element - either in local or global space, based on bTransformInGlobal.
+	 * @param bTransformInGlobal Set this to true if the Transform passed is expressed in global space, false for local space.
+	 * @param InName The original desired name.
+	 */
+	UE_API void InitializeElementTransforms(URigHierarchy* InHierarchy, FRigTransformElement* InNewElement, FRigBaseElement* InParent, const FTransform& InInitialTransform, const bool bTransformInGlobal, const FName InName);
 	
 	/** 
 	 * If set to true all notifications coming from this hierarchy will be suspended
@@ -1150,14 +1391,13 @@ private:
 	TFunction<void(EMessageSeverity::Type,const FString&)> LogFunction = nullptr;
 
 	template<typename T>
+	UE_DEPRECATED(5.9, "Use URigHierarchy::MakeElement instead.")
 	T* MakeElement(bool bAllocateStorage = false, bool bUpdateAllElementsStorage = false)
 	{
-		T* Element = GetHierarchy()->NewElement<T>(1, bAllocateStorage, bUpdateAllElementsStorage);
-		Element->CreatedAtInstructionIndex = CurrentInstructionIndex;
-		return Element;
+		checkNoEntry();
+		return nullptr;
 	}
 	
-	friend class UControlRig;
 	friend class UControlRig;
 	friend class URigHierarchy;
 	friend class FRigHierarchyControllerInstructionBracket;

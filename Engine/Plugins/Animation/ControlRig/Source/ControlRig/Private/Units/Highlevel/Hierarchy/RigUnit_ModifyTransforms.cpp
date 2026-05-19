@@ -33,6 +33,8 @@ FRigUnit_ModifyTransforms_Execute()
 			float T = FMath::Clamp<float>((Weight - Minimum) / (Maximum - Minimum), 0.f, 1.f);
 			bool bNeedsBlend = T < 1.f - SMALL_NUMBER;
 
+			FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 			int32 EntryIndex = 0;
 			for (const FRigUnit_ModifyTransforms_PerItem& Entry : ItemToModify)
 			{
@@ -79,9 +81,9 @@ FRigUnit_ModifyTransforms_Execute()
 
 						// figure out which transform type has already been computed (is clean) to avoid compute
 						ERigTransformType::Type TransformTypeToUse = ERigTransformType::CurrentLocal;
-						if(TransformElement->GetDirtyState().IsDirty(ERigTransformType::CurrentLocal))
+						if(TransformElement->GetDirtyState().IsDirty(HierarchyStorage, ERigTransformType::CurrentLocal))
 						{
-							check(!TransformElement->GetDirtyState().IsDirty(ERigTransformType::CurrentGlobal));
+							check(!TransformElement->GetDirtyState().IsDirty(HierarchyStorage, ERigTransformType::CurrentGlobal));
 							TransformTypeToUse = ERigTransformType::CurrentGlobal;
 						}
 

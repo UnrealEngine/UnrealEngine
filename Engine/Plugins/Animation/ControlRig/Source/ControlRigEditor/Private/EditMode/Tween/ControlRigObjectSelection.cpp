@@ -73,9 +73,9 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 							continue;
 						}
 
-						const int32 NumChannels = [&ControlElement]()
+						const int32 NumChannels = [ControlRig, &ControlElement]()
 						{
-							switch (ControlElement->Settings.ControlType)
+							switch (ControlRig->GetHierarchy()->GetControlType(ControlElement))
 							{
 								case ERigControlType::Float:
 								case ERigControlType::ScaleFloat:

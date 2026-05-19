@@ -64,8 +64,8 @@ const FRigConnectorElement* FRigModuleReference::FindPrimaryConnector(const URig
 {
 	if(InHierarchy)
 	{
-		const TArray<FRigConnectorElement*> AllConnectors = InHierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : AllConnectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = InHierarchy->GetConnectorElements();
+		for (const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			if(Connector->IsPrimary())
 			{
@@ -86,8 +86,8 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 	if(InHierarchy)
 	{
 		const FName MyModuleName = GetFName();
-		const TArray<FRigConnectorElement*> AllConnectors = InHierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : AllConnectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = InHierarchy->GetConnectorElements();
+		for (const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			const FName ModuleName = InHierarchy->GetModuleFName(Connector->GetKey());
 			if(!ModuleName.IsNone())

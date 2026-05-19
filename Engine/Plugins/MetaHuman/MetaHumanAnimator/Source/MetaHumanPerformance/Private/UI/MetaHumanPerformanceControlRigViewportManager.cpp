@@ -75,7 +75,8 @@ void FMetaHumanPerformanceControlRigViewportManager::SetFaceBoardShapeColor( FLi
 							FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key);
 							if (ControlElement)
 							{
-								ControlElement->Settings.ShapeColor = InColor;
+								FRigControlShapeData& ControlElementShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+								ControlElementShapeData.ShapeColor = InColor;
 								Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
 							}
 						}

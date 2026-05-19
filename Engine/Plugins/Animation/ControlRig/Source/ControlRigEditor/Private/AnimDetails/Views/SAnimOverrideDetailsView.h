@@ -60,6 +60,9 @@ namespace UE::ControlRigEditor
 		/** Updates a property path from what it is on the proxy to what it is on the control settings */
 		void MapPropertyFromProxyToControl(FString& InOutPropertyPath) const;
 
+		/** Returns true if InMappedPath addresses a field on FRigControlShapeData (bare name, no TopologyControlSettings prefix) */
+		bool IsShapeDataPath(const FString& InMappedPath) const;
+
 		/** Returns the override asset for a given control rig to record changes to*/
 		static UControlRigOverrideAsset* GetOrCreateOverrideAsset(UControlRig* InControlRig);
 		

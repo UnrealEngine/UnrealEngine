@@ -78,6 +78,7 @@ void FAnimNode_ControlRigBase::OnInitializeAnimInstance(const FAnimInstanceProxy
 void FAnimNode_ControlRigBase::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::Initialize_AnyThread);
 
 	FAnimNode_CustomProperty::Initialize_AnyThread(Context);
 	Source.Initialize(Context);
@@ -91,6 +92,7 @@ void FAnimNode_ControlRigBase::GatherDebugData(FNodeDebugData& DebugData)
 void FAnimNode_ControlRigBase::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::Update_AnyThread);
 
 	FAnimNode_CustomProperty::Update_AnyThread(Context);
 	Source.Update(Context);
@@ -137,6 +139,7 @@ void FAnimNode_ControlRigBase::UpdateInput(UControlRig* ControlRig, FPoseContext
 	}
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::UpdateInput);
 
 	ControlRigHierarchyMappings.UpdateInput(ControlRig
 		, InOutput
@@ -160,6 +163,7 @@ void FAnimNode_ControlRigBase::UpdateOutput(UControlRig* ControlRig, FPoseContex
 	}
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::UpdateOutput);
 
 	ControlRigHierarchyMappings.UpdateOutput(ControlRig
 		, InOutput
@@ -172,6 +176,7 @@ void FAnimNode_ControlRigBase::UpdateOutput(UControlRig* ControlRig, FPoseContex
 void FAnimNode_ControlRigBase::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::Evaluate_AnyThread);
 
 	FPoseContext SourcePose(Output);
 
@@ -231,6 +236,7 @@ void FAnimNode_ControlRigBase::Evaluate_AnyThread(FPoseContext& Output)
 void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ControlRig_Evaluate);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::ExecuteControlRig);
 
 	if (UControlRig* ControlRig = GetControlRig())
 	{
@@ -252,7 +258,8 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 
 		if(ControlRigHierarchyMappings.IsPoseAdapterEnabled())
 		{
-			if(!ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+			const bool bIsUpToDate = ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy);
+			if(!bIsUpToDate)
 			{
 				ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
 					, Hierarchy
@@ -289,7 +296,8 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 			else
 			{
 				TArray<FName> EventNames;
-				Algo::Transform(EventQueue, EventNames, [](const FControlRigAnimNodeEventName& InEventName) 
+				EventNames.Reserve(EventQueue.Num());
+				Algo::Transform(EventQueue, EventNames, [](const FControlRigAnimNodeEventName& InEventName)
 				{
 					return InEventName.EventName;
 				});
@@ -305,6 +313,24 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 			// evaluate control rig
 			UpdateGetAssetUserDataDelegate(ControlRig);
 			ControlRig->Evaluate_AnyThread();
+
+			// PostConstruction may have run inside Evaluate_AnyThread if RequestConstruction was
+			// called (e.g. Sequencer parent-space change) after CacheBones but before Evaluate.
+			// Re-commit mappings so CopyLocalBonesTo reads from the correct storage slots.
+			// PostLinked inside PerformUpdateToDate sets local=not-dirty/global=dirty, which is
+			// wrong post-FK: call UpdateDirtyStatesAfterEvaluate to flip to global=not-dirty/
+			// local=dirty so ConvertToLocalPose derives locals from FK-computed globals.
+			if (ControlRigHierarchyMappings.IsPoseAdapterEnabled() &&
+				!ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+			{
+				ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
+					, Hierarchy
+					, InOutput.Pose.GetBoneContainer()
+					, NodeMappingContainer
+					, bTransferPoseInGlobalSpace
+					, bResetInputPoseToInitial);
+				ControlRigHierarchyMappings.UpdateDirtyStatesAfterEvaluate(Hierarchy);
+			}
 
 #if ENABLE_ANIM_DEBUG 
 			// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.
@@ -333,6 +359,7 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 void FAnimNode_ControlRigBase::ExecuteConstructionIfNeeded()
 {
 	SCOPE_CYCLE_COUNTER(STAT_ControlRig_Evaluate_Construction);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::ExecuteConstructionIfNeeded);
 
 	if (UControlRig* ControlRig = GetControlRig())
 	{
@@ -354,7 +381,7 @@ void FAnimNode_ControlRigBase::ExecuteConstructionIfNeeded()
 		if (bExecute)
 		{
 			TGuardValue<bool> ResetCurrentTransfromsAfterConstructionGuard(ControlRig->bResetCurrentTransformsAfterConstruction, true);
-			
+
 #if WITH_EDITOR
 			if(Hierarchy->IsTracingChanges())
 			{
@@ -418,6 +445,7 @@ struct FControlRigControlScope
 void FAnimNode_ControlRigBase::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::CacheBones_AnyThread);
 
 	FAnimNode_CustomProperty::CacheBones_AnyThread(Context);
 	Source.CacheBones(Context);
@@ -443,7 +471,7 @@ void FAnimNode_ControlRigBase::CacheBones_AnyThread(const FAnimationCacheBonesCo
 					(ControlRig->IsConstructionRequired() && (bControlRigRequiresInitialization || bIsLODChange)))
 				{
 					UpdateGetAssetUserDataDelegate(ControlRig);
-					ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
+					ControlRig->ExecuteConstructionEvents();
 					bControlRigRequiresInitialization = false;
 				}
 			}
@@ -471,8 +499,6 @@ void FAnimNode_ControlRigBase::CacheBones_AnyThread(const FAnimationCacheBonesCo
 			}
 		
 			LastBonesSerialNumberForCacheBones = BonesSerialNumber;
-
-			ControlRigHierarchyMappings.LinkToHierarchy(Hierarchy);
 		}
 	}
 }

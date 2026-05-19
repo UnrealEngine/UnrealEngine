@@ -5,25 +5,79 @@
 #include "ControlRig.h"
 #include "BoneContainer.h"
 #include "Animation/NodeMappingContainer.h"
+#include "Algo/Sort.h"
+
+/*
+ * Call order and index/mapping contract
+ * ======================================
+ *
+ * INITIALIZATION (once, inside CacheBones_AnyThread)
+ *   FControlRigHierarchyMappings::InitializeInstance()
+ *     -- creates the FControlRigPoseAdapter instance
+ *
+ * PER-LOD / MAPPING REBUILD (CacheBones_AnyThread, or ExecuteControlRig when topology changes)
+ *   1. InHierarchy->UnlinkPoseAdapter()
+ *        -- detaches the adapter; PostLinked state is cleared
+ *   2. UpdateInputOutputMappingIfRequired(NodeNames, Hierarchy, BoneContainer, ...)
+ *        -- resets all maps; builds ElementIndexToPoseIndex and PoseIndexToElementIndex
+ *           by matching compact-pose bone names against rig hierarchy bone names
+ *        -- checks parent-hierarchy mismatch to determine bTransferInLocalSpace
+ *        -- CommitBoneMappings():
+ *             LocalPoseIndices[i]  = storage slot of local  transform for compact pose bone i
+ *             GlobalPoseIndices[i] = storage slot of global transform for compact pose bone i
+ *             MappedPoseBoneIndices / SortedLocal/GlobalStorageIndices are parallel sorted arrays
+ *             (sorted by local storage index) used by the hot-path copy loops
+ *             LastStorageLayoutVersion is snapshotted here
+ *        -- UpdateDirtyStates(): marks local=dirty / global=not-dirty (global is primary after
+ *           a mapping rebuild because no input pose has been written yet)
+ *   3. InHierarchy->LinkPoseAdapter(PoseAdapter)
+ *        -> PostLinked():
+ *             forces compute of InitialLocal + CurrentLocal for all transform elements
+ *             builds the Dependents list (non-bone elements whose global depends on mapped bones)
+ *             calls UpdateDirtyStates(bLocalIsPrimary=true): local=not-dirty / global=dirty
+ *
+ * PER-FRAME (ExecuteControlRig, called from Evaluate_AnyThread)
+ *   UpdateInput():
+ *     a. reset unmapped bones to their initial local transforms (BonesToResetToInitial)
+ *     b. MarkDependentsDirty()  -- ensures dependent controls recompute from updated locals
+ *     c. CopyLocalBonesFrom()   -- bulk-copies compact pose locals into hierarchy storage slots
+ *     d. UpdateDirtyStates(bLocalIsPrimary=true)
+ *          -- local=not-dirty / global=dirty for all mapped bones
+ *          -- rig FK evaluator sees clean locals and propagates globals
+ *
+ *   ControlRig->Evaluate_AnyThread()
+ *     -- FK solve runs; writes global transforms; leaves globals=not-dirty / locals=dirty
+ *     -- Construction event may fire inside Evaluate_AnyThread (e.g. Sequencer parent-space
+ *        change requested via RequestConstruction after CacheBones). PostConstruction can
+ *        rebuild the hierarchy, changing topology. If IsUpdateToDate() is false afterward,
+ *        PerformUpdateToDate() re-commits mappings and UpdateDirtyStatesAfterEvaluate()
+ *        flips to global=not-dirty/local=dirty so ConvertToLocalPose reads FK-solved globals.
+ *
+ *   UpdateOutput():
+ *     a. ConvertToLocalPose() / ConvertToGlobalPose() -- derives missing space from dirty slots
+ *     b. CopyLocalBonesTo()  -- bulk-copies hierarchy locals back into the compact pose
+ */
 
 void FControlRigPoseAdapter::PostLinked(URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	FRigHierarchyPoseAdapter::PostLinked(InHierarchy);
 
-	// 1. sort the hierarchies storage so that we can make sure initial and local is grouped correctly
-	SortHierarchyStorage();
+	// Sync version so UpdateDirtyStates (called at the end of PostLinked) doesn't fire the
+	// stale ensure before CommitBoneMappings has had a chance to run.
+	LastStorageLayoutVersion = InHierarchy->GetStorageLayoutVersion();
 
-	// 2. make sure to compute all local transforms in initial and local
-	const TArray<FRigTransformElement*> TransformElements = InHierarchy->GetElementsOfType<FRigTransformElement>(false);
+	// Make sure to compute all local transforms in initial and local
+	const TArray<FRigTransformElement*> TransformElements = InHierarchy->GetElementsOfType<FRigTransformElement>();
 	for (FRigTransformElement* TransformElement : TransformElements)
 	{
 		(void)InHierarchy->GetTransform(TransformElement, ERigTransformType::InitialLocal);
 		(void)InHierarchy->GetTransform(TransformElement, ERigTransformType::CurrentLocal);
 	}
 
-	// 3. set up a list of dependents in the hierarchy of the rig to be reset to initial on execute
+	// Set up a list of dependents in the hierarchy of the rig to be reset to initial on execute
 	TArray<FRigTransformElement*> DependentTransformElements;
 
 	struct Local
@@ -74,7 +128,7 @@ void FControlRigPoseAdapter::PostLinked(URigHierarchy* InHierarchy)
 		{
 			// skip bones if they are not user defined - and if the parent of the bone is not a dependent as well
 			if (BoneElement->BoneType == ERigBoneType::Imported &&
-				!DependentTransformElements.Contains(BoneElement->ParentElement))
+				!DependentTransformElements.Contains(BoneElement->GetParent()))
 			{
 				continue;
 			}
@@ -86,39 +140,34 @@ void FControlRigPoseAdapter::PostLinked(URigHierarchy* InHierarchy)
 			continue;
 		}
 
-		Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformType::CurrentGlobal, ERigTransformStorageType::Pose, &DependentTransformElement->GetDirtyState().Current);
+		const TStaticArray<int32, ERigTransformType::NumTransformTypes>& PoseIndices = DependentTransformElement->GetDirtyState().GetIndices();
+		Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformStorageType::Pose,
+			PoseIndices[ERigTransformType::CurrentLocal], PoseIndices[ERigTransformType::CurrentGlobal]);
 		if (DependentControlElement)
 		{
-			Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformType::CurrentGlobal, ERigTransformStorageType::Offset, &DependentControlElement->GetOffsetDirtyState().Current);
-			Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformType::CurrentGlobal, ERigTransformStorageType::Shape, &DependentControlElement->GetShapeDirtyState().Current);
+			const TStaticArray<int32, ERigTransformType::NumTransformTypes>& OffsetIndices = DependentControlElement->GetOffsetDirtyState().GetIndices();
+			Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformStorageType::Offset,
+				OffsetIndices[ERigTransformType::CurrentLocal], OffsetIndices[ERigTransformType::CurrentGlobal]);
+			const TStaticArray<int32, ERigTransformType::NumTransformTypes>& ShapeIndices = DependentControlElement->GetShapeDirtyState().GetIndices();
+			Dependents.Emplace(DependentTransformElement->GetKeyAndIndex(), ERigTransformStorageType::Shape,
+				ShapeIndices[ERigTransformType::CurrentLocal], ShapeIndices[ERigTransformType::CurrentGlobal]);
 		}
 	}
 
-	// 4. relink the storage for the transforms (local or global or both) and dirty states to our local storage
+	// Update dirty states
 	static constexpr bool bLocalIsPrimary = true;
-	UpdateDirtyStates(bLocalIsPrimary);
-	for (int32 PoseIndex = 0; PoseIndex < PoseIndexToElementIndex.Num(); PoseIndex++)
-	{
-		const int32& TransformElementIndex = PoseIndexToElementIndex[PoseIndex];
-		if (TransformElementIndex != INDEX_NONE)
-		{
-			const FRigElementKeyAndIndex& KeyAndIndex = InHierarchy->GetKeyAndIndex(TransformElementIndex);
-			RelinkTransformStorage(KeyAndIndex, ERigTransformType::CurrentLocal, ERigTransformStorageType::Pose, &LocalPose[PoseIndex], &LocalPoseIsDirty[PoseIndex]);
-			RelinkTransformStorage(KeyAndIndex, ERigTransformType::CurrentGlobal, ERigTransformStorageType::Pose, &GlobalPose[PoseIndex], &GlobalPoseIsDirty[PoseIndex]);
-		}
-	}
-	UpdateDirtyStates(bLocalIsPrimary); // do this again to make sure local is flagged as clean and global as dirty
+	UpdateDirtyStates(InHierarchy, bLocalIsPrimary);
 
-	// 5. Shrink the storage on the hierarchy now that we've relinked it
-	ShrinkHierarchyStorage();
 }
 
 void FControlRigPoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	UnlinkTransformStorage();
-	UpdateHierarchyStorage();
+	// Cached indices reference the storage of the hierarchy we are about to unlink from;
+	// drop them so the unlinked-state footprint is empty. PostLinked rebuilds from scratch.
+	Dependents.Reset();
 
 	FRigHierarchyPoseAdapter::PreUnlinked(InHierarchy);
 }
@@ -127,20 +176,25 @@ bool FControlRigPoseAdapter::IsUpdateToDate(const URigHierarchy* InHierarchy) co
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (!FRigHierarchyPoseAdapter::IsUpdateToDate(InHierarchy))
+	if (!IsLinkedTo(InHierarchy))
 	{
 		return false;
 	}
-	return !LocalPose.IsEmpty() && !GlobalPose.IsEmpty();
+	if (LastStorageLayoutVersion != InHierarchy->GetStorageLayoutVersion())
+	{
+		return false;
+	}
+	return !LocalPoseIndices.IsEmpty() && !GlobalPoseIndices.IsEmpty();
 }
 
-void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(const TArray<FName>& NodeNames
 	, URigHierarchy* InHierarchy
 	, const FBoneContainer& InRequiredBones
 	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInTransferPoseInGlobalSpace
 	, bool bInResetInputPoseToInitial)
 {
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	if (InHierarchy == nullptr)
@@ -152,16 +206,18 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 	RequiresHierarchyForSpaceConversion.Reset();
 	ElementIndexToPoseIndex.Reset();
 	PoseIndexToElementIndex.Reset();
-	GlobalPose.Reset();
-	LocalPose.Reset();
-	HierarchyCurveLookup.Reset();
 
 	const int32 NumBonesInPose = InRequiredBones.GetCompactPoseNumBones();
+	LocalPoseIndices.Reset(NumBonesInPose);
+	GlobalPoseIndices.Reset(NumBonesInPose);
+	MappedPoseBoneIndices.Reset(NumBonesInPose);
+	HierarchyCurveLookup.Reset();
 
 	ParentPoseIndices.Reserve(NumBonesInPose);
 	RequiresHierarchyForSpaceConversion.Reserve(NumBonesInPose);
-	GlobalPose.AddDefaulted(NumBonesInPose);
-	LocalPose.AddDefaulted(NumBonesInPose);
+	
+	LocalPoseIndices.Init(INDEX_NONE, NumBonesInPose);
+	GlobalPoseIndices.Init(INDEX_NONE, NumBonesInPose);
 
 	bTransferInLocalSpace = !(bInTransferPoseInGlobalSpace || InNodeMappingContainer.IsValid());
 
@@ -176,7 +232,6 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 		}
 		RequiresHierarchyForSpaceConversion.Add(false);
 	}
-	UpdateDirtyStates();
 
 	TArray<int32> MappedBoneElementIndices;
 	if (InRequiredBones.IsValid())
@@ -184,11 +239,10 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 		ElementIndexToPoseIndex.Reserve(NumBonesInPose);
 		PoseIndexToElementIndex.Reserve(NumBonesInPose);
 
-		const FReferenceSkeleton* RefSkeleton = &InRequiredBones.GetReferenceSkeleton();
-		if (const USkeleton* Skeleton = InRequiredBones.GetSkeletonAsset())
-		{
-			RefSkeleton = &Skeleton->GetReferenceSkeleton();
-		}
+		// Use the mesh's reference skeleton to resolve bone names, not the skeleton asset --
+		// they can differ for retargeted/custom-skeleton characters and would zero the mapping.
+		const FReferenceSkeleton& MeshRefSkeleton = InRequiredBones.GetReferenceSkeleton();
+		const TArray<FBoneIndexType>& BoneIndicesArray = InRequiredBones.GetBoneIndicesArray();
 
 		// @todo: thread-safe? probably not in editor, but it may not be a big issue in editor
 		if (InNodeMappingContainer.IsValid())
@@ -201,23 +255,13 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 			for (uint16 Index = 0; Index < NumBonesInPose; ++Index)
 			{
 				// get bone name, and find reverse mapping
-				const FSkeletonPoseBoneIndex BoneIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(FCompactPoseBoneIndex(Index));
-				if (BoneIndex.IsValid() && RefSkeleton->IsValidIndex(BoneIndex.GetInt()))
+				const FName TargetNodeName = MeshRefSkeleton.GetBoneName(BoneIndicesArray[Index]);
+				const FName* BoneName = TargetToSourceMappingTable.Find(TargetNodeName);
+				if (BoneName)
 				{
-					FName TargetNodeName = RefSkeleton->GetBoneName(BoneIndex.GetInt());
-					FName* SourceName = TargetToSourceMappingTable.Find(TargetNodeName);
-					if (SourceName)
+					if (AddBoneMapping(InHierarchy, NodeNames, MappedBoneElementIndices, *BoneName, Index))
 					{
-						const int32 ElementIndex = InHierarchy->GetIndex({ *SourceName, ERigElementType::Bone });
-						if (ElementIndex != INDEX_NONE)
-						{
-							MappedBoneElementIndices.Add(ElementIndex);
-							ElementIndexToPoseIndex.Add(static_cast<uint16>(ElementIndex), Index);
-							PoseIndexToElementIndex.Add(ElementIndex);
-							LocalPose[Index] = InHierarchy->GetLocalTransform(ElementIndex);
-							GlobalPose[Index] = InHierarchy->GetGlobalTransform(ElementIndex);
-							continue;
-						}
+						continue;
 					}
 				}
 				PoseIndexToElementIndex.Add(INDEX_NONE);
@@ -225,29 +269,16 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 		}
 		else
 		{
-			TArray<FName> NodeNames;
-			TArray<FNodeItem> NodeItems;
-			InControlRig->GetMappableNodeData(NodeNames, NodeItems);
-
-			// even if not mapped, we map only node that exists in the controlrig
+			// even if not mapped, we map only node that exists in the Control Rig
+			TSet<FName, DefaultKeyFuncs<FName>, TInlineSetAllocator<256>> NodeNamesSet(NodeNames);
 			for (uint16 Index = 0; Index < NumBonesInPose; ++Index)
 			{
-				const FSkeletonPoseBoneIndex BoneIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(FCompactPoseBoneIndex(Index));
-				if (BoneIndex.IsValid() && RefSkeleton->IsValidIndex(BoneIndex.GetInt()))
+				const FName& BoneName = MeshRefSkeleton.GetBoneName(BoneIndicesArray[Index]);
+				if (NodeNamesSet.Contains(BoneName))
 				{
-					const FName& BoneName = RefSkeleton->GetBoneName(BoneIndex.GetInt());
-					if (NodeNames.Contains(BoneName))
+					if (AddBoneMapping(InHierarchy, NodeNames, MappedBoneElementIndices, BoneName, Index))
 					{
-						const int32 ElementIndex = InHierarchy->GetIndex({ BoneName, ERigElementType::Bone });
-						if (ElementIndex != INDEX_NONE)
-						{
-							MappedBoneElementIndices.Add(ElementIndex);
-							ElementIndexToPoseIndex.Add(static_cast<uint16>(ElementIndex), Index);
-							PoseIndexToElementIndex.Add(ElementIndex);
-							LocalPose[Index] = InHierarchy->GetLocalTransform(ElementIndex);
-							GlobalPose[Index] = InHierarchy->GetGlobalTransform(ElementIndex);
-							continue;
-						}
+						continue;
 					}
 				}
 				PoseIndexToElementIndex.Add(INDEX_NONE);
@@ -273,10 +304,10 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 				}
 				if (CompactPoseParentIndex.IsValid())
 				{
-					const FSkeletonPoseBoneIndex SkeletonIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(CompactPoseParentIndex);
-					if (SkeletonIndex.IsValid() && RefSkeleton->IsValidIndex(SkeletonIndex.GetInt()))
+					const FBoneIndexType ParentMeshBoneIndex = BoneIndicesArray[CompactPoseParentIndex.GetInt()];
+					if (MeshRefSkeleton.IsValidIndex(ParentMeshBoneIndex))
 					{
-						PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+						PoseParentName = MeshRefSkeleton.GetBoneName(ParentMeshBoneIndex);
 					}
 				}
 
@@ -292,7 +323,7 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 		}
 
 		// only reset the full pose if we are not mapping all bones
-		const TArray<FRigBaseElement*>& HierarchyBones = InHierarchy->GetBonesFast();
+		const TArray<FRigBoneElement*>& HierarchyBones = InHierarchy->GetBoneElements();
 		const bool bMapsAllBones = MappedBoneElementIndices.Num() == HierarchyBones.Num();
 		BonesToResetToInitial.Reset();
 		bRequiresResetPoseToInitial = bInResetInputPoseToInitial && !bMapsAllBones;
@@ -320,11 +351,113 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 				}
 			}
 		}
+
+		CommitBoneMappings(InHierarchy);
+		UpdateDirtyStates(InHierarchy);
 	}
 }
 
-void FControlRigPoseAdapter::SetHierarchyCurvesLookup(const TArray<FRigBaseElement*>& InHierarchyCurves)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+	, URigHierarchy* InHierarchy
+	, const FBoneContainer& InRequiredBones
+	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
+	, bool bInTransferPoseInGlobalSpace
+	, bool bInResetInputPoseToInitial)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired);
+	TArray<FName> NodeNames;
+	TArray<FNodeItem> NodeItems;
+	if (InControlRig)
+	{
+		InControlRig->GetMappableNodeData(NodeNames, NodeItems);
+	}
+	UpdateInputOutputMappingIfRequired(NodeNames, InHierarchy, InRequiredBones, InNodeMappingContainer, bInTransferPoseInGlobalSpace, bInResetInputPoseToInitial);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FControlRigPoseAdapter::CopyLocalBonesFrom(const FCompactPose& InPose)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::CopyLocalBonesFrom);
+	URigHierarchy* Hierarchy = GetHierarchy();
+	if (!Hierarchy)
+	{
+		return;
+	}
+
+	FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+	FRigHierarchyStorage::FTransformsStorage& TransformsStorage = HierarchyStorage.GetTransformsStorage();
+
+	TArrayView<const FTransform> Bones(InPose.GetBones());
+	check(Bones.Num() == LocalPoseIndices.Num());
+
+	// ExecuteControlRig re-runs PerformUpdateToDate after Evaluate_AnyThread() if topology changed,
+	// so by the time we reach here LastStorageLayoutVersion should match the current version.
+	// The if is the security guard; the ensure inside is diagnostic for the failure case only.
+	{
+		const uint32 CurrentVersion = Hierarchy->GetStorageLayoutVersion();
+		if (LastStorageLayoutVersion != CurrentVersion)
+		{
+			ensureMsgf(false,
+				TEXT("FControlRigPoseAdapter::CopyLocalBonesFrom: topology changed since CommitBoneMappings "
+					 "(version cached=%u current=%u). Mapping is stale."),
+				LastStorageLayoutVersion, CurrentVersion);
+			return;
+		}
+	}
+
+	const int32 NumMapped = MappedPoseBoneIndices.Num();
+	for (int32 J = 0; J < NumMapped; J++)
+	{
+		TransformsStorage[SortedLocalStorageIndices[J]] = Bones[MappedPoseBoneIndices[J]];
+	}
+}
+
+void FControlRigPoseAdapter::CopyLocalBonesTo(FCompactPose& InPose) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::CopyLocalBonesTo);
+	URigHierarchy* Hierarchy = GetHierarchy();
+	if (!Hierarchy)
+	{
+		return;
+	}
+
+	FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+	FRigHierarchyStorage::FTransformsStorage& TransformsStorage = HierarchyStorage.GetTransformsStorage();
+
+	TArrayView<FTransform> Bones = InPose.GetMutableBones();
+	check(LocalPoseIndices.Num() == Bones.Num());
+
+	// Same invariant as CopyLocalBonesFrom.
+	{
+		const uint32 CurrentVersion = Hierarchy->GetStorageLayoutVersion();
+		if (LastStorageLayoutVersion != CurrentVersion)
+		{
+			ensureMsgf(false,
+				TEXT("FControlRigPoseAdapter::CopyLocalBonesTo: topology changed since CommitBoneMappings "
+					 "(version cached=%u current=%u). Mapping is stale."),
+				LastStorageLayoutVersion, CurrentVersion);
+			return;
+		}
+	}
+
+	// Iterate pose-monotonic to keep Bones[] writes sequential (no RFO penalty).
+	// LocalPoseIndices is indexed by pose index; INDEX_NONE marks unmapped slots.
+	// TransformsStorage reads scatter, which is the cheap direction.
+	const int32 NumBones = LocalPoseIndices.Num();
+	for (int32 I = 0; I < NumBones; I++)
+	{
+		const int32 StorageIdx = LocalPoseIndices[I];
+		if (StorageIdx != INDEX_NONE)
+		{
+			Bones[I] = TransformsStorage[StorageIdx];
+		}
+	}
+}
+
+void FControlRigPoseAdapter::SetHierarchyCurvesLookup(const TArray<FRigCurveElement*>& InHierarchyCurves)
+{
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	const int32 NumHierarchyCurves = InHierarchyCurves.Num();
 	if (GetHierarchyCurveLookup().Num() != NumHierarchyCurves)
 	{
@@ -337,12 +470,15 @@ void FControlRigPoseAdapter::SetHierarchyCurvesLookup(const TArray<FRigBaseEleme
 	}
 }
 
-void FControlRigPoseAdapter::SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*>& InHierarchyCurves, const FBlendedCurve& InCurve)
+void FControlRigPoseAdapter::SetPoseCurveToHierarchyCurve(const TArray<FRigCurveElement*>& InHierarchyCurves, const FBlendedCurve& InCurve)
 {
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	PoseCurveToHierarchyCurve.SetNumUninitialized(InCurve.Num(), EAllowShrinking::No);
 
+	FRigHierarchyStorage& HierarchyStorage = GetHierarchy()->GetRigHierarchyStorage();
+
 	int32 CurveIndex = 0;
-	InCurve.ForEachElement([this, &CurveIndex, &InHierarchyCurves](const UE::Anim::FCurveElement& InCurveElement)
+	InCurve.ForEachElement([this, &HierarchyStorage , &CurveIndex, &InHierarchyCurves](const UE::Anim::FCurveElement& InCurveElement)
 		{
 			PoseCurveToHierarchyCurve[CurveIndex] = INDEX_NONE;
 
@@ -350,67 +486,126 @@ void FControlRigPoseAdapter::SetPoseCurveToHierarchyCurve(const TArray<FRigBaseE
 			if (const int32* IndexPtr = HierarchyCurveLookup.Find(InCurveElement.Name))
 			{
 				const int32& Index = *IndexPtr;
-				FRigCurveElement* HierarchyCurve = CastChecked<FRigCurveElement>(InHierarchyCurves[Index]);
+				FRigCurveElement* HierarchyCurve = InHierarchyCurves[Index];
 
 				// when setting the curve we need to mark it as "value set", otherwise the copy
 				// pose may reset it to unset - thus we'll loose the value that was just copied in.
-				HierarchyCurve->Set(InCurveElement.Value, true);
+				HierarchyCurve->Set(HierarchyStorage, InCurveElement.Value, true);
 				PoseCurveToHierarchyCurve[CurveIndex] = Index;
 			}
 			CurveIndex++;
 		});
 }
 
-void FControlRigPoseAdapter::UnlinkTransformStorage()
+bool FControlRigPoseAdapter::AddBoneMapping(URigHierarchy* InHierarchy, const TArray<FName>& NodeNames, TArray<int32>& MappedBoneElementIndices, const FName& BoneName, uint16 Index)
 {
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-
-	if (URigHierarchy* Hierarchy = GetHierarchy())
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
+	const int32 ElementIndex = InHierarchy->GetIndex({ BoneName, ERigElementType::Bone });
+	if (ElementIndex != INDEX_NONE)
 	{
-		for (int32 PoseIndex = 0; PoseIndex < PoseIndexToElementIndex.Num(); PoseIndex++)
-		{
-			const int32& TransformElementIndex = PoseIndexToElementIndex[PoseIndex];
-			if (TransformElementIndex != INDEX_NONE)
-			{
-				const FRigElementKeyAndIndex& KeyAndIndex = Hierarchy->GetKeyAndIndex(TransformElementIndex);
-				RestoreTransformStorage(KeyAndIndex, ERigTransformType::CurrentLocal, ERigTransformStorageType::Pose, false);
-				RestoreTransformStorage(KeyAndIndex, ERigTransformType::CurrentGlobal, ERigTransformStorageType::Pose, false);
-			}
-		}
-	}
+		MappedBoneElementIndices.Add(ElementIndex);
+		ElementIndexToPoseIndex.Add(static_cast<uint16>(ElementIndex), Index);
+		PoseIndexToElementIndex.Add(ElementIndex);
 
-	ElementIndexToPoseIndex.Reset();
-	PoseIndexToElementIndex.Reset();
+		return true;
+	}
+	return false;
 }
 
-void FControlRigPoseAdapter::ConvertToLocalPose()
+void FControlRigPoseAdapter::CommitBoneMappings(URigHierarchy* InHierarchy)
+{
+	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::CommitBoneMappings);
+	const int32 NumBones = LocalPoseIndices.Num();
+	MappedPoseBoneIndices.Reset(NumBones);
+	SortedLocalStorageIndices.Reset(NumBones);
+	SortedGlobalStorageIndices.Reset(NumBones);
+
+	// Populate per-pose-index storage indices from the canonical hierarchy layout.
+	// Hierarchy bone storage is NOT reordered -- bones remain in their natural order.
+	LocalPoseIndices.Init(INDEX_NONE, NumBones);
+	GlobalPoseIndices.Init(INDEX_NONE, NumBones);
+	for (int32 I = 0; I < PoseIndexToElementIndex.Num(); I++)
+	{
+		const int32 ElementIndex = PoseIndexToElementIndex[I];
+		if (ElementIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		const FRigTransformElement* Element = CastChecked<FRigTransformElement>(InHierarchy->Get(ElementIndex));
+		MappedPoseBoneIndices.Add((uint16)I);
+		LocalPoseIndices[I]  = Element->GetTransform().Current.Local.GetStorageIndex();
+		GlobalPoseIndices[I] = Element->GetTransform().Current.Global.GetStorageIndex();
+	}
+
+	// Sort mapped bones by local storage index so hot-path copy loops access storage
+	// sequentially without reordering the hierarchy storage itself.
+	struct FBoneCopyEntry { int32 LocalIdx; int32 GlobalIdx; uint16 PoseIdx; };
+	TArray<FBoneCopyEntry> Entries;
+	Entries.Reserve(MappedPoseBoneIndices.Num());
+	for (const uint16 PoseIdx : MappedPoseBoneIndices)
+	{
+		Entries.Add({ LocalPoseIndices[PoseIdx], GlobalPoseIndices[PoseIdx], PoseIdx });
+	}
+	Entries.Sort([](const FBoneCopyEntry& A, const FBoneCopyEntry& B)
+	{
+		return A.LocalIdx < B.LocalIdx;
+	});
+	MappedPoseBoneIndices.Reset(Entries.Num());
+	for (const FBoneCopyEntry& E : Entries)
+	{
+		MappedPoseBoneIndices.Add(E.PoseIdx);
+		SortedLocalStorageIndices.Add(E.LocalIdx);
+		SortedGlobalStorageIndices.Add(E.GlobalIdx);
+	}
+
+	LastStorageLayoutVersion = InHierarchy->GetStorageLayoutVersion();
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FControlRigPoseAdapter::SetTestData(int32 NummBones, const TArray<FCompactPoseBoneIndex>& InParentPoseIndices, const TArray<bool>& InRequiresHierarchyForSpaceConversion)
+{
+	LocalPoseIndices.Init(INDEX_NONE, NummBones);
+	GlobalPoseIndices.Init(INDEX_NONE, NummBones);
+	ParentPoseIndices = InParentPoseIndices;
+	RequiresHierarchyForSpaceConversion = InRequiresHierarchyForSpaceConversion;
+}
+#endif
+
+void FControlRigPoseAdapter::ConvertToLocalPose(URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	check(ParentPoseIndices.Num() == GlobalPose.Num());
-	LocalPose.SetNum(GlobalPose.Num());
+	check(InHierarchy);
+	check(ParentPoseIndices.Num() == GlobalPoseIndices.Num());
+	check(LocalPoseIndices.Num() == GlobalPoseIndices.Num());
 
-	if (URigHierarchy* Hierarchy = GetHierarchy())
+	// Hoist the hierarchy and storage fetch outside the bone loop.
+	FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+	// Compact pose guarantees ParentPoseIndices[i] < i, so iterating 0..N processes
+	// parents before children without recursion.
+	const int32 NumBones = ParentPoseIndices.Num();
+	for (int32 Index = 0; Index < NumBones; Index++)
 	{
-		for (int32 Index = 0; Index < ParentPoseIndices.Num(); Index++)
-		{
-			(void)GetLocalTransform(Index);
-		}
+		GetLocalTransformInternal(Index, InHierarchy, HierarchyStorage);
 	}
 }
-void FControlRigPoseAdapter::ConvertToGlobalPose()
+
+void FControlRigPoseAdapter::ConvertToGlobalPose(URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	check(ParentPoseIndices.Num() == LocalPose.Num());
-	GlobalPose.SetNum(LocalPose.Num());
+	check(InHierarchy);
+	check(ParentPoseIndices.Num() == LocalPoseIndices.Num());
+	check(GlobalPoseIndices.Num() == LocalPoseIndices.Num());
 
-	if (URigHierarchy* Hierarchy = GetHierarchy())
+	// Hoist the hierarchy and storage fetch outside the bone loop -- see ConvertToLocalPose.
+	FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+	// Same rationale as ConvertToLocalPose -- 0..N guarantees parent-before-child.
+	const int32 NumBones = ParentPoseIndices.Num();
+	for (int32 Index = 0; Index < NumBones; Index++)
 	{
-		for (int32 Index = 0; Index < ParentPoseIndices.Num(); Index++)
-		{
-			(void)GetGlobalTransform(Index);
-		}
+		GetGlobalTransformInternal(Index, InHierarchy, HierarchyStorage);
 	}
 }
 
@@ -418,79 +613,119 @@ const FTransform& FControlRigPoseAdapter::GetLocalTransform(int32 InIndex)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	check(LocalPose.IsValidIndex(InIndex));
-	check(LocalPoseIsDirty.IsValidIndex(InIndex));
-	check(ParentPoseIndices.IsValidIndex(InIndex));
-	check(RequiresHierarchyForSpaceConversion.IsValidIndex(InIndex));
-
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
-
-	if (LocalPoseIsDirty[InIndex])
-	{
-		check(GlobalPoseIsDirty[InIndex] == false);
-		if (RequiresHierarchyForSpaceConversion[InIndex] && PoseIndexToElementIndex.IsValidIndex(InIndex))
-		{
-			LocalPose[InIndex] = Hierarchy->GetLocalTransformByIndex(PoseIndexToElementIndex[InIndex]);
-		}
-		else
-		{
-			const FCompactPoseBoneIndex ParentIndex = ParentPoseIndices[InIndex];
-			if (!ParentIndex.IsValid())
-			{
-				LocalPose[InIndex] = GetGlobalTransform(InIndex);
-			}
-			else
-			{
-				LocalPose[InIndex] = GetGlobalTransform(InIndex).GetRelativeTransform(GetGlobalTransform(ParentIndex.GetInt()));
-			}
-			LocalPose[InIndex].NormalizeRotation();
-		}
-		LocalPoseIsDirty[InIndex] = false;
-	}
-	return LocalPose[InIndex];
+	return GetLocalTransformInternal(InIndex, Hierarchy, Hierarchy->GetRigHierarchyStorage());
 }
 
 const FTransform& FControlRigPoseAdapter::GetGlobalTransform(int32 InIndex)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	check(GlobalPose.IsValidIndex(InIndex));
-	check(GlobalPoseIsDirty.IsValidIndex(InIndex));
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	return GetGlobalTransformInternal(InIndex, Hierarchy, Hierarchy->GetRigHierarchyStorage());
+}
+
+const FTransform& FControlRigPoseAdapter::GetLocalTransformInternal(int32 InIndex, URigHierarchy* InHierarchy, FRigHierarchyStorage& InHierarchyStorage)
+{
+	check(LocalPoseIndices.IsValidIndex(InIndex));
 	check(ParentPoseIndices.IsValidIndex(InIndex));
 	check(RequiresHierarchyForSpaceConversion.IsValidIndex(InIndex));
 
-	URigHierarchy* Hierarchy = GetHierarchy();
-	check(Hierarchy);
+	FRigHierarchyStorage::FTransformsStorage& TransformsStorage = InHierarchyStorage.GetTransformsStorage();
+	FRigHierarchyStorage::FTransformsDirtyStateStorage& TransformsDirtyStateStorage = InHierarchyStorage.GetTransformsDirtyStateStorage();
 
-	if (GlobalPoseIsDirty[InIndex])
+	const int32 TransformIndex = LocalPoseIndices[InIndex];
+	if (TransformIndex == INDEX_NONE)
 	{
-		check(LocalPoseIsDirty[InIndex] == false);
+		static const FTransform Identity = FTransform::Identity;
+		return Identity;
+	}
+
+	FTransform& LocalTransform = TransformsStorage[TransformIndex];
+	bool& LocalTransformDirtyState = TransformsDirtyStateStorage[TransformIndex];
+	const bool& GlobalTransformDirtyState = TransformsDirtyStateStorage[GlobalPoseIndices[InIndex]];
+
+	if (LocalTransformDirtyState)
+	{
+		check(GlobalTransformDirtyState == false);
 		if (RequiresHierarchyForSpaceConversion[InIndex] && PoseIndexToElementIndex.IsValidIndex(InIndex))
 		{
-			GlobalPose[InIndex] = Hierarchy->GetGlobalTransformByIndex(PoseIndexToElementIndex[InIndex]);
+			LocalTransform = InHierarchy->GetLocalTransformByIndex(PoseIndexToElementIndex[InIndex]); // force update the transform in the hierarchy
 		}
 		else
 		{
 			const FCompactPoseBoneIndex ParentIndex = ParentPoseIndices[InIndex];
 			if (!ParentIndex.IsValid())
 			{
-				GlobalPose[InIndex] = GetLocalTransform(InIndex);
+				LocalTransform = GetGlobalTransformInternal(InIndex, InHierarchy, InHierarchyStorage);
 			}
 			else
 			{
-				GlobalPose[InIndex] = GetLocalTransform(InIndex) * GetGlobalTransform(ParentIndex.GetInt());
+				LocalTransform = GetGlobalTransformInternal(InIndex, InHierarchy, InHierarchyStorage).GetRelativeTransform(GetGlobalTransformInternal(ParentIndex.GetInt(), InHierarchy, InHierarchyStorage));
 			}
-			GlobalPose[InIndex].NormalizeRotation();
+			LocalTransform.NormalizeRotation();
 		}
-		GlobalPoseIsDirty[InIndex] = false;
+		LocalTransformDirtyState = false;
 	}
-	return GlobalPose[InIndex];
+	return LocalTransform;
 }
 
-void FControlRigPoseAdapter::UpdateDirtyStates(const TOptional<bool> InLocalIsPrimary)
+const FTransform& FControlRigPoseAdapter::GetGlobalTransformInternal(int32 InIndex, URigHierarchy* InHierarchy, FRigHierarchyStorage& InHierarchyStorage)
+{
+	check(GlobalPoseIndices.IsValidIndex(InIndex));
+	check(ParentPoseIndices.IsValidIndex(InIndex));
+	check(RequiresHierarchyForSpaceConversion.IsValidIndex(InIndex));
+
+	const int32 TransformIndex = GlobalPoseIndices[InIndex];
+	if (TransformIndex == INDEX_NONE)
+	{
+		static const FTransform Identity = FTransform::Identity;
+		return Identity;
+	}
+
+	FRigHierarchyStorage::FTransformsStorage& TransformsStorage = InHierarchyStorage.GetTransformsStorage();
+	FRigHierarchyStorage::FTransformsDirtyStateStorage& TransformsDirtyStateStorage = InHierarchyStorage.GetTransformsDirtyStateStorage();
+
+	FTransform& GlobalTransform = TransformsStorage[TransformIndex];
+	bool& GlobalTransformDirtyState = TransformsDirtyStateStorage[TransformIndex];
+	const bool& LocalTransformDirtyState = TransformsDirtyStateStorage[LocalPoseIndices[InIndex]];
+
+	if (GlobalTransformDirtyState)
+	{
+		check(LocalTransformDirtyState == false);
+		if (RequiresHierarchyForSpaceConversion[InIndex] && PoseIndexToElementIndex.IsValidIndex(InIndex))
+		{
+			GlobalTransform = InHierarchy->GetGlobalTransformByIndex(PoseIndexToElementIndex[InIndex]);
+		}
+		else
+		{
+			const FCompactPoseBoneIndex ParentIndex = ParentPoseIndices[InIndex];
+			if (!ParentIndex.IsValid())
+			{
+				GlobalTransform = GetLocalTransformInternal(InIndex, InHierarchy, InHierarchyStorage);
+			}
+			else
+			{
+				GlobalTransform = GetLocalTransformInternal(InIndex, InHierarchy, InHierarchyStorage) * GetGlobalTransformInternal(ParentIndex.GetInt(), InHierarchy, InHierarchyStorage);
+			}
+			GlobalTransform.NormalizeRotation();
+		}
+		GlobalTransformDirtyState = false;
+	}
+	return GlobalTransform;
+}
+
+void FControlRigPoseAdapter::UpdateDirtyStates(URigHierarchy* InHierarchy, const TOptional<bool> InLocalIsPrimary)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::UpdateDirtyStates);
+
+	check(InHierarchy);
+
+	FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+	FRigHierarchyStorage::FTransformsDirtyStateStorage& TransformsDirtyStateStorage = HierarchyStorage.GetTransformsDirtyStateStorage();
 
 	bool bLocalIsPrimary = bTransferInLocalSpace;
 	if (InLocalIsPrimary.IsSet())
@@ -498,95 +733,91 @@ void FControlRigPoseAdapter::UpdateDirtyStates(const TOptional<bool> InLocalIsPr
 		bLocalIsPrimary = InLocalIsPrimary.GetValue();
 	}
 	
-	if (LocalPoseIsDirty.Num() != LocalPose.Num())
+	check(GlobalPoseIndices.Num() == LocalPoseIndices.Num());
+
+	// Same invariant as CopyLocalBonesTo/From.
 	{
-		LocalPoseIsDirty.Reset();
-		LocalPoseIsDirty.AddZeroed(LocalPose.Num());
-	}
-	else if (bLocalIsPrimary)
-	{
-		FMemory::Memzero(LocalPoseIsDirty.GetData(), LocalPoseIsDirty.GetAllocatedSize());
-	}
-	if (!bLocalIsPrimary)
-	{
-		for (bool& Flag : LocalPoseIsDirty)
+		const uint32 CurrentVersion = InHierarchy->GetStorageLayoutVersion();
+		if (LastStorageLayoutVersion != CurrentVersion)
 		{
-			Flag = true;
+			ensureMsgf(false,
+				TEXT("FControlRigPoseAdapter::UpdateDirtyStates: topology changed since CommitBoneMappings "
+					 "(version cached=%u current=%u). Mapping is stale."),
+				LastStorageLayoutVersion, CurrentVersion);
+			return;
 		}
 	}
 
-	if (GlobalPoseIsDirty.Num() != GlobalPose.Num())
+	// Write dirty flags at the exact storage slot for each mapped bone. A contiguous Memset
+	// cannot be used here because unmapped bones may occupy slots within the mapped range,
+	// and overwriting their dirty flags would corrupt lazy-evaluation state in the hierarchy.
+	const int32 NumMapped = SortedLocalStorageIndices.Num();
+	bool* DirtyStateData = TransformsDirtyStateStorage.GetData();
+	for (int32 K = 0; K < NumMapped; K++)
 	{
-		GlobalPoseIsDirty.Reset();
-		GlobalPoseIsDirty.AddZeroed(GlobalPose.Num());
-	}
-	else if (!bLocalIsPrimary)
-	{
-		FMemory::Memzero(GlobalPoseIsDirty.GetData(), GlobalPoseIsDirty.GetAllocatedSize());
-	}
-	if (bLocalIsPrimary)
-	{
-		for (bool& Flag : GlobalPoseIsDirty)
-		{
-			Flag = true;
-		}
+		DirtyStateData[SortedLocalStorageIndices[K]]  = !bLocalIsPrimary;
+		DirtyStateData[SortedGlobalStorageIndices[K]] = bLocalIsPrimary;
 	}
 }
 
-void FControlRigPoseAdapter::ComputeDependentTransforms()
+void FControlRigPoseAdapter::ComputeDependentTransforms(URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigPoseAdapter::ComputeDependentTransforms);
 
-	if (URigHierarchy* Hierarchy = GetHierarchy())
+	check(InHierarchy);
+
+	const FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+
+	// ensure to compute all local transforms
+	for (const FDependentTransform& Dependent : Dependents)
 	{
-		// ensure to compute all local transforms
-		for (const FDependentTransform& Dependent : Dependents)
+		if (FRigTransformElement* TransformElement = InHierarchy->Get<FRigTransformElement>(Dependent.KeyAndIndex.Index))
 		{
-			if (FRigTransformElement* TransformElement = Hierarchy->Get<FRigTransformElement>(Dependent.KeyAndIndex.Index))
+			switch(Dependent.StorageType)
 			{
-				switch(Dependent.StorageType)
+				case ERigTransformStorageType::Pose:
 				{
-					case ERigTransformStorageType::Pose:
-					{
-						(void)Hierarchy->GetTransform(TransformElement, MakeLocal(Dependent.TransformType));
-						break;
-					}
-					case ERigTransformStorageType::Offset:
-					{
-						FRigControlElement* ControlElement = CastChecked<FRigControlElement>(TransformElement);
-						(void)Hierarchy->GetControlOffsetTransform(ControlElement, MakeLocal(Dependent.TransformType));
-						break;
-					}
-					case ERigTransformStorageType::Shape:
-					{
-						FRigControlElement* ControlElement = CastChecked<FRigControlElement>(TransformElement);
-						(void)Hierarchy->GetControlShapeTransform(ControlElement, MakeLocal(Dependent.TransformType));
-						break;
-					}
-					default:
-					{
-						break;
-					}
+					InHierarchy->GetTransform(TransformElement, ERigTransformType::CurrentLocal);
+					break;
 				}
-				check(Dependent.DirtyState->Local.Get() == false);
+				case ERigTransformStorageType::Offset:
+				{
+					FRigControlElement* ControlElement = CastChecked<FRigControlElement>(TransformElement);
+					InHierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::CurrentLocal);
+					break;
+				}
+				case ERigTransformStorageType::Shape:
+				{
+					FRigControlElement* ControlElement = CastChecked<FRigControlElement>(TransformElement);
+					InHierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
+					break;
+				}
+				default:
+				{
+					break;
+				}
 			}
+			check(HierarchyStorage.GetTransformsDirtyStateStorage()[Dependent.CurrentLocalDirtyIdx] == false);
 		}
 	}
 }
 
-void FControlRigPoseAdapter::MarkDependentsDirty()
+void FControlRigPoseAdapter::MarkDependentsDirty(URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (IsValid(GetHierarchy()))
-	{
-		ComputeDependentTransforms();
+	check(InHierarchy);
 
-		// mark the global dependent as dirty
-		for (const FDependentTransform& Dependent : Dependents)
-		{
-			check(Dependent.DirtyState->Local.Get() == false);
-			Dependent.DirtyState->Global.Set(true);
-		}
+	ComputeDependentTransforms(InHierarchy);
+
+	FRigHierarchyStorage& HierarchyStorage = InHierarchy->GetRigHierarchyStorage();
+	FRigHierarchyStorage::FTransformsDirtyStateStorage& DirtyStorage = HierarchyStorage.GetTransformsDirtyStateStorage();
+
+	// mark the global dependent as dirty
+	for (const FDependentTransform& Dependent : Dependents)
+	{
+		check(DirtyStorage[Dependent.CurrentLocalDirtyIdx] == false);
+		DirtyStorage[Dependent.CurrentGlobalDirtyIdx] = true;
 	}
 }

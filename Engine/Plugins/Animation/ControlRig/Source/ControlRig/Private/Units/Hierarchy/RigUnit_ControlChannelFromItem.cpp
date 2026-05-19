@@ -16,7 +16,8 @@ FRigUnit_GetBoolAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Bool)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Bool)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = StoredValue.Get<bool>();
@@ -39,7 +40,8 @@ FRigUnit_GetFloatAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Float || ChannelElement->Settings.ControlType == ERigControlType::ScaleFloat)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Float || ChannelElementSettings.ControlType == ERigControlType::ScaleFloat)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = StoredValue.Get<float>();
@@ -62,7 +64,8 @@ FRigUnit_GetIntAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Integer)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Integer)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = StoredValue.Get<int32>();
@@ -85,7 +88,8 @@ FRigUnit_GetVector2DAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Vector2D)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Vector2D)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = FVector2D(StoredValue.Get<FVector2f>());
@@ -108,7 +112,8 @@ FRigUnit_GetVectorAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Position || ChannelElement->Settings.ControlType == ERigControlType::Scale)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Position || ChannelElementSettings.ControlType == ERigControlType::Scale)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = FVector(StoredValue.Get<FVector3f>());
@@ -131,7 +136,8 @@ FRigUnit_GetRotatorAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Rotator)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Rotator)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = FRotator::MakeFromEuler(FVector(StoredValue.Get<FVector3f>()));
@@ -154,12 +160,13 @@ FRigUnit_GetTransformAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Transform)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Transform)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = StoredValue.Get<FRigControlValue::FTransform_Float>().ToTransform();
 		}
-		else if(ChannelElement->Settings.ControlType == ERigControlType::EulerTransform)
+		else if(ChannelElementSettings.ControlType == ERigControlType::EulerTransform)
 		{
 			const FRigControlValue StoredValue = ExecuteContext.Hierarchy->GetControlValueByIndex(ChannelElement->GetIndex(), bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 			Value = StoredValue.Get<FRigControlValue::FEulerTransform_Float>().ToTransform().ToFTransform();
@@ -180,7 +187,8 @@ FRigUnit_SetBoolAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Bool)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Bool)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<bool>(Value);
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -201,7 +209,8 @@ FRigUnit_SetFloatAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Float || ChannelElement->Settings.ControlType == ERigControlType::ScaleFloat)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Float || ChannelElementSettings.ControlType == ERigControlType::ScaleFloat)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<float>(Value);
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -222,7 +231,8 @@ FRigUnit_SetIntAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Integer)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Integer)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<int32>(Value);
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -243,7 +253,8 @@ FRigUnit_SetVector2DAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Vector2D)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Vector2D)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<FVector2f>(FVector2f(Value));
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -264,7 +275,8 @@ FRigUnit_SetVectorAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Position || ChannelElement->Settings.ControlType == ERigControlType::Scale)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Position || ChannelElementSettings.ControlType == ERigControlType::Scale)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<FVector3f>(FVector3f(Value));
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -285,7 +297,8 @@ FRigUnit_SetRotatorAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Rotator)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Rotator)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<FVector3f>(FVector3f(Value.Euler()));
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
@@ -306,12 +319,13 @@ FRigUnit_SetTransformAnimationChannelFromItem_Execute()
 	
 	if(const FRigControlElement* ChannelElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Item))
 	{
-		if(ChannelElement->Settings.ControlType == ERigControlType::Transform)
+		const FControlSettingsTopology& ChannelElementSettings = ExecuteContext.Hierarchy->GetControlSettingsTopology(ChannelElement);
+		if(ChannelElementSettings.ControlType == ERigControlType::Transform)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<FRigControlValue::FTransform_Float>(Value);
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);
 		}
-		else if(ChannelElement->Settings.ControlType == ERigControlType::EulerTransform)
+		else if(ChannelElementSettings.ControlType == ERigControlType::EulerTransform)
 		{
 			const FRigControlValue ValueToStore = FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(FEulerTransform(Value));
 			ExecuteContext.Hierarchy->SetControlValueByIndex(ChannelElement->GetIndex(), ValueToStore, bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current);

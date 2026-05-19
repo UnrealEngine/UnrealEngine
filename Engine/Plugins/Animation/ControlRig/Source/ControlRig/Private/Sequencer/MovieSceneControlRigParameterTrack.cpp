@@ -1347,7 +1347,8 @@ bool UMovieSceneControlRigParameterTrack::GetFbxCurveDataFromChannelMetadata(con
 	{
 		if (FRigControlElement* Control = GetControlRig()->FindControl(OutCurveData.ControlName))
 		{
-			OutCurveData.ControlType = (FFBXControlRigTypeProxyEnum)(uint8)Control->Settings.ControlType;
+			const FControlSettingsTopology& ControlSettings = GetControlRig()->GetHierarchy()->GetControlSettingsTopology(Control);
+			OutCurveData.ControlType = (FFBXControlRigTypeProxyEnum)(uint8)ControlSettings.ControlType;
 			return true;
 		}
 	}

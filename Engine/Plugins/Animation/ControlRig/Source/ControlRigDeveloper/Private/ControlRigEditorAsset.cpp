@@ -573,7 +573,8 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 		else if(Key.Type == ERigElementType::Control)
 		{
 			FRigControlElement* ControlElement = InHierarchy->FindChecked<FRigControlElement>(Key);
-			
+			const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+
 			FString ParentDefault, TransformDefault;
 			GetParentAndTransformDefaults(Key, ParentDefault, TransformDefault);
 
@@ -581,12 +582,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 			FString OffsetDefault;
 			TBaseStructure<FTransform>::Get()->ExportText(OffsetDefault, &OffsetTransform, nullptr, nullptr, PPF_None, nullptr);
 			
-			if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+			if(ControlSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 			{
 				UScriptStruct* UnitNodeStruct = nullptr;
 				TRigVMTypeIndex TypeIndex = INDEX_NONE;
 				FString InitialValue, MinimumValue, MaximumValue, SettingsValue;
-				switch(ControlElement->Settings.ControlType)
+				switch(ControlSettings.ControlType)
 				{
 					case ERigControlType::Bool:
 					{
@@ -605,10 +606,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<float>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<float>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -621,10 +622,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<float>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<float>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -637,10 +638,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<int32>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<int32>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -653,11 +654,11 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector2D>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector2D>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 2)
+						if(ControlSettings.LimitEnabled.Num() == 2)
 						{
 							FRigUnit_HierarchyAddAnimationChannel2DLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
 							FRigUnit_HierarchyAddAnimationChannel2DLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -670,12 +671,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
-							Settings.Z = ControlElement->Settings.LimitEnabled[2];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
+							Settings.Z = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -688,12 +689,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
-							Settings.Z = ControlElement->Settings.LimitEnabled[2];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
+							Settings.Z = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -706,12 +707,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FRotator>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FRotator>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings Settings;
-							Settings.Pitch = ControlElement->Settings.LimitEnabled[0];
-							Settings.Yaw = ControlElement->Settings.LimitEnabled[1];
-							Settings.Roll = ControlElement->Settings.LimitEnabled[2];
+							Settings.Pitch = ControlSettings.LimitEnabled[0];
+							Settings.Yaw = ControlSettings.LimitEnabled[1];
+							Settings.Roll = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -757,7 +758,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 				UScriptStruct* UnitNodeStruct = nullptr;
 				TRigVMTypeIndex TypeIndex = INDEX_NONE;
 				FString InitialValue;
-				switch(ControlElement->Settings.ControlType)
+				switch(ControlSettings.ControlType)
 				{
 					case ERigControlType::Float:
 					case ERigControlType::ScaleFloat:
@@ -842,7 +843,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 					UScriptStruct* SettingsStruct = CastChecked<UScriptStruct>(SettingsProperty->Struct);
 					FStructOnScope SettingsScope(SettingsStruct);
 					FRigUnit_HierarchyAddControl_Settings* Settings = (FRigUnit_HierarchyAddControl_Settings*)SettingsScope.GetStructMemory();
-					Settings->ConfigureFrom(ControlElement, ControlElement->Settings);
+					Settings->ConfigureFrom(InHierarchy, ControlElement, InHierarchy->MakeControlSettings(ControlElement));
 					FString SettingsDefault;
 					SettingsStruct->ExportText(SettingsDefault, Settings, nullptr, nullptr, PPF_None, nullptr);
 
@@ -1461,7 +1462,7 @@ void IControlRigEditorAssetInterface::PostLoad()
 	if(IsControlRigModule() && GetHierarchy())
 	{
 		// backwards compat - makes sure to only ever allow one primary connector
-		TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectors();
+		TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectorElements();
 		const int32 NumPrimaryConnectors = Algo::CountIf(Connectors, [](const FRigConnectorElement* InConnector) -> bool
 		{
 			return InConnector->IsPrimary();
@@ -2687,13 +2688,24 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 			FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
 			const TArray<FRigModuleConnector>& ExpectedConnectors = InModule->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors;
 
-			// rename the connectors since their keys have been patched
-			for(FRigElementKey& ConnectorKey : ExistingConnectors)
+			// Batch the rename under one mutation guard + notify deferral: otherwise each
+			// Controller::RenameElement privatizes the topology and a downstream CopyHierarchy
+			// re-shares it between iterations, costing ~N clones instead of 1.
+			// Deferral must be declared FIRST so its dtor runs LAST: the guard releases the
+			// lock and bumps the topology version before the deferred notifications drain
+			// (one of the listeners calls CopyHierarchy and re-shares the topology).
 			{
-				const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&GetModularRigModel().PreviousModulePaths);
-				if(ConnectorKey != PatchedKey)
+				FRigHierarchyNotifyDeferral RenameNotifyDeferral(GetHierarchy());
+				FRigHierarchyMutationGuard RenameBatchGuard(GetHierarchy(),
+					FRigHierarchyMutationGuard::EBumpFlags::Topology);
+
+				for(FRigElementKey& ConnectorKey : ExistingConnectors)
 				{
-					ConnectorKey = Controller->RenameElement(ConnectorKey, PatchedKey.Name);
+					const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&GetModularRigModel().PreviousModulePaths);
+					if(ConnectorKey != PatchedKey)
+					{
+						ConnectorKey = Controller->RenameElement(ConnectorKey, PatchedKey.Name);
+					}
 				}
 			}
 
@@ -2760,26 +2772,23 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	switch(InNotification)
 	{
 		case ERigHierarchyNotification::ElementRemoved:
 		{
 			Modify();
-			GetInfluences().OnKeyRemoved(InElement->GetKey());
+			GetInfluences().OnKeyRemoved(InSubject.ElementKey);
 			PropagateHierarchyFromBPToInstances();
 			break;
 		}
 		case ERigHierarchyNotification::ElementRenamed:
 		{
 			Modify();
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InElement->GetKey());
-				const FRigElementKey OldKey(PreviousName, InElement->GetType());
-				HandleHierarchyElementKeyChanged(OldKey, InElement->GetKey());
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InSubject.ElementKey);
+				const FRigElementKey OldKey(PreviousName, InSubject.ElementKey.Type);
+				HandleHierarchyElementKeyChanged(OldKey, InSubject.ElementKey);
 			}
 			break;
 		}
@@ -2798,24 +2807,24 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		case ERigHierarchyNotification::ComponentRenamed:
 		{
 			Modify();
-			if(InComponent)
+			if(InSubject.ComponentKey.IsValid())
 			{
-				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InComponent->GetKey());
-				const FRigComponentKey OldKey(InComponent->GetElementKey(), PreviousName);
-				HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InSubject.ComponentKey);
+				const FRigComponentKey OldKey(InSubject.ComponentKey.ElementKey, PreviousName);
+				HandleHierarchyComponentKeyChanged(OldKey, InSubject.ComponentKey);
 			}
 			break;
 		}
 		case ERigHierarchyNotification::ComponentReparented:
 		{
 			Modify();
-			if(InComponent)
+			if(InSubject.ComponentKey.IsValid())
 			{
-				const FRigHierarchyKey PreviousParent = InHierarchy->GetPreviousHierarchyParent(InComponent->GetKey());
+				const FRigHierarchyKey PreviousParent = InHierarchy->GetPreviousHierarchyParent(InSubject.ComponentKey);
 				if(PreviousParent.IsElement())
 				{
-					const FRigComponentKey OldKey(PreviousParent.GetElement(), InComponent->GetFName());
-					HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+					const FRigComponentKey OldKey(PreviousParent.GetElement(), InSubject.ComponentKey.Name);
+					HandleHierarchyComponentKeyChanged(OldKey, InSubject.ComponentKey);
 				}
 			}
 			break;
@@ -2823,9 +2832,10 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		case ERigHierarchyNotification::ElementSelected:
 		{
 			bool bClearTransientControls = true;
-			if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+			if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
-				if (ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
 					bClearTransientControls = false;
 				}
@@ -2835,11 +2845,12 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 			{
 				if(UControlRig* RigBeingDebugged = Cast<UControlRig>(GetObjectBeingDebugged()))
 				{
-					const FName TransientControlName = UControlRig::GetNameForTransientControl(InElement->GetKey());
+					const FName TransientControlName = UControlRig::GetNameForTransientControl(InSubject.ElementKey);
 					const FRigElementKey TransientControlKey(TransientControlName, ERigElementType::Control);
 					if (const FRigControlElement* ControlElement = RigBeingDebugged->GetHierarchy()->Find<FRigControlElement>(TransientControlKey))
 					{
-						if (ControlElement->Settings.bIsTransientControl)
+						const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.bIsTransientControl)
 						{
 							bClearTransientControls = false;
 						}
@@ -2855,9 +2866,10 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		}
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+			if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
-				if (ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
 					ClearTransientControls();
 				}
@@ -2870,7 +2882,7 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		}
 	}
 
-	HierarchyModifiedEvent.Broadcast(InNotification, InHierarchy, InElement);
+	HierarchyModifiedEvent.Broadcast(InNotification, InHierarchy, InSubject);
 	
 #endif
 }
@@ -3219,7 +3231,7 @@ IControlRigEditorAssetInterface::FControlValueScope::FControlValueScope(FControl
 
 	if (UControlRig* CR = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
 	{
-		TArray<FRigControlElement*> Controls = CR->AvailableControls();
+		TConstArrayView<FRigControlElement*> Controls = CR->GetAvailableControls();
 		for (FRigControlElement* ControlElement : Controls)
 		{
 			ControlValues.Add(ControlElement->GetFName(), CR->GetControlValue(ControlElement->GetFName()));

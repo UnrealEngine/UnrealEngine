@@ -691,14 +691,8 @@ void SRigCurveContainer::OnHierarchyModified_AnyThread(ERigHierarchyNotification
 	}
 	else
 	{
-		FRigElementKey Key;
-		if(const FRigBaseElement* InElement = InSubject.Element)
-		{
-			Key = InElement->GetKey();
-		}
-		
 		TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy,Key]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, Key = InSubject.ElementKey]()
 		{
 			if(!WeakHierarchy.IsValid())
 			{
@@ -720,10 +714,9 @@ void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, 
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	if(InElement)
+	if(InSubject.ElementKey.IsValid())
 	{
-		if(!InElement->IsTypeOf(ERigElementType::Curve))
+		if(!InSubject.ElementKey.IsTypeOf(ERigElementType::Curve))
 		{
 			return;
 		}
@@ -751,12 +744,12 @@ void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, 
 		case ERigHierarchyNotification::ElementSelected:
     	case ERigHierarchyNotification::ElementDeselected:
 		{
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
 				const bool bSelected = InNotif == ERigHierarchyNotification::ElementSelected;
 				for(const FDisplayedRigCurveInfoPtr& Item : RigCurveList)
 				{
-					if (Item->CurveName == InElement->GetFName())
+					if (Item->CurveName == InSubject.ElementKey.Name)
 					{
 						RigCurveListView->SetItemSelection(Item, bSelected);
 						break;

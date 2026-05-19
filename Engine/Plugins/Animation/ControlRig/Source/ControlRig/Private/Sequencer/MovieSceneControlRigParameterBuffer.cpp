@@ -596,7 +596,8 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 		return SpaceValue;
 	};
 	
-	switch (ControlElement->Settings.ControlType)
+	const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	switch (TopologyControlSettings.ControlType)
 	{
 	case ERigControlType::Bool:
 	{
@@ -615,7 +616,7 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 
 	case ERigControlType::Integer:
 	{
-		if (ControlElement->Settings.ControlEnum != nullptr)
+		if (TopologyControlSettings.ControlEnum != nullptr)
 		{
 			const uint8 Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<uint8>();
 			Add(ControlName, Val);
@@ -643,7 +644,7 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 		Add(ControlName, SpaceValue);
 
 		FVector3f Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-		if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+		if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 		{
 			FVector Vector = Rig->GetControlSpecifiedEulerAngle(ControlElement);
 			Val = FVector3f(Vector.X, Vector.Y, Vector.Z);
@@ -718,7 +719,7 @@ void FControlRigParameterValues::ApplyTo(UControlRig* Rig) const
 
 void FControlRigParameterValues::PopulateFrom(UControlRig* Rig)
 {
-	for (FRigControlElement* ControlElement : Rig->AvailableControls())
+	for (FRigControlElement* ControlElement : Rig->GetAvailableControls())
 	{
 		AddCurrentValue(Rig, ControlElement);
 	}
@@ -1026,14 +1027,14 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 
 			FRigControlElement* ControlElement = Rig->FindControl(Name);
 			URigHierarchy* RigHierarchy = Rig->GetHierarchy();
-			if (RigHierarchy && ControlElement && ControlElement->Settings.ControlType == ERigControlType::Rotator)
+			if (RigHierarchy && ControlElement && RigHierarchy->GetControlSettingsTopology(ControlElement).ControlType == ERigControlType::Rotator)
             {
 				const FVector EulerValue(Ptr[Index].X, Ptr[Index].Y, Ptr[Index].Z);
 				const FRotator Rotator(RigHierarchy->GetControlQuaternion(ControlElement, EulerValue));
 				RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerValue);
 				Rig->SetControlValue<FRotator>(Name, Rotator, bNotify, ModifiedContext, bSetupUndo);
 			}
-			else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+			else if (ControlElement && RigHierarchy && RigHierarchy->GetControlType(ControlElement) == ERigControlType::Vector2D)
 			{
 				// Vector2D controls are stored as FVector3f (X,Y,0) but the rig expects FVector2D
 				Rig->SetControlValue<FVector2D>(Name, FVector2D(Ptr[Index].X, Ptr[Index].Y), bNotify, ModifiedContext, bSetupUndo);
@@ -1058,7 +1059,8 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 			FRigControlElement* ControlElement = Rig->FindControl(Name);
 			if (ControlElement)
 			{
-				switch (ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& TopologyControlSettings = RigHierarchy->GetControlSettingsTopology(ControlElement);
+				switch (TopologyControlSettings.ControlType)
 				{
 				case ERigControlType::Transform:
 				{

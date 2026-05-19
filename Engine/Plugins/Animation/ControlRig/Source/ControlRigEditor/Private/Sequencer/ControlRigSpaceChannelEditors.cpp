@@ -195,7 +195,8 @@ static TTuple<FRigControlElement*, FChannelMapInfo*, int32, int32> GetControlAnd
 	if (pChannelIndex && ControlElement)
 	{
 		// get the number of float channels to treat
-		NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlElement->Settings.ControlType);
+		const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+		NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlType);
 		if (NumChannels > 0)
 		{
 			ChannelIndex = pChannelIndex->ChannelIndex;
@@ -524,7 +525,8 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 
 				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 				{
-					switch (ControlElement->Settings.ControlType)
+					const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+					switch (ControlType)
 					{
 					case ERigControlType::Position:
 					case ERigControlType::Scale:
@@ -535,11 +537,11 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 					{
 						if (FloatChannels[ChannelIndex]->GetData().FindKey(Time) != INDEX_NONE)
 						{
-							if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+							if (ControlType == ERigControlType::Rotator)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::RotationX;
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+							else if (ControlType == ERigControlType::Scale)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::ScaleX;
 							}
@@ -550,11 +552,11 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 						}
 						if (FloatChannels[ChannelIndex + 1]->GetData().FindKey(Time) != INDEX_NONE)
 						{
-							if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+							if (ControlType == ERigControlType::Rotator)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::RotationY;
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+							else if (ControlType == ERigControlType::Scale)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::ScaleY;
 							}
@@ -565,11 +567,11 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 						}
 						if (FloatChannels[ChannelIndex + 2]->GetData().FindKey(Time) != INDEX_NONE)
 						{
-							if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+							if (ControlType == ERigControlType::Rotator)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::RotationZ;
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+							else if (ControlType == ERigControlType::Scale)
 							{
 								ChannelToKey |= EControlRigContextChannelToKey::ScaleZ;
 							}
@@ -578,9 +580,9 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 								ChannelToKey |= EControlRigContextChannelToKey::TranslationZ;
 							}
 						}
-						if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-							ControlElement->Settings.ControlType == ERigControlType::EulerTransform ||
-							ControlElement->Settings.ControlType == ERigControlType::TransformNoScale
+						if (ControlType == ERigControlType::Transform ||
+							ControlType == ERigControlType::EulerTransform ||
+							ControlType == ERigControlType::TransformNoScale
 							)
 						{
 							if (FloatChannels[ChannelIndex + 3]->GetData().FindKey(Time) != INDEX_NONE)
@@ -597,8 +599,8 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 							}
 
 						}
-						if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-							ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+						if (ControlType == ERigControlType::Transform ||
+							ControlType == ERigControlType::EulerTransform)
 						{
 							if (FloatChannels[ChannelIndex + 6]->GetData().FindKey(Time) != INDEX_NONE)
 							{
@@ -725,7 +727,8 @@ void FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(UControlRig* 
 
 			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 			{
-				switch (ControlElement->Settings.ControlType)
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				switch (ControlType)
 				{
 					case ERigControlType::Position:
 					case ERigControlType::Scale:
@@ -735,12 +738,12 @@ void FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(UControlRig* 
 					case ERigControlType::EulerTransform:
 					{
 						int NumChannels = 0;
-						if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-							ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+						if (ControlType == ERigControlType::Transform ||
+							ControlType == ERigControlType::EulerTransform)
 						{
 							NumChannels = 9;
 						}
-						else if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+						else if (ControlType == ERigControlType::TransformNoScale)
 						{
 							NumChannels = 6;
 						}
@@ -799,8 +802,9 @@ void FControlRigSpaceChannelHelpers::GetFramesInThisSpaceAfterThisTime(
 
 				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 				{
+					const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
 					FMovieSceneControlRigSpaceBaseKey Value;
-					switch (ControlElement->Settings.ControlType)
+					switch (ControlType)
 					{
 						case ERigControlType::Position:
 						case ERigControlType::Scale:
@@ -810,12 +814,12 @@ void FControlRigSpaceChannelHelpers::GetFramesInThisSpaceAfterThisTime(
 						case ERigControlType::EulerTransform:
 						{
 							int NumChannels = 0;
-							if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-								ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+							if (ControlType == ERigControlType::Transform ||
+								ControlType == ERigControlType::EulerTransform)
 							{
 								NumChannels = 9;
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+							else if (ControlType == ERigControlType::TransformNoScale)
 							{
 								NumChannels = 6;
 							}
@@ -1192,7 +1196,8 @@ void FControlRigSpaceChannelHelpers::HandleSpaceKeyTimeChanged(UControlRig* Cont
 				FFrameNumber Delta = NextFrame - CurrentFrame;
 				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 				{
-					switch (ControlElement->Settings.ControlType)
+					const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+					switch (ControlType)
 					{
 						case ERigControlType::Position:
 						case ERigControlType::Scale:
@@ -1202,12 +1207,12 @@ void FControlRigSpaceChannelHelpers::HandleSpaceKeyTimeChanged(UControlRig* Cont
 						case ERigControlType::EulerTransform:
 						{
 							int NumChannels = 0;
-							if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-								ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+							if (ControlType == ERigControlType::Transform ||
+								ControlType == ERigControlType::EulerTransform)
 							{
 								NumChannels = 9;
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+							else if (ControlType == ERigControlType::TransformNoScale)
 							{
 								NumChannels = 6;
 							}
@@ -1330,7 +1335,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 
 	// compensate spaces
 	URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-	const TArray<FRigControlElement*> Controls = RigHierarchy->GetControls();
+	const TArray<FRigControlElement*>& Controls = RigHierarchy->GetControlElements();
 	for (FRigControlElement* Control: Controls)
 	{ 
 		if(Control)

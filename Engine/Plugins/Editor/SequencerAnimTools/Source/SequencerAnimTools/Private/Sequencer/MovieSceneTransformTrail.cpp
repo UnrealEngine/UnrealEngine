@@ -1529,7 +1529,8 @@ bool FMovieSceneControlRigTransformTrail::ApplyDelta(const FVector& Pos, const F
 				constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 
 				FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, NewTransform,TransformType);
-				NewTransform = Value.GetAsTransform(ControlElement->Settings.ControlType,ControlElement->Settings.PrimaryAxis);
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				NewTransform = Value.GetAsTransform(ControlElementSettings.ControlType,ControlElementSettings.PrimaryAxis);
 				FEulerTransform EulerTransform(NewTransform);
 				UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform,ControlRig, ControlElement, Context);		
 			}

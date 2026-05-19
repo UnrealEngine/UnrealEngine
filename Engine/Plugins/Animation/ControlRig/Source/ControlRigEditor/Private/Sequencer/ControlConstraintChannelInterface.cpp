@@ -222,7 +222,8 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 			if (pChannelIndex && ControlElement)
 			{
 				// get the number of float channels to treat
-				NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlElement->Settings.ControlType);
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				NumChannels = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlElementSettings.ControlType);
 				if (bNeedsCompensation && !bInfiniteInput && NumChannels > 0)
 				{
 					ChannelIndex = pChannelIndex->ChannelIndex;

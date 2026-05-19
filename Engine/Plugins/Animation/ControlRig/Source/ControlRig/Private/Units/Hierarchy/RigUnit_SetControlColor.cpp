@@ -17,7 +17,8 @@ FRigUnit_GetControlColor_Execute()
 		if (CachedControlIndex.UpdateCache(FRigElementKey(Control, ERigElementType::Control), Hierarchy))
 		{
 			const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
-			Color = ControlElement->Settings.ShapeColor;
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			Color = ControlShapeData.ShapeColor;
 		}
 	}
 }
@@ -31,7 +32,8 @@ FRigUnit_SetControlColor_Execute()
 		if (CachedControlIndex.UpdateCache(FRigElementKey(Control, ERigElementType::Control), Hierarchy))
 		{
 			FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex);
-			ControlElement->Settings.ShapeColor = Color;
+			FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			ControlShapeData.ShapeColor = Color;
 			Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
 		}
 	}

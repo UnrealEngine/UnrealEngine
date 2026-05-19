@@ -227,15 +227,21 @@ bool AControlRigShapeActor::UpdateControlSettings(
 {
 	check(InControlElement);
 
-	const FRigControlSettings& ControlSettings = InControlElement->Settings;
-	
-	// if this actor is not supposed to exist
-	if(!ControlSettings.SupportsShape())
+	const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+	if (Hierarchy == nullptr)
 	{
 		return false;
 	}
 
-	const bool bShapeNameUpdated = ShapeName != ControlSettings.ShapeName;
+	// if this actor is not supposed to exist
+	if (!Hierarchy->GetControlSettingsTopology(InControlElement).SupportsShape())
+	{
+		return false;
+	}
+
+	const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(InControlElement);
+
+	const bool bShapeNameUpdated = ShapeName != ControlShapeData.ShapeName;
 	bool bShapeTransformChanged = InNotif == ERigHierarchyNotification::ControlShapeTransformChanged;
 	const bool bLookupShape = bShapeNameUpdated || bShapeTransformChanged;
 	
@@ -245,7 +251,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	if(bLookupShape)
 	{
 		const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = InControlRig->GetShapeLibraries();
-		if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
+		if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
 		{
 			MeshTransform = ShapeDef->Transform;
 
@@ -263,7 +269,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 					if (UpdateType == EProxyUpdateType::Created || UpdateType == EProxyUpdateType::Modified)
 					{
 						bShapeTransformChanged = true;
-						ShapeName = ControlSettings.ShapeName;	
+						ShapeName = ControlShapeData.ShapeName;
 					}
 					
 					if (UpdateType == EProxyUpdateType::Created)
@@ -276,7 +282,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 						if (UMaterial* Material = ShapeDef->Library->DefaultMaterial.Get())
 						{
 							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
-							MaterialInstance->SetVectorParameterValue(ShapeDef->Library->MaterialColorParameter, FVector(ControlSettings.ShapeColor));
+							MaterialInstance->SetVectorParameterValue(ShapeDef->Library->MaterialColorParameter, FVector(ControlShapeData.ShapeColor));
 							for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
 							{
 								NewProxyComponent->SetMaterial(Index, MaterialInstance);
@@ -300,12 +306,13 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	// update the shape transform
 	if(bShapeTransformChanged && ProxyComponent.Get())
 	{
-		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(ERigTransformType::CurrentLocal);
+		const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(HierarchyStorage, ERigTransformType::CurrentLocal);
 		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
 	}
 	
 	// update the shape color
-	SetShapeColor(ControlSettings.ShapeColor);
+	SetShapeColor(ControlShapeData.ShapeColor);
 
 	return true;
 }

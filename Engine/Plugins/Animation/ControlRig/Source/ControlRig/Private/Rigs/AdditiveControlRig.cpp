@@ -88,6 +88,7 @@ bool UAdditiveControlRig::Execute_Internal(const FName& InEventName)
 
 void UAdditiveControlRig::Initialize(bool bInitRigUnits /*= true*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAdditiveControlRig::Initialize);
 	PostInitInstanceIfRequired();
 	
 	Super::Initialize(bInitRigUnits);

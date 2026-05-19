@@ -85,7 +85,7 @@ bool FCachedRigElement::IsIdentical(const FRigElementKey& InKey, const URigHiera
 	return InKey == Key && InHierarchy->GetTopologyVersionHash() == ContainerVersion;
 }
 
-void FCachedRigElement::Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion)
+void FCachedRigElement::Set(const URigHierarchy* InHierarchy, const FRigBaseElement* InElement, int32 InTopologyHashVersion)
 {
 	check(InElement);
 	Element = InElement;
@@ -93,9 +93,13 @@ void FCachedRigElement::Set(const FRigBaseElement* InElement, int32 InTopologyHa
 	Index = Element->GetIndex();
 	if(InTopologyHashVersion == INDEX_NONE)
 	{
-		if(const URigHierarchy* Hierarchy = Element->GetOwner())
+		if(ensure(InHierarchy != nullptr))
 		{
-			ContainerVersion = Hierarchy->GetTopologyVersionHash();
+			ContainerVersion = InHierarchy->GetTopologyVersionHash();
+		}
+		else
+		{
+			ContainerVersion = MAX_uint32;
 		}
 	}
 	else
@@ -112,8 +116,9 @@ const FRigElementKey& FCachedRigComponent::GetResolvedElementKey() const
 {
 	if(Component)
 	{
-		if(const FRigBaseElement* Element = Component->GetElement())
+		if(const FRigBaseElement* Element = GetElement())
 		{
+			check(Component->GetElementKey() == Element->GetKey());
 			return Element->GetKey();
 		}
 	}
@@ -170,6 +175,7 @@ bool FCachedRigComponent::IsIdentical(const FRigElementKey& InKey, const FName& 
 
 FRigElementKeyRedirector::FRigElementKeyRedirector(const FKeyMap& InMap, const URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	check(InHierarchy);
 	InternalKeyToExternalKey.Reserve(InMap.Num());
 	ExternalKeys.Reserve(InMap.Num());
@@ -184,6 +190,7 @@ FRigElementKeyRedirector::FRigElementKeyRedirector(const FKeyMap& InMap, const U
 
 FRigElementKeyRedirector::FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKeyCollection>& InMap, const URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	check(InHierarchy);
 	InternalKeyToExternalKey.Reserve(InMap.Num());
 	ExternalKeys.Reserve(InMap.Num());
@@ -198,6 +205,7 @@ FRigElementKeyRedirector::FRigElementKeyRedirector(const TMap<FRigElementKey, FR
 
 FRigElementKeyRedirector::FRigElementKeyRedirector(const FRigElementKeyRedirector& InOther, const URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	check(InHierarchy);
 	InternalKeyToExternalKey.Reserve(InOther.InternalKeyToExternalKey.Num());
 	ExternalKeys.Reserve(InOther.ExternalKeys.Num());
@@ -212,6 +220,7 @@ FRigElementKeyRedirector::FRigElementKeyRedirector(const FRigElementKeyRedirecto
 
 FRigElementKeyRedirector::FRigElementKeyRedirector(const FModularRigConnections& InOther, const URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	check(InHierarchy);
 	InternalKeyToExternalKey.Reserve(InOther.Num());
 	ExternalKeys.Reserve(InOther.Num());
@@ -242,6 +251,7 @@ const FRigElementKey* FRigElementKeyRedirector::FindReverse(const FRigElementKey
 
 void FRigElementKeyRedirector::Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!InSource.IsValid() || InTargets.IsEmpty() || InTargets.Contains(InSource))
 	{
 		return;

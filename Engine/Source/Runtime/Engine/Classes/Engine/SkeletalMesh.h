@@ -2961,6 +2961,7 @@ private:
 #endif // WITH_EDITOR
 	// INodeMappingProviderInterface
 	ENGINE_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutTransforms) const override;
+	ENGINE_API virtual TArray<FName> GetMappableNodeNames() const override;
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.

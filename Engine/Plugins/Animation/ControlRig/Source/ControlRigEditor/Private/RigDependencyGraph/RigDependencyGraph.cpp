@@ -1374,10 +1374,11 @@ void URigDependencyGraph::ComputeControlToSpaceMap(const URigHierarchy* InHierar
 		return;
 	}
 
-	TArray<FRigControlElement*> Controls = InHierarchy->GetControls();
-	for (const FRigControlElement* Control : Controls)
+	const TArray<FRigControlElement*>& Controls = InHierarchy->GetControlElements();
+	for (const FRigBaseElement* ControlBase : Controls)
 	{
-		for (const FRigElementKeyWithLabel& AvailableSpace : Control->Settings.Customization.AvailableSpaces)
+		const FRigControlElement* Control = Cast<FRigControlElement>(ControlBase);
+		for (const FRigElementKeyWithLabel& AvailableSpace : InHierarchy->GetControlAvailableSpaces(Control))
 		{
 			const int32 SpaceIndex = InHierarchy->GetIndex(AvailableSpace.Key);
 			if (SpaceIndex == INDEX_NONE)

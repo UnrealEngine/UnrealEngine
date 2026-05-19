@@ -84,15 +84,18 @@ void UAnimDetailsProxyVector2D::AdoptValues(const ERigControlValueType RigContro
 {
 	FVector2D Value = FVector2D::ZeroVector;
 
-	UControlRig* ControlRig = GetControlRig();
-	FRigControlElement* ControlElement = GetControlElement();
-	if (ControlRig &&
-		ControlElement &&
-		ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+	if (UControlRig* ControlRig = GetControlRig())
 	{
-		const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
-		const FVector3f Vec3Value = ControlValue.Get<FVector3f>();
-		Value = FVector2D(Vec3Value.X, Vec3Value.Y);
+		if (FRigControlElement* ControlElement = GetControlElement())
+		{
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (ControlElementSettings.ControlType == ERigControlType::Vector2D)
+			{
+				const FRigControlValue ControlValue = ControlRig->GetControlValue(ControlElement, RigControlValueType);
+				const FVector3f Vec3Value = ControlValue.Get<FVector3f>();
+				Value = FVector2D(Vec3Value.X, Vec3Value.Y);
+			}
+		}
 	}
 
 	const FAnimDetailsVector2D AnimDetailProxyVector2D(Value);
@@ -119,22 +122,25 @@ void UAnimDetailsProxyVector2D::ResetPropertyToDefault(const FName& PropertyName
 		}
 
 		// Reset the specific property name
-		UControlRig* ControlRig = GetControlRig();
-		FRigControlElement* ControlElement = GetControlElement();
-		if (ControlRig &&
-			ControlElement &&
-			ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+		if (UControlRig* ControlRig = GetControlRig())
 		{
-			const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
-			const FVector3f InitialVec3Value = InitialControlValue.Get<FVector3f>();
-			const FVector2D InitialValue = FVector2D(InitialVec3Value.X, InitialVec3Value.Y);
-			const FAnimDetailsVector2D InitialVector2D(InitialValue);
+			if (FRigControlElement* ControlElement = GetControlElement())
+			{
+				const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.ControlType == ERigControlType::Vector2D)
+				{
+					const FRigControlValue InitialControlValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Initial);
+					const FVector3f InitialVec3Value = InitialControlValue.Get<FVector3f>();
+					const FVector2D InitialValue = FVector2D(InitialVec3Value.X, InitialVec3Value.Y);
+					const FAnimDetailsVector2D InitialVector2D(InitialValue);
 
-			*Property->ContainerPtrToValuePtr<double>(&Vector2D) = *Property->ContainerPtrToValuePtr<double>(&InitialVector2D);
+					*Property->ContainerPtrToValuePtr<double>(&Vector2D) = *Property->ContainerPtrToValuePtr<double>(&InitialVector2D);
 
-			constexpr const TCHAR* StructPropertName = TEXT("Vector2D");
-			FTrackInstancePropertyBindings Binding(StructPropertName, StructPropertName);
-			Binding.CallFunction<FAnimDetailsVector2D>(*this, InitialVector2D);
+					constexpr const TCHAR* StructPropertName = TEXT("Vector2D");
+					FTrackInstancePropertyBindings Binding(StructPropertName, StructPropertName);
+					Binding.CallFunction<FAnimDetailsVector2D>(*this, InitialVector2D);
+				}
+			}
 		}
 	}
 }

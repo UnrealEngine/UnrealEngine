@@ -227,7 +227,7 @@ namespace UE::ControlRigEditor
 
 					if (const FRigControlElement* ControlElement = Hierarchy.Find<FRigControlElement>(ControlKey))
 					{
-						for (const FRigElementKeyWithLabel& Space : ControlElement->Settings.Customization.AvailableSpaces)
+						for (const FRigElementKeyWithLabel& Space : Hierarchy.MakeControlSettings(ControlElement).Customization.AvailableSpaces)
 						{
 							if (ControlCustomizationPtr &&
 								ControlCustomizationPtr->RemovedSpaces.Contains(Space.Key))
@@ -369,8 +369,10 @@ namespace UE::ControlRigEditor
 
 				if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(*ControlIt))
 				{
-					// Remove controls that have no shape or are not animatable 
-					if (!ControlElement->Settings.SupportsShape() ||
+					const FControlSettingsTopology& ControlTopology = Hierarchy->GetControlSettingsTopology(ControlElement);
+
+					// Remove controls that have no shape or are not animatable
+					if (!ControlTopology.SupportsShape() ||
 						!Hierarchy->IsAnimatable(ControlElement))
 					{
 						ControlIt.RemoveCurrent();
@@ -378,10 +380,10 @@ namespace UE::ControlRigEditor
 					}
 
 					// Remove scalar/channel controls that are children of another control
-					if (ControlElement->Settings.ControlType == ERigControlType::Bool ||
-						ControlElement->Settings.ControlType == ERigControlType::Float ||
-						ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-						ControlElement->Settings.ControlType == ERigControlType::Integer)
+					if (ControlTopology.ControlType == ERigControlType::Bool ||
+						ControlTopology.ControlType == ERigControlType::Float ||
+						ControlTopology.ControlType == ERigControlType::ScaleFloat ||
+						ControlTopology.ControlType == ERigControlType::Integer)
 					{
 						// Only top-level single-channel controls are eligible
 						if (const FRigControlElement* ParentControlElement = Cast<FRigControlElement>(Hierarchy->GetFirstParent(ControlElement)))
@@ -529,7 +531,7 @@ namespace UE::ControlRigEditor
 			{
 				const FRigControlElement* ControlElement = Hierarchy ? Hierarchy->Find<FRigControlElement>(ControlKey) : nullptr;
 				if (ControlElement &&
-					ControlElement->Settings.bRestrictSpaceSwitching)
+					Hierarchy->MakeControlSettings(ControlElement).bRestrictSpaceSwitching)
 				{
 					bCachedIsSpaceSwitchingRestricted = true;
 					return false;

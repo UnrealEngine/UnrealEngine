@@ -40,7 +40,7 @@ struct FRigControlCopy
 	FRigControlCopy(FRigControlElement* InControlElement, URigHierarchy* InHierarchy, bool bGetValues = true)
 	{
 		Name = InControlElement->GetFName();
-		ControlType = InControlElement->Settings.ControlType;
+		ControlType = InHierarchy->GetControlType(InControlElement);
 		if (bGetValues)
 		{
 			Value = InHierarchy->GetControlValue(InControlElement, ERigControlValueType::Current);

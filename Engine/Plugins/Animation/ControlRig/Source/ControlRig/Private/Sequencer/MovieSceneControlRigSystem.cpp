@@ -285,7 +285,8 @@ private:
 	{
 		FEulerTransform EulerTransform;
 
-		switch (Control->Settings.ControlType)
+		const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(Control);
+		switch (TopologyControlSettings.ControlType)
 		{
 			case ERigControlType::Transform:
 			{
@@ -658,9 +659,9 @@ struct FInitialControlRigParameterValueMutation : IMovieSceneEntityMutation
 				UControlRig* Rig = AccumulatedValues->FindControlRig(AccumulatorEntryIndices[Index]);
 				if (FRigControlElement* ControlElement = Rig->FindControl(ParameterNames[Index]))
 				{
-					switch (ControlElement->Settings.ControlType)
+					const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+					switch (TopologyControlSettings.ControlType)
 					{
-
 						case ERigControlType::Transform:
 						{
 							const FTransform Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();

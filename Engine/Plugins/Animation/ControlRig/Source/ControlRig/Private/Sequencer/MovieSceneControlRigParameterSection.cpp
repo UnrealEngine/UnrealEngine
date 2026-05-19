@@ -749,7 +749,8 @@ struct FParameterTransformChannelEditorData
 					return InTranslation;
 				};
 				
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform)
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				if (ControlType == ERigControlType::Transform)
 				{
 					const FRigControlValue::FTransform_Float Transform = 
 						ControlRig
@@ -757,7 +758,7 @@ struct FParameterTransformChannelEditorData
 
 					return GetTranslationFromTransform( FVector(Transform.GetTranslation()) );
 				}
-				else if  (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+				else if (ControlType == ERigControlType::TransformNoScale)
 				{
 					const FRigControlValue::FTransformNoScale_Float Transform = 
 						ControlRig
@@ -765,7 +766,7 @@ struct FParameterTransformChannelEditorData
 
 					return GetTranslationFromTransform( FVector(Transform.GetTranslation()) );
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				else if (ControlType == ERigControlType::EulerTransform)
 				{
 					const FRigControlValue::FEulerTransform_Float Euler = 
 						ControlRig
@@ -773,7 +774,7 @@ struct FParameterTransformChannelEditorData
 
 					return GetTranslationFromTransform( FVector(Euler.GetTranslation()) );
 				}
-				else if(ControlElement->Settings.ControlType == ERigControlType::Position)
+				else if (ControlType == ERigControlType::Position)
 				{
 					FVector3f Vector = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 					return FVector(Vector.X, Vector.Y, Vector.Z);
@@ -791,7 +792,8 @@ struct FParameterTransformChannelEditorData
 			FRigControlElement* ControlElement = ControlRig->FindControl(ParameterName);
 			if (ControlElement)
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				if (ControlType == ERigControlType::EulerTransform)
 				{
 					// switch rotation to constraint space if needed
 					const uint32 ControlHash = UTransformableControlHandle::ComputeHash(ControlRig, ControlElement->GetFName());
@@ -828,8 +830,9 @@ struct FParameterTransformChannelEditorData
 					}
 					return InScale3D;
 				};
-				
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform)
+
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				if (ControlType == ERigControlType::Transform)
 				{
 					const FRigControlValue::FTransform_Float Transform = 
 						ControlRig
@@ -837,7 +840,7 @@ struct FParameterTransformChannelEditorData
 
 					return GetScaleFromTransform( FVector(Transform.GetScale3D()) );
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				else if (ControlType == ERigControlType::EulerTransform)
 				{
 					const FRigControlValue::FEulerTransform_Float Transform = 
 						ControlRig
@@ -845,7 +848,7 @@ struct FParameterTransformChannelEditorData
 
 					return GetScaleFromTransform( FVector(Transform.GetScale3D()) );
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+				else if (ControlType == ERigControlType::Scale)
 				{
 					FVector3f Vector = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 					return FVector(Vector.X, Vector.Y, Vector.Z);
@@ -1016,7 +1019,7 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 		{
 			// Set Defaults based upon Type
 			TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-			TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+			TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
 
 			for (FRigControlElement* ControlElement : Controls)
 			{
@@ -1031,7 +1034,8 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 				}
 				int32 ChannelIndex = pChannelIndex->ChannelIndex;
 
-				switch (ControlElement->Settings.ControlType)
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				switch (ControlType)
 				{
 				case ERigControlType::Float:
 				case ERigControlType::ScaleFloat:
@@ -1058,7 +1062,7 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 				{
 					if (InBlendType == EMovieSceneBlendType::Override)
 					{
-						FVector3f Val = (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+						FVector3f Val = (ControlType == ERigControlType::Rotator)
 							? FVector3f(ControlRig->GetHierarchy()->GetControlSpecifiedEulerAngle(ControlElement)) : ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 
 						FloatChannels[ChannelIndex]->SetDefault(Val.X);
@@ -1095,13 +1099,13 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 				case ERigControlType::TransformNoScale:
 				{
 					FTransform Val = FTransform::Identity;
-					if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+					if (ControlType == ERigControlType::TransformNoScale)
 					{
 						FTransformNoScale NoScale =
 							ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 						Val = NoScale;
 					}
-					else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					else if (ControlType == ERigControlType::EulerTransform)
 					{
 						FEulerTransform Euler =
 							ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
@@ -1123,7 +1127,7 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 						FloatChannels[ChannelIndex + 4]->SetDefault(CurrentVector.Y);
 						FloatChannels[ChannelIndex + 5]->SetDefault(CurrentVector.Z);
 					}
-					if (ControlElement->Settings.ControlType != ERigControlType::TransformNoScale)
+					if (ControlType != ERigControlType::TransformNoScale)
 					{
 						if (InBlendType == EMovieSceneBlendType::Absolute)
 						{
@@ -2047,15 +2051,16 @@ const TArray< FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSectio
 	return SpaceChannels;
 }
 
-uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(const TArray<FRigControlElement*>& Controls)
+uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(URigHierarchy* Hierarchy, const TArray<FRigControlElement*>& Controls)
 {
 	uint32 Hash = GetTypeHash(Controls.Num());
 	for (const FRigControlElement* Control : Controls)
 	{
 		if (Control)
 		{
+			const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(Control);
 			Hash = HashCombine(Hash, GetTypeHash(Control->GetFName()));
-			Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Control->Settings.ControlType)));
+			Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(ControlSettings.ControlType)));
 		}
 	}
 	return Hash;
@@ -2063,12 +2068,19 @@ uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(const TArray<F
 
 bool UMovieSceneControlRigParameterSection::IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const
 {
-	return ComputeControlsHash(NewControls) != LastControlsHash;
+	if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+	{
+		return ComputeControlsHash(Hierarchy, NewControls) != LastControlsHash;
+	}
+	return false;
 }
 
 void UMovieSceneControlRigParameterSection::StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls)
 {
-	LastControlsHash = ComputeControlsHash(NewControls);
+	if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+	{
+		LastControlsHash = ComputeControlsHash(Hierarchy, NewControls);
+	}
 }
 
 void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
@@ -2216,24 +2228,25 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				};
 			// end constraints
 
+			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
 #if WITH_EDITOR
 		// masking for per control channels based on control filters
-			auto MaybeApplyChannelMask = [](FMovieSceneChannelMetaData& OutMetadata, const FRigControlElement* ControlElement, ERigControlTransformChannel InChannel)
+			auto MaybeApplyChannelMask = [Hierarchy](FMovieSceneChannelMetaData& OutMetadata, const FRigControlElement* ControlElement, ERigControlTransformChannel InChannel)
 				{
 					if (!OutMetadata.bEnabled)
 					{
 						return;
 					}
 
-					const TArray<ERigControlTransformChannel>& FilteredChannels = ControlElement->Settings.FilteredChannels;
+					const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					const TArray<ERigControlTransformChannel>& FilteredChannels = TopologyControlSettings.FilteredChannels;
 					if (!FilteredChannels.IsEmpty())
 					{
 						OutMetadata.bEnabled = FilteredChannels.Contains(InChannel);
 					}
 				};
 #endif
-
-			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 
 			TMap<const FRigControlElement*, FText> ControlToGroupName;
 			TSet<FString> GroupNames;
@@ -2265,6 +2278,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					continue;
 				}
 
+				const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
 				const FName& ControlName = ControlElement->GetFName();
 
 				FName ParentControlName = NAME_None;
@@ -2291,7 +2306,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				const bool bEnabled = GetControlNameMask(ControlElement->GetFName()) && bParentIsEnabled;
 
 #if WITH_EDITOR
-				switch (ControlElement->Settings.ControlType)
+				switch (TopologyControlSettings.ControlType)
 				{
 				case ERigControlType::Float:
 				case ERigControlType::ScaleFloat:
@@ -2318,8 +2333,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 
 							FParameterFloatChannelEditorData EditorData(ControlRig, Scalar.ParameterName, bEnabled, Group, SortOrder);
 							EditorData.MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
-							EditorData.MetaData.PropertyMetaData.Add(UIMin, FString::SanitizeFloat(ControlElement->Settings.MinimumValue.Get<float>()));
-							EditorData.MetaData.PropertyMetaData.Add(UIMax, FString::SanitizeFloat(ControlElement->Settings.MaximumValue.Get<float>()));
+							EditorData.MetaData.PropertyMetaData.Add(UIMin, FString::SanitizeFloat(TopologyControlSettings.MinimumValue.Get<float>()));
+							EditorData.MetaData.PropertyMetaData.Add(UIMax, FString::SanitizeFloat(TopologyControlSettings.MaximumValue.Get<float>()));
 							Channels.Add(Scalar.ParameterCurve, EditorData.MetaData, EditorData.ExternalValues);
 							FloatChannelIndex += 1;
 							SortOrder += 1;
@@ -2366,7 +2381,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				}
 				case ERigControlType::Integer:
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (TopologyControlSettings.ControlEnum)
 					{
 						for (FEnumParameterNameAndCurve& Enum : GetEnumParameterNamesAndCurves())
 						{
@@ -2429,8 +2444,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								MetaData.SortOrder = SortOrder++;
 								// Prevent single channels from collapsing to the track node
 								MetaData.bCanCollapseToTrack = true;
-								MetaData.PropertyMetaData.Add(UIMin, FString::FromInt(ControlElement->Settings.MinimumValue.Get<int32>()));
-								MetaData.PropertyMetaData.Add(UIMax, FString::FromInt(ControlElement->Settings.MaximumValue.Get<int32>()));
+								MetaData.PropertyMetaData.Add(UIMin, FString::FromInt(TopologyControlSettings.MinimumValue.Get<int32>()));
+								MetaData.PropertyMetaData.Add(UIMax, FString::FromInt(TopologyControlSettings.MaximumValue.Get<int32>()));
 								Channels.Add(Integer.ParameterCurve, MetaData, TMovieSceneExternalValue<int32>());
 								break;
 							}
@@ -2460,7 +2475,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								const int32 ParentControlIndex = pChannelIndex ? pChannelIndex->ControlIndex : INDEX_NONE;
 								ControlChannelMap.Add(Vector2D.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, ParentControlIndex, NAME_None, MaskIndex, CategoryIndex));
 							}
-							FParameterVectorChannelEditorData EditorData(ControlRig, Vector2D.ParameterName, bEnabled, Group, SortOrder, 2, ControlElement->Settings.ControlType);
+							FParameterVectorChannelEditorData EditorData(ControlRig, Vector2D.ParameterName, bEnabled, Group, SortOrder, 2, TopologyControlSettings.ControlType);
 							MaybeApplyChannelMask(EditorData.MetaData[0], ControlElement, ERigControlTransformChannel::TranslationX);
 							MaybeApplyChannelMask(EditorData.MetaData[1], ControlElement, ERigControlTransformChannel::TranslationY);
 							Channels.Add(Vector2D.XCurve, EditorData.MetaData[0], EditorData.ExternalValues[0]);
@@ -2519,21 +2534,21 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							}
 
 
-							FParameterVectorChannelEditorData EditorData(ControlRig, Vector.ParameterName, bEnabled, Group, SortOrder, 3, ControlElement->Settings.ControlType);
+							FParameterVectorChannelEditorData EditorData(ControlRig, Vector.ParameterName, bEnabled, Group, SortOrder, 3, TopologyControlSettings.ControlType);
 
-							if (ControlElement->Settings.ControlType == ERigControlType::Position)
+							if (TopologyControlSettings.ControlType == ERigControlType::Position)
 							{
 								MaybeApplyChannelMask(EditorData.MetaData[0], ControlElement, ERigControlTransformChannel::TranslationX);
 								MaybeApplyChannelMask(EditorData.MetaData[1], ControlElement, ERigControlTransformChannel::TranslationY);
 								MaybeApplyChannelMask(EditorData.MetaData[2], ControlElement, ERigControlTransformChannel::TranslationZ);
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+							else if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 							{
 								MaybeApplyChannelMask(EditorData.MetaData[0], ControlElement, ERigControlTransformChannel::Pitch);
 								MaybeApplyChannelMask(EditorData.MetaData[1], ControlElement, ERigControlTransformChannel::Yaw);
 								MaybeApplyChannelMask(EditorData.MetaData[2], ControlElement, ERigControlTransformChannel::Roll);
 							}
-							else if (ControlElement->Settings.ControlType == ERigControlType::Scale)
+							else if (TopologyControlSettings.ControlType == ERigControlType::Scale)
 							{
 								MaybeApplyChannelMask(EditorData.MetaData[0], ControlElement, ERigControlTransformChannel::ScaleX);
 								MaybeApplyChannelMask(EditorData.MetaData[1], ControlElement, ERigControlTransformChannel::ScaleY);
@@ -2623,8 +2638,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							Channels.Add(Transform.Rotation[1], EditorData.MetaData[4], EditorData.ExternalValues[4]);
 							Channels.Add(Transform.Rotation[2], EditorData.MetaData[5], EditorData.ExternalValues[5]);
 
-							if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-								ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+							if (TopologyControlSettings.ControlType == ERigControlType::Transform ||
+								TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 							{
 								MaybeApplyChannelMask(EditorData.MetaData[6], ControlElement, ERigControlTransformChannel::ScaleX);
 								MaybeApplyChannelMask(EditorData.MetaData[7], ControlElement, ERigControlTransformChannel::ScaleY);
@@ -2652,7 +2667,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					break;
 				}
 #else
-				switch (ControlElement->Settings.ControlType)
+				switch (TopologyControlSettings.ControlType)
 				{
 				case ERigControlType::Float:
 				{
@@ -2688,7 +2703,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				}
 				case ERigControlType::Integer:
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (TopologyControlSettings.ControlEnum)
 					{
 						for (FEnumParameterNameAndCurve& Enum : GetEnumParameterNamesAndCurves())
 						{
@@ -2818,7 +2833,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							Channels.Add(Transform.Rotation[1]);
 							Channels.Add(Transform.Rotation[2]);
 
-							if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+							if (TopologyControlSettings.ControlType == ERigControlType::Transform || TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 							{
 								Channels.Add(Transform.Scale[0]);
 								Channels.Add(Transform.Scale[1]);
@@ -3246,7 +3261,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 
 	//update the mask array to the new mask name set
 	//need to do it here since we won't get controls until here
-	const int32 NumControls = ControlRig->AvailableControls().Num();
+	const int32 NumControls = ControlRig->GetAvailableControls().Num();
 	const int32 MaskNum = ControlsMask.Num();
 	if (NumControls > 0 && NumControls == MaskNum)
 	{
@@ -3258,7 +3273,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 	if (!bSameControlRig || (NumControls > 0  && (NumControls != MaskNum)))
 	{
 		TArray<bool> OnArray;
-		OnArray.Init(true, ControlRig->AvailableControls().Num());
+		OnArray.Init(true, ControlRig->GetAvailableControls().Num());
 		SetControlsMask(OnArray);
 	}
 	*/
@@ -3272,7 +3287,8 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 	{
 		for (FRigControlElement* ControlElement : SortedControls)
 		{
-			if (ControlElement->Settings.ControlType == ERigControlType::Float)
+			const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+			if (ControlType == ERigControlType::Float)
 			{
 				const FName TargetCurveName = UFKControlRig::GetControlTargetName(ControlElement->GetFName(), ERigElementType::Curve);
 				const FRigElementKey CurveKey = FRigElementKey(TargetCurveName, ERigElementType::Curve);
@@ -3359,25 +3375,27 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 			continue;
 		}
 
+		const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
 		FName PreviousName = Hierarchy->GetPreviousName(ControlElement->GetKey());
 		if (PreviousName != NAME_None && PreviousName != ControlElement->GetKey().Name)
 		{
-			TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
+			TOptional<ERigControlType> ControlType = TopologyControlSettings.ControlType;
 			RenameParameterName(PreviousName, ControlElement->GetKey().Name, ControlType);
 		}
-		if (ControlElement->Settings.ControlType == ERigControlType::Float ||
-			ControlElement->Settings.ControlType == ERigControlType::ScaleFloat)
+		if (TopologyControlSettings.ControlType == ERigControlType::Float ||
+			TopologyControlSettings.ControlType == ERigControlType::ScaleFloat)
 		{
 			if (const FName* OldCurveControlName = CurveControlNameRemapping.Find(ControlElement->GetFName()))
 			{
-				TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
+				TOptional<ERigControlType> ControlType = TopologyControlSettings.ControlType;
 				RenameParameterName(*OldCurveControlName, ControlElement->GetKey().Name, ControlType);
 			}
 		}
 
 		const FName& ControlName = ControlElement->GetFName();
 
-		switch (ControlElement->Settings.ControlType)
+		switch (TopologyControlSettings.ControlType)
 		{
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
@@ -3405,14 +3423,14 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 		}
 		case ERigControlType::Integer:
 		{
-			if (ControlElement->Settings.ControlEnum)
+			if (TopologyControlSettings.ControlEnum)
 			{
 				TOptional<uint8> DefaultValue;
 				//only add bools,int, enums and space onto first sections, which is the same as the default one
 				if (bSetDefault)
 				{
 					DefaultValue = (uint8)ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
-					AddEnumParameter(ControlName, ControlElement->Settings.ControlEnum, DefaultValue, false);
+					AddEnumParameter(ControlName, TopologyControlSettings.ControlEnum, DefaultValue, false);
 				}
 			}
 			else
@@ -3461,13 +3479,13 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 			TOptional<FEulerTransform> DefaultValue;
 			if (bSetDefault)
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform)
+				if (TopologyControlSettings.ControlType == ERigControlType::Transform)
 				{
 					DefaultValue = FEulerTransform(
 						ControlRig->
 						GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform());
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				else if (TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 
 				{
 					FEulerTransform Euler = 
@@ -3544,20 +3562,22 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 	TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 
 	FChannelMapInfo* pChannelIndex = ControlChannelMap.Find(InControlName);
-	if (pChannelIndex == nullptr || GetControlRig() == nullptr)
+	const UControlRig* ControlRigInstance = GetControlRig();
+	if (pChannelIndex == nullptr || ControlRigInstance == nullptr)
 	{
 		return;
 	}
 
 	int32 ChannelIndex = pChannelIndex->ChannelIndex;
-	if (FRigControlElement* ControlElement = GetControlRig()->FindControl(InControlName))
+	if (const FRigControlElement* ControlElement = ControlRigInstance->FindControl(InControlName))
 	{
-		if (ControlElement->Settings.ControlType == ERigControlType::Rotator ||
-			ControlElement->Settings.ControlType == ERigControlType::EulerTransform ||
-			ControlElement->Settings.ControlType == ERigControlType::Transform ||
-			ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+		const ERigControlType ControlType = ControlRigInstance->GetHierarchy()->GetControlType(ControlElement);
+		if (ControlType == ERigControlType::Rotator ||
+			ControlType == ERigControlType::EulerTransform ||
+			ControlType == ERigControlType::Transform ||
+			ControlType == ERigControlType::TransformNoScale)
 		{
-			const int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
+			const int32 StartIndex = (ControlType == ERigControlType::Rotator) ? 0 : 3;
 			const int32 XIndex = StartIndex + ChannelIndex;
 			const int32 YIndex = XIndex + 1;
 			const int32 ZIndex = XIndex + 2;
@@ -3723,20 +3743,22 @@ bool UMovieSceneControlRigParameterSection::GetControlNameMask(const FName& Name
 void UMovieSceneControlRigParameterSection::FixRotationWinding(const FName& ControlName, FFrameNumber StartFrame, FFrameNumber EndFrame)
 {
 	FChannelMapInfo* pChannelIndex = ControlChannelMap.Find(ControlName);
-	if (pChannelIndex == nullptr || GetControlRig() == nullptr)
+	UControlRig* ControlRigInstance = GetControlRig();
+	if (pChannelIndex == nullptr || ControlRigInstance == nullptr)
 	{
 		return;
 	}
 	int32 ChannelIndex = pChannelIndex->ChannelIndex;
 	TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-	if (FRigControlElement* ControlElement = GetControlRig()->FindControl(ControlName))
+	if (FRigControlElement* ControlElement = ControlRigInstance->FindControl(ControlName))
 	{
-		if (ControlElement->Settings.ControlType == ERigControlType::Rotator  ||
-			ControlElement->Settings.ControlType == ERigControlType::EulerTransform ||
-			ControlElement->Settings.ControlType == ERigControlType::Transform || 
-			ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+		const ERigControlType ControlType = ControlRigInstance->GetHierarchy()->GetControlType(ControlElement);
+		if (ControlType == ERigControlType::Rotator  ||
+			ControlType == ERigControlType::EulerTransform ||
+			ControlType == ERigControlType::Transform ||
+			ControlType == ERigControlType::TransformNoScale)
 		{
-			int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
+			int32 StartIndex = (ControlType == ERigControlType::Rotator) ? 0 : 3;
 			for (int32 Index = 0; Index < 3; ++Index)
 			{
 				int32 RealIndex = StartIndex + Index + ChannelIndex;
@@ -3781,7 +3803,8 @@ void UMovieSceneControlRigParameterSection::OptimizeSection(const FName& Control
 
 		if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 		{
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& TopologyControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (TopologyControlSettings.ControlType)
 			{
 				case ERigControlType::Position:
 				case ERigControlType::Scale:
@@ -3805,8 +3828,8 @@ void UMovieSceneControlRigParameterSection::OptimizeSection(const FName& Control
 					FloatChannels[ChannelIndex + 4]->Optimize(Params);
 					FloatChannels[ChannelIndex + 5]->Optimize(Params);
 
-					if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-						ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					if (TopologyControlSettings.ControlType == ERigControlType::Transform ||
+						TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 					{
 						FloatChannels[ChannelIndex + 6]->Optimize(Params);
 						FloatChannels[ChannelIndex + 7]->Optimize(Params);
@@ -3822,7 +3845,7 @@ void UMovieSceneControlRigParameterSection::OptimizeSection(const FName& Control
 				}
 				case ERigControlType::Integer:
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (TopologyControlSettings.ControlEnum)
 					{
 						EnumChannels[ChannelIndex]->Optimize(Params);
 					}
@@ -3849,7 +3872,8 @@ void UMovieSceneControlRigParameterSection::AutoSetTangents(const FName& Control
 
 		if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 		{
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& TopologyControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (TopologyControlSettings.ControlType)
 			{
 			case ERigControlType::Position:
 			case ERigControlType::Scale:
@@ -3873,8 +3897,8 @@ void UMovieSceneControlRigParameterSection::AutoSetTangents(const FName& Control
 				FloatChannels[ChannelIndex + 4]->AutoSetTangents();
 				FloatChannels[ChannelIndex + 5]->AutoSetTangents();
 
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-					ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				if (TopologyControlSettings.ControlType == ERigControlType::Transform ||
+					TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 				{
 					FloatChannels[ChannelIndex + 6]->AutoSetTangents();
 					FloatChannels[ChannelIndex + 7]->AutoSetTangents();
@@ -4034,7 +4058,8 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 
 			const FRigControlValue CurrentValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
 			
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& TopologyControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (TopologyControlSettings.ControlType)
 			{
 				case ERigControlType::Bool:
 				{
@@ -4057,7 +4082,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				}
 				case ERigControlType::Integer:
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (TopologyControlSettings.ControlEnum)
 					{
 						uint8 Val = (uint8)CurrentValue.Get<uint8>();
 						if (bSetDefault)
@@ -4130,7 +4155,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				case ERigControlType::Rotator:
 				{
 					FVector3f Val = CurrentValue.Get<FVector3f>();
-					if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+					if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 					{
 						FVector Rotation = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement);
 						
@@ -4143,7 +4168,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						Val.Z = static_cast<float>(Rotation.Z);
 					}
 					//if additive and scale subtract out unity scale
-					if (bIsAdditive && ControlElement->Settings.ControlType == ERigControlType::Scale)
+					if (bIsAdditive && TopologyControlSettings.ControlType == ERigControlType::Scale)
 					{
 						Val.X -= 1.0f;
 						Val.Y -= 1.0f;
@@ -4166,12 +4191,12 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				case ERigControlType::EulerTransform:
 				{
 					FTransform Val = FTransform::Identity;
-					if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+					if (TopologyControlSettings.ControlType == ERigControlType::TransformNoScale)
 					{
 						FTransformNoScale NoScale = CurrentValue.Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 						Val = NoScale;
 					}
-					else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					else if (TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 					{
 						FEulerTransform Euler = CurrentValue.Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
 						Val = Euler.ToFTransform();
@@ -4211,8 +4236,8 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 					}
 
 					// set scale
-					if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-						ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					if (TopologyControlSettings.ControlType == ERigControlType::Transform ||
+						TopologyControlSettings.ControlType == ERigControlType::EulerTransform)
 					{
 						FVector Scale = Val.GetScale3D();
 						if (bIsAdditive)
@@ -4299,7 +4324,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		if (ControlToReset.Type == ERigElementType::Control)
 		{
 			FRigControlElement* ControlElement = ControlRig->FindControl(ControlToReset.Name);
-			if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+			if (ControlElement && !ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).bIsTransientControl)
 			{
 				const FTransform InitialLocalTransform = ControlRig->GetHierarchy()->GetInitialLocalTransform(ControlToReset);
 				ControlRig->GetHierarchy()->SetLocalTransform(ControlToReset, InitialLocalTransform);
@@ -4846,8 +4871,9 @@ TOptional<FEulerTransform> UMovieSceneControlRigParameterSection::EvaluateTransf
 		{
 			if (FRigControlElement* ControlElement = ControlRig->FindControl(InParameterName))
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
-					ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+				if (ControlType == ERigControlType::Transform ||
+					ControlType == ERigControlType::EulerTransform)
 				{
 					FloatChannels[ChannelInfo->ChannelIndex + 6]->Evaluate(InTime, Scale.X);
 					FloatChannels[ChannelInfo->ChannelIndex + 7]->Evaluate(InTime, Scale.Y);

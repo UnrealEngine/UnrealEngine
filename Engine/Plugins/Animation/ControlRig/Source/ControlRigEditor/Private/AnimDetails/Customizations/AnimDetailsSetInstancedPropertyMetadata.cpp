@@ -102,29 +102,32 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			}
 		}
 
-		/** Gets the min and max value from the component index of the type. 
+		/** Gets the min and max value from the component index of the type.
 		 * When bInApplyLimits is true, each side is gated by the corresponding LimitEnabled flag;
-		 * otherwise the raw min/max from the control settings is always returned. 
+		 * otherwise the raw min/max from the control settings is always returned.
 		 */
 		template <typename TValueType>
 		void GetMinMaxValueFromComponentIndex(
+			const URigHierarchy* InHierarchy,
 			const FRigControlElement& InControlElement,
 			const int32 InComponentIndex,
 			const bool bInApplyLimits,
 			TOptional<float>& OutOptionalMin,
 			TOptional<float>& OutOptionalMax)
 		{
-			const TArray<FRigControlLimitEnabled>& LimitEnabled = InControlElement.Settings.LimitEnabled;
+			check(InHierarchy != nullptr);
+			const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(&InControlElement);
+			const TArray<FRigControlLimitEnabled>& LimitEnabled = ControlSettings.LimitEnabled;
 			if (!ensureMsgf(LimitEnabled.IsValidIndex(InComponentIndex), TEXT("Invalid value index when trying to get min max from element")))
 			{
 				return;
 			}
 
 			const bool bWithMinimum = !bInApplyLimits || (!LimitEnabled.IsEmpty() && LimitEnabled[InComponentIndex].bMinimum);
-			const TOptional<TValueType> OptionalMinValue = bWithMinimum ? InControlElement.Settings.MinimumValue.Get<TValueType>() : TOptional<TValueType>();
+			const TOptional<TValueType> OptionalMinValue = bWithMinimum ? ControlSettings.MinimumValue.Get<TValueType>() : TOptional<TValueType>();
 
 			const bool bWithMaxium = !bInApplyLimits || (!LimitEnabled.IsEmpty() && LimitEnabled[InComponentIndex].bMaximum);
-			const TOptional<TValueType> OptionalMaxValue = bWithMaxium ? InControlElement.Settings.MaximumValue.Get<TValueType>() : TOptional<TValueType>();
+			const TOptional<TValueType> OptionalMaxValue = bWithMaxium ? ControlSettings.MaximumValue.Get<TValueType>() : TOptional<TValueType>();
 
 			if (OptionalMinValue.IsSet())
 			{
@@ -137,77 +140,78 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			}
 		}
 
-		/** Returns the min and max value at given value index in the control element value. 
-		 * When bInApplyLimits is true, only returns values whose LimitEnabled flag is set; 
-		 * otherwise returns the raw min/max from the control settings. 
+		/** Returns the min and max value at given value index in the control element value.
+		 * When bInApplyLimits is true, only returns values whose LimitEnabled flag is set;
+		 * otherwise returns the raw min/max from the control settings.
 		 */
-		void GetMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, const bool bInApplyLimits, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
+		void GetMinMaxFromControlElement(const URigHierarchy* InHierarchy, const FRigControlElement& InControlElement, const int32 InComponentIndex, const bool bInApplyLimits, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
-			switch (InControlElement.Settings.ControlType)
+			check(InHierarchy != nullptr);
+			switch (InHierarchy->GetControlType(&InControlElement))
 			{
-			case ERigControlType::Bool:
-			{
-				// Bool has no min max
-				break;
-			}
-			case ERigControlType::Float:
-			case ERigControlType::ScaleFloat:
-			{
-				GetMinMaxValueFromComponentIndex<float>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			case ERigControlType::Integer:
-			{
-				GetMinMaxValueFromComponentIndex<int32>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			case ERigControlType::Vector2D:
-			case ERigControlType::Rotator:
-			case ERigControlType::Position:
-			case ERigControlType::Scale:
-			{
-				GetMinMaxValueFromComponentIndex<FVector3f>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			case ERigControlType::Transform:
-			{
-				GetMinMaxValueFromComponentIndex<FRigControlValue::FTransform_Float>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			case ERigControlType::TransformNoScale:
-			{
-				GetMinMaxValueFromComponentIndex<FRigControlValue::FTransformNoScale_Float>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			case ERigControlType::EulerTransform:
-			{
-				GetMinMaxValueFromComponentIndex<FRigControlValue::FEulerTransform_Float>(InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
-				break;
-			}
-			default:
-			{
-				break;
-			}
+				case ERigControlType::Bool:
+				{
+					// Bool has no min max
+					break;
+				}
+				case ERigControlType::Float:
+				case ERigControlType::ScaleFloat:
+				{
+					GetMinMaxValueFromComponentIndex<float>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				case ERigControlType::Integer:
+				{
+					GetMinMaxValueFromComponentIndex<int32>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				case ERigControlType::Vector2D:
+				case ERigControlType::Rotator:
+				case ERigControlType::Position:
+				case ERigControlType::Scale:
+				{
+					GetMinMaxValueFromComponentIndex<FVector3f>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				case ERigControlType::Transform:
+				{
+					GetMinMaxValueFromComponentIndex<FRigControlValue::FTransform_Float>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				case ERigControlType::TransformNoScale:
+				{
+					GetMinMaxValueFromComponentIndex<FRigControlValue::FTransformNoScale_Float>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				case ERigControlType::EulerTransform:
+				{
+					GetMinMaxValueFromComponentIndex<FRigControlValue::FEulerTransform_Float>(InHierarchy, InControlElement, InComponentIndex, bInApplyLimits, OutOptionalMin, OutOptionalMax);
+					break;
+				}
+				default:
+				{
+					break;
+				}
 			}
 		}
 
-		/** Returns the min and max value gated by the control's enabled limits. 
-		 * Use for ClampMin / ClampMax property metadata. 
+		/** Returns the min and max value gated by the control's enabled limits.
+		 * Use for ClampMin / ClampMax property metadata.
 		 */
-		void GetClampMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
+		void GetClampMinMaxFromControlElement(const URigHierarchy* InHierarchy, const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
 			constexpr bool bApplyLimits = true;
-			GetMinMaxFromControlElement(InControlElement, InComponentIndex, bApplyLimits, OutOptionalMin, OutOptionalMax);
+			GetMinMaxFromControlElement(InHierarchy, InControlElement, InComponentIndex, bApplyLimits, OutOptionalMin, OutOptionalMax);
 		}
 
-		/** Returns the raw min and max value from the control settings, 
-		 * regardless of whether the control's limits are enabled. 
+		/** Returns the raw min and max value from the control settings,
+		 * regardless of whether the control's limits are enabled.
 		 * Exclusively used by Animation Channels for UI Min/Max
 		 */
-		void GetUIMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
+		void GetUIMinMaxFromControlElement(const URigHierarchy* InHierarchy, const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
 			constexpr bool bApplyLimits = false;
-			GetMinMaxFromControlElement(InControlElement, InComponentIndex, bApplyLimits, OutOptionalMin, OutOptionalMax);
+			GetMinMaxFromControlElement(InHierarchy, InControlElement, InComponentIndex, bApplyLimits, OutOptionalMin, OutOptionalMax);
 		}
 	}
 
@@ -236,17 +240,19 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			// Adopt limits from the rig element
 			const int32 ComponentIndex = TemplateProxy.GetPropertyNames().IndexOfByKey(PropertyName);
 
+			const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
 			TOptional<float> ClampMin;
 			TOptional<float> ClampMax;
-			Private::GetClampMinMaxFromControlElement(*ControlElement, ComponentIndex, ClampMin, ClampMax);
+			Private::GetClampMinMaxFromControlElement(Hierarchy, *ControlElement, ComponentIndex, ClampMin, ClampMax);
 
 			TOptional<float> UIMin;
 			TOptional<float> UIMax;
-			
+
 			// Special case Animation Channels, their raw Min/Max values should be used as UI Min/Max
 			if (ControlElement->IsAnimationChannel())
 			{
-				Private::GetUIMinMaxFromControlElement(*ControlElement, ComponentIndex, UIMin, UIMax);
+				Private::GetUIMinMaxFromControlElement(Hierarchy, *ControlElement, ComponentIndex, UIMin, UIMax);
 			}
 
 			// If the UI range doesn't define a finite slider range, and the property has no delta, use a delta of 0.5
@@ -256,7 +262,7 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			{
 				ValuePropertyHandle->SetInstanceMetaData("Delta", FString::Printf(TEXT("%f"), .5f));
 			}
-			
+
 			if (ClampMin.IsSet())
 			{
 				ValuePropertyHandle->SetInstanceMetaData("ClampMin", FString::Printf(TEXT("%f"), ClampMin.GetValue()));

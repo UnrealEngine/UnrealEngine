@@ -278,7 +278,7 @@ namespace UE::ControlRigEditor
 		// Update the settings in the control element
 		if (FRigControlElement* ControlElement = AssetHierarchy->Find<FRigControlElement>(ControlKey))
 		{
-			Function(ControlElement->Settings.Customization.AvailableSpaces);
+			Function(AssetHierarchy->GetControlSettingsData(ControlElement).Customization.AvailableSpaces);
 			AssetHierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
 		}
 
@@ -287,7 +287,7 @@ namespace UE::ControlRigEditor
 		{
 			if (FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
 			{
-				Function(ControlElement->Settings.Customization.AvailableSpaces);
+				Function(Hierarchy->GetControlSettingsData(ControlElement).Customization.AvailableSpaces);
 				Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
 			}
 		}

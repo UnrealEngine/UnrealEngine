@@ -195,7 +195,7 @@ struct FChannelMapInfo
 	UPROPERTY()
 	int32 ChannelIndex = 0; //channel index for it's type.. (e.g  float, int, bool).
 	UPROPERTY()
-	int32 ParentControlIndex = 0;
+	int32 ParentControlIndex = INDEX_NONE;
 	UPROPERTY()
 	FName ChannelTypeName; 
 	UPROPERTY()
@@ -664,7 +664,7 @@ private:
 	UE_API void StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls);
 
 	// Computes a hash from an array of control elements (name + type).
-	static uint32 ComputeControlsHash(const TArray<FRigControlElement*>& Controls);
+	static uint32 ComputeControlsHash(URigHierarchy* Hierarchy, const TArray<FRigControlElement*>& Controls);
 
 	// Cached hash of the last controls used to reconstruct, updated by StoreLastControlsUsedToReconstruct.
 	uint32 LastControlsHash = 0;

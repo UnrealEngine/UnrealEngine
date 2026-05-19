@@ -463,9 +463,9 @@ namespace UE::RigLogic::Tests::RigUnit
 	static TMap<FName, float> SnapshotCurves(URigHierarchy* Hierarchy)
 	{
 		TMap<FName, float> Out;
-		Hierarchy->ForEach<FRigCurveElement>([&Out](FRigCurveElement* Curve) -> bool
+		Hierarchy->ForEach<FRigCurveElement>([&Out, Hierarchy](FRigCurveElement* Curve) -> bool
 		{
-			Out.Add(Curve->GetFName(), Curve->Get());
+			Out.Add(Curve->GetFName(), Hierarchy->GetCurveValue(Curve));
 			return true;
 		});
 		return Out;
@@ -690,9 +690,9 @@ bool FRigUnit_RigLogic_Evaluate_WritesNoNaN::RunTest(const FString&)
 	Fixture.Run(Unit);
 
 	bool bAnyNaN = false;
-	H->ForEach<FRigCurveElement>([&bAnyNaN](FRigCurveElement* Curve) -> bool
+	H->ForEach<FRigCurveElement>([&bAnyNaN, H](FRigCurveElement* Curve) -> bool
 	{
-		if (FMath::IsNaN(Curve->Get()))
+		if (FMath::IsNaN(H->GetCurveValue(Curve)))
 		{
 			bAnyNaN = true;
 		}

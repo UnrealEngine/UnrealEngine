@@ -420,7 +420,8 @@ namespace AIE
 			FTransform LocalGlobal = GlobalTransform;
 			constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 			FRigControlValue RigValue = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, LocalGlobal, TransformType);
-			LocalGlobal = RigValue.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			LocalGlobal = RigValue.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			FEulerTransform EulerTransform(LocalGlobal);
 			UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
 		}
@@ -854,8 +855,9 @@ namespace AIE
 	{
 		if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
 		{
+			const ERigControlType ControlType = BaseSection->GetControlRig()->GetHierarchy()->GetControlType(ControlElement);
 			const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-			switch (ControlElement->Settings.ControlType)
+			switch (ControlType)
 			{
 			case ERigControlType::Bool:
 			case ERigControlType::Integer:
@@ -885,7 +887,7 @@ namespace AIE
 			case ERigControlType::TransformNoScale:
 			case ERigControlType::EulerTransform:
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+				if (ControlType == ERigControlType::TransformNoScale)
 				{
 					OutStartIndex = ChannelIndex;
 					OutEndIndex = ChannelIndex + 5;

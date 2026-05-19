@@ -464,7 +464,7 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 	}
 
 	// otherwise, check if there are any dependency in the graph that would cause a cycle
-	const TArray<FRigControlElement*> AllControls = Hierarchy->GetControls();
+	const TArray<FRigControlElement*>& AllControls = Hierarchy->GetControlElements();
 	const int32 IndexOfPossibleParent = AllControls.IndexOfByPredicate([ControlRigPtr, OtherHash](const FRigBaseElement* Parent)
 	{
 		const uint32 ChildHash = ComputeHash(ControlRigPtr, Parent->GetFName());
@@ -475,7 +475,6 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 	{
 		// at this point, we know that both handles belong to the same rig
 		FRigControlElement* PossibleParent = AllControls[IndexOfPossibleParent];
-
 		auto CanCauseCycle = [ControlElement, PossibleParent](UControlRig* InControlRig, const URigHierarchy* InRigHierarchy)
 		{
 			if (InControlRig && InRigHierarchy)
@@ -687,8 +686,6 @@ void UTransformableControlHandle::OnHierarchyModified(
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-
 	switch (InNotif)
 	{
 		case ERigHierarchyNotification::ElementAdded:
@@ -699,15 +696,15 @@ void UTransformableControlHandle::OnHierarchyModified(
 		case ERigHierarchyNotification::ElementRemoved:
 		{
 			// FIXME this leaves the constraint invalid as the element won't exist anymore
-			// find a way to remove this from the constraints list 
+			// find a way to remove this from the constraints list
 			break;
 		}
 		case ERigHierarchyNotification::ElementRenamed:
 		{
-			const FName OldName = Hierarchy->GetPreviousName(InElement->GetKey());
+			const FName OldName = Hierarchy->GetPreviousName(InSubject.ElementKey);
 			if (OldName == ControlName)
 			{
-				ControlName = InElement->GetFName();
+				ControlName = InSubject.ElementKey.Name;
 			}
 			break;
 		}

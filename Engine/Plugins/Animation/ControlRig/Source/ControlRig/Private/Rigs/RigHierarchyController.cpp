@@ -167,8 +167,9 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		}
 
 		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Element->GetKey());
-		ensure(bSelectionState == Element->bSelected);
-		if(Element->bSelected == bSelect)
+
+		ensure(bSelectionState == Hierarchy->IsElementSelected(Element));
+		if (Hierarchy->IsElementSelected(Element) == bSelect)
 		{
 			return false;
 		}
@@ -181,7 +182,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 				);
 		}
 		
-		Element->bSelected = bSelect;
+		Hierarchy->SetElementSelected(Element, bSelect);
 
 		if(bSelect)
 		{
@@ -192,7 +193,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 			Hierarchy->OrderedSelection.Remove(Element->GetKey());
 		}
 
-		if(Element->bSelected)
+		if(Hierarchy->IsElementSelected(Element))
 		{
 			Notify(ERigHierarchyNotification::ElementSelected, Element);
 		}
@@ -387,6 +388,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 FRigElementKey URigHierarchyController::AddBone(FName InName, FRigElementKey InParent, FTransform InTransform,
                                                 bool bTransformInGlobal, ERigBoneType InBoneType, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -403,17 +405,22 @@ FRigElementKey URigHierarchyController::AddBone(FName InName, FRigElementKey InP
 	}
 #endif
 
-	FRigBoneElement* NewElement = MakeElement<FRigBoneElement>();
+	FRigBoneElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
-		NewElement->Key.Type = ERigElementType::Bone;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		NewElement->BoneType = InBoneType;
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
 
-		constexpr bool bMaintainGlobalTransform = true;
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigBoneElement>(Hierarchy->CreateElement(ERigElementType::Bone, InName, InParent, bUpdateAllElementsStorage));
+		NewElement->BoneType = InBoneType;
+		Hierarchy->InitializeElement(NewElement, InName, InParent);
+
 		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
-		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bMaintainGlobalTransform, InName);
+		InitializeElementTransforms(Hierarchy, NewElement, Parent, InTransform, bTransformInGlobal, InName);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -441,6 +448,7 @@ FRigElementKey URigHierarchyController::AddBone(FName InName, FRigElementKey InP
 FRigElementKey URigHierarchyController::AddNull(FName InName, FRigElementKey InParent, FTransform InTransform,
                                                 bool bTransformInGlobal, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -457,16 +465,21 @@ FRigElementKey URigHierarchyController::AddNull(FName InName, FRigElementKey InP
 	}
 #endif
 
-	FRigNullElement* NewElement = MakeElement<FRigNullElement>();
+	FRigNullElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
-		NewElement->Key.Type = ERigElementType::Null;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
 
-		constexpr bool bDoNotMaintainGlobalTransform = false;
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigNullElement>(Hierarchy->CreateElement(ERigElementType::Null, InName, InParent, bUpdateAllElementsStorage));
+		Hierarchy->InitializeElement(NewElement, InName, InParent);
+
 		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
-		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bDoNotMaintainGlobalTransform, InName);
+		InitializeElementTransforms(Hierarchy, NewElement, Parent, InTransform, bTransformInGlobal, InName);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -500,6 +513,7 @@ FRigElementKey URigHierarchyController::AddControl(
 	FTransform InShapeTransform,
 	bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -516,58 +530,84 @@ FRigElementKey URigHierarchyController::AddControl(
 	}
 #endif
 
-	FRigControlElement* NewElement = MakeElement<FRigControlElement>();
+	FRigControlElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
-		NewElement->Key.Type = ERigElementType::Control;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		NewElement->Settings = InSettings;
-		if(NewElement->Settings.LimitEnabled.IsEmpty())
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
+
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigControlElement>(Hierarchy->CreateElement(ERigElementType::Control, InName, InParent, bUpdateAllElementsStorage));
+
+		FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
+		FControlSettingsTopology& TopologySettings = Hierarchy->GetMutableHierarchyControlSettingsTopology(NewElement);
+		FControlSettingsData& DataSettings = Hierarchy->GetControlSettingsData(NewElement);
+		TopologySettings.CopyFrom(InSettings);
+		DataSettings.CopyFrom(InSettings);
+
+		if (TopologySettings.LimitEnabled.IsEmpty())
 		{
-			NewElement->Settings.SetupLimitArrayForType();
+			TopologySettings.SetupLimitArrayForType();
 		}
 
-		if(!NewElement->Settings.DisplayName.IsNone())
+		if (!TopologySettings.DisplayName.IsNone())
 		{
 			// avoid self name collision
-			FName DesiredDisplayName = NAME_None;
-			Swap(DesiredDisplayName, NewElement->Settings.DisplayName);
-			
-			NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, DesiredDisplayName); 
+			FName DesiredDisplayName = TopologySettings.DisplayName;
+			TopologySettings.DisplayName = NAME_None;
+
+			TopologySettings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, DesiredDisplayName);
 		}
-		else if(Hierarchy->HasExecuteContext())
+		else if (Hierarchy->HasExecuteContext())
 		{
 			const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
-			if(!CRContext.GetRigModulePrefix().IsEmpty())
+			if (!CRContext.GetRigModulePrefix().IsEmpty())
 			{
 				// avoid self name collision
-				NewElement->Settings.DisplayName = NAME_None;
-				NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, NewElement->Key.Name);
+				TopologySettings.DisplayName = NAME_None;
+				TopologySettings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, NewElement->Key.Name);
 			}
 		}
-		
-		AddElement(NewElement, Hierarchy->Get(Hierarchy->GetIndex(InParent)), false, InName);
-		
-		NewElement->GetOffsetTransform().Set(ERigTransformType::InitialLocal, InOffsetTransform);  
-		NewElement->GetOffsetDirtyState().MarkClean(ERigTransformType::InitialLocal);
-		NewElement->GetShapeTransform().Set(ERigTransformType::InitialLocal, InShapeTransform);
-		NewElement->GetShapeDirtyState().MarkClean(ERigTransformType::InitialLocal);
+
+		Hierarchy->InitializeElement(NewElement, InName, InParent);
+
+		Hierarchy->GetControlShapeTransform(NewElement, ERigTransformType::CurrentLocal);
+		Hierarchy->GetControlShapeTransform(NewElement, ERigTransformType::InitialLocal);
+		NewElement->GetShapeDirtyState().MarkDirty(HierarchyStorage, ERigTransformType::CurrentGlobal);
+		NewElement->GetShapeDirtyState().MarkDirty(HierarchyStorage, ERigTransformType::InitialGlobal);
+
+		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
+		InitializeElementTransforms(Hierarchy, NewElement, Parent, FTransform::Identity, false, InName);
+
+		URigHierarchy::SetElementTransform(HierarchyStorage, NewElement, ERigTransformStorageType::Offset, ERigTransformType::InitialLocal, InOffsetTransform);
+		URigHierarchy::MarkElementTransformClean(HierarchyStorage, NewElement, ERigTransformStorageType::Offset, ERigTransformType::InitialLocal);
+		URigHierarchy::SetElementTransform(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, ERigTransformType::InitialLocal, InShapeTransform);
+		URigHierarchy::MarkElementTransformClean(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, ERigTransformType::InitialLocal);
+
 		Hierarchy->SetControlValue(NewElement, InValue, ERigControlValueType::Initial, false);
+
 		const FTransform LocalTransform = Hierarchy->GetTransform(NewElement, ERigTransformType::InitialLocal);
 		static constexpr bool bInitial = true;
 		Hierarchy->SetControlPreferredEulerAngles(NewElement, LocalTransform, bInitial);
 
-		NewElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-		NewElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-		NewElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-		NewElement->GetOffsetTransform().Current = NewElement->GetOffsetTransform().Initial;
-		NewElement->GetOffsetDirtyState().Current = NewElement->GetOffsetDirtyState().Initial; 
-		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
-		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+		URigHierarchy::MarkElementTransformDirty(HierarchyStorage, NewElement, ERigTransformStorageType::Offset, ERigTransformType::InitialGlobal);
+		URigHierarchy::MarkElementTransformDirty(HierarchyStorage, NewElement, ERigTransformStorageType::Pose, ERigTransformType::InitialGlobal);
+		URigHierarchy::MarkElementTransformDirty(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
+
+		constexpr bool bUpdateDirtyState = true;
+		URigHierarchy::SetElementCurrentTransformToInitial(HierarchyStorage, NewElement, ERigTransformStorageType::Offset, bUpdateDirtyState);
+		URigHierarchy::SetElementCurrentTransformToInitial(HierarchyStorage, NewElement, ERigTransformStorageType::Pose, bUpdateDirtyState);
+		URigHierarchy::SetElementCurrentTransformToInitial(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, bUpdateDirtyState);
 		NewElement->PreferredEulerAngles.Current = NewElement->PreferredEulerAngles.Initial;
-		NewElement->GetShapeTransform().Current = NewElement->GetShapeTransform().Initial;
-		NewElement->GetShapeDirtyState().Current = NewElement->GetShapeDirtyState().Initial;
+
+		Hierarchy->GetControlShapeTransform(NewElement, ERigTransformType::CurrentLocal);
+		Hierarchy->GetControlShapeTransform(NewElement, ERigTransformType::InitialLocal);
+		URigHierarchy::MarkElementTransformDirty(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, ERigTransformType::CurrentGlobal);
+		URigHierarchy::MarkElementTransformDirty(HierarchyStorage, NewElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -595,6 +635,7 @@ FRigElementKey URigHierarchyController::AddControl(
 FRigElementKey URigHierarchyController::AddAnimationChannel(FName InName, FRigElementKey InParentControl,
 	FRigControlSettings InSettings, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -616,6 +657,7 @@ FRigElementKey URigHierarchyController::AddAnimationChannel(FName InName, FRigEl
 
 FRigElementKey URigHierarchyController::AddCurve(FName InName, float InValue, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -632,15 +674,21 @@ FRigElementKey URigHierarchyController::AddCurve(FName InName, float InValue, bo
 	}
 #endif
 
-	FRigCurveElement* NewElement = MakeElement<FRigCurveElement>();
+	FRigCurveElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
-		NewElement->Key.Type = ERigElementType::Curve;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		AddElement(NewElement, nullptr, false, InName);
-		NewElement->Set(InValue);
-		NewElement->bIsValueSet = false;
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
+
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = false;
+		NewElement = CastChecked<FRigCurveElement>(Hierarchy->CreateElement(ERigElementType::Curve, InName, FRigElementKey(), bUpdateAllElementsStorage));
+		Hierarchy->InitializeElement(NewElement, InName, FRigElementKey());
+
+		FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+		NewElement->Set(HierarchyStorage, InValue, false);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -668,6 +716,7 @@ FRigElementKey URigHierarchyController::AddCurve(FName InName, float InValue, bo
 FRigElementKey URigHierarchyController::AddReference(FName InName, FRigElementKey InParent,
 	FRigReferenceGetWorldTransformDelegate InDelegate, bool bSetupUndo)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -684,18 +733,23 @@ FRigElementKey URigHierarchyController::AddReference(FName InName, FRigElementKe
 	}
 #endif
 
-	FRigReferenceElement* NewElement = MakeElement<FRigReferenceElement>();
+	FRigReferenceElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
-		NewElement->Key.Type = ERigElementType::Reference;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		NewElement->GetWorldTransformDelegate = InDelegate;
-		AddElement(NewElement, Hierarchy->Get(Hierarchy->GetIndex(InParent)), true, InName);
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
 
-		Hierarchy->SetTransform(NewElement, FTransform::Identity, ERigTransformType::InitialLocal, true, false);
-		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
-		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigReferenceElement>(Hierarchy->CreateElement(ERigElementType::Reference, InName, InParent, bUpdateAllElementsStorage));
+		
+		Hierarchy->SetRigReferenceGetWorldTransformDelegate(NewElement, InDelegate);
+
+		Hierarchy->InitializeElement(NewElement, InName, InParent);
+
+		InitializeElementTransforms(Hierarchy, NewElement, nullptr, FTransform::Identity, false, InName);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -708,6 +762,7 @@ FRigElementKey URigHierarchyController::AddReference(FName InName, FRigElementKe
 
 FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnectorSettings InSettings, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
@@ -720,7 +775,7 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 	{
 		InSettings.bIsArray = false;
 		
-		const TArray<FRigConnectorElement*>& Connectors = Hierarchy->GetConnectors();
+		const TArray<FRigConnectorElement*>& Connectors = Hierarchy->GetConnectorElements();
 		for(const FRigConnectorElement* Connector : Connectors)
 		{
 			if(Connector->IsPrimary())
@@ -760,14 +815,20 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 	}
 #endif
 
-	FRigConnectorElement* NewElement = MakeElement<FRigConnectorElement>();
+	FRigConnectorElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
-		NewElement->Key.Type = ERigElementType::Connector;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
+
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigConnectorElement>(Hierarchy->CreateElement(ERigElementType::Connector, InName, FRigElementKey(), bUpdateAllElementsStorage));
 		NewElement->Settings = InSettings;
-		AddElement(NewElement, nullptr, true, InName);
+		Hierarchy->InitializeElement(NewElement, InName, FRigElementKey());
+
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -795,36 +856,42 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 FRigElementKey URigHierarchyController::AddSocket(FName InName, FRigElementKey InParent, FTransform InTransform,
 	bool bTransformInGlobal, const FLinearColor& InColor, const FString& InDescription, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return FRigElementKey();
 	}
 
-	URigHierarchy* CurrentHierarchy = GetHierarchy();
+	URigHierarchy* Hierarchy = GetHierarchy();
 
 #if WITH_EDITOR
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if(bSetupUndo)
 	{
 		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Add Socket", "Add Socket"));
-		CurrentHierarchy->Modify();
+		Hierarchy->Modify();
 	}
 #endif
 
-	FRigSocketElement* NewElement = MakeElement<FRigSocketElement>();
+	FRigSocketElement* NewElement = nullptr;
 	{
-		TGuardValue<bool> DisableCacheValidityChecks(CurrentHierarchy->bEnableCacheValidityCheck, false);
-		NewElement->Key.Type = ERigElementType::Socket;
-		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		
-		constexpr bool bMaintainGlobalTransform = true;
-		FRigBaseElement* Parent = CurrentHierarchy->Get(CurrentHierarchy->GetIndex(InParent));
-		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bMaintainGlobalTransform, InName);
+		const TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);
 
-		NewElement->SetColor(InColor, CurrentHierarchy);
-		NewElement->SetDescription(InDescription, CurrentHierarchy);
-		CurrentHierarchy->SetRigElementKeyMetadata(NewElement->Key, FRigSocketElement::DesiredParentMetaName, InParent);
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		constexpr bool bUpdateAllElementsStorage = true;
+		NewElement = CastChecked<FRigSocketElement>(Hierarchy->CreateElement(ERigElementType::Socket, InName, InParent, bUpdateAllElementsStorage));
+		Hierarchy->InitializeElement(NewElement, InName, InParent);
+
+		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
+		InitializeElementTransforms(Hierarchy, NewElement, Parent, InTransform, bTransformInGlobal, InName);
+
+		NewElement->SetColor(InColor, Hierarchy);
+		NewElement->SetDescription(InDescription, Hierarchy);
+		Hierarchy->SetRigElementKeyMetadata(NewElement->Key, FRigSocketElement::DesiredParentMetaName, InParent);
 	}
+	Notify(ERigHierarchyNotification::ElementAdded, NewElement);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -844,7 +911,7 @@ FRigElementKey URigHierarchyController::AddSocket(FName InName, FRigElementKey I
 	}
 #endif
 
-	CurrentHierarchy->EnsureCacheValidity();
+	Hierarchy->EnsureCacheValidity();
 		
 	return NewElement->Key;
 }
@@ -893,7 +960,7 @@ FRigControlSettings URigHierarchyController::GetControlSettings(FRigElementKey I
 		return FRigControlSettings();
 	}
 
-	return ControlElement->Settings;
+	return Hierarchy->MakeControlSettings(ControlElement);
 }
 
 bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigControlSettings InSettings, bool bSetupUndo) const
@@ -911,7 +978,7 @@ bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigContr
 		return false;
 	}
 
-	#if WITH_EDITOR
+#if WITH_EDITOR
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if(bSetupUndo)
 	{
@@ -920,17 +987,28 @@ bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigContr
 	}
 #endif
 
-	ControlElement->Settings = InSettings;
-	if(ControlElement->Settings.LimitEnabled.IsEmpty())
+	// COW and topology version bump only when topology changed; data and limits are always updated.
+	const FControlSettingsTopology NormalizedSettings(InSettings);
+	if (NormalizedSettings != Hierarchy->GetControlSettingsTopology(static_cast<const FRigControlElement*>(ControlElement)))
 	{
-		ControlElement->Settings.SetupLimitArrayForType(false, false, false);
+		FRigHierarchyMutationGuard TopologyMutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::Topology);
+		if (TopologyMutationGuard.WasTopologyCopied())
+		{
+			ControlElement = Hierarchy->Find<FRigControlElement>(InKey);
+			check(ControlElement != nullptr);
+		}
+
+		Hierarchy->GetMutableHierarchyControlSettingsTopology(ControlElement) = NormalizedSettings;
 	}
+
+	FControlSettingsData& ControlSettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+	ControlSettingsData.CopyFrom(InSettings);
 
 	FRigControlValue InitialValue = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Initial);
 	FRigControlValue CurrentValue = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current);
 
-	ControlElement->Settings.ApplyLimits(InitialValue);
-	ControlElement->Settings.ApplyLimits(CurrentValue);
+	NormalizedSettings.ApplyLimits(InitialValue);
+	NormalizedSettings.ApplyLimits(CurrentValue);
 
 	Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
 
@@ -942,12 +1020,52 @@ bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigContr
 #endif
 
 	Hierarchy->EnsureCacheValidity();
-	
+
+	return true;
+}
+
+FControlSettingsData URigHierarchyController::GetControlData(FRigElementKey InKey) const
+{
+	if (!IsValid())
+	{
+		return FControlSettingsData();
+	}
+
+	const URigHierarchy* Hierarchy = GetHierarchy();
+
+	const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InKey);
+	if (ControlElement == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Get Control Data: '%s' not found or is not a control."), *InKey.ToString());
+		return FControlSettingsData();
+	}
+
+	return Hierarchy->GetControlSettingsData(ControlElement);
+}
+
+bool URigHierarchyController::SetControlData(FRigElementKey InKey, const FControlSettingsData& InData, bool bSetupUndo) const
+{
+	if (!IsValid())
+	{
+		return false;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InKey);
+	if (ControlElement == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Set Control Data: '%s' not found or is not a control."), *InKey.ToString());
+		return false;
+	}
+
+	Hierarchy->SetControlData(ControlElement, InData, bSetupUndo);
 	return true;
 }
 
 FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Components);
 	if(!IsValid())
 	{
 		return FRigComponentKey();
@@ -962,21 +1080,9 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 
-	FRigBaseElement* Element = Hierarchy->Find(InElement);
-	if(Element == nullptr)
-	{
-		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-		return FRigComponentKey();
-	}
-
-	FString FailureReason;
-	if(!Hierarchy->CanAddComponent(InElement, InComponentStruct, &FailureReason))
-	{
-		ReportError(FailureReason);
-		return FRigComponentKey();
-	}
-
 #if WITH_EDITOR
+	// Transaction setup stays outside ElementsLock: Hierarchy->Modify() fires UObject delegates
+	// that can take other locks, risking a lock-order inversion / deadlock with ElementsLock.
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if(bSetupUndo)
 	{
@@ -995,13 +1101,39 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 		}
 	}
 
-	FRigBaseComponent* NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
-	NewComponent->CreatedAtInstructionIndex = CurrentInstructionIndex;
-	if(!InContent.IsEmpty())
+	FRigBaseComponent* NewComponent = nullptr;
 	{
-		(void)SetComponentContent(NewComponent->GetKey(), InContent, false, false);
+		// Single guard covers Find + CanAddComponent + MakeComponent so the Element pointer
+		// stays in the same private topology snapshot for the whole sequence. EBumpFlags::None
+		// because the inner MakeComponent has its own Topology-bumping guard.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+		FRigBaseElement* Element = Hierarchy->Find(InElement);
+		if(Element == nullptr)
+		{
+			ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+			return FRigComponentKey();
+		}
+
+		FString FailureReason;
+		if(!Hierarchy->CanAddComponent(InElement, InComponentStruct, &FailureReason))
+		{
+			ReportError(FailureReason);
+			return FRigComponentKey();
+		}
+
+		NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
+		NewComponent->CreatedAtInstructionIndex = CurrentInstructionIndex;
 	}
-	Hierarchy->IncrementTopologyVersion();
+	// Intentionally outside the lock scope: SetComponentContent fires Notify(ComponentContentChanged),
+	// which can cause a listening hierarchy to share RigHierarchyTopology (IsUnique() -> false) or
+	// deadlock if a listener re-enters a locked method. This is safe because Notify(ComponentAdded)
+	// -- the signal that the component exists -- fires only after SetComponentContent returns.
+	if (!InContent.IsEmpty())
+	{
+		SetComponentContent(NewComponent->GetKey(), InContent, false, false);
+	}
+
 	Notify(ERigHierarchyNotification::ComponentAdded, NewComponent);
 
 	// allow the component to react to it being spawned
@@ -1033,7 +1165,7 @@ bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool
 	{
 		return false;
 	}
-	
+
 	if(!InComponent.IsValid())
 	{
 		ReportError(TEXT("The passed component key is invalid."));
@@ -1042,7 +1174,12 @@ bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
-	
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
 	if(Component == nullptr)
 	{
@@ -1061,7 +1198,6 @@ bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool
 
 	Notify(ERigHierarchyNotification::ComponentRemoved, Component);
 	Hierarchy->DestroyComponent(Component);
-	Hierarchy->IncrementTopologyVersion();
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -1089,11 +1225,24 @@ FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InCom
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
 	if(Component == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Rename Component: '%s' not found."), *InComponent.ToString());
 		return FRigComponentKey();
+	}
+
+	// deselect the key that will no longer exists after rename
+	// no need to trigger a reselect since we always clear selection after rename
+	const bool bWasSelected = Hierarchy->IsComponentSelected(InComponent); 
+	if (bWasSelected)
+	{
+		DeselectComponent(Component->GetKey());
 	}
 
 #if WITH_EDITOR
@@ -1105,7 +1254,7 @@ FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InCom
 	}
 #endif
 
-	const bool bRenamed = RenameComponent(Component, InName, bClearSelection, bSetupUndo);
+	const bool bRenamed = Hierarchy->RenameComponent(Component, InName, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bRenamed && TransactionPtr.IsValid())
@@ -1117,6 +1266,11 @@ FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InCom
 	if (bRenamed && bClearSelection)
 	{
 		ClearSelection();
+	}
+
+	if (!bClearSelection && bWasSelected)
+	{
+		SelectComponent(Component->GetKey(), true);
 	}
 
 	if (bRenamed && bPrintPythonCommand && !bSuspendPythonPrinting)
@@ -1145,11 +1299,22 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponentKey);
 	if(Component == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Reparent Component: '%s' not found."), *InComponentKey.ToString());
 		return FRigComponentKey();
+	}
+
+	const bool bWasSelected = Hierarchy->IsComponentSelected(Component);
+	if (bWasSelected)
+	{
+		DeselectComponent(Component->GetKey());
 	}
 
 	// it's ok if this is nullptr
@@ -1164,7 +1329,7 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 	}
 #endif
 
-	const bool bReparented = ReparentComponent(Component, ParentElement, bClearSelection, bSetupUndo);
+	const bool bReparented = Hierarchy->ReparentComponent(Component, ParentElement, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bReparented && TransactionPtr.IsValid())
@@ -1176,6 +1341,11 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 	if (bReparented && bClearSelection)
 	{
 		ClearSelection();
+	}
+
+	if (!bClearSelection && bWasSelected)
+	{
+		SelectComponent(Component->GetKey(), true);
 	}
 
 	if (bReparented && bPrintPythonCommand && !bSuspendPythonPrinting)
@@ -1285,6 +1455,11 @@ bool URigHierarchyController::SetComponentState(FRigComponentKey InComponent, co
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 	
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
 	if(Component == nullptr)
 	{
@@ -1413,6 +1588,11 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	Hierarchy->ResetPoseToInitial();
 
 	struct Local
@@ -1429,8 +1609,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 
 	if (bReplaceExistingBones)
 	{
-		TArray<FRigBoneElement*> AllBones = GetHierarchy()->GetElementsOfType<FRigBoneElement>(true);
-		for(FRigBoneElement* BoneElement : AllBones)
+		const TArray<FRigBoneElement*>& AllBones = GetHierarchy()->GetBoneElements();
+		for(const FRigBaseElement* BoneElement : AllBones)
 		{
 			BoneNameMap.Add(BoneElement->GetFName(), BoneElement->GetFName());
 		}
@@ -1526,10 +1706,10 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 		}
 		
 		TArray<FRigElementKey> BonesToDelete;
-		TArray<FRigBoneElement*> AllBones = GetHierarchy()->GetElementsOfType<FRigBoneElement>(true);
+		const TArray<FRigBoneElement*>& AllBones = GetHierarchy()->GetBoneElements();
 		for(FRigBoneElement* BoneElement : AllBones)
-        {
-            if (!BoneNameToIndexInSkeleton.Contains(BoneElement->GetFName()))
+		{
+			if (BoneElement && !BoneNameToIndexInSkeleton.Contains(BoneElement->GetFName()))
 			{
 				if (BoneElement->BoneType == ERigBoneType::Imported)
 				{
@@ -1560,20 +1740,26 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 		}
 
 		// update the sub index to match the bone index in the skeleton
-		for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
+		// SubIndex is hashed by ComputeElementHash. Bump Topology so the cached hash invalidates
+		// when bones merely shift slots in the skeleton (no add/remove) -- otherwise GetTopologyHash()
+		// returns the old value until something else triggers invalidation.
 		{
-			const FName& BoneName = BoneInfos[Index].Name;
-			if (BoneName == NAME_None)
+			FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::Topology);
+			for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
 			{
-				continue;
+				const FName& BoneName = BoneInfos[Index].Name;
+				if (BoneName == NAME_None)
+				{
+					continue;
+				}
+				FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
+				const FRigElementKey Key(DesiredBoneName, ERigElementType::Bone);
+				if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(Key))
+				{
+					BoneElement->SubIndex = Index;
+				}
 			}
-			FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
-			const FRigElementKey Key(DesiredBoneName, ERigElementType::Bone);
-			if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(Key))
-			{
-				BoneElement->SubIndex = Index;
-			}
-		}		
+		}
 	}
 
 	if (bSelectBones)
@@ -1846,39 +2032,7 @@ USkeleton* URigHierarchyController::GetSkeletonFromAssetPath(const FString& InAs
 	return nullptr;
 }
 
-#endif
-
-void URigHierarchyController::UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo)
-{
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	// let all components know that their content may have changed
-	const int32 NumComponents = Hierarchy->NumComponents();
-	for(int32 ComponentIndex = 0; ComponentIndex < NumComponents; ComponentIndex++)
-	{
-		const FRigBaseComponent* CurrentComponent = Hierarchy->GetComponent(ComponentIndex);
-		if(CurrentComponent->IsProcedural())
-		{
-			continue;
-		}
-
-		const FRigComponentState OldState = CurrentComponent->GetState();
-		FStructOnScope StructOnScope(CurrentComponent->GetScriptStruct());
-		FRigBaseComponent* TempComponent = reinterpret_cast<FRigBaseComponent*>(StructOnScope.GetStructMemory());
-		TempComponent->SetState(OldState);
-
-		for(const TPair<FRigHierarchyKey, FRigHierarchyKey>& Pair : InKeyMap)
-		{
-			TempComponent->OnRigHierarchyKeyChanged(Pair.Key, Pair.Value);
-		}
-
-		const FRigComponentState NewState = TempComponent->GetState();
-		if(NewState != OldState)
-		{
-			SetComponentState(CurrentComponent->GetKey(), NewState, bSetupUndoRedo);
-		}
-	}
-}
+#endif // WITH_EDITOR
 
 TArray<FRigElementKey> URigHierarchyController::ImportCurves(UAnimCurveMetaData* InAnimCurvesMetadata, FName InNameSpace, bool bSetupUndo)
 {
@@ -2069,11 +2223,12 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 
 		if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(Element))
 		{
-			ensure(PerElementData.Parents.Num() == MultiParentElement->ParentConstraints.Num());
+			const TArray<FRigElementParentConstraintData>& ParentConstraintsData = Hierarchy->GetRigElementParentConstraintsData(MultiParentElement);
+			ensure(PerElementData.Parents.Num() == ParentConstraintsData.Num());
 
-			for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
+			for(const FRigElementParentConstraintData& ParentConstraint : ParentConstraintsData)
 			{
-				PerElementData.ParentWeights.Add(ParentConstraint.Weight);
+				PerElementData.ParentWeights.Add(ParentConstraint.GetCurrentWeight());
 			}
 		}
 		else
@@ -2087,14 +2242,16 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 
 		if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(Element))
 		{
+			const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 			PerElementData.Poses.Add(Hierarchy->GetTransform(TransformElement, ERigTransformType::InitialLocal));
 			PerElementData.Poses.Add(Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentLocal));
 			PerElementData.Poses.Add(Hierarchy->GetTransform(TransformElement, ERigTransformType::InitialGlobal));
 			PerElementData.Poses.Add(Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentGlobal));
-			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::InitialLocal));
-			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::CurrentLocal));
-			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::InitialGlobal));
-			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(ERigTransformType::CurrentGlobal));
+			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(HierarchyStorage, ERigTransformType::InitialLocal));
+			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(HierarchyStorage, ERigTransformType::CurrentLocal));
+			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(HierarchyStorage, ERigTransformType::InitialGlobal));
+			PerElementData.DirtyStates.Add(TransformElement->GetDirtyState().GetDirtyFlag(HierarchyStorage, ERigTransformType::CurrentGlobal));
 		}
 		
 		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
@@ -2122,6 +2279,10 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 			{
 				FRigControlElement DefaultElement;
 				FRigControlElement::StaticStruct()->ExportText(PerElementData.Content, Element, &DefaultElement, nullptr, PPF_None, nullptr);
+
+				const FControlSettingsData& ElementData = Hierarchy->GetControlSettingsData(Cast<FRigControlElement>(Element));
+				FControlSettingsData DefaultData;
+				FControlSettingsData::StaticStruct()->ExportText(PerElementData.ContentData, &ElementData, &DefaultData, nullptr, PPF_None, nullptr);
 				break;
 			}
 			case ERigElementType::Null:
@@ -2237,6 +2398,11 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 #if WITH_EDITOR
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if(bSetupUndo)
@@ -2245,9 +2411,10 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 		Hierarchy->Modify();
 	}
 #endif
+	
 
 	TMap<FRigElementKey, FRigElementKey> KeyMap;
-	for(FRigBaseElement* Element : *Hierarchy)
+	for(FRigBaseElement* Element : Hierarchy->GetElements())
 	{
 		KeyMap.Add(Element->GetKey(), Element->GetKey());
 	}
@@ -2259,59 +2426,9 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 	{
 		ErrorPipe.NumErrors = 0;
 
-		FRigBaseElement* NewElement = nullptr;
-
-		switch (PerElementData.Key.Type)
-		{
-			case ERigElementType::Bone:
-			{
-				NewElement = MakeElement<FRigBoneElement>(true, true);
-				FRigBoneElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigBoneElement::StaticStruct()->GetName(), true);
-				CastChecked<FRigBoneElement>(NewElement)->BoneType = ERigBoneType::User;
-				break;
-			}
-			case ERigElementType::Null:
-			{
-				NewElement = MakeElement<FRigNullElement>(true, true);
-				FRigNullElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigNullElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			case ERigElementType::Control:
-			{
-				NewElement = MakeElement<FRigControlElement>(true, true);
-				FRigControlElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigControlElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			case ERigElementType::Curve:
-			{
-				NewElement = MakeElement<FRigCurveElement>(true, true);
-				FRigCurveElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigCurveElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			case ERigElementType::Reference:
-			{
-				NewElement = MakeElement<FRigReferenceElement>(true, true);
-				FRigReferenceElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigReferenceElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			case ERigElementType::Connector:
-			{
-				NewElement = MakeElement<FRigConnectorElement>(true, true);
-				FRigConnectorElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigConnectorElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			case ERigElementType::Socket:
-			{
-				NewElement = MakeElement<FRigSocketElement>(true, true);
-				FRigSocketElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigSocketElement::StaticStruct()->GetName(), true);
-				break;
-			}
-			default:
-			{
-				ensure(false);
-				break;
-			}
-		}
+		FRigBaseElement* NewElement = Hierarchy->MakeElement(PerElementData.Key.Type, PerElementData.Key.Name);
+		check(NewElement);
+		NewElement->StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, NewElement->StaticStruct()->GetName(), true);
 
 		if (ErrorPipe.NumErrors > 0)
 		{
@@ -2321,28 +2438,60 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				TransactionPtr->Cancel();
 			}
 #endif
-			Hierarchy->DestroyElement(NewElement);
+			Hierarchy->DestroyElement_Internal(NewElement);
 			return PastedKeys;
 		}
 
 		check(NewElement);
 		NewElement->Key = PerElementData.Key;
 
-		if(bReplaceExistingElements)
-		{
-			if(FRigBaseElement* ExistingElement = Hierarchy->Find(NewElement->GetKey()))
-			{
-				// as we have created a new element in the same hierarchy, we have to update the storage link of the existing element
-				ExistingElement->LinkStorage(Hierarchy->ElementTransforms.GetStorage(), Hierarchy->ElementDirtyStates.GetStorage(), Hierarchy->ElementCurves.GetStorage());
+		FRigBaseElement* ExistingElement = bReplaceExistingElements ? Hierarchy->Find(NewElement->GetKey()) : nullptr;
 
-				ExistingElement->CopyPose(NewElement, true, true, false);
+		NewElement->Key.Name = GetSafeNewName(NewElement->Key.Name, NewElement->Key.Type);
+		Hierarchy->AddElement(NewElement, FRigElementKey());
+
+		switch (PerElementData.Key.Type)
+		{
+			case ERigElementType::Bone:
+			{
+				CastChecked<FRigBoneElement>(NewElement)->BoneType = ERigBoneType::User;
+				break;
+			}
+			case ERigElementType::Control:
+			{
+				FControlSettingsData& ControlData = Hierarchy->GetControlSettingsData(Cast<FRigControlElement>(NewElement));
+				FControlSettingsData::StaticStruct()->ImportText(*PerElementData.ContentData, &ControlData, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FControlSettingsData::StaticStruct()->GetName(), true);
+				break;
+			}
+			case ERigElementType::Null:
+			case ERigElementType::Curve:
+			case ERigElementType::Connector:
+			case ERigElementType::Reference:
+			case ERigElementType::Socket:
+			{
+				break;
+			}
+			default:
+			{
+				ensure(false);
+				break;
+			}
+		}
+
+		if (bReplaceExistingElements)
+		{
+			if (ExistingElement)
+			{
+				FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
+				ExistingElement->CopyPose(HierarchyStorage, HierarchyStorage, NewElement, true, true, true);
 
 				if(FRigControlElement* ControlElement = Cast<FRigControlElement>(ExistingElement))
 				{
 					Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
 					Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
-					ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
-					ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
+					URigHierarchy::MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::CurrentGlobal);
+					URigHierarchy::MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
 				}
 				
 				TArray<FRigElementKey> CurrentParents = Hierarchy->GetParents(NewElement->GetKey());
@@ -2379,20 +2528,15 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				PastedKeys.Add(ExistingElement->GetKey());
 				PreviouslyExistingKeys.Add(ExistingElement->GetKey());
 
-				Hierarchy->DestroyElement(NewElement);
+				Hierarchy->RemoveElement(NewElement);
 				continue;
 			}
 		}
 
-		const FName DesiredName = NewElement->Key.Name;
-		NewElement->Key.Name = GetSafeNewName(DesiredName, NewElement->Key.Type);
-		AddElement(NewElement, nullptr, true, DesiredName);
 
 		KeyMap.FindOrAdd(PerElementData.Key) = NewElement->Key;
 	}
 
-	Hierarchy->UpdateElementStorage();
-	
 	for(const FRigHierarchyCopyPasteContentPerElement& PerElementData : Data.Elements)
 	{
 		if(PreviouslyExistingKeys.Contains(PerElementData.Key))
@@ -2479,7 +2623,18 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 	}
 #endif
 
+	// Import adds elements one at a time (element-major storage layout). PostConstruction
+	// sorts to type-major layout, shrinks freed slots, and COWs if the topology was shared by a
+	// callback fired from TransactionPtr.Reset() above.
+	Hierarchy->PostConstruction();
 	Hierarchy->EnsureCacheValidity();
+
+	// URigHierarchy::AddElement (RigHierarchy.h:6071) doesn't bump versions -- batch the trailing
+	// TopologyAndStorageLayout bump so PostConstruction sees bNeedSort=true and runs the type-major
+	// sort. Empty scope mirrors the entry dead-guard: nothing runs under the lock, no Notify re-entrancy.
+	{
+		FRigHierarchyMutationGuard FinalBump(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::TopologyAndStorageLayout);
+	}
 
 	return PastedKeys;
 }
@@ -2682,11 +2837,13 @@ TArray<FString> URigHierarchyController::GetAddBonePythonCommands(FRigBoneElemen
 		return Commands;
 	}
 	
-	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Bone->GetTransform().Initial.Local.Get());
+	const FRigHierarchyStorage& HierarchyStorage = GetHierarchy()->GetRigHierarchyStorage();
+
+	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Bone->GetTransform().Initial.Local.Get(HierarchyStorage));
 	FString ParentKeyStr = "''";
-	if (Bone->ParentElement)
+	if (Bone->HasParent())
 	{
-		ParentKeyStr = Bone->ParentElement->GetKey().ToPythonString();
+		ParentKeyStr = Bone->GetParentKey().ToPythonString();
 	}
 	
 	// AddBone(FName InName, FRigElementKey InParent, FTransform InTransform, bool bTransformInGlobal = true, ERigBoneType InBoneType = ERigBoneType::User, bool bSetupUndo = false);
@@ -2702,12 +2859,16 @@ TArray<FString> URigHierarchyController::GetAddBonePythonCommands(FRigBoneElemen
 
 TArray<FString> URigHierarchyController::GetAddNullPythonCommands(FRigNullElement* Null) const
 {
-	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Null->GetTransform().Initial.Local.Get());
+	const FRigHierarchyStorage& HierarchyStorage = GetHierarchy()->GetRigHierarchyStorage();
+
+	const TArray<FRigElementParentConstraintTopology>& ParentConstraints = GetHierarchy()->GetRigElementParentConstraintsTopology(Null);
+
+	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Null->GetTransform().Initial.Local.Get(HierarchyStorage));
 
 	FString ParentKeyStr = "''";
-	if (Null->ParentConstraints.Num() > 0)
+	if (ParentConstraints.Num() > 0)
 	{
-		ParentKeyStr = Null->ParentConstraints[0].ParentElement->GetKey().ToPythonString();		
+		ParentKeyStr = ParentConstraints[0].GetParentElementKey().ToPythonString();
 	}
 		
 	// AddNull(FName InName, FRigElementKey InParent, FTransform InTransform, bool bTransformInGlobal = true, bool bSetupUndo = false);
@@ -2719,16 +2880,21 @@ TArray<FString> URigHierarchyController::GetAddNullPythonCommands(FRigNullElemen
 
 TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControlElement* Control) const
 {
+	const URigHierarchy* Hierarchy = GetHierarchy();
+	const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
+	const TArray<FRigElementParentConstraintTopology>& ParentConstraints = Hierarchy->GetRigElementParentConstraintsTopology(Control);
+
 	TArray<FString> Commands;
-	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Control->GetTransform().Initial.Local.Get());
+	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Control->GetTransform().Initial.Local.Get(HierarchyStorage));
 
 	FString ParentKeyStr = "''";
-	if (Control->ParentConstraints.Num() > 0)
+	if (ParentConstraints.Num() > 0)
 	{
-		ParentKeyStr = Control->ParentConstraints[0].ParentElement->GetKey().ToPythonString();
+		ParentKeyStr = ParentConstraints[0].GetParentElementKey().ToPythonString();
 	}
 
-	FRigControlSettings& Settings = Control->Settings;
+	const FRigControlSettings Settings = Hierarchy->MakeControlSettings(Control);
 	FString SettingsStr;
 	{
 		FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(Control->GetName());
@@ -2737,8 +2903,6 @@ TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControl
 			
 		Commands.Append(URigHierarchy::ControlSettingsToPythonCommands(Settings, SettingsStr));	
 	}
-
-	URigHierarchy* Hierarchy = GetHierarchy();
 
 	FRigControlValue Value = Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Initial);
 	FString ValueStr = Value.ToPythonString(Settings.ControlType);
@@ -2750,10 +2914,10 @@ TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControl
 		*SettingsStr,
 		*ValueStr));
 
-	Commands.Append(GetSetControlShapeTransformPythonCommands(Control, Control->GetShapeTransform().Initial.Local.Get(), true));
+	Commands.Append(GetSetControlShapeTransformPythonCommands(Control, Control->GetShapeTransform().Initial.Local.Get(HierarchyStorage), true));
 	Commands.Append(GetSetControlValuePythonCommands(Control, Settings.MinimumValue, ERigControlValueType::Minimum));
 	Commands.Append(GetSetControlValuePythonCommands(Control, Settings.MaximumValue, ERigControlValueType::Maximum));
-	Commands.Append(GetSetControlOffsetTransformPythonCommands(Control, Control->GetOffsetTransform().Initial.Local.Get(), true, true));
+	Commands.Append(GetSetControlOffsetTransformPythonCommands(Control, Control->GetOffsetTransform().Initial.Local.Get(HierarchyStorage), true, true));
 	Commands.Append(GetSetControlValuePythonCommands(Control, Value, ERigControlValueType::Current));
 
 	return Commands;
@@ -2794,24 +2958,25 @@ TArray<FString> URigHierarchyController::GetAddConnectorPythonCommands(FRigConne
 
 TArray<FString> URigHierarchyController::GetAddSocketPythonCommands(FRigSocketElement* Socket) const
 {
+	const URigHierarchy* Hierarchy = GetHierarchy();
+	const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 	TArray<FString> Commands;
-	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Socket->GetTransform().Initial.Local.Get());
+	FString TransformStr = RigVMPythonUtils::TransformToPythonString(Socket->GetTransform().Initial.Local.Get(HierarchyStorage));
 
 	FString ParentKeyStr = "''";
-	if (Socket->ParentElement)
+	if (Socket->HasParent())
 	{
-		ParentKeyStr = Socket->ParentElement->GetKey().ToPythonString();
+		ParentKeyStr = Socket->GetParent()->GetKey().ToPythonString();
 	}
-
-	const URigHierarchy* CurrentHierarchy = GetHierarchy();
 
 	// AddSocket(FName InName, FRigElementKey InParent, FTransform InTransform, bool bTransformInGlobal = true, FLinearColor Color, FString Description, bool bSetupUndo = false);
 	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_socket('%s', %s, %s, False, %s, '%s')"),
 		*Socket->GetName(),
 		*ParentKeyStr,
 		*TransformStr,
-		*RigVMPythonUtils::LinearColorToPythonString(Socket->GetColor(CurrentHierarchy)),
-		*Socket->GetDescription(CurrentHierarchy)
+		*RigVMPythonUtils::LinearColorToPythonString(Socket->GetColor(Hierarchy)),
+		*Socket->GetDescription(Hierarchy)
 	));
 
 	return Commands;
@@ -2822,7 +2987,7 @@ TArray<FString> URigHierarchyController::GetSetControlValuePythonCommands(const 
 {
 	return {FString::Printf(TEXT("hierarchy.set_control_value(%s, %s, %s)"),
 		*Control->GetKey().ToPythonString(),
-		*Value.ToPythonString(Control->Settings.ControlType),
+		*Value.ToPythonString(GetHierarchy()->GetControlType(Control)),
 		*RigVMPythonUtils::EnumValueToPythonString<ERigControlValueType>((int64)Type))};
 }
 
@@ -2851,7 +3016,7 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 {
 	TArray<FString> Commands;
 
-	const FString ElementKeyStr = Component->GetElement()->GetKey().ToPythonString();
+	const FString ElementKeyStr = Component->GetElementKey().ToPythonString();
 
 	FString ContentStr;
 	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);
@@ -2913,89 +3078,7 @@ bool URigHierarchyController::IsValid() const
 
 FName URigHierarchyController::GetSafeNewName(const FName& InDesiredName, ERigElementType InElementType, bool bAllowNameSpace) const
 {
-	FRigName Name(InDesiredName);
-
-	// remove potential namespaces from it
-	if(!bAllowNameSpace)
-	{
-		const FRigHierarchyModulePath ModulePath(InDesiredName);
-		if(ModulePath.IsValid())
-		{
-			Name.SetFName(ModulePath.GetElementFName());
-		}
-	}
-	
-	return GetHierarchy()->GetSafeNewName(Name, InElementType, bAllowNameSpace).GetFName();
-}
-
-int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigBaseElement* InFirstParent, bool bMaintainGlobalTransform, const FName& InDesiredName)
-{
-	ensure(IsValid());
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-	UE::TScopeLock Lock(Hierarchy->ElementsLock);
-
-	InElementToAdd->CachedNameString.Reset();
-	InElementToAdd->SubIndex = Hierarchy->Num(InElementToAdd->Key.Type);
-	InElementToAdd->SpawnIndex = Hierarchy->GetNextSpawnIndex();
-	InElementToAdd->Index = Hierarchy->Elements.Add(InElementToAdd);
-	Hierarchy->ElementsPerType[URigHierarchy::RigElementTypeToFlatIndex(InElementToAdd->GetKey().Type)].Add(InElementToAdd);
-	Hierarchy->ElementIndexLookup.Add(InElementToAdd->Key, InElementToAdd->Index);
-	Hierarchy->AllocateDefaultElementStorage(InElementToAdd, true);
-	Hierarchy->IncrementTopologyVersion();
-
-	FRigName DesiredName = InDesiredName;
-	URigHierarchy::SanitizeName(DesiredName,true, Hierarchy->GetMaxNameLength());
-
-	const FRigHierarchyModulePath ModulePath(InDesiredName.ToString());
-	if(ModulePath.IsValid())
-	{
-		DesiredName = ModulePath.GetElementFName();
-	}
-
-	if(!InDesiredName.IsNone() &&
-		!InElementToAdd->GetFName().IsEqual(DesiredName.GetFName(), ENameCase::CaseSensitive))
-	{
-		Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::DesiredNameMetadataName, DesiredName.GetFName());
-		Hierarchy->SetRigElementKeyMetadata(InElementToAdd->Key, URigHierarchy::DesiredKeyMetadataName, FRigElementKey(DesiredName.GetFName(), InElementToAdd->Key.Type));
-	}
-	
-	if(Hierarchy->HasExecuteContext())
-	{
-		const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
-
-		if(!CRContext.GetRigModulePrefix().IsEmpty())
-		{
-			if(InElementToAdd->GetName().StartsWith(CRContext.GetRigModulePrefix(), ESearchCase::IgnoreCase))
-			{
-				Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::ModuleMetadataName, *CRContext.GetRigModulePrefix().LeftChop(1));
-
-				if(Hierarchy->ElementKeyRedirector)
-				{
-					Hierarchy->ElementKeyRedirector->Add(FRigElementKey(DesiredName.GetFName(), InElementToAdd->Key.Type), {InElementToAdd->Key}, Hierarchy);
-				}
-			}
-		}
-	}
-	
-	{
-		const TGuardValue<bool> NotificationGuard(bSuspendAllNotifications, true);
-		const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
-		SetParent(InElementToAdd, InFirstParent, bMaintainGlobalTransform);
-	}
-
-	if(FRigControlElement* ControlElement = Cast<FRigControlElement>(InElementToAdd))
-	{
-		Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-		Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
-		ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
-		ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-	}
-
-	// only notify once at the end
-	Notify(ERigHierarchyNotification::ElementAdded, InElementToAdd);
-
-	return InElementToAdd->Index;
+	return GetHierarchy()->GetSafeNewName(InDesiredName, InElementType, bAllowNameSpace);
 }
 
 bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetupUndo, bool bPrintPythonCommand)
@@ -3007,11 +3090,22 @@ bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetu
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseElement* Element = Hierarchy->Find(InElement);
 	if(Element == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Remove Element: '%s' not found."), *InElement.ToString());
 		return false;
+	}
+
+	// deselect if needed 
+	if (Hierarchy->IsSelected(Element))
+	{
+		SelectElement(Element->GetKey(), false);
 	}
 
 #if WITH_EDITOR
@@ -3023,7 +3117,8 @@ bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetu
 	}
 #endif
 
-	const bool bRemoved = RemoveElement(Element);
+	Hierarchy->EnsureCacheValidity();
+	const bool bRemoved = Hierarchy->RemoveElement(Element);
 	
 #if WITH_EDITOR
 	if(!bRemoved && TransactionPtr.IsValid())
@@ -3049,169 +3144,37 @@ bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetu
 
 bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 {
-	if(InElement == nullptr)
-	{
-		return false;
-	}
-
 	URigHierarchy* Hierarchy = GetHierarchy();
-	UE::TScopeLock Lock(Hierarchy->ElementsLock);
-
-	// make sure this element is part of this hierarchy
-	ensure(Hierarchy->FindChecked(InElement->Key) == InElement);
-
-	// OwnedInstances may be 0 (batch member) or >1 (batch head) for elements allocated in
-	// bulk by CopyHierarchy. Logical removal is allowed for all; memory is reclaimed later:
-	//   == 1 : destroyed immediately after removal.
-	//   == 0 : freed when the batch head is destroyed.
-	//   >  1 : tracked in OrphanedBatchHeads, freed during Reset_Impl.
-
-	// deselect if needed
-	if(InElement->IsSelected())
 	{
-		SelectElement(InElement->GetKey(), false);
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
 	}
-
-	// if this is a transform element - make sure to allow dependents to store their global transforms
-	if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(InElement))
-	{
-		FRigTransformElement::FElementsToDirtyArray PreviousElementsToDirty = TransformElement->ElementsToDirty; 
-		for(const FRigTransformElement::FElementToDirty& ElementToDirty : PreviousElementsToDirty)
-		{
-			if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(ElementToDirty.Element))
-			{
-				if(SingleParentElement->ParentElement == InElement)
-				{
-					RemoveParent(SingleParentElement, InElement, true);
-				}
-			}
-			else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ElementToDirty.Element))
-			{
-				for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
-				{
-					if(ParentConstraint.ParentElement == InElement)
-					{
-						RemoveParent(MultiParentElement, InElement, true);
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	const int32 NumElementsRemoved = Hierarchy->Elements.Remove(InElement);
-	ensure(NumElementsRemoved == 1);
-
-	const int32 NumTypeElementsRemoved = Hierarchy->ElementsPerType[URigHierarchy::RigElementTypeToFlatIndex(InElement->GetKey().Type)].Remove(InElement);
-	ensure(NumTypeElementsRemoved == 1);
-
-	const int32 NumLookupsRemoved = Hierarchy->ElementIndexLookup.Remove(InElement->Key);
-	ensure(NumLookupsRemoved == 1);
-	for(TPair<FRigElementKey, int32>& Pair : Hierarchy->ElementIndexLookup)
-	{
-		if(Pair.Value > InElement->Index)
-		{
-			Pair.Value--;
-		}
-	}
-
-	// update the indices of all other elements
-	for (FRigBaseElement* RemainingElement : Hierarchy->Elements)
-	{
-		if(RemainingElement->Index > InElement->Index)
-		{
-			RemainingElement->Index--;
-		}
-	}
-
-	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InElement))
-	{
-		RemoveElementToDirty(SingleParentElement->ParentElement, InElement);
-	}
-	else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
-	{
-		for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
-		{
-			RemoveElementToDirty(ParentConstraint.ParentElement, InElement);
-		}
-	}
-
-	if(InElement->SubIndex != INDEX_NONE)
-	{
-		for(FRigBaseElement* Element : Hierarchy->Elements)
-		{
-			if(Element->SubIndex > InElement->SubIndex && Element->GetType() == InElement->GetType())
-			{
-				Element->SubIndex--;
-			}
-		}
-	}
-
-	for(FRigBaseElement* Element : Hierarchy->Elements)
-	{
-		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
-		{
-			const int32 ExistingSpaceIndex = ControlElement->Settings.Customization.AvailableSpaces.IndexOfByKey(InElement->GetKey());
-			if(ExistingSpaceIndex != INDEX_NONE)
-			{
-				ControlElement->Settings.Customization.AvailableSpaces.RemoveAt(ExistingSpaceIndex);
-			}
-			ControlElement->Settings.Customization.RemovedSpaces.Remove(InElement->GetKey());
-			ControlElement->Settings.DrivenControls.Remove(InElement->GetKey());
-		}
-	}
-
-	Hierarchy->DeallocateElementStorage(InElement);
-	Hierarchy->IncrementTopologyVersion();
-
-	Notify(ERigHierarchyNotification::ElementRemoved, InElement);
-	if(Hierarchy->Num() == 0)
-	{
-		Notify(ERigHierarchyNotification::HierarchyReset, {});
-	}
-
-	if (InElement->OwnedInstances == 1)
-	{
-		// Individually-allocated element — destroy and free immediately.
-		Hierarchy->DestroyElement(InElement);
-	}
-	else if (InElement->OwnedInstances > 1)
-	{
-		// Batch head removed from Elements. Track it so Reset_Impl can free the block
-		// once all sibling batch members are also torn down.
-		Hierarchy->OrphanedBatchHeads.Add(InElement);
-	}
-	// OwnedInstances == 0: non-owning batch member. Memory is owned by the batch head
-	// (still in Elements or in OrphanedBatchHeads) and will be freed via its DestroyElement.
-
-	Hierarchy->EnsureCacheValidity();
-
-	return NumElementsRemoved == 1;
+	return Hierarchy->RemoveElement(InElement);
 }
 
-void URigHierarchyController::AddTransformElementInternal(
-	FRigTransformElement* InNewTransformElement, FRigBaseElement* InParent,
-	const FTransform& InInitialTransform, const bool bTransformInGlobal,
-    const bool bMaintainGlobalTransform, const FName InName)
+void URigHierarchyController::InitializeElementTransforms(URigHierarchy* Hierarchy,
+	FRigTransformElement* InNewElement,
+	FRigBaseElement* InParent,
+	const FTransform& InInitialTransform,
+	const bool bTransformInGlobal,
+    const FName InName)
 {
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	AddElement(InNewTransformElement, InParent, bMaintainGlobalTransform, InName);
-
 	constexpr bool bAffectChildren = true, bNoUndo = false;
 	if (bTransformInGlobal)
 	{
-		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::InitialGlobal, bAffectChildren, bNoUndo);
-		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::CurrentGlobal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::InitialGlobal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::CurrentGlobal, bAffectChildren, bNoUndo);
 	}
 	else
 	{
-		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::InitialLocal, bAffectChildren, bNoUndo);
-		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::CurrentLocal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::InitialLocal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::CurrentLocal, bAffectChildren, bNoUndo);
 	}
 
-	InNewTransformElement->GetTransform().Current = InNewTransformElement->GetTransform().Initial;
-	InNewTransformElement->GetDirtyState().Current = InNewTransformElement->GetDirtyState().Initial;
+	FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
+	constexpr bool bIncludeDirtyState = true;
+	URigHierarchy::SetElementCurrentTransformToInitial(HierarchyStorage, InNewElement, ERigTransformStorageType::Pose, bIncludeDirtyState);
 }
 
 FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, FName InName, bool bSetupUndo, bool bPrintPythonCommand, bool bClearSelection)
@@ -3223,11 +3186,24 @@ FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, 
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigBaseElement* Element = Hierarchy->Find(InElement);
 	if(Element == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Rename Element: '%s' not found."), *InElement.ToString());
 		return FRigElementKey();
+	}
+
+	// deselect the key that no longer exists
+	// no need to trigger a reselect since we always clear selection after rename
+	const bool bWasSelected = Hierarchy->IsSelected(Element);
+	if (bWasSelected)
+	{
+		DeselectElement(Element->GetKey());
 	}
 
 #if WITH_EDITOR
@@ -3239,7 +3215,7 @@ FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, 
 	}
 #endif
 
-	const bool bRenamed = RenameElement(Element, InName, bClearSelection, bSetupUndo);
+	const bool bRenamed = Hierarchy->RenameElement(Element, InName, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bRenamed && TransactionPtr.IsValid())
@@ -3264,6 +3240,11 @@ FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, 
 				*InName.ToString()));
 		}
 	}
+
+	if (!bClearSelection && bWasSelected)
+	{
+		SelectElement(Element->GetKey(), true);
+	}
 #endif
 
 	return bRenamed ? Element->GetKey() : FRigElementKey();
@@ -3278,6 +3259,11 @@ bool URigHierarchyController::ReorderElement(FRigElementKey InElement, int32 InI
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* Element = Hierarchy->Find(InElement);
 	if(Element == nullptr)
@@ -3295,7 +3281,7 @@ bool URigHierarchyController::ReorderElement(FRigElementKey InElement, int32 InI
 	}
 #endif
 
-	const bool bReordered = ReorderElement(Element, InIndex);
+	const bool bReordered = Hierarchy->ReorderElement(Element, InIndex);
 
 #if WITH_EDITOR
 	if(!bReordered && TransactionPtr.IsValid())
@@ -3330,6 +3316,11 @@ FName URigHierarchyController::SetDisplayName(FRigElementKey InControl, FName In
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
+
 	FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InControl);
 	if(ControlElement == nullptr)
 	{
@@ -3346,7 +3337,7 @@ FName URigHierarchyController::SetDisplayName(FRigElementKey InControl, FName In
 	}
 #endif
 
-	const FName NewDisplayName = SetDisplayName(ControlElement, InDisplayName, bRenameElement);
+	const FName NewDisplayName = Hierarchy->SetDisplayName(ControlElement, InDisplayName, bRenameElement);
 	const bool bDisplayNameChanged = !NewDisplayName.IsNone();
 
 #if WITH_EDITOR
@@ -3373,360 +3364,14 @@ FName URigHierarchyController::SetDisplayName(FRigElementKey InControl, FName In
 	return NewDisplayName;
 }
 
-bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection, bool bSetupUndoRedo)
-{
-	if(InElement == nullptr)
-	{
-		return false;
-	}
-
-	if (InElement->GetFName().IsEqual(InName, ENameCase::CaseSensitive))
-	{
-		return false;
-	}
-
-	const FRigElementKey OldKey = InElement->GetKey();
-	TArray<FRigComponentKey> OldComponentKeys = InElement->GetComponentKeys();
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	// deselect the key that no longer exists
-	// no need to trigger a reselect since we always clear selection after rename
-	const bool bWasSelected = Hierarchy->IsSelected(InElement); 
-	if (bWasSelected)
-	{
-		DeselectElement(OldKey);
-	}
-
-	{
-		// create a temp copy of the map and remove the current item's key
-		TMap<FRigElementKey, int32> TemporaryMap = Hierarchy->ElementIndexLookup;
-		TemporaryMap.Remove(OldKey);
-   
-		TGuardValue<TMap<FRigElementKey, int32>> MapGuard(Hierarchy->ElementIndexLookup, TemporaryMap);
-		InElement->Key.Name = GetSafeNewName(InName, InElement->GetType());
-		InElement->CachedNameString.Reset();
-	}
-	
-	const FRigElementKey NewKey = InElement->GetKey();
-
-	Hierarchy->ElementIndexLookup.Remove(OldKey);
-	Hierarchy->ElementIndexLookup.Add(NewKey, InElement->Index);
-
-	for(const FRigComponentKey& ComponentKey : OldComponentKeys)
-	{
-		Hierarchy->ComponentIndexLookup.Remove(ComponentKey);
-	}
-
-	TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>> ChangedHierarchyKeys;
-	ChangedHierarchyKeys.Reserve(InElement->NumComponents() + 1);
-	ChangedHierarchyKeys.Emplace(OldKey, NewKey);
-	
-	for(int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
-	{
-		FRigBaseComponent* Component = InElement->GetComponent(ComponentIndex);
-		if(ensure(Component))
-		{
-			const FRigComponentKey OldComponentKey = Component->GetKey();
-			Component->Key.ElementKey = NewKey;
-			Hierarchy->ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
-			ChangedHierarchyKeys.Emplace(OldComponentKey, Component->GetKey());
-		}
-	}
-
-	// update all multi parent elements' index lookups
-	for (FRigBaseElement* Element : Hierarchy->Elements)
-	{
-		if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(Element))
-		{
-			const int32* ExistingIndexPtr = MultiParentElement->IndexLookup.Find(OldKey);
-			if(ExistingIndexPtr)
-			{
-				const int32 ExistingIndex = *ExistingIndexPtr;
-				MultiParentElement->IndexLookup.Remove(OldKey);
-				MultiParentElement->IndexLookup.Add(NewKey, ExistingIndex);
-			}
-		}
-
-		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
-		{
-			for(FRigElementKeyWithLabel& Favorite : ControlElement->Settings.Customization.AvailableSpaces)
-			{
-				if(Favorite.Key == OldKey)
-				{
-					Favorite.Key.Name = NewKey.Name;
-				}
-			}
-
-			for(FRigElementKey& DrivenControl : ControlElement->Settings.DrivenControls)
-			{
-				if(DrivenControl == OldKey)
-				{
-					DrivenControl.Name = NewKey.Name;
-				}
-			}
-		}
-	}
-
-	Hierarchy->PreviousHierarchyNameMap.FindOrAdd(NewKey) = OldKey;
-	Hierarchy->IncrementTopologyVersion();
-
-	UpdateComponentsOnHierarchyKeyChange(ChangedHierarchyKeys, bSetupUndoRedo);
-
-	Notify(ERigHierarchyNotification::ElementRenamed, InElement);
-
-	if (!bClearSelection && bWasSelected)
-	{
-		SelectElement(InElement->GetKey(), true);
-	}
-
-	return true;
-}
-
-bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, const FName& InName, bool bClearSelection, bool bSetupUndoRedo)
-{
-	if(InComponent == nullptr)
-	{
-		return false;
-	}
-
-	if (InComponent->GetFName().IsEqual(InName, ENameCase::CaseSensitive))
-	{
-		return false;
-	}
-
-	const FRigComponentKey OldKey = InComponent->GetKey();
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	// deselect the key that no longer exists
-	// no need to trigger a reselect since we always clear selection after rename
-	const bool bWasSelected = Hierarchy->IsComponentSelected(InComponent); 
-	if (bWasSelected)
-	{
-		DeselectComponent(OldKey);
-	}
-
-	{
-		// create a temp copy of the map and remove the current item's key
-		TMap<FRigComponentKey, int32> TemporaryMap = Hierarchy->ComponentIndexLookup;
-		TemporaryMap.Remove(OldKey);
-   
-		TGuardValue<TMap<FRigComponentKey, int32>> MapGuard(Hierarchy->ComponentIndexLookup, TemporaryMap);
-		InComponent->Key.Name = Hierarchy->GetSafeNewComponentName(OldKey.ElementKey, InName);
-		InComponent->CachedNameString.Reset();
-	}
-	
-	const FRigComponentKey NewKey = InComponent->GetKey();
-
-	Hierarchy->ComponentIndexLookup.Remove(OldKey);
-	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
-	Hierarchy->PreviousHierarchyNameMap.FindOrAdd(NewKey) = OldKey;
-
-	Hierarchy->IncrementTopologyVersion();
-
-	UpdateComponentsOnHierarchyKeyChange({{OldKey, NewKey}}, bSetupUndoRedo);
-
-	Notify(ERigHierarchyNotification::ComponentRenamed, InComponent);
-
-	if (!bClearSelection && bWasSelected)
-	{
-		SelectComponent(InComponent->GetKey(), true);
-	}
-
-	return true;
-}
-
-bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection, bool bSetupUndoRedo)
-{
-	if(InComponent == nullptr)
-	{
-		return false;
-	}
-
-	if(InComponent->Element == InParentElement)
-	{
-		return false;
-	}
-
-	const FRigElementKey NewParentKey = InParentElement->GetKey();
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-	if(!Hierarchy->CanAddComponent(NewParentKey, InComponent))
-	{
-		return false;
-	}
-
-	const FRigComponentKey OldKey = InComponent->GetKey();
-
-	// deselect the key that no longer exists
-	// no need to trigger a reselect since we always clear selection after rename
-	const bool bWasSelected = Hierarchy->IsComponentSelected(InComponent); 
-	if (bWasSelected)
-	{
-		DeselectComponent(OldKey);
-	}
-
-	if(FRigBaseElement* OldParentElement = Hierarchy->Find(OldKey.ElementKey))
-	{
-		OldParentElement->ComponentIndices.Remove(InComponent->IndexInHierarchy);
-	}
-
-	InComponent->Key.Name = Hierarchy->GetSafeNewComponentName(NewParentKey, InComponent->Key.Name);
-	InComponent->Key.ElementKey = NewParentKey;
-	InComponent->CachedNameString.Reset();
-
-	check(InParentElement);
-	check(!InParentElement->ComponentIndices.Contains(InComponent->IndexInHierarchy));
-	InParentElement->ComponentIndices.Add(InComponent->IndexInHierarchy);
-	InComponent->Element = InParentElement;
-
-	for(int32 IndexInElement = 0; IndexInElement < InParentElement->ComponentIndices.Num(); IndexInElement++)
-	{
-		if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(InParentElement->ComponentIndices[IndexInElement]))
-		{
-			RemainingComponent->IndexInElement = IndexInElement;
-		}
-	}
-	
-	const FRigComponentKey NewKey = InComponent->GetKey();
-
-	Hierarchy->ComponentIndexLookup.Remove(OldKey);
-	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
-	Hierarchy->PreviousHierarchyParentMap.Add(NewKey, FRigHierarchyKey(OldKey.ElementKey, true));
-
-	Hierarchy->IncrementTopologyVersion();
-
-	UpdateComponentsOnHierarchyKeyChange({{OldKey, NewKey}}, bSetupUndoRedo);
-
-	Notify(ERigHierarchyNotification::ComponentReparented, InComponent);
-
-	if (!bClearSelection && bWasSelected)
-	{
-		SelectComponent(InComponent->GetKey(), true);
-	}
-
-	return true;
-}
-
-bool URigHierarchyController::ReorderElement(FRigBaseElement* InElement, int32 InIndex)
-{
-	if(InElement == nullptr)
-	{
-		return false;
-	}
-
-	InIndex = FMath::Max<int32>(InIndex, 0);
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	TArray<FRigBaseElement*> LocalElements;
-	if(const FRigBaseElement* ParentElement = Hierarchy->GetFirstParent(InElement))
-	{
-		LocalElements.Append(Hierarchy->GetChildren(ParentElement));
-	}
-	else
-	{
-		const TArray<FRigBaseElement*> RootElements = Hierarchy->GetRootElements();
-		LocalElements.Append(RootElements);
-	}
-
-	const int32 CurrentIndex = LocalElements.Find(InElement);
-	if(CurrentIndex == INDEX_NONE || CurrentIndex == InIndex)
-	{
-		return false;
-	}
-
-	Hierarchy->IncrementTopologyVersion();
-
-	TArray<int32> GlobalIndices;
-	GlobalIndices.Reserve(LocalElements.Num());
-	for(const FRigBaseElement* Element : LocalElements)
-	{
-		GlobalIndices.Add(Element->GetIndex());
-	}
-
-	LocalElements.RemoveAt(CurrentIndex);
-	if(InIndex >= LocalElements.Num())
-	{
-		LocalElements.Add(InElement);
-	}
-	else
-	{
-		LocalElements.Insert(InElement, InIndex);
-	}
-
-	InIndex = FMath::Min<int32>(InIndex, LocalElements.Num() - 1);
-	const int32 LowerBound = FMath::Min<int32>(InIndex, CurrentIndex);
-	const int32 UpperBound = FMath::Max<int32>(InIndex, CurrentIndex);
-	for(int32 LocalIndex = LowerBound; LocalIndex <= UpperBound; LocalIndex++)
-	{
-		const int32 GlobalIndex = GlobalIndices[LocalIndex];
-		FRigBaseElement* Element = LocalElements[LocalIndex];
-		Hierarchy->Elements[GlobalIndex] = Element;
-		Element->Index = GlobalIndex;
-		Hierarchy->ElementIndexLookup.FindOrAdd(Element->Key) = GlobalIndex;
-	}
-
-	Notify(ERigHierarchyNotification::ElementReordered, InElement);
-
-	return true;
-}
-
-FName URigHierarchyController::SetDisplayName(FRigControlElement* InControlElement, const FName& InDisplayName, bool bRenameElement)
-{
-	if(InControlElement == nullptr)
-	{
-		return NAME_None;
-	}
-
-	if (InControlElement->Settings.DisplayName.IsEqual(InDisplayName, ENameCase::CaseSensitive))
-	{
-		return NAME_None;
-	}
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	FRigElementKey ParentElementKey;
-	if(const FRigBaseElement* ParentElement = Hierarchy->GetFirstParent(InControlElement))
-	{
-		ParentElementKey = ParentElement->GetKey();
-	}
-
-	// avoid self name collision
-	InControlElement->Settings.DisplayName = NAME_None;
-	const FName DisplayName = Hierarchy->GetSafeNewDisplayName(ParentElementKey, InDisplayName);
-	InControlElement->Settings.DisplayName = DisplayName;
-
-	Hierarchy->IncrementTopologyVersion();
-	Notify(ERigHierarchyNotification::ControlSettingChanged, InControlElement);
-
-	if(bRenameElement)
-	{
-		RenameElement(InControlElement, InControlElement->Settings.DisplayName, false);
-	}
-#if WITH_EDITOR
-	else
-	{
-		// if we are merely setting the display name - we want to update all listening hierarchies
-		for(URigHierarchy::FRigHierarchyListener& Listener : Hierarchy->ListeningHierarchies)
-		{
-			if(URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
-			{
-				if(URigHierarchyController* ListeningController = ListeningHierarchy->GetController())
-				{
-					const TGuardValue<bool> Guard(ListeningController->bSuspendAllNotifications, true);
-					ListeningController->SetDisplayName(InControlElement->GetKey(), InDisplayName, bRenameElement, false, false);
-				}
-			}
-		}
-	}
-#endif
-	return InControlElement->Settings.DisplayName;
-}
-
 bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, FName InDisplayLabel, bool bSetupUndo)
 {
+	return AddParent(InChild, InParent, InWeight, bMaintainGlobalTransform, ERemoveAllParents::No, InDisplayLabel, bSetupUndo);
+}
+
+bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, ERemoveAllParents bRemoveAllParents, FName InDisplayLabel, bool bSetupUndo)
+{
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return false;
@@ -3739,6 +3384,11 @@ bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey I
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* Child = Hierarchy->Find(InChild);
 	if(Child == nullptr)
@@ -3763,7 +3413,7 @@ bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey I
 	}
 #endif
 
-	const bool bAdded = AddParent(Child, Parent, InWeight, bMaintainGlobalTransform, false, InDisplayLabel);
+	const bool bAdded = Hierarchy->AddParent(Child, Parent, InWeight, bMaintainGlobalTransform, bRemoveAllParents == ERemoveAllParents::Yes, InDisplayLabel, bSuspendParentCycleCheck);
 
 #if WITH_EDITOR
 	if(!bAdded && TransactionPtr.IsValid())
@@ -3776,202 +3426,31 @@ bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey I
 	return bAdded;
 }
 
-bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight, bool bMaintainGlobalTransform, bool bRemoveAllParents, const FName& InDisplayLabel)
+bool URigHierarchyController::SwitchToParent(FRigElementKey InChildKey, FRigElementKey InParentKey, bool bInitial, bool bAffectChildren, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
-	if(InChild == nullptr || InParent == nullptr)
+	bool bAdded = false;
+	if (URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		return false;
+		if (Hierarchy->GetRigElementParentConstraintIndexInElement(InChildKey, InParentKey) == INDEX_NONE)
+		{
+			// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+			FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+		}
+		bAdded = Hierarchy->SwitchToParent(Hierarchy->Find(InChildKey), Hierarchy->Find(InParentKey), bInitial, bAffectChildren, InDependencyProvider, OutFailureReason);
 	}
+	return bAdded;
+}
 
-	// single parent children can't be parented multiple times
-	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InChild))
+bool URigHierarchyController::SwitchToWorldSpace(FRigElementKey InChild, bool bInitial, bool bAffectChildren)
+{
+	if (URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		if(SingleParentElement->ParentElement == InParent)
 		{
-			return false;
+			// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+			FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
 		}
-		bRemoveAllParents = true;
+		return SwitchToParent(InChild, URigHierarchy::GetWorldSpaceReferenceKey(), bInitial, bAffectChildren);
 	}
-
-	else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InChild))
-	{
-		for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
-		{
-			if(ParentConstraint.ParentElement == InParent)
-			{
-				return false;
-			}
-		}
-	}
-
-	// we can only parent things to controls which are not animation channels (animation channels are not 3D things)
-	if(FRigControlElement* ParentControlElement = Cast<FRigControlElement>(InParent))
-	{
-		if(ParentControlElement->IsAnimationChannel())
-		{
-			return false;
-		}
-	}
-
-	// we can only reparent animation channels - we cannot add a parent to them
-	if(FRigControlElement* ChildControlElement = Cast<FRigControlElement>(InChild))
-	{
-		if(ChildControlElement->IsAnimationChannel())
-		{
-			bMaintainGlobalTransform = false;
-			InWeight = 1.f;
-			bRemoveAllParents = true;
-		}
-
-		if(ChildControlElement->Settings.bRestrictSpaceSwitching)
-		{
-			if(ChildControlElement->Settings.Customization.AvailableSpaces.FindByKey(InParent->GetKey()) != nullptr)
-			{
-				return false;
-			}
-		}
-	}
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	if (!(bSuspendParentCycleCheck && Hierarchy->GetChildren(InChild).IsEmpty()))
-	{
-		FRigHierarchyDependencyChain* DummyDependencyChain = nullptr;
-		constexpr bool bConsiderInactiveParents = true;
-		if(Hierarchy->IsParentedTo(InParent, InChild, FEmptyRigDependenciesProvider(), DummyDependencyChain, bConsiderInactiveParents))
-		{
-			ReportErrorf(TEXT("Cannot parent '%s' to '%s' - would cause a cycle."), *InChild->Key.ToString(), *InParent->Key.ToString());
-			return false;
-		}
-	}
-
-	Hierarchy->EnsureCacheValidity();
-
-	if(bRemoveAllParents)
-	{
-		RemoveAllParents(InChild, bMaintainGlobalTransform);		
-	}
-
-	if(InWeight > SMALL_NUMBER || bRemoveAllParents)
-	{
-		if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(InChild))
-		{
-			if(bMaintainGlobalTransform)
-			{
-				Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentGlobal);
-				Hierarchy->GetTransform(TransformElement, ERigTransformType::InitialGlobal);
-				TransformElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentLocal);
-				TransformElement->GetDirtyState().MarkDirty(ERigTransformType::InitialLocal);
-			}
-			else
-			{
-				Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentLocal);
-				Hierarchy->GetTransform(TransformElement, ERigTransformType::InitialLocal);
-				TransformElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
-				TransformElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-			}
-		}
-
-		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(InChild))
-		{
-			Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-			Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
-		}
-	}
-
-	FRigElementParentConstraint Constraint;
-	Constraint.ParentElement = Cast<FRigTransformElement>(InParent);
-	if(Constraint.ParentElement == nullptr)
-	{
-		return false;
-	}
-	Constraint.InitialWeight = InWeight;
-	Constraint.Weight = InWeight;
-	Constraint.DisplayLabel = InDisplayLabel;
-
-	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InChild))
-	{
-		AddElementToDirty(Constraint.ParentElement, SingleParentElement);
-		SingleParentElement->ParentElement = Constraint.ParentElement;
-
-		if(Cast<FRigSocketElement>(SingleParentElement))
-		{
-			Hierarchy->SetRigElementKeyMetadata(SingleParentElement->GetKey(), FRigSocketElement::DesiredParentMetaName, Constraint.ParentElement->GetKey());
-			Hierarchy->Notify(ERigHierarchyNotification::SocketDesiredParentChanged, SingleParentElement);
-		}
-
-		Hierarchy->IncrementTopologyVersion();
-
-		if(!bMaintainGlobalTransform)
-		{
-			Hierarchy->PropagateDirtyFlags(SingleParentElement, true, true);
-			Hierarchy->PropagateDirtyFlags(SingleParentElement, false, true);
-		}
-
-		Notify(ERigHierarchyNotification::ParentChanged, SingleParentElement);
-		
-		Hierarchy->EnsureCacheValidity();
-		
-		return true;
-	}
-	else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InChild))
-	{
-		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(InChild))
-		{
-			if(!ControlElement->Settings.DisplayName.IsNone())
-			{
-				// avoid self name collision
-				FName DesiredDisplayName = NAME_None;
-				Swap(DesiredDisplayName, ControlElement->Settings.DisplayName);
-				
-				ControlElement->Settings.DisplayName =
-					Hierarchy->GetSafeNewDisplayName(
-						InParent->GetKey(),
-						DesiredDisplayName);
-			}
-		}
-		
-		AddElementToDirty(Constraint.ParentElement, MultiParentElement);
-
-		const int32 ParentIndex = MultiParentElement->ParentConstraints.Add(Constraint);
-		MultiParentElement->IndexLookup.Add(Constraint.ParentElement->GetKey(), ParentIndex);
-
-		if(InWeight > SMALL_NUMBER)
-		{
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(MultiParentElement))
-			{
-				ControlElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);  
-				ControlElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-				ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);  
-				ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-			}
-		}
-
-		Hierarchy->IncrementTopologyVersion();
-
-		if(InWeight > SMALL_NUMBER)
-		{
-			if(!bMaintainGlobalTransform)
-			{
-				Hierarchy->PropagateDirtyFlags(MultiParentElement, true, true);
-				Hierarchy->PropagateDirtyFlags(MultiParentElement, false, true);
-			}
-		}
-
-		if(FRigControlElement* ChildControlElement = Cast<FRigControlElement>(InChild))
-		{
-			const FTransform LocalTransform = Hierarchy->GetTransform(ChildControlElement, ERigTransformType::InitialLocal);
-			Hierarchy->SetControlPreferredEulerAngles(ChildControlElement, LocalTransform, true);
-			ChildControlElement->PreferredEulerAngles.Current = ChildControlElement->PreferredEulerAngles.Initial;
-		}
-
-		Notify(ERigHierarchyNotification::ParentChanged, MultiParentElement);
-
-		Hierarchy->EnsureCacheValidity();
-		
-		return true;
-	}
-	
 	return false;
 }
 
@@ -3983,6 +3462,11 @@ bool URigHierarchyController::RemoveParent(FRigElementKey InChild, FRigElementKe
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* Child = Hierarchy->Find(InChild);
 	if(Child == nullptr)
@@ -4007,7 +3491,7 @@ bool URigHierarchyController::RemoveParent(FRigElementKey InChild, FRigElementKe
 	}
 #endif
 
-	const bool bRemoved = RemoveParent(Child, Parent, bMaintainGlobalTransform);
+	const bool bRemoved = Hierarchy->RemoveParent(Child, Parent, bMaintainGlobalTransform);
 
 #if WITH_EDITOR
 	if(!bRemoved && TransactionPtr.IsValid())
@@ -4033,143 +3517,6 @@ bool URigHierarchyController::RemoveParent(FRigElementKey InChild, FRigElementKe
 	return bRemoved;
 }
 
-bool URigHierarchyController::RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform)
-{
-	if(InChild == nullptr || InParent == nullptr)
-	{
-		return false;
-	}
-
-	FRigTransformElement* ParentTransformElement = Cast<FRigTransformElement>(InParent);
-	if(ParentTransformElement == nullptr)
-	{
-		return false;
-	}
-
-	URigHierarchy* Hierarchy = GetHierarchy();
-
-	// single parent children can't be parented multiple times
-	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InChild))
-	{
-		if(SingleParentElement->ParentElement == ParentTransformElement)
-		{
-			if(bMaintainGlobalTransform)
-			{
-				Hierarchy->GetTransform(SingleParentElement, ERigTransformType::CurrentGlobal);
-				Hierarchy->GetTransform(SingleParentElement, ERigTransformType::InitialGlobal);
-				SingleParentElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentLocal);
-				SingleParentElement->GetDirtyState().MarkDirty(ERigTransformType::InitialLocal);
-			}
-			else
-			{
-				Hierarchy->GetTransform(SingleParentElement, ERigTransformType::CurrentLocal);
-				Hierarchy->GetTransform(SingleParentElement, ERigTransformType::InitialLocal);
-				SingleParentElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
-				SingleParentElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-			}
-
-			const FRigElementKey PreviousParentKey = SingleParentElement->ParentElement->GetKey();
-			Hierarchy->PreviousHierarchyParentMap.FindOrAdd(SingleParentElement->GetKey()) = PreviousParentKey;
-			
-			// remove the previous parent
-			SingleParentElement->ParentElement = nullptr;
-
-			if(Cast<FRigSocketElement>(SingleParentElement))
-			{
-				Hierarchy->RemoveMetadata(SingleParentElement->GetKey(), FRigSocketElement::DesiredParentMetaName);
-				Hierarchy->Notify(ERigHierarchyNotification::SocketDesiredParentChanged, SingleParentElement);
-			}
-
-			RemoveElementToDirty(InParent, SingleParentElement); 
-			Hierarchy->IncrementTopologyVersion();
-
-			if(!bMaintainGlobalTransform)
-			{
-				Hierarchy->PropagateDirtyFlags(SingleParentElement, true, true);
-				Hierarchy->PropagateDirtyFlags(SingleParentElement, false, true);
-			}
-
-			Notify(ERigHierarchyNotification::ParentChanged, SingleParentElement);
-
-			Hierarchy->EnsureCacheValidity();
-			
-			return true;
-		}
-	}
-
-	// single parent children can't be parented multiple times
-	else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InChild))
-	{
-		int32 ParentIndex = INDEX_NONE;
-		for(int32 ConstraintIndex = 0; ConstraintIndex < MultiParentElement->ParentConstraints.Num(); ConstraintIndex++)
-		{
-			if(MultiParentElement->ParentConstraints[ConstraintIndex].ParentElement == ParentTransformElement)
-			{
-				ParentIndex = ConstraintIndex;
-				break;
-			}
-		}
-				
-		if(MultiParentElement->ParentConstraints.IsValidIndex(ParentIndex))
-		{
-			if(bMaintainGlobalTransform)
-			{
-				Hierarchy->GetTransform(MultiParentElement, ERigTransformType::CurrentGlobal);
-				Hierarchy->GetTransform(MultiParentElement, ERigTransformType::InitialGlobal);
-				MultiParentElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentLocal);
-				MultiParentElement->GetDirtyState().MarkDirty(ERigTransformType::InitialLocal);
-			}
-			else
-			{
-				Hierarchy->GetTransform(MultiParentElement, ERigTransformType::CurrentLocal);
-				Hierarchy->GetTransform(MultiParentElement, ERigTransformType::InitialLocal);
-				MultiParentElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
-				MultiParentElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-			}
-
-			// remove the previous parent
-			RemoveElementToDirty(InParent, MultiParentElement); 
-
-			const FRigElementKey PreviousParentKey = MultiParentElement->ParentConstraints[ParentIndex].ParentElement->GetKey();
-			Hierarchy->PreviousHierarchyParentMap.FindOrAdd(MultiParentElement->GetKey()) = PreviousParentKey;
-
-			MultiParentElement->ParentConstraints.RemoveAt(ParentIndex);
-			MultiParentElement->IndexLookup.Remove(ParentTransformElement->GetKey());
-			for(TPair<FRigElementKey, int32>& Pair : MultiParentElement->IndexLookup)
-			{
-				if(Pair.Value > ParentIndex)
-				{
-					Pair.Value--;
-				}
-			}
-
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(MultiParentElement))
-			{
-				ControlElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);  
-				ControlElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-				ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);  
-				ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
-			}
-
-			Hierarchy->IncrementTopologyVersion();
-
-			if(!bMaintainGlobalTransform)
-			{
-				Hierarchy->PropagateDirtyFlags(MultiParentElement, true, true);
-				Hierarchy->PropagateDirtyFlags(MultiParentElement, false, true);
-			}
-
-			Notify(ERigHierarchyNotification::ParentChanged, MultiParentElement);
-
-			Hierarchy->EnsureCacheValidity();
-			
-			return true;
-		}
-	}
-
-	return false;
-}
-
 bool URigHierarchyController::RemoveAllParents(FRigElementKey InChild, bool bMaintainGlobalTransform, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
@@ -4178,6 +3525,11 @@ bool URigHierarchyController::RemoveAllParents(FRigElementKey InChild, bool bMai
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* Child = Hierarchy->Find(InChild);
 	if(Child == nullptr)
@@ -4195,7 +3547,7 @@ bool URigHierarchyController::RemoveAllParents(FRigElementKey InChild, bool bMai
 	}
 #endif
 
-	const bool bRemoved = RemoveAllParents(Child, bMaintainGlobalTransform);
+	const bool bRemoved = Hierarchy->RemoveAllParents(Child, bMaintainGlobalTransform);
 
 #if WITH_EDITOR
 	if(!bRemoved && TransactionPtr.IsValid())
@@ -4220,30 +3572,6 @@ bool URigHierarchyController::RemoveAllParents(FRigElementKey InChild, bool bMai
 	return bRemoved;
 }
 
-bool URigHierarchyController::RemoveAllParents(FRigBaseElement* InChild, bool bMaintainGlobalTransform)
-{
-	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InChild))
-	{
-		return RemoveParent(SingleParentElement, SingleParentElement->ParentElement, bMaintainGlobalTransform);
-	}
-	else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InChild))
-	{
-		bool bSuccess = true;
-
-		FRigElementParentConstraintArray ParentConstraints = MultiParentElement->ParentConstraints;
-		for(const FRigElementParentConstraint& ParentConstraint : ParentConstraints)
-		{
-			if(!RemoveParent(MultiParentElement, ParentConstraint.ParentElement, bMaintainGlobalTransform))
-			{
-				bSuccess = false;
-			}
-		}
-
-		return bSuccess;
-	}
-	return false;
-}
-
 bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey InParent, bool bMaintainGlobalTransform, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
@@ -4252,6 +3580,11 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* Child = Hierarchy->Find(InChild);
 	if(Child == nullptr)
@@ -4282,7 +3615,7 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 	}
 #endif
 
-	const bool bParentSet = SetParent(Child, Parent, bMaintainGlobalTransform);
+	const bool bParentSet = Hierarchy->SetParent(Child, Parent, bMaintainGlobalTransform);
 
 #if WITH_EDITOR
 	if(!bParentSet && TransactionPtr.IsValid())
@@ -4310,12 +3643,18 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 
 bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, FName InDisplayLabel, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	if(!IsValid())
 	{
 		return false;
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* ControlBase = Hierarchy->Find(InControl);
 	if(ControlBase == nullptr)
@@ -4354,7 +3693,7 @@ bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigEl
 	}
 #endif
 
-	const bool bSuccess = AddAvailableSpace(Control, Space, InDisplayLabel);
+	const bool bSuccess = Hierarchy->AddAvailableSpace(Control, Space, InDisplayLabel);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4387,6 +3726,11 @@ bool URigHierarchyController::RemoveAvailableSpace(FRigElementKey InControl, FRi
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* ControlBase = Hierarchy->Find(InControl);
 	if(ControlBase == nullptr)
@@ -4425,7 +3769,7 @@ bool URigHierarchyController::RemoveAvailableSpace(FRigElementKey InControl, FRi
 	}
 #endif
 
-	const bool bSuccess = RemoveAvailableSpace(Control, Space);
+	const bool bSuccess = Hierarchy->RemoveAvailableSpace(Control, Space);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4457,6 +3801,11 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* ControlBase = Hierarchy->Find(InControl);
 	if(ControlBase == nullptr)
@@ -4495,7 +3844,7 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 	}
 #endif
 
-	const bool bSuccess = SetAvailableSpaceIndex(Control, Space, InIndex);
+	const bool bSuccess = Hierarchy->SetAvailableSpaceIndex(Control, Space, InIndex);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4527,6 +3876,11 @@ bool URigHierarchyController::SetAvailableSpaceLabel(FRigElementKey InControl, F
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* ControlBase = Hierarchy->Find(InControl);
 	if(ControlBase == nullptr)
@@ -4565,7 +3919,7 @@ bool URigHierarchyController::SetAvailableSpaceLabel(FRigElementKey InControl, F
 	}
 #endif
 
-	const bool bSuccess = SetAvailableSpaceLabel(Control, Space, InDisplayLabel);
+	const bool bSuccess = Hierarchy->SetAvailableSpaceLabel(Control, Space, InDisplayLabel);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4598,6 +3952,11 @@ bool URigHierarchyController::AddChannelHost(FRigElementKey InChannel, FRigEleme
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	{
+		// EBumpFlags::None: lock+COW only. Version bumps come from inner mutators (CreateElement/RemoveElement/etc.) via their own guards.
+		FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+	}
 
 	FRigBaseElement* ChannelBase = Hierarchy->Find(InChannel);
 	if(ChannelBase == nullptr)
@@ -4646,7 +4005,7 @@ bool URigHierarchyController::AddChannelHost(FRigElementKey InChannel, FRigEleme
 		return false;
 	}
 
-	if(Channel->Settings.Customization.AvailableSpaces.FindByKey(Host->GetKey()))
+	if(Hierarchy->GetControlAvailableSpaces(Channel).FindByKey(Host->GetKey()))
 	{
 		ReportWarningf(TEXT("Cannot Add Channel Host, '%s' is already a host for channel '%s'."), *InHost.ToString(), *InChannel.ToString());
 		return false;
@@ -4661,7 +4020,7 @@ bool URigHierarchyController::AddChannelHost(FRigElementKey InChannel, FRigEleme
 	}
 #endif
 
-	const bool bSuccess = AddAvailableSpace(Channel, Host);
+	const bool bSuccess = Hierarchy->AddAvailableSpace(Channel, Host);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4693,6 +4052,12 @@ bool URigHierarchyController::RemoveChannelHost(FRigElementKey InChannel, FRigEl
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
+
+	// If available spaces are data rather than topology, this is not needed
+	//{
+	//	UE::TScopeLock Lock(Hierarchy->ElementsLock);
+	//	Hierarchy->CopyTopologyOnWriteIfRequired();
+	//}
 
 	FRigBaseElement* ChannelBase = Hierarchy->Find(InChannel);
 	if(ChannelBase == nullptr)
@@ -4734,7 +4099,7 @@ bool URigHierarchyController::RemoveChannelHost(FRigElementKey InChannel, FRigEl
 		return false;
 	}
 
-	if(Channel->Settings.Customization.AvailableSpaces.FindByKey(Host->GetKey()) == nullptr)
+	if (Hierarchy->GetControlSettingsData(Channel).Customization.AvailableSpaces.FindByKey(Host->GetKey()) == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Remove Channel Host, '%s' is not a host for channel '%s'."), *InHost.ToString(), *InChannel.ToString());
 		return false;
@@ -4749,7 +4114,7 @@ bool URigHierarchyController::RemoveChannelHost(FRigElementKey InChannel, FRigEl
 	}
 #endif
 
-	const bool bSuccess = RemoveAvailableSpace(Channel, Host);
+	const bool bSuccess = Hierarchy->RemoveAvailableSpace(Channel, Host);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -4840,7 +4205,14 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
 		{
 			if(FRigControlElement* DuplicatedControlElement = Hierarchy->Find<FRigControlElement>(DuplicatedKeys[Index]))
 			{
-				TGuardValue<TArray<FRigControlLimitEnabled>> DisableLimits(DuplicatedControlElement->Settings.LimitEnabled, TArray<FRigControlLimitEnabled>());
+				// Lock-only guard: TGuardValue below temporarily swaps LimitEnabled (a topology-hashed
+				// field) and restores it at scope end. Hold the write lock so MT readers cannot observe
+				// the empty intermediate state. No version bump because content nets to zero.
+				FRigHierarchyMutationGuard MirrorMutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::None);
+
+				FControlSettingsTopology& DuplicatedControlSettings = Hierarchy->GetMutableHierarchyControlSettingsTopology(DuplicatedControlElement);
+
+				TGuardValue<TArray<FRigControlLimitEnabled>> DisableLimits(DuplicatedControlSettings.LimitEnabled, TArray<FRigControlLimitEnabled>());
 
 				// mirror offset
 				FTransform OriginalGlobalOffsetTransform = Hierarchy->GetGlobalControlOffsetTransform(OriginalKeys[Index]);
@@ -4858,11 +4230,12 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
                     )
 				{
 					const FRigControlValue LimitValue = Hierarchy->GetControlValue(DuplicatedKeys[Index], ValueType);
-					const FTransform LocalLimitTransform = LimitValue.GetAsTransform(DuplicatedControlElement->Settings.ControlType, DuplicatedControlElement->Settings.PrimaryAxis);
+					
+					const FTransform LocalLimitTransform = LimitValue.GetAsTransform(DuplicatedControlSettings.ControlType, DuplicatedControlSettings.PrimaryAxis);
 					FTransform GlobalLimitTransform = LocalLimitTransform * OriginalGlobalOffsetTransform;
 					FTransform DuplicatedLimitTransform = InSettings.MirrorTransform(GlobalLimitTransform).GetRelativeTransform(DuplicatedGlobalOffsetTransform);
 					FRigControlValue DuplicatedValue;
-					DuplicatedValue.SetFromTransform(DuplicatedLimitTransform, DuplicatedControlElement->Settings.ControlType, DuplicatedControlElement->Settings.PrimaryAxis);
+					DuplicatedValue.SetFromTransform(DuplicatedLimitTransform, DuplicatedControlSettings.ControlType, DuplicatedControlSettings.PrimaryAxis);
 					Hierarchy->SetControlValue(DuplicatedControlElement, DuplicatedValue, ValueType, false);
 				}
 
@@ -4933,207 +4306,6 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
 	Hierarchy->EnsureCacheValidity();
 	
 	return DuplicatedKeys;
-}
-
-bool URigHierarchyController::SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform)
-{
-	if(InChild == nullptr || InParent == nullptr)
-	{
-		return false;
-	}
-	return AddParent(InChild, InParent, 1.f, bMaintainGlobalTransform, true);
-}
-
-bool URigHierarchyController::AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel)
-{
-	if(InControlElement == nullptr || InSpaceElement == nullptr)
-	{
-		return false;
-	}
-
-	// we cannot use animation channels as spaces / channel hosts
-	if(const FRigControlElement* SpaceControlElement = Cast<FRigControlElement>(InSpaceElement))
-	{
-		if(SpaceControlElement->IsAnimationChannel())
-		{
-			return false;
-		}
-	}
-
-	// in case of animation channels - we can only relate them to controls
-	if(InControlElement->IsAnimationChannel())
-	{
-		if(!InSpaceElement->IsA<FRigControlElement>())
-		{
-			return false;
-		}
-	}
-
-	// the default parent cannot be added to the available spaces list
-	if(GetHierarchy()->GetParents(InControlElement).Contains(InSpaceElement))
-	{
-		return false;
-	}
-
-	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
-	if(AvailableSpaces.FindByKey(InSpaceElement->GetKey()))
-	{
-		return false;
-	}
-
-	AvailableSpaces.Emplace(InSpaceElement->GetKey(), InDisplayLabel);
-
-	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
-	return true;
-}
-
-bool URigHierarchyController::RemoveAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement)
-{
-	if(InControlElement == nullptr || InSpaceElement == nullptr)
-	{
-		return false;
-	}
-
-	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKeyWithLabel>& AvailableSpaces =Settings.Customization.AvailableSpaces;
-	const int32 ExistingSpaceIndex = AvailableSpaces.IndexOfByKey(InSpaceElement->GetKey());
-	if(ExistingSpaceIndex == INDEX_NONE)
-	{
-		return false;
-	}
-	AvailableSpaces.RemoveAt(ExistingSpaceIndex);
-	
-	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
-	return true;
-}
-
-bool URigHierarchyController::SetAvailableSpaceIndex(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, int32 InIndex)
-{
-	if(InControlElement == nullptr || InSpaceElement == nullptr)
-	{
-		return false;
-	}
-
-	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
-
-	bool bAddedAvailableSpace = false;
-	if(AvailableSpaces.FindByKey(InSpaceElement->GetKey()) == nullptr)
-	{
-		bAddedAvailableSpace = AddAvailableSpace(InControlElement, InSpaceElement);
-		if(!bAddedAvailableSpace)
-		{
-			return false;
-		}
-		Settings = InControlElement->Settings;
-		AvailableSpaces = Settings.Customization.AvailableSpaces;
-	}
-
-	const int32 ExistingSpaceIndex = AvailableSpaces.IndexOfByKey(InSpaceElement->GetKey());
-	if(ExistingSpaceIndex == InIndex)
-	{
-		return bAddedAvailableSpace;
-	}
-
-	const FRigElementKeyWithLabel AvailableSpaceToMove = AvailableSpaces[ExistingSpaceIndex];
-	AvailableSpaces.RemoveAt(ExistingSpaceIndex);
-	
-	InIndex = FMath::Max(InIndex, 0);
-	if(InIndex >= AvailableSpaces.Num())
-	{
-		AvailableSpaces.Add(AvailableSpaceToMove);
-	}
-	else
-	{
-		AvailableSpaces.Insert(AvailableSpaceToMove, InIndex);
-	}
-
-	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
-	return true;
-}
-
-bool URigHierarchyController::SetAvailableSpaceLabel(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel)
-{
-	if(InControlElement == nullptr || InSpaceElement == nullptr)
-	{
-		return false;
-	}
-
-	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
-
-	// first let's see if this is an available space that's registered in the control's settings
-	if(FRigElementKeyWithLabel* AvailableSpace = AvailableSpaces.FindByKey(InSpaceElement->GetKey()))
-	{
-		if(AvailableSpace->Label.IsEqual(InDisplayLabel))
-		{
-			return false;
-		}
-		AvailableSpace->Label = InDisplayLabel;
-		GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
-		return true;
-	}
-
-	// now we'll need to take a look at the parent constraints of the control
-	if(const int32* ParentConstraintIndexPtr = InControlElement->IndexLookup.Find(InSpaceElement->GetKey()))
-	{
-		if(GetHierarchy()->GetDefaultParent(InControlElement->GetKey()) == InSpaceElement->GetKey())
-		{
-			return false;
-		}
-		
-		FRigElementParentConstraint& ParentConstraint = InControlElement->ParentConstraints[*ParentConstraintIndexPtr];
-		if(ParentConstraint.DisplayLabel.IsEqual(InDisplayLabel))
-		{
-			return false;
-		}
-		ParentConstraint.DisplayLabel = InDisplayLabel;
-
-		Notify(ERigHierarchyNotification::ControlSettingChanged, InControlElement);
-		return true;
-	}
-
-	return false;
-}
-
-void URigHierarchyController::AddElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToAdd, int32 InHierarchyDistance) const
-{
-	if(InParent == nullptr)
-	{
-		return;
-	} 
-
-	FRigTransformElement* ElementToAdd = Cast<FRigTransformElement>(InElementToAdd);
-	if(ElementToAdd == nullptr)
-	{
-		return;
-	}
-
-	if(FRigTransformElement* TransformParent = Cast<FRigTransformElement>(InParent))
-	{
-		const FRigTransformElement::FElementToDirty ElementToDirty(ElementToAdd, InHierarchyDistance);
-		TransformParent->ElementsToDirty.AddUnique(ElementToDirty);
-	}
-}
-
-void URigHierarchyController::RemoveElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToRemove) const
-{
-	if(InParent == nullptr)
-	{
-		return;
-	}
-
-	FRigTransformElement* ElementToRemove = Cast<FRigTransformElement>(InElementToRemove);
-	if(ElementToRemove == nullptr)
-	{
-		return;
-	}
-
-	if(FRigTransformElement* TransformParent = Cast<FRigTransformElement>(InParent))
-	{
-		TransformParent->ElementsToDirty.Remove(ElementToRemove);
-	}
 }
 
 void URigHierarchyController::ReportWarning(const FString& InMessage) const

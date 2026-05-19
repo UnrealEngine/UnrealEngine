@@ -201,7 +201,8 @@ public:
 			const FRigControlElement* const ControlElement = Cast<FRigControlElement>(SelectedControl);
 			if (ControlElement && ControlElement->CanDriveControls())
 			{
-				for (const FRigElementKey& DrivenKey : ControlElement->Settings.DrivenControls)
+				const FControlSettingsData& ControlElementSettings = ControlRigHierarchy->GetControlSettingsData(ControlElement);
+				for (const FRigElementKey& DrivenKey : ControlElementSettings.DrivenControls)
 				{
 					const FRigBaseElement* const DrivenKeyElement = ControlRigHierarchy->Find(DrivenKey);
 					if (DrivenKeyElement && ShouldShowElement(DrivenKeyElement))

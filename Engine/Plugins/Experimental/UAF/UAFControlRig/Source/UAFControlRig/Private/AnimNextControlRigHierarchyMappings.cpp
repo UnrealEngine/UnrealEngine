@@ -22,11 +22,13 @@ namespace UE::UAF::ControlRig
 
 void FAnimNextControlRigHierarchyMappings::InitializeInstance()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::InitializeInstance);
 	PoseAdapter = MakeShareable(new FAnimNextControlRigPoseAdapter());
 }
 
 void FAnimNextControlRigHierarchyMappings::LinkToHierarchy(URigHierarchy* InHierarchy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::LinkToHierarchy);
 	if (InHierarchy)
 	{
 		InHierarchy->LinkPoseAdapter(PoseAdapter);
@@ -93,6 +95,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired(UC
 	, bool bInResetInputPoseToInitial)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired);
 
 	if (InHierarchy == nullptr)
 	{
@@ -106,13 +109,15 @@ void FAnimNextControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired(UC
 		return;
 	}
 
-	PoseAdapter->UpdateInputOutputMappingIfRequired(InControlRig
+	const TArray<FName> NodeNames = InControlRig->GetMappableNodeNames();
+	PoseAdapter->UpdateInputOutputMappingIfRequired(NodeNames
 		, InHierarchy
 		, InRefPose
 		, InCurrentLOD
 		, InNodeMappingContainer
 		, bInTransferPoseInGlobalSpace
 		, bInResetInputPoseToInitial);
+	InHierarchy->LinkPoseAdapter(PoseAdapter);
 }
 
 void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
@@ -127,6 +132,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 	, bool bInTransferInputCurves)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::UpdateInput);
 
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	if (Hierarchy == nullptr)
@@ -157,24 +163,26 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 					// make sure transient controls don't get reset
 					UControlRig::FTransientControlPoseScope PoseScope(ControlRig);
 #endif
+					FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 					for (const int32& BoneElementIndex : PoseAdapter->GetBonesToResetToInitial())
 					{
 						if (FRigTransformElement* BoneElement = Hierarchy->Get<FRigBoneElement>(BoneElementIndex))
 						{
 							const FTransform InitialLocalTransform = Hierarchy->GetTransform(BoneElement, ERigTransformType::InitialLocal);
-							BoneElement->GetTransform().Set(ERigTransformType::CurrentLocal, InitialLocalTransform);
-							BoneElement->GetDirtyState().MarkClean(ERigTransformType::CurrentLocal);
-							BoneElement->GetDirtyState().MarkDirty(ERigTransformType::CurrentGlobal);
+							Hierarchy->SetElementTransform(HierarchyStorage, BoneElement, ERigTransformStorageType::Pose, ERigTransformType::CurrentLocal, InitialLocalTransform);
+							Hierarchy->MarkElementTransformClean(HierarchyStorage, BoneElement, ERigTransformStorageType::Pose, ERigTransformType::CurrentLocal);
+							Hierarchy->MarkElementTransformDirty(HierarchyStorage, BoneElement, ERigTransformStorageType::Pose, ERigTransformType::CurrentGlobal);
 						}
 					}
 				}
 			}
 
-			if (bInTransferInputPose && InOutput.Pose.GetNumBones() == PoseAdapter->GetLocalPose().Num())
+			if (bInTransferInputPose && InOutput.Pose.GetNumBones() == PoseAdapter->GetNumBones())
 			{
-				PoseAdapter->MarkDependentsDirty();
-				PoseAdapter->CopyBonesFrom(InOutput.Pose);
-				PoseAdapter->UpdateDirtyStates(true);
+				PoseAdapter->MarkDependentsDirty(Hierarchy);
+				PoseAdapter->CopyLocalBonesFrom(InOutput.Pose);
+				PoseAdapter->UpdateDirtyStates(Hierarchy, true);
 			}
 		}
 
@@ -182,7 +190,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 		{
 			Hierarchy->UnsetCurveValues();
 
-			const TArray<FRigBaseElement*> HierarchyCurves = Hierarchy->GetCurvesFast();
+			const TArray<FRigCurveElement*>& HierarchyCurves = Hierarchy->GetCurveElements();
 			PoseAdapter->SetHierarchyCurvesLookup(HierarchyCurves);
 			PoseAdapter->SetPoseCurveToHierarchyCurve(HierarchyCurves, InOutput.Curves);
 		}
@@ -204,6 +212,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 	, bool bInTransferPoseInGlobalSpace)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::UpdateOutput);
 
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	if (Hierarchy == nullptr)
@@ -216,44 +225,49 @@ void FAnimNextControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 		// make sure the local respectively global transforms are all ready
 		if (PoseAdapter->GetTransferInLocalSpace())
 		{
-			PoseAdapter->ConvertToLocalPose();
+			PoseAdapter->ConvertToLocalPose(Hierarchy);
 		}
 		else
 		{
-			PoseAdapter->ConvertToGlobalPose();
+			PoseAdapter->ConvertToGlobalPose(Hierarchy);
 		}
 
 		// if we transfered in global - let's convert back to local
 		if (!PoseAdapter->GetTransferInLocalSpace())
 		{
-			if (PoseAdapter->GetGlobalPose().Num() == InOutput.Pose.GetNumBones())
+			if (PoseAdapter->GetNumBones() == InOutput.Pose.GetNumBones())
 			{
-				PoseAdapter->ConvertToLocalPose();
+				PoseAdapter->ConvertToLocalPose(Hierarchy);
 			}
 		}
 
-		InOutput.Pose.CopyTransformsFrom(PoseAdapter->GetLocalPose());
+		if (PoseAdapter->GetNumBones() == InOutput.Pose.GetNumBones())
+		{
+			PoseAdapter->CopyLocalBonesTo(InOutput.Pose);
+		}
 	}
 
 	if (InOutputSettings.bUpdateCurves)
 	{
-		const TArray<int32>& ChangedCurveIndices = Hierarchy->GetChangedCurveIndices();
+		const TConstArrayView<int32> ChangedCurveIndices = Hierarchy->GetChangedCurveIndicesView();
 		if (ChangedCurveIndices.Num() > 0)
 		{
-			const TArray<FRigBaseElement*> HierarchyCurves = Hierarchy->GetCurvesFast();
+			const TArray<FRigCurveElement*>& HierarchyCurves = Hierarchy->GetCurveElements();
+
+			const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
 
 			int32 CurveIndex = 0;
 			int32 CurvesCopied = 0;
-			InOutput.Curves.ForEachElement([this, &CurveIndex, &CurvesCopied, &HierarchyCurves](const UE::Anim::FCurveElement& InCurveElement)
+			InOutput.Curves.ForEachElement([this, &HierarchyStorage, &CurveIndex, &CurvesCopied, &HierarchyCurves](const UE::Anim::FCurveElement& InCurveElement)
 				{
 					// the index stored here is the sub index of the curve (the index of the curve within the list of curves)
 					const int32& HierarchyIndex = PoseAdapter->GetPoseCurveToHierarchyCurve()[CurveIndex];
 					if (HierarchyIndex != INDEX_NONE)
 					{
-						const FRigCurveElement* HierarchyCurve = CastChecked<FRigCurveElement>(HierarchyCurves[HierarchyIndex]);
-						if (HierarchyCurve->IsValueSet())
+						const FRigCurveElement* HierarchyCurve = HierarchyCurves[HierarchyIndex];
+						if (HierarchyCurve->IsValueSet(HierarchyStorage))
 						{
-							const_cast<UE::Anim::FCurveElement*>(&InCurveElement)->Value = HierarchyCurve->Get();
+							const_cast<UE::Anim::FCurveElement*>(&InCurveElement)->Value = HierarchyCurve->Get(HierarchyStorage);
 						}
 						CurvesCopied++;
 					}
@@ -273,9 +287,9 @@ void FAnimNextControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 					{
 						if (const FRigCurveElement* HierarchyCurve = Hierarchy->Get<FRigCurveElement>(ChangedCurveIndex))
 						{
-							if (HierarchyCurve->IsValueSet())
+							if (HierarchyCurve->IsValueSet(HierarchyStorage))
 							{
-								ControlRigCurves.Add(HierarchyCurve->GetFName(), HierarchyCurve->Get());
+								ControlRigCurves.Add(HierarchyCurve->GetFName(), HierarchyCurve->Get(HierarchyStorage));
 							}
 						}
 						HierarchyCurveCopied[ChangedCurveIndex] = true;
@@ -327,11 +341,15 @@ void FAnimNextControlRigHierarchyMappings::PerformUpdateToDate(UControlRig* Cont
 	, bool bInResetInputPoseToInitial)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::PerformUpdateToDate);
 
-	if (!PoseAdapter->IsUpdateToDate(InHierarchy))
+	if (!PoseAdapter->IsUpdateToDate(InHierarchy) ||
+		PoseAdapter->GetNumBones() != InRefPose.GetNumBonesForLOD(InCurrentLOD))
 	{
 		InHierarchy->UnlinkPoseAdapter();
-		PoseAdapter->UpdateInputOutputMappingIfRequired(ControlRig, InHierarchy, InRefPose, InCurrentLOD, InNodeMappingContainer, bInTransferPoseInGlobalSpace, bInResetInputPoseToInitial);
+
+		const TArray<FName> NodeNames = ControlRig->GetMappableNodeNames();
+		PoseAdapter->UpdateInputOutputMappingIfRequired(NodeNames, InHierarchy, InRefPose, InCurrentLOD, InNodeMappingContainer, bInTransferPoseInGlobalSpace, bInResetInputPoseToInitial);
 		InHierarchy->LinkPoseAdapter(PoseAdapter);
 	}
 }

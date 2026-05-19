@@ -54,7 +54,7 @@ bool FExplicitRotationInteraction::IsValid() const
 		return false;
 	}
 	
-	const ERigControlType ControlType = ControlElement->Settings.ControlType;
+	const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
 	return ControlType == ERigControlType::Rotator || ControlType == ERigControlType::EulerTransform;
 }
 
@@ -67,7 +67,7 @@ void FExplicitRotationInteraction::Apply(
 	static constexpr bool bNotify = true, bUndo = true;
 
 	const FName ControlName = ControlElement->GetKey().Name;
-	const ERigControlType ControlType = ControlElement->Settings.ControlType;
+	const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
 	
 	const FVector DeltaEulerAngle(TransformContext.Rot.Roll, TransformContext.Rot.Pitch, TransformContext.Rot.Yaw);
 	FVector NewEulerAngle = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement);

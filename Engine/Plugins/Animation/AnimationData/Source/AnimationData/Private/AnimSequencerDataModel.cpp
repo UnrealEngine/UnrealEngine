@@ -151,6 +151,7 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 			}
 		}
 		InitOptions.bGenerateBoneControls = InitOptions.BoneNames.Num() > 0;
+
 		FKControlRig->SetInitializationOptions(InitOptions);
 
 		FKControlRig->Initialize();
@@ -981,9 +982,11 @@ void UAnimationSequencerDataModel::RegenerateLegacyCurveData()
 						const FRigElementKey ControlKey(UFKControlRig::GetControlName(CurveElement->GetFName(), ERigElementType::Curve), ERigElementType::Control);
 						if (const FRigControlElement* Element = Hierarchy->Find<FRigControlElement>(ControlKey))
 						{
+							const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(Element);
+
 							FFloatCurve& FloatCurve = LegacyCurveData.FloatCurves.AddDefaulted_GetRef();
 							FloatCurve.SetName(CurveElement->GetFName());
-							FloatCurve.Color = Element->Settings.ShapeColor;
+							FloatCurve.Color = ControlShapeData.ShapeColor;
 
 							const FAnimationCurveIdentifier CurveId(FloatCurve.GetName(), ERawCurveTrackTypes::RCT_Float);
 							if (CurveIdentifierToMetaData.Contains(CurveId))
@@ -1022,7 +1025,8 @@ void UAnimationSequencerDataModel::UpdateLegacyCurveData()
 			const FRigElementKey ControlKey(UFKControlRig::GetControlName(FloatCurve.GetName(), ERigElementType::Curve), ERigElementType::Control);
 			if (const FRigControlElement* Element = Hierarchy->Find<FRigControlElement>(ControlKey))
 			{
-				FloatCurve.Color = Element->Settings.ShapeColor;
+				const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(Element);
+				FloatCurve.Color = ControlShapeData.ShapeColor;
 
 				const FAnimationCurveIdentifier CurveId(FloatCurve.GetName(), ERawCurveTrackTypes::RCT_Float);
 				if (const FAnimationCurveMetaData* CurveMetaData = CurveIdentifierToMetaData.Find(CurveId))
@@ -1136,7 +1140,8 @@ void UAnimationSequencerDataModel::ValidateControlRigData() const
 										const FRigElementKey ParentBoneKey(ExpectedParentBoneName, ERigElementType::Bone);
 
 										const FRigBoneElement* ParentBoneElement = Hierarchy->Find<FRigBoneElement>(ParentBoneKey);
-										checkf(BoneElement->ParentElement == ParentBoneElement, TEXT("Unexpected Parent Element for Bone %s. Expected %s but found %s"), *ExpectedBoneName.ToString(), *ExpectedParentBoneName.ToString(), *ParentBoneElement->GetDisplayName().ToString());
+										checkf(ParentBoneElement != nullptr, TEXT("Parent bone %s not found in hierarchy for bone %s"), *ExpectedParentBoneName.ToString(), *ExpectedBoneName.ToString());
+										checkf(BoneElement->GetParentKey() == ParentBoneElement->GetKey(), TEXT("Unexpected Parent Element for Bone %s. Expected %s but found %s"), *ExpectedBoneName.ToString(), *ExpectedParentBoneName.ToString(), *ParentBoneElement->GetDisplayName().ToString());
 									}	
 								}
 							}
@@ -1169,8 +1174,16 @@ void UAnimationSequencerDataModel::ValidateLegacyAgainstControlRigData() const
 	if (bRigHierarchyInitialized)
 	{
 		UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection();
+		if (!Section)
+		{
+			return;
+		}
 
 		UControlRig* ControlRig = Section->GetControlRig();
+		if (!ControlRig)
+		{
+			return;
+		}
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 
 		// Validate bone tracks against controls
@@ -1559,10 +1572,13 @@ void UAnimationSequencerDataModel::EvaluateTrack(UMovieSceneControlRigParameterT
 				const FFrameTime CurveSampleTime = FFrameRate::TransformTime(EvaluationContext.SampleTime, EvaluationContext.SampleFrameRate, TypedParameter.ParameterCurve.GetTickResolution());
 				if(TypedParameter.ParameterCurve.Evaluate(CurveSampleTime, Value))
 				{					
-					FRigControlElement* ControlElement = ControlRig->FindControl(Name);
-					if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Float)
+					if (FRigControlElement* ControlElement = ControlRig->FindControl(Name))
 					{
-						RigHierarchy->SetControlValue(ControlElement, FRigControlValue::Make<float>(Value), ERigControlValueType::Current, false, true, false, false);
+						const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.ControlType == ERigControlType::Float)
+						{
+							RigHierarchy->SetControlValue(ControlElement, FRigControlValue::Make<float>(Value), ERigControlValueType::Current, false, true, false, false);
+						}
 					}
 				}
 			}
@@ -1586,119 +1602,122 @@ void UAnimationSequencerDataModel::EvaluateTrack(UMovieSceneControlRigParameterT
 				for (const FTransformParameterNameAndCurves& TypedParameter : TransformParameters)
 				{
 					const FName& Name = TypedParameter.ParameterName;
-					FRigControlElement* ControlElement = ControlRig->FindControl(Name);
-					if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					if (FRigControlElement* ControlElement = ControlRig->FindControl(Name))
 					{
-						FEulerTransform EulerTransform(FEulerTransform::Identity);
+						const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.ControlType == ERigControlType::EulerTransform)
+						{
+							FEulerTransform EulerTransform(FEulerTransform::Identity);
 					
-						const float Alpha = BoneSampleTime.GetSubFrame();
-						auto EvaluateToTransform = [&TypedParameter](const FFrameNumber& Frame, FTransform& InOutTransform, TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::FTimeEvaluationCache* Cache)
-						{
-							auto EvaluateValue = [Frame, Cache](const auto& Channel, auto& Target)
+							const float Alpha = BoneSampleTime.GetSubFrame();
+							auto EvaluateToTransform = [&TypedParameter](const FFrameNumber& Frame, FTransform& InOutTransform, TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::FTimeEvaluationCache* Cache)
 							{
-								if (Channel.GetDefault().IsSet())
+								auto EvaluateValue = [Frame, Cache](const auto& Channel, auto& Target)
 								{
-									Target = Channel.GetDefault().GetValue();
-								}
-								else
-								{
-									auto Value = (float)Target;
-									TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::EvaluateWithCache(&Channel, Cache, Frame, Value);
-									Target = Value;
-								}
-							};
-
-							auto EvaluateVector = [EvaluateValue](const auto& VectorChannels, auto& TargetVector)
-							{
-								EvaluateValue(VectorChannels[0], TargetVector[0]);
-								EvaluateValue(VectorChannels[1], TargetVector[1]);
-								EvaluateValue(VectorChannels[2], TargetVector[2]);
-							};
-
-							FVector Location(FVector::ZeroVector), Scale(FVector::OneVector);
-							EvaluateVector(TypedParameter.Translation, Location);
-							InOutTransform.SetTranslation(Location);
-							EvaluateVector(TypedParameter.Scale, Scale);
-							InOutTransform.SetScale3D(Scale);
-
-							FRotator Rotator;
-							EvaluateValue(TypedParameter.Rotation[0], Rotator.Roll);
-							EvaluateValue(TypedParameter.Rotation[1], Rotator.Pitch);
-							EvaluateValue(TypedParameter.Rotation[2], Rotator.Yaw);
-						
-							InOutTransform.SetRotation(Rotator.Quaternion());
-						};
-
-						auto ExtractTransform = [&TypedParameter, NumberOfKeys](const FFrameNumber& Frame, FEulerTransform& InOutEulerTransform, TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::FTimeEvaluationCache* Cache)
-						{
-							auto ExtractValue = [&TypedParameter, Frame, Cache, NumberOfKeys](const auto& Channel, auto& Target)
-							{
-								if (Channel.HasAnyData())
-								{
-									const int32 NumValues = Channel.GetValues().Num();
-									// No keys, but has data so DefaultValue is set
-									if (NumValues == 0)
+									if (Channel.GetDefault().IsSet())
 									{
 										Target = Channel.GetDefault().GetValue();
 									}
-									// Uniform keys
-									else if (NumValues == NumberOfKeys)
-									{
-										Target = Channel.GetValues()[Frame.Value].Value;
-									}
-									// Non-uniform keys
 									else
 									{
 										auto Value = (float)Target;
 										TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::EvaluateWithCache(&Channel, Cache, Frame, Value);
 										Target = Value;
 									}
-								}
-							};
+								};
 
-							auto ExtractVector = [ExtractValue](const auto& VectorChannels, auto& TargetVector)
-							{
-								ExtractValue(VectorChannels[0], TargetVector[0]);
-								ExtractValue(VectorChannels[1], TargetVector[1]);
-								ExtractValue(VectorChannels[2], TargetVector[2]);
-							};
+								auto EvaluateVector = [EvaluateValue](const auto& VectorChannels, auto& TargetVector)
+								{
+									EvaluateValue(VectorChannels[0], TargetVector[0]);
+									EvaluateValue(VectorChannels[1], TargetVector[1]);
+									EvaluateValue(VectorChannels[2], TargetVector[2]);
+								};
 
-							ExtractVector(TypedParameter.Translation, InOutEulerTransform.Location);
-							ExtractVector(TypedParameter.Scale, InOutEulerTransform.Scale);
+								FVector Location(FVector::ZeroVector), Scale(FVector::OneVector);
+								EvaluateVector(TypedParameter.Translation, Location);
+								InOutTransform.SetTranslation(Location);
+								EvaluateVector(TypedParameter.Scale, Scale);
+								InOutTransform.SetScale3D(Scale);
 
-							ExtractValue(TypedParameter.Rotation[0], InOutEulerTransform.Rotation.Roll);
-							ExtractValue(TypedParameter.Rotation[1], InOutEulerTransform.Rotation.Pitch);
-							ExtractValue(TypedParameter.Rotation[2], InOutEulerTransform.Rotation.Yaw);
-						};
-						// Assume no interpolation due to uniform keys
-						if (FMath::IsNearlyZero(Alpha))
-						{
-							if (EvaluationContext.InterpolationType == EAnimInterpolationType::Linear)
-							{
-								ExtractTransform(BoneSampleTime.FrameNumber, EulerTransform, &FromFrameTimeEvaluationCache);
-							}
-							else if (EvaluationContext.InterpolationType == EAnimInterpolationType::Step)
-							{
-								ExtractTransform(BoneSampleTime.FrameNumber, EulerTransform, &FromFrameTimeEvaluationCache);
-							}
-						}
-						// Interpolate between two uniform keys
-						else
-						{
-							const FFrameNumber FromFrame = BoneSampleTime.FloorToFrame();
-							const FFrameNumber ToFrame = BoneSampleTime.CeilToFrame();
-
-							FTransform FromBoneTransform;
-							EvaluateToTransform(FromFrame, FromBoneTransform, &FromFrameTimeEvaluationCache);
-							FTransform ToBoneTransform;
-							EvaluateToTransform(ToFrame, ToBoneTransform, &ToFrameTimeEvaluationCache);
-
-							FTransform FinalTransform;
-							FinalTransform.Blend(FromBoneTransform, ToBoneTransform, Alpha);
+								FRotator Rotator;
+								EvaluateValue(TypedParameter.Rotation[0], Rotator.Roll);
+								EvaluateValue(TypedParameter.Rotation[1], Rotator.Pitch);
+								EvaluateValue(TypedParameter.Rotation[2], Rotator.Yaw);
 						
-							EulerTransform = FEulerTransform(FinalTransform);
+								InOutTransform.SetRotation(Rotator.Quaternion());
+							};
+
+							auto ExtractTransform = [&TypedParameter, NumberOfKeys](const FFrameNumber& Frame, FEulerTransform& InOutEulerTransform, TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::FTimeEvaluationCache* Cache)
+							{
+								auto ExtractValue = [&TypedParameter, Frame, Cache, NumberOfKeys](const auto& Channel, auto& Target)
+								{
+									if (Channel.HasAnyData())
+									{
+										const int32 NumValues = Channel.GetValues().Num();
+										// No keys, but has data so DefaultValue is set
+										if (NumValues == 0)
+										{
+											Target = Channel.GetDefault().GetValue();
+										}
+										// Uniform keys
+										else if (NumValues == NumberOfKeys)
+										{
+											Target = Channel.GetValues()[Frame.Value].Value;
+										}
+										// Non-uniform keys
+										else
+										{
+											auto Value = (float)Target;
+											TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::EvaluateWithCache(&Channel, Cache, Frame, Value);
+											Target = Value;
+										}
+									}
+								};
+
+								auto ExtractVector = [ExtractValue](const auto& VectorChannels, auto& TargetVector)
+								{
+									ExtractValue(VectorChannels[0], TargetVector[0]);
+									ExtractValue(VectorChannels[1], TargetVector[1]);
+									ExtractValue(VectorChannels[2], TargetVector[2]);
+								};
+
+								ExtractVector(TypedParameter.Translation, InOutEulerTransform.Location);
+								ExtractVector(TypedParameter.Scale, InOutEulerTransform.Scale);
+
+								ExtractValue(TypedParameter.Rotation[0], InOutEulerTransform.Rotation.Roll);
+								ExtractValue(TypedParameter.Rotation[1], InOutEulerTransform.Rotation.Pitch);
+								ExtractValue(TypedParameter.Rotation[2], InOutEulerTransform.Rotation.Yaw);
+							};
+							// Assume no interpolation due to uniform keys
+							if (FMath::IsNearlyZero(Alpha))
+							{
+								if (EvaluationContext.InterpolationType == EAnimInterpolationType::Linear)
+								{
+									ExtractTransform(BoneSampleTime.FrameNumber, EulerTransform, &FromFrameTimeEvaluationCache);
+								}
+								else if (EvaluationContext.InterpolationType == EAnimInterpolationType::Step)
+								{
+									ExtractTransform(BoneSampleTime.FrameNumber, EulerTransform, &FromFrameTimeEvaluationCache);
+								}
+							}
+							// Interpolate between two uniform keys
+							else
+							{
+								const FFrameNumber FromFrame = BoneSampleTime.FloorToFrame();
+								const FFrameNumber ToFrame = BoneSampleTime.CeilToFrame();
+
+								FTransform FromBoneTransform;
+								EvaluateToTransform(FromFrame, FromBoneTransform, &FromFrameTimeEvaluationCache);
+								FTransform ToBoneTransform;
+								EvaluateToTransform(ToFrame, ToBoneTransform, &ToFrameTimeEvaluationCache);
+
+								FTransform FinalTransform;
+								FinalTransform.Blend(FromBoneTransform, ToBoneTransform, Alpha);
+						
+								EulerTransform = FEulerTransform(FinalTransform);
+							}
+							RigHierarchy->SetControlValue(ControlElement, FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(EulerTransform), ERigControlValueType::Current, false, true, false, false);
 						}
-						RigHierarchy->SetControlValue(ControlElement, FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(EulerTransform), ERigControlValueType::Current, false, true, false, false);
 					}
 				}
 			}
@@ -1844,7 +1863,7 @@ void UAnimationSequencerDataModel::IterateBoneKeys(const FName& BoneName, TFunct
 
 				const int32 NumberOfKeysToIterate = MaxNumberOfKeys;
 				const FRigControlElement* BoneControl = Hierarchy->Find<FRigControlElement>(BoneControlKey);
-				const FTransform InitialTransform = BoneControl ? BoneControl->GetTransform().Initial.Local.Get() : FTransform::Identity;
+				const FTransform InitialTransform = BoneControl ? BoneControl->GetTransform().Initial.Local.Get(Hierarchy->GetRigHierarchyStorage()) : FTransform::Identity;
 
 				// Initialize components with initial control values (in case there is no default value nor keys)
 				FVector3f PreviousPos = FVector3f(InitialTransform.GetLocation());

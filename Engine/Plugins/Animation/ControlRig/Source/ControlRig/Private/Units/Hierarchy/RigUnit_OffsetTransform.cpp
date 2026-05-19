@@ -20,7 +20,8 @@ FRigUnit_OffsetTransformForItem_Execute()
 	FTransform PreviousTransform = FTransform::Identity;
 	FTransform GlobalTransform = FTransform::Identity;
 
-	if(!CachedIndex.UpdateCache(Item, ExecuteContext.Hierarchy))
+	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
+	if(!CachedIndex.UpdateCache(Item, Hierarchy))
 	{
 		return;
 	}
@@ -31,11 +32,13 @@ FRigUnit_OffsetTransformForItem_Execute()
 		return;
 	}
 
+	FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 	// figure out which transform type has already been computed (is clean) to avoid compute
 	ERigVMTransformSpace TransformTypeToUse = ERigVMTransformSpace::GlobalSpace;
-	if(TransformElement->GetDirtyState().IsDirty(ERigTransformType::CurrentGlobal))
+	if(TransformElement->GetDirtyState().IsDirty(HierarchyStorage, ERigTransformType::CurrentGlobal))
 	{
-		check(!TransformElement->GetDirtyState().IsDirty(ERigTransformType::CurrentLocal));
+		check(!TransformElement->GetDirtyState().IsDirty(HierarchyStorage, ERigTransformType::CurrentLocal));
 		TransformTypeToUse = ERigVMTransformSpace::LocalSpace;
 	}
 

@@ -273,7 +273,7 @@ public:
 
 	static uint32 ValidControlTypeMask()
 	{
-		return FRigElementTypeHelper::ToMask(ERigElementType::Control);
+		return (uint32)ERigElementType::Control;
 	}
 
 	//show or hide the specified Controls on this Control Rig;
@@ -764,7 +764,7 @@ private:
 	bool bPivotsNeedUpdate = true;
 
 	bool bIsConstructionEventRunning;
-	TArray<uint32> LastHierarchyHash;
+	TArray<uint32> LastHierarchyVersions;
 	TArray<uint32> LastShapeLibraryHash;
 
 	/** A list of rigs we need to run during this tick */

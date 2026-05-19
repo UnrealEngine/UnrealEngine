@@ -237,7 +237,8 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 				ControlRig->Evaluate_AnyThread();
 			}
 
-			switch (ControlElement->Settings.ControlType)
+			const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+			switch (ControlType)
 			{
 			case ERigControlType::Transform:
 			case ERigControlType::TransformNoScale:

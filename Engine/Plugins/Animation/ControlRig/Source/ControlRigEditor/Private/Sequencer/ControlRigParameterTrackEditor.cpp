@@ -2784,7 +2784,8 @@ void FControlRigParameterTrackEditor::OnDeleteTransformKeysForSelectedObjects(EM
 					}
 				}
 
-				switch (ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& ControlTopology = Hierarchy->GetControlSettingsTopology(ControlElement);
+				switch (ControlTopology.ControlType)
 				{
 				case ERigControlType::Bool:
 				{
@@ -2796,7 +2797,7 @@ void FControlRigParameterTrackEditor::OnDeleteTransformKeysForSelectedObjects(EM
 				}
 				case ERigControlType::Integer:
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (ControlTopology.ControlEnum)
 					{
 						if (ChannelIndex < ByteChannels.Num())
 						{
@@ -2877,7 +2878,7 @@ void FControlRigParameterTrackEditor::OnDeleteTransformKeysForSelectedObjects(EM
 					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationZ) && ChannelIndex + 5 < FloatChannels.Num())
 						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 5], Section, bModified);
 					// Scale X, Y, Z
-					if ((ControlElement->Settings.ControlType) != ERigControlType::TransformNoScale)
+					if (ControlTopology.ControlType != ERigControlType::TransformNoScale)
 					{
 						if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleX) && ChannelIndex + 6 < FloatChannels.Num())
 							DeleteKeyFromChannel(FloatChannels[ChannelIndex + 6], Section, bModified);
@@ -2939,7 +2940,8 @@ static void EvaluateThisControl(const FFrameRate& TickResolution, UMovieSceneCon
 			}
 		}
 		const bool bSetupUndo = false;
-		switch (ControlElement->Settings.ControlType)
+		const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+		switch (ControlSettings.ControlType)
 		{
 			case ERigControlType::Bool:
 			{
@@ -2957,7 +2959,7 @@ static void EvaluateThisControl(const FFrameRate& TickResolution, UMovieSceneCon
 			{
 				if (Section->GetBlendType().Get() != EMovieSceneBlendType::Additive)
 				{
-					if (ControlElement->Settings.ControlEnum)
+					if (ControlSettings.ControlEnum)
 					{
 						TOptional<uint8> Value = Section->EvaluateEnumParameter(FrameTime, ControlName);
 						if (Value.IsSet())
@@ -3021,20 +3023,20 @@ static void EvaluateThisControl(const FFrameRate& TickResolution, UMovieSceneCon
 				TOptional <FEulerTransform> Value = Section->EvaluateTransformParameter(FrameTime, ControlName);
 				if (Value.IsSet())
 				{
-					if (ControlElement->Settings.ControlType == ERigControlType::Transform)
+					if (ControlSettings.ControlType == ERigControlType::Transform)
 					{
 						FVector EulerAngle(Value.GetValue().Rotation.Roll, Value.GetValue().Rotation.Pitch, Value.GetValue().Rotation.Yaw);
 						RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
 						ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ControlName, Value.GetValue().ToFTransform(), true, Context, bSetupUndo);
 					}
-					else if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+					else if (ControlSettings.ControlType == ERigControlType::TransformNoScale)
 					{
 						FTransformNoScale NoScale = Value.GetValue().ToFTransform();
 						FVector EulerAngle(Value.GetValue().Rotation.Roll, Value.GetValue().Rotation.Pitch, Value.GetValue().Rotation.Yaw);
 						RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
 						ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ControlName, NoScale, true, Context, bSetupUndo);
 					}
-					else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+					else if (ControlSettings.ControlType == ERigControlType::EulerTransform)
 					{
 						const FEulerTransform& Euler = Value.GetValue();
 						FVector EulerAngle(Euler.Rotation.Roll, Euler.Rotation.Pitch, Euler.Rotation.Yaw);
@@ -3117,9 +3119,10 @@ void FControlRigParameterTrackEditor::OnChannelChanged(const TArray<FFrameNumber
 			FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
 
 			FName ControlName(*StringArray[0]);
-			if (FRigControlElement* ControlElement = Section->GetControlRig()->FindControl(ControlName))
+			const UControlRig* ControlRig = Section->GetControlRig();
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+				if (ControlRig->GetHierarchy()->GetControlType(ControlElement) == ERigControlType::Bool)
 				{
 					if (Frames.Num() <= 0)
 					{
@@ -3720,13 +3723,13 @@ void FControlRigParameterTrackEditor::SelectRigsAndControls(UControlRig* Control
 
 							if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 							{
-						
-								if (ControlElement->Settings.ControlType == ERigControlType::Bool ||
-									ControlElement->Settings.ControlType == ERigControlType::Float ||
-									ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-									ControlElement->Settings.ControlType == ERigControlType::Integer)
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+								if (ControlElementSettings.ControlType == ERigControlType::Bool ||
+									ControlElementSettings.ControlType == ERigControlType::Float ||
+									ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+									ControlElementSettings.ControlType == ERigControlType::Integer)
 								{
-									if (ControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(ControlElement))
+									if (ControlElementSettings.SupportsShape() || !Hierarchy->IsAnimatable(ControlElement))
 									{
 
 										if (const FRigControlElement* ParentControlElement = Cast<FRigControlElement>(Hierarchy->GetFirstParent(ControlElement)))
@@ -4501,30 +4504,31 @@ void FControlRigParameterTrackEditor::SetUpEditModeIfNeeded(UControlRig* Control
 
 bool FControlRigParameterTrackEditor::ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ControlElement, FRigControlElement* OtherControlElement)
 {
-	const FRigControlSettings& OtherSettings = OtherControlElement->Settings;
+	const FControlSettingsTopology& OtherControlElementSettings = Hierarchy->GetControlSettingsTopology(OtherControlElement);
 
-	const ERigControlType OtherControlType = OtherSettings.ControlType;
+	const ERigControlType OtherControlType = OtherControlElementSettings.ControlType;
 
 	if (OtherControlType == ERigControlType::Bool ||
 		OtherControlType == ERigControlType::Float ||
 		OtherControlType == ERigControlType::ScaleFloat ||
 		OtherControlType == ERigControlType::Integer)
 	{
-		if (OtherControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
+		if (OtherControlElementSettings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
 		{
 			return false;
 		}
 
-		for (const FRigElementParentConstraint& ParentConstraint : OtherControlElement->ParentConstraints)
+		const TArray<FRigElementParentConstraintTopology>& OtherParentConstraints = Hierarchy->GetRigElementParentConstraintsTopology(OtherControlElement);
+		for (const FRigElementParentConstraintTopology& ParentConstraint : OtherParentConstraints)
 		{
-			if (ParentConstraint.ParentElement == ControlElement)
+			if (ParentConstraint.GetParentElementKey() == ControlElement->GetKey())
 			{
 				return true;
 			}
 		}
 	}
 
-	if (OtherControlElement->IsAnimationChannel() && OtherSettings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
+	if (OtherControlElement->IsAnimationChannel() && Hierarchy->GetControlSettingsData(OtherControlElement).Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
 	{
 		return true;
 	}
@@ -4653,7 +4657,9 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 	
 	if(ControlElement->CanDriveControls())
 	{
-		const TArray<FRigElementKey>& DrivenControls = ControlElement->Settings.DrivenControls;
+		const FControlSettingsTopology& ControlElementTopology = Hierarchy->GetControlSettingsTopology(ControlElement);
+		const FControlSettingsData& ControlElementSettings = Hierarchy->GetControlSettingsData(ControlElement);
+		const TArray<FRigElementKey>& DrivenControls = ControlElementSettings.DrivenControls;
 		for(const FRigElementKey& DrivenKey : DrivenControls)
 		{
 			if(FRigControlElement* DrivenControl = Hierarchy->Find<FRigControlElement>(DrivenKey))
@@ -4663,11 +4669,11 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 				TArray<FRigControlElement*> NewSelection = SelectedElements;
 				NewSelection.Add(ControlElement);
 				TGuardValue<TArray<FRigControlElement*>> SelectedElementsGuard(SelectedElements, NewSelection);
-				
+
 				HandleControlSelected(Subject, DrivenControl, bSelected);
 			}
 		}
-		if(ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+		if(ControlElementTopology.AnimationType == ERigControlAnimationType::ProxyControl)
 		{
 			return;
 		}
@@ -4761,8 +4767,9 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 			
 
 			//Force refresh later, not now
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 			bSkipNextSelectionFromTimer = bSkipNextSelectionFromTimer ||
-				(bIsSelectingIndirectControl && ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl);
+				(bIsSelectingIndirectControl && ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationControl);
 			
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
 		}
@@ -4793,9 +4800,14 @@ void FControlRigParameterTrackEditor::HandleControlModified(UControlRig* Control
 		return;
 	}
 	
-	if (!ControlElement ||
-		ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl ||
-		ControlElement->Settings.AnimationType == ERigControlAnimationType::VisualCue ) 
+	if (!ControlElement)
+	{
+		return;
+	}
+
+	const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlElementSettings.AnimationType == ERigControlAnimationType::ProxyControl ||
+		ControlElementSettings.AnimationType == ERigControlAnimationType::VisualCue ) 
 	{
 		return;
 	}
@@ -5011,7 +5023,8 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 			}
 			FRigControlValue ControlValue = InControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
 
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -5022,7 +5035,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 			}
 			case ERigControlType::Integer:
 			{
-				if (ControlElement->Settings.ControlEnum)
+				if (ControlSettings.ControlEnum)
 				{
 					uint8 Val = (uint8)ControlValue.Get<uint8>();
 					pChannelIndex->GeneratedKeyIndex = OutGeneratedKeys.Num();
@@ -5062,13 +5075,13 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 				bool bKeyX = bSetKey;
 				bool bKeyY = bSetKey;
 				bool bKeyZ = bSetKey;
-				if (ControlElement->Settings.ControlType == ERigControlType::Position)
+				if (ControlSettings.ControlType == ERigControlType::Position)
 				{
 					bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationX);
 					bKeyY = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationY);
 					bKeyZ = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationZ);
 				}
-				else if(ControlElement->Settings.ControlType == ERigControlType::Rotator)
+				else if(ControlSettings.ControlType == ERigControlType::Rotator)
 				{
 					bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationX);
 					bKeyY = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationY);
@@ -5096,12 +5109,12 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 				FVector Translation, Scale(1.0f, 1.0f, 1.0f);
 				FVector Vector = InControlRig->GetControlSpecifiedEulerAngle(ControlElement);
 				FRotator Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
-				if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+				if (ControlSettings.ControlType == ERigControlType::TransformNoScale)
 				{
 					FTransformNoScale NoScale = ControlValue.Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 					Translation = NoScale.Location;
 				}
-				else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				else if (ControlSettings.ControlType == ERigControlType::EulerTransform)
 				{
 					FEulerTransform Euler = ControlValue.Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
 					Translation = Euler.Location;
@@ -5201,7 +5214,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 				OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(ChannelIndex++, CurrentRotator.Pitch, bKeyY));
 				OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(ChannelIndex++, CurrentRotator.Yaw, bKeyZ));
 
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				if (ControlSettings.ControlType == ERigControlType::Transform || ControlSettings.ControlType == ERigControlType::EulerTransform)
 				{
 					CurrentVector = (FVector3f)Scale;
 					bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::ScaleX);
@@ -5307,8 +5320,9 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 		}
 
 		FRigControlValue ControlValue = InControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
+		const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
 
-		switch (ControlElement->Settings.ControlType)
+		switch (ControlType)
 		{
 		case ERigControlType::Bool:
 		{
@@ -5319,7 +5333,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 		}
 		case ERigControlType::Integer:
 		{
-			if (ControlElement->Settings.ControlEnum)
+			if (Hierarchy->GetControlSettingsTopology(ControlElement).ControlEnum)
 			{
 				const uint8 Val = (uint8)ControlValue.Get<uint8>();
 				pChannelIndex->GeneratedKeyIndex = OutGeneratedKeys.Num();
@@ -5358,13 +5372,13 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 			bool bKeyX = bSetKey;
 			bool bKeyY = bSetKey;
 			bool bKeyZ = bSetKey;
-			if (ControlElement->Settings.ControlType == ERigControlType::Position)
+			if (ControlType == ERigControlType::Position)
 			{
 				bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationX);
 				bKeyY = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationY);
 				bKeyZ = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::TranslationZ);
 			}
-			else if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+			else if (ControlType == ERigControlType::Rotator)
 			{
 				bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationX);
 				bKeyY = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::RotationY);
@@ -5391,12 +5405,12 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 			FVector Translation, Scale(1.0f, 1.0f, 1.0f);
 			FVector Vector = InControlRig->GetControlSpecifiedEulerAngle(ControlElement);
 			FRotator Rotation = FRotator(Vector.Y, Vector.Z, Vector.X);
-			if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+			if (ControlType == ERigControlType::TransformNoScale)
 			{
 				const FTransformNoScale NoScale = ControlValue.Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 				Translation = NoScale.Location;
 			}
-			else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+			else if (ControlType == ERigControlType::EulerTransform)
 			{
 				const FEulerTransform Euler = ControlValue.Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
 				Translation = Euler.Location;
@@ -5474,7 +5488,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 			OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(ChannelIndex++, CurrentRotator.Pitch, bKeyY));
 			OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(ChannelIndex++, CurrentRotator.Yaw, bKeyZ));
 
-			if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+			if (ControlType == ERigControlType::Transform || ControlType == ERigControlType::EulerTransform)
 			{
 				CurrentVector = (FVector3f)Scale;
 				bKeyX = bSetKey && EnumHasAnyFlags(ChannelsToKey, EControlRigContextChannelToKey::ScaleX);
@@ -6000,7 +6014,7 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 	// Make searching faster by hashing the values
 	ParameterBufferValues.OptimizeForLookup();
 
-	TArray<FRigControlElement*> Controls = InControlRig->AvailableControls();
+	TConstArrayView<FRigControlElement*> Controls = InControlRig->GetAvailableControls();
 	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey);
 	FMovieSceneChannelProxy& Proxy = SectionToKey->GetChannelProxy();
 
@@ -6008,9 +6022,10 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 	//we know need to convert it to warped time so we can blend the delta with the modified value/weight
 	EvaluateTime = Section->RemapTime(FFrameTime(EvaluateTime)).GetFrame();
 
+	const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
 	for (FRigControlElement* ControlElement : Controls)
 	{
-		if (!InControlRig->GetHierarchy()->IsAnimatable(ControlElement))
+		if (!Hierarchy->IsAnimatable(ControlElement))
 		{
 			continue;
 		}
@@ -6022,7 +6037,8 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 			continue;
 		}
 
-		switch (ControlElement->Settings.ControlType)
+		const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+		switch (ControlType)
 		{
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
@@ -6086,7 +6102,7 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 				GeneratedTotalKeys[ChannelIndex + 4]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Pitch, Weight);
 				GeneratedTotalKeys[ChannelIndex + 5]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Yaw, Weight);
 
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				if (ControlType == ERigControlType::Transform || ControlType == ERigControlType::EulerTransform)
 				{
 					FVector3f CurrentScale(Value.GetScale3D());
 					GeneratedTotalKeys[ChannelIndex + 6]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.X, Weight);
@@ -6197,12 +6213,13 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(
 	FMovieSceneChannelProxy& Proxy = SectionToKey->GetChannelProxy();
 	EvaluateTime = Section->RemapTime(FFrameTime(EvaluateTime)).GetFrame();
 
-	TArray<FRigControlElement*> Controls = InControlRig->AvailableControls();
+	URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+	TConstArrayView<FRigControlElement*> Controls = InControlRig->GetAvailableControls();
 	TArray<FMovieSceneChannelValueSetter, TInlineAllocator<1>>& GeneratedKeys = *InOutSectionKeyData.GeneratedKeys;
 
 	for (FRigControlElement* ControlElement : Controls)
 	{
-		if (!InControlRig->GetHierarchy()->IsAnimatable(ControlElement))
+		if (!Hierarchy->IsAnimatable(ControlElement))
 		{
 			continue;
 		}
@@ -6220,7 +6237,8 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(
 		}
 
 
-		switch (ControlElement->Settings.ControlType)
+		const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+		switch (ControlType)
 		{
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
@@ -6281,7 +6299,7 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(
 				GeneratedKeys[ChannelIndex + 4]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Pitch, Weight);
 				GeneratedKeys[ChannelIndex + 5]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Yaw,   Weight);
 
-				if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
+				if (ControlType == ERigControlType::Transform || ControlType == ERigControlType::EulerTransform)
 				{
 					FVector3f CurrentScale(Value.GetScale3D());
 					GeneratedKeys[ChannelIndex + 6]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.X, Weight);

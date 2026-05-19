@@ -105,7 +105,8 @@ FText FMultiRigData::GetDisplayName(const FRigHierarchyTreeDisplaySettings& InSe
 				{
 					// animation channels should not show their module name if they belong to a control
 					// in the same module.
-					if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if(ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 					{
 						const FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(RigElementKey);
 						if(Hierarchy->GetModuleFName(ParentElementKey) == Hierarchy->GetModuleFName(RigElementKey))
@@ -122,9 +123,10 @@ FText FMultiRigData::GetDisplayName(const FRigHierarchyTreeDisplaySettings& InSe
 				}
 				else if (ControlElement)
 				{
-					if (!ControlElement->Settings.DisplayName.IsNone())
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if (!ControlElementSettings.DisplayName.IsNone())
 					{
-						CachedDisplayName = FText::FromName(ControlElement->Settings.DisplayName);
+						CachedDisplayName = FText::FromName(ControlElementSettings.DisplayName);
 					}
 				}
 			}
@@ -852,7 +854,7 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
-	auto IsElementShown = [Settings](const FRigBaseElement* InElement) -> bool
+	auto IsElementShown = [InControlRig, Settings](const FRigBaseElement* InElement) -> bool
 	{
 		switch (InElement->GetType())
 		{
@@ -881,11 +883,12 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			case ERigElementType::Control:
 			{
 				const FRigControlElement* ControlElement = CastChecked<FRigControlElement>(InElement);
-				if (!Settings.bShowControls || ControlElement->Settings.AnimationType == ERigControlAnimationType::VisualCue)
+				const FControlSettingsTopology& ControlElementSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				if (!Settings.bShowControls || ControlElementSettings.AnimationType == ERigControlAnimationType::VisualCue)
 				{
 					return false;
 				}
-				if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+				if (ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 				{
 					return false;
 				}
@@ -1024,7 +1027,8 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 
 					if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
 					{
-						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl &&
+						const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationControl &&
 							(ParentKey.Type == ERigElementType::Bone || ParentKey.Type == ERigElementType::Curve))
 						{
 							const FRigElementKey& ElementKey = InElement->GetKey();
@@ -1289,7 +1293,8 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						// Do not change selected modules because of animation channels or visual cues
 						if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Hierarchy->Find(Control)))
 						{
-							const ERigControlAnimationType& Type = ControlElement->Settings.AnimationType;
+							const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							const ERigControlAnimationType& Type = ControlSettings.AnimationType;
 							if (Type == ERigControlAnimationType::AnimationChannel || Type == ERigControlAnimationType::VisualCue)
 							{
 								continue;
@@ -2244,10 +2249,9 @@ void SControlRigOutliner::HandleHierarchyModified(ERigHierarchyNotification InNo
 	
 	if(InNotification == ERigHierarchyNotification::ControlSettingChanged)
 	{
-		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element))
+		if(InSubject.ElementKey.Type == ERigElementType::Control)
 		{
-			const FRigElementKey Key = ControlElement->GetKey();
-			const FMultiRigData Data(ControlRig, Key);
+			const FMultiRigData Data(ControlRig, InSubject.ElementKey);
 
 			for (int32 RootIndex = 0; RootIndex < HierarchyTreeView->GetTreeView()->GetRootElements().Num(); ++RootIndex)
 			{

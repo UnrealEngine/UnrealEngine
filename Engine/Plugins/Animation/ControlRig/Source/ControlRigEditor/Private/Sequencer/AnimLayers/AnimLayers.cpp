@@ -2143,8 +2143,8 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 					Section->SetIsActive(false);
 				}
 
-
-				switch (ControlElement->Settings.ControlType)
+				const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+				switch (ControlType)
 				{
 
 				case ERigControlType::Float:
@@ -2193,7 +2193,7 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 					const bool bDoAllTransform = EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::AllTransform);
 					if (bDoAllTransform)
 					{
-						if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+						if (ControlType == ERigControlType::TransformNoScale)
 						{
 							int32 StartIndex = ChannelIndex;
 							int32 EndIndex = ChannelIndex + 5;
@@ -2286,7 +2286,7 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 							MovieSceneToolHelpers::MergeTwoSections<FMovieSceneFloatChannel>(BT, Range, TrackSections, Increment);
 
 						}
-						if (ControlElement->Settings.ControlType != ERigControlType::TransformNoScale)
+						if (ControlType != ERigControlType::TransformNoScale)
 						{
 							if (EnumHasAllFlags(BaseChannelMask, EMovieSceneTransformChannel::ScaleX)
 								&& EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::ScaleX))
@@ -3915,9 +3915,9 @@ void GetWorldTransformPercentageOfChange(int32 FrameStartIndex, int32 FrameEndIn
 //mute adjustment , calculate base curves
 //unmet adjustment, calculate modified curves
 
-bool ControlTypeValidForAdjustment(const FRigControlElement* ControlElement)
+bool ControlTypeValidForAdjustment(const ERigControlType ControlType)
 {
-	switch (ControlElement->Settings.ControlType)
+	switch (ControlType)
 	{
 		case ERigControlType::Position:
 		case ERigControlType::Rotator:
@@ -4030,6 +4030,8 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 				}
 				ControlKeys = RigHierarchy->SortKeys(ControlKeys);
 
+				const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
 				//for (const TPair<FName, TSharedPtr<FArrayOfTransforms>>& BasePair : BaseControlRigAndWorld.Value.ControlAndWorldTransforms)
 				for(const FRigElementKey& Key: ControlKeys)
 				{
@@ -4037,7 +4039,8 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 					{
 						if (FRigControlElement* ControlElement = ControlRig->FindControl(Key.Name))
 						{
-							if (ControlTypeValidForAdjustment(ControlElement) == false)
+							const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+							if (ControlTypeValidForAdjustment(ControlType) == false)
 							{
 								continue;
 							}
@@ -4107,7 +4110,8 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 									NT = NewTransform.AsTransform();;
 									Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
 									FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, NT, TransformType);
-									NT = Value.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+									const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+									NT = Value.GetAsTransform(ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
 									FEulerTransform EulerTransform(NT);;
 									UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
 

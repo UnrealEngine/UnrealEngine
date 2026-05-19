@@ -178,9 +178,9 @@ void GetControlsEligibleForShapes(const UControlRig* InControlRig, TArray<FRigCo
 		return;
 	}
 
-	OutControls = Hierarchy->GetFilteredElements<FRigControlElement>([](const FRigControlElement* ControlElement)
+	OutControls = Hierarchy->GetFilteredElements<FRigControlElement>([Hierarchy](const FRigControlElement* ControlElement)
 	{
-		const FRigControlSettings& ControlSettings = ControlElement->Settings;
+		const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 		return ControlSettings.SupportsShape() && IsSupportedControlType(ControlSettings.ControlType);
 	});
 }
@@ -249,10 +249,11 @@ void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement*
 	const FTransform Transform = InUpdateParams.Hierarchy->GetTransform(InControlElement, ERigTransformType::CurrentGlobal);
 	InShapeActor->SetActorTransform(Transform * InUpdateParams.ComponentTransform);
 
-	const FRigControlSettings& ControlSettings = InControlElement->Settings;
+	const FControlSettingsTopology& ControlSettings = InUpdateParams.Hierarchy->GetControlSettingsTopology(InControlElement);
+	const FRigControlShapeData& ControlShapeSettings = InUpdateParams.Hierarchy->GetControlSettingsShapeData(InControlElement);
 
 	// update visibility & color
-	bool bIsVisible = ControlSettings.IsVisible();
+	bool bIsVisible = ControlShapeSettings.IsVisible(ControlSettings);
 	if (const UModularRig* ModularRig = Cast<UModularRig>(InUpdateParams.ControlRig))
 	{
 		const FString ModuleName = InUpdateParams.Hierarchy->GetModuleName(InControlElement->GetKey());
@@ -292,10 +293,10 @@ void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement*
 
 	// update color
 	InShapeActor->SetShapeColor(InShapeActor->OverrideColor.A < SMALL_NUMBER ?
-		ControlSettings.ShapeColor : InShapeActor->OverrideColor);
+		ControlShapeSettings.ShapeColor : InShapeActor->OverrideColor);
 	
 	// update selectability
-	InShapeActor->SetSelectable( ControlSettings.IsSelectable(bRespectVisibilityForSelection) );
+	InShapeActor->SetSelectable(ControlSettings.IsSelectable(ControlShapeSettings.IsVisible(ControlSettings), bRespectVisibilityForSelection) );
 }
 	
 }

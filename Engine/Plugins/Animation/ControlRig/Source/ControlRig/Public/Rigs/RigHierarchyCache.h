@@ -166,7 +166,7 @@ public:
 
 private:
 
-	UE_API void Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion = INDEX_NONE);
+	UE_API void Set(const URigHierarchy* InHierarchy, const FRigBaseElement* InElement, int32 InTopologyHashVersion = INDEX_NONE);
 
 	UPROPERTY()
 	FRigElementKey Key;

@@ -425,7 +425,8 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 						continue;
 					}
 
-					const TArray<FRigElementKey>& DrivenKeys = ControlElement->Settings.DrivenControls;
+					const FControlSettingsData& ControlSettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+					const TArray<FRigElementKey>& DrivenKeys = ControlSettingsData.DrivenControls;
 					for (const FRigElementKey& DrivenKey : DrivenKeys)
 					{
 						if (FRigControlElement* DrivenControlElement = Hierarchy->Find<FRigControlElement>(DrivenKey))
@@ -605,7 +606,7 @@ UAnimDetailsProxyBase* UAnimDetailsProxyManager::GetOrCreateControlRigProxy(UCon
 	{
 		const FName ProxyName = ControlElement->GetKey().Name;
 
-		const FRigControlSettings& Settings = ControlElement->Settings;
+		const FControlSettingsTopology& Settings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
 		Proxy = NewProxyFromType(this, Settings.ControlType, Settings.ControlEnum, ProxyName);
 		if (!Proxy)
 		{

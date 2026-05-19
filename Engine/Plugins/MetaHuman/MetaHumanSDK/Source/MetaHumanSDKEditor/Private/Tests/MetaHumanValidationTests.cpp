@@ -1439,7 +1439,7 @@ bool FValidateMetaHumanCommand::Update()
 			URigHierarchy* FaceBoardRigHierarchy = FaceBoardControlRig->GetHierarchy();
 			TEST_NOT_NULL(GetTestName(TEXT("Face Board ControlRig RigHierarchy is valid")), FaceBoardRigHierarchy);
 
-			const TArray<FRigControlElement*> FaceBoardControls = FaceBoardRigHierarchy->GetControls();
+			const TArray<FRigControlElement*>& FaceBoardControls = FaceBoardRigHierarchy->GetControlElements();
 			TEST_FALSE(GetTestName(TEXT("Face Board ControlRig has controls")), FaceBoardControls.IsEmpty());
 
 			TSet<FString> GUIControls;
@@ -1472,14 +1472,16 @@ bool FValidateMetaHumanCommand::Update()
 				const FString PrimaryAxisTestName = FString::Format(TEXT("Face Board Control Rig Convert Primary Axis for Control '{0}'"), {GUIControlName});
 				TEST_TRUE(GetControlTestName(TEXT("Convert Primary Axis")), TestUtils::ConvertGUIHandleToControlRigAxis(GUIControlHandle, ExpectedPrimaryAxis));
 
-				const FRigControlElement* RigControlElement = *FoundControlElement;
-				if (RigControlElement->Settings.ControlType == ERigControlType::Float)
+				const FRigControlElement* RigControlElement = Cast<FRigControlElement>(*FoundControlElement);
+
+				const FControlSettingsTopology& RigControlElementSettings = FaceBoardRigHierarchy->GetControlSettingsTopology(RigControlElement);
+				if (RigControlElementSettings.ControlType == ERigControlType::Float)
 				{
-					TEST_EQUAL(GetControlTestName(TEXT("Primary Axis for Float Control")), ExpectedPrimaryAxis, RigControlElement->Settings.PrimaryAxis);
+					TEST_EQUAL(GetControlTestName(TEXT("Primary Axis for Float Control")), ExpectedPrimaryAxis, RigControlElementSettings.PrimaryAxis);
 				}
-				else if (RigControlElement->Settings.ControlType == ERigControlType::Vector2D)
+				else if (RigControlElementSettings.ControlType == ERigControlType::Vector2D)
 				{
-					TEST_EQUAL(GetControlTestName(TEXT("Primary Axis for Vector2D Control")), RigControlElement->Settings.PrimaryAxis, ERigControlAxis::Z);
+					TEST_EQUAL(GetControlTestName(TEXT("Primary Axis for Vector2D Control")), RigControlElementSettings.PrimaryAxis, ERigControlAxis::Z);
 
 					// if the control is a Vector2D, there must be another control in the DNA following this one with the handle .tx
 					const FString NextGUIControlFullName = FString::Format(TEXT("{0}.tx"), {GUIControlName});

@@ -170,7 +170,7 @@ FString FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(URigHierarchy* I
 				}
 				case ERigElementType::Control:
 				{
-					FLinearColor ShapeColor = Cast<FRigControlElement>(InElement)->Settings.ShapeColor; 
+					FLinearColor ShapeColor = InHierarchy->GetControlSettingsShapeData(Cast<FRigControlElement>(InElement)).ShapeColor;
 					ShapeColor.A = 1.f;
 					Color = ShapeColor;
 					break;

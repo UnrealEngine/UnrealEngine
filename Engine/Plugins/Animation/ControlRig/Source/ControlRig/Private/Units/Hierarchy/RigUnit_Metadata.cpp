@@ -311,7 +311,7 @@ FRigBaseMetadata* FRigDispatch_SetMetadata::FindOrAddMetadata(const FControlRigE
 		{
 			const FName Name = InContext.AdaptMetadataName(NameSpace, InName);
 			constexpr bool bNotify = true;
-			return InContext.Hierarchy->GetMetadataForElement(Element, Name, InType, bNotify);
+			return InContext.Hierarchy->FindOrCreateMetadataForElement(Element, Name, InType, bNotify);
 		}
 	}
 	return nullptr;
@@ -420,10 +420,10 @@ FRigUnit_RemoveMetadata_Execute()
 		if(FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
 			const FName LocalName = ExecuteContext.AdaptMetadataName(NameSpace, Name);
-			Removed = Element->RemoveMetadata(LocalName);
+			Removed = Hierarchy->RemoveMetadataForElement(Element, LocalName);
 			if(!Removed)
 			{
-				Removed = Element->RemoveMetadata(Name);
+				Removed = Hierarchy->RemoveMetadataForElement(Element, Name);
 			}
 		}
 	}
@@ -454,7 +454,7 @@ FRigUnit_RemoveAllMetadata_Execute()
 				{
 					if(MetadataName.ToString().StartsWith(ModulePrefix, ESearchCase::CaseSensitive))
 					{
-						if(Element->RemoveMetadata(MetadataName))
+						if(Hierarchy->RemoveMetadataForElement(Element, MetadataName))
 						{
 							Removed = true;
 						}
@@ -462,7 +462,7 @@ FRigUnit_RemoveAllMetadata_Execute()
 				}
 				return;
 			}
-			Removed = Element->RemoveAllMetadata();
+			Removed = Hierarchy->RemoveAllMetadataForElement(Element);
 		}
 	}
 }
@@ -482,10 +482,10 @@ FRigUnit_HasMetadata_Execute()
 		if(const FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
 			const FName LocalName = ExecuteContext.AdaptMetadataName(NameSpace, Name);
-			Found = Element->GetMetadata(LocalName, Type) != nullptr;
+			Found = Hierarchy->FindMetadataForElement(Element, LocalName, Type) != nullptr;
 			if(!Found)
 			{
-				Found = Element->GetMetadata(Name, Type) != nullptr;
+				Found = Hierarchy->FindMetadataForElement(Element, Name, Type) != nullptr;
 			}
 		}
 	}
@@ -502,14 +502,17 @@ FRigUnit_FindItemsWithMetadata_Execute()
 	}
 
 	const FName LocalName = ExecuteContext.AdaptMetadataName(NameSpace, Name);
-	Hierarchy->Traverse([&Items, Name, LocalName, Type](const FRigBaseElement* Element, bool& bContinue)
+	const FHierarchyElementsArray& Elements = Hierarchy->GetElements();
+	for (const FRigBaseElement* Element : Elements)
 	{
-		if(Element->GetMetadata(LocalName, Type) != nullptr)
+		if (Hierarchy->HasMetadata(Element))
 		{
-			Items.AddUnique(Element->GetKey());
+			if (Hierarchy->FindMetadataForElement(Element, LocalName, Type) != nullptr)
+			{
+				Items.AddUnique(Element->GetKey());
+			}
 		}
-		bContinue = true;
-	});
+	}
 }
 
 FRigUnit_GetMetadataTags_Execute()
@@ -526,7 +529,7 @@ FRigUnit_GetMetadataTags_Execute()
 	{
 		if(const FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
 				Tags = Md->GetValue();
 			}
@@ -546,13 +549,14 @@ FRigUnit_SetMetadataTag_Execute()
 	{
 		if(FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->SetupValidMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			constexpr bool bNotify = true;
+			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindOrCreateMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray, bNotify)))
 			{
-				const int32 LastIndex = Md->GetValue().Num(); 
+				const int32 LastIndex = Md->GetValue().Num();
 				const FName LocalTag = ExecuteContext.AdaptMetadataName(NameSpace, Tag);
 				if(Md->GetValue().AddUnique(LocalTag) == LastIndex)
 				{
-					Element->NotifyMetadataTagChanged(LocalTag, true);
+					Hierarchy->OnMetadataTagChanged(Element->GetKey(), LocalTag, true);
 				}
 			}
 		}
@@ -571,7 +575,8 @@ FRigUnit_SetMetadataTagArray_Execute()
 	{
 		if(FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->SetupValidMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			constexpr bool bNotify = true;
+			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindOrCreateMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray, bNotify)))
 			{
 				for(const FName& Tag : Tags)
 				{
@@ -579,7 +584,7 @@ FRigUnit_SetMetadataTagArray_Execute()
 					const FName LocalTag = ExecuteContext.AdaptMetadataName(NameSpace, Tag);
 					if(Md->GetValue().AddUnique(LocalTag) == LastIndex)
 					{
-						Element->NotifyMetadataTagChanged(LocalTag, true);
+						Hierarchy->OnMetadataTagChanged(Element->GetKey(), LocalTag, true);
 					}
 				}
 			}
@@ -600,13 +605,13 @@ FRigUnit_RemoveMetadataTag_Execute()
 	{
 		if(FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			if(FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
 				const FName LocalTag = ExecuteContext.AdaptMetadataName(NameSpace, Tag);
 				Removed = Md->GetValue().Remove(LocalTag) > 0;
 				if(Removed)
 				{
-					Element->NotifyMetadataTagChanged(LocalTag, false);
+					Hierarchy->OnMetadataTagChanged(Element->GetKey(), LocalTag, false);
 				}
 			}
 		}
@@ -627,7 +632,7 @@ FRigUnit_HasMetadataTag_Execute()
 	{
 		if(const FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
 				const FName LocalTag = ExecuteContext.AdaptMetadataName(NameSpace, Tag);
 				Found = Md->GetValue().Contains(LocalTag);
@@ -650,7 +655,7 @@ FRigUnit_HasMetadataTagArray_Execute()
 	{
 		if(const FRigBaseElement* Element = Hierarchy->Get(CachedIndex))
 		{
-			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+			if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
 				Found = true;
 				for(const FName& Tag : Tags)
@@ -669,26 +674,33 @@ FRigUnit_HasMetadataTagArray_Execute()
 
 FRigUnit_FindItemsWithMetadataTag_Execute()
 {
-	const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
-
 	Items.Reset();
+
+	const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	if (!Hierarchy)
 	{
 		return;
 	}
 
+	const FHierarchyElementsArray& Elements = Hierarchy->GetElements();
+	Items.Reserve(Elements.Num());
+
 	const FName LocalTag = ExecuteContext.AdaptMetadataName(NameSpace, Tag);
-	Hierarchy->Traverse([&Items, LocalTag](const FRigBaseElement* Element, bool& bContinue)
+
+	for (const FRigBaseElement* Element : Elements)
 	{
-		if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+		if (Hierarchy->HasMetadata(Element))
 		{
-			if(Md->GetValue().Contains(LocalTag))
+			if (const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
-				Items.AddUnique(Element->GetKey());
+				if (Md->GetValue().Contains(LocalTag))
+				{
+					Items.AddUnique(Element->GetKey());
+				}
 			}
 		}
-		bContinue = true;
-	});
+	}
+	Items.Shrink();
 }
 
 FRigUnit_FindItemsWithMetadataTagArray_Execute()
@@ -716,27 +728,30 @@ FRigUnit_FindItemsWithMetadataTagArray_Execute()
 		LocalTags = TArrayView<const FName>(AdaptedTags);
 	}
 	
-	Hierarchy->Traverse([&Items, LocalTags](const FRigBaseElement* Element, bool& bContinue)
+	const FHierarchyElementsArray& Elements = Hierarchy->GetElements();
+	for (const FRigBaseElement* Element : Elements)
 	{
-		if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+		if (Hierarchy->HasMetadata(Element))
 		{
-			bool bFoundAll = true;
-			for(const FName& Tag : LocalTags)
+			if (const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 			{
-				if(!Md->GetValue().Contains(Tag))
+				bool bFoundAll = true;
+				for (const FName& Tag : LocalTags)
 				{
-					bFoundAll = false;
-					break;
+					if (!Md->GetValue().Contains(Tag))
+					{
+						bFoundAll = false;
+						break;
+					}
+				}
+
+				if (bFoundAll)
+				{
+					Items.AddUnique(Element->GetKey());
 				}
 			}
-
-			if(bFoundAll)
-			{
-				Items.AddUnique(Element->GetKey());
-			}
 		}
-		bContinue = true;
-	});
+	}
 }
 
 FRigUnit_FilterItemsByMetadataTags_Execute()
@@ -775,7 +790,7 @@ FRigUnit_FilterItemsByMetadataTags_Execute()
 		{
 			if(const FRigBaseElement* Element = Hierarchy->Get(CachedIndices[Index]))
 			{
-				if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+				if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 				{
 					if(Inclusive)
 					{
@@ -850,8 +865,8 @@ FRigBaseMetadata* FRigDispatch_GetModuleMetadata::FindMetadata(const FRigVMExten
 	else if(ExecuteContext.IsRigModule())
 	{
 		// we are not in a rig module - but we still want to store the metadata for testing.
-		const TArray<FRigConnectorElement*> Connectors = ExecuteContext.Hierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : Connectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = ExecuteContext.Hierarchy->GetConnectorElements();
+		for(const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			if(Connector->IsPrimary())
 			{
@@ -971,19 +986,19 @@ FRigBaseMetadata* FRigDispatch_SetModuleMetadata::FindOrAddMetadata(const FContr
 	{
 		if(const FRigConnectorElement* PrimaryConnector = ModuleInstance->FindPrimaryConnector())
 		{
-			return InContext.Hierarchy->GetMetadataForElement(const_cast<FRigConnectorElement*>(PrimaryConnector), InName, InType, bNotify);
+			return InContext.Hierarchy->FindOrCreateMetadataForElement(const_cast<FRigConnectorElement*>(PrimaryConnector), InName, InType, bNotify);
 		}
 	}
 	else if(InContext.IsRigModule())
 	{
 		// we are not in a rig module - but we still want to store the metadata for testing.
-		const TArray<FRigConnectorElement*> Connectors = InContext.Hierarchy->GetConnectors();
-		for(const FRigConnectorElement* Connector : Connectors)
+		const TArray<FRigConnectorElement*>& ConnectorElements = InContext.Hierarchy->GetConnectorElements();
+		for (const FRigConnectorElement* Connector : ConnectorElements)
 		{
 			if(Connector->IsPrimary())
 			{
 				const FName Name = InContext.AdaptMetadataName(InNameSpace, InName);
-				return InContext.Hierarchy->GetMetadataForElement(const_cast<FRigConnectorElement*>(Connector), Name, InType, bNotify);
+				return InContext.Hierarchy->FindOrCreateMetadataForElement(const_cast<FRigConnectorElement*>(Connector), Name, InType, bNotify);
 			}
 		}
 	}

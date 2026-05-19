@@ -35,7 +35,7 @@ FControlRigToMirrorItems::FControlRigToMirrorItems(const UControlRig* InControlR
 			if (const UControlRigPoseMirrorSettings* Settings = GetDefault<UControlRigPoseMirrorSettings>())
 			{
 				FTransform GlobalTransform;
-				TArray<FRigControlElement*> CurrentControls = ControlRig->AvailableControls();
+				TConstArrayView<FRigControlElement*> CurrentControls = ControlRig->GetAvailableControls();
 				for (FRigControlElement* ControlElement : CurrentControls)
 				{
 					if (Hierarchy->IsAnimatable(ControlElement))
@@ -123,7 +123,7 @@ void FControlRigPoseMirrorTable::SetUpMirrorTable(const UControlRig* ControlRig)
 	{
 		FMatchedControls CurrentMatchedControls;
 		//first try by name matching
-		TArray<FRigControlElement*> CurrentControls = ControlRig->AvailableControls();
+		TConstArrayView<FRigControlElement*> CurrentControls = ControlRig->GetAvailableControls();
 		if (UAnimationSettings* AnimSettings = UAnimationSettings::Get())
 		{
 			for (FRigControlElement* ControlElement : CurrentControls)

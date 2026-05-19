@@ -818,7 +818,8 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 							{
 								if (FRigControlElement* ControlElement = ControlRig->FindControl(SelectedRigElement.Name))
 								{
-									switch (ControlElement->Settings.ControlType)
+									const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+									switch (ControlType)
 									{
 									case ERigControlType::Float:
 									case ERigControlType::Integer:
@@ -1035,7 +1036,8 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					{
 						if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement))
 						{
-							if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
+							const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if(ControlElementSettings.AnimationType != ERigControlAnimationType::AnimationControl)
 							{
 								return true;
 							}
@@ -1893,7 +1895,7 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 	if (Click.IsShiftDown() ==false && Click.IsControlDown() == false)
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
-		ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+		ClearRigElementSelection((uint32)ERigElementType::All);
 	}
 
 	const UControlRigEditModeSettings* Settings = GetSettings();
@@ -2091,10 +2093,12 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						TArray<FRigBoneElement*> Bones = Hierarchy->GetBones();
+						const TArray<FRigBoneElement*>& Bones = Hierarchy->GetBoneElements();
 						for(int32 Index = 0; Index < Bones.Num(); Index++)
 						{
-							const int32 BoneIndex = Bones[Index]->GetIndex();
+							const FRigBoneElement* Bone = Cast<FRigBoneElement>(Bones[Index]);
+
+							const int32 BoneIndex = Bone->GetIndex();
 							const TArray<int32> Children = Hierarchy->GetChildren(BoneIndex);
 
 							const FVector Start = Hierarchy->GetGlobalTransform(BoneIndex).GetLocation();
@@ -2102,7 +2106,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							if(InFrustum.IntersectSphere(Start, 0.1f * BoneRadius))
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bones[Index]->GetFName(), true);
+								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), true);
 								continue;
 							}
 
@@ -2129,7 +2133,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 									{
 										bSomethingSelected = true;
 										bSelectedBone = true;
-										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bones[Index]->GetFName(), true);
+										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), true);
 										break;
 									}
 									Position += Step;
@@ -2154,7 +2158,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						TArray<FRigNullElement*> Nulls = Hierarchy->GetNulls();
+						const TArray<FRigNullElement*>& Nulls = Hierarchy->GetNullElements();
 						for(int32 Index = 0; Index < Nulls.Num(); Index++)
 						{
 							const int32 NullIndex = Nulls[Index]->GetIndex();
@@ -2192,7 +2196,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 
 void FControlRigEditMode::SelectNone()
 {
-	ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+	ClearRigElementSelection((uint32)ERigElementType::All);
 
 	FEdMode::SelectNone();
 }
@@ -2630,7 +2634,7 @@ void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
 		if (URigHierarchyController* Controller = GetController(RuntimeRigPtr.Get()))
 		{
 			constexpr bool bSetupUndo = true;
-			Controller->ClearSelection(bSetupUndo);
+			Controller->ClearSelection((ERigElementType)InTypes, bSetupUndo);
 		}
 	}
 }
@@ -2788,7 +2792,7 @@ bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* In
 			
 		return Hierarchy->HasAnythingSelectedByPredicate([InTypes](const FRigElementKey& InSelectedKey)
 		{
-			return FRigElementTypeHelper::DoesHave(InTypes, InSelectedKey.Type);
+			return ((uint32)InSelectedKey.Type & InTypes) != 0;
 		});
 	}
 	if (InControlRig == nullptr && GetControlRigs().Num() > 0)
@@ -2798,7 +2802,7 @@ bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* In
 	const TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
 	for (const FRigElementKey& Ele : SelectedRigElements)
 	{
-		if (FRigElementTypeHelper::DoesHave(InTypes, Ele.Type))
+		if (((uint32)Ele.Type & InTypes) != 0)
 		{
 			return true;
 		}
@@ -3396,7 +3400,7 @@ void FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
 
 bool FControlRigEditMode::IsControlSelected(const bool bUseShapes) const
 {
-	static constexpr uint32 ControlType = static_cast<uint32>(ERigElementType::Control);
+	static constexpr uint32 ControlType = (uint32)ERigElementType::Control;
 	
 	if (bUseShapes)
 	{
@@ -3456,7 +3460,7 @@ void FControlRigEditMode::ClearSelection()
 	const bool bShouldActuallyTransact = !AreEditingControlRigDirectly() && !GIsTransacting;
 	const FScopedTransaction ScopedTransaction(LOCTEXT("AnimMode_ClearSelectionTransaction", "Clear Selection"), bShouldActuallyTransact);
 	
-	ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
+	ClearRigElementSelection((uint32)ERigElementType::All);
 	
 	if (GEditor)
 	{
@@ -4085,8 +4089,9 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		ControlsInteracting.SetNum(0);
 		for (const FRigControlElement* Control : Controls)
 		{
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
 			// For additive rigs, ignore boolean controls
-			if (ControlRig->IsAdditive() && Control->Settings.ControlType == ERigControlType::Bool)
+			if (ControlRig->IsAdditive() && ControlElementSettings.ControlType == ERigControlType::Bool)
 			{
 				continue;
 			}
@@ -4095,7 +4100,7 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 				continue;
 			}
 			ControlsToReset.Add(Control->GetKey());
-			if(Control->Settings.AnimationType == ERigControlAnimationType::AnimationControl ||
+			if(ControlElementSettings.AnimationType == ERigControlAnimationType::AnimationControl ||
 				Control->IsAnimationChannel())
 			{
 				ControlsInteracting.Add(Control->GetKey());
@@ -4123,11 +4128,15 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		if (ElementToReset.Type == ERigElementType::Control)
 		{
 			ControlElement = ControlRig->FindControl(ElementToReset.Name);
-			if (ControlElement->Settings.bIsTransientControl)
+			if (ControlElement)
 			{
-				if(UControlRig::GetNodeNameFromTransientControl(ControlElement->GetKey()).IsEmpty())
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
-					ControlElement = nullptr;
+					if(UControlRig::GetNodeNameFromTransientControl(ControlElement->GetKey()).IsEmpty())
+					{
+						ControlElement = nullptr;
+					}
 				}
 			}
 		}
@@ -4140,8 +4149,10 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		}
 		if (ControlElement)
 		{
-			const FVector InitialAngles = Hierarchy->GetControlPreferredEulerAngles(ControlElement, ControlElement->Settings.PreferredRotationOrder, true);
-			Hierarchy->SetControlPreferredEulerAngles(ControlElement, InitialAngles, ControlElement->Settings.PreferredRotationOrder);
+			const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
+			const FVector InitialAngles = Hierarchy->GetControlPreferredEulerAngles(ControlElement, ControlSettings.PreferredRotationOrder, true);
+			Hierarchy->SetControlPreferredEulerAngles(ControlElement, InitialAngles, ControlSettings.PreferredRotationOrder);
 			ControlRig->SetControlLocalTransform(ElementToReset.Name, InitialLocalTransform, true, Context, true, true);
 
 			NotifyDrivenControls(ControlRig, ElementToReset, Context);
@@ -4178,10 +4189,14 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 			if (ElementToReset.IsTypeOf(ERigElementType::Control))
 			{
 				FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-				if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+				if (ControlElement)
 				{
-					FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ElementToReset);
-					GlobalTransforms.Emplace(ElementToReset, GlobalTransform);
+					const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if (!ControlSettings.bIsTransientControl)
+					{
+						FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ElementToReset);
+						GlobalTransforms.Emplace(ElementToReset, GlobalTransform);
+					}
 				}
 				NotifyDrivenControls(ControlRig, ElementToReset,Context);
 			}
@@ -4199,9 +4214,13 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 				if (ElementToReset.IsTypeOf(ERigElementType::Control))
 				{
 					FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-					if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+					if (ControlElement)
 					{
-						Hierarchy->SwitchToParent(ElementToReset, *SpaceKey);
+						const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if (!ControlSettings.bIsTransientControl)
+						{
+							Hierarchy->SwitchToParent(ElementToReset, *SpaceKey);
+						}
 					}
 				}
 				else
@@ -4226,11 +4245,15 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 					if (ElementToReset.IsTypeOf(ERigElementType::Control))
 					{
 						FRigControlElement* ControlElement = ControlRig->FindControl(ElementToReset.Name);
-						if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+						if (ControlElement)
 						{
-							ControlRig->SetControlGlobalTransform(ElementToReset.Name, *GlobalTransform, bNotify, DefaultContext, bSetupUndo, bNoPython, bFixEuler);
-							ControlRig->Evaluate_AnyThread();
-							NotifyDrivenControls(ControlRig, ElementToReset, Context);
+							const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if (!ControlSettings.bIsTransientControl)
+							{
+								ControlRig->SetControlGlobalTransform(ElementToReset.Name, *GlobalTransform, bNotify, DefaultContext, bSetupUndo, bNoPython, bFixEuler);
+								ControlRig->Evaluate_AnyThread();
+								NotifyDrivenControls(ControlRig, ElementToReset, Context);
+							}
 						}
 					}
 					else
@@ -4244,10 +4267,13 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		//send notifies
 		for (const FRigElementKey& ControlToReset : ControlsToReset)
 		{
-			FRigControlElement* ControlElement = ControlRig->FindControl(ControlToReset.Name);
-			if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlToReset.Name))
 			{
-				ControlRig->ControlModified().Broadcast(ControlRig, ControlElement, EControlRigSetKey::DoNotCare);
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if (!ControlSettings.bIsTransientControl)
+				{
+					ControlRig->ControlModified().Broadcast(ControlRig, ControlElement, EControlRigSetKey::DoNotCare);
+				}
 			}
 		}
 	}
@@ -4813,7 +4839,8 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 		if (ShapeActor && ControlElement)
 		{
 			const FTransform ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
 			{
 				const FTransform& MeshTransform = ShapeDef->Transform;
 				if (UObject* ShapeProxy = ShapeDef->GetShapeProxy())
@@ -4945,19 +4972,20 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 	TArray<const FControlRigShapeDefinition*> ShapeDefinitions;
 	for (FRigControlElement* ControlElement : Controls)
 	{
-		const FRigControlSettings& ControlSettings = ControlElement->Settings;
+		const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+		const FRigControlShapeData& ControlShapeSettings = Hierarchy->GetControlSettingsShapeData(ControlElement);
 		
 		FControlShapeActorCreationParam Param;
 		Param.ManipObj = InControlRig;
 		Param.ControlRigIndex = ControlRigIndex;
 		Param.ControlRig = InControlRig;
 		Param.ControlName = ControlElement->GetFName();
-		Param.ShapeName = ControlSettings.ShapeName;
+		Param.ShapeName = ControlShapeSettings.ShapeName;
 		Param.SpawnTransform = InControlRig->GetControlGlobalTransform(ControlElement->GetFName());
 		Param.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
-		Param.bSelectable = ControlSettings.IsSelectable(false);
+		Param.bSelectable = ControlElementSettings.IsSelectable(ControlShapeSettings.IsVisible(ControlElementSettings), false);
 
-		const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap);
+		const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap);
 		if (ShapeDef)
 		{
 			Param.MeshTransform = ShapeDef->Transform;
@@ -4985,7 +5013,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 			Param.PostSetupFunction = ShapeDef->PostSetupFunction;
 		}
 
-		Param.Color = ControlSettings.ShapeColor;
+		Param.Color = ControlShapeSettings.ShapeColor;
 
 		// create a new shape actor that will represent that control in the editor
 		AControlRigShapeActor* NewShapeActor = FControlRigShapeHelper::CreateDefaultShapeActor(WorldPtr, Param);
@@ -5146,7 +5174,7 @@ namespace UE::Private
 
 bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
 {
-    if (!FRigElementTypeHelper::DoesHave(FControlRigEditMode::ValidControlTypeMask(), InSelectedKey.Type))
+    if (((uint32)InSelectedKey.Type & FControlRigEditMode::ValidControlTypeMask()) == 0)
     {
     	return false;
     }
@@ -5157,8 +5185,9 @@ bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const F
     	return false;
     }
     
+	const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
 	constexpr bool bRespectVisibility = false;
-    return ControlElement->Settings.IsSelectable(bRespectVisibility);
+    return ControlElementSettings.IsSelectable(InHierarchy->GetControlSettingsShapeData(ControlElement).IsVisible(ControlElementSettings), bRespectVisibility);
 }
 	
 }
@@ -5234,9 +5263,6 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 }
 void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	if(bSuspendHierarchyNotifs)
 	{
 		return;
@@ -5244,17 +5270,23 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 
 	// Recreate shape actors when the hierarchy is reset, even when the element is null.
 	// This handles cases where another rig is compiled and somehow affects the shape actors of this rig.
-	if (InNotif == ERigHierarchyNotification::HierarchyReset)
+	if (InNotif == ERigHierarchyNotification::HierarchyReset && !InHierarchy->IsCopyingHierarchy())
 	{
 		RequestToRecreateControlShapeActors();
 	}
 
-	if (!InElement)
+	// CopyHierarchy suppresses HierarchyReset recreation (IsCopyingHierarchy()=true above);
+	// recreate here so shape actors are refreshed after every copy-triggered reset.
+	if (InNotif == ERigHierarchyNotification::HierarchyCopied)
+	{
+		RequestToRecreateControlShapeActors();
+	}
+
+	if (!InSubject.ElementKey.IsValid())
 	{
 		return;
 	}
 
-	check(InElement);
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementAdded:
@@ -5270,12 +5302,12 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ControlSettingChanged:
 		case ERigHierarchyNotification::ControlVisibilityChanged:
 		case ERigHierarchyNotification::ControlShapeTransformChanged:
-		{			
-			const FRigElementKey Key = InElement->GetKey();
+		{
+			const FRigElementKey& Key = InSubject.ElementKey;
 			UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 			if (Key.Type == ERigElementType::Control)
 			{
-				if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+				if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(Key))
 				{
 					if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,Key.Name))
 					{
@@ -5304,7 +5336,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 				// we re-select the control. during deselection we recover the previously set driven list
 				// and then select the control again with the up2date list. this makes sure that the tracks
 				// are correctly selected in sequencer to match what the proxy control is driving.
-				if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InElement->GetKey()))
+				if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 				{
 					const UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 					const UAnimDetailsSelection* Selection = AnimDetailsProxyManager ? AnimDetailsProxyManager->GetAnimDetailsSelection() : nullptr;
@@ -5316,11 +5348,12 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						{
 							const FRigElementKey Key = ControlElement->GetKey();
 							{
+								FControlSettingsData& ControlSettingsData = InHierarchy->GetControlSettingsData(ControlElement);
 								// Restore the previously selected driven elements
 								// so that we can deselect them accordingly.
 								TGuardValue<TArray<FRigElementKey>> DrivenGuard(
-									ControlElement->Settings.DrivenControls,
-									ControlElement->Settings.PreviouslyDrivenControls);
+									ControlSettingsData.DrivenControls,
+									ControlSettingsData.PreviouslyDrivenControls);
 								
 								Controller->DeselectElement(Key);
 							}
@@ -5336,9 +5369,9 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ElementSelected:
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			const FRigElementKey Key = InElement->GetKey();
+			const FRigElementKey& Key = InSubject.ElementKey;
 
-			switch (InElement->GetType())
+			switch (Key.Type)
 			{
 				case ERigElementType::Bone:
             	case ERigElementType::Null:
@@ -5386,7 +5419,8 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						{
 							const UControlRigEditModeSettings* Settings = GetSettings();
 
-							const TArray<FRigElementKey>& DrivenKeys = ControlElement->Settings.DrivenControls;
+							const FControlSettingsData& ControlSettingsData = ControlRig->GetHierarchy()->GetControlSettingsData(ControlElement);
+							const TArray<FRigElementKey>& DrivenKeys = ControlSettingsData.DrivenControls;
 							for(const FRigElementKey& DrivenKey : DrivenKeys)
 							{
 								if (FRigControlElement* DrivenControl = ControlRig->GetHierarchy()->Find<FRigControlElement>(DrivenKey))
@@ -5465,21 +5499,9 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 		return;
 	}
 	
-	FRigElementKey ElementKey;
-	FRigComponentKey ComponentKey;
-	if(InSubject.Element)
-	{
-		ElementKey = InSubject.Element->GetKey();
-	}
-	else if(InSubject.Component)
-	{
-		ElementKey = InSubject.Component->GetElementKey();
-		ComponentKey = InSubject.Component->GetKey();
-	}
-
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, ElementKey, ComponentKey]()
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, InNotif, WeakHierarchy, ElementKey = InSubject.ElementKey, ComponentKey = InSubject.ComponentKey]()
 	{
 		if(!WeakHierarchy.IsValid())
 		{
@@ -5523,17 +5545,17 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 	bIsConstructionEventRunning = false;
 
 	const int32 RigIndex = RuntimeControlRigs.Find(InRig);
-	if(!LastHierarchyHash.IsValidIndex(RigIndex) || !LastShapeLibraryHash.IsValidIndex(RigIndex))
+	if(!LastHierarchyVersions.IsValidIndex(RigIndex) || !LastShapeLibraryHash.IsValidIndex(RigIndex))
 	{
 		return;
 	}
 	
-	const int32 HierarchyHash = InRig->GetHierarchy()->GetTopologyHash(false, true);
+	const uint32 HierarchyVersion = InRig->GetHierarchy()->GetTopologyVersion();
 	const int32 ShapeLibraryHash = InRig->GetShapeLibraryHash();
-	if((LastHierarchyHash[RigIndex] != HierarchyHash) ||
+	if((LastHierarchyVersions[RigIndex] != HierarchyVersion) ||
 		(LastShapeLibraryHash[RigIndex] != ShapeLibraryHash))
 	{
-		LastHierarchyHash[RigIndex] = HierarchyHash;
+		LastHierarchyVersions[RigIndex] = HierarchyVersion;
 		LastShapeLibraryHash[RigIndex] = ShapeLibraryHash;
 
 		auto Task = [this, InRig]()
@@ -5607,7 +5629,9 @@ bool FControlRigEditMode::CanChangeControlShapeTransform()
 						// only enable for a Control with Gizmo enabled and visible
 						if (FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>(SelectedRigElements[0]))
 						{
-							if (ControlElement->Settings.IsVisible())
+							const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+							const FRigControlShapeData& ControlShapeSettings = ControlRig->GetHierarchy()->GetControlSettingsShapeData(ControlElement);
+							if (ControlShapeSettings.IsVisible(ControlElementSettings))
 							{
 								if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,SelectedRigElements[0].Name))
 								{
@@ -6093,10 +6117,11 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 			Context.SetKey = EControlRigSetKey::Never;
 		}
 
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
 		FTransform TransformSpace = FTransform::Identity; 
 		if (bCalcLocal && InOutLocal)
 		{
-			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 			*InOutLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
 
 			switch (InTransformContext.Space)
@@ -6146,7 +6171,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		const UWorld* World = ControlRig->GetWorld();
 		const bool bPrintPythonCommands = World ? World->IsPreviewWorld() : false;
 
-		const bool bIsTransientControl = ControlElement ? ControlElement->Settings.bIsTransientControl : false;
+		const bool bIsTransientControl = ControlElement ? Hierarchy->GetControlSettingsTopology(ControlElement).bIsTransientControl : false;
 
 		// if we are operating on a PIE instance which is playing we need to reapply the input pose
 		// since the hierarchy will also have been brought into the solved pose. by reapplying the
@@ -6288,7 +6313,8 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 
 	FTransform MeshTransform = FTransform::Identity;
 	FTransform ShapeTransform = CurrentLocalShapeTransform;
-	if (const FControlRigShapeDefinition* Gizmo = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ControlRig->GetShapeLibraries(), ControlRig->ShapeLibraryNameMap))
+	const FRigControlShapeData& ControlShapeSettings = Hierarchy->GetControlSettingsShapeData(ControlElement);
+	if (const FControlRigShapeDefinition* Gizmo = UControlRigShapeLibrary::GetShapeByName(ControlShapeSettings.ShapeName, ControlRig->GetShapeLibraries(), ControlRig->ShapeLibraryNameMap))
 	{
 		MeshTransform = Gizmo->Transform;
 	}
@@ -6311,7 +6337,8 @@ bool FControlRigEditMode::ModeSupportedByShapeActor(const AControlRigShapeActor*
 				return true;
 			}
 
-			return ControlRigEditMode::Shapes::IsModeSupported(ControlElement->Settings.ControlType, InMode);
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			return ControlRigEditMode::Shapes::IsModeSupported(ControlElementSettings.ControlType, InMode);
 		}
 	}
 	return false;
@@ -6354,7 +6381,7 @@ AControlRigShapeActor* FControlRigEditMode::GetControlShapeFromControlName(UCont
 void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 {
 	RuntimeControlRigs.AddUnique(InControlRig);
-	LastHierarchyHash.Add(INDEX_NONE);
+	LastHierarchyVersions.Add(TNumericLimits<uint32>::Max());
 	LastShapeLibraryHash.Add(INDEX_NONE);
 
 	InControlRig->SetControlsVisible(true);
@@ -6456,9 +6483,9 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 	{
 		RuntimeControlRigs.RemoveAt(Index);
 	}
-	if (LastHierarchyHash.IsValidIndex(Index))
+	if (LastHierarchyVersions.IsValidIndex(Index))
 	{
-		LastHierarchyHash.RemoveAt(Index);
+		LastHierarchyVersions.RemoveAt(Index);
 	}
 	if (LastShapeLibraryHash.IsValidIndex(Index))
 	{
@@ -6849,7 +6876,8 @@ void FControlRigEditMode::NotifyDrivenControls(UControlRig* InControlRig, const 
 			FRigControlModifiedContext Context(InContext);
 			Context.EventName = FRigUnit_BeginExecution::EventName;
 
-			for(const FRigElementKey& DrivenKey : ControlElement->Settings.DrivenControls)
+			const FControlSettingsData& ControlSettingsData = InControlRig->GetHierarchy()->GetControlSettingsData(ControlElement);
+			for(const FRigElementKey& DrivenKey : ControlSettingsData.DrivenControls)
 			{
 				if(DrivenKey.Type == ERigElementType::Control)
 				{

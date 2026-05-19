@@ -105,7 +105,10 @@ FText SControlRigShapeNameList::GetNameListText() const
 		const int32 ControlIndex = Blueprint->GetHierarchy()->GetIndex(ControlKeys[KeyIndex]);
 		if (ControlIndex != INDEX_NONE)
 		{
-			const FName ShapeName = Blueprint->GetHierarchy()->GetChecked<FRigControlElement>(ControlIndex)->Settings.ShapeName; 
+			URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
+			const FRigControlElement* ControlElement = Hierarchy->GetChecked<FRigControlElement>(ControlIndex);
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			const FName ShapeName = ControlShapeData.ShapeName;
 			if(KeyIndex == 0)
 			{
 				Text = FText::FromName(ShapeName);
@@ -135,13 +138,14 @@ void SControlRigShapeNameList::SetNameListText(const FText& NewTypeInValue, ETex
 			URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
 
 			FRigControlElement* ControlElement = Hierarchy->Get<FRigControlElement>(ControlIndex);
-			if ((ControlElement != nullptr) && (ControlElement->Settings.ShapeName != NewName))
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+			if ((ControlElement != nullptr) && (ControlShapeData.ShapeName != NewName))
 			{
 				Hierarchy->Modify();
 
-				FRigControlSettings Settings = ControlElement->Settings;
+				FRigControlSettings Settings = Hierarchy->MakeControlSettings(ControlElement);
 				Settings.ShapeName = NewName;
-				Hierarchy->SetControlSettings(ControlElement, Settings, true, true, true);
+				Hierarchy->SetElementControlSettings(ControlElement, Settings, true, true, true);
 			}
 		}
 	}

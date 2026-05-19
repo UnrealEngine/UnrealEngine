@@ -946,10 +946,11 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 			{
 				return;
 			}
-				
-			if (ControlElement->Settings.ControlType != ERigControlType::Transform &&
-				ControlElement->Settings.ControlType != ERigControlType::TransformNoScale &&
-				ControlElement->Settings.ControlType != ERigControlType::EulerTransform)
+
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (ControlElementSettings.ControlType != ERigControlType::Transform &&
+				ControlElementSettings.ControlType != ERigControlType::TransformNoScale &&
+				ControlElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
 				return;
 			}
@@ -1010,25 +1011,26 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 				return;
 			}
 			
-			const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element); 
-			if(ControlElement == nullptr)
+			// Filter: only Control elements have trails. Use ElementKey (not Subject.Element)
+			// because destructive notifications may fire with the element already freed.
+			if (InSubject.ElementKey.Type != ERigElementType::Control)
 			{
 				return;
 			}
-			
+
 			if(InNotif == ERigHierarchyNotification::ElementRemoved)
 			{
-				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(ControlElement->GetFName())) // We only care about controls
+				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(InSubject.ElementKey.Name))
 				{
 					return;
 				}
-				
-				const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[ControlElement->GetFName()];
+
+				const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[InSubject.ElementKey.Name];
 				RemoveTrail(TrailGuid);
 			}
             else if(InNotif == ERigHierarchyNotification::ElementRenamed)
             {
-            	const FName OldName = InHierarchy->GetPreviousName(ControlElement->GetKey());
+            	const FName OldName = InHierarchy->GetPreviousName(InSubject.ElementKey);
 
             	if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(OldName))
 				{
@@ -1037,7 +1039,7 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 
 				const FGuid TempTrailGuid = ControlsTracked[ControlRig].NameToTrail[OldName];
 				ControlsTracked[ControlRig].NameToTrail.Remove(OldName);
-				ControlsTracked[ControlRig].NameToTrail.Add(ControlElement->GetFName(), TempTrailGuid);
+				ControlsTracked[ControlRig].NameToTrail.Add(InSubject.ElementKey.Name, TempTrailGuid);
             }
         }
     );

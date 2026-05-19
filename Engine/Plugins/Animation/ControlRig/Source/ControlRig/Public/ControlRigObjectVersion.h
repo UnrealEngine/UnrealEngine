@@ -141,6 +141,11 @@ struct FControlRigObjectVersion
 
 		// Overrides now only store the hash for validation, not the size since size can change without changing the payload (containers), also starts including hash for maps and sets
 		OverridesStoreLeafPropertyHashOnly,
+		// New settings struct for sockets
+		RigHierarchySocketSettings,
+
+		// Split between topology and data
+		RigHierarchyTopology,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

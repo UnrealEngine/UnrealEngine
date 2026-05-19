@@ -614,9 +614,10 @@ private:
 					{
 						if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 						{
-							if(ControlElement->Settings.LimitEnabled.Num() == 1)
+							const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							if(ControlElementSettings.LimitEnabled.Num() == 1)
 							{
-								const bool Value = ControlElement->Settings.LimitEnabled[0].GetForValueType(ValueType);
+								const bool Value = ControlElementSettings.LimitEnabled[0].GetForValueType(ValueType);
 								if(FirstValue.IsSet())
 								{
 									if(FirstValue.GetValue() != Value)
@@ -653,11 +654,12 @@ private:
 					{
 						if(FRigControlElement* ControlElement = HierarchyToChange->Find<FRigControlElement>(Key))
 						{
-							if(ControlElement->Settings.LimitEnabled.Num() == 1)
+							FRigControlSettings ControlElementSettings = HierarchyToChange->MakeControlSettings(ControlElement);
+							if(ControlElementSettings.LimitEnabled.Num() == 1)
 							{
 								HierarchyToChange->Modify();
-								ControlElement->Settings.LimitEnabled[0].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
-								HierarchyToChange->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+								ControlElementSettings.LimitEnabled[0].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
+								HierarchyToChange->SetElementControlSettings(ControlElement, ControlElementSettings, true, true, true);
 							}
 						}
 					}

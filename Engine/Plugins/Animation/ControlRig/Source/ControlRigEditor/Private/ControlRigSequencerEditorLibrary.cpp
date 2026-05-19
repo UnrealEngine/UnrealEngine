@@ -1080,7 +1080,6 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 				{
 					if (FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control))))
 					{
-
 						TArray<FFrameNumber> Frames;
 						ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
 
@@ -1115,7 +1114,8 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 
 							constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 							FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, TransformType);
-							GlobalTransform = Value.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+							const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+							GlobalTransform = Value.GetAsTransform(ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
 							FEulerTransform EulerTransform(GlobalTransform);
 							UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
 						}
@@ -1801,7 +1801,8 @@ static void StoreControlRigTransforms(UControlRig* ControlRig, int32 CurrentFram
 				{
 					if (ControlRig->IsAdditive())
 					{
-						FTransform Transform = ControlRig->GetControlValue(Value.CachedElement, ERigControlValueType::Current).GetAsTransform(Value.CachedElement->Settings.ControlType, Value.CachedElement->Settings.PrimaryAxis);
+						const FControlSettingsTopology& CachedElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Value.CachedElement);
+						FTransform Transform = ControlRig->GetControlValue(Value.CachedElement, ERigControlValueType::Current).GetAsTransform(CachedElementSettings.ControlType, CachedElementSettings.PrimaryAxis);
 						Value.Transforms[CurrentFrame] = Transform;
 					}
 					else
@@ -2080,20 +2081,20 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 			
 			if (ArrayOfCRTransforms.CachedElement)
 			{
+				const FControlSettingsTopology& CachedElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ArrayOfCRTransforms.CachedElement);
 				if (Space == EControlRigTransformSpace::Global)
 				{
 					//todo create function that uses index or element directly
 
 					FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ArrayOfCRTransforms.ControlName, Transform, TransformType);
-					Transform = Value.GetAsTransform(ArrayOfCRTransforms.CachedElement->Settings.ControlType, ArrayOfCRTransforms.CachedElement->Settings.PrimaryAxis);
+					Transform = Value.GetAsTransform(CachedElementSettings.ControlType, CachedElementSettings.PrimaryAxis);
 					FEulerTransform EulerTransform(Transform);
 					UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ArrayOfCRTransforms.CachedElement, CRContext);
-
 				}
 				else
 				{
 					FRigControlValue Value;
-					Value.SetFromTransform(Transform, ArrayOfCRTransforms.CachedElement->Settings.ControlType, ArrayOfCRTransforms.CachedElement->Settings.PrimaryAxis);
+					Value.SetFromTransform(Transform, CachedElementSettings.ControlType, CachedElementSettings.PrimaryAxis);
 
 					ControlRig->SetControlValue(ArrayOfCRTransforms.ControlName, Value, bNotify, CRContext, bSetupUndo, false /*bPrintPython not defined!*/, bFixEulerFlips);
 				}
@@ -2216,7 +2217,8 @@ float UControlRigSequencerEditorLibrary::GetLocalControlRigFloat(ULevelSequence*
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Float && Element->Settings.ControlType != ERigControlType::ScaleFloat)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Float && ElementSettings.ControlType != ERigControlType::ScaleFloat)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2240,7 +2242,8 @@ TArray<float> UControlRigSequencerEditorLibrary::GetLocalControlRigFloats(ULevel
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Float && Element->Settings.ControlType != ERigControlType::ScaleFloat)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Float && ElementSettings.ControlType != ERigControlType::ScaleFloat)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -2301,7 +2304,8 @@ namespace UE::Private
 				return nullptr;
 			}
 
-			if (!InTypeFilter(Control->Settings.ControlType))
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
+			if (!InTypeFilter(ControlSettings.ControlType))
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return nullptr;
@@ -2413,7 +2417,8 @@ bool UControlRigSequencerEditorLibrary::GetLocalControlRigBool(ULevelSequence* L
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Bool)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Bool)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2437,7 +2442,8 @@ TArray<bool> UControlRigSequencerEditorLibrary::GetLocalControlRigBools(ULevelSe
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Bool)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Bool)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -2532,7 +2538,8 @@ int32 UControlRigSequencerEditorLibrary::GetLocalControlRigInt(ULevelSequence* L
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Integer)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Integer)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2556,7 +2563,8 @@ TArray<int32> UControlRigSequencerEditorLibrary::GetLocalControlRigInts(ULevelSe
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Integer)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Integer)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -2651,7 +2659,8 @@ FVector2D UControlRigSequencerEditorLibrary::GetLocalControlRigVector2D(ULevelSe
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Vector2D)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Vector2D)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2676,7 +2685,8 @@ TArray<FVector2D> UControlRigSequencerEditorLibrary::GetLocalControlRigVector2Ds
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Vector2D)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Vector2D)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -2770,7 +2780,8 @@ FVector UControlRigSequencerEditorLibrary::GetLocalControlRigPosition(ULevelSequ
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Position)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Position)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2794,7 +2805,8 @@ TArray<FVector> UControlRigSequencerEditorLibrary::GetLocalControlRigPositions(U
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Position)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Position)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -2888,7 +2900,8 @@ FRotator UControlRigSequencerEditorLibrary::GetLocalControlRigRotator(ULevelSequ
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Rotator)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Rotator)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -2912,7 +2925,8 @@ TArray<FRotator> UControlRigSequencerEditorLibrary::GetLocalControlRigRotators(U
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Rotator)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Rotator)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -3012,7 +3026,8 @@ FVector UControlRigSequencerEditorLibrary::GetLocalControlRigScale(ULevelSequenc
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Scale)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Scale)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -3036,7 +3051,8 @@ TArray<FVector>UControlRigSequencerEditorLibrary::GetLocalControlRigScales(ULeve
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Scale)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Scale)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -3130,7 +3146,8 @@ FEulerTransform UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransf
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::EulerTransform)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -3154,7 +3171,8 @@ TArray<FEulerTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigEul
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::EulerTransform)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -3254,7 +3272,8 @@ FTransformNoScale UControlRigSequencerEditorLibrary::GetLocalControlRigTransform
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::TransformNoScale)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::TransformNoScale)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -3278,7 +3297,8 @@ TArray<FTransformNoScale> UControlRigSequencerEditorLibrary::GetLocalControlRigT
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::TransformNoScale)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::TransformNoScale)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -3370,7 +3390,8 @@ FTransform UControlRigSequencerEditorLibrary::GetLocalControlRigTransform(ULevel
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Transform)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Transform)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Value;
@@ -3395,7 +3416,8 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigTransfor
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
-			if (Element->Settings.ControlType != ERigControlType::Transform)
+			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
+			if (ElementSettings.ControlType != ERigControlType::Transform)
 			{
 				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
 				return Values;
@@ -4273,56 +4295,57 @@ void UControlRigSequencerEditorLibrary::KeyControlsAtFrames(UMovieSceneSection* 
 				{
 					FControlRigInteractionScope InteractionScope(ControlRig, Control->GetKey());
 
-					switch (Control->Settings.ControlType)
+					const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
+					switch (ControlSettings.ControlType)
 					{
-					case ERigControlType::Bool:
-					{
-						if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneBoolChannel::StaticStruct()->GetFName()))
+						case ERigControlType::Bool:
 						{
-							TArrayView<FMovieSceneBoolChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneBoolChannel>();
-							SetCurrentKeys<FMovieSceneBoolChannel, bool>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
-						}
-						break;
-					}
-					case ERigControlType::Integer:
-					{
-						if (Control->Settings.ControlEnum)
-						{
-							if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneByteChannel::StaticStruct()->GetFName()))
+							if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneBoolChannel::StaticStruct()->GetFName()))
 							{
-								TArrayView<FMovieSceneByteChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneByteChannel>();
-								SetCurrentKeys<FMovieSceneByteChannel, uint8>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+								TArrayView<FMovieSceneBoolChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneBoolChannel>();
+								SetCurrentKeys<FMovieSceneBoolChannel, bool>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
 							}
+							break;
 						}
-						else
+						case ERigControlType::Integer:
 						{
-							if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneIntegerChannel::StaticStruct()->GetFName()))
+							if (ControlSettings.ControlEnum)
 							{
-								TArrayView<FMovieSceneIntegerChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneIntegerChannel>();
-								SetCurrentKeys<FMovieSceneIntegerChannel, int32>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+								if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneByteChannel::StaticStruct()->GetFName()))
+								{
+									TArrayView<FMovieSceneByteChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneByteChannel>();
+									SetCurrentKeys<FMovieSceneByteChannel, uint8>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+								}
 							}
+							else
+							{
+								if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneIntegerChannel::StaticStruct()->GetFName()))
+								{
+									TArrayView<FMovieSceneIntegerChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneIntegerChannel>();
+									SetCurrentKeys<FMovieSceneIntegerChannel, int32>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+								}
 
+							}
+							break;
 						}
-						break;
-					}
-					case ERigControlType::Float:
-					case ERigControlType::ScaleFloat:
-					case ERigControlType::Vector2D:
-					case ERigControlType::Position:
-					case ERigControlType::Scale:
-					case ERigControlType::Rotator:
-					case ERigControlType::Transform:
-					case ERigControlType::TransformNoScale:
-					case ERigControlType::EulerTransform:
-					default:
-					{
-						if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneFloatChannel::StaticStruct()->GetFName()))
+						case ERigControlType::Float:
+						case ERigControlType::ScaleFloat:
+						case ERigControlType::Vector2D:
+						case ERigControlType::Position:
+						case ERigControlType::Scale:
+						case ERigControlType::Rotator:
+						case ERigControlType::Transform:
+						case ERigControlType::TransformNoScale:
+						case ERigControlType::EulerTransform:
+						default:
 						{
-							TArrayView<FMovieSceneFloatChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-							SetCurrentKeys<FMovieSceneFloatChannel, float>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+							if (const FMovieSceneChannelEntry* ChannelEntry = ChannelProxy.FindEntry(FMovieSceneFloatChannel::StaticStruct()->GetFName()))
+							{
+								TArrayView<FMovieSceneFloatChannel*> Channels = ParameterSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+								SetCurrentKeys<FMovieSceneFloatChannel, float>(Channels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+							}
+							break;
 						}
-						break;
-					}
 					}
 				}
 			}

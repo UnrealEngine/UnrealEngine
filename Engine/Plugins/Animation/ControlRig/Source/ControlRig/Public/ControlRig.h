@@ -276,13 +276,19 @@ public:
 	CONTROLRIG_API virtual bool CanExecute() const override;
 	CONTROLRIG_API virtual bool Execute(const FName& InEventName) override;
 	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
+
+	/** Runs PrepareForExecution and, if PostPrepareForExecution was enqueued by
+	 *  RequestConstruction(), runs it immediately after to prevent Evaluate_AnyThread
+	 *  from triggering its PostConstruction() sort after pose mappings are set up. */
+	CONTROLRIG_API bool ExecuteConstructionEvents();
+
 	CONTROLRIG_API virtual void RequestInit() override;
 	virtual void RequestInitVMs()  { Super::RequestInit(); }
 
 	/**
 	 * Returns true if this rig instance needs the sequencer to re-run its instance-level
 	 * initialization (re-binding, re-transferring bones from the skeletal mesh, etc.) on
-	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset —
+	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset --
 	 * since those re-initialize the same UObject in place, the sequencer's track-map check
 	 * (which is keyed by GetUniqueID()) would otherwise skip the refresh. BP rigs don't
 	 * need this flag because BP reinstancing produces a new UObject with a new UniqueID.
@@ -315,10 +321,16 @@ public:
 
 	/** INodeMappingInterface implementation */
 	CONTROLRIG_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const override;
+	CONTROLRIG_API virtual TArray<FName> GetMappableNodeNames() const override;
 
 	/** Data Source Registry Getter */
 	CONTROLRIG_API UAnimationDataSourceRegistry* GetDataSourceRegistry();
 
+	TConstArrayView<FRigControlElement*> GetAvailableControls() const
+	{
+		return DynamicHierarchy ? DynamicHierarchy->GetControlElements() : TConstArrayView<FRigControlElement*>();
+	}
+	UE_DEPRECATED(5.9, "AvailableControls() has been deprecated. Please use GetAvailableControls() instead.")
 	CONTROLRIG_API virtual TArray<FRigControlElement*> AvailableControls() const;
 	CONTROLRIG_API virtual FRigControlElement* FindControl(const FName& InControlName) const;
 	virtual bool ShouldApplyLimits() const { return !IsConstructionModeEnabled(); }
@@ -345,7 +357,8 @@ public:
 				return GetControlValue(ControlElement, ERigControlValueType::Current);
 			}
 		}
-		return DynamicHierarchy->GetControlValue(Key);
+		ensureMsgf(false, TEXT("GetControlValue: '%s' is not a FRigControlElement"), *InControlName.ToString());
+		return FRigControlValue();
 	}
 
 	CONTROLRIG_API FRigControlValue GetControlValue(FRigControlElement* InControl, const ERigControlValueType& InValueType) const;

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -28,23 +28,86 @@ protected:
 
 	UE_API TTuple<FRigComputedTransform*, FRigTransformDirtyState*> GetElementTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType) const;
 
-	UE_API bool RelinkTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FTransform* InTransformStorage, bool* InDirtyFlagStorage);
-	UE_API bool RestoreTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, bool bUpdateElementStorage);
-	UE_API bool RelinkTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type,FTransform*,bool*>>& InData);
-	UE_API bool RestoreTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type>>& InData, bool bUpdateElementStorage);
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RelinkTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FTransform* InTransformStorage, bool* InDirtyFlagStorage)
+	{
+		ensureMsgf(false, TEXT("RelinkTransformStorage(FRigElementKeyAndIndex) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
 
-	UE_API bool RelinkCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, float* InCurveStorage);
-	UE_API bool RestoreCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, bool bUpdateElementStorage);
-	UE_API bool RelinkCurveStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,float*>>& InData);
-	UE_API bool RestoreCurveStorage(const TArrayView<FRigElementKeyAndIndex>& InData, bool bUpdateElementStorage);
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RestoreTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, bool bUpdateElementStorage)
+	{
+		ensureMsgf(false, TEXT("RestoreTransformStorage(FRigElementKeyAndIndex) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
 
-	UE_API bool SortHierarchyStorage();
-	UE_API bool ShrinkHierarchyStorage();
-	UE_API bool UpdateHierarchyStorage();
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RelinkTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex, ERigTransformType::Type, ERigTransformStorageType::Type, FTransform*, bool*>>& InData)
+	{
+		ensureMsgf(false, TEXT("RelinkTransformStorage(TArrayView) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RestoreTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex, ERigTransformType::Type, ERigTransformStorageType::Type>>& InData, bool bUpdateElementStorage)
+	{
+		ensureMsgf(false, TEXT("RestoreTransformStorage(TArrayView) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RelinkCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, float* InCurveStorage)
+	{
+		ensureMsgf(false, TEXT("RelinkCurveStorage(FRigElementKeyAndIndex) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RestoreCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, bool bUpdateElementStorage)
+	{
+		ensureMsgf(false, TEXT("RestoreCurveStorage(FRigElementKeyAndIndex) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RelinkCurveStorage(const TArrayView<TTuple<FRigElementKeyAndIndex, float*>>& InData)
+	{
+		ensureMsgf(false, TEXT("RelinkCurveStorage(TArrayView) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool RestoreCurveStorage(const TArrayView<FRigElementKeyAndIndex>& InData, bool bUpdateElementStorage)
+	{
+		ensureMsgf(false, TEXT("RestoreCurveStorage(TArrayView) is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool SortHierarchyStorage()
+	{
+		ensureMsgf(false, TEXT("SortHierarchyStorage() is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool ShrinkHierarchyStorage()
+	{
+		ensureMsgf(false, TEXT("ShrinkHierarchyStorage() is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
+
+	UE_DEPRECATED(5.9, "Storage management is now handled internally by URigHierarchy.")
+	bool UpdateHierarchyStorage()
+	{
+		ensureMsgf(false, TEXT("UpdateHierarchyStorage() is deprecated -- storage is now managed internally by URigHierarchy."));
+		return false;
+	}
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy;
 	bool bLinked = false;
-	uint32 LastTopologyVersion = UINT32_MAX;
+	uint32 LastStorageLayoutVersion = UINT32_MAX;
 
 	friend class URigHierarchy;
 	friend class URigHierarchyController;

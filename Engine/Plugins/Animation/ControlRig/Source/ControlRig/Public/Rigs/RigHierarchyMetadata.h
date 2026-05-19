@@ -8,6 +8,8 @@
 
 #define UE_API CONTROLRIG_API
 
+LLM_DECLARE_TAG_API(ControlRig_Hierarchy_Metadata, CONTROLRIG_API);
+
 struct FRigBaseElement;
 class URigHierarchyController;
 
@@ -136,6 +138,7 @@ protected:
 	static UE_API UScriptStruct* GetMetadataStruct(const ERigMetadataType& InType);
 	static UE_API FRigBaseMetadata* MakeMetadata(const FName& InName, ERigMetadataType InType);
 	static UE_API void DestroyMetadata(FRigBaseMetadata** Metadata);
+	static UE_API FRigBaseMetadata* CopyMetadata(const FRigBaseMetadata* InSource);
 
 	const FProperty* GetValueProperty() const
 	{
@@ -168,6 +171,7 @@ protected:
 	friend class URigHierarchyController;
 	friend class UControlRigTestData;
 	friend struct FControlRigTestDataFrame;
+	friend struct FRigHierarchyMetadataStorage;
 };
 
 USTRUCT()

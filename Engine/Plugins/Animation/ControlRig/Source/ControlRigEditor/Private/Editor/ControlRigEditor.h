@@ -544,7 +544,7 @@ protected:
 	TArray<FRigConnectorState> ConnectorStates;
 
 	bool bIsConstructionEventRunning;
-	uint32 LastHierarchyHash;
+	uint32 LastHierarchyVersion;
 
 	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
 

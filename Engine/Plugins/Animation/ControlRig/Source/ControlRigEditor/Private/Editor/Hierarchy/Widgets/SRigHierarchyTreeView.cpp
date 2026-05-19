@@ -179,7 +179,8 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 		{
 			if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InKey.GetElement()))
 			{
-				if(ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if(ControlSettings.bIsTransientControl)
 				{
 					return false;
 				}
@@ -424,9 +425,12 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 						}
 					}
 
-					if (FRigBaseElement* Parent = Hierarchy->GetActiveParent(InElement))
+					// Use the key overload so GetActiveParent resolves through Hierarchy's own
+					// storage — InElement may belong to a different hierarchy (blueprint vs preview rig).
+					const FRigElementKey ActiveParentKey = Hierarchy->GetActiveParent(InElement->GetKey(), false);
+					if (ActiveParentKey.IsValid())
 					{
-						ParentKey = Parent->GetKey();
+						ParentKey = ActiveParentKey;
 					}
 					
 					return ParentKey;
@@ -462,9 +466,14 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 		}
 	}
 
-	for (int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
+	if (Hierarchy)
 	{
-		AddComponent(InElement->GetComponent(ComponentIndex));
+		const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+		const int32 NumElementComponents = Hierarchy->NumComponents(InElement);
+		for(int32 ComponentIndex = 0; ComponentIndex < NumElementComponents; ComponentIndex++)
+		{
+			AddComponent(Hierarchy->GetComponent(InElement, ComponentIndex));
+		}
 	}
 
 	return true;
@@ -1082,11 +1091,13 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 			{
 				if(const FRigControlElement* Control = InHierarchy->Find<FRigControlElement>(InKey.GetElement()))
 				{
+					const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(Control);
 					FLinearColor ShapeColor = FLinearColor::White;
 					
-					if(Control->Settings.SupportsShape())
+					if(ControlSettings.SupportsShape())
 					{
-						if(Control->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+						const FRigControlShapeData& ControlShapeData = InHierarchy->GetControlSettingsShapeData(Control);
+						if(ControlSettings.AnimationType == ERigControlAnimationType::ProxyControl)
 						{
 							Brush = ProxyControlBrush;
 						}
@@ -1094,13 +1105,13 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 						{
 							Brush = ControlBrush;
 						}
-						ShapeColor = Control->Settings.ShapeColor;
+						ShapeColor = ControlShapeData.ShapeColor;
 					}
 					else
 					{
 						static const FLazyName TypeIcon(TEXT("Kismet.VariableList.TypeIcon"));
 						Brush = FAppStyle::GetBrush(TypeIcon);
-						ShapeColor = GetColorForControlType(Control->Settings.ControlType, Control->Settings.ControlEnum);
+						ShapeColor = GetColorForControlType(ControlSettings.ControlType, ControlSettings.ControlEnum);
 					}
 					
 					// ensure the alpha is always visible

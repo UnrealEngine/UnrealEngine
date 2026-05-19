@@ -222,20 +222,18 @@ int32 UControlRig::LinkOverrideAsset(UControlRigOverrideAsset* InAsset)
 
 bool UControlRig::UnlinkOverrideAsset(UControlRigOverrideAsset* InAsset)
 {
-	const int32 NumRemoved = OverrideAssets.Remove(const_cast<UControlRigOverrideAsset*>(InAsset));
+	if (!InAsset)
+	{
+		return false;
+	}
+	const int32 NumRemoved = OverrideAssets.Remove(InAsset);
 	if (NumRemoved == 0)
 	{
 		return false;
 	}
-	
-	if (InAsset)
-	{
-		InAsset->OnChanged().RemoveAll(this);
-	}
-		
+	InAsset->OnChanged().RemoveAll(this);
 	OverrideAssetsChangedDelegate.Broadcast(this);
 	RequestConstruction();
-	
 	return true;
 }
 
@@ -297,18 +295,26 @@ void UControlRig::ApplyElementOverrides()
 			{
 				continue;
 			}
-			
-			const FProperty* ShapeTransformProperty =
-				FRigControlSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigControlSettings, ShapeTransform));
+
+			FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+
+			const FProperty* ShapeTransformProperty = FRigControlShapeData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigControlShapeData, ShapeTransform));
 			const bool bIsTransformShapeOverride = Override.ContainsProperty(ShapeTransformProperty);
 			if (bIsTransformShapeOverride)
 			{
-				ControlElement->Settings.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
+				ControlShapeData.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
 			}
 
 			// in the future let's avoid this check know on a container level
 			// if this container represents changes to the control
-			if (!Override.CopyToSubject(ControlElement, FRigControlElement::StaticStruct()))
+			bool bApplied = Override.CopyToSubject(ControlElement, FRigControlElement::StaticStruct());
+			if (!bApplied)
+			{
+				// Shape data overrides (ShapeName, ShapeColor, ShapeTransform) are rooted on FRigControlShapeData,
+				// not FRigControlElement, so the first attempt returns false. Try the shape data subject next.
+				bApplied = Override.CopyToSubject(&ControlShapeData, FRigControlShapeData::StaticStruct());
+			}
+			if (!bApplied)
 			{
 				continue;
 			}
@@ -316,8 +322,8 @@ void UControlRig::ApplyElementOverrides()
 
 			if (bIsTransformShapeOverride)
 			{
-				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlElement->Settings.ShapeTransform, true);
-				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlElement->Settings.ShapeTransform, false);
+				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlShapeData.ShapeTransform, true);
+				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlShapeData.ShapeTransform, false);
 			}
 		}
 	}
@@ -352,10 +358,12 @@ UWorld* UControlRig::GetWorld() const
 
 void UControlRig::Initialize(bool bRequestInit)
 {
+	LLM_SCOPE_BYTAG(ControlRig);
 	TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(this, GetBoundOuterForTrace());
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ControlRig_Initialize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Initialize);
 
 	// Runtime-asset-backed rigs loaded from disk might arrive here with DynamicHierarchy == nullptr:
 	// PostInitProperties runs before GeneratedBy is serialized, so PostInitInstance is skipped
@@ -372,7 +380,11 @@ void UControlRig::Initialize(bool bRequestInit)
 	InitializeVMs(bRequestInit);
 
 	// Create the data source registry here to avoid UObject creation from Non-Game Threads
-	GetDataSourceRegistry();
+	// (skipped for module instances -- their registry is never populated by the anim node).
+	if(!IsRigModuleInstance())
+	{
+		GetDataSourceRegistry();
+	}
 
 	// Create the Hierarchy Controller here to avoid UObject creation from Non-Game Threads
 	if(!IsRigModuleInstance())
@@ -508,7 +520,7 @@ void UControlRig::OnAddShapeLibrary(const FControlRigExecuteContext* InContext, 
 bool UControlRig::OnShapeExists(const FName& InShapeName) const
 {
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& Libraries = GetShapeLibraries();
-	if (UControlRigShapeLibrary::GetShapeByName(InShapeName, GetShapeLibraries(), ShapeLibraryNameMap, false))
+	if (UControlRigShapeLibrary::GetShapeByName(InShapeName, Libraries, ShapeLibraryNameMap, false))
 	{
 		return true;
 	}
@@ -549,6 +561,8 @@ bool UControlRig::InitializeVM(const FName& InEventName)
 
 void UControlRig::Evaluate_AnyThread()
 {
+	LLM_SCOPE_BYTAG(ControlRig);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Evaluate_AnyThread);
 	if (bIsAdditive)
 	{
 		if (bRequiresInitExecution)
@@ -670,20 +684,22 @@ void UControlRig::Evaluate_AnyThread()
 						}
 						else
 						{
+							const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(Control);
+
 							// Transform from animation
 							const FRigControlValue PreviousValue = Hierarchy->GetControlValue(Control, ERigControlValueType::Current, false);
-							const FTransform PreviousTransform = PreviousValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+							const FTransform PreviousTransform = PreviousValue.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 
 							// Additive transform from controls
 							const FRigControlValue& AdditiveValue = Info.Value;
-							const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+							const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 
 							// Add them to find the final value
 							FTransform FinalTransform = AdditiveTransform * PreviousTransform;
 							FinalTransform.SetRotation(FinalTransform.GetRotation().GetNormalized());
 
 							FRigControlValue FinalValue;
-							FinalValue.SetFromTransform(FinalTransform, Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+							FinalValue.SetFromTransform(FinalTransform, ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 
 							const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
 							Hierarchy->SetControlValue(Control, FinalValue, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
@@ -720,17 +736,20 @@ void UControlRig::Evaluate_AnyThread()
 
 bool UControlRig::EvaluateSkeletalMeshComponent(double InDeltaTime)
 {
-	if (USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(GetObjectBinding()->GetBoundObject()))
+	if (ObjectBinding.IsValid())
 	{
-		SkelMeshComp->TickAnimation(InDeltaTime, false);
+		if (USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()))
+		{
+			SkelMeshComp->TickAnimation(InDeltaTime, false);
 
-		SkelMeshComp->RefreshBoneTransforms();
-		SkelMeshComp->RefreshFollowerComponents();
-		SkelMeshComp->UpdateComponentToWorld();
-		SkelMeshComp->FinalizeBoneTransform();
-		SkelMeshComp->MarkRenderTransformDirty();
-		SkelMeshComp->MarkRenderDynamicDataDirty();
-		return true;
+			SkelMeshComp->RefreshBoneTransforms();
+			SkelMeshComp->RefreshFollowerComponents();
+			SkelMeshComp->UpdateComponentToWorld();
+			SkelMeshComp->FinalizeBoneTransform();
+			SkelMeshComp->MarkRenderTransformDirty();
+			SkelMeshComp->MarkRenderDynamicDataDirty();
+			return true;
+		}
 	}
 	return false;
 }
@@ -747,11 +766,13 @@ void UControlRig::ClearPoseBeforeBackwardsSolve()
 
 TArray<FRigControlElement*> UControlRig::InvertInputPose(const TArray<FRigElementKey>& InElements, EControlRigSetKey InSetKey)
 {
+	URigHierarchy* Hierarchy = GetHierarchy();
+
 	TArray<FRigControlElement*> ModifiedElements;
 	ModifiedElements.Reserve(ControlsAfterBackwardsSolve.Num());
 	for (const FRigPoseElement& PoseElement : ControlsAfterBackwardsSolve)
 	{
-		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(DynamicHierarchy->Get(PoseElement.Index)))
+		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Hierarchy->Get(PoseElement.Index)))
 		{
 			if (IsAdditive() && !ControlElement->CanTreatAsAdditive())
 			{
@@ -761,7 +782,8 @@ TArray<FRigControlElement*> UControlRig::InvertInputPose(const TArray<FRigElemen
 			if (InElements.IsEmpty() || InElements.Contains(ControlElement->GetKey()))
 			{
 				FRigControlValue Value;
-				Value.SetFromTransform(PoseElement.LocalTransform.Inverse(), ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				Value.SetFromTransform(PoseElement.LocalTransform.Inverse(), ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 				FRigSetControlValueInfo Info = {Value, true, FRigControlModifiedContext(InSetKey), false, false, false};
 				ControlValues.Add(ControlElement->GetKey(), Info);
 				ModifiedElements.Add(ControlElement);
@@ -773,6 +795,7 @@ TArray<FRigControlElement*> UControlRig::InvertInputPose(const TArray<FRigElemen
 
 void UControlRig::InitializeFromCDO()
 {
+	LLM_SCOPE_BYTAG(ControlRig);
 	// Flag the rig as needing sequencer re-initialization. Scoped to Runtime Asset-backed
 	// rigs because they re-initialize the same UObject in place (same GetUniqueID()), so
 	// sequencer's HasControlRigTrack(UniqueID) check would otherwise skip the refresh.
@@ -783,8 +806,9 @@ void UControlRig::InitializeFromCDO()
 	}
 
 	InitializeVMsFromCDO();
-	
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::InitializeFromCDO);
 
 	// copy CDO property you need to here
 	if (!HasAnyFlags(RF_ClassDefaultObject))
@@ -818,7 +842,7 @@ void UControlRig::InitializeFromCDO()
 			{
 				FRigHierarchyValidityBracket ValidityBracketA(Hierarchy);
 				FRigHierarchyValidityBracket ValidityBracketB(DefaultHierarchy);
-			
+
 				TGuardValue<bool> Guard(Hierarchy->GetSuspendNotificationsFlag(), true);
 				Hierarchy->CopyHierarchy(DefaultHierarchy);
 				Hierarchy->ResetPoseToInitial(ERigElementType::All);
@@ -996,7 +1020,8 @@ bool UControlRig::Execute(const FName& InEventName)
 	
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ControlRig_Execute);
-	
+	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Execute);
+
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 	TGuardValue<TFunction<void(const FName& InEventName)>> OnExecutionReachedExitCallback(ExtendedExecuteContext.OnExecutionReachedExitCallback, TFunction<void(const FName & InEventName)>([this](const FName& InEventName)
@@ -1254,6 +1279,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	// we'll special case the construction event here
 	if (bIsConstructionEvent)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Execute_Internal_Construction);
 		check(Hierarchy);
 
 		// Reset our flag on construction - nodes etc are expected to set this if they contain
@@ -1344,8 +1370,10 @@ bool UControlRig::Execute(const FName& InEventName)
 					}
 
 					bSuccess = Execute_Internal(FRigUnit_PrepareForExecution::EventName);
-					
+
 				} // destroy FTransientControlScope
+
+				Hierarchy->PostConstruction();
 
 				if(!bPostConstructionEventInQueue)
 				{
@@ -1417,11 +1445,13 @@ bool UControlRig::Execute(const FName& InEventName)
 
 		if (bIsPostConstructionEvent)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Execute_Internal_PostConstruction);
 			{
 				TGuardValue<bool> DisableSelectionNotifications(Hierarchy->GetController(true)->bSuspendSelectionNotifications, true);
 				Hierarchy->GetController()->SetHierarchySelection(SelectionBeforeInit);
 			}
 			SendSelectionBeforeInitNotifications();
+			Hierarchy->PostConstruction();
 			ApplyElementOverrides();
 			EmitPostConstructionEventFinished();
 		}
@@ -1507,19 +1537,22 @@ bool UControlRig::Execute(const FName& InEventName)
 			PublicContext.GetDrawInterface()->Instructions.Append(PublicContext.GetDrawContainer()->Instructions);
 		}
 
+		// Limit visualization must run after the draw container is flushed into the draw interface above,
+		// so that control limit overlays appear on top of any geometry drawn during the evaluate pipeline.
 		FRigHierarchyValidityBracket ValidityBracket(Hierarchy);
-		
+
 		Hierarchy->ForEach<FRigControlElement>([this, Hierarchy](FRigControlElement* ControlElement) -> bool
 		{
-			const FRigControlSettings& Settings = ControlElement->Settings;
+			const FControlSettingsTopology& Settings = Hierarchy->GetControlSettingsTopology(ControlElement);
+			const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
 
-			if (Settings.IsVisible() &&
+			if (ControlShapeData.IsVisible(Settings) &&
 				!Settings.bIsTransientControl &&
 				Settings.bDrawLimits &&
 				Settings.LimitEnabled.Contains(FRigControlLimitEnabled(true, true)))
 			{
 				FTransform Transform = Hierarchy->GetGlobalControlOffsetTransformByIndex(ControlElement->GetIndex());
-				FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Settings.ShapeColor, 0.f, Transform);
+				FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, ControlShapeData.ShapeColor, 0.f, Transform);
 
 				switch (Settings.ControlType)
 				{
@@ -1746,8 +1779,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	return bSuccess;
 }
 
+bool UControlRig::ExecuteConstructionEvents()
+{
+	return Execute(FRigUnit_PrepareForExecution::EventName);
+}
+
 bool UControlRig::Execute_Internal(const FName& InEventName)
 {
+	LLM_SCOPE_BYTAG(ControlRig);
 	if(!SupportsEvent(InEventName))
 	{
 		return false;
@@ -1987,6 +2026,26 @@ void UControlRig::GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>
 	});
 }
 
+TArray<FName> UControlRig::GetMappableNodeNames() const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	if (!DynamicHierarchy)
+	{
+		return {};
+	}
+	const TArray<FRigBoneElement*>& Bones = DynamicHierarchy->GetBoneElements();
+
+	TArray<FName> OutNames;
+	OutNames.Reserve(Bones.Num());
+
+	for (const FRigBoneElement* BoneElement : Bones)
+	{
+		OutNames.Add(BoneElement->GetFName());
+	}
+
+	return OutNames;
+}
+
 UAnimationDataSourceRegistry* UControlRig::GetDataSourceRegistry()
 {
 	if (DataSourceRegistry)
@@ -2108,6 +2167,7 @@ void UControlRig::Serialize(FArchive& Ar)
 
 void UControlRig::PostLoad()
 {
+	LLM_SCOPE_BYTAG(ControlRig);
 	Super::PostLoad();
 
 	if(HasAnyFlags(RF_ClassDefaultObject))
@@ -2275,12 +2335,9 @@ void UControlRig::SetElementKeyRedirector(const FRigElementKeyRedirector InEleme
 
 TArray<FRigControlElement*> UControlRig::AvailableControls() const
 {
-	if(DynamicHierarchy)
-	{
-		return DynamicHierarchy->GetElementsOfType<FRigControlElement>();
-	}
-	return TArray<FRigControlElement*>();
+	return TArray<FRigControlElement*>(GetAvailableControls());
 }
+
 
 FRigControlElement* UControlRig::FindControl(const FName& InControlName) const
 {
@@ -2309,7 +2366,7 @@ FTransform UControlRig::SetupControlFromGlobalTransform(const FName& InControlNa
 	if (IsConstructionModeEnabled())
 	{
 		FRigControlElement* ControlElement = FindControl(InControlName);
-		if (ControlElement && !ControlElement->Settings.bIsTransientControl)
+		if (ControlElement && !GetHierarchy()->GetControlSettingsTopology(ControlElement).bIsTransientControl)
 		{
 			const FTransform ParentTransform = GetHierarchy()->GetParentTransform(ControlElement, ERigTransformType::CurrentGlobal);
 			const FTransform OffsetTransform = InGlobalTransform.GetRelativeTransform(ParentTransform);
@@ -2341,7 +2398,9 @@ void UControlRig::CreateRigControlsForCurveContainer()
 		}
 		static const FString CtrlPrefix(TEXT("CTRL_"));
 
-		DynamicHierarchy->ForEach<FRigCurveElement>([this, Controller](FRigCurveElement* CurveElement) -> bool
+		const FRigHierarchyStorage& HierarchyStorage = DynamicHierarchy->GetRigHierarchyStorage();
+
+		DynamicHierarchy->ForEach<FRigCurveElement>([this, Controller, &HierarchyStorage](FRigCurveElement* CurveElement) -> bool
         {
 			const FString Name = CurveElement->GetFName().ToString();
 			
@@ -2354,7 +2413,7 @@ void UControlRig::CreateRigControlsForCurveContainer()
 				Settings.bDrawLimits = false;
 
 				FRigControlValue Value;
-				Value.Set<float>(CurveElement->Get());
+				Value.Set<float>(CurveElement->Get(HierarchyStorage));
 
 				Controller->AddControl(CurveElement->GetFName(), FRigElementKey(), Settings, Value, FTransform::Identity, FTransform::Identity); 
 			}
@@ -2368,16 +2427,24 @@ void UControlRig::CreateRigControlsForCurveContainer()
 
 void UControlRig::HandleOnControlModified(UControlRig* Subject, FRigControlElement* Control, const FRigControlModifiedContext& Context)
 {
-	if (Control->Settings.bIsCurve && DynamicHierarchy)
+	if (URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		const FRigControlValue Value = DynamicHierarchy->GetControlValue(Control, IsConstructionModeEnabled() ? ERigControlValueType::Initial : ERigControlValueType::Current);
-		DynamicHierarchy->SetCurveValue(FRigElementKey(Control->GetFName(), ERigElementType::Curve), Value.Get<float>());
-	}	
+		const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(Control);
+		if (ControlSettings.bIsCurve && DynamicHierarchy)
+		{
+			const FRigControlValue Value = DynamicHierarchy->GetControlValue(Control, IsConstructionModeEnabled() ? ERigControlValueType::Initial : ERigControlValueType::Current);
+			DynamicHierarchy->SetCurveValue(FRigElementKey(Control->GetFName(), ERigElementType::Curve), Value.Get<float>());
+		}
+	}
 }
 
 bool UControlRig::IsCurveControl(const FRigControlElement* InControlElement) const
 {
-	return InControlElement->Settings.bIsCurve;
+	if (const URigHierarchy* Hierarchy = GetHierarchy())
+	{
+		return Hierarchy->GetControlSettingsTopology(InControlElement).bIsCurve;
+	}
+	return false;
 }
 
 FTransform UControlRig::GetControlGlobalTransform(const FName& InControlName) const
@@ -2405,11 +2472,12 @@ FRigControlValue UControlRig::GetControlValue(FRigControlElement* InControl, con
 			// return local space control value (the one to be added after backwards solve)
 			const FRigPoseElement& AnimPose = ControlsAfterBackwardsSolve[ControlIndex];
 			const FRigControlValue& CurrentValue = GetHierarchy()->GetControlValue(InControl, InValueType, false);
-			const FTransform FinalTransform = CurrentValue.GetAsTransform(InControl->Settings.ControlType, InControl->Settings.PrimaryAxis);
+			const FControlSettingsTopology& ControlSettings = GetHierarchy()->GetControlSettingsTopology(InControl);
+			const FTransform FinalTransform = CurrentValue.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			FTransform AdditiveTransform = FinalTransform * AnimPose.LocalTransform.Inverse();
 			AdditiveTransform.SetRotation(AdditiveTransform.GetRotation().GetNormalized());
 			FRigControlValue AdditiveValue;
-			AdditiveValue.SetFromTransform(AdditiveTransform, InControl->Settings.ControlType, InControl->Settings.PrimaryAxis);
+			AdditiveValue.SetFromTransform(AdditiveTransform, ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			return AdditiveValue;
 		}
 	}
@@ -2506,7 +2574,8 @@ bool UControlRig::SetControlGlobalTransform(const FName& InControlName, const FT
 		{
 			// For additive control rigs, proxy controls should not be stored and applied after the backwards solve like other controls
 			// Instead, apply the transform as global, run the forward solve and let the driven controls request keying
-			if (Control->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+			const FControlSettingsTopology& ControlSettings = GetHierarchy()->GetControlSettingsTopology(Control);
+			if (ControlSettings.AnimationType == ERigControlAnimationType::ProxyControl)
 			{
 				DynamicHierarchy->SetTransform(Control, GlobalTransform, ERigTransformType::CurrentGlobal, true);
 				Execute(FRigUnit_BeginExecution::EventName);
@@ -2536,6 +2605,7 @@ FRigControlValue UControlRig::GetControlValueFromGlobalTransform(const FName& In
 	{
 		if(DynamicHierarchy)
 		{
+			const FControlSettingsTopology& ControlSettings = DynamicHierarchy->GetControlSettingsTopology(ControlElement);
 			if (bIsAdditive)
 			{
 				const int32 ControlIndex = ControlsAfterBackwardsSolve.GetIndex(ControlElement->GetKey());
@@ -2553,18 +2623,18 @@ FRigControlValue UControlRig::GetControlValueFromGlobalTransform(const FName& In
 					const FTransform& AnimLocalTransform = ControlsAfterBackwardsSolve[ControlIndex].LocalTransform;
 					const FTransform AdditiveTransform = LocalTransform.GetRelativeTransform(AnimLocalTransform);
 
-					Value.SetFromTransform(AdditiveTransform, ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+					Value.SetFromTransform(AdditiveTransform, ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 				}
 			}
 			else
 			{
 				FTransform Transform = DynamicHierarchy->ComputeLocalControlValue(ControlElement, InGlobalTransform, InTransformType);
-				Value.SetFromTransform(Transform, ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+				Value.SetFromTransform(Transform, ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			}
 
 			if (ShouldApplyLimits())
 			{
-				ControlElement->Settings.ApplyLimits(Value);
+				ControlSettings.ApplyLimits(Value);
 			}
 		}
 	}
@@ -2577,7 +2647,9 @@ void UControlRig::SetControlLocalTransform(const FName& InControlName, const FTr
 	if (FRigControlElement* ControlElement = FindControl(InControlName))
 	{
 		FRigControlValue Value;
-		Value.SetFromTransform(InLocalTransform, ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+		
+		const FControlSettingsTopology& ControlSettings = GetHierarchy()->GetControlSettingsTopology(ControlElement);
+		Value.SetFromTransform(InLocalTransform, ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 
 		if (OnFilterControl.IsBound())
 		{
@@ -2601,7 +2673,8 @@ FTransform UControlRig::GetControlLocalTransform(const FName& InControlName)
 		{
 			if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 			{
-				return GetControlValue(ControlElement, ERigControlValueType::Current).GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+				const FControlSettingsTopology& ControlSettings = GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				return GetControlValue(ControlElement, ERigControlValueType::Current).GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			}
 		}
 	}
@@ -2614,7 +2687,8 @@ FVector UControlRig::GetControlSpecifiedEulerAngle(const FRigControlElement* InC
 	{
 		const ERigControlValueType Type = bIsInitial ? ERigControlValueType::Initial : ERigControlValueType::Current;
 		const FRigControlValue Value = GetControlValue(InControlElement->GetKey().Name);
-		FRotator Rotator = Value.GetAsTransform(InControlElement->Settings.ControlType, InControlElement->Settings.PrimaryAxis).Rotator();
+		const FControlSettingsTopology& ControlSettings = GetHierarchy()->GetControlSettingsTopology(InControlElement);
+		FRotator Rotator = Value.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis).Rotator();
 		return FVector(Rotator.Roll, Rotator.Pitch, Rotator.Yaw);
 	}
 	else
@@ -2647,6 +2721,7 @@ const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& UControlRig::GetShapeLibr
 	{
 		if (!ShapeLibrary.IsValid())
 		{
+			checkf(IsInGameThread(), TEXT("GetShapeLibraries: LoadSynchronous called off the game thread -- shape libraries must be preloaded before async evaluation"));
 			ShapeLibrary.LoadSynchronous();
 		}
 	}
@@ -2846,36 +2921,35 @@ void UControlRig::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
 void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy,
                                           const FRigNotificationSubject& InSubject)
 {
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-	
 	switch(InNotification)
 	{
 		case ERigHierarchyNotification::ElementSelected:
 		case ERigHierarchyNotification::ElementDeselected:
 		{
 			bool bClearTransientControls = true;
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>((FRigBaseElement*)InElement))
+			if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
 				const bool bSelected = InNotification == ERigHierarchyNotification::ElementSelected;
 				ControlSelected().Broadcast(this, ControlElement, bSelected);
 
 				OnControlSelected_BP.Broadcast(this, *ControlElement, bSelected);
-				bClearTransientControls = !ControlElement->Settings.bIsTransientControl;
+
+				const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				bClearTransientControls = !ControlSettings.bIsTransientControl;
 			}
 
 #if WITH_EDITOR
 			if(IsConstructionModeEnabled())
 			{
-				if(InElement->GetType() == ERigElementType::Control)
+				if(InSubject.ElementKey.Type == ERigElementType::Control)
 				{
 					if(InNotification == ERigHierarchyNotification::ElementSelected)
 					{
-						SelectionPoseForConstructionMode.FindOrAdd(InElement->GetKey()) = GetHierarchy()->GetGlobalTransform(InElement->GetKey());
+						SelectionPoseForConstructionMode.FindOrAdd(InSubject.ElementKey) = InHierarchy->GetGlobalTransform(InSubject.ElementKey);
 					}
 					else
 					{
-						SelectionPoseForConstructionMode.Remove(InElement->GetKey());
+						SelectionPoseForConstructionMode.Remove(InSubject.ElementKey);
 					}
 				}
 			}
@@ -2889,7 +2963,7 @@ void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotificati
 		case ERigHierarchyNotification::ControlSettingChanged:
 		case ERigHierarchyNotification::ControlShapeTransformChanged:
 		{
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>((FRigBaseElement*)InElement))
+			if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
 				ControlModified().Broadcast(this, ControlElement, FRigControlModifiedContext(EControlRigSetKey::Never));
 			}
@@ -3710,7 +3784,7 @@ void UControlRig::CopyPoseFromOtherRig(UControlRig* Subject)
 	URigHierarchy* OtherHierarchy = Subject->GetHierarchy();
 	check(OtherHierarchy);
 
-	for (FRigBaseElement* Element : *DynamicHierarchy)
+	for (FRigBaseElement* Element : DynamicHierarchy->GetElements())
 	{
 		FRigBaseElement* OtherElement = OtherHierarchy->Find(Element->GetKey());
 		if(OtherElement == nullptr)
@@ -3880,7 +3954,8 @@ const FRigControlElementCustomization* UControlRig::GetControlCustomization(cons
 	{
 		if(const FRigControlElement* ControlElement = DynamicHierarchy->Find<FRigControlElement>(InControl))
 		{
-			return &ControlElement->Settings.Customization;
+			const FControlSettingsData& ControlSettingsData = GetHierarchy()->GetControlSettingsData(ControlElement);
+			return &ControlSettingsData.Customization;
 		}
 	}
 
@@ -4091,15 +4166,16 @@ void UControlRig::SetDynamicHierarchy(TObjectPtr<URigHierarchy> InHierarchy)
 UTransformableControlHandle* UControlRig::CreateTransformableControlHandle(
 	const FName& InControlName) const
 {
+	const URigHierarchy* Hierarchy = GetHierarchy();
 	const FRigControlElement* ControlElement = FindControl(InControlName);
-	auto IsConstrainable = [ControlElement]()
+	const bool bIsConstrainable = [Hierarchy, ControlElement]()
 	{
 		if (!ControlElement)
 		{
 			return false;
 		}
-		
-		const FRigControlSettings& ControlSettings = ControlElement->Settings;
+
+		const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 		if (ControlSettings.ControlType == ERigControlType::Bool ||
 			ControlSettings.ControlType == ERigControlType::Float ||
 			ControlSettings.ControlType == ERigControlType::ScaleFloat ||
@@ -4109,9 +4185,9 @@ UTransformableControlHandle* UControlRig::CreateTransformableControlHandle(
 		}
 
 		return true;
-	};
+	}();
 
-	if (!IsConstrainable())
+	if (!bIsConstrainable)
 	{
 		return nullptr;
 	}
@@ -4162,11 +4238,12 @@ void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 
 	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		for (int32 Index = 0; Index < Hierarchy->ElementComponents.Num(); Index++)
+		const FRigHierarchyStorage::FComponentsStorage& ElementComponents = Hierarchy->GetElementComponents();
+		for (int32 Index = 0; Index < ElementComponents.Num(); Index++)
 		{
-			if(Hierarchy->ElementComponents[Index].IsValid())
+			if(ElementComponents[Index].IsValid())
 			{
-				const FRigBaseComponent* Component = Hierarchy->ElementComponents[Index].GetPtr<FRigBaseComponent>();
+				const FRigBaseComponent* Component = ElementComponents[Index].GetPtr<FRigBaseComponent>();
 				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct());
 				if (!PluginName.IsEmpty())
 				{
@@ -4204,7 +4281,7 @@ UControlRig::FTransientControlScope::FTransientControlScope(TObjectPtr<URigHiera
 		FTransientControlInfo Info;
 		Info.Name = Control->GetFName();
 		Info.Parent = Hierarchy->GetFirstParent(Control->GetKey());
-		Info.Settings = Control->Settings;
+		Info.Settings = Hierarchy->MakeControlSettings(Control);
 		// preserve whatever value that was produced by this transient control at the moment
 		Info.Value = Hierarchy->GetControlValue(Control->GetKey(),ERigControlValueType::Current);
 		Info.OffsetTransform = Hierarchy->GetControlOffsetTransform(Control, ERigTransformType::CurrentLocal);

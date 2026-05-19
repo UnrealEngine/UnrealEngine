@@ -274,7 +274,7 @@ void FActorsWithSelectionSets::SetUpFromSequencer(TSharedPtr<ISequencer>& Sequen
 		{
 			if (ControlRig)
 			{
-				const TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+				TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
 				for (const FRigControlElement* Control : Controls)
 				{
 					if (Control)
@@ -435,7 +435,7 @@ void FActorWithSelectionSet::ShowAllControlsOnThisActor() const
 			if (UControlRig* ControlRig = Cast<UControlRig>(Object.Get()))
 			{
 				TSet<FString> ControlNames;
-				const TArray<FRigControlElement*> AvailbleControls = ControlRig->AvailableControls();
+				TConstArrayView<FRigControlElement*> AvailbleControls = ControlRig->GetAvailableControls();
 				ControlNames.Reserve(AvailbleControls.Num());
 				for (const FRigControlElement* Element : AvailbleControls)
 				{
@@ -1535,7 +1535,7 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 												ControlNames.Add(String.Name);
 											}
 											TSet<FString> ControlsToHide;
-											TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+											TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
 											bool bHasControlSoWeIsolate = false;
 											for (const FRigControlElement* Control : Controls)
 											{

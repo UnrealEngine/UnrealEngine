@@ -20,17 +20,15 @@ struct FKeyframeState;
 namespace UE::UAF::ControlRig
 {
 
-class UAFCONTROLRIG_API FAnimNextControlRigPoseAdapter : public FControlRigPoseAdapter
+class FAnimNextControlRigPoseAdapter : public FControlRigPoseAdapter
 {
 public:
 	FAnimNextControlRigPoseAdapter() = default;
 
-	void CopyBonesFrom(const FLODPoseStack& InPose)
-	{
-		InPose.CopyTransformsTo(LocalPose);
-	}
+	UAFCONTROLRIG_API void CopyLocalBonesFrom(const FLODPoseStack& InPose);
+	UAFCONTROLRIG_API void CopyLocalBonesTo(FLODPoseStack& OutPose) const;
 
-	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+	UAFCONTROLRIG_API void UpdateInputOutputMappingIfRequired(const TArray<FName>& NodeNames
 		, URigHierarchy* InHierarchy
 		, const UE::UAF::FReferencePose& InRefPose
 		, const int32 InCurentLOD
@@ -38,7 +36,9 @@ public:
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
 
-	static const FReferenceSkeleton* GetReferenceSkeleton(const UE::UAF::FReferencePose& InRefPose);
+	UAFCONTROLRIG_API bool AddBoneMapping(URigHierarchy* InHierarchy, const TArray<FName>& NodeNames, TArray<int32>& MappedBoneElementIndices, const FName& BoneName, uint16 Index);
+
+	UAFCONTROLRIG_API static const FReferenceSkeleton* GetReferenceSkeleton(const UE::UAF::FReferencePose& InRefPose);
 };
 
 } // end namespace UE::UAF

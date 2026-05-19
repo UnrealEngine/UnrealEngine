@@ -10,6 +10,23 @@
 #include "RigVMPythonUtils.h"
 #endif
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FRigNotificationSubject::FRigNotificationSubject(const FRigBaseElement* InElement)
+: Element(InElement)
+, Component(nullptr)
+, ElementKey(InElement ? InElement->GetKey() : FRigElementKey())
+{
+}
+
+FRigNotificationSubject::FRigNotificationSubject(const FRigBaseComponent* InComponent)
+: Element(nullptr)
+, Component(InComponent)
+, ElementKey(InComponent ? InComponent->GetElementKey() : FRigElementKey())
+, ComponentKey(InComponent ? InComponent->GetKey() : FRigComponentKey())
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 FRigHierarchySerializationSettings::FRigHierarchySerializationSettings(const FArchive& InArchive)
 {
 	const bool bIsDuplicating = (InArchive.GetPortFlags() & PPF_Duplicate) != 0;
@@ -597,8 +614,8 @@ void FRigHierarchyKey::Serialize(FArchive& Ar)
 ////////////////////////////////////////////////////////////////////////////////
 
 FRigElementKeyAndIndex::FRigElementKeyAndIndex(const FRigBaseElement* InElement)
-: Key(InElement->Key)
-, Index(InElement->Index)
+	: Key(InElement->Key)
+	, Index(InElement->Index)
 {
 }
 
@@ -868,6 +885,13 @@ FArchive& operator<<(FArchive& Ar, FRigControlValue& Value)
 	Ar <<  Value.FloatStorage.Float33_2;
 
 	return Ar;
+}
+
+uint32 GetTypeHash(const FRigControlValue& Value)
+{
+	// Hash the underlying float storage as raw bytes. FRigControlValue is a tagged union of floats accessed via Get<T>();
+	// hashing the raw storage is representation-agnostic and bit-exact, which matches how COW sharing decisions need it.
+	return FCrc::MemCrc32(&Value.FloatStorage, sizeof(FRigControlValueStorage));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

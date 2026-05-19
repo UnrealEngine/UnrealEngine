@@ -11,6 +11,8 @@
 
 #define UE_API CONTROLRIG_API
 
+LLM_DECLARE_TAG_API(ControlRig_Hierarchy_Components, CONTROLRIG_API);
+
 class URigHierarchy;
 class URigHierarchyController;
 
@@ -59,6 +61,50 @@ private:
 	friend struct FRigBaseComponent;
 };
 
+struct FRigBaseComponentTopologyData
+{
+	FRigBaseComponentTopologyData() = default;
+	FRigBaseComponentTopologyData(const FRigComponentKey& InKey, uint32 InStructHash)
+		: Key(InKey)
+		, StructHash(InStructHash)
+	{}
+	FRigBaseComponentTopologyData(const FRigComponentKey& InKey, uint32 InStructHash, int32 InIndexInElement)
+		: Key(InKey)
+		, StructHash(InStructHash)
+		, IndexInElement(InIndexInElement)
+	{}
+
+	bool IsValid() const
+	{
+		return Key.IsValid() && IndexInHierarchy != INDEX_NONE;
+	}
+
+	const FRigComponentKey& GetKey() const { return Key; }
+	uint32 GetStructHash() const { return StructHash; }
+	int32 GetIndexInHierarchy() const { return IndexInHierarchy; }
+	int32 GetIndexInElement() const { return IndexInElement; }
+	int32 GetCreatedAtInstructionIndex() const { return CreatedAtInstructionIndex; }
+	int32 GetSpawnIndex() const { return SpawnIndex; }
+
+protected:	
+	FRigComponentKey Key;
+
+	uint32 StructHash = 0;
+	int32 IndexInHierarchy = INDEX_NONE;
+	int32 IndexInElement = INDEX_NONE;
+	int32 CreatedAtInstructionIndex = INDEX_NONE;
+	int32 SpawnIndex = INDEX_NONE;
+
+	mutable FString CachedNameString;
+
+	friend struct FRigHierarchyTopology;
+	friend class URigHierarchy;
+};
+
+// Cross-reference convention: subclasses must reference other elements/components by
+// FRigElementKey / FRigComponentKey (by-value identifiers), never by raw FRigBaseElement*
+// or FRigBaseComponent* pointers. FRigHierarchyTopology::CopyFrom does a shallow deep-copy
+// of FComponentsStorage; raw pointers into a source topology would dangle in the copy.
 USTRUCT(BlueprintType)
 struct FRigBaseComponent
 {
@@ -76,7 +122,7 @@ public:
 	
 	FRigBaseComponent& operator=(const FRigBaseComponent& InOther)
 	{
-		// We purposefully do not copy any non-UPROPERTY entries, including Element
+		// CachedNameString is intentionally reset rather than copied -- it is a lazy cache.
 		Key = InOther.Key;
 		CachedNameString.Reset();
 		IndexInElement = InOther.IndexInElement;
@@ -122,8 +168,6 @@ protected:
 
 	FRigComponentKey Key;
 
-	// ReSharper disable once CppUE4ProbableMemoryIssuesWithUObject
-	FRigBaseElement* Element = nullptr;
 	int32 IndexInHierarchy = INDEX_NONE;
 	int32 IndexInElement = INDEX_NONE;
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
@@ -161,8 +205,11 @@ public:
 	int32 GetSpawnIndex() const { return SpawnIndex; }
 	bool IsProcedural() const { return CreatedAtInstructionIndex != INDEX_NONE; }
 	const FRigElementKey& GetElementKey() const { return Key.ElementKey; }
-	const FRigBaseElement* GetElement() const { return Element; }
-	FRigBaseElement* GetElement() { return Element; }
+
+	UE_DEPRECATED(5.9, "GetElement is no longer available. Use GetElementKey() to get the element key, then look up through URigHierarchy.")
+	const FRigBaseElement* GetElement() const { return nullptr; }
+	UE_DEPRECATED(5.9, "GetElement is no longer available. Use GetElementKey() to get the element key, then look up through URigHierarchy.")
+	FRigBaseElement* GetElement() { return nullptr; }
 
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API virtual void Save(FArchive& Ar);
@@ -230,6 +277,7 @@ protected:
 	friend class URigHierarchyController;
 	friend struct FControlRigReplayTracks;
 	friend class UControlRigWrapperObject;
+	friend struct FRigHierarchyTopology;
 };
 
 template<>

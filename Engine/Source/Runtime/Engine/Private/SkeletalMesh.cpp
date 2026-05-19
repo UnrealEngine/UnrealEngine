@@ -6997,8 +6997,6 @@ bool USkeletalMesh::GetHasBeenSimplified() const
 
 void USkeletalMesh::GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const
 {
-	
-
 	const int32 NumJoint = GetRefSkeleton().GetNum();
 	// allocate buffer
 	OutNames.Reset(NumJoint);
@@ -7012,7 +7010,7 @@ void USkeletalMesh::GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeIte
 		OutNames.AddDefaulted(NumJoint);
 		OutNodeItems.AddDefaulted(NumJoint);
 
-		const TArray<FMeshBoneInfo> MeshBoneInfo = GetRefSkeleton().GetRefBoneInfo();
+		const TArray<FMeshBoneInfo>& MeshBoneInfo = GetRefSkeleton().GetRefBoneInfo();
 		for (int32 NodeIndex = 0; NodeIndex < NumJoint; ++NodeIndex)
 		{
 			OutNames[NodeIndex] = MeshBoneInfo[NodeIndex].Name;
@@ -7026,6 +7024,24 @@ void USkeletalMesh::GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeIte
 			}
 		}
 	}
+}
+
+TArray<FName> USkeletalMesh::GetMappableNodeNames() const
+{
+	TArray<FName> OutNames;
+
+	if (const int32 NumJoint = GetRefSkeleton().GetNum())
+	{
+		OutNames.AddDefaulted(NumJoint);
+
+		const TArray<FMeshBoneInfo>& MeshBoneInfo = GetRefSkeleton().GetRefBoneInfo();
+		for (int32 NodeIndex = 0; NodeIndex < NumJoint; ++NodeIndex)
+		{
+			OutNames[NodeIndex] = MeshBoneInfo[NodeIndex].Name;
+		}
+	}
+
+	return OutNames;
 }
 
 #if WITH_EDITORONLY_DATA

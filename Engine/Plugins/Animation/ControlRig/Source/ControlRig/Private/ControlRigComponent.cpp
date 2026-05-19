@@ -597,7 +597,8 @@ TArray<FName> UControlRigComponent::GetElementNames(ERigElementType ElementType)
 
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		for (FRigBaseElement* Element : *CR->GetHierarchy())
+		const URigHierarchy* Hierarchy = CR->GetHierarchy();
+		for (const FRigBaseElement* Element : Hierarchy->GetElements())
 		{
 			if(Element->IsTypeOf(ElementType))
 			{
@@ -948,11 +949,12 @@ bool UControlRigComponent::GetControlBool(FName ControlName)
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
-			if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+			if (Hierarchy->GetControlType(ControlElement) == ERigControlType::Bool)
 			{
-				return CR->GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Current).Get<bool>();
+				return Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<bool>();
 			}
 		}
 	}
@@ -964,11 +966,13 @@ float UControlRigComponent::GetControlFloat(FName ControlName)
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
-			if (ControlElement->Settings.ControlType == ERigControlType::Float || ControlElement->Settings.ControlType == ERigControlType::ScaleFloat)
+			const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+			if (ControlType == ERigControlType::Float || ControlType == ERigControlType::ScaleFloat)
 			{
-				return CR->GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
+				return Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
 			}
 		}
 	}
@@ -980,11 +984,12 @@ int32 UControlRigComponent::GetControlInt(FName ControlName)
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
-			if (ControlElement->Settings.ControlType == ERigControlType::Integer)
+			if (Hierarchy->GetControlType(ControlElement) == ERigControlType::Integer)
 			{
-				return CR->GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int>();
+				return Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int>();
 			}
 		}
 	}
@@ -996,11 +1001,12 @@ FVector2D UControlRigComponent::GetControlVector2D(FName ControlName)
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
-			if (ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+			if (Hierarchy->GetControlType(ControlElement) == ERigControlType::Vector2D)
 			{
-				const FVector3f Value = CR->GetHierarchy()->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
+				const FVector3f Value = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 				return FVector2D(Value.X, Value.Y);
 			}
 		}
@@ -1028,16 +1034,17 @@ FTransform UControlRigComponent::GetControlTransform(FName ControlName, EControl
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
 			FTransform Transform;
 			if (Space == EControlRigComponentSpace::LocalSpace)
 			{
-				Transform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentLocal);
+				Transform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentLocal);
 			}
 			else
 			{
-				Transform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal);
+				Transform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentGlobal);
 				ConvertTransformFromRigSpace(Transform, Space);
 			}
 			return Transform;
@@ -1083,7 +1090,8 @@ void UControlRigComponent::SetControlPosition(FName ControlName, FVector Value, 
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
 			FTransform InputTransform = FTransform::Identity;
 			InputTransform.SetLocation(Value);
@@ -1092,11 +1100,11 @@ void UControlRigComponent::SetControlPosition(FName ControlName, FVector Value, 
 
 			if (Space == EControlRigComponentSpace::LocalSpace)
 			{
-				PreviousTransform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentLocal); 
+				PreviousTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentLocal); 
 			}
 			else
 			{
-				PreviousTransform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal); 
+				PreviousTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentGlobal); 
 				ConvertTransformToRigSpace(InputTransform, Space);
 			}
 
@@ -1110,7 +1118,8 @@ void UControlRigComponent::SetControlRotator(FName ControlName, FRotator Value, 
 {
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		if(FRigControlElement* ControlElement = CR->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
+		URigHierarchy* Hierarchy = CR->GetHierarchy();
+		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 		{
 			FTransform InputTransform = FTransform::Identity;
 			InputTransform.SetRotation(FQuat(Value));
@@ -1119,11 +1128,11 @@ void UControlRigComponent::SetControlRotator(FName ControlName, FRotator Value, 
 
 			if (Space == EControlRigComponentSpace::LocalSpace)
 			{
-				PreviousTransform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentLocal); 
+				PreviousTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentLocal); 
 			}
 			else
 			{
-				PreviousTransform = CR->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal); 
+				PreviousTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentGlobal); 
 				ConvertTransformToRigSpace(InputTransform, Space);
 			}
 

@@ -886,7 +886,8 @@ void FRigControlTransformChannelDetails::CustomizeHeader(TSharedRef<IPropertyHan
 			if(WrapperObject->GetWrappedStruct() == FRigControlElement::StaticStruct())
 			{
 				const FRigControlElement ControlElement = WrapperObject->GetContent<FRigControlElement>();
-				VisibleChannels = GetVisibleChannelsForControlType(ControlElement.Settings.ControlType);
+
+				VisibleChannels = GetVisibleChannelsForControlType(ControlElement.GetControlType());
 				break;
 			}
 			if (const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(WrapperObject->GetOuter()))
@@ -1396,7 +1397,11 @@ bool FRigBaseElementDetails::IsAnyControlOfAnimationType(ERigControlAnimationTyp
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return ControlElement->Settings.AnimationType == InType;
+			if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
+			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				return ControlElementSettings.AnimationType == InType;
+			}
 		}
 		return false;
 	});
@@ -1408,7 +1413,11 @@ bool FRigBaseElementDetails::IsAnyControlNotOfAnimationType(ERigControlAnimation
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return ControlElement->Settings.AnimationType != InType;
+			if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
+			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				return ControlElementSettings.AnimationType != InType;
+			}
 		}
 		return false;
 	});
@@ -1420,7 +1429,11 @@ bool FRigBaseElementDetails::IsAnyControlOfValueType(ERigControlType InType) con
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return ControlElement->Settings.ControlType == InType;
+			if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
+			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				return ControlElementSettings.ControlType == InType;
+			}
 		}
 		return false;
 	});
@@ -1432,7 +1445,11 @@ bool FRigBaseElementDetails::IsAnyControlNotOfValueType(ERigControlType InType) 
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return ControlElement->Settings.ControlType != InType;
+			if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
+			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				return ControlElementSettings.ControlType != InType;
+			}
 		}
 		return false;
 	});
@@ -1504,16 +1521,20 @@ bool FRigBaseElementDetails::GetCommonControlType(ERigControlType& OutControlTyp
 			{
 				if(const FRigControlElement* ControlElement = Info.Element.Get<FRigControlElement>())
 				{
-					if(!bSuccess)
+					if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
 					{
-						OutControlType = ControlElement->Settings.ControlType;
-						bSuccess = true;
-					}
-					else if(OutControlType != ControlElement->Settings.ControlType)
-					{
-						OutControlType = ERigControlType::Bool;
-						bSuccess = false;
-						break;
+						const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if(!bSuccess)
+						{
+							OutControlType = ControlElementSettings.ControlType;
+							bSuccess = true;
+						}
+						else if(OutControlType != ControlElementSettings.ControlType)
+						{
+							OutControlType = ERigControlType::Bool;
+							bSuccess = false;
+							break;
+						}
 					}
 				}
 			}
@@ -1537,16 +1558,20 @@ bool FRigBaseElementDetails::GetCommonAnimationType(ERigControlAnimationType& Ou
 			{
 				if(const FRigControlElement* ControlElement = Info.Element.Get<FRigControlElement>())
 				{
-					if(!bSuccess)
+					if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
 					{
-						OutAnimationType = ControlElement->Settings.AnimationType;
-						bSuccess = true;
-					}
-					else if(OutAnimationType != ControlElement->Settings.AnimationType)
-					{
-						OutAnimationType = ERigControlAnimationType::AnimationControl;
-						bSuccess = false;
-						break;
+						const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if(!bSuccess)
+						{
+							OutAnimationType = ControlElementSettings.AnimationType;
+							bSuccess = true;
+						}
+						else if(OutAnimationType != ControlElementSettings.AnimationType)
+						{
+							OutAnimationType = ERigControlAnimationType::AnimationControl;
+							bSuccess = false;
+							break;
+						}
 					}
 				}
 			}
@@ -1707,11 +1732,14 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 		return;
 	}
 
+	const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
 	if(const FRigBaseElement* Element = PerElementInfos[0].GetElement<>())
 	{
-		for(int32 ComponentIndex = 0; ComponentIndex < Element->NumComponents(); ComponentIndex++)
+		const int32 NumElementComponents = Hierarchy->NumComponents(Element);
+		for(int32 ComponentIndex = 0; ComponentIndex < NumElementComponents; ComponentIndex++)
 		{
-			if(const FRigBaseComponent* Component = Element->GetComponent(ComponentIndex))
+			if(const FRigBaseComponent* Component = Hierarchy->GetComponent(Element, ComponentIndex))
 			{
 				FSharedComponent SharedComponent;
 				SharedComponent.Handle = FRigComponentHandle(Hierarchy, Component);
@@ -1743,7 +1771,7 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 				{
 					continue;
 				}
-				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
+				if(const FRigBaseComponent* Component = Hierarchy->FindComponent(Element, SharedComponent.Handle.GetComponentName()))
 				{
 					if(Component->IsProcedural())
 					{
@@ -1898,21 +1926,22 @@ void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuild
 	IDetailCategoryBuilder& MetadataCategory = DetailBuilder.EditCategory(TEXT("Metadata"), LOCTEXT("Metadata", "Metadata"));
 	for(FName MetadataName: MetadataNames)
 	{
-		FRigBaseMetadata* Metadata = Element->GetMetadata(MetadataName);
-		
-		TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Metadata->GetMetadataStruct()));
-		Metadata->GetMetadataStruct()->CopyScriptStruct(StructOnScope->GetStructMemory(), Metadata, 1);
-
-		FAddPropertyParams Params;
-		Params.CreateCategoryNodes(false);
-		Params.ForceShowProperty();
-		
-		IDetailPropertyRow* Row = MetadataCategory.AddExternalStructureProperty(StructOnScope, TEXT("Value"), EPropertyLocation::Default, Params);
-		if(Row)
+		if (FRigBaseMetadata* Metadata = Hierarchy->FindMetadataForElement(Element, MetadataName, ERigMetadataType::Invalid))
 		{
-			(*Row)
-			.DisplayName(FText::FromName(Metadata->GetName()))
-			.IsEnabled(false);
+			TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Metadata->GetMetadataStruct()));
+			Metadata->GetMetadataStruct()->CopyScriptStruct(StructOnScope->GetStructMemory(), Metadata, 1);
+
+			FAddPropertyParams Params;
+			Params.CreateCategoryNodes(false);
+			Params.ForceShowProperty();
+
+			IDetailPropertyRow* Row = MetadataCategory.AddExternalStructureProperty(StructOnScope, TEXT("Value"), EPropertyLocation::Default, Params);
+			if(Row)
+			{
+				(*Row)
+				.DisplayName(FText::FromName(Metadata->GetName()))
+				.IsEnabled(false);
+			}
 		}
 	}
 }
@@ -2293,16 +2322,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 						{
 							TOptional<bool> Value;
 
-							switch(ControlElement->Settings.ControlType)
+							const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+							switch(TopologyControlSettings.ControlType)
 							{
 								case ERigControlType::Position:
 								case ERigControlType::Rotator:
 								case ERigControlType::Scale:
 								{
-									if(ControlElement->Settings.LimitEnabled.Num() == 3)
+									if(TopologyControlSettings.LimitEnabled.Num() == 3)
 									{
 										int32 Index = INDEX_NONE;
-										if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+										if (TopologyControlSettings.ControlType == ERigControlType::Rotator)
 										{
 											// TRotator is ordered Roll,Pitch,Yaw, while SNumericRotatorInputBox is ordered Pitch,Yaw,Roll
 											switch (SubComponent)
@@ -2319,14 +2349,14 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 										if (Index != INDEX_NONE)
 										{
-											Value = ControlElement->Settings.LimitEnabled[Index].GetForValueType(ValueType);
+											Value = TopologyControlSettings.LimitEnabled[Index].GetForValueType(ValueType);
 										}
 									}
 									break;
 								}
 								case ERigControlType::EulerTransform:
 								{
-									if(ControlElement->Settings.LimitEnabled.Num() == 9)
+									if(TopologyControlSettings.LimitEnabled.Num() == 9)
 									{
 										switch(Component)
 										{
@@ -2336,17 +2366,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 												{
 													case ESlateTransformSubComponent::X:
 													{
-														Value = ControlElement->Settings.LimitEnabled[0].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[0].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Y:
 													{
-														Value = ControlElement->Settings.LimitEnabled[1].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[1].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Z:
 													{
-														Value = ControlElement->Settings.LimitEnabled[2].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[2].GetForValueType(ValueType);
 														break;
 													}
 													default:
@@ -2362,17 +2392,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 												{
 													case ESlateTransformSubComponent::Pitch:
 													{
-														Value = ControlElement->Settings.LimitEnabled[3].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[3].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Yaw:
 													{
-														Value = ControlElement->Settings.LimitEnabled[4].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[4].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Roll:
 													{
-														Value = ControlElement->Settings.LimitEnabled[5].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[5].GetForValueType(ValueType);
 														break;
 													}
 													default:
@@ -2388,17 +2418,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 												{
 													case ESlateTransformSubComponent::X:
 													{
-														Value = ControlElement->Settings.LimitEnabled[6].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[6].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Y:
 													{
-														Value = ControlElement->Settings.LimitEnabled[7].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[7].GetForValueType(ValueType);
 														break;
 													}
 													case ESlateTransformSubComponent::Z:
 													{
-														Value = ControlElement->Settings.LimitEnabled[8].GetForValueType(ValueType);
+														Value = TopologyControlSettings.LimitEnabled[8].GetForValueType(ValueType);
 														break;
 													}
 													default:
@@ -2460,16 +2490,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				{
 					if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 					{
-						switch(ControlElement->Settings.ControlType)
+						FRigControlSettings Settings = Hierarchy->MakeControlSettings(ControlElement);
+						switch(Settings.ControlType)
 						{
 							case ERigControlType::Position:
 							case ERigControlType::Rotator:
 							case ERigControlType::Scale:
 							{
-								if(ControlElement->Settings.LimitEnabled.Num() == 3)
+								if(Settings.LimitEnabled.Num() == 3)
 								{
 									int32 Index = INDEX_NONE;
-									if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
+									if (Settings.ControlType == ERigControlType::Rotator)
 									{
 										// TRotator is ordered Roll,Pitch,Yaw, while SNumericRotatorInputBox is ordered Pitch,Yaw,Roll
 										switch (SubComponent)
@@ -2486,14 +2517,14 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 									if (Index != INDEX_NONE)
 									{
-										ControlElement->Settings.LimitEnabled[Index].SetForValueType(ValueType, Value);
+										Settings.LimitEnabled[Index].SetForValueType(ValueType, Value);
 									}
 								}
 								break;
 							}
 							case ERigControlType::EulerTransform:
 							{
-								if(ControlElement->Settings.LimitEnabled.Num() == 9)
+								if(Settings.LimitEnabled.Num() == 9)
 								{
 									switch(Component)
 									{
@@ -2503,17 +2534,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 											{
 												case ESlateTransformSubComponent::X:
 												{
-													ControlElement->Settings.LimitEnabled[0].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[0].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Y:
 												{
-													ControlElement->Settings.LimitEnabled[1].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[1].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Z:
 												{
-													ControlElement->Settings.LimitEnabled[2].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[2].SetForValueType(ValueType, Value);
 													break;
 												}
 												default:
@@ -2529,17 +2560,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 											{
 												case ESlateTransformSubComponent::Pitch:
 												{
-													ControlElement->Settings.LimitEnabled[3].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[3].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Yaw:
 												{
-													ControlElement->Settings.LimitEnabled[4].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[4].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Roll:
 												{
-													ControlElement->Settings.LimitEnabled[5].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[5].SetForValueType(ValueType, Value);
 													break;
 												}
 												default:
@@ -2555,17 +2586,17 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 											{
 												case ESlateTransformSubComponent::X:
 												{
-													ControlElement->Settings.LimitEnabled[6].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[6].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Y:
 												{
-													ControlElement->Settings.LimitEnabled[7].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[7].SetForValueType(ValueType, Value);
 													break;
 												}
 												case ESlateTransformSubComponent::Z:
 												{
-													ControlElement->Settings.LimitEnabled[8].SetForValueType(ValueType, Value);
+													Settings.LimitEnabled[8].SetForValueType(ValueType, Value);
 													break;
 												}
 												default:
@@ -2580,8 +2611,7 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 								break;
 							}
 						}
-						
-						Hierarchy->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+						Hierarchy->SetElementControlSettings(ControlElement, Settings, true, true, true);
 					}
 				}
 			});
@@ -2619,7 +2649,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 			if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 			{
-				switch(ControlElement->Settings.ControlType)
+				const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				switch(TopologyControlSettings.ControlType)
 				{
 					case ERigControlType::Rotator:
 					case ERigControlType::EulerTransform:
@@ -2649,7 +2680,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		{
 			if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 			{
-				const ERigControlType ControlType = ControlElement->Settings.ControlType;
+				const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				const ERigControlType ControlType = TopologyControlSettings.ControlType;
 
 				if(InTransformType == ERigTransformElementDetailsTransform::Offset)
 				{
@@ -2815,7 +2847,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 					if(FRigControlElement* ControlElement = HierarchyToUpdate->Find<FRigControlElement>(Key))
 					{
-						switch(ControlElement->Settings.ControlType)
+						const FControlSettingsTopology& TopologyControlSettings = HierarchyToUpdate->GetControlSettingsTopology(ControlElement);
+						switch(TopologyControlSettings.ControlType)
 						{
 							case ERigControlType::Rotator:
 							{
@@ -2851,7 +2884,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 			{
 				if(FRigControlElement* ControlElement = HierarchyToUpdate->Find<FRigControlElement>(Key))
 				{
-					const ERigControlType ControlType = ControlElement->Settings.ControlType;
+					const FControlSettingsTopology& ControlElementSettings = HierarchyToUpdate->GetControlSettingsTopology(ControlElement);
+					const ERigControlType ControlType = ControlElementSettings.ControlType;
 
 					if(CurrentTransformType == ERigTransformElementDetailsTransform::Offset)
 					{
@@ -3438,17 +3472,20 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 
 	// only show this section if all controls are the same type
 	const FRigControlElement* FirstControlElement = PerElementInfos[0].GetElement<FRigControlElement>();
-	const ERigControlType ControlType = FirstControlElement->Settings.ControlType;
+	const FControlSettingsTopology& FirstControlElementSettings = Hierarchy->GetControlSettingsTopology(FirstControlElement);
+	const ERigControlType ControlType = FirstControlElementSettings.ControlType;
 	bool bAllAnimationChannels = true;
 	
 	for(const FPerElementInfo& Info : PerElementInfos)
 	{
 		const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>();
-		if(ControlElement->Settings.ControlType != ControlType)
+		const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
+		if(ControlElementSettings.ControlType != ControlType)
 		{
 			return;
 		}
-		if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationChannel)
+		if(ControlElementSettings.AnimationType != ERigControlAnimationType::AnimationChannel)
 		{
 			bAllAnimationChannels = false;
 		}
@@ -3480,7 +3517,7 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 	// transform types already got filtered out earlier.
 	// integers with enums don't have limits either
 	if(ControlType != ERigControlType::Bool &&
-		(ControlType != ERigControlType::Integer || !FirstControlElement->Settings.ControlEnum))
+		(ControlType != ERigControlType::Integer || !FirstControlElementSettings.ControlEnum))
 	{
 		Labels.Append({
 			LOCTEXT("Min", "Min"),
@@ -3553,7 +3590,8 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 				{
 					if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 					{
-						if(ControlElement->Settings.ControlEnum)
+						const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+						if(ControlElementSettings.ControlEnum)
 						{
 							bIsEnum = true;
 							break;
@@ -3623,7 +3661,7 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 	URigHierarchy* Hierarchy = PerElementInfos[0].GetHierarchy();
 	URigHierarchy* HierarchyToChange = PerElementInfos[0].GetDefaultHierarchy();
 
-	const TSharedPtr<IPropertyHandle> SettingsHandle = DetailBuilder.GetProperty(TEXT("Settings"));
+	const TSharedPtr<IPropertyHandle> SettingsHandle = DetailBuilder.GetProperty(TEXT("TopologyControlSettings"));
 	DetailBuilder.HideProperty(SettingsHandle);
 
 	IDetailCategoryBuilder& ControlCategory = DetailBuilder.EditCategory(TEXT("Control"), LOCTEXT("Control", "Control"));
@@ -3690,57 +3728,59 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 				for(int32 ControlIndex = 0; ControlIndex< ControlElementsInView.Num(); ControlIndex++)
 				{
 					const FRigControlElement& ViewElement = ControlElementsInView[ControlIndex];
+					const FControlSettingsTopology& ViewElementSettings = Hierarchy->GetControlSettingsTopology(&ViewElement);
+
 					FRigControlElement* ControlElement = PerElementInfos[ControlIndex].GetDefaultElement<FRigControlElement>();
 					check(ControlElement);
 					
-					ControlElement->Settings.AnimationType = ViewElement.Settings.AnimationType;
+					FRigControlSettings ControlElementSettings = Hierarchy->MakeControlSettings(ControlElement);
+					ControlElementSettings.AnimationType = ViewElementSettings.AnimationType;
 
-					ControlElement->Settings.bGroupWithParentControl =
-						ControlElement->Settings.ControlType == ERigControlType::Bool ||
-						ControlElement->Settings.ControlType == ERigControlType::Float ||
-						ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-						ControlElement->Settings.ControlType == ERigControlType::Integer ||
-						ControlElement->Settings.ControlType == ERigControlType::Vector2D;
-
-					switch(ControlElement->Settings.AnimationType)
+					ControlElementSettings.bGroupWithParentControl =
+						ControlElementSettings.ControlType == ERigControlType::Bool ||
+						ControlElementSettings.ControlType == ERigControlType::Float ||
+						ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+						ControlElementSettings.ControlType == ERigControlType::Integer ||
+						ControlElementSettings.ControlType == ERigControlType::Vector2D;
+				
+					switch(ControlElementSettings.AnimationType)
 					{
 						case ERigControlAnimationType::AnimationControl:
 						{
-							ControlElement->Settings.ShapeVisibility = ERigControlVisibility::UserDefined;
-							ControlElement->Settings.bShapeVisible = true;
+							ControlElementSettings.ShapeVisibility = ERigControlVisibility::UserDefined;
+							ControlElementSettings.bShapeVisible = true;
 							break;
 						}
 						case ERigControlAnimationType::AnimationChannel:
 						{
-							ControlElement->Settings.ShapeVisibility = ERigControlVisibility::UserDefined;
-							ControlElement->Settings.bShapeVisible = false;
+							ControlElementSettings.ShapeVisibility = ERigControlVisibility::UserDefined;
+							ControlElementSettings.bShapeVisible = false;
 							break;
 						}
 						case ERigControlAnimationType::ProxyControl:
 						{
-							ControlElement->Settings.ShapeVisibility = ERigControlVisibility::BasedOnSelection;
-							ControlElement->Settings.bShapeVisible = true;
-							ControlElement->Settings.bGroupWithParentControl = false;
+							ControlElementSettings.ShapeVisibility = ERigControlVisibility::BasedOnSelection;
+							ControlElementSettings.bShapeVisible = true;
+							ControlElementSettings.bGroupWithParentControl = false;
 							break;
 						}
 						default:
 						{
-							ControlElement->Settings.ShapeVisibility = ERigControlVisibility::UserDefined;
-							ControlElement->Settings.bShapeVisible = true;
-							ControlElement->Settings.bGroupWithParentControl = false;
+							ControlElementSettings.ShapeVisibility = ERigControlVisibility::UserDefined;
+							ControlElementSettings.bShapeVisible = true;
+							ControlElementSettings.bGroupWithParentControl = false;
 							break;
 						}
 					}
 
-					HierarchyToChange->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+					HierarchyToChange->SetElementControlSettings(ControlElement, ControlElementSettings, true, true, true);
 					PerElementInfos[ControlIndex].WrapperObject->SetContent<FRigControlElement>(*ControlElement);
 
 					if (HierarchyToChange != Hierarchy)
 					{
 						if(FRigControlElement* OtherControlElement = PerElementInfos[0].GetElement<FRigControlElement>())
 						{
-							OtherControlElement->Settings = ControlElement->Settings;
-							Hierarchy->SetControlSettings(OtherControlElement, OtherControlElement->Settings, true, true, true);
+							Hierarchy->SetElementControlSettings(OtherControlElement, ControlElementSettings, true, true, true);
 						}
 					}
 				}
@@ -3751,20 +3791,21 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 	));
 
 	ControlCategory.AddProperty(AnimationTypeHandle.ToSharedRef())
-	.IsEnabled(bIsEnabled);
+		.IsEnabled(bIsEnabled);
 
 	// when control type changes, we have to refresh detail panel
 	const TSharedPtr<IPropertyHandle> ControlTypeHandle = SettingsHandle->GetChildHandle(TEXT("ControlType"));
 	ControlTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(
-		[this, PropertyUtilities]()
+		[this, PropertyUtilities, Hierarchy]()
 		{
 			TArray<FRigControlElement> ControlElementsInView = GetElementsInDetailsView<FRigControlElement>();
-			HandleControlTypeChanged(ControlElementsInView[0].Settings.ControlType, TArray<FRigElementKey>(), PropertyUtilities);
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(&ControlElementsInView[0]);
+			HandleControlTypeChanged(ControlElementSettings.ControlType, TArray<FRigElementKey>(), PropertyUtilities);
 		}
 	));
 
 	ControlCategory.AddProperty(ControlTypeHandle.ToSharedRef())
-	.IsEnabled(bIsEnabled);
+		.IsEnabled(bIsEnabled);
 
 	const bool bSupportsShape = !IsAnyControlOfAnimationType(ERigControlAnimationType::AnimationChannel) &&
 		!IsAnyControlOfAnimationType(ERigControlAnimationType::VisualCue);
@@ -3780,7 +3821,8 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 				if(const FRigControlElement* ParentElement =
 					Cast<FRigControlElement>(Info.GetHierarchy()->GetFirstParent(ControlElement)))
 				{
-					if(ControlElement->Settings.IsAnimatable() &&
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if(ControlElementSettings.IsAnimatable() &&
 						Info.GetHierarchy()->GetChildren(ControlElement).IsEmpty())
 					{
 						bSingleEnableGroupWithParentControl = true;
@@ -3798,7 +3840,7 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 		{
 			const TSharedPtr<IPropertyHandle> GroupWithParentControlHandle = SettingsHandle->GetChildHandle(TEXT("bGroupWithParentControl"));
 			ControlCategory.AddProperty(GroupWithParentControlHandle.ToSharedRef()).DisplayName(FText::FromString(TEXT("Group Channels")))
-			.IsEnabled(bIsEnabled);
+				.IsEnabled(bIsEnabled);
 		}
 	}
 	
@@ -3810,7 +3852,7 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 	{
 		const TSharedPtr<IPropertyHandle> PrimaryAxisHandle = SettingsHandle->GetChildHandle(TEXT("PrimaryAxis"));
 		ControlCategory.AddProperty(PrimaryAxisHandle.ToSharedRef()).DisplayName(FText::FromString(TEXT("Primary Axis")))
-		.IsEnabled(bIsEnabled);
+			.IsEnabled(bIsEnabled);
 	}
 
 	if(CVarControlRigHierarchyEnableRotationOrder.GetValueOnAnyThread())
@@ -3854,7 +3896,9 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 					FRigControlElement* ControlBeingCustomized = Info.GetDefaultElement<FRigControlElement>();
 					check(ControlBeingCustomized);
 						
-					UEnum* ControlEnum = ControlBeingCustomized->Settings.ControlEnum;
+					check(Info.GetHierarchy());
+					const FControlSettingsTopology& ControlBeingCustomizedSettings = Info.GetHierarchy()->GetControlSettingsTopology(ControlBeingCustomized);
+					UEnum* ControlEnum = ControlBeingCustomizedSettings.ControlEnum;
 					if (ControlIndex == 0)
 					{
 						CommonControlEnum = ControlEnum;
@@ -3904,7 +3948,8 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 			{
 				if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 				{
-					if(ControlElement->Settings.LimitEnabled.Contains(FRigControlLimitEnabled(true, true)))
+					const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if(ControlElementSettings.LimitEnabled.Contains(FRigControlLimitEnabled(true, true)))
 					{
 						return true;
 					}
@@ -3927,8 +3972,27 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 	
 	if(IsAnyControlOfAnimationType(ERigControlAnimationType::ProxyControl) || IsAnyControlOfAnimationType(ERigControlAnimationType::AnimationControl))
 	{
-		ControlCategory.AddProperty(SettingsHandle->GetChildHandle(TEXT("DrivenControls")).ToSharedRef())
-		.IsEnabled(bIsEnabled);
+		TArray<TSharedPtr<FStructOnScope>> ControlSettingsData;
+
+		for (FPerElementInfo& Info : PerElementInfos)
+		{
+			if (Hierarchy)
+			{
+				if (const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+				{
+					FControlSettingsData& SettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+
+					TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FControlSettingsData::StaticStruct(), (uint8*)&SettingsData);
+					ControlSettingsData.Add(StructOnScope);
+				}
+			}
+		}
+
+		TSharedPtr<IStructureDataProvider> ControlSettingsDataShared = MakeShared<FStructOnScopeStructureDataProvider>(ControlSettingsData);
+		FAddPropertyParams AddPropertyParams;
+		static const FName DrivenControlsName = GET_MEMBER_NAME_CHECKED(FControlSettingsData, DrivenControls);
+		IDetailPropertyRow* DetailPropertyRow = ControlCategory.AddExternalStructureProperty(ControlSettingsDataShared, DrivenControlsName, EPropertyLocation::Default, AddPropertyParams);
+		DetailPropertyRow->IsEnabled(bIsEnabled);
 	}
 }
 
@@ -3944,21 +4008,23 @@ void FRigControlElementDetails::HandleControlEnumChanged(TSharedPtr<FString> InI
 		FRigControlElement* ControlBeingCustomized = Info.GetDefaultElement<FRigControlElement>();
 		check(ControlBeingCustomized);
 		
-		ControlBeingCustomized->Settings.ControlEnum = ControlEnum;
+		FRigControlSettings ControlBeingCustomizedSettings = Info.GetHierarchy()->MakeControlSettings(ControlBeingCustomized);
+		ControlBeingCustomizedSettings.ControlEnum = ControlEnum;
 		if (ControlEnum != nullptr)
 		{
-			int32 Maximum = (int32)ControlEnum->GetMaxEnumValue() - 1;
-			ControlBeingCustomized->Settings.MinimumValue.Set<int32>(0);
-			ControlBeingCustomized->Settings.MaximumValue.Set<int32>(Maximum);
-			ControlBeingCustomized->Settings.LimitEnabled.Reset();
-			ControlBeingCustomized->Settings.LimitEnabled.Add(true);
-			Info.GetDefaultHierarchy()->SetControlSettings(ControlBeingCustomized, ControlBeingCustomized->Settings, true, true, true);
+
+			const int32 Maximum = (int32)ControlEnum->GetMaxEnumValue() - 1;
+			ControlBeingCustomizedSettings.MinimumValue.Set<int32>(0);
+			ControlBeingCustomizedSettings.MaximumValue.Set<int32>(Maximum);
+			ControlBeingCustomizedSettings.LimitEnabled.Reset();
+			ControlBeingCustomizedSettings.LimitEnabled.Add(true);
+			Info.GetDefaultHierarchy()->SetElementControlSettings(ControlBeingCustomized, ControlBeingCustomizedSettings, true, true, true);
 
 			FRigControlValue InitialValue = Info.GetDefaultHierarchy()->GetControlValue(ControlBeingCustomized, ERigControlValueType::Initial);
 			FRigControlValue CurrentValue = Info.GetDefaultHierarchy()->GetControlValue(ControlBeingCustomized, ERigControlValueType::Current);
 
-			ControlBeingCustomized->Settings.ApplyLimits(InitialValue);
-			ControlBeingCustomized->Settings.ApplyLimits(CurrentValue);
+			ControlBeingCustomizedSettings.ApplyLimits(InitialValue);
+			ControlBeingCustomizedSettings.ApplyLimits(CurrentValue);
 			Info.GetDefaultHierarchy()->SetControlValue(ControlBeingCustomized, InitialValue, ERigControlValueType::Initial, false, false, true);
 			Info.GetDefaultHierarchy()->SetControlValue(ControlBeingCustomized, CurrentValue, ERigControlValueType::Current, false, false, true);
 
@@ -3967,9 +4033,10 @@ void FRigControlElementDetails::HandleControlEnumChanged(TSharedPtr<FString> InI
 				URigHierarchy* DebuggedHierarchy = DebuggedRig->GetHierarchy();
 				if(FRigControlElement* DebuggedControlElement = DebuggedHierarchy->Find<FRigControlElement>(ControlBeingCustomized->GetKey()))
 				{
-					DebuggedControlElement->Settings.MinimumValue.Set<int32>(0);
-					DebuggedControlElement->Settings.MaximumValue.Set<int32>(Maximum);
-					DebuggedHierarchy->SetControlSettings(DebuggedControlElement, DebuggedControlElement->Settings, true, true, true);
+					FRigControlSettings DebuggedControlElementSettings = Info.GetHierarchy()->MakeControlSettings(DebuggedControlElement);
+					DebuggedControlElementSettings.MinimumValue.Set<int32>(0);
+					DebuggedControlElementSettings.MaximumValue.Set<int32>(Maximum);
+					DebuggedHierarchy->SetElementControlSettings(DebuggedControlElement, DebuggedControlElementSettings, true, true, true);
 
 					DebuggedHierarchy->SetControlValue(DebuggedControlElement, InitialValue, ERigControlValueType::Initial);
 					DebuggedHierarchy->SetControlValue(DebuggedControlElement, CurrentValue, ERigControlValueType::Current);
@@ -4137,7 +4204,8 @@ void FRigControlElementDetails::CustomizeAnimationChannels(IDetailLayoutBuilder&
 		TAttribute<EVisibility> Visibility = EVisibility::Visible;
 
 		FDetailWidgetRow* WidgetRow = nullptr; 
-		switch(AssignedAnimationChannel->Settings.ControlType)
+		const FControlSettingsTopology& AssignedAnimationChannelSettings = Hierarchy->GetControlSettingsTopology(AssignedAnimationChannel);
+		switch(AssignedAnimationChannelSettings.ControlType)
 		{
 			case ERigControlType::Bool:
 			{
@@ -4152,7 +4220,7 @@ void FRigControlElementDetails::CustomizeAnimationChannels(IDetailLayoutBuilder&
 			}
 			case ERigControlType::Integer:
 			{
-				if(AssignedAnimationChannel->Settings.ControlEnum)
+				if(AssignedAnimationChannelSettings.ControlEnum)
 				{
 					WidgetRow = &CreateEnumValueWidgetRow(ChildElementKeys, Category, Label, FText(), ERigControlValueType::Current, Visibility, NameContent);
 				}
@@ -4179,7 +4247,7 @@ void FRigControlElementDetails::CustomizeAnimationChannels(IDetailLayoutBuilder&
 				.PreventThrottling(true);
 
 				WidgetRow = &CreateTransformComponentValueWidgetRow(
-					AssignedAnimationChannel->Settings.ControlType,
+					AssignedAnimationChannelSettings.ControlType,
 					ChildElementKeys,
 					TransformWidgetArgs,
 					Category,
@@ -4399,7 +4467,7 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 		const FName SpaceLabel = Hierarchy->GetDisplayLabelForParent(ControlElement->GetKey(), DefaultParent);
 		AvailableSpaces.Emplace(DefaultParent, SpaceLabel);
 	}
-	for(const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
+	for(const FRigElementKeyWithLabel& AvailableSpace : Hierarchy->GetControlAvailableSpaces(ControlElement))
 	{
 		AvailableSpaces.AddUnique(AvailableSpace);
 	}
@@ -4851,104 +4919,105 @@ void FRigControlElementDetails::HandleControlTypeChanged(ERigControlType Control
 		
 		FRigControlValue ValueToSet;
 
-		ControlElement->Settings.ControlType = ControlType;
-		ControlElement->Settings.LimitEnabled.Reset();
-		ControlElement->Settings.bGroupWithParentControl = false;
-		ControlElement->Settings.FilteredChannels.Reset();
+		FRigControlSettings ControlSettings = HierarchyToChange->MakeControlSettings(ControlElement);
+		ControlSettings.ControlType = ControlType;
+		ControlSettings.LimitEnabled.Reset();
+		ControlSettings.bGroupWithParentControl = false;
+		ControlSettings.FilteredChannels.Reset();
 
-		switch (ControlElement->Settings.ControlType)
+		switch (ControlSettings.ControlType)
 		{
 			case ERigControlType::Bool:
 			{
-				ControlElement->Settings.AnimationType = ERigControlAnimationType::AnimationChannel;
+				ControlSettings.AnimationType = ERigControlAnimationType::AnimationChannel;
 				ValueToSet = FRigControlValue::Make<bool>(false);
-				ControlElement->Settings.bGroupWithParentControl = ControlElement->Settings.IsAnimatable();
+				ControlSettings.bGroupWithParentControl = ControlSettings.IsAnimatable();
 				break;
 			}
 			case ERigControlType::Float:
 			{
 				ValueToSet = FRigControlValue::Make<float>(0.f);
-				ControlElement->Settings.SetupLimitArrayForType(true);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<float>(0.f);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<float>(100.f);
-				ControlElement->Settings.bGroupWithParentControl = ControlElement->Settings.IsAnimatable();
+				ControlSettings.SetupLimitArrayForType(true);
+				ControlSettings.MinimumValue = FRigControlValue::Make<float>(0.f);
+				ControlSettings.MaximumValue = FRigControlValue::Make<float>(100.f);
+				ControlSettings.bGroupWithParentControl = ControlSettings.IsAnimatable();
 				break;
 			}
 			case ERigControlType::ScaleFloat:
 			{
 				ValueToSet = FRigControlValue::Make<float>(1.f);
-				ControlElement->Settings.SetupLimitArrayForType(false);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<float>(0.f);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<float>(10.f);
-				ControlElement->Settings.bGroupWithParentControl = ControlElement->Settings.IsAnimatable();
+				ControlSettings.SetupLimitArrayForType(false);
+				ControlSettings.MinimumValue = FRigControlValue::Make<float>(0.f);
+				ControlSettings.MaximumValue = FRigControlValue::Make<float>(10.f);
+				ControlSettings.bGroupWithParentControl = ControlSettings.IsAnimatable();
 				break;
 			}
 			case ERigControlType::Integer:
 			{
 				ValueToSet = FRigControlValue::Make<int32>(0);
-				ControlElement->Settings.SetupLimitArrayForType(true);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<int32>(0);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<int32>(100);
-				ControlElement->Settings.bGroupWithParentControl = ControlElement->Settings.IsAnimatable();
+				ControlSettings.SetupLimitArrayForType(true);
+				ControlSettings.MinimumValue = FRigControlValue::Make<int32>(0);
+				ControlSettings.MaximumValue = FRigControlValue::Make<int32>(100);
+				ControlSettings.bGroupWithParentControl = ControlSettings.IsAnimatable();
 				break;
 			}
 			case ERigControlType::Vector2D:
 			{
 				ValueToSet = FRigControlValue::Make<FVector2D>(FVector2D::ZeroVector);
-				ControlElement->Settings.SetupLimitArrayForType(true);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<FVector2D>(FVector2D::ZeroVector);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<FVector2D>(FVector2D(100.f, 100.f));
-				ControlElement->Settings.bGroupWithParentControl = ControlElement->Settings.IsAnimatable();
+				ControlSettings.SetupLimitArrayForType(true);
+				ControlSettings.MinimumValue = FRigControlValue::Make<FVector2D>(FVector2D::ZeroVector);
+				ControlSettings.MaximumValue = FRigControlValue::Make<FVector2D>(FVector2D(100.f, 100.f));
+				ControlSettings.bGroupWithParentControl = ControlSettings.IsAnimatable();
 				break;
 			}
 			case ERigControlType::Position:
 			{
 				ValueToSet = FRigControlValue::Make<FVector>(FVector::ZeroVector);
-				ControlElement->Settings.SetupLimitArrayForType(false);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<FVector>(-FVector::OneVector);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<FVector>(FVector::OneVector);
+				ControlSettings.SetupLimitArrayForType(false);
+				ControlSettings.MinimumValue = FRigControlValue::Make<FVector>(-FVector::OneVector);
+				ControlSettings.MaximumValue = FRigControlValue::Make<FVector>(FVector::OneVector);
 				break;
 			}
 			case ERigControlType::Scale:
 			{
 				ValueToSet = FRigControlValue::Make<FVector>(FVector::OneVector);
-				ControlElement->Settings.SetupLimitArrayForType(false);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<FVector>(FVector::ZeroVector);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<FVector>(FVector::OneVector);
+				ControlSettings.SetupLimitArrayForType(false);
+				ControlSettings.MinimumValue = FRigControlValue::Make<FVector>(FVector::ZeroVector);
+				ControlSettings.MaximumValue = FRigControlValue::Make<FVector>(FVector::OneVector);
 				break;
 			}
 			case ERigControlType::Rotator:
 			{
 				ValueToSet = FRigControlValue::Make<FRotator>(FRotator::ZeroRotator);
-				ControlElement->Settings.SetupLimitArrayForType(false, false);
-				ControlElement->Settings.MinimumValue = FRigControlValue::Make<FRotator>(FRotator::ZeroRotator);
-				ControlElement->Settings.MaximumValue = FRigControlValue::Make<FRotator>(FRotator(180.f, 180.f, 180.f));
+				ControlSettings.SetupLimitArrayForType(false, false);
+				ControlSettings.MinimumValue = FRigControlValue::Make<FRotator>(FRotator::ZeroRotator);
+				ControlSettings.MaximumValue = FRigControlValue::Make<FRotator>(FRotator(180.f, 180.f, 180.f));
 				break;
 			}
 			case ERigControlType::Transform:
 			{
 				ValueToSet = FRigControlValue::Make<FTransform>(FTransform::Identity);
-				ControlElement->Settings.SetupLimitArrayForType(false, false, false);
-				ControlElement->Settings.MinimumValue = ValueToSet;
-				ControlElement->Settings.MaximumValue = ValueToSet;
+				ControlSettings.SetupLimitArrayForType(false, false, false);
+				ControlSettings.MinimumValue = ValueToSet;
+				ControlSettings.MaximumValue = ValueToSet;
 				break;
 			}
 			case ERigControlType::TransformNoScale:
 			{
 				FTransformNoScale Identity = FTransform::Identity;
 				ValueToSet = FRigControlValue::Make<FTransformNoScale>(Identity);
-				ControlElement->Settings.SetupLimitArrayForType(false, false, false);
-				ControlElement->Settings.MinimumValue = ValueToSet;
-				ControlElement->Settings.MaximumValue = ValueToSet;
+				ControlSettings.SetupLimitArrayForType(false, false, false);
+				ControlSettings.MinimumValue = ValueToSet;
+				ControlSettings.MaximumValue = ValueToSet;
 				break;
 			}
 			case ERigControlType::EulerTransform:
 			{
 				FEulerTransform Identity = FEulerTransform::Identity;
 				ValueToSet = FRigControlValue::Make<FEulerTransform>(Identity);
-				ControlElement->Settings.SetupLimitArrayForType(false, false, false);
-				ControlElement->Settings.MinimumValue = ValueToSet;
-				ControlElement->Settings.MaximumValue = ValueToSet;
+				ControlSettings.SetupLimitArrayForType(false, false, false);
+				ControlSettings.MinimumValue = ValueToSet;
+				ControlSettings.MaximumValue = ValueToSet;
 				break;
 			}
 			default:
@@ -4958,7 +5027,7 @@ void FRigControlElementDetails::HandleControlTypeChanged(ERigControlType Control
 			}
 		}
 
-		HierarchyToChange->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+		HierarchyToChange->SetElementControlSettings(ControlElement, ControlSettings, true, true, true);
 		HierarchyToChange->SetControlValue(ControlElement, ValueToSet, ERigControlValueType::Initial, true, false, true);
 		HierarchyToChange->SetControlValue(ControlElement, ValueToSet, ERigControlValueType::Current, true, false, true);
 
@@ -4974,8 +5043,7 @@ void FRigControlElementDetails::HandleControlTypeChanged(ERigControlType Control
 		{
 			if(FRigControlElement* OtherControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
 			{
-				OtherControlElement->Settings = ControlElement->Settings;
-				Hierarchy->SetControlSettings(OtherControlElement, OtherControlElement->Settings, true, true, true);
+				Hierarchy->SetElementControlSettings(OtherControlElement, ControlSettings, true, true, true);
 				Hierarchy->SetControlValue(OtherControlElement, ValueToSet, ERigControlValueType::Initial, true);
 				Hierarchy->SetControlValue(OtherControlElement, ValueToSet, ERigControlValueType::Current, true);
 			}
@@ -5000,7 +5068,12 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return !ControlElement->Settings.SupportsShape();
+			if (const URigHierarchy* Hierarchy = Info.GetHierarchy())
+			{
+				const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+
+				return !ControlElementSettings.SupportsShape();
+			}
 		}
 		return true;
 	}))
@@ -5069,20 +5142,83 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 		}
 	}
 
-	IDetailCategoryBuilder& ShapeCategory = DetailBuilder.EditCategory(TEXT("Shape"), LOCTEXT("Shape", "Shape"));
+	TArray<TSharedPtr<FStructOnScope>> ControlShapeData;
+	ControlShapeData.Reset(PerElementInfos.Num());
 
-	const TSharedPtr<IPropertyHandle> SettingsHandle = DetailBuilder.GetProperty(TEXT("Settings"));
+	// Create a struct on scope that will be used as a multi-selection data source
+	for (FPerElementInfo& Info : PerElementInfos)
+	{
+		if (URigHierarchy* Hierarchy = Info.GetHierarchy())
+		{
+			if (const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+			{
+				FControlSettingsData& SettingsData = Hierarchy->GetControlSettingsData(ControlElement);
+
+				TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FRigControlShapeData::StaticStruct(), (uint8*)&SettingsData.ShapeSettings);
+				ControlShapeData.Add(StructOnScope);
+			}
+		}
+	}
+
+	TSharedPtr<IStructureDataProvider> ControlShapeDataShared = MakeShared<FStructOnScopeStructureDataProvider>(ControlShapeData);
+
+	const FSimpleDelegate OnThisOrChildPropertyChanged = FSimpleDelegate::CreateLambda([this]()
+		{
+			for (FPerElementInfo& Info : PerElementInfos)
+			{
+				if (URigHierarchy* Hierarchy = Info.GetHierarchy())
+				{
+					if (const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+					{
+						
+
+						if (URigHierarchy* DefaultHierarchy = Info.GetDefaultHierarchy())
+						{
+							if (URigHierarchyController* Controller = DefaultHierarchy->GetController())
+							{
+								Controller->SetControlSettings(ControlElement->GetKey(), Hierarchy->MakeControlSettings(ControlElement), true);
+							}
+						}
+					}
+				}
+			}
+		});
+
+	FAddPropertyParams AddPropertyParams;
+
+	IDetailCategoryBuilder& ShapeCategory = DetailBuilder.EditCategory(TEXT("Shape"), LOCTEXT("Shape", "Shape"));
 
 	if(!IsAnyControlNotOfAnimationType(ERigControlAnimationType::ProxyControl))
 	{
-		ShapeCategory.AddProperty(SettingsHandle->GetChildHandle(TEXT("ShapeVisibility")).ToSharedRef())
-		.IsEnabled(bIsEnabled)
-		.DisplayName(FText::FromString(TEXT("Visibility Mode")));
+		// --- Shape Visibiliy  ---
+		static const FName ShapeVisibilityName = GET_MEMBER_NAME_CHECKED(FRigControlShapeData, ShapeVisibility);
+		IDetailPropertyRow* DetailPropertyRow = ShapeCategory.AddExternalStructureProperty(ControlShapeDataShared, ShapeVisibilityName, EPropertyLocation::Default, AddPropertyParams);
+		DetailPropertyRow->IsEnabled(bIsEnabled);
+		DetailPropertyRow->DisplayName(FText::FromString(TEXT("Visibility Mode")));
+
+		TSharedPtr<IPropertyHandle> PropertyHandle = DetailPropertyRow->GetPropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+			DetailPropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(OnThisOrChildPropertyChanged);
+			DetailPropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(OnThisOrChildPropertyChanged);
+		}
 	}
 
-	ShapeCategory.AddProperty(SettingsHandle->GetChildHandle(TEXT("bShapeVisible")).ToSharedRef())
-	.IsEnabled(bIsEnabled)
-	.DisplayName(FText::FromString(TEXT("Visible")));
+	// --- Shape Visible ---
+	{
+		static const FName ShapeVisibleName = GET_MEMBER_NAME_CHECKED(FRigControlShapeData, bShapeVisible);
+		IDetailPropertyRow* DetailPropertyRow = ShapeCategory.AddExternalStructureProperty(ControlShapeDataShared, ShapeVisibleName, EPropertyLocation::Default, AddPropertyParams);
+		DetailPropertyRow->IsEnabled(bIsEnabled);
+		DetailPropertyRow->DisplayName(FText::FromString(TEXT("Visible")));
+
+		TSharedPtr<IPropertyHandle> PropertyHandle = DetailPropertyRow->GetPropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+
+			DetailPropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(OnThisOrChildPropertyChanged);
+			DetailPropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(OnThisOrChildPropertyChanged);
+		}
+	}
 
 	IDetailGroup& ShapePropertiesGroup = ShapeCategory.AddGroup(TEXT("Shape Properties"), LOCTEXT("ShapeProperties", "Shape Properties"));
 	ShapePropertiesGroup.HeaderRow()
@@ -5102,11 +5238,11 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 	
 	// setup shape transform
 	SAdvancedTransformInputBox<FEulerTransform>::FArguments TransformWidgetArgs = SAdvancedTransformInputBox<FEulerTransform>::FArguments()
-	.IsEnabled(bIsEnabled)
-	.DisplayToggle(false)
-	.DisplayRelativeWorld(false)
-	.Font(IDetailLayoutBuilder::GetDetailFont())
-	.PreventThrottling(true);
+		.IsEnabled(bIsEnabled)
+		.DisplayToggle(false)
+		.DisplayRelativeWorld(false)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.PreventThrottling(true);
 
 	TArray<FRigElementKey> Keys = GetElementKeys();
 	Keys = PerElementInfos[0].GetHierarchy()->SortKeys(Keys);
@@ -5477,27 +5613,51 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 		LOCTEXT("ShapeTransformTooltip", "The relative transform of the shape under the control"),
 		TransformWidgetArgs);
 
-	ShapeNameHandle = SettingsHandle->GetChildHandle(TEXT("ShapeName"));
-	ShapePropertiesGroup.AddPropertyRow(ShapeNameHandle.ToSharedRef()).CustomWidget()
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.IsEnabled(bIsEnabled)
-		.Text(FText::FromString(TEXT("Shape")))
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.IsEnabled(this, &FRigControlElementDetails::IsShapeEnabled)
-	]
-	.ValueContent()
-	[
-		SAssignNew(ShapeNameListWidget, SControlRigShapeNameList, ControlElements, PerElementInfos[0].GetAsset())
-		.OnGetNameListContent(this, &FRigControlElementDetails::GetShapeNameList)
-		.IsEnabled(this, &FRigControlElementDetails::IsShapeEnabled)
-	];
+	
+	// --- Shape Name ---
+	{
+		static const FName ShapeName = GET_MEMBER_NAME_CHECKED(FRigControlShapeData, ShapeName);
+		IDetailPropertyRow& DetailPropertyRow = ShapePropertiesGroup.AddExternalStructureProperty(ControlShapeDataShared, ShapeName, EPropertyLocation::Default, AddPropertyParams);
+		DetailPropertyRow.CustomWidget()
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.IsEnabled(bIsEnabled)
+					.Text(FText::FromString(TEXT("Shape")))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.IsEnabled(this, &FRigControlElementDetails::IsShapeEnabled)
+			]
+			.ValueContent()
+			[
+				SAssignNew(ShapeNameListWidget, SControlRigShapeNameList, ControlElements, PerElementInfos[0].GetAsset())
+					.OnGetNameListContent(this, &FRigControlElementDetails::GetShapeNameList)
+					.IsEnabled(this, &FRigControlElementDetails::IsShapeEnabled)
+			];
 
-	ShapeColorHandle = SettingsHandle->GetChildHandle(TEXT("ShapeColor"));
-	ShapePropertiesGroup.AddPropertyRow(ShapeColorHandle.ToSharedRef())
-	.IsEnabled(bIsEnabled)
-	.DisplayName(FText::FromString(TEXT("Color")));
+		ShapeNameHandle = DetailPropertyRow.GetPropertyHandle();
+		if (ShapeNameHandle.IsValid())
+		{
+
+			DetailPropertyRow.GetPropertyHandle()->SetOnPropertyValueChanged(OnThisOrChildPropertyChanged);
+			DetailPropertyRow.GetPropertyHandle()->SetOnChildPropertyValueChanged(OnThisOrChildPropertyChanged);
+		}
+	}
+
+	// --- Shape Color ---
+	{
+		static const FName ShapeColor = GET_MEMBER_NAME_CHECKED(FRigControlShapeData, ShapeColor);
+		IDetailPropertyRow& DetailPropertyRow = ShapePropertiesGroup.AddExternalStructureProperty(ControlShapeDataShared, ShapeColor, EPropertyLocation::Default, AddPropertyParams);
+		DetailPropertyRow.IsEnabled(bIsEnabled);
+		DetailPropertyRow.DisplayName(FText::FromString(TEXT("Color")));
+
+		ShapeColorHandle = DetailPropertyRow.GetPropertyHandle();
+		if (ShapeColorHandle.IsValid())
+		{
+
+			DetailPropertyRow.GetPropertyHandle()->SetOnPropertyValueChanged(OnThisOrChildPropertyChanged);
+			DetailPropertyRow.GetPropertyHandle()->SetOnChildPropertyValueChanged(OnThisOrChildPropertyChanged);
+		}
+	}
 }
 
 void FRigControlElementDetails::BeginDestroy()
@@ -5539,7 +5699,8 @@ bool FRigControlElementDetails::IsShapeEnabled() const
 	{
 		if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 		{
-			return ControlElement->Settings.SupportsShape();
+			const FControlSettingsTopology& ControlElementSettings = Info.GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			return ControlElementSettings.SupportsShape();
 		}
 		return false;
 	});
@@ -5559,10 +5720,11 @@ FText FRigControlElementDetails::GetDisplayName() const
 		const FPerElementInfo& Info = PerElementInfos[ObjectIndex];
 		if(const FRigControlElement* ControlElement = Info.GetDefaultElement<FRigControlElement>())
 		{
+			const FControlSettingsTopology& ControlElementSettings = Info.GetHierarchy()->GetControlSettingsTopology(ControlElement);
  			const FName ThisDisplayName =
  				(ControlElement->IsAnimationChannel()) ?
  				ControlElement->GetDisplayName() :
-				ControlElement->Settings.DisplayName;
+				ControlElementSettings.DisplayName;
 
 			if(ObjectIndex == 0)
 			{
@@ -5685,9 +5847,11 @@ void FRigControlElementDetails::OnCopyShapeProperties()
 	{
 		if(const FRigControlElement* ControlElement = PerElementInfos[0].GetElement<FRigControlElement>())
 		{
+			URigHierarchy* Hierarchy = PerElementInfos[0].GetHierarchy();
+			FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
 			Value = FString::Printf(TEXT("(ShapeName=\"%s\",ShapeColor=%s)"),
-				*ControlElement->Settings.ShapeName.ToString(),
-				*ControlElement->Settings.ShapeColor.ToString());
+				*ControlShapeData.ShapeName.ToString(),
+				*ControlShapeData.ShapeColor.ToString());
 		}
 	}
 		
@@ -5915,7 +6079,8 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 		{
 			if(const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
 			{
-				Enum = ControlElement->Settings.ControlEnum.Get();
+				const FControlSettingsTopology& ControlElementSettings = Info.GetHierarchy()->GetControlSettingsTopology(ControlElement);
+				Enum = ControlElementSettings.ControlEnum.Get();
 				if(Enum)
 				{
 					break;
@@ -5930,14 +6095,15 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 				if (const FRigControlElement* ControlElement = ElementInfo.GetElement<FRigControlElement>())
 				{
 					const FRigBaseElementChildrenArray Children = Hierarchy->GetChildren(ControlElement, false);
-					if (FRigBaseElement* const* Child = Children.FindByPredicate([Key](const FRigBaseElement* Info)
+					if (FRigBaseElement* const* Child = Children.FindByPredicate([Hierarchy, Key](const FRigBaseElement* Info)
 					{
 						return Info->GetKey() == Key;
 					}))
 					{
 						if (const FRigControlElement* ChildElement = Cast<FRigControlElement>(*Child))
 						{
-							Enum = ChildElement->Settings.ControlEnum.Get();
+							const FControlSettingsTopology& ChildElementSettings = Hierarchy->GetControlSettingsTopology(ChildElement);
+							Enum = ChildElementSettings.ControlEnum.Get();
 							if(Enum)
 							{
 								break;
@@ -6101,9 +6267,10 @@ FDetailWidgetRow& FRigControlElementDetails::CreateVector2DValueWidgetRow(
 			{
 				if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key))
 				{
-					if(ControlElement->Settings.LimitEnabled.Num() == 2)
+					const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+					if(ControlSettings.LimitEnabled.Num() == 2)
 					{
-						const bool Value = ControlElement->Settings.LimitEnabled[Index].GetForValueType(ValueType);
+						const bool Value = ControlSettings.LimitEnabled[Index].GetForValueType(ValueType);
 						if(FirstValue.IsSet())
 						{
 							if(FirstValue.GetValue() != Value)
@@ -6151,10 +6318,11 @@ FDetailWidgetRow& FRigControlElementDetails::CreateVector2DValueWidgetRow(
 			{
 				if(FRigControlElement* ControlElement = HierarchyToChange->Find<FRigControlElement>(Key))
 				{
-					if(ControlElement->Settings.LimitEnabled.Num() == 2)
+					FRigControlSettings ControlSettings = HierarchyToChange->MakeControlSettings(ControlElement);
+					if(ControlSettings.LimitEnabled.Num() == 2)
 					{
-						ControlElement->Settings.LimitEnabled[Index].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
-						HierarchyToChange->SetControlSettings(ControlElement, ControlElement->Settings, true, true, true);
+						ControlSettings.LimitEnabled[Index].SetForValueType(ValueType, InValue == ECheckBoxState::Checked);
+						HierarchyToChange->SetElementControlSettings(ControlElement, ControlSettings, true, true, true);
 					}
 				}
 			}

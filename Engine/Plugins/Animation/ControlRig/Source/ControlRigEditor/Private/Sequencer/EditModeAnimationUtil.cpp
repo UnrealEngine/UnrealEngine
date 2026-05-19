@@ -192,7 +192,8 @@ void FControlRigKeyframer::Apply(const FControlRigInteractionScope& InInteractio
 			// driven controls
 			if (Control->CanDriveControls())
 			{
-				for (const FRigElementKey& DrivenKey : Control->Settings.DrivenControls)
+				const FControlSettingsData& ControlSettingsData = InteractingRig->GetHierarchy()->GetControlSettingsData(Control);
+				for (const FRigElementKey& DrivenKey : ControlSettingsData.DrivenControls)
 				{
 					const bool bHandleDrivenKey = DrivenKey.Type == ERigElementType::Control && !InteractingControls.Contains(DrivenKey);						
 					if (FRigControlElement* DrivenControl = bHandleDrivenKey ? InteractingRig->FindControl(DrivenKey.Name) : nullptr)

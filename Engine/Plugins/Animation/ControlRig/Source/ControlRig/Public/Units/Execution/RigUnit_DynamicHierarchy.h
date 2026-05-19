@@ -514,8 +514,16 @@ struct FRigUnit_HierarchyAddControl_Settings
 	{}
 	virtual ~FRigUnit_HierarchyAddControl_Settings()= default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
+	UE_DEPRECATED(5.9, "Use ConfigureFrom(const URigHierarchy*, const FRigControlElement*, const FRigControlSettings&)")
+	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
+	{
+		ensureMsgf(false, TEXT("ConfigureFrom(FRigControlElement*, FRigControlSettings&) is deprecated. "
+			"Override ConfigureFrom(const URigHierarchy*, const FRigControlElement*, const FRigControlSettings&) instead."));
+	}
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FName DisplayName;
@@ -536,8 +544,9 @@ struct FRigUnit_HierarchyAddControl_ShapeSettings
 		, Transform(FTransform::Identity)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bVisible;
@@ -562,8 +571,9 @@ struct FRigUnit_HierarchyAddControl_ProxySettings
 		, ShapeVisibility(ERigControlVisibility::BasedOnSelection)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bIsProxy;
@@ -587,8 +597,9 @@ struct FRigUnit_HierarchyAddControlFloat_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -615,8 +626,9 @@ struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAdd
 	{}
 	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -714,8 +726,9 @@ struct FRigUnit_HierarchyAddControlInteger_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -741,8 +754,9 @@ struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyA
 	{}
 	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -805,8 +819,9 @@ struct FRigUnit_HierarchyAddControlVector2D_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -837,8 +852,9 @@ struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_Hierarchy
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -902,8 +918,9 @@ struct FRigUnit_HierarchyAddControlVector_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -938,8 +955,9 @@ struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAd
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1009,8 +1027,9 @@ struct FRigUnit_HierarchyAddControlRotator_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	UE_API void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitPitch;
@@ -1046,8 +1065,9 @@ struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyA
 	}
 	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1123,8 +1143,9 @@ struct FRigUnit_HierarchyAddControlTransform_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitTranslationX;
@@ -1179,8 +1200,9 @@ struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_Hierarch
 	}
 	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override = default;
 
-	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;

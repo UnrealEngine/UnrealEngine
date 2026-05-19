@@ -27,26 +27,28 @@
 namespace UE::ControlRigEditor::SelectionUtils
 {
 	/** Utility to get the control element channel name if it matches curve name fragments */
-	static TOptional<FString> GetControlElementChannelName(const TArray<FString>& CurveNameFragments, const FRigControlElement* ControlElement)
+	static TOptional<FString> GetControlElementChannelName(const UControlRig* ControlRig, const TArray<FString>& CurveNameFragments, const FRigControlElement* ControlElement)
 	{
+		check(ControlRig != nullptr);
+		const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
 		//if single channel expect one item and the name will match
-		if (ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-			ControlElement->Settings.ControlType == ERigControlType::Float ||
-			ControlElement->Settings.ControlType == ERigControlType::Bool ||
-			ControlElement->Settings.ControlType == ERigControlType::Integer)
+		if (ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+			ControlElementSettings.ControlType == ERigControlType::Float ||
+			ControlElementSettings.ControlType == ERigControlType::Bool ||
+			ControlElementSettings.ControlType == ERigControlType::Integer)
 		{
 			if (CurveNameFragments[0] == ControlElement->GetKey().Name)
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-					ControlElement->Settings.ControlType == ERigControlType::Float)
+				if (ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+					ControlElementSettings.ControlType == ERigControlType::Float)
 				{
 					return FString(TEXT("Float"));
 				}
-				if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+				if (ControlElementSettings.ControlType == ERigControlType::Bool)
 				{
 					return FString(TEXT("Bool"));
 				}
-				if (ControlElement->Settings.ControlType == ERigControlType::Integer)
+				if (ControlElementSettings.ControlType == ERigControlType::Integer)
 				{
 					return FString(TEXT("Integer"));
 				}
@@ -334,6 +336,7 @@ void UAnimDetailsSelection::OnProxiesChanged()
 	}
 
 	PropertyIDToPropertyDataMap.Reset();
+	AnchorPropertyID = NAME_None;
 
 	for (const TObjectPtr<UAnimDetailsProxyBase>& Proxy : ProxyManager->GetExternalSelection())
 	{
@@ -348,8 +351,6 @@ void UAnimDetailsSelection::OnProxiesChanged()
 
 			FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataMap.FindOrAdd(PropertyID, FAnimDetailsSelectionPropertyData(PropertyName));
 			PropertyData.AddProxy(Proxy);
-
-			AnchorPropertyID = NAME_None;
 		}
 	}
 
@@ -367,24 +368,24 @@ void UAnimDetailsSelection::OnAnimLayersSelected()
 	bIsAnimLayersChangingSelection = true;
 
 	const TWeakObjectPtr<UAnimDetailsSelection> WeakThis = this;
-	OnAnimLayersSelectedTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
+	OnAnimLayersSelectedTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis]()
 		{
-			if (WeakThis.IsValid())
+			if (UAnimDetailsSelection* StrongThis = WeakThis.Get())
 			{
-				bIsAnimLayersChangingSelection = false;
+				StrongThis->bIsAnimLayersChangingSelection = false;
 
-				// Restore selection from RestorePropertyIDToPropertyDataMap 
-				for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& RestoreProperyNameToIndexPair : RestorePropertyIDToPropertyDataMap)
+				// Restore selection from RestorePropertyIDToPropertyDataMap
+				for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& RestoreProperyNameToIndexPair : StrongThis->RestorePropertyIDToPropertyDataMap)
 				{
-					if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = PropertyIDToPropertyDataMap.Find(RestoreProperyNameToIndexPair.Key))
+					if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = StrongThis->PropertyIDToPropertyDataMap.Find(RestoreProperyNameToIndexPair.Key))
 					{
 						NewPropertyDataPtr->SetSelected(RestoreProperyNameToIndexPair.Value.IsSelected());
 					}
 				}
 
-				PropagateSelectionToCurveEditor();
+				StrongThis->PropagateSelectionToCurveEditor();
 
-				OnAnimLayersSelectedTimerHandle.Invalidate();
+				StrongThis->OnAnimLayersSelectedTimerHandle.Invalidate();
 			}
 		}));
 }
@@ -534,7 +535,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 
 					const TArray<FString>& IdentifierFragments = OutlinerExtensionData.IdentifierFragments;
 
-					const TOptional<FString> ChannelName = SelectionUtils::GetControlElementChannelName(IdentifierFragments, ControlElement);
+					const TOptional<FString> ChannelName = SelectionUtils::GetControlElementChannelName(Proxy->GetControlRig(), IdentifierFragments, ControlElement);
 					if (!ChannelName.IsSet())
 					{
 						continue;

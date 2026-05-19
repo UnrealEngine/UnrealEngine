@@ -29,16 +29,21 @@ bool SupportUtilityActions()
 
 bool IsControlSelectable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
 {
-	constexpr uint32 CtrlMask = static_cast<uint32>(ERigElementType::Control);
-	
-	if (!FRigElementTypeHelper::DoesHave(CtrlMask, InSelectedKey.Type))
+	constexpr uint32 CtrlMask = (uint32)ERigElementType::Control;
+
+	if (((uint32)InSelectedKey.Type & CtrlMask) == 0)
 	{
 		return false;
 	}
 
 	constexpr bool bDoNotRespectVisibility = false;
-	const FRigControlElement* ControlElement = InHierarchy ? InHierarchy->Find<FRigControlElement>(InSelectedKey) : nullptr;
-	return ControlElement ? ControlElement->Settings.IsSelectable(bDoNotRespectVisibility) : false;
+	if (const FRigControlElement* ControlElement = InHierarchy ? InHierarchy->Find<FRigControlElement>(InSelectedKey) : nullptr)
+	{
+		const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+		const bool bIsVisible = InHierarchy->GetControlSettingsData(ControlElement).ShapeSettings.IsVisible(ControlSettings);
+		return ControlSettings.IsSelectable(bIsVisible, bDoNotRespectVisibility);
+	}
+	return false;
 }
 	
 struct FSelectedRigs

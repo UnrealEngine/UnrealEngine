@@ -163,8 +163,8 @@ const FRigConnectorElement* FRigModuleInstance::FindPrimaryConnector() const
 				return Cast<FRigConnectorElement>(PrimaryConnector.GetElement());
 			}
 
-			const TArray<FRigConnectorElement*> AllConnectors = Hierarchy->GetConnectors();
-			for(const FRigConnectorElement* Connector : AllConnectors)
+			const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
+			for (const FRigConnectorElement* Connector : ConnectorElements)
 			{
 				if(Connector->IsPrimary())
 				{
@@ -191,8 +191,8 @@ TArray<const FRigConnectorElement*> FRigModuleInstance::FindConnectors() const
 	{
 		if(const URigHierarchy* Hierarchy = Rig->GetHierarchy())
 		{
-			const TArray<FRigConnectorElement*> AllConnectors = Hierarchy->GetConnectors();
-			for(const FRigConnectorElement* Connector : AllConnectors)
+			const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
+			for (const FRigConnectorElement* Connector : ConnectorElements)
 			{
 				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
 				if(!ConnectorModuleName.IsNone())
@@ -926,7 +926,11 @@ TArray<FString> UModularRig::GetModulePaths() const
 	{
 		// don't need to use AddUnique since module paths are
 		// guaranteed to be unique already.
-		Paths.Add(Module->GetModuleReference()->GetModulePath());
+		const FRigModuleReference* Ref = Module->GetModuleReference();
+		if (Ref)
+		{
+			Paths.Add(Ref->GetModulePath());
+		}
 		return true;
 	});
 	return Paths;
@@ -998,8 +1002,8 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		return nullptr;
 	}
 
-	// after this add_getref we shouldn't access the InParent directly
-	// since the pointer likely is garbage at this point.
+	// After Add_GetRef, InParent pointer is invalid (array may have reallocated).
+	const int32 NewModuleIndex = Modules.Num();
 	FRigModuleInstance& NewModule = Modules.Add_GetRef(FRigModuleInstance());
 	NewModule.Name = InModuleName;
 	NewModule.ParentModuleName = ParentName;
@@ -1058,6 +1062,13 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 	
 	NewModule.SetRig(NewModuleRig);
 
+	if (NewModule.GetRig() == nullptr)
+	{
+		UE_LOG(LogControlRig, Warning, TEXT("AddModuleInstance: failed to create rig instance for module '%s' - asset may not be loaded."), *InModuleName.ToString());
+		Modules.RemoveAt(NewModuleIndex);
+		UpdateCachedChildren();
+		return nullptr;
+	}
 	UpdateCachedChildren();
 	const TArray<FName> NewModuleSupportedEvents = NewModule.GetRig()->GetSupportedEvents();
 	for (const FName& EventName : NewModuleSupportedEvents)

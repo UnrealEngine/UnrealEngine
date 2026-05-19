@@ -428,7 +428,8 @@ FControlRigSnapperSelection SControlRigSnapper::GetSelection(bool bGetAll)
 						{
 							if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 							{
-								if (ControlElement->Settings.SupportsShape())
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+								if (ControlElementSettings.SupportsShape())
 								{
 									ControlRigAndSelection.ControlNames.Add(ControlName);
 									break;
@@ -444,7 +445,8 @@ FControlRigSnapperSelection SControlRigSnapper::GetSelection(bool bGetAll)
 						{
 							if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control)))
 							{
-								if (ControlElement->Settings.SupportsShape())
+								const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+								if (ControlElementSettings.SupportsShape())
 								{
 									ControlRigAndSelection.ControlNames.Add(ControlName);
 								}

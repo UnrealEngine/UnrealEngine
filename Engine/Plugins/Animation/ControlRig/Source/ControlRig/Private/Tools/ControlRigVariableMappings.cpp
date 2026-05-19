@@ -53,6 +53,8 @@ void SetVariableValue(FRigVMExternalVariable& InVariable, const uint8* InValuePt
 void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass, UObject* TargetInstance,
 	FControlRigAssetStrongReference InTargetClass, const TArray<FName>& InSourcePropertyNames, TArray<FName>& InDestPropertyNames)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::InitializeProperties);
 	const bool bUseFunctions = AnimNodeLocals::bUseFunctions;
 
 	// Build property lists
@@ -117,6 +119,7 @@ bool FControlRigVariableMappings::RequiresInitAfterConstruction() const
 
 void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::InitializeCustomProperties);
 	const TArray<FCustomPropertyData>& Mappings = CustomPropertyMapping.GetMappings();
 
 	ResetCustomProperties(Mappings.Num());
@@ -266,6 +269,7 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 
 void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InTargetControlRig, URigHierarchy* InTargetHierarchy, TArray<FName>& InDestPropertyNames)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::PropagateInputPropertiesNoCache);
 	check(SourceProperties.Num() == DestProperties.Num());
 
 	for (int32 PropIdx = 0; PropIdx < SourceProperties.Num(); ++PropIdx)
@@ -278,7 +282,8 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 
 			bool bIsValid = false;
 			FRigControlValue Value;
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlElementSettings = InTargetControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlElementSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -505,9 +510,11 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 
 void FControlRigVariableMappings::AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	using namespace AnimNodeLocals;
 
-	switch (InControlElement->Settings.ControlType)
+	const FControlSettingsTopology& TopologyControlSettings = InTargetHierarchy->GetControlSettingsTopology(InControlElement);
+	switch (TopologyControlSettings.ControlType)
 	{
 		case ERigControlType::Bool:
 		{
@@ -699,6 +706,7 @@ void FControlRigVariableMappings::AddControlFunction(FRigControlElement* InContr
 
 void FControlRigVariableMappings::AddUpdateFunction(PropertyUpdateFunction&& InFunction)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	UpdateFunctions.Add(MoveTemp(InFunction));
 }
 
@@ -709,6 +717,7 @@ void FControlRigVariableMappings::AddCustomUpdateFunction(CustomPropertyUpdateFu
 
 void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	using namespace AnimNodeLocals;
 	
 	const int32 VariableIndex = Variables.Add(InVariable);
@@ -837,12 +846,13 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 {
 	using namespace AnimNodeLocals;
 
-	if (!ensure(InControlType == InControlElement->Settings.ControlType))
+	const FControlSettingsTopology& ControlSettings = InTargetHierarchy->GetControlSettingsTopology(InControlElement);
+	if (!ensure(InControlType == ControlSettings.ControlType))
 	{
 		return;
 	}
 
-	switch (InControlElement->Settings.ControlType)
+	switch (ControlSettings.ControlType)
 	{
 		case ERigControlType::Bool:
 		{
@@ -1049,6 +1059,7 @@ void FControlRigVariableMappings::CacheCurveMappings(const TMap<FName, FName>& I
 
 void FControlRigVariableMappings::CacheCurveMappings(const TMap<FName, FName>& InMapping, FControlRigVariableMappings::FCurveMappings& InCurveMappings,	URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	for (auto Iter = InMapping.CreateConstIterator(); Iter; ++Iter)
 	{
 		// we need to have list of variables using pin

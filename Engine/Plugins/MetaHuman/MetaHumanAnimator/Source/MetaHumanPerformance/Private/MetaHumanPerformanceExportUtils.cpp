@@ -511,7 +511,7 @@ public:
 				return false;
 			}
 
-			if (ExportAnimationSettings->bExportBody && 
+			if (ExportAnimationSettings->bExportBody &&
 				ExportAnimationSettings->ExportSkeleton != EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				return true;
@@ -1184,7 +1184,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 						if (FChannelMapInfo* ChannelIndexInfo = ControlRigSection->ControlChannelMap.Find(ControlElement->GetFName()))
 						{
 							int32 ChannelIndex = ChannelIndexInfo->ChannelIndex;
-							switch (ControlElement->Settings.ControlType)
+							switch (RigHierarchy->GetControlType(ControlElement))
 							{
 							case ERigControlType::Float:
 								{
@@ -2113,7 +2113,7 @@ void UMetaHumanPerformanceExportUtils::RecordControlRigKeys(UMovieSceneControlRi
 			{
 				int32 ChannelIndex = ChannelIndexInfo->ChannelIndex;
 
-				switch (ControlElement->Settings.ControlType)
+				switch (RigHierarchy->GetControlType(ControlElement))
 				{
 					case ERigControlType::Float:
 					{

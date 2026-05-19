@@ -92,6 +92,51 @@ FControlRigOverrideValue& FControlRigOverrideValue::operator=(const FControlRigO
 	return *this;
 }
 
+// Remaps pre-RigHierarchyTopology override paths that were rooted on the deprecated FRigControlSettings field.
+// Topology fields (DisplayName, bShapeVisible) move to FControlSettingsTopology via TopologyControlSettings.
+// Shape data fields (ShapeName, ShapeColor, ShapeTransform) move to FRigControlShapeData and the owner struct is updated.
+static void MigrateDeprecatedSettingsPath(TOptional<FString>& InOutPath, UStruct*& InOutOwnerStruct)
+{
+	if (!InOutPath.IsSet() || InOutOwnerStruct != FRigControlElement::StaticStruct())
+	{
+		return;
+	}
+
+	FString& Path = InOutPath.GetValue();
+
+	static const FString OldDisplayName     = TEXT("Settings->DisplayName");
+	static const FString OldShapeVisible    = TEXT("Settings->bShapeVisible");
+	static const FString OldShapeName       = TEXT("Settings->ShapeName");
+	static const FString OldShapeColor      = TEXT("Settings->ShapeColor");
+	static const FString OldShapeTransform  = TEXT("Settings->ShapeTransform");
+	static const FString OldSettingsPrefix  = TEXT("Settings->");
+
+	if (Path == OldDisplayName)
+	{
+		Path = TEXT("TopologyControlSettings->DisplayName");
+	}
+	else if (Path == OldShapeVisible)
+	{
+		Path = TEXT("TopologyControlSettings->bShapeVisible");
+	}
+	else if (Path == OldShapeName)
+	{
+		Path = TEXT("ShapeName");
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+	else if (Path == OldShapeColor)
+	{
+		Path = TEXT("ShapeColor");
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+	else if (Path.StartsWith(OldShapeTransform))
+	{
+		// Handles "Settings->ShapeTransform" and "Settings->ShapeTransform->Rotation"
+		Path.RightChopInline(OldSettingsPrefix.Len());
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+}
+
 bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 {
 	UStruct* OwnerStruct = nullptr;
@@ -187,6 +232,11 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		}
 
 		SerializedPath = TempPath;
+
+		if (Ar.CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigHierarchyTopology)
+		{
+			MigrateDeprecatedSettingsPath(TempPath, OwnerStruct);
+		}
 
 		if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 		{
@@ -284,10 +334,13 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 	{
 		if(const FProperty* LeafProperty = GetLeafProperty())
 		{
+			// Allocate first so DataPropertyHash is computed before we serialize it.
+			// Capturing DataPropertyHash before this call would write 0 for un-initialized
+			// overrides, causing a hash mismatch on load and silently skipping the payload.
+			void *DataPtr = AllocateDataIfRequired();
 			uint32 PropertyHash = DataPropertyHash;
 			Ar << PropertyHash;
-			
-			void *DataPtr = AllocateDataIfRequired();
+
 			LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr, nullptr);
 		}
 		

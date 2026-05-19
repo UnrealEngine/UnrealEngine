@@ -150,7 +150,7 @@ namespace UE::ControlRigEditor
 		if (Hierarchy && 
 			Element)
 		{
-			const bool bValidType = [Element]()
+			const bool bValidType = [Element, Hierarchy]()
 				{
 					if (Element->IsA<FRigBoneElement>() ||
 						Element->IsA<FRigNullElement>())
@@ -159,10 +159,11 @@ namespace UE::ControlRigEditor
 					}
 					else if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 					{
+						const ERigControlType ControlType = Hierarchy->GetControlSettingsTopology(ControlElement).ControlType;
 						return
-							ControlElement->Settings.ControlType == ERigControlType::Transform ||
-							ControlElement->Settings.ControlType == ERigControlType::TransformNoScale ||
-							ControlElement->Settings.ControlType == ERigControlType::EulerTransform;
+							ControlType == ERigControlType::Transform ||
+							ControlType == ERigControlType::TransformNoScale ||
+							ControlType == ERigControlType::EulerTransform;
 					}
 					return false;
 				}();

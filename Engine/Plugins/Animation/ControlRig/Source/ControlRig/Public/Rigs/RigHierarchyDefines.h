@@ -44,6 +44,8 @@ enum class ERigElementType : uint8
 	Last = Socket UMETA(Hidden), 
 	ToResetAfterConstructionEvent = Bone | Control | Curve | Socket UMETA(Hidden),
 	TransformTypes = Bone | Null | Control | Reference | Socket UMETA(Hidden),
+	SingleParentTypes = Bone | Reference | Socket UMETA(Hidden),
+	MultiParentTypes = Null | Control UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
@@ -118,27 +120,6 @@ enum class ERigHierarchyNotification : uint8
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
-};
-
-/*
- * Used for notifications - the subject can be a variety of things
- */
-struct FRigNotificationSubject
-{
-	FRigNotificationSubject() = default;
-
-	FRigNotificationSubject(const FRigBaseElement* InElement)
-	: Element(InElement)
-	, Component(nullptr)
-	{}
-
-	FRigNotificationSubject(const FRigBaseComponent* InComponent)
-	: Element(nullptr)
-	, Component(InComponent)
-	{}
-	
-	const FRigBaseElement* Element = nullptr;
-	const FRigBaseComponent* Component = nullptr;
 };
 
 UENUM(meta = (RigVMTypeAllowed))
@@ -518,6 +499,7 @@ public:
 	}
 
 	friend FArchive& operator <<(FArchive& Ar, FRigControlValue& Value);
+	friend uint32 GetTypeHash(const FRigControlValue& Value);
 
 	FString ToPythonString(ERigControlType InControlType) const
 	{
@@ -1741,7 +1723,7 @@ namespace FRigElementTypeHelper
 {
 	static uint32 Add(uint32 InMasks, ERigElementType InType)
 	{
-		return InMasks & (uint32)InType;
+		return InMasks | (uint32)InType;
 	}
 
 	static uint32 Remove(uint32 InMasks, ERigElementType InType)
@@ -1816,7 +1798,7 @@ public:
 
 	void Reset()
 	{
-		Type = ERigElementType::Curve;
+		Type = ERigElementType::None;
 		Name = NAME_None;
 	}
 
@@ -1857,18 +1839,18 @@ public:
 
 	bool operator <(const FRigElementKey& Other) const
 	{
-		if (Type < Other.Type)
+		if (Type != Other.Type)
 		{
-			return true;
+			return Type < Other.Type;
 		}
 		return Name.LexicalLess(Other.Name);
 	}
 
 	bool operator >(const FRigElementKey& Other) const
 	{
-		if (Type > Other.Type)
+		if (Type != Other.Type)
 		{
-			return true;
+			return Type > Other.Type;
 		}
 		return Other.Name.LexicalLess(Name);
 	}
@@ -2006,18 +1988,18 @@ public:
 
 	bool operator <(const FRigComponentKey& Other) const
 	{
-		if (ElementKey < Other.ElementKey)
+		if (ElementKey != Other.ElementKey)
 		{
-			return true;
+			return ElementKey < Other.ElementKey;
 		}
 		return Name.LexicalLess(Other.Name);
 	}
 
 	bool operator >(const FRigComponentKey& Other) const
 	{
-		if (ElementKey > Other.ElementKey)
+		if (ElementKey != Other.ElementKey)
 		{
-			return true;
+			return ElementKey > Other.ElementKey;
 		}
 		return Other.Name.LexicalLess(Name);
 	}
@@ -2033,6 +2015,47 @@ public:
 
 	UE_API FRigComponentKey ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr) const;
 	UE_API bool ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
+};
+
+/*
+ * Subject of a hierarchy notification.
+ *
+ * ElementKey / ComponentKey are populated automatically when the subject is
+ * constructed from a pointer; for post-destroy notifications (e.g. ElementRemoved
+ * fired after the element was freed) callers can construct from a key directly.
+ * Listeners should read the keys and resolve via URigHierarchy::Find /
+ * FindComponent if they need the live entity.
+ *
+ * The Element / Component pointer fields are unsafe for destructive notifications
+ * because the element/component may already be freed when the listener runs.
+ * They are deprecated; use ElementKey / ComponentKey instead.
+ */
+struct FRigNotificationSubject
+{
+	FRigNotificationSubject() = default;
+
+	UE_API FRigNotificationSubject(const FRigBaseElement* InElement);
+	UE_API FRigNotificationSubject(const FRigBaseComponent* InComponent);
+
+	explicit FRigNotificationSubject(const FRigElementKey& InElementKey)
+	: ElementKey(InElementKey)
+	{
+	}
+
+	explicit FRigNotificationSubject(const FRigComponentKey& InComponentKey)
+	: ElementKey(InComponentKey.ElementKey)
+	, ComponentKey(InComponentKey)
+	{
+	}
+
+	UE_DEPRECATED(5.9, "Read ElementKey instead. The Element pointer is unsafe across destructive notifications -- use ElementKey + URigHierarchy::Find.")
+	const FRigBaseElement* Element = nullptr;
+
+	UE_DEPRECATED(5.9, "Read ComponentKey instead. The Component pointer is unsafe across destructive notifications -- use ComponentKey + URigHierarchy::FindComponent.")
+	const FRigBaseComponent* Component = nullptr;
+
+	FRigElementKey ElementKey;
+	FRigComponentKey ComponentKey;
 };
 
 USTRUCT(BlueprintType)
@@ -2199,6 +2222,8 @@ private:
 	TOptional<FRigComponentKey> Component;
 };
 
+// As of 5.8 Key and Index are owned values (previously const-refs into live element storage).
+// The struct is now copyable and may be stored in arrays, tuples, and struct members.
 struct FRigElementKeyAndIndex
 {
 public:
@@ -2220,6 +2245,9 @@ public:
 	{
 	}
 
+	FRigElementKeyAndIndex& operator= (const FRigElementKeyAndIndex& InOther) = default;
+	FRigElementKeyAndIndex(const FRigElementKeyAndIndex& InOther) = default;
+
 	bool IsValid() const
 	{
 		return Key.IsValid() && Index != INDEX_NONE;
@@ -2235,8 +2263,8 @@ public:
 		return GetTypeHash(InKeyAndIndex.Index);
 	}
 	
-	const FRigElementKey& Key;
-	const int32& Index;
+	FRigElementKey Key;
+	int32 Index;
 };
 
 USTRUCT(BlueprintType)
