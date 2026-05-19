@@ -1057,6 +1057,24 @@ struct MIR::Internal::FModuleBuilderImpl
 			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
 			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
+			// Queue connected root-node inputs and drive the build loop to completion before the BuildCommon calls below read them.
+			// PushRootExpressionDependencies() treats a hidden converted material as Substrate (FrontMaterial is the only "active" property).
+			auto BuildInputDependencies = [this](TConstArrayView<FExpressionInput*> Inputs)
+			{
+				for (FExpressionInput* Input : Inputs)
+				{
+					if (Input && Input->GetTracedInput().Expression)
+					{
+						RequestInputValue(Input);
+					}
+				}
+				while (!ExpressionStack.IsEmpty() && Module->IsValid())
+				{
+					FMemMark MemMark{ FMemStack::Get() };
+					BuildTopMaterialExpression();
+				}
+			};
+
 			if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
 			{
 				check(false); // SUBSTRATE_TODO
@@ -1076,6 +1094,22 @@ struct MIR::Internal::FModuleBuilderImpl
 				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 				const bool bHasSSS = SSSProfile != nullptr;
 				const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
+
+				BuildInputDependencies({
+					&EditorOnlyData->BaseColor, &EditorOnlyData->Specular, &EditorOnlyData->Metallic, &EditorOnlyData->Roughness,
+					&EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity, &EditorOnlyData->SubsurfaceColor,
+					&EditorOnlyData->ClearCoat, &EditorOnlyData->ClearCoatRoughness,
+					&EditorOnlyData->ShadingModelFromMaterialExpression,
+					&EditorOnlyData->Anisotropy, &EditorOnlyData->Normal, &EditorOnlyData->Tangent,
+					SubstrateTranslatorData.GetThinTranslucentTransmittanceColor(),
+					SubstrateTranslatorData.GetThinTranslucentSurfaceCoverage(),
+					SubstrateTranslatorData.GetWaterScatteringCoefficients(),
+					SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
+					SubstrateTranslatorData.GetWaterPhaseG(),
+					SubstrateTranslatorData.GetColorScaleBehindWater(),
+					SubstrateTranslatorData.GetClearCoatNormal(),
+					SubstrateTranslatorData.GetCustomTangent(),
+				});
 
 				FrontMaterialPropertyValue = UMaterialExpressionSubstrateShadingModels::BuildCommon(Emitter, Emitter.BaseMaterial,
 					EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
@@ -1104,21 +1138,18 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_LightFunction && EditorOnlyData)
 			{
-				check(false); // SUBSTRATE_TODO
-				return FrontMaterialPropertyValue;
-				//	return UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
+				BuildInputDependencies({ &EditorOnlyData->EmissiveColor });
+				FrontMaterialPropertyValue = UMaterialExpressionSubstrateLightFunction::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData);
 			}
 			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_PostProcess && EditorOnlyData)
 			{
-				check(false); // SUBSTRATE_TODO
-				return FrontMaterialPropertyValue;
-				//	return UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+				BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
+				FrontMaterialPropertyValue = UMaterialExpressionSubstratePostProcess::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
 			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_UI && EditorOnlyData)
 			{
-				check(false); // SUBSTRATE_TODO
-				return FrontMaterialPropertyValue;
-				//	return UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+				BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
+				FrontMaterialPropertyValue = UMaterialExpressionSubstrateUI::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
 			else if (BaseMaterial)
 			{

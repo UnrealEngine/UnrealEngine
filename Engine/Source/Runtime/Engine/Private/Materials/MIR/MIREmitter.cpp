@@ -903,7 +903,10 @@ bool FEmitter::ToConstantBool(FValueRef Value)
 
 FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 {
-	if (Value.IsValid())
+	// Translator-synthesized emissions (e.g. the hidden legacy-to-Substrate root conversion in
+	// Step_EmitSetMaterialPropertyInstructions) call Output() with no current source expression.
+	// There is no precision setting to read and no FExpressionOutput to bind against in that case.
+	if (Value.IsValid() && Expression != nullptr)
 	{
 		// Precision flags specify the desired precision of the output of an expression.  This applies to nearly every type
 		// of expression in the graph (any expression that produces primitive outputs), so we apply the flags automatically

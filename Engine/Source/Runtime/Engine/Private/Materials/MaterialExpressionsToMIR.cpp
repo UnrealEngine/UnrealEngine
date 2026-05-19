@@ -7666,14 +7666,20 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
 {
+	BuildCommon(Em, Color);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateLightFunction::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, const UMaterialEditorOnlyData* EditorOnlyData)
+{
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);				// Light function color
-	FValueRef TransmittanceColorArg = Em.ConstantFloat3(FVector3f(1.0f, 1.0f, 1.0f));		// Opacity / Transmittance is ignored by light functions
-	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f));					// place holder normal
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Light function color
+	FValueRef TransmittanceColorArg = Em.ConstantFloat3(FVector3f(1.0f, 1.0f, 1.0f)); // Opacity / Transmittance is ignored by light functions
+	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f)); // place holder normal
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -7684,21 +7690,27 @@ void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
 		TransmittanceColorArg,
 		NormalArg);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
 }
 
 void UMaterialExpressionSubstratePostProcess::Build(MIR::FEmitter& Em)
 {
+	BuildCommon(Em, Color, Opacity);
+}
+
+MIR::FValueRef UMaterialExpressionSubstratePostProcess::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, FExpressionInput& Opacity, const UMaterialEditorOnlyData* EditorOnlyData)
+{
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f);
+	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f, EditorOnlyData ? &EditorOnlyData->Opacity : nullptr);
 	FValueRef TransmittanceColorArg = Em.Saturate(Em.Subtract(Em.ConstantFloat(1.0f), OpacityArg));	// Transmittance from Opacity
 
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);						// Post process color
-	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f));							// place holder normal
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Post process color
+	FValueRef NormalArg = Em.ConstantFloat3(FVector3f(0.0f, 0.0f, 1.0f)); // place holder normal
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -7709,18 +7721,23 @@ void UMaterialExpressionSubstratePostProcess::Build(MIR::FEmitter& Em)
 		TransmittanceColorArg,
 		NormalArg);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UnlitBSDF);
 }
 
 void UMaterialExpressionSubstrateUI::Build(MIR::FEmitter& Em)
+{
+	BuildCommon(Em, Color, Opacity);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateUI::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, FExpressionInput& Opacity, const UMaterialEditorOnlyData* EditorOnlyData)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	// Compile inputs with defaults like the legacy code did.
-	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f);		// Color
-	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f);				// Opacity
+	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
+	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Color
+	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f, EditorOnlyData ? &EditorOnlyData->Opacity : nullptr); // Opacity
 
 	// Call the Substrate UI BSDF helper and finalize/promote the resulting BSDF as needed.
 	FValueRef UIBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
@@ -7729,7 +7746,7 @@ void UMaterialExpressionSubstrateUI::Build(MIR::FEmitter& Em)
 		OpacityArg
 	);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UIBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, UIBSDF);
 }
 
 void UMaterialExpressionSubstrateConvertToDecal::Build(MIR::FEmitter& Em)

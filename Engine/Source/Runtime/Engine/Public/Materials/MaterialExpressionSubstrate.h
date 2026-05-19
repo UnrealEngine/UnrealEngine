@@ -853,6 +853,10 @@ class UMaterialExpressionSubstrateLightFunction : public UMaterialExpressionSubs
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
 		FExpressionInput& Color,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+		FExpressionInput& Color,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -972,6 +976,10 @@ class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstr
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -1012,6 +1020,10 @@ class UMaterialExpressionSubstrateUI : public UMaterialExpressionSubstrateBSDF
 		struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex);
 
 	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
