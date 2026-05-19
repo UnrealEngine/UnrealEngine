@@ -1108,6 +1108,12 @@ void FNiagaraSystemInstance::ReInitInternal()
 	const FNiagaraSystemCompiledData& SystemCompiledData = System->GetSystemCompiledData();
 	InstanceParameters = SystemCompiledData.InstanceParamStore;
 
+	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
+	if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		AttachComponent->MarkRenderStateDirty();
+	}
+
 	//When re initializing, throw away old emitters and init new ones.
 	Emitters.Reset();
 	InitEmitters();
@@ -1182,6 +1188,12 @@ void FNiagaraSystemInstance::Cleanup()
 	}
 
 	UnbindParameters();
+
+	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
+	if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		AttachComponent->MarkRenderStateDirty();
+	}
 
 	// Clear out the emitters.
 	Emitters.Empty(0);
