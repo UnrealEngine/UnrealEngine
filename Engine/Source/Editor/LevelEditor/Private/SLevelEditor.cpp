@@ -443,7 +443,8 @@ void SLevelEditor::ConstructTitleBarMessages()
 
 SLevelEditor::~SLevelEditor()
 {
-	// Clean up the scope row
+	// Clean up the level editor scope row. Per-panel scope rows are cleaned up via each
+	// tab's OnTabClosed callback (see SummonDetailsPanel).
 	{
 		using namespace UE::Editor::DataStorage;
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
@@ -886,6 +887,17 @@ TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()
 
 TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Scope;
+
+	RowHandle PanelScopeRow = InvalidRowHandle;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		PanelScopeRow = Storage->AddScopeRow(TEXT("Level Editor Details Panel"));
+		Storage->SetParentScope(PanelScopeRow, LevelEditorScopeRow);
+	}
+	FPushScopeGuard PushScopeGuard(PanelScopeRow);
+
 	TSharedRef<SActorDetails> ActorDetails = StaticCastSharedRef<SActorDetails>( CreateActorDetails( TabIdentifier ) );
 
 	TWeakPtr<SActorDetails> ActorDetailsWeakPtr = ActorDetails;
@@ -914,6 +926,15 @@ TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 				ActorDetails
 			]
 		];
+
+	DocTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda(
+		[PanelScopeRow](TSharedRef<SDockTab>)
+		{
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				Storage->RemoveScopeRow(PanelScopeRow);
+			}
+		}));
 
 	return DocTab;
 }
