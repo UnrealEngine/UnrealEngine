@@ -13,6 +13,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
+using UnrealBuildTool.DependencyGraphs;
 
 namespace UnrealBuildTool
 {
@@ -478,7 +479,7 @@ namespace UnrealBuildTool
 		/// <param name="ReferenceChain">Chain of references leading to this module</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Compiled module rule info</returns>
-		public ModuleRules CreateModuleRules(string ModuleName, ReadOnlyTargetRules Target, string ReferenceChain, ILogger Logger)
+		public ModuleRules CreateModuleRules(string ModuleName, ReadOnlyTargetRules Target, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			if (Target.IsTestTarget && !Target.ExplicitTestsTarget)
 			{
@@ -494,7 +495,7 @@ namespace UnrealBuildTool
 			{
 				if (Parent == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", ModuleTypeName, ReferenceChain);
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", ModuleTypeName, ReferenceChain.Format());
 				}
 				else
 				{
@@ -631,7 +632,7 @@ namespace UnrealBuildTool
 			catch (Exception Ex)
 			{
 				Exception MessageEx = (Ex is TargetInvocationException && Ex.InnerException != null) ? Ex.InnerException : Ex;
-				throw new CompilationResultException(CompilationResult.RulesError, Ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", ModuleName, MessageEx.ToString(), ReferenceChain);
+				throw new CompilationResultException(CompilationResult.RulesError, Ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", ModuleName, MessageEx.ToString(), ReferenceChain.Format());
 			}
 		}
 

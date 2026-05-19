@@ -5,11 +5,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using EpicGames.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.DependencyGraphs;
 
 namespace UnrealBuildTool
 {
@@ -1208,7 +1208,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public delegate UEBuildModule CreateModuleDelegate(string Name, string ReferenceChain);
+		public delegate UEBuildModule CreateModuleDelegate(string Name, ReferenceChain ReferenceChain);
 
 		/// <summary>
 		/// Creates all the modules required for this target
@@ -1216,15 +1216,13 @@ namespace UnrealBuildTool
 		/// <param name="CreateModule">Delegate to create a module with a given name</param>
 		/// <param name="ReferenceChain">Chain of references before reaching this module</param>
 		/// <param name="Logger">Logger for output</param>
-		public void RecursivelyCreateModules(CreateModuleDelegate CreateModule, StringBuilder ReferenceChain, ILogger Logger)
+		public void RecursivelyCreateModules(CreateModuleDelegate CreateModule, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// Name of this reference
 			string ThisRefName = (RulesFile == null) ? Name : RulesFile.GetFileName();
 
 			// Set the reference chain for anything referenced by this module
-			//string NextReferenceChain = String.Format("{0} -> {1}", ReferenceChain, ThisRefName);
-			int OriginalReferenceChainLength = ReferenceChain.Length;
-			ReferenceChain.Append(" -> ").Append(ThisRefName);
+			ReferenceChain ModuleReferenceChain = ReferenceChain.Add(ThisRefName);
 
 			// Check if this module is invalid for the current target, based on Module attributes
 			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel != WarningLevel.Off)
@@ -1233,11 +1231,11 @@ namespace UnrealBuildTool
 				{
 					if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Warning: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ReferenceChain.ToString());
+						Logger.LogWarning("Warning: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ModuleReferenceChain.Format());
 					}
 					else if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error)
 					{
-						Logger.LogError("Error: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ReferenceChain.ToString());
+						Logger.LogError("Error: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ModuleReferenceChain.Format());
 					}
 				}
 			}
@@ -1249,11 +1247,11 @@ namespace UnrealBuildTool
 				{
 					if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Warning: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin.File.GetFileName(), ThisRefName, InvalidReason, ReferenceChain.ToString());
+						Logger.LogWarning("Warning: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin.File.GetFileName(), ThisRefName, InvalidReason, ModuleReferenceChain.Format());
 					}
 					else if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
 					{
-						Logger.LogError("Error: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin.File.GetFileName(), ThisRefName, InvalidReason, ReferenceChain.ToString());
+						Logger.LogError("Error: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin.File.GetFileName(), ThisRefName, InvalidReason, ModuleReferenceChain.Format());
 					}
 				}
 			}
@@ -1276,7 +1274,7 @@ namespace UnrealBuildTool
 				ReferenceStackParentModules ??= new(Comparer<UEBuildModule>.Create(static (a, b) => String.Compare(a.Name, b.Name, StringComparison.Ordinal)));
 
 				// Create all the dependency modules - pass through the reference stack so we can check for cycles
-				RecursivelyCreateModulesByName(Rules.PublicDependencyModuleNames, ref PublicDependencyModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.PublicDependencyModuleNames, ref PublicDependencyModules, ref bDependsOnVerse, CreateModule, ModuleReferenceChain, Logger);
 				if (Rules.Target.IsTestTarget)
 				{
 					// Move the test runner dependency to last position to give it the opportunity to build its special dependencies such as CoreUObject, ApplicationCore etc.
@@ -1286,26 +1284,23 @@ namespace UnrealBuildTool
 						Rules.PrivateDependencyModuleNames.Add("LowLevelTestsRunner");
 					}
 				}
-				RecursivelyCreateModulesByName(Rules.PrivateDependencyModuleNames, ref PrivateDependencyModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.PrivateDependencyModuleNames, ref PrivateDependencyModules, ref bDependsOnVerse, CreateModule, ModuleReferenceChain, Logger);
 
 				// Recursively create all the public include path modules
 				HashSet<string> PublicIncludePathModuleNames = new();
 				PublicIncludePathModuleNames.UnionWith(Rules.PublicIncludePathModuleNames!);
 				PublicIncludePathModuleNames.UnionWith(Rules.PublicDependencyModuleNames!);
-				RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref PublicIncludePathModules, ref bDependsOnVerse, CreateModule, ReferenceChain);
+				RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref PublicIncludePathModules, ref bDependsOnVerse, CreateModule, ModuleReferenceChain);
 
 				// Create the private include path modules
-				RecursivelyCreateIncludePathModulesByName(Rules.PrivateIncludePathModuleNames, ref PrivateIncludePathModules, ref bDependsOnVerse, CreateModule, ReferenceChain);
+				RecursivelyCreateIncludePathModulesByName(Rules.PrivateIncludePathModuleNames, ref PrivateIncludePathModules, ref bDependsOnVerse, CreateModule, ModuleReferenceChain);
 
 				// Dynamic loads aren't considered a reference chain so start with an empty stack
-				RecursivelyCreateModulesByName(Rules.DynamicallyLoadedModuleNames, ref DynamicallyLoadedModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.DynamicallyLoadedModuleNames, ref DynamicallyLoadedModules, ref bDependsOnVerse, CreateModule, ModuleReferenceChain, Logger);
 
 				PublicDependencyModules?.ForEach(x => x.ReferenceStackParentModules?.Add(this));
 				PrivateDependencyModules?.ForEach(x => x.ReferenceStackParentModules?.Add(this));
 			}
-
-			// Reset reference chain
-			ReferenceChain.Length = OriginalReferenceChainLength;
 		}
 
 		record CircularReference
@@ -1459,7 +1454,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void RecursivelyCreateModulesByName(List<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, StringBuilder ReferenceChain, ILogger Logger)
+		private static void RecursivelyCreateModulesByName(List<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// Check whether the module list is already set. We set this immediately (via the ref) to avoid infinite recursion.
 			if (Modules == null)
@@ -1468,7 +1463,7 @@ namespace UnrealBuildTool
 				for (int i = 0; i < ModuleNames.Count; i++)
 				{
 					string ModuleName = ModuleNames[i];
-					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain.ToString());
+					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain);
 					if (!Modules.Contains(Module))
 					{
 						Module.RecursivelyCreateModules(CreateModule, ReferenceChain, Logger);
@@ -1479,32 +1474,28 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void RecursivelyCreateIncludePathModulesByName(IEnumerable<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, StringBuilder ReferenceChain)
+		private static void RecursivelyCreateIncludePathModulesByName(IEnumerable<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, ReferenceChain ReferenceChain)
 		{
 			// Check whether the module list is already set. We set this immediately (via the ref) to avoid infinite recursion.
 			if (Modules == null)
 			{
-				string ReferenceChainString = ReferenceChain.ToString();
 				Modules = new List<UEBuildModule>();
 				foreach (string ModuleName in ModuleNames)
 				{
-					UEBuildModule Module = CreateModule(ModuleName, ReferenceChainString);
+					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain);
 					if (!Modules.Contains(Module))
 					{
 						// Name of this reference
 						string ModuleRefName = (Module.RulesFile == null) ? Module.Name : Module.RulesFile.GetFileName();
 						// Set the reference chain for anything referenced by this module
-						int OriginalReferenceChainLength = ReferenceChain.Length;
-						ReferenceChain.Append(" -> ").Append(ModuleRefName).Append(" (public include)");
+						ReferenceChain ModuleRefChain = ReferenceChain.Add($"{ModuleRefName} (public include)");
 
 						HashSet<string> PublicIncludePathModuleNames = new();
 						PublicIncludePathModuleNames.UnionWith(Module.Rules.PublicIncludePathModuleNames);
 						PublicIncludePathModuleNames.UnionWith(Module.Rules.PublicDependencyModuleNames);
-						RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref Module.PublicIncludePathModules, ref Module.bDependsOnVerse, CreateModule, ReferenceChain);
+						RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref Module.PublicIncludePathModules, ref Module.bDependsOnVerse, CreateModule, ModuleRefChain);
 						Modules.Add(Module);
 						bDependsOnVerse |= Module.bDependsOnVerse;
-
-						ReferenceChain.Length = OriginalReferenceChainLength;
 					}
 				}
 			}

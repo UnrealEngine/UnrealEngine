@@ -21,6 +21,7 @@ using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
 using UnrealBuildBase;
+using UnrealBuildTool.DependencyGraphs;
 
 namespace UnrealBuildTool
 {
@@ -2108,7 +2109,7 @@ namespace UnrealBuildTool
 				}
 
 				// Create the module rules
-				ModuleRules Rules = CreateModuleRulesAndSetDefaults(Module.Name, "external file list option", Logger);
+				ModuleRules Rules = CreateModuleRulesAndSetDefaults(Module.Name, ReferenceChain.From("external file list option"), Logger);
 
 				// Add Additional Bundle Resources for all modules
 				foreach (ModuleRules.BundleResource Resource in Rules.AdditionalBundleResources)
@@ -4526,13 +4527,13 @@ namespace UnrealBuildTool
 			AddExtraModules(Logger);
 
 			// Create all the modules referenced by the existing binaries
-			UEBuildModule CreateModuleDelegate(string Name, string RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
-			StringBuilder ReferenceChain = new(TargetName);
+			UEBuildModule CreateModuleDelegate(string Name, ReferenceChain RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
+			ReferenceChain RefChain = ReferenceChain.From(TargetName);
 			foreach (UEBuildBinary Binary in Binaries)
 			{
 				foreach (UEBuildModule Module in Binary.Modules)
 				{
-					Module.RecursivelyCreateModules(CreateModuleDelegate, ReferenceChain, Logger);
+					Module.RecursivelyCreateModules(CreateModuleDelegate, RefChain, Logger);
 				}
 			}
 
@@ -5029,7 +5030,7 @@ namespace UnrealBuildTool
 			// Add extra modules that will either link into the main binary (monolithic), or be linked into separate DLL files (modular)
 			foreach (string ModuleName in ExtraModuleNames)
 			{
-				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleName, TargetRulesFile.GetFileName(), Logger);
+				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleName, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 				if (Module.Binary == null)
 				{
 					AddModuleToBinary(Module);
@@ -5196,10 +5197,10 @@ namespace UnrealBuildTool
 				ModuleRules? ModuleRules;
 				try
 				{
-					string PrecompileReferenceChain = $"{TargetName} allmodules option";
+					ReferenceChain PrecompileReferenceChain = ReferenceChain.From($"{TargetName} allmodules option");
 					if (ModulePluginSource.TryGetValue(FilteredModuleName, out PluginInfo? value))
 					{
-						PrecompileReferenceChain = $"{PrecompileReferenceChain} -> {value.File.GetFileName()}";
+						PrecompileReferenceChain = PrecompileReferenceChain.Add(value.File.GetFileName());
 					}
 					ModuleRules = RulesAssembly.CreateModuleRules(FilteredModuleName, Rules, PrecompileReferenceChain, Logger);
 				}
@@ -5230,15 +5231,15 @@ namespace UnrealBuildTool
 
 			foreach (string ModuleName in ValidModuleNames)
 			{
-				StringBuilder PrecompileReferenceChain = new($"{TargetName} allmodules option");
+				ReferenceChain PrecompileReferenceChain = ReferenceChain.From($"{TargetName} allmodules option");
 				if (ModulePluginSource.TryGetValue(ModuleName, out PluginInfo? value))
 				{
-					PrecompileReferenceChain.Append(" -> ").Append(value.File.GetFileName());
+					PrecompileReferenceChain = PrecompileReferenceChain.Add(value.File.GetFileName());
 				}
-				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain.ToString(), Logger);
+				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain, Logger);
 				AllModules.Add(Module);
 				Module.RecursivelyCreateModules(
-					(string ModuleName, string ReferenceChain) =>
+					(string ModuleName, ReferenceChain ReferenceChain) =>
 					{
 						UEBuildModule FoundModule = FindOrCreateModuleByName(ModuleName, ReferenceChain, Logger);
 						AllModules.Add(FoundModule);
@@ -5559,7 +5560,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(Descriptor.Name, TargetRulesFile.GetFileName(), Logger);
+				UEBuildModuleCPP Module = FindOrCreateCppModuleByName(Descriptor.Name, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 				if (Module.Binary == null)
 				{
 					AddModuleToBinary(Module);
@@ -5598,7 +5599,7 @@ namespace UnrealBuildTool
 			if (ForeignPlugin != null)
 			{
 				PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(ForeignPlugin.GetFileNameWithoutExtension(), null, true);
-				AddPlugin(PluginReference, $"{TargetName} command line", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+				AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} command line"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 			}
 
 			// Configure plugins explicitly enabled via target settings
@@ -5607,7 +5608,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-					AddPlugin(PluginReference, $"{TargetName} EnablePlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} EnablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5617,7 +5618,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, false);
-					AddPlugin(PluginReference, $"{TargetName} DisablePlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DisablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5628,7 +5629,7 @@ namespace UnrealBuildTool
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
 					PluginReference.bOptional = true;
-					AddPlugin(PluginReference, $"{TargetName} OptionalPlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} OptionalPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5647,7 +5648,7 @@ namespace UnrealBuildTool
 				{
 					HashSet<string> EnablePlugins = new(Rules.EnablePlugins, StringComparer.InvariantCultureIgnoreCase);
 					HashSet<string> DisablePlugins = new(Rules.DisablePlugins, StringComparer.InvariantCultureIgnoreCase);
-					string ProjectReferenceChain = ProjectFile!.GetFileName();
+					ReferenceChain ProjectReferenceChain = ReferenceChain.From(ProjectFile!.GetFileName());
 					foreach (PluginReferenceDescriptor PluginReference in ProjectDescriptor.Plugins)
 					{
 						if (!EnablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase) && !DisablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase))
@@ -5686,7 +5687,7 @@ namespace UnrealBuildTool
 							PluginReference.PlatformAllowList = PluginReference.SupportedTargetPlatforms; //synthesize allow list if it must be explicit
 						}
 
-						AddPlugin(PluginReference, $"{TargetName} default plugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+						AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} default plugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 					}
 				}
 			}
@@ -5704,7 +5705,7 @@ namespace UnrealBuildTool
 						if (ReferencedNames.Add(PluginName))
 						{
 							PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-							AddPlugin(PluginReference, $"{TargetName} DefaultEngine.ini", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+							AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DefaultEngine.ini"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 						}
 					}
 				}
@@ -5719,7 +5720,7 @@ namespace UnrealBuildTool
 				if (ReferencedNames.Add(PluginName))
 				{
 					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
-					AddPlugin(PluginReference, $"{TargetName} BuildPlugins", ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} BuildPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
 
@@ -5763,7 +5764,7 @@ namespace UnrealBuildTool
 		/// <param name="NameToInfos">Map from plugin name to information</param>
 		/// <param name="Logger">Logger for diagnostic output</param>
 		/// <returns>Instance of the plugin, or null if it should not be used</returns>
-		private UEBuildPlugin? AddPlugin(PluginReferenceDescriptor Reference, string ReferenceChain, string[] ExcludeFolders, Dictionary<string, UEBuildPlugin> NameToInstance, Dictionary<string, PluginSet> NameToInfos, ILogger Logger)
+		private UEBuildPlugin? AddPlugin(PluginReferenceDescriptor Reference, ReferenceChain ReferenceChain, string[] ExcludeFolders, Dictionary<string, UEBuildPlugin> NameToInstance, Dictionary<string, PluginSet> NameToInfos, ILogger Logger)
 		{
 			// Ignore disabled references
 			if (!Reference.bEnabled)
@@ -5810,7 +5811,7 @@ namespace UnrealBuildTool
 
 							if (Info == null || !Rules.ShouldIgnorePluginDependency(Info, NextReference))
 							{
-								string NextReferenceChain = String.Format("{0} -> {1}", ReferenceChain, Instance.File.GetFileName());
+								ReferenceChain NextReferenceChain = ReferenceChain.Add(Instance.File.GetFileName());
 								AddPlugin(NextReference, NextReferenceChain, ExcludeFolders, NameToInstance, NameToInfos, Logger);
 							}
 						}
@@ -5928,7 +5929,7 @@ namespace UnrealBuildTool
 				NameToInstance.Add(Info.Name, Instance);
 
 				// Get the reference chain for this plugin
-				string PluginReferenceChain = String.Format("{0} -> {1}", ReferenceChain, Info.File.GetFileName());
+				ReferenceChain PluginReferenceChain = ReferenceChain.Add(Info.File.GetFileName());
 
 				// Create modules for this plugin
 				//UEBuildBinaryType BinaryType = ShouldCompileMonolithic() ? UEBuildBinaryType.StaticLibrary : UEBuildBinaryType.DynamicLinkLibrary;
@@ -6095,7 +6096,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the launch module
-			UEBuildModuleCPP LaunchModule = FindOrCreateCppModuleByName(Rules.LaunchModuleName, TargetRulesFile.GetFileName(), Logger);
+			UEBuildModuleCPP LaunchModule = FindOrCreateCppModuleByName(Rules.LaunchModuleName, ReferenceChain.From(TargetRulesFile.GetFileName()), Logger);
 
 			// Get the intermediate directory for the launch module directory. This can differ from the standard engine intermediate directory because it is always configuration-specific.
 			DirectoryReference IntermediateDirectory = LaunchModule.RulesFile.IsUnderDirectory(Unreal.EngineDirectory) && !ShouldCompileMonolithic()
@@ -6771,7 +6772,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a rules object for the given module, and set any default values for this target
 		/// </summary>
-		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, string ReferenceChain, ILogger Logger)
+		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// Create the rules from the assembly
 			ModuleRules RulesObject = RulesAssembly.CreateModuleRules(ModuleName, Rules, ReferenceChain, Logger);
@@ -6852,7 +6853,7 @@ namespace UnrealBuildTool
 		/// <param name="ModuleName">Name of the module</param>
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
-		public UEBuildModule CreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModule CreateModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			// @todo projectfiles: Cross-platform modules can appear here during project generation, but they may have already
 			//   been filtered out by the project generator.  This causes the projects to not be added to directories properly.
@@ -6985,7 +6986,7 @@ namespace UnrealBuildTool
 		/// <param name="ModuleName">Name of the module</param>
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
-		public UEBuildModule FindOrCreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModule FindOrCreateModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			UEBuildModule? Module;
 			if (!Modules.TryGetValue(ModuleName, out Module))
@@ -6997,7 +6998,7 @@ namespace UnrealBuildTool
 			// Warn if the module reference has incorrect text case
 			if (!Module.Name.Equals(ModuleName, StringComparison.Ordinal) && Module.Name.Equals(ModuleName, StringComparison.OrdinalIgnoreCase))
 			{
-				Logger.LogWarning("Module '{ModuleName}' (referenced via {ReferenceChain}) has incorrect text case. Did you mean '{PossibleModuleName}'?", ModuleName, ReferenceChain, Module.Name);
+				Logger.LogWarning("Module '{ModuleName}' (referenced via {ReferenceChain}) has incorrect text case. Did you mean '{PossibleModuleName}'?", ModuleName, ReferenceChain.Format(), Module.Name);
 			}
 			return Module;
 		}
@@ -7009,7 +7010,7 @@ namespace UnrealBuildTool
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>New C++ module</returns>
-		public UEBuildModuleCPP FindOrCreateCppModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		public UEBuildModuleCPP FindOrCreateCppModuleByName(string ModuleName, ReferenceChain ReferenceChain, ILogger Logger)
 		{
 			UEBuildModuleCPP? CppModule = FindOrCreateModuleByName(ModuleName, ReferenceChain, Logger) as UEBuildModuleCPP;
 			if (CppModule == null)
