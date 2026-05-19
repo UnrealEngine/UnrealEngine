@@ -138,8 +138,15 @@ void FImgMediaSphereVisibilityProvider::GatherVisibleTiles(
 
 	const float ApproxTileRadiusInWS = 0.5f * UE_SQRT_2 * ApproxTileSizeWS.GetAbsMax();
 
-	// Adaptive pole upscaling state.
-	const int32 MipLevelToUpscaleExcludingPoles = Params.MipLevelToUpscale;
+	// Adaptive pole upscaling state. The user-supplied upscale level is capped at the tile-pyramid
+	// root so the upscale fallback is never sub-tile-sized. Asset mip chains run to 1x1, so without
+	// this cap the UI default (MipLevelToUpscale=16) would clamp to NumMips-1 and produce a single
+	// texel stretched over the entire sphere as the fallback.
+	const int32 TilePyramidRoot = ComputeQuadtreeMaxMipLevel(
+		InSequenceInfo.NumMipLevels, SequenceTileNum, InSequenceInfo.IsTiled());
+	const int32 MipLevelToUpscaleExcludingPoles = (Params.MipLevelToUpscale >= 0)
+		? FMath::Min(Params.MipLevelToUpscale, TilePyramidRoot)
+		: Params.MipLevelToUpscale;
 	const bool bAdaptivePoleMipUpscaling = Params.bAdaptivePoleMipUpscaling;
 	int32 RuntimeMipLevelToUpscale = MipLevelToUpscaleExcludingPoles;
 

@@ -181,8 +181,11 @@ inline bool CalculateMipLevelAniso(const FImgMediaViewInfo& ViewInfo, const FVec
 
 	if (bValid)
 	{
-		const float Px = 1.0f / FVector2D::DistSquared(TexelScreenSpace[0], TexelScreenSpace[1]);
-		const float Py = 1.0f / FVector2D::DistSquared(TexelScreenSpace[0], TexelScreenSpace[2]);
+		// SafeDivide saturates to FLT_MAX at the projection singularity (sphere pole, adjacent texels
+		// projecting to the same screen point). Without it, 1/0 = +inf flows through Floor/Ceil/clamp
+		// and the per-tile mip range collapses to [0, MaxLevel], marking every mip visible.
+		const float Px = FMath::SafeDivide(1.0f, static_cast<float>(FVector2D::DistSquared(TexelScreenSpace[0], TexelScreenSpace[1])));
+		const float Py = FMath::SafeDivide(1.0f, static_cast<float>(FVector2D::DistSquared(TexelScreenSpace[0], TexelScreenSpace[2])));
 
 		const float MinLevel = 0.5f * FMath::Log2(FMath::Min(Px, Py));
 		const float MaxLevel = 0.5f * FMath::Log2(FMath::Max(Px, Py));
