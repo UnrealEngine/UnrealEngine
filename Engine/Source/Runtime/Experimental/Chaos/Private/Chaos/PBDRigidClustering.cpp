@@ -2618,7 +2618,7 @@ namespace Chaos
 			if (bIsInputProxy || bIsInPhysicsProxiesSet)
 			{
 				// Now we need to go from the parent cluster union particle to the GC particle that corresponds to the proxy.
-				if (bIsInPhysicsProxiesSet)
+				if (bIsInPhysicsProxiesSet && !bIsInputProxy)
 				{
 					if (TArray<FPBDRigidParticleHandle*>* Children = MChildren.Find(ClusteredHandle))
 					{
