@@ -15,6 +15,7 @@
 #include "EditorViewportClient.h"
 #include "IPersonaEditorModeManager.h"
 #include "MeshAttributePaintToolV2.h"
+#include "ShowFlagMenuCommands.h"
 #include "Features/IModularFeatures.h"
 
 #include "SkeletalMeshModelingToolsModule.h"
@@ -1887,6 +1888,13 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 		const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
 		const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
 		IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
+	}
+
+	// Mesh edges rendering is also a frequently used command, surface to users in all contexts
+	if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
+			FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
+	{
+		Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
 	}
 	
 	if (ActiveTool)

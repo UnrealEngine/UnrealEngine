@@ -741,7 +741,10 @@ void UMeshVertexAttributePaintToolBase::Setup()
 
 	// disable view properties
 	SetViewPropertiesEnabled(false);
-	UpdateMaterialMode(EMeshEditingMaterialModes::VertexColor);
+	// Apply the material mode matching the restored ColorMode — otherwise FullMaterial renders flat white until the user toggles the mode.
+	UpdateMaterialMode(ToolProperties->DisplayProperties.ColorMode == EMeshVertexAttributePaintToolColorMode::FullMaterial
+		? EMeshEditingMaterialModes::ExistingMaterial
+		: EMeshEditingMaterialModes::VertexColor);
 	UpdateWireframeVisibility(false);
 	UpdateFlatShadingSetting(false);
 
@@ -995,6 +998,8 @@ void UMeshVertexAttributePaintToolBase::Shutdown(EToolShutdownType ShutdownType)
 			ToolProperties->DisplayProperties.NormalSeamColor = MeshElementsDisplay->Settings->NormalSeamColor;
 			ToolProperties->DisplayProperties.TangentSeamColor = MeshElementsDisplay->Settings->TangentSeamColor;
 			ToolProperties->DisplayProperties.ColorSeamColor = MeshElementsDisplay->Settings->ColorSeamColor;
+			ToolProperties->DisplayProperties.bShowGroupBoundaries = MeshElementsDisplay->Settings->bShowGroupBoundaries;
+			ToolProperties->DisplayProperties.GroupBoundaryColor = MeshElementsDisplay->Settings->GroupBoundaryColor;
 			ToolProperties->DisplayProperties.DepthBias = MeshElementsDisplay->Settings->DepthBias;
 		}
 		MeshElementsDisplay->Disconnect();

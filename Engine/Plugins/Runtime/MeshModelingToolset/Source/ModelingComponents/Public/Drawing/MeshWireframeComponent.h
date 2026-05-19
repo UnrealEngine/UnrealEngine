@@ -209,7 +209,7 @@ public:
 	FColor GroupBoundaryColor = FColor(220, 100, 220);
 
 	UPROPERTY(EditAnywhere, Category = MeshWireframe)
-	float GroupBoundaryThickness = 3.0f;
+	float GroupBoundaryThickness = 1.5f;
 
 private:
 

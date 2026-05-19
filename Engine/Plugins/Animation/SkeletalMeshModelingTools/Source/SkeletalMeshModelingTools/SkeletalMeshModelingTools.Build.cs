@@ -9,6 +9,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CommonMenuExtensions",
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",

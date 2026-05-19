@@ -1536,6 +1536,11 @@ void FSkinToolDeformer::UpdateVertexDeformation(
 		});
 	}, false);
 	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::Positions, false);
+	// Refresh polygroup-edges wireframe so its scene proxy follows the new vertex positions.
+	if (Tool->MeshElementsDisplay)
+	{
+		Tool->MeshElementsDisplay->NotifyMeshChanged();
+	}
 
 	// what mode are we in?
 	const EWeightEditMode EditingMode = Tool->WeightToolProperties->EditingMode;
@@ -2402,16 +2407,21 @@ void USkinWeightsPaintTool::Setup()
 	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
 	SkeletonReader->SetReadOnly(true);
 
-	// fast retained-mode visualization for polygroup boundary edges (and other element types).
+	// Retained-mode visualization dedicated to polygroup boundary edges.
 	// Created before the isolation init below so UpdateCurrentlyEditedMesh's NotifyMeshChanged
 	// hook has a valid visualizer to talk to from the first call.
 	MeshElementsDisplay = NewObject<UMeshElementsVisualizer>(this);
 	MeshElementsDisplay->CreateInWorld(TargetWorld.Get(), PreviewMesh->GetTransform());
 	if (ensure(MeshElementsDisplay->Settings))
 	{
-		MeshElementsDisplay->Settings->bShowGroupBoundaries = WeightToolProperties->bShowGroupBoundaries;
-		MeshElementsDisplay->Settings->GroupBoundaryColor   = WeightToolProperties->GroupBoundaryColor;
-		AddToolPropertySource(MeshElementsDisplay->Settings);
+		// Only polygroup-boundary edges are rendered; the tool's "show polygroup edges" config
+		// toggle drives the visualizer's overall bVisible.
+		MeshElementsDisplay->Settings->ShowAllElements(false);
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = true;
+
+		MeshElementsDisplay->Settings->bVisible           = WeightToolProperties->bShowGroupBoundaries;
+		MeshElementsDisplay->Settings->GroupBoundaryColor = WeightToolProperties->GroupBoundaryColor;
+		MeshElementsDisplay->Settings->ThicknessScale     = WeightToolProperties->GroupBoundaryThickness;
 	}
 	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc)
 	{
@@ -2713,6 +2723,8 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 
 	if (MeshElementsDisplay)
 	{
+		// Manually tick watchers for since it is not a registered property set
+		MeshElementsDisplay->Settings->CheckAndUpdateWatched();
 		MeshElementsDisplay->OnTick(DeltaTime);
 	}
 	
