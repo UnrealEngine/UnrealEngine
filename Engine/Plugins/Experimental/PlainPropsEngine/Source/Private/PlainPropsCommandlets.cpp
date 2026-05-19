@@ -50,8 +50,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 
 		// Missing struct bindings
 		"InstancedPropertyBag",				// FInstancedPropertyBag in CoreUObject
-		"MovieSceneFrameRange",				// FMovieSceneFrameRange in MovieScene,
-											// requires Math bindings for TRange<T> and TRangeBound<T>
 		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
 		"Spline",							// FSpline in Engine,
 											// requires GeometryCore binding for TMultiSpline

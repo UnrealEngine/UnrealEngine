@@ -4730,9 +4730,11 @@ static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 
 static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 {
+	// Todo: Temp work around for the ctti bound UStruct FMovieSceneFrameRange, fix assert: '/Script/MovieScene.MovieSceneFrameRange' already bound
+	FDualStructId MovieScene(GUE.Names.IndexStruct({GUE.Names.MakeScope("/Script/MovieScene"), GUE.Names.MakeTypename("MovieSceneFrameRange")}));
 	switch (BatchType)
 	{
-	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag };
+	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag, MovieScene };
 	default:					return {};
 	}
 }

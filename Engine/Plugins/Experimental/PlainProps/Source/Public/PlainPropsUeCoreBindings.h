@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "Math/IntPoint.h"
 #include "Math/Quat.h"
+#include "Math/Range.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
@@ -1209,6 +1210,8 @@ template <> struct TTypename<FVector4>				{ inline static constexpr std::string_
 template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
+template <> struct TTypename<FFrameNumber>			{ inline static constexpr std::string_view DeclName = "FrameNumber"; };
+template <> struct TTypename<TRange<FFrameNumber>>	{ inline static constexpr std::string_view DeclName = "FrameNumberRange"; };
 template <> struct TTypename<FEmptyVariantState>	{ inline static constexpr std::string_view DeclName = "EmptyVariant"; };
 template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
 template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "Utf8String"; };

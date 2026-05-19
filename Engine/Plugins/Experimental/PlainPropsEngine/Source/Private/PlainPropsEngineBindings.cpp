@@ -10,6 +10,7 @@
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
 #include "GameplayEffect.h"
+#include "MovieSceneFrameMigration.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 
@@ -17,6 +18,8 @@ DEFINE_LOG_CATEGORY(LogPlainPropsEngine);
 
 // Temp hacks for non-intrusive prototype
 UE_DEFINE_PRIVATE_MEMBER_PTR(FIntPoint, GTexture2DImportedSize, UTexture2D, ImportedSize);
+
+PP_REFLECT_STRUCT(, FMovieSceneFrameRange, void, Value);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -47,6 +50,11 @@ static FStructId		IndexStruct(FScopeId Scope, FAnsiStringView Name)		{ return GU
 static FEnumId			IndexEngineEnum(FAnsiStringView Name)					{ return IndexEnum(GUE.Scopes.Engine, Name); }
 static FStructId		IndexEngineStruct(FAnsiStringView Name)					{ return IndexStruct(GUE.Scopes.Engine, Name); }
 
+static FScopeId GetMovieSceneScope()
+{
+	static FScopeId Id = GUE.Names.MakeScope("/Script/MovieScene");
+	return Id;
+}
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FTexture2DCook : ICustomBinding
@@ -184,6 +192,7 @@ void CustomBindEngineTypes(EBindMode Mode)
 
 	// Todo: Ownership / memory leak
 	new TScopedDefaultUStructBinding<FGameplayEffectVersion, FGameplayEffectVersionBinding>();
+	new TScopedStructBinding<FMovieSceneFrameRange, FDefaultRuntime>();
 
 	if (Mode == EBindMode::Runtime)
 	{
@@ -196,4 +205,8 @@ void CustomBindEngineTypes(EBindMode Mode)
 namespace PlainProps
 {
 template<> struct TOccupancyOf<FGameplayEffectVersion> : FRequireAll {};
+
+template<> struct TTypename<FMovieSceneFrameRange>	{ inline static constexpr std::string_view DeclName = "MovieSceneFrameRange"; };
+
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FMovieSceneFrameRange>>()	{ return UE::GetMovieSceneScope(); }
 } // namespace PlainProps
