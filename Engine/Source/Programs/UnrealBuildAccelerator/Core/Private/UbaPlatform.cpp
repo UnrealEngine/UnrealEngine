@@ -356,7 +356,7 @@ namespace uba
 			if (contextPtr)
 			{
 				ucontext_t* uc = (ucontext_t*)contextPtr;
-				#if defined(_M_ARM64)
+				#if PLATFORM_CPU_ARM_FAMILY
 				fp = (u64)uc->uc_mcontext.regs[29]; // X29 is FP on AArch64
 				if (count < maxCallers) callers[count++] = (void*)uc->uc_mcontext.pc;
 				#else

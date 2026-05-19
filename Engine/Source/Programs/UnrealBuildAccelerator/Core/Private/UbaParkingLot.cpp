@@ -783,7 +783,7 @@ namespace uba::ParkingLot::Private
 		WordMutex mutex;
 		Thread* head = nullptr;
 		Thread* tail = nullptr;
-		u64 padding[5]{};
+		[[maybe_unused]] u64 padding[5]{};
 	};
 
 	void Bucket::Enqueue(Thread* thread)

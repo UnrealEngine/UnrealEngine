@@ -14,6 +14,10 @@
 #include "UbaSharedMemoryView.h"        // IsMemoryHandle
 #include "UbaPathUtils.h"               // CaseInsensitiveFs / PathSeparator
 #include <fcntl.h>                      // O_* flags
+#if PLATFORM_LINUX
+#include "UbaLinuxRawSyscall.h"         // RawSyscallDirect for /proc/self/{uid_map,gid_map,setgroups} userns fakery
+#include <sys/syscall.h>                // SYS_getuid / SYS_getgid / SYS_write / SYS_close
+#endif
 #if !UBA_STUB_BUILD
 #include <unistd.h>                     // read / close (preload path only)
 #include <errno.h>                      // errno
@@ -568,20 +572,16 @@ namespace uba
 				}
 				else if (prep.fileName.EndsWith("/uid_map"))
 				{
-					long realOutside;
-					asm volatile ("syscall" : "=a"(realOutside) : "0"((long)SYS_getuid) : "rcx", "r11", "memory");
+					long realOutside = RawSyscallDirect(SYS_getuid, 0, 0, 0).r1;
 					n = (int)snprintf(buf, sizeof(buf), "%u %u 1\n", uba::g_virtualUid, (unsigned)realOutside);
 				}
 				else // /gid_map
 				{
-					long realOutside;
-					asm volatile ("syscall" : "=a"(realOutside) : "0"((long)SYS_getgid) : "rcx", "r11", "memory");
+					long realOutside = RawSyscallDirect(SYS_getgid, 0, 0, 0).r1;
 					n = (int)snprintf(buf, sizeof(buf), "%u %u 1\n", uba::g_virtualGid, (unsigned)realOutside);
 				}
-				long wret, cret;
-				asm volatile ("syscall" : "=a"(wret) : "0"((long)SYS_write), "D"((long)realFd), "S"((long)buf), "d"((long)n) : "rcx", "r11", "memory");
-				asm volatile ("syscall" : "=a"(cret) : "0"((long)SYS_close), "D"((long)realFd) : "rcx", "r11", "memory");
-				(void)wret; (void)cret;
+				RawSyscallDirect(SYS_write, realFd, (long)buf, n);
+				RawSyscallDirect(SYS_close, realFd, 0, 0);
 			}
 			userNsFake = true;
 		}

@@ -324,9 +324,9 @@ namespace uba
 				workDir.Append(PathSeparator);
 
 			StringBuffer<MaxPath> symlinkContent;
-			bool gotContent = g_directoryTable.GetEntrySymlink(symlinkContent, out.dirTableOffset);
+			UBA_FOR_ASSERT(bool gotContent =) g_directoryTable.GetEntrySymlink(symlinkContent, out.dirTableOffset);
 			UBA_ASSERT(gotContent);
-			bool fixed = FixPath(path.Clear(), symlinkContent, workDir);
+			UBA_FOR_ASSERT(bool fixed =) FixPath(path.Clear(), symlinkContent, workDir);
 			UBA_ASSERT(fixed);
 
 			entryName = path;
@@ -429,27 +429,27 @@ namespace uba
 
 			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
 
+#if PLATFORM_WINDOWS
 			if (auto mf = info.memoryFile) // Memory file is now wrong.. we need to delete it (or should we create a new one with the new mapping?)
 			{
-				#if PLATFORM_WINDOWS
 				if (info.refCount)
 					DEBUG_LOG(TC("File has memory file and refcount %u. Will drop memory file and use received file. %s (BackedFile: %s Size: %llu)"), info.refCount, info.originalName, info.name, info.size);
 				if (!mf->isLocalOnly)
 				{
 					DEBUG_LOG(TC("Unmapping old memoryfile for: %s"), info.originalName);
 
-#if UBA_DEBUG
+					#if UBA_DEBUG
 					// Happens when linking server exe in merged modules on win64
 					//UBA_ASSERTF(false, TC("REPORT THIS TO UBA DEVS"));
 					//UnmapViewOfFile(mf->baseAddress);
 					//CloseHandle(mf->memoryHandle.mh);
 					//CloseHandle(mf->memoryHandle.fh);
-#endif
+					#endif
 				}
-				#endif
 				// delete mf; // Let them leak
 				info.memoryFile = nullptr;
 			}
+#endif
 		}
 		return overflow == 0;
 	}

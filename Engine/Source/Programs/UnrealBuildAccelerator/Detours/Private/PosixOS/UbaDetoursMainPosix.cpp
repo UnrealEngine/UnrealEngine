@@ -12,6 +12,9 @@ namespace uba { extern bool g_parentInNonInitNs; }
 #include <dlfcn.h>
 #if PLATFORM_LINUX
 #include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <signal.h>
+#include "UbaLinuxRawSyscall.h"
 #endif
 #if PLATFORM_MAC
 #include <pthread.h>
@@ -49,16 +52,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	// SIGTERM stays blocked across execve. Raw syscall avoids ctor-time libc/detour reentrancy.
 	{
 		u64 emptyset = 0;
-		register long r10 __asm__("r10") = 8;
-		register long _r asm("rax");
-		__asm__ volatile("syscall"
-			: "=a"(_r)
-			: "0"((long)14 /* SYS_rt_sigprocmask */),
-			  "D"((long)2 /* SIG_SETMASK */),
-			  "S"((long)&emptyset),
-			  "d"((long)0),
-			  "r"(r10)
-			: "rcx", "r11", "memory");
+		RawSyscallDirect(SYS_rt_sigprocmask, SIG_SETMASK, (long)&emptyset, 0, 8);
 	}
 
 	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // Catchable so child runs UBA's exit handshake; UbaNinja's reaper handles the orphan case.

@@ -1532,7 +1532,11 @@ namespace {
 	static void chained_sigaction(int sig, siginfo_t* info, void* uc)
 	{
 		ucontext_t* ucp = (ucontext_t*)uc;
+		#if PLATFORM_CPU_ARM_FAMILY
+		unsigned long long rip = ucp ? (unsigned long long)ucp->uc_mcontext.pc : 0;
+		#else
 		unsigned long long rip = ucp ? (unsigned long long)ucp->uc_mcontext.gregs[REG_RIP] : 0;
+		#endif
 		unsigned long long fault_addr = info ? (unsigned long long)info->si_addr : 0;
 		int tid = (int)RawSyscallDirect(SYS_gettid, 0, 0, 0).r1;
 		int pid = (int)RawSyscallDirect(SYS_getpid, 0, 0, 0).r1;
