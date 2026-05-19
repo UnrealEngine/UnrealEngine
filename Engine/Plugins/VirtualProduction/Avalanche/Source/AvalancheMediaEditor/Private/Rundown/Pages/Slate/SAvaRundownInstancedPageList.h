@@ -43,9 +43,25 @@ public:
 	void PlaySelectedPage() const;
 	bool CanPlaySelectedPage() const;
 
-	/** Requests load of the selected pages that are able to play in program */
+	/** Returns true if there's at least 1 page in this page list that can be loaded */
+	bool CanLoadAllPages() const;
+	/** Requests load all the pages in this page list that can play */
+	void LoadAllPages();
+
+	/** Returns true if there's at least 1 page in from the next pages that can be loaded */
+	bool CanLoadNextPages() const;
+	/** Requests load the next pages that can play */
+	void LoadNextPages();
+
+	/** Returns true if there's at least 1 page from the list of selected pages that can be loaded */
 	bool CanLoadSelectedPages() const;
-	void LoadSelectedPages() const;
+	/** Requests load the selected pages that can play */
+	void LoadSelectedPages();
+
+	/** Returns true if there's at least 1 page from the given ids that can be loaded */
+	bool CanLoadPages(TConstArrayView<int32> InPageIds) const;
+	/** Requests load the given page ids that can play */
+	void LoadPages(TConstArrayView<int32> InPageIds);
 
 	bool CanUpdateValuesOnSelectedPage() const;
 	void UpdateValuesOnSelectedPage();
@@ -77,11 +93,13 @@ private:
 	TArray<int32> FilterSelectedOrPlayingPages(FFilterPageFunctionRef InFilterPageFunction, const bool bInAllowFallback) const;
 	TArray<int32> FilterPageSetForProgram(FFilterPageFunctionRef InFilterPageFunction, const EAvaRundownPageSet InPageSet) const;
 
+	/** Retrieves all the page ids available in this page list */
+	TArray<int32> GetAllPageIds() const;
 	TArray<int32> GetPagesToTakeIn() const;
 	TArray<int32> GetPagesToTakeOut(bool bInForce) const;
 	TArray<int32> GetPagesToContinue() const;
 	TArray<int32> GetPagesToUpdate() const;
-	TArray<int32> GetPagesToLoad() const;
+	int32 GetNextPageIdToLoad() const;
 	int32 GetPageIdToTakeNext() const;
 
 protected:

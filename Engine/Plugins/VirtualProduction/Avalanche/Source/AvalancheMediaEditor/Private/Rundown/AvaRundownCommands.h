@@ -37,12 +37,14 @@ public:
 
 	/** Show Control / Rundown Commands */
 	TSharedPtr<FUICommandInfo> Play;
-	TSharedPtr<FUICommandInfo> LoadPage;
 	TSharedPtr<FUICommandInfo> UpdateValues;
 	TSharedPtr<FUICommandInfo> Stop;
 	TSharedPtr<FUICommandInfo> ForceStop;
 	TSharedPtr<FUICommandInfo> Continue;
 	TSharedPtr<FUICommandInfo> PlayNext;
+	TSharedPtr<FUICommandInfo> LoadAllPages;
+	TSharedPtr<FUICommandInfo> LoadNextPages;
+	TSharedPtr<FUICommandInfo> LoadSelectedPages;
 
 	/** Preview Control / Rundown Commands */
 	TSharedPtr<FUICommandInfo> PreviewFrame;

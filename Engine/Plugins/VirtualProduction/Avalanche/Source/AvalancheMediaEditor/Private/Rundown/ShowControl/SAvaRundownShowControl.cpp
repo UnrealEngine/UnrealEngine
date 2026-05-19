@@ -14,6 +14,107 @@
 
 #define LOCTEXT_NAMESPACE "SAvaRundownShowControl"
 
+namespace UE::AvaRundown::Private
+{
+/** All the available targets for page loading */
+enum class EPageLoadTarget : uint8
+{
+	All,
+	Next,
+	Selected,
+};
+/** Global page load target, defaults to 'All' and affects all rundown editors */
+static EPageLoadTarget GPageLoadTarget = EPageLoadTarget::All;
+
+const TSharedPtr<FUICommandInfo>& GetLoadCommandInfo(EPageLoadTarget InTarget)
+{
+	const FAvaRundownCommands& RundownCommands = FAvaRundownCommands::Get();
+	switch (InTarget)
+	{
+	case EPageLoadTarget::All: 
+	default:
+		return RundownCommands.LoadAllPages;
+
+	case EPageLoadTarget::Next: 
+		return RundownCommands.LoadNextPages;
+
+	case EPageLoadTarget::Selected:
+		return RundownCommands.LoadSelectedPages;
+	}
+};
+
+FButtonArgs MakeLoadPageButtonArgs(const TSharedRef<FUICommandList>& InCommandList)
+{
+	FButtonArgs ButtonArgs;
+	ButtonArgs.UserInterfaceActionType = EUserInterfaceActionType::Button;
+	ButtonArgs.LabelOverride = TAttribute<FText>::CreateLambda([]()
+		{
+			return GetLoadCommandInfo(GPageLoadTarget)->GetLabel();
+		});
+	ButtonArgs.ToolTipOverride = TAttribute<FText>::CreateLambda([]()
+		{
+			return GetLoadCommandInfo(GPageLoadTarget)->GetDescription();
+		});
+	ButtonArgs.IconOverride = TAttribute<FSlateIcon>::CreateLambda([]()
+		{
+			return GetLoadCommandInfo(GPageLoadTarget)->GetIcon();
+		});
+	ButtonArgs.Action.ExecuteAction.BindLambda([CommandListWeak = InCommandList->AsWeak()]()
+		{
+			if (TSharedPtr<FUICommandList> CommandList = CommandListWeak.Pin())
+			{
+				CommandList->ExecuteAction(GetLoadCommandInfo(GPageLoadTarget).ToSharedRef());
+			}
+		});
+	ButtonArgs.Action.CanExecuteAction.BindLambda([CommandListWeak = InCommandList->AsWeak()]()->bool
+		{
+			if (TSharedPtr<FUICommandList> CommandList = CommandListWeak.Pin())
+			{
+				return CommandList->CanExecuteAction(GetLoadCommandInfo(GPageLoadTarget).ToSharedRef());
+			}
+			return false;
+		});
+	return ButtonArgs;
+}
+
+FOnGetContent MakeLoadPageOptionsMenu()
+{
+	return FOnGetContent::CreateLambda([]()->TSharedRef<SWidget>
+	{
+		const bool bInShouldCloseWindowAfterMenuSelection = false;
+		FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
+
+		auto MakeMenuEntry = [&MenuBuilder](EPageLoadTarget InTarget)
+			{
+				const TSharedPtr<FUICommandInfo>& CommandInfo = GetLoadCommandInfo(InTarget);
+				FUIAction UIAction;
+				UIAction.ExecuteAction.BindLambda([InTarget]()
+					{
+						GPageLoadTarget = InTarget;
+					});
+				UIAction.GetActionCheckState.BindLambda([InTarget]()->ECheckBoxState
+					{
+						return GPageLoadTarget == InTarget ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					});
+				MenuBuilder.AddMenuEntry(CommandInfo->GetLabel()
+					, CommandInfo->GetDescription()
+					, FSlateIcon() // NOTE : The page load commands all have the same icon. When this is not the case, this should change to CommandInfo->GetIcon()
+					, UIAction
+					, NAME_None
+					, EUserInterfaceActionType::RadioButton
+					, NAME_None
+					, CommandInfo->GetInputText());
+			};
+
+		MakeMenuEntry(EPageLoadTarget::All);
+		MakeMenuEntry(EPageLoadTarget::Next);
+		MakeMenuEntry(EPageLoadTarget::Selected);
+		return MenuBuilder.MakeWidget();
+	});
+}
+
+} // UE::AvaRundown::Private
+
 void SAvaRundownShowControl::Construct(const FArguments& InArgs, const TSharedPtr<FAvaRundownEditor>& InRundownEditor)
 {
 	RundownEditorWeak = InRundownEditor;
@@ -53,6 +154,16 @@ TSharedRef<SWidget> SAvaRundownShowControl::BuildShowControlToolBar(const TShare
 		}
 		ToolBarBuilder.EndStyleOverride();
 
+		// Page Load + Page Load Options
+		ToolBarBuilder.AddSeparator();
+		ToolBarBuilder.AddToolBarButton(UE::AvaRundown::Private::MakeLoadPageButtonArgs(InCommandList));
+		ToolBarBuilder.AddComboButton(FUIAction()
+			, UE::AvaRundown::Private::MakeLoadPageOptionsMenu()
+			, TAttribute<FText>()
+			, LOCTEXT("PageLoadOptionsTooltip", "Page Load Options")
+			, FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewportToolBar.OptionsDropdown")
+			, /*bSimpleComboBox*/ true
+		);
 		ToolBarBuilder.AddSeparator();
 		ToolBarBuilder.AddWidget(CreateActiveListWidget());
 		ToolBarBuilder.AddSeparator();
