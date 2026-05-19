@@ -868,9 +868,9 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
 
 bool FPCGCustomHLSLInputDataCollectionIsReadOnlyTest::RunTest(const FString& Parameters)
 {
-    // Occurrences=0 means "at least one" - survives platforms whose shader compiler logs the error message text differently (DXC says "use of undeclared identifier", FXC says
-    // "X3004: undeclared identifier"), and multi-permutation builds that may log the same error more than once.
-    AddExpectedError(TEXT("use of undeclared identifier 'In_SetPosition'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+    // Match the substring common to DXC ("use of undeclared identifier 'X'") and FXC ("X3004: undeclared identifier 'X'").
+    // Occurrences=0 means "at least one" - tolerates multi-permutation builds that log the same error more than once.
+    AddExpectedError(TEXT("undeclared identifier 'In_SetPosition'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
 
     FPCGGPUGraphTestRunner Runner;
 
