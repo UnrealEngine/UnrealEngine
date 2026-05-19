@@ -11,6 +11,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorOutlinerSettings.h"
 #include "Interfaces/IPluginManager.h"
+#include "MeshPartition.h"
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorUIStyle.h"
@@ -99,6 +100,10 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 {
 	static const FName PropertyEditor("PropertyEditor");
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
+
+	PropertyModule.RegisterCustomClassLayout("MeshPartition",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FMeshPartitionActorDetails::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(MeshPartition::AMeshPartition::StaticClass()->GetFName());
 
 	PropertyModule.RegisterCustomClassLayout("ProjectMeshLayersModifier",
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMegaMeshProjectSculptLayersModifierDetails::MakeInstance));

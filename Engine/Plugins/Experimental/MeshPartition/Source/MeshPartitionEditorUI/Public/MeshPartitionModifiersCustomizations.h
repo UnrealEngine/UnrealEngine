@@ -16,6 +16,13 @@ namespace UE::MeshPartition
 class UProjectMeshLayersModifier;
 class USplineModifier;
 
+class FMeshPartitionActorDetails : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+};
+
 class FMegaMeshProjectSculptLayersModifierDetails : public IDetailCustomization
 {
 public:
