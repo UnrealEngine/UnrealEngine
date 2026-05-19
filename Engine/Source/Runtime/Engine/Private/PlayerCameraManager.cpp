@@ -829,23 +829,27 @@ void APlayerCameraManager::UpdateCamera(float DeltaTime)
 			const float ClientNetCamUpdateDeltaTime = GameNetworkManager->ClientNetCamUpdateDeltaTime;
 			const float ClientNetCamUpdatePositionLimit = GameNetworkManager->ClientNetCamUpdatePositionLimit;
 
-			const FMinimalViewInfo& CurrentPOV = GetCameraCacheView();
-			const FMinimalViewInfo& LastPOV = GetLastFrameCameraCacheView();
+			FVector LastCachedCameraLocation;
+			FRotator LastCachedCameraRotation;
+			GetLastFrameCameraCacheLocationAndRotationForServer(LastCachedCameraLocation, LastCachedCameraRotation);
+			FVector CachedCameraLocation;
+			FRotator CachedCameraRotation;
+			GetCameraCacheLocationAndRotationForServer(CachedCameraLocation, CachedCameraRotation);
 
-			FVector ClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(CurrentPOV.Location, this);
-			FVector PrevClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(LastPOV.Location, this);
+			FVector ClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(CachedCameraLocation, this);
+			FVector PrevClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(LastCachedCameraLocation, this);
 
 			const bool bPositionThreshold = (ClientCameraPosition - PrevClientCameraPosition).SizeSquared() > (ClientNetCamUpdatePositionLimit * ClientNetCamUpdatePositionLimit);
 
 			if (bPositionThreshold || (TimeSinceLastServerUpdateCamera > ClientNetCamUpdateDeltaTime))
 			{
 				// compress the rotation down to 4 bytes
-				int32 const ShortYaw = FRotator::CompressAxisToShort(CurrentPOV.Rotation.Yaw);
-				int32 const ShortPitch = FRotator::CompressAxisToShort(CurrentPOV.Rotation.Pitch);
+				int32 const ShortYaw = FRotator::CompressAxisToShort(CachedCameraRotation.Yaw);
+				int32 const ShortPitch = FRotator::CompressAxisToShort(CachedCameraRotation.Pitch);
 				int32 const CompressedRotation = (ShortYaw << 16) | ShortPitch;
 
-				int32 const PrevShortYaw = FRotator::CompressAxisToShort(LastPOV.Rotation.Yaw);
-				int32 const PrevShortPitch = FRotator::CompressAxisToShort(LastPOV.Rotation.Pitch);
+				int32 const PrevShortYaw = FRotator::CompressAxisToShort(LastCachedCameraRotation.Yaw);
+				int32 const PrevShortPitch = FRotator::CompressAxisToShort(LastCachedCameraRotation.Pitch);
 				int32 const PrevCompressedRotation = (PrevShortYaw << 16) | PrevShortPitch;
 
 				if ((CompressedRotation != PrevCompressedRotation) || !ClientCameraPosition.Equals(PrevClientCameraPosition) || (TimeSinceLastServerUpdateCamera > ServerUpdateCameraTimeout))
@@ -1455,6 +1459,20 @@ const FMinimalViewInfo& APlayerCameraManager::GetCameraCacheView() const
 const FMinimalViewInfo& APlayerCameraManager::GetLastFrameCameraCacheView() const
 {
 	return LastFrameCameraCachePrivate.POV;
+}
+
+void APlayerCameraManager::GetCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const FMinimalViewInfo& ViewInfo = GetCameraCacheView();
+	OutLocation = ViewInfo.Location;
+	OutRotation = ViewInfo.Rotation;
+}
+
+void APlayerCameraManager::GetLastFrameCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const FMinimalViewInfo& ViewInfo = GetLastFrameCameraCacheView();
+	OutLocation = ViewInfo.Location;
+	OutRotation = ViewInfo.Rotation;
 }
 
 //////////////////////////////////////////////////////////////////////////
