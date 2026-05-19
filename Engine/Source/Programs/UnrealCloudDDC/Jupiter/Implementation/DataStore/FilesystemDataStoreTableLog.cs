@@ -164,7 +164,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				continue;
 			}
 
-			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2);
+			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId);
 
 			if (cancellationToken.IsCancellationRequested)
 			{
@@ -477,7 +477,7 @@ internal class FilesystemTableWriter : IDisposable
 		{
 			Directory.CreateDirectory(currentLogFile.Directory.FullName);
 		}
-		_currentLogWriter = currentLogFile.Open(FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+		_currentLogWriter = currentLogFile.Open(FileMode.Create, FileAccess.Write, FileShare.Read);
 		CbObjectStreamHeader header = new CbObjectStreamHeader();
 		header.WriteToStream(_currentLogWriter);
 		return _currentLogWriter;

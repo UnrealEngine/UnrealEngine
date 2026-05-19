@@ -67,7 +67,7 @@ public record CbObjectStreamHeader
 	public uint Magic { get; set; }
 }
 
-internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize) : IDisposable, IAsyncDisposable
+internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, KeyspaceId keyspaceId, TableType type, string prefix, DataStoreSegmentId segmentId) : IDisposable, IAsyncDisposable
 {
 	public void Dispose()
 	{
@@ -193,7 +193,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize) : IDis
 		}
 		catch (ArgumentOutOfRangeException e)
 		{
-			throw new InvalidStreamException("Exception raised when reading data store object stream", e);
+			throw new InvalidStreamException($"Exception raised when reading data store object stream for keyspace {keyspaceId} type {type} prefix {prefix} for segment {segmentId}", e);
 		}
 		
 		// process any remaining objects
