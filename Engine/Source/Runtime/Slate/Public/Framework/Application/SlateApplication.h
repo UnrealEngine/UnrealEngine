@@ -2300,7 +2300,7 @@ private:
 		int32 Find(TSharedPtr<IInputProcessor> InputProcessor, const EInputPreProcessorType& Type) const;
 
 	private:
-		bool PreProcessInput(ESlateDebuggingInputEvent InputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc);
+		bool PreProcessInput(ESlateDebuggingInputEvent InputEvent, const FInputEvent* InInputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc);
 
 		void AddInternal(const FInputPreprocessorRegistration& Registration);
 

@@ -57,6 +57,14 @@ FText FSlateDebuggingInputEventArgs::ToText() const
 	);
 }
 
+FSlateDebuggingPreProcessInputEventArgs::FSlateDebuggingPreProcessInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const TCHAR* InPreprocessorName, bool bInHandled)
+	: InputEventType(InInputEventType)
+	, InputEvent(InInputEvent)
+	, PreprocessorName(InPreprocessorName)
+	, bHandled(bInHandled)
+{
+}
+
 FSlateDebuggingFocusEventArgs::FSlateDebuggingFocusEventArgs(
 	ESlateDebuggingFocusEvent InFocusEventType,
 	const FFocusEvent& InFocusEvent,
@@ -415,6 +423,8 @@ FSlateDebugging::FWidgetWarningEvent FSlateDebugging::Warning;
 
 FSlateDebugging::FWidgetInputEvent FSlateDebugging::InputEvent;
 
+FSlateDebugging::FPreProcessInputEvent FSlateDebugging::PreProcessInputEvent;
+
 FSlateDebugging::FWidgetFocusEvent FSlateDebugging::FocusEvent;
 
 FSlateDebugging::FWidgetAttemptNavigationEvent FSlateDebugging::AttemptNavigationEvent;
@@ -531,6 +541,16 @@ void FSlateDebugging::BroadcastNoReplyInputEvent(ESlateDebuggingInputEvent Input
 
 void FSlateDebugging::BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const TCHAR* InputPrecessorName, bool bHandled)
 {
+	BroadcastPreProcessInputEvent(InputEventType, /*InInputEvent*/ nullptr, InputPrecessorName, bHandled);
+}
+
+void FSlateDebugging::BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TCHAR* InputPrecessorName, bool bHandled)
+{
+	if (PreProcessInputEvent.IsBound())
+	{
+		PreProcessInputEvent.Broadcast(FSlateDebuggingPreProcessInputEventArgs(InputEventType, InInputEvent, InputPrecessorName, bHandled));
+	}
+
 	for (IWidgetInputRoutingEvent* Event : RoutingEvents)
 	{
 		Event->OnPreProcessInput(InputEventType, InputPrecessorName, bHandled);

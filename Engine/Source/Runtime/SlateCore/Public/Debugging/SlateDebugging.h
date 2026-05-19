@@ -106,6 +106,17 @@ public:
 	SLATECORE_API FText ToText() const;
 };
 
+struct FSlateDebuggingPreProcessInputEventArgs
+{
+public:
+	SLATECORE_API FSlateDebuggingPreProcessInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const TCHAR* InPreprocessorName, bool bInHandled);
+
+	const ESlateDebuggingInputEvent InputEventType;
+	const FInputEvent* InputEvent;
+	const TCHAR* PreprocessorName;
+	bool bHandled;
+};
+
 struct FSlateDebuggingCursorQueryEventArgs
 {
 public:
@@ -365,8 +376,13 @@ public:
 		SLATECORE_API ~FScopeRouteInputEvent();
 	};
 
+	/** Fired when an input pre-processor is given a chance to consume an input event, before the regular widget routing happens. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPreProcessInputEvent, const FSlateDebuggingPreProcessInputEventArgs& /*EventArgs*/);
+	static SLATECORE_API FPreProcessInputEvent PreProcessInputEvent;
+
 	/** */
 	static SLATECORE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const TCHAR* InputPrecessorName, bool bHandled);
+	static SLATECORE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TCHAR* InputPrecessorName, bool bHandled);
 
 	/** */
 	struct IWidgetInputRoutingEvent

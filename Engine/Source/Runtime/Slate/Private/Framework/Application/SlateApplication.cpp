@@ -7760,55 +7760,55 @@ void FSlateApplication::InputPreProcessorsHelper::Tick(const float DeltaTime, FS
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::KeyDown
+	return PreProcessInput(ESlateDebuggingInputEvent::KeyDown, &InKeyEvent
 		, [&SlateApp, &InKeyEvent](IInputProcessor& Processor) { return Processor.HandleKeyDownEvent(SlateApp, InKeyEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::KeyUp
+	return PreProcessInput(ESlateDebuggingInputEvent::KeyUp, &InKeyEvent
 		, [&SlateApp, &InKeyEvent](IInputProcessor& Processor) { return Processor.HandleKeyUpEvent(SlateApp, InKeyEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::AnalogInput
+	return PreProcessInput(ESlateDebuggingInputEvent::AnalogInput, &InAnalogInputEvent
 		, [&SlateApp, &InAnalogInputEvent](IInputProcessor& Processor) { return Processor.HandleAnalogInputEvent(SlateApp, InAnalogInputEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseMove
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseMove, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseMoveEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDown
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDown, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonDownEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonUp
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonUp, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonUpEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDoubleClick
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDoubleClick, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonDoubleClickEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& WheelEvent, const FPointerEvent* GestureEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseWheel
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseWheel, &WheelEvent
 		, [&SlateApp, &WheelEvent, &GestureEvent](IInputProcessor& Processor) { return Processor.HandleMouseWheelOrGestureEvent(SlateApp, WheelEvent, GestureEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMotionDetectedEvent(FSlateApplication& SlateApp, const FMotionEvent& MotionEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MotionDetected
+	return PreProcessInput(ESlateDebuggingInputEvent::MotionDetected, &MotionEvent
 		, [&SlateApp, &MotionEvent](IInputProcessor& Processor) { return Processor.HandleMotionDetectedEvent(SlateApp, MotionEvent); });
 }
 
@@ -7935,7 +7935,7 @@ int32 FSlateApplication::InputPreProcessorsHelper::Find(TSharedPtr<IInputProcess
 	return INDEX_NONE;
 }
 
-bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggingInputEvent InputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc)
+bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggingInputEvent InputEvent, const FInputEvent* InInputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc)
 {
 	TGuardValue<bool> IteratingGuard(bIsIteratingPreProcessors, true);
 
@@ -7945,7 +7945,7 @@ bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggin
 		bShouldExit = InputProcessFunc(*Processor);
 
 #if WITH_SLATE_DEBUGGING
-		FSlateDebugging::BroadcastPreProcessInputEvent(InputEvent, Processor->GetDebugName(), bShouldExit);
+		FSlateDebugging::BroadcastPreProcessInputEvent(InputEvent, InInputEvent, Processor->GetDebugName(), bShouldExit);
 #endif
 		if (bShouldExit)
 		{
