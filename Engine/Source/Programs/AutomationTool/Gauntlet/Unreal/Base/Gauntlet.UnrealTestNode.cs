@@ -2640,6 +2640,46 @@ namespace Gauntlet
 				Log.Info("");
 			}
 
+			if (Errors.Any())
+			{
+				var ErrorList = Errors.Select(E => E.Summary).Distinct();
+				var PrintedErrorList = ErrorList;
+
+				string TrimStatement = "";
+
+				// too many warnings. If there was an abnormal exit show the last ones as they may be relevant
+				if (ErrorList.Count() > MaxLogLines)
+				{
+					if (LogSummary.HasAbnormalExit)
+					{
+						PrintedErrorList = ErrorList.Skip(ErrorList.Count() - MaxLogLines);
+						TrimStatement = string.Format("  (Last {0} of {1} errors)", MaxLogLines, ErrorList.Count());
+					}
+					else
+					{
+						PrintedErrorList = ErrorList.Take(MaxLogLines);
+						TrimStatement = string.Format("  (First {0} of {1} errors)", MaxLogLines, ErrorList.Count());
+					}
+				}
+
+				foreach (var Error in PrintedErrorList)
+				{
+					if (GetCachedConfiguration().IgnoreRoleFailures)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}
+					else
+					{
+						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}
+				}
+				if (!string.IsNullOrEmpty(TrimStatement))
+				{
+					Log.Info(KnownLogEvents.Gauntlet_TestEvent, TrimStatement);
+				}
+				Log.Info("");
+			}
+
 			foreach (UnrealTestEvent Event in Ensures.Distinct())
 			{
 				List<string> Callstack = new List<string>();
@@ -2672,46 +2712,6 @@ namespace Gauntlet
 					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, " * Ensure: {Summary}\n{Callstack}", Event.Summary, string.Join("\n", Callstack.Select(C => "    " + C)));
 				}
 					
-				Log.Info("");
-			}
-
-			if (Errors.Any())
-			{
-				var ErrorList = Errors.Select(E => E.Summary).Distinct();
-				var PrintedErrorList = ErrorList;
-
-				string TrimStatement = "";
-
-				// too many warnings. If there was an abnormal exit show the last ones as they may be relevant
-				if (ErrorList.Count() > MaxLogLines)
-				{
-					if (LogSummary.HasAbnormalExit)
-					{
-						PrintedErrorList = ErrorList.Skip(ErrorList.Count() - MaxLogLines);
-						TrimStatement = string.Format("  (Last {0} of {1} errors)", MaxLogLines, ErrorList.Count());
-					}
-					else
-					{
-						PrintedErrorList = ErrorList.Take(MaxLogLines);
-						TrimStatement = string.Format("  (First {0} of {1} errors)", MaxLogLines, ErrorList.Count());
-					}
-				}
-
-				foreach (var Error in PrintedErrorList)
-				{
-					if (GetCachedConfiguration().IgnoreRoleFailures)
-					{
-						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
-					}
-					else
-					{
-						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
-					}	
-				}
-				if (!string.IsNullOrEmpty(TrimStatement))
-				{
-					Log.Info(KnownLogEvents.Gauntlet_TestEvent, TrimStatement);
-				}
 				Log.Info("");
 			}
 
@@ -2787,13 +2787,6 @@ namespace Gauntlet
 				MB.NewLine();
 			}
 
-			foreach (UnrealTestEvent Event in Ensures.Distinct())
-			{
-				MB.H4(Event.Summary);
-				MB.UnorderedList(Event.Details);
-				MB.NewLine();
-			}
-
 			if (Errors.Any())
 			{
 				MB.H3("Errors:");
@@ -2804,6 +2797,13 @@ namespace Gauntlet
 					MB.UnorderedList(errorEvent.Details);
 					MB.NewLine();
 				}
+			}
+
+			foreach (UnrealTestEvent Event in Ensures.Distinct())
+			{
+				MB.H4(Event.Summary);
+				MB.UnorderedList(Event.Details);
+				MB.NewLine();
 			}
 
 			if (Warnings.Any())
