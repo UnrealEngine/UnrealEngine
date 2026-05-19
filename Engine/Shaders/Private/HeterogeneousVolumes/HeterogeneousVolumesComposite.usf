@@ -18,21 +18,34 @@
 #define FILTER_MODE_GAUSSIAN_3X3 2
 #define FILTER_MODE_GAUSSIAN_5x5 3
 
+#ifndef SHADOW_METHOD
+#define SHADOW_METHOD 0
+#endif // SHADOW_METHOD
+
+#define SHADOW_METHOD_NONE 0
+#define SHADOW_METHOD_AVSM 1
+#define SHADOW_METHOD_BSM 2
+
 Texture2D SceneDepthTexture;
 Texture2D<float4> HeterogeneousVolumeRadiance;
 Texture2D<float> HeterogeneousVolumeHoldout;
 RWTexture2D<float4> RWColorTexture;
 int DownsampleFactor;
-int bUseAVSM;
 
+#if SHADOW_METHOD != SHADOW_METHOD_NONE
 float SampleTransmittance(uint2 ViewPixelCoord)
 {
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;
 	DeviceZ = max(0.000000000001, DeviceZ);
 
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(float4(ViewPixelCoord + View.TemporalAAJitter.xy, DeviceZ, 1));
+#if SHADOW_METHOD == SHADOW_METHOD_BSM
+	return BeerShadowMap_SampleTransmittance(TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin);
+#else // SHADOW_METHOD_AVSM
 	return AVSM_SampleTransmittance(TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin);
+#endif
 }
+#endif // SHADOW_METHOD != SHADOW_METHOD_NONE
 
 RWTexture2D<float4> RWUpsampledTexture;
 SamplerState TextureSampler;
@@ -206,8 +219,11 @@ void HeterogeneousVolumesCompositeCS(
 
 	// Cache Sample values
 	float4 Radiance = HeterogeneousVolumeRadiance[PixelCoord];
-	float HeterogeneousVolumeTransmittance = bUseAVSM ? SampleTransmittance(ViewPixelCoord) : Radiance.a;
-	//float HeterogeneousVolumeTransmittance = Radiance.a;
+#if SHADOW_METHOD == SHADOW_METHOD_NONE
+	float HeterogeneousVolumeTransmittance = Radiance.a;
+#else
+	float HeterogeneousVolumeTransmittance = SampleTransmittance(ViewPixelCoord);
+#endif
 
 	float4 Result;
 	Result.rgb = Radiance.rgb + RWColorTexture[ViewPixelCoord].rgb * HeterogeneousVolumeTransmittance;

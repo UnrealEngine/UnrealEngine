@@ -333,6 +333,8 @@ public:
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
 	TMap<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>> AdaptiveVolumetricShadowMapUniformBufferMap;
 
+	FBeerShadowMapUniformBufferParameters* BeerShadowCameraMapUniformBufferParameters = nullptr;
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowCameraMapUniformBuffer = nullptr;
 	TMap<FLightSceneId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>> BeerShadowMapUniformBufferMap;
 
 	// Pre-computed filter in spectral (i.e. FFT) domain along with data to determine if we need to up date it

@@ -685,6 +685,11 @@ namespace HeterogeneousVolumes {
 		const FLightSceneInfo* LightSceneInfo
 	);
 
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowCameraMapUniformBuffer(
+		FRDGBuilder& GraphBuilder,
+		FSceneViewState* ViewState
+	);
+
 	void DestroyBeerShadowMapUniformBuffer(
 		TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>& BeerShadowMapUniformBuffer
 	);
@@ -855,17 +860,6 @@ void CombineVolumetricShadowMap(
 	FRDGBufferRef& VolumetricShadowLinkedListBuffer
 );
 
-void ConvertBeerLawShadowMapToVolumetricShadowMap(
-	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	// Input
-	FIntPoint ShadowMapResolution,
-	FRDGTextureRef BeerShadowMapTexture,
-	// Output
-	FRDGBufferRef& VolumetricShadowIndirectionBuffer,
-	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
-);
-
 void ConvertVolumetricShadowMapToBeerLawShadowMap(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
@@ -924,9 +918,7 @@ void CreateBeerShadowMapUniformBufferParameters(
 	int32 NumShadowMatrices,
 	uint32 VolumetricShadowMapMaxSampleCount,
 	bool bIsDirectionalLight,
-	FRDGBufferRef VolumetricShadowMapLinkedListBuffer,
-	FRDGBufferRef VolumetricShadowMapIndirectionBuffer,
-	FRDGBufferRef VolumetricShadowMapSampleBuffer,
+	FRDGTextureRef BeerShadowMapTexture,
 	FBeerShadowMapUniformBufferParameters*& BeerShadowMapUniformBufferParameters
 );
 

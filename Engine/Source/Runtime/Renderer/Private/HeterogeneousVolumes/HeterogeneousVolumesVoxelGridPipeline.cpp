@@ -3269,118 +3269,6 @@ class FCombineVolumetricShadowMapsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FCombineVolumetricShadowMapsCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesVoxelGridShadows.usf", "CombineVolumetricShadowMapsCS", SF_Compute);
 
-class FConvertBeerLawShadowMapToVolumetricShadowMapCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FConvertBeerLawShadowMapToVolumetricShadowMapCS);
-	SHADER_USE_PARAMETER_STRUCT(FConvertBeerLawShadowMapToVolumetricShadowMapCS, FGlobalShader);
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		// Input
-		SHADER_PARAMETER(FIntPoint, ShadowResolution)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, BeerShadowMapTexture)
-
-		// Output
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWVolumetricShadowIndirectionAllocatorBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FAVSMIndirectionPackedData>, RWVolumetricShadowIndirectionBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FAVSMSamplePackedData>, RWVolumetricShadowTransmittanceBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(
-		const FGlobalShaderPermutationParameters& Parameters
-	)
-	{
-		return DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(
-		const FGlobalShaderPermutationParameters& Parameters,
-		FShaderCompilerEnvironment& OutEnvironment
-	)
-	{
-		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_3D"), GetThreadGroupSize3D());
-
-		OutEnvironment.SetDefine(TEXT("DIM_USE_TRANSMITTANCE_VOLUME"), 0);
-		OutEnvironment.SetDefine(TEXT("DIM_USE_INSCATTERING_VOLUME"), 0);
-		OutEnvironment.SetDefine(TEXT("DIM_USE_LUMEN_GI"), 0);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
-	}
-
-	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
-	static int32 GetThreadGroupSize2D() { return 8; }
-	static int32 GetThreadGroupSize3D() { return 4; }
-};
-
-IMPLEMENT_GLOBAL_SHADER(FConvertBeerLawShadowMapToVolumetricShadowMapCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesVoxelGridShadows.usf", "ConvertBeerLawShadowMapToVolumetricShadowMapCS", SF_Compute);
-
-void ConvertBeerLawShadowMapToVolumetricShadowMap(
-	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	//FIntVector GroupCount,
-	// Input
-	FIntPoint ShadowMapResolution,
-	FRDGTextureRef BeerShadowMapTexture,
-	// Output
-	FRDGBufferRef& VolumetricShadowIndirectionBuffer,
-	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
-)
-{
-	FIntVector GroupCount = FIntVector(1);
-	GroupCount.X = FMath::DivideAndRoundUp(ShadowMapResolution.X, FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D());
-	GroupCount.Y = FMath::DivideAndRoundUp(ShadowMapResolution.X, FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D());
-
-	int32 ThreadGroupSize2D = FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D();
-	int32 VolumetricShadowPixelCount = GroupCount.X * ThreadGroupSize2D * GroupCount.Y * ThreadGroupSize2D;
-	FRDGBufferRef VolumetricShadowIndirectionAllocatorBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1),
-		TEXT("HeterogeneousVolume.VolumetricShadowIndirectionAllocatorBuffer")
-	);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumetricShadowIndirectionAllocatorBuffer, PF_R32_UINT), 0);
-
-	VolumetricShadowIndirectionBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMIndirectionPackedData), VolumetricShadowPixelCount),
-		TEXT("HeterogeneousVolume.VolumetricShadowIndirectionBuffer")
-	);
-
-	// Beer-Lambert Shadow Maps have two samples
-	const int32 MaxSampleCount = 2;
-	int32 TopLevelSampleCount = FMath::CeilToInt(MaxSampleCount / 4.0);
-	int32 VolumetricShadowTransmittanceMaxCount = VolumetricShadowPixelCount * (Align(TopLevelSampleCount, 4) + Align(MaxSampleCount, 4));
-	VolumetricShadowTransmittanceBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMSamplePackedData), VolumetricShadowTransmittanceMaxCount),
-		TEXT("HeterogeneousVolume.VolumetricShadowTransmittanceBuffer")
-	);
-
-	FConvertBeerLawShadowMapToVolumetricShadowMapCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FConvertBeerLawShadowMapToVolumetricShadowMapCS::FParameters>();
-	{
-		// Input
-		PassParameters->ShadowResolution = ShadowMapResolution;
-		PassParameters->BeerShadowMapTexture = GraphBuilder.CreateSRV(BeerShadowMapTexture);
-
-		// Output
-		PassParameters->RWVolumetricShadowIndirectionAllocatorBuffer = GraphBuilder.CreateUAV(VolumetricShadowIndirectionAllocatorBuffer, PF_R32_UINT);
-		PassParameters->RWVolumetricShadowIndirectionBuffer = GraphBuilder.CreateUAV(VolumetricShadowIndirectionBuffer);
-		PassParameters->RWVolumetricShadowTransmittanceBuffer = GraphBuilder.CreateUAV(VolumetricShadowTransmittanceBuffer);
-	}
-
-	FConvertBeerLawShadowMapToVolumetricShadowMapCS::FPermutationDomain PermutationVector;
-	TShaderRef<FConvertBeerLawShadowMapToVolumetricShadowMapCS> ComputeShader = View.ShaderMap->GetShader<FConvertBeerLawShadowMapToVolumetricShadowMapCS>(PermutationVector);
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		// Add Light name..
-		RDG_EVENT_NAME("FConvertBeerLawShadowMapToVolumetricShadowMapCS"),
-		ERDGPassFlags::Compute,
-		ComputeShader,
-		PassParameters,
-		GroupCount
-	);
-}
-
 class FConvertVolumetricShadowMapToBeerLawShadowMapCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FConvertVolumetricShadowMapToBeerLawShadowMapCS);
@@ -3804,6 +3692,26 @@ namespace HeterogeneousVolumes
 			if (BeerShadowMapUniformBuffer != nullptr)
 			{
 				return *BeerShadowMapUniformBuffer;
+			}
+		}
+
+		return CreateEmptyBeerShadowMapUniformBuffer(GraphBuilder);
+	}
+
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowCameraMapUniformBuffer(
+		FRDGBuilder& GraphBuilder,
+		FSceneViewState* ViewState
+	)
+	{
+		if (ViewState && ShouldCompositeHeterogeneousVolumesWithTranslucency())
+		{
+			if (ViewState->BeerShadowCameraMapUniformBuffer != nullptr)
+			{
+				return ViewState->BeerShadowCameraMapUniformBuffer;
+			}
+			else if (ViewState->BeerShadowCameraMapUniformBufferParameters != nullptr)
+			{
+				return GraphBuilder.CreateUniformBuffer(ViewState->BeerShadowCameraMapUniformBufferParameters);
 			}
 		}
 
