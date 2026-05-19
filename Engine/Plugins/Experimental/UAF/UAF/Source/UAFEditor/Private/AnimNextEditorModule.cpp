@@ -87,11 +87,14 @@
 #include "AssetToolsModule.h"
 #include "UAF/Debug/VariableWatchTabSummoner.h"
 #include "WorkspaceSchema.h"
+#include "Animation/BuiltInAttributeTypes.h"
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
 #include "UAF/Wizard/AssetWizard.h"
 #include "BindableValue/UAFBindableValueCustomization.h"
+#include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
+#include "UAF/Attributes/EngineAttributes.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -210,6 +213,34 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FModuleEventPropertyCustomization>(); }),
 		ModuleEventPropertyTypeIdentifier);
 
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFloatLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFIntegerLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFTransformLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFVectorLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFQuaternionLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFBoneTransformLabelBinding",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
+	
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
@@ -629,6 +660,13 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFloatLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFIntegerLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFVectorLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFTransformLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFQuaternionLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFBoneTransformLabelBinding");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 
