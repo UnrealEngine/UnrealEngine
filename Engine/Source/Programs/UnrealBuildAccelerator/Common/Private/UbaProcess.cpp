@@ -2730,9 +2730,12 @@ namespace uba
 			tempVar = temp.Append("TMPDIR=").Append(m_shared.m_tempPath).ToStringAndClear();
 			envvars.push_back(tempVar.data());
 
+			#if PLATFORM_LINUX
 			// Point XDG_RUNTIME_DIR at our per-edge temp; AL2025 helpers have no /run/user/<faked-uid> and nsjail needs it for its chroot scratch root.
+			// Linux-only: Apple clang on macOS gets confused by XDG_RUNTIME_DIR and falls into a code path that posix_spawn's cc1 with empty path.
 			xdgRuntimeDirVar = temp.Append("XDG_RUNTIME_DIR=").Append(m_shared.m_tempPath).ToStringAndClear();
 			envvars.push_back(xdgRuntimeDirVar.data());
+			#endif
 
 			int outPipe[2] = { -1, -1 };
 			int errPipe[2] = { -1, -1 };

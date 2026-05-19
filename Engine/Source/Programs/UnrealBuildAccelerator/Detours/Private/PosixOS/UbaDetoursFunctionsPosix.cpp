@@ -1317,13 +1317,32 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return resolved_path;
 	}
 
+	// TODO: This entire thing should be removed when UBA_SUPPORT_SYMLINKS is enabled.. which eventually should be enabled on all posix platforms
 	if (!g_runningRemote && !IsVfsEnabled())
 	{
-		if (!resolved_path) // TODO: This is weird.. it seems like newly built uba uses old glibc?
-			resolved_path  = (char*)malloc(PATH_MAX);
-		auto res = TRUE_WRAPPER(realpath)(path, resolved_path);
-		DEBUG_LOG_TRUE("realpath", "(%s) -> %s (%s)", path, res, StrError(res == 0 ? -1 : 0, errno));
-		return res;
+		// Apple's realpath implementation calls open(O_RDONLY|O_NONBLOCK) + fcntl(F_GETPATH)
+		// internally. Our open detour would otherwise interfere (path rewrites, dirtable
+		// lookups, etc.). Suppress detouring around the libc call so it sees a clean libc.
+		SuppressDetourScope sds;
+		char ourBuf[PATH_MAX];
+		auto res = TRUE_WRAPPER(realpath)(path, ourBuf);
+		if (!res)
+		{
+			DEBUG_LOG_TRUE("realpath", "(%s) -> (null) (%s)", path, StrError(-1, errno));
+			return nullptr;
+		}
+		if (!resolved_path)
+		{
+			size_t n = strlen(ourBuf) + 1;
+			resolved_path = (char*)malloc(n);
+			memcpy(resolved_path, ourBuf, n);
+		}
+		else
+		{
+			strcpy(resolved_path, ourBuf);
+		}
+		DEBUG_LOG_TRUE("realpath", "(%s) -> %s", path, resolved_path);
+		return resolved_path;
 	}
 
 	// TODO: doesn't really resolve any links — may blow up.

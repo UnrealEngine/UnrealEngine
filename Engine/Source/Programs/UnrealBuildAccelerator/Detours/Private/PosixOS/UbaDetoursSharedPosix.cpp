@@ -556,7 +556,16 @@ namespace uba
 
 		if (fixupPath)
 		{
-			if (!path || !*path)
+			// Apple clang's out-of-process cc1 dispatch (taken whenever DYLD_INSERT_LIBRARIES
+			// is set — i.e. always under UBA) calls posix_spawn(path="", argv[0]="",
+			// argv[1]="-cc1", …): the empty path/argv[0] is the self-exec shape used by
+			// LLVM's Unix Program.inc when re-spawning the current binary. Plain libSystem
+			// rejects empty path with ENOENT, which is why the test fails. Substitute the
+			// current process's executable (g_virtualApplication) so PrepareProcess on the
+			// host can resolve it.
+			if ((!path || !*path) && (!argv[0] || !*argv[0]) && g_virtualApplication.count > 0)
+				FixPath(result, g_virtualApplication);
+			else if (!path || !*path)
 				FixPath(result, argv[0]);
 			else
 				FixPath(result, path);

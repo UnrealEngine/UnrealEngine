@@ -232,7 +232,7 @@ namespace uba
 				logger.Warning(TC("Failed to load UbaWine.dll.so (%s)"), LastErrorToText().data);
 
 		}
-#elif PLATFORM_LINUX
+#else
 		struct sigaction sa = { { SIG_IGN } };
 		sigaction(SIGPIPE, &sa, NULL); // Needed for broken pipe that can happen if helpers crash
 #endif
