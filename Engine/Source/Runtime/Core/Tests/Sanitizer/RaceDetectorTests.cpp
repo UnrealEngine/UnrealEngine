@@ -494,7 +494,7 @@ namespace UE { namespace TasksTests
 
 		ToggleRaceDetection(false);
 
-		CHECK(Data == 0xAA || Data == 0xBB);
+		CHECK((Data == 0xAA || Data == 0xBB));
 		CHECK(Collector.Contains(&Data));
 	}
 
@@ -560,7 +560,7 @@ namespace UE { namespace TasksTests
 
 		ToggleRaceDetection(false);
 		
-		CHECK(Counter > 0 && Counter <= 2);
+		CHECK((Counter > 0 && Counter <= 2));
 		CHECK(Collector.Contains(&Counter));
 	}
 
@@ -591,7 +591,7 @@ namespace UE { namespace TasksTests
 
 		ToggleRaceDetection(false);
 
-		CHECK(x == 1 || x == 2);
+		CHECK((x == 1 || x == 2));
 		CHECK(!Collector.Contains(&x));
 	}
 
@@ -1213,6 +1213,100 @@ namespace UE { namespace TasksTests
 	
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif // PLATFORM_WINDOWS
+
+	// =========================================================================
+	// Regression test for ClangInstrument's CustomMemoryInstrumentation pass
+	// mis-classifying captureless-lambda conversion operators as
+	// `std::atomic<X>::operator T(void)` when the enclosing function template
+	// has `std::atomic<X>` (or `std::atomic<X>&`) in its parameter types.
+	//
+	// Before the CustomMemoryInstrumentation.cpp fix, the pass's
+	// MSVCStdAtomicImplicitLoadRegex `.*std::atomic<.*>::operator .*\(void\).*`
+	// would greedily match the demangled name of a nested lambda's conversion
+	// operator and rewrite the call to __Instrument_AtomicLoad_int64(this).
+	// For a captureless lambda `this` is a 1-byte stack alloca for the empty
+	// closure, so the 8-byte atomic load read 7 bytes past the closure into
+	// the function's stack canary (`movq $-2, (%rbp)` = `0xFE FF FF FF FF FF
+	// FF FF` LE). Taking three consecutive function-pointer assignments at
+	// byte-shifted stack addresses produced the signature kernel-space
+	// garbage 0xFFFFFFFFFE000000 / 0xFFFFFFFFFFFE0000 / 0xFFFFFFFFFFFFFE00.
+	//
+	// This test reproduces the same shape (function template with
+	// std::atomic<uint64>& in its arg pack, three captureless lambdas
+	// assigned to function-pointer fields) and asserts that the stored
+	// function pointers are user-space, non-null addresses. With the bug
+	// present the test fails (pointers land in kernel space); with the
+	// CustomMemoryInstrumentation fix the test passes.
+	namespace AtomicTemplateLambdaMiscompile
+	{
+		struct FInterface
+		{
+			void (*Capture)(void*, void*)                = nullptr;
+			void (*Apply)  (const void*, void*, void*)   = nullptr;
+			void (*Restore)(const void*, void*)          = nullptr;
+		};
+
+		struct FAtomicState
+		{
+			std::atomic<uint64>* Accumulator;
+			explicit FAtomicState(std::atomic<uint64>& InAccumulator) : Accumulator(&InAccumulator) {}
+		};
+
+		template<typename TState, typename... TArgs>
+		FInterface MakeIface(TArgs&&... Args)
+		{
+			FInterface Out;
+			// Mention the state ctor so the std::atomic<T>& parameter actually
+			// flows through the template instantiation and ends up in the
+			// demangled function name (which is what triggers the miscompile).
+			TState State(static_cast<TArgs&&>(Args)...);
+			(void)&State;
+
+			Out.Capture = [](void* DataDst, void* UserData)
+			{
+				*static_cast<TState**>(DataDst) = static_cast<TState*>(UserData);
+			};
+			Out.Apply = [](const void*, void* SaveDst, void*)
+			{
+				new (SaveDst) uint64(0);
+			};
+			Out.Restore = [](const void*, void*)
+			{
+			};
+			return Out;
+		}
+
+		static bool IsUserSpacePointer(void* P)
+		{
+			uintptr_t Bits = reinterpret_cast<uintptr_t>(P);
+			return Bits != 0 && Bits < 0xFFFF800000000000ULL;
+		}
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAtomicTemplateLambdaMiscompile,
+		"System::Core::Sanitizer::RaceDetector::AtomicTemplateLambdaMiscompile",
+		"[ApplicationContextMask][EngineFilter]")
+	{
+		using namespace AtomicTemplateLambdaMiscompile;
+
+		std::atomic<uint64> Accumulator{0};
+		FInterface Iface = MakeIface<FAtomicState, std::atomic<uint64>&>(Accumulator);
+
+		// All three function pointers must be in user space. The miscompile
+		// produces kernel-space "function pointers" derived from the stack
+		// canary, like 0xFFFFFFFFFE000000.
+		CHECK(IsUserSpacePointer(reinterpret_cast<void*>(Iface.Capture)));
+		CHECK(IsUserSpacePointer(reinterpret_cast<void*>(Iface.Apply)));
+		CHECK(IsUserSpacePointer(reinterpret_cast<void*>(Iface.Restore)));
+
+		// Calling the stored Capture must do its documented thing: write the
+		// passed-through TState* into *DataDst. If the function pointer is
+		// garbage, this would crash long before the check.
+		FAtomicState State(Accumulator);
+		FAtomicState* Slot = nullptr;
+		Iface.Capture(reinterpret_cast<void*>(&Slot), reinterpret_cast<void*>(&State));
+		CHECK(Slot == &State);
+	}
 
 }}
 
