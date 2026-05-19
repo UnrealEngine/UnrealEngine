@@ -2716,11 +2716,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 {
 	if (Performance->InputType != EDataInputType::MonoFootage || InBodyTrackerMode == EMetaHumanBodyTrackerMode::None)
 	{
-		if (BodyDriverActorComponent)
+		if (BodyDriverActor)
 		{
-			PreviewActor->RemoveInstanceComponent(BodyDriverActorComponent);
-			BodyDriverActorComponent->DestroyComponent();
-			BodyDriverActorComponent = nullptr;
+			BodyDriverActor->Destroy();
 			BodyDriverActor = nullptr;
 
 			PreviewActor->SetActorRelativeLocation(FVector::ZeroVector);
@@ -2730,28 +2728,27 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 	}
 	else
 	{
-		if (!BodyDriverActorComponent && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		if (!BodyDriverActor && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-			BodyDriverActor = BodyTracker.MakeBodyDriverActor(GetTransientPackage());
 
-			BodyDriverActorComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("BodyDriverActorComponent"));
-			BodyDriverActorComponent->SetChildActorClass(BodyDriverActor->GetClass());
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.ObjectFlags = RF_Transient;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			BodyDriverActor = PreviewScene->GetWorld()->SpawnActor<AMetaHumanBodyDriverActorInterface>(BodyTracker.GetBodyDriverActorClass(), SpawnParams);
 
-			PreviewActor->AddInstanceComponent(BodyDriverActorComponent);
-			BodyDriverActorComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			BodyDriverActorComponent->SetRelativeLocation(BodyDriverActor->GetDebugRelativeLocation());
-			BodyDriverActorComponent->SetRelativeRotation(BodyDriverActor->GetDebugRelativeRotation());
-			BodyDriverActorComponent->RegisterComponent();
+			if (BodyDriverActor)
+			{
+				BodyDriverActor->AttachToActor(PreviewActor, FAttachmentTransformRules::KeepRelativeTransform);
+				BodyDriverActor->SetActorRelativeLocation(BodyDriverActor->GetDebugRelativeLocation());
+				BodyDriverActor->SetActorRelativeRotation(BodyDriverActor->GetDebugRelativeRotation());
 
-			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
-			BodyDriverActor->Initialize();
+				PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
 
-			PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
+				PreviewScene->SetFloorOffset(-BodyDriverActor->GetCameraRelativeLocation().Z);
 
-			PreviewScene->SetFloorOffset(-BodyDriverActor->GetCameraRelativeLocation().Z);
-
-			HandleSkeletonParamsChanged();
+				HandleSkeletonParamsChanged();
+			}
 		}
 	}
 
