@@ -5044,6 +5044,54 @@ static void DetectDuplicatesForContainer(
 #endif
 }
 
+static void Split(FStringView Line, FStringView::ViewType Sep, TArray<FStringView>& OutValues)
+{
+	OutValues.Reset();
+
+	int32 Start = 0;
+	int32 End = 0;
+	for (;;)
+	{
+		End = Line.Find(Sep, Start);
+		if (End < 0)
+		{
+			break;
+		}
+		FStringView Value = Line.Mid(Start, End - Start);
+		OutValues.Add(Value);
+		Start = End + 1;
+	}
+	FStringView Value = Line.Mid(Start);
+	OutValues.Add(Value);
+}
+
+static void LoadAllChunksInfoMap(const FString& Filename, TMap<FPackageId, TPair<FName, FName>>& OutMap)
+{
+	TArray<FStringView> Values;
+	bool bSkipFirstLine = true;
+	auto Visitor = [&OutMap, &Values, &bSkipFirstLine](FStringView Line)
+	{
+		constexpr int32 PackageNameIndex = 1;
+		constexpr int32 ClassTypeIndex = 2;
+		if (bSkipFirstLine)
+		{
+			bSkipFirstLine = false;
+			return;
+		}
+		Split(Line, TEXTVIEW(","), Values);
+		if (Values.Num() <= ClassTypeIndex)
+		{
+			UE_LOGF(LogIoStore, Warning, "Malformed AllChunksInfo line, expected at least %d columns but got %d", ClassTypeIndex + 1, Values.Num());
+			return;
+		}
+		FName PackageName(Values[PackageNameIndex]);
+		FPackageId PackageId = FPackageId::FromName(PackageName);
+		OutMap.Add(PackageId, TPair<FName, FName>(PackageName, FName(Values[ClassTypeIndex])));
+	};
+
+	FFileHelper::LoadFileToStringWithLineVisitor(*Filename, Visitor);
+}
+
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	IOSTORE_CPU_SCOPE(CreateTarget);
@@ -5638,9 +5686,16 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	}
 
 	UE::Tasks::FTask WriteCsvFileTask;
+	TMap<FPackageId, TPair<FName, FName>> CsvAllChunksInfoMap;
 	if (Arguments.CsvPath.Len() > 0)
 	{
-		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
+		FString AllChunksInfoFilename;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename))
+		{
+			LoadAllChunksInfoMap(AllChunksInfoFilename, CsvAllChunksInfoMap);
+		}
+
+		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, &CsvAllChunksInfoMap, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
@@ -5711,7 +5766,13 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 							}
 						}
 
-						Out->AddChunk(Result.ContainerName, EntryIndex, ChunkInfo, PackageId, PackageName, "");
+						FString ClassType;
+						if (const TPair<FName, FName>* PackageInfo = CsvAllChunksInfoMap.Find(PackageIdFromChunkId(ChunkInfo.Id)))
+						{
+							ClassType = PackageInfo->Get<1>().ToString();
+						}
+
+						Out->AddChunk(Result.ContainerName, EntryIndex, ChunkInfo, PackageId, PackageName, ClassType);
 					}
 				}
 			}
@@ -6120,27 +6181,6 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 	return 0;
 }
 
-void Split(FStringView Line, FStringView::ViewType Sep, TArray<FStringView>& OutValues)
-{
-	OutValues.Reset();
-
-	int32 Start = 0;
-	int32 End = 0;
-	for (;;)
-	{
-		End = Line.Find(TEXTVIEW(","), Start);
-		if (End < 0)
-		{
-			break;
-		}
-		FStringView Value = Line.Mid(Start, End - Start);
-		OutValues.Add(Value);
-		Start = End + 1;
-	}
-	FStringView Value = Line.Mid(Start);
-	OutValues.Add(Value);
-}
-
 static TArray<FString> GetContainersFromPathOrWildcard(const FString& InContainerPathOrWildcard)
 {
 	TArray<FString> ContainerFilePaths;
@@ -6288,24 +6328,7 @@ int32 ListContainer(
 	TMap<FPackageId, TPair<FName,FName>> AllChunksInfoMap;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename))
 	{
-		TArray<FStringView> Values;
-		bool bSkipFirstLine = true;
-		auto Visitor = [&AllChunksInfoMap,&Values,&bSkipFirstLine](FStringView Line)
-		{
-			const int32 PackageNameIndex = 1;
-			const int32 ClassTypeIndex = 2;
-			if (bSkipFirstLine)
-			{
-				bSkipFirstLine = false;
-				return;
-			}
-			Split(Line, TEXTVIEW(","), Values);
-			FName PackageName(Values[PackageNameIndex]);
-			FPackageId PackageId = FPackageId::FromName(PackageName);
-			AllChunksInfoMap.Add(PackageId, TPair<FName,FName>(PackageName, FName(Values[ClassTypeIndex])));
-		};
-
-		FFileHelper::LoadFileToStringWithLineVisitor(*AllChunksInfoFilename, Visitor);
+		LoadAllChunksInfoMap(AllChunksInfoFilename, AllChunksInfoMap);
 	}
 
 	TArray<FString> ContainerFilePaths = GetContainersFromPathOrWildcard(ContainerPathOrWildcard);
