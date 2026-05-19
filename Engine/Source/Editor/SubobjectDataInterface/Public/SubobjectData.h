@@ -236,6 +236,27 @@ public:
 	*/
 	UE_API FText GetIntroducedInToolTipText() const;
 
+	/**
+	* Retrieves tooltip text describing how the component was introduced ("Source" row of the component tooltip).
+	*
+	* @returns An FText object describing the component's introduction source
+	*/
+	UE_API FText GetComponentAddSourceToolTipText() const;
+
+	/**
+	* Retrieves whether the component tooltip should include a Mobility row for this subobject.
+	*
+	* @returns true if the row should be shown
+	*/
+	UE_API bool ShouldShowMobilityInTooltip() const;
+
+	/**
+	* Retrieves whether the component tooltip should include an Editor Only row for this subobject.
+	*
+	* @returns true if the row should be shown
+	*/
+	UE_API bool ShouldShowEditorOnlyInTooltip() const;
+
 	UE_API FText GetActorDisplayText() const;
 
 	/** 

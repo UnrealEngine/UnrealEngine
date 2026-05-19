@@ -207,6 +207,15 @@ public:
 	UE_API virtual FText GetComponentEditorOnlyTooltipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetIntroducedInToolTipText(const FSubobjectData& Data) const;
 
+	/** Returns the text shown in the "Source" row of the component tooltip (e.g. "This Blueprint", "Inherited (C++)"). */
+	UE_API virtual FText GetComponentAddSourceToolTipText(const FSubobjectData& Data) const;
+
+	/** Returns true if the component tooltip should include a Mobility row. Adapters whose component model has no mobility concept should return false. */
+	UE_API virtual bool ShouldShowMobilityInTooltip(const FSubobjectData& Data) const;
+
+	/** Returns true if the component tooltip should include an "Editor Only" row. Adapters whose component model has no editor-only concept should return false. */
+	UE_API virtual bool ShouldShowEditorOnlyInTooltip(const FSubobjectData& Data) const;
+
 	UE_API virtual FText GetActorDisplayText(const FSubobjectData& Data) const;
 };
 

@@ -1574,8 +1574,11 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 			}
 
 			// Add mobility
-			TSharedRef<SImage> MobilityIcon = SNew(SImage).Image(this, &SSubobject_RowWidget::GetMobilityIconImage);
-			AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipMobility", "Mobility"), MobilityIcon, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetMobilityToolTipText)), false);
+			if (TreeNodeData->ShouldShowMobilityInTooltip())
+			{
+				TSharedRef<SImage> MobilityIcon = SNew(SImage).Image(this, &SSubobject_RowWidget::GetMobilityIconImage);
+				AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipMobility", "Mobility"), MobilityIcon, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetMobilityToolTipText)), false);
+			}
 
 			// Add asset if applicable to this node
 			if (GetAssetVisibility() == EVisibility::Visible)
@@ -1586,7 +1589,10 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 			}
 
 			// If the component is marked as editor only, then display that info here
-			AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipEditorOnly", "Editor Only"), SNullWidget::NullWidget, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetComponentEditorOnlyTooltipText)), false);
+			if (TreeNodeData->ShouldShowEditorOnlyInTooltip())
+			{
+				AddToToolTipInfoBox(InfoBox, LOCTEXT("TooltipEditorOnly", "Editor Only"), SNullWidget::NullWidget, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SSubobject_RowWidget::GetComponentEditorOnlyTooltipText)), false);
+			}
 		}
 	}
 
@@ -2019,35 +2025,12 @@ FText SSubobject_RowWidget::GetIntroducedInToolTipText() const
 
 FText SSubobject_RowWidget::GetComponentAddSourceToolTipText() const
 {
-	FText NodeType;
-	
 	if (const FSubobjectData* TreeNode = SubobjectPtr->GetDataSource())
 	{
-		if (TreeNode->IsInheritedComponent())
-		{
-			if (TreeNode->IsNativeComponent())
-			{
-				NodeType = LOCTEXT("InheritedNativeComponent", "Inherited (C++)");
-			}
-			else
-			{
-				NodeType = LOCTEXT("InheritedBlueprintComponent", "Inherited (Blueprint)");
-			}
-		}
-		else
-		{
-			if (TreeNode->IsInstancedComponent())
-			{
-				NodeType = LOCTEXT("ThisInstanceAddedComponent", "This actor instance");
-			}
-			else
-			{
-				NodeType = LOCTEXT("ThisBlueprintAddedComponent", "This Blueprint");
-			}
-		}
+		return TreeNode->GetComponentAddSourceToolTipText();
 	}
 
-	return NodeType;
+	return FText::GetEmpty();
 }
 
 FText SSubobject_RowWidget::GetComponentEditorOnlyTooltipText() const

@@ -995,6 +995,38 @@ FText FSubobjectData::GetIntroducedInToolTipText() const
 	return IntroducedInTooltip;
 }
 
+FText FSubobjectData::GetComponentAddSourceToolTipText() const
+{
+	REDIRECT_TO_ADAPTER(GetComponentAddSourceToolTipText)
+
+	if (IsInheritedComponent())
+	{
+		if (IsNativeComponent())
+		{
+			return LOCTEXT("InheritedNativeComponent", "Inherited (C++)");
+		}
+		return LOCTEXT("InheritedBlueprintComponent", "Inherited (Blueprint)");
+	}
+
+	if (IsInstancedComponent())
+	{
+		return LOCTEXT("ThisInstanceAddedComponent", "This actor instance");
+	}
+	return LOCTEXT("ThisBlueprintAddedComponent", "This Blueprint");
+}
+
+bool FSubobjectData::ShouldShowMobilityInTooltip() const
+{
+	REDIRECT_TO_ADAPTER(ShouldShowMobilityInTooltip)
+	return true;
+}
+
+bool FSubobjectData::ShouldShowEditorOnlyInTooltip() const
+{
+	REDIRECT_TO_ADAPTER(ShouldShowEditorOnlyInTooltip)
+	return true;
+}
+
 FText FSubobjectData::GetActorDisplayText() const
 {
 	REDIRECT_TO_ADAPTER(GetActorDisplayText)
