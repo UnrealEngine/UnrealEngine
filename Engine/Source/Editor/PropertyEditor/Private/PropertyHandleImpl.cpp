@@ -257,8 +257,21 @@ void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FPropertyChange
 			FProperty* Property = IterationNode->GetProperty();
 			if (Property)
 			{
-				// we ideally wouldn't add array indices when the index is INDEX_NONE but I've found legacy code that assumes every property will be in this map.
-				OutArrayIndexMap.Add(Property, IterationNode->GetArrayIndex());
+				const int32 NodeIndex = IterationNode->GetArrayIndex();
+				FPropertyChangeEventContainerKey Key{ Property };
+				if (int32* FoundIndex = OutArrayIndexMap.Find(Key))
+				{
+					// stomp pre-existing INDEX_NONE values
+					if (*FoundIndex == INDEX_NONE && NodeIndex != INDEX_NONE)
+					{
+						*FoundIndex = NodeIndex;
+					}
+				}
+				else
+				{
+					// we ideally wouldn't add non-containers but I've found legacy code that assumes every property will be in this map.
+					OutArrayIndexMap.Add(Key, NodeIndex);
+				}
 			}
 		}
 	}

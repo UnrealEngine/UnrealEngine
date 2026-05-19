@@ -334,20 +334,24 @@ FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FProper
 	};
 
 	check(Property);
+	// legacy code expects non-container properties to create valid keys so they can be inserted in the event map with INDEX_NONE as the index.
+	// prioritize container properties though by checking if the owner is a container and using that instead.
 	const FProperty* ContainerProperty = AsContainerProperty(Property);
 	if (!ContainerProperty)
 	{
-		ContainerProperty = AsContainerProperty(Property->GetOwnerProperty());
+		ContainerProperty = AsContainerProperty(Property->GetOwner<FProperty>());
 	}
 	if (ContainerProperty)
 	{
-		UE::FPropertyTypeNameBuilder Builder;
-		ContainerProperty->SaveTypeName(Builder);
-		TStringBuilder<256> TypeName;
-		TypeName << Builder.Build();
-
-		Key = FString::Format(TEXT("{0}|{1}"), { ContainerProperty->GetName(), TypeName.ToString() });
+		Property = ContainerProperty;
 	}
+
+	UE::FPropertyTypeNameBuilder Builder;
+	Property->SaveTypeName(Builder);
+	TStringBuilder<256> TypeName;
+	TypeName << Builder.Build();
+
+	Key = FString::Format(TEXT("{0}|{1}"), { Property->GetName(), TypeName.ToString() });
 }
 
 FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FString& ContainerName, const UE::FPropertyTypeName& ContainerType)
