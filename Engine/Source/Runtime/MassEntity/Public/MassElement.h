@@ -91,10 +91,7 @@ namespace UE::Mass
 
 		static void OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index);
 
-		static void OnModuleInitialized()
-		{
-			OnTypeRegisteredDelegateHandle = FElementBitSetBaseStructTrackerWrapper::StructTracker.OnTypeRegistered.AddStatic(&FElementBitSet::OnTypeRegistered);
-		}
+		static void OnModuleInitialized();
 
 		static void OnModuleShutdown()
 		{
