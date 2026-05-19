@@ -373,7 +373,7 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         }
         else
         {
-            PackageRef._Desc = SPackageDesc{ ._Name = Package._Package->GetName(), ._PublicName = Package._Package->GetPublicName(), ._DirPath = Package._Package->GetDirPath(), ._FilePaths = {}, ._Settings = Package._Package->GetSettings() };
+            PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
         }
         PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);

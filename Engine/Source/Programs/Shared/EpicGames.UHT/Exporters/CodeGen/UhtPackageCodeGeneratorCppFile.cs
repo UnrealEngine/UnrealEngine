@@ -354,7 +354,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\t\tUHT,\r\n");
 					builder.Append($"\t\t{Module.Module.Name},\r\n");
 					builder.Append("\t\tName,\r\n");
-					builder.Append($"\t\tTEXT(\"{Module.Module.VerseModulePublicName}\"),\r\n");
 					builder.Append($"\t\tTEXT(\"{Module.Module.VersePath}\"),\r\n");
 					builder.Append($"\t\tEVerseScope::{Module.Module.VerseScope},\r\n");
 					builder.Append($"\t\tTEXT(\"{Module.Module.VerseDirectoryPath}\"),\r\n");

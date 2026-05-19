@@ -16,7 +16,6 @@ namespace uLang
 struct SPackageDesc
 {
     CUTF8String _Name;
-    CUTF8String _PublicName;
     CUTF8String _DirPath; // To be used for VSCode workspace. Also for compilation unless _FilePaths is specified.
     TOptional<TArray<CUTF8String>> _FilePaths; // Optional array, so we can distinguish between absence of array vs absence of files
     CSourcePackage::SSettings _Settings;
