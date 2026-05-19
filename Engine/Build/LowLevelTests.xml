@@ -10,11 +10,11 @@
 
 	<Property Name="TestNames" Value=""/>
 
-	<Property Name="AllTestablePlatforms" Value="Win64;Mac;MacArm64;Linux;LinuxArm64;Android;IOS"/>
+	<Property Name="AllTestablePlatforms" Value="Win64;WinArm64;Mac;MacArm64;Linux;LinuxArm64;Android;IOS"/>
 	<Property Name="EngineRootPlatforms" Value="Win64;Mac;MacArm64;Linux;LinuxArm64;Android;IOS"/>
 	<Property Name="MobilePlatforms" Value="Android;IOS"/>
 	<Property Name="BuildPlatforms" Value="Win64;Mac;Linux"/>
-	<Property Name="PlatformsBuiltFromWin64" Value="Win64;Android"/>
+	<Property Name="PlatformsBuiltFromWin64" Value="Win64;WinArm64;Android"/>
 	<Property Name="PlatformsBuiltFromMac" Value="Mac;MacArm64;IOS"/>
 	<Property Name="PlatformsBuiltFromLinux" Value="Linux;LinuxArm64"/>
 
@@ -44,7 +44,7 @@
 			<Property Name="AgentType" Value="MacCompile" If="$(UseCompileAgents)"/>
 			<Property Name="BuildPlatform" Value="Mac"/>
 		</Do>
-		<Do If="'$(Platform)' == 'Win64' Or '$(Platform)' == 'Android'">
+		<Do If="'$(Platform)' == 'Win64' Or '$(Platform)' == 'WinArm64' Or '$(Platform)' == 'Android'">
 			<Property Name="AgentType" Value="Win64"/>
 			<Property Name="AgentType" Value="Win64Compile" If="$(UseCompileAgents)"/>
 			<Property Name="BuildPlatform" Value="Win64"/>
@@ -95,6 +95,7 @@
 	<!-- Platform Options -->
 	<Option Name="TestAllSupportedPlatforms" DefaultValue="true" Description="Test All Supported Platforms"/>
 	<Option Name="TestPlatformWin64" DefaultValue="false" Description="Test Platform Win64"/>
+	<Option Name="TestPlatformWinArm64" DefaultValue="false" Description="Test Platform WinArm64"/>
 	<Option Name="TestPlatformLinux" DefaultValue="false" Description="Test Platform Linux"/>
 	<Option Name="TestPlatformLinuxArm64" DefaultValue="false" Description="Test Platform LinuxArm64"/>
 	<Option Name="TestPlatformMac" DefaultValue="false" Description="Test Platform Mac"/>
@@ -334,6 +335,10 @@
 								<Property Name="Generator" Value="VS2026"/>
 							</Do>
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=$(ArchitectureWin64)"/>
+						</Do>
+						<Do If="'$(Platform)' == 'WinArm64'">
+							<Property Name="Generator" Value="VS2022"/>
+							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=arm64"/>
 						</Do>
 						<Expand Name="Catch2BuildAppendExtraCMakeArgsPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
 						<Expand Name="Catch2BuildLibOutputPathPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
