@@ -90,10 +90,51 @@ public:
 		return true;
 	}
 
+	static void StaticLogCallback(void* UserData, ELogVerbosity::Type Verbosity, const TCHAR* Str)
+	{
+		uba::LogEntryType type;
+		switch (Verbosity)
+		{
+		case ELogVerbosity::Fatal:
+		case ELogVerbosity::Error:
+			type = uba::LogEntryType_Error;
+			break;
+		case ELogVerbosity::Warning:
+			type = uba::LogEntryType_Warning;
+			break;
+		case ELogVerbosity::Display:
+			type = uba::LogEntryType_Info;
+			break;
+		case ELogVerbosity::Log:
+			type = uba::LogEntryType_Detail;
+			break;
+		default:
+			type = uba::LogEntryType_Debug;
+			break;
+		}
+		CoordinatorHorde* CH = (CoordinatorHorde*)UserData;
+#if !PLATFORM_WINDOWS
+		FTCHARToUTF8 Converter(Str);
+		CH->LogCallbackFunc(CH->LogUserData, type, Converter.Get());
+#else
+		CH->LogCallbackFunc(CH->LogUserData, type, Str);
+#endif
+	}
+
+	virtual void SetLogCallback(LogCallback* callback, void* userData) override
+	{
+		m_manager.SetLogCallback(StaticLogCallback, this);
+		LogUserData = userData;
+		LogCallbackFunc = callback;
+	}
+
 #if !PLATFORM_WINDOWS
 	void* StatusUserData = nullptr;
 	UpdateStatusCallback* StatusCallbackFunc = nullptr;
 #endif
+
+	void* LogUserData = nullptr;
+	LogCallback* LogCallbackFunc = nullptr;
 
 	FUbaHordeAgentManager m_manager;
 };

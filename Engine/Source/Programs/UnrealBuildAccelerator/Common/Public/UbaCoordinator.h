@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaBase.h"
+#include "UbaLogWriter.h"
 
 namespace uba
 {
@@ -21,6 +21,9 @@ namespace uba
 
 		using UpdateStatusCallback = void(void* userData, const tchar* status);
 		virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) {}
+
+		using LogCallback = void(void* userData, LogEntryType type, const tchar* str);
+		virtual void SetLogCallback(LogCallback* callback, void* userData) {}
 
 		virtual bool RequestCacheServer(tchar* outEndpoint, u32 outEndpointCapacity, Guid& outSessionKey, bool& outWriteAccess) { return false; }
 

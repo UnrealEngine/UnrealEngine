@@ -105,6 +105,12 @@ void FUbaHordeAgentManager::SetUpdateStatusCallback(FUpdateStatusCallback* Callb
 	UpdateStatusUserData = UserData;
 }
 
+void FUbaHordeAgentManager::SetLogCallback(FLogCallback* Callback, void* UserData)
+{
+	LogCallback = Callback;
+	LogUserData = UserData;
+}
+
 int32 FUbaHordeAgentManager::GetAgentCount() const
 {
 	FScopeLock AgentsScopeLock(&AgentsLock);
@@ -124,7 +130,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 		HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
 		if (!HordeMetaClient->RefreshHttpClient())
 		{
-			UE_LOGF(LogUbaHorde, Warning, "Failed to create HttpClient for cache server request");
+			Log(ELogVerbosity::Warning, TEXT("Failed to create HttpClient for cache server request"));
 			HordeMetaClient.Reset();
 			return false;
 		}
@@ -148,7 +154,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 		TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> ClusterPromise = HordeMetaClient->RequestClusterId(HordeRequestJsonBody);
 		if (!ClusterPromise)
 		{
-			UE_LOGF(LogUbaHorde, Warning, "Failed to resolve Horde cluster ID for cache server request");
+			Log(ELogVerbosity::Warning, TEXT("Failed to resolve Horde cluster ID for cache server request"));
 			return false;
 		}
 		TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> ClusterFuture = ClusterPromise->GetFuture();
@@ -163,7 +169,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 	TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestCacheServer(*ClusterInfo.ClusterId);
 	if (!Promise)
 	{
-		UE_LOGF(LogUbaHorde, Warning, "Failed to request Horde cache server from cluster: %ls", *ClusterInfo.ClusterId);
+		Log(ELogVerbosity::Warning, TEXT("Failed to request Horde cache server from cluster: %ls"), *ClusterInfo.ClusterId);
 		return false;
 	}
 
@@ -173,7 +179,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 
 	if (CacheInfo.CacheEndpoint.IsEmpty())
 	{
-		UE_LOGF(LogUbaHorde, Display, "No cache server available from Horde cluster: %ls", *ClusterInfo.ClusterId);
+		Log(ELogVerbosity::Display, TEXT("No cache server available from Horde cluster: %ls"), *ClusterInfo.ClusterId);
 		return false;
 	}
 
@@ -344,7 +350,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 #elif PLATFORM_LINUX
 				{ TEXT("UbaAgent"), TEXT("UbaAgent.Bundle.ref"), false },
 				{ TEXT("UbaAgent.debug"), TEXT("UbaAgent.debug.Bundle.ref"), true },
-//				{ TEXT("libclang_rt.tsan.so"), TEXT("Tsan.Bundle.ref") }, // for debugging
+				//{ TEXT("libclang_rt.tsan.so"), TEXT("Tsan.Bundle.ref") }, // for debugging
 #elif PLATFORM_MAC
 				{ TEXT("UbaAgent"), TEXT("UbaAgent.Bundle.ref"), false },
 #endif
@@ -359,12 +365,12 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 				{
 					if (Rec.Optional)
 					{
-						UE_LOGF(LogUbaHorde, Warning, "Failed to find optional %ls for Horde bundle", *FilePath);
+						Log(ELogVerbosity::Warning, TEXT("Failed to find optional %ls for Horde bundle"), *FilePath);
 						continue;
 					}
 					else
 					{
-						UE_LOGF(LogUbaHorde, Error, "Failed to create Horde bundle for: %ls", *FilePath);
+						Log(ELogVerbosity::Error, TEXT("Failed to create Horde bundle for: %ls"), *FilePath);
 						bAskForAgents = false;
 						UpdateStatus(TEXT("Failed to create bundle"));
 						return;
@@ -373,12 +379,12 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 				if (!CreateHordeBundleFromFile(*FilePath, *BundlePath))
 				{
-					UE_LOGF(LogUbaHorde, Error, "Failed to create Horde bundle for: %ls", *FilePath);
+					Log(ELogVerbosity::Error, TEXT("Failed to create Horde bundle for: %ls"), *FilePath);
 					bAskForAgents = false;
 					UpdateStatus(TEXT("Failed to create bundle"));
 					return;
 				}
-				UE_LOGF(LogUbaHorde, Display, "Created Horde bundle for: %ls", *FilePath);
+				Log(ELogVerbosity::Display, TEXT("Created Horde bundle for: %ls"), *FilePath);
 				BundleRefPaths.Add(BundlePath);
 			}
 		}
@@ -390,7 +396,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
 			if (!HordeMetaClient->RefreshHttpClient())
 			{
-				UE_LOGF(LogUbaHorde, Error, "Failed to create HttpClient for UbaAgent");
+				Log(ELogVerbosity::Error, TEXT("Failed to create HttpClient for UbaAgent"));
 				bAskForAgents = false;
 				UpdateStatus(TEXT("Failed to connect"));
 				return;
@@ -450,7 +456,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestClusterId(HordeRequestJsonBody);
 			if (!Promise)
 			{
-				UE_LOGF(LogUbaHorde, Log, "Failed to resolve Horde cluster ID with HTTP/Json request: %ls", *HordeRequestJsonBody);
+				Log(ELogVerbosity::Display, TEXT("Failed to resolve Horde cluster ID with HTTP/Json request: %ls"), *HordeRequestJsonBody);
 				return;
 			}
 			TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> Future = Promise->GetFuture();
@@ -468,7 +474,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestMachine(HordeRequestJsonBody, *ClusterInfo.ClusterId);
 		if (!Promise)
 		{
-			UE_LOGF(LogUbaHorde, Log, "Failed to request Horde machine from cluster: %ls", *ClusterInfo.ClusterId);
+			Log(ELogVerbosity::Display, TEXT("Failed to request Horde machine from cluster: %ls"), *ClusterInfo.ClusterId);
 			return;
 		}
 		TFuture<TTuple<FHttpResponsePtr, FHordeRemoteMachineInfo>> Future = Promise->GetFuture();
@@ -517,7 +523,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			TArray<uint8> Locator;
 			if (!FFileHelper::LoadFileToArray(Locator, *Bundle))
 			{
-				UE_LOGF(LogUbaHorde, Error, "Cannot launch Horde processes for UBA controller because bundle path could not be found: %ls", *Bundle);
+				Log(ELogVerbosity::Error, TEXT("Cannot launch Horde processes for UBA controller because bundle path could not be found: %ls"), *Bundle);
 				return;
 			}
 			Locator.Add('\0');
@@ -609,7 +615,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			UbaAgentCmdArgs += TEXT(" ");
 			UbaAgentCmdArgs += ANSI_TO_TCHAR(Arg);
 		}
-		UE_LOGF(LogUbaHorde, Log, "Remote execution on Horde machine [%ls:%u]: %ls", *UbaAgentIp, UbaPort.Port, *UbaAgentCmdArgs);
+		Log(ELogVerbosity::Log, TEXT("Remote execution on Horde machine [%ls:%u]: %ls"), *UbaAgentIp, UbaPort.Port, *UbaAgentCmdArgs);
 
 		MachineCoreCount = MachineInfo.LogicalCores;
 		EstimatedCoreCount += MachineCoreCount;
@@ -661,7 +667,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		if (!bAddClientSuccess)
 		{
-			UE_LOGF(LogUbaHorde, Display, "Server_AddClient(%ls:%u) failed", *UbaAgentIp, UbaPort.Port);
+			Log(ELogVerbosity::Display, TEXT("Server_AddClient(%ls:%u) failed"), *UbaAgentIp, UbaPort.Port);
 			return;
 		}
 
@@ -722,4 +728,24 @@ void FUbaHordeAgentManager::UpdateStatus(const TCHAR* Status)
 	}
 
 	UpdateStatusCallback(UpdateStatusUserData, Status);
+}
+
+void FUbaHordeAgentManager::Log(ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+
+	if (LogCallback)
+	{
+		TStringBuilder<256> Builder;
+		const TCHAR* FormattedCode = Builder.AppendV(Fmt, Args).GetData();
+		LogCallback(LogUserData, Verbosity, FormattedCode);
+	}
+	else
+	{
+		#if !NO_LOGGING
+		FMsg::LogV(__FILE__, __LINE__, LogUbaHorde.GetCategoryName(), Verbosity, Fmt, Args);
+		#endif
+	}
+	va_end(Args);
 }

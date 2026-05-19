@@ -72,6 +72,12 @@ namespace uba
 					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port);
 				}, this);
 
+			m_coordinator->SetLogCallback([](void* userData, LogEntryType type, const tchar* str)
+				{
+					auto& logger = *(Logger*)userData;
+					logger.Log(type, str, TStrlen(str));
+				}, &logger);
+
 			m_networkBackend = &networkBackend;
 			m_networkServer = &networkServer;
 			m_trace = &trace;
