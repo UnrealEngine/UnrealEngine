@@ -29,6 +29,19 @@ namespace AutomationScripts.Oplog
 		// Raw user-specified dependency pairs, preserved across Rebuild() calls.
 		private readonly List<(int ChunkId, int ParentChunkId)> _rawDeps;
 
+		/// <summary>
+		/// Read-only view of the currently registered chunk→parent pairs (config entries plus
+		/// any runtime additions via <see cref="TryAddDependency"/> / <see cref="TryUpdateParentChunk"/>).
+		/// Exposed so tooling can introspect the live hierarchy without re-parsing the source ini.
+		/// </summary>
+		public IReadOnlyList<(int ChunkId, int ParentChunkId)> RawDependencies => _rawDeps;
+
+		/// <summary>
+		/// Read-only BFS-from-root ordering used by <see cref="FindHighestSharedChunk"/>.
+		/// Useful for tooling that wants to render or reason about hierarchy depth.
+		/// </summary>
+		public IReadOnlyList<int> TopologicalOrder => _topologicalOrder;
+
 		private ChunkDependencyTree(
 			Dictionary<int, HashSet<int>> childToParents,
 			List<int> topologicalOrder,
