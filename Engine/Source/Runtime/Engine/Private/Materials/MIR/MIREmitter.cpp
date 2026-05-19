@@ -2884,43 +2884,47 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 		// The following checks are only applicable if the argument is constant.
 		if (FConstant* Constant = Arguments[i]->As<FConstant>())
 		{
-			if (Filter & OPF_CheckIsNonZeroFloatConst)
+			// Constant value checks aren't implemented in the legacy translator so are disabled in compatibity profile.
+			if (!Emitter.IsCompatibilityProfile())
 			{
-				check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
-				if (Constant->Float == 0)
+				if (Filter & OPF_CheckIsNonZeroFloatConst)
 				{
-					Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
-					Arguments[i] = Arguments[i].ToPoison();
+					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
+					if (Constant->Float == 0)
+					{
+						Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
+						Arguments[i] = Arguments[i].ToPoison();
+					}
 				}
-			}
 
-			if (Filter & OPF_CheckIsNonNegativeFloatConst)
-			{
-				check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
-				if (Constant->Float < 0)
+				if (Filter & OPF_CheckIsNonNegativeFloatConst)
 				{
-					Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
-					Arguments[i] = Arguments[i].ToPoison();
+					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
+					if (Constant->Float < 0)
+					{
+						Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
+						Arguments[i] = Arguments[i].ToPoison();
+					}
 				}
-			}
 
-			if (Filter & OPF_CheckIsOneOrGreaterFloatConst)
-			{
-				check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
-				if (Constant->Float < 1)
+				if (Filter & OPF_CheckIsOneOrGreaterFloatConst)
 				{
-					Emitter.Errorf(Arguments[i], TEXT("Expected a value equal or greater than 1."));
-					Arguments[i] = Arguments[i].ToPoison();
+					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
+					if (Constant->Float < 1)
+					{
+						Emitter.Errorf(Arguments[i], TEXT("Expected a value equal or greater than 1."));
+						Arguments[i] = Arguments[i].ToPoison();
+					}
 				}
-			}
 
-			if (Filter & OPF_CheckIsBetweenMinusOneAndPlusOneFloatConst)
-			{
-				check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
-				if (Constant->Float < -1 || Constant->Float > 1)
+				if (Filter & OPF_CheckIsBetweenMinusOneAndPlusOneFloatConst)
 				{
-					Emitter.Errorf(Arguments[i], TEXT("Expected a value greater than -1 and lower than 1."));
-					Arguments[i] = Arguments[i].ToPoison();
+					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
+					if (Constant->Float < -1 || Constant->Float > 1)
+					{
+						Emitter.Errorf(Arguments[i], TEXT("Expected a value greater than -1 and lower than 1."));
+						Arguments[i] = Arguments[i].ToPoison();
+					}
 				}
 			}
 		}
