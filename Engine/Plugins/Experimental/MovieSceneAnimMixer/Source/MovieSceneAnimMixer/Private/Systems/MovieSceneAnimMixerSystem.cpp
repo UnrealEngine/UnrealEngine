@@ -627,7 +627,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			Program->AppendTask(FAnimNextResetRootBoneTask::Make());
 		}
 
-		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition)
+		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition && MixerEntry->RootMotionSettings.IsSet())
 		{
 			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask =
 				BuildSpaceConversionTask(*MixerEntry, Context, bRootComponentHasKeyedTransform);
