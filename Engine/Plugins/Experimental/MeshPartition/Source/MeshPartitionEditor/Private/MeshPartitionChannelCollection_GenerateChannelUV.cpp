@@ -392,8 +392,9 @@ namespace MegaMeshChannelCollectionLocals
 		const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
 		const float GutterTexels = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
 		// StandardPack uses a 1-pixel gutter at its rasterization resolution (its GutterSize parameter is only for StackPack)
-		// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale
-		const int32 PackTargetRes = FMath::Max(1, FMath::RoundToInt(EffectiveRes / GutterTexels));
+		// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale.
+		// Clamp to a minimum of 2: we need at least 2x2 pixels to have any chance of usefully packing.
+		const int32 PackTargetRes = FMath::Max(2, FMath::RoundToInt(EffectiveRes / GutterTexels));
 
 		UVOverlay->SplitBowties();
 		Geometry::FDynamicMeshUVPacker Packer(UVOverlay);
