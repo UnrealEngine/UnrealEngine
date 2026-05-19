@@ -800,7 +800,7 @@ public:
 				// (computed above), which equals NumItemsPerLine - 1 when CurSelectionIndex is -1.
 			}
 
-			// If it's valid we'll scroll it into view and return an explicit widget in the FNavigationReply
+			// If it's valid we'll scroll it into view and return an explicit widget in the FNavigationReply.
 			if (ItemsSourceRef.IsValidIndex(AttemptSelectIndex) && this->bIsGamepadScrollingEnabled)
 			{
 				TOptional<ItemType> ItemToSelect = Private_FindNextSelectableOrNavigableWithIndexAndDirection(ItemsSourceRef[AttemptSelectIndex], AttemptSelectIndex, AttemptSelectIndex >= CurSelectionIndex);
@@ -2180,6 +2180,12 @@ public:
 		bReturnFocusToSelection = bEnabled;
 	}
 
+	/** Sets whether spatially proximate focus routing is enabled for cross-list and intra-entry navigation. */
+	void SetEnableProximateEntryNavigation(bool bEnabled)
+	{
+		bEnableProximateEntryNavigation = bEnabled;
+	}
+
 	/**
 	 * Find a widget for this item if it has already been constructed.
 	 *
@@ -2287,16 +2293,7 @@ protected:
 				FTableViewDimensions ListStart(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
 				FTableViewDimensions ListEnd(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
 
-				float ScrollDelta = 0.f;
-				if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
-				{
-					ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
-				}
-				else if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
-				{
-					ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
-				}
-
+				const float ScrollDelta = ComputeScrollDeltaForAlignment(WidgetStart, WidgetEnd, ListStart, ListEnd);
 				if (ScrollDelta != 0.f)
 				{
 					this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
@@ -2353,10 +2350,6 @@ protected:
 								ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
 							else if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
 								ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
-							if (ScrollDelta > 0.f)
-								ScrollDelta = FMath::Min(ScrollDelta, FMath::Max(0.f, WidgetStart.ScrollAxis - ListStart.ScrollAxis));
-							else if (ScrollDelta < 0.f)
-								ScrollDelta = FMath::Max(ScrollDelta, FMath::Min(0.f, WidgetEnd.ScrollAxis - ListEnd.ScrollAxis));
 							break;
 						case EScrollIntoViewAlignment::CenterAligned:
 							ScrollDelta = ((WidgetStart.ScrollAxis + WidgetEnd.ScrollAxis) * 0.5f)
@@ -2390,7 +2383,10 @@ protected:
 				const double MinDisplayedIndex = bNavigateOnScrollIntoView ? FMath::FloorToDouble(CurrentScrollOffset) : FMath::CeilToDouble(CurrentScrollOffset);
 				const double MaxDisplayedIndex = bNavigateOnScrollIntoView ? FMath::CeilToDouble(CurrentScrollOffset + NumFullEntriesInView) : FMath::FloorToDouble(CurrentScrollOffset + NumFullEntriesInView);
 				const bool bForceAlignmentScroll = (ScrollIntoViewAlignment == EScrollIntoViewAlignment::TopOrLeft || ScrollIntoViewAlignment == EScrollIntoViewAlignment::BottomOrRight);
-				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || bForceAlignmentScroll)
+
+				const bool bTargetNotGeneratedForNav = bNavigateOnScrollIntoView && !WidgetFromItem(Items[IndexOfItem]).IsValid();
+
+				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || bForceAlignmentScroll || bTargetNotGeneratedForNav)
 					{
 						// Scroll the top of the listview to the item in question
 						double NewScrollOffset = IndexOfItem;
@@ -2906,8 +2902,8 @@ protected:
 		}
 
 		// The navigation direction determines which axis we compare for proximity - perpendicular
-		// to the direction of travel. Down/Up → preserve X (horizontal position).
-		// Left/Right → preserve Y (vertical position).
+		// to the direction of travel. Down/Up -> preserve X (horizontal position).
+		// Left/Right -> preserve Y (vertical position).
 		const EUINavigation NavType = InNavigationType;
 		const bool bCompareOnXAxis  = (NavType == EUINavigation::Down || NavType == EUINavigation::Up);
 
@@ -3077,6 +3073,36 @@ void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserI
 	}
 }
 
+/** Pixel scroll delta required to honor ScrollIntoViewAlignment for a widget within the viewport. */
+float ComputeScrollDeltaForAlignment(
+	const FTableViewDimensions& WidgetStart,
+	const FTableViewDimensions& WidgetEnd,
+	const FTableViewDimensions& ListStart,
+	const FTableViewDimensions& ListEnd) const
+{
+	switch (ScrollIntoViewAlignment)
+	{
+	case EScrollIntoViewAlignment::IntoView:
+		if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
+		{
+			return WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+		}
+		if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
+		{
+			return WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+		}
+		return 0.f;
+	case EScrollIntoViewAlignment::CenterAligned:
+		return ((WidgetStart.ScrollAxis + WidgetEnd.ScrollAxis) * 0.5f)
+			- ((ListStart.ScrollAxis + ListEnd.ScrollAxis) * 0.5f);
+	case EScrollIntoViewAlignment::TopOrLeft:
+		return WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+	case EScrollIntoViewAlignment::BottomOrRight:
+		return WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+	}
+	return 0.f;
+}
+
 /**
  * Requests a deferred pixel-based scroll to fully reveal a nested descendant
  * widget that is clipped by this list's viewport. Intended for ancestor/root
@@ -3094,7 +3120,7 @@ void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
 	FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
 	FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
 
-	bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
+	const bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
 		(WidgetStart.ScrollAxis < ListStart.ScrollAxis);
 
 	if (bClipped)

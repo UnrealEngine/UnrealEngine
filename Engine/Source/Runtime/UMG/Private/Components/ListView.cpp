@@ -205,6 +205,15 @@ void UListView::SetScrollIntoViewAlignment (EScrollIntoViewAlignment NewScrollIn
 	}
 }
 
+void UListView::SetEnableProximateEntryNavigation(bool bNewValue)
+{
+	bEnableProximateEntryNavigation = bNewValue;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetEnableProximateEntryNavigation(bNewValue);
+	}
+}
+
 void UListView::SetScrollBarPadding(const FMargin& InScrollBarPadding)
 {
 	ScrollBarPadding = InScrollBarPadding;

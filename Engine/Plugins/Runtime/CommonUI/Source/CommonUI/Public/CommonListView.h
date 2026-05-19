@@ -305,11 +305,45 @@ public:
 							}
 							else
 							{
-								// Target is partially clipped: defer cross-entry proximate focus to
-								// NotifyItemScrolledIntoView so ScrollIntoView can bring the entry fully into view first.
-								// Consumed by NotifyItemScrolledIntoView
-								this->PendingScrollContextWidget = SourceWidget;
-								this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
+								// Apply the configured alignment to the focused tile's rect, not the row's.
+								const FTableViewDimensions ChildStartDims(this->Orientation, FVector2D(ChildRect.Left, ChildRect.Top));
+								const FTableViewDimensions ChildEndDims(this->Orientation, FVector2D(ChildRect.Right, ChildRect.Bottom));
+								const FTableViewDimensions ListStartDims(this->Orientation, FVector2D(ListRect.Left, ListRect.Top));
+								const FTableViewDimensions ListEndDims(this->Orientation, FVector2D(ListRect.Right, ListRect.Bottom));
+
+								float ScrollDelta = 0.f;
+								switch (this->ScrollIntoViewAlignment)
+								{
+								case EScrollIntoViewAlignment::IntoView:
+									if (ChildEndDims.ScrollAxis > ListEndDims.ScrollAxis)
+										ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
+									else if (ChildStartDims.ScrollAxis < ListStartDims.ScrollAxis)
+										ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
+									break;
+								case EScrollIntoViewAlignment::CenterAligned:
+									ScrollDelta = ((ChildStartDims.ScrollAxis + ChildEndDims.ScrollAxis) * 0.5f)
+										- ((ListStartDims.ScrollAxis + ListEndDims.ScrollAxis) * 0.5f);
+									break;
+								case EScrollIntoViewAlignment::TopOrLeft:
+									ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
+									break;
+								case EScrollIntoViewAlignment::BottomOrRight:
+									ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
+									break;
+								}
+
+								if (ScrollDelta != 0.f)
+								{
+									this->ScrollBy(this->GetCachedGeometry(), ScrollDelta, EAllowOverscroll::No);
+								}
+
+								// Focus before clearing the navigate flag so the OnFocusChanging clip-scroll early-returns.
+								FSlateApplication::Get().SetUserFocus(
+									InNavigationEvent.GetUserIndex(),
+									ProximateChild.ToSharedRef(),
+									EFocusCause::Navigation);
+
+								this->CancelScrollIntoView();
 							}
 						}
 						else
