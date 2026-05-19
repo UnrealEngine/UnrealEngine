@@ -400,10 +400,11 @@ struct FCatmullRomFetches
 	Type Colors[BICUBIC_CATMULL_ROM_SAMPLES];
 	tsr_half Weights[BICUBIC_CATMULL_ROM_SAMPLES];
 	
-	void FetchSamples(Texture2DArray<Type> InTexture, float2 UV, float SliceIndex, float2 Size, float2 InvSize, float2 MinUV, float2 MaxUV)
+	template<typename TextureType>
+	void FetchSamples(Texture2DArray<TextureType> InTexture, float2 UV, float SliceIndex, float2 Size, float2 InvSize, float2 MinUV, float2 MaxUV)
 	{
 		FCatmullRomSamples Samples = GetBicubic2DCatmullRomSamples_Stubbe(UV, Size, InvSize);
-		
+
 		UNROLL_N(BICUBIC_CATMULL_ROM_SAMPLES)
 		for (uint i = 0; i < BICUBIC_CATMULL_ROM_SAMPLES; i++)
 		{
@@ -413,7 +414,7 @@ struct FCatmullRomFetches
 				MinUV,
 				MaxUV);
 
-			Colors[i] = InTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, SliceIndex), 0);
+			Colors[i] = (Type)InTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, SliceIndex), 0);
 			Weights[i] = tsr_half(Samples.Weight[i]);
 		}
 	}

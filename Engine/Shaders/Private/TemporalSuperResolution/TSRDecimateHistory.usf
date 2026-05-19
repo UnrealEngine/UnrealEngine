@@ -37,10 +37,10 @@ Texture2D<uint> DilateMaskTexture;
 Texture2D<uint> DepthErrorTexture;
 Texture2DArray<uint> PrevAtomicTextureArray;
 
-Texture2DArray<tsr_half4> PrevHistoryGuide;
-Texture2DArray<tsr_half4> PrevHistoryMoire;
+Texture2DArray<tsr_half4_resource> PrevHistoryGuide;
+Texture2DArray<tsr_half4_resource> PrevHistoryMoire;
 #if CONFIG_THIN_GEOMETRY_COVERAGE_REPROJECTION
-    Texture2DArray<tsr_half> PrevHistoryCoverage;
+    Texture2DArray<tsr_half_resource> PrevHistoryCoverage;
 #endif
 float2 PrevGuideInfo_Extent;
 float2 PrevGuideInfo_ExtentInverse;
@@ -60,13 +60,13 @@ float ResurrectionFrameIndex;
 float PrevFrameIndex;
 float4x4 ClipToResurrectionClip;
 
-RWTexture2DArray<tsr_half4> ReprojectedHistoryGuideOutput;
-RWTexture2DArray<tsr_half4> ReprojectedHistoryMoireOutput;
+RWTexture2DArray<tsr_half4_resource> ReprojectedHistoryGuideOutput;
+RWTexture2DArray<tsr_half4_resource> ReprojectedHistoryMoireOutput;
 #if CONFIG_THIN_GEOMETRY_COVERAGE_REPROJECTION
-    RWTexture2DArray<tsr_half> ReprojectedHistoryCoverageOutput;
+    RWTexture2DArray<tsr_half_resource> ReprojectedHistoryCoverageOutput;
 #endif
 RWTexture2DArray<uint> ReprojectionFieldOutput;
-RWTexture2D<tsr_half2> DecimateMaskOutput;
+RWTexture2D<tsr_half2_resource> DecimateMaskOutput;
 
 
 //------------------------------------------------------- DEBUG
@@ -104,7 +104,7 @@ tsr_half4 ReprojectPrevHistoryMoire(tsr_ushort2 InputPixelPos, float2 TextureUV)
 	uint2 Random = Rand3DPCG16(int3(InputPixelPos - InputInfo_ViewportMin, View.StateFrameIndexMod8)).xy;
 	float2 E = Rand16ToFloat(Random);
 
-	return PrevHistoryMoire.SampleLevel(GlobalPointClampedSampler, float3(TextureUV + (E - 0.5) * PrevGuideInfo_ExtentInverse, 0), 0);
+	return tsr_half4(PrevHistoryMoire.SampleLevel(GlobalPointClampedSampler, float3(TextureUV + (E - 0.5) * PrevGuideInfo_ExtentInverse, 0), 0));
 }
 
 // Correct pre exposure of the moire history.
@@ -124,7 +124,7 @@ tsr_half4 CorrectMoireExposure(tsr_half4 ReprojectedHistoryMoireColor, const flo
 #if CONFIG_THIN_GEOMETRY_COVERAGE_REPROJECTION
 tsr_half ReprojectPrevHistoryCoverage(tsr_ushort2 InputPixelPos, float2 TextureUV)
 {
-	return PrevHistoryCoverage.SampleLevel(GlobalPointClampedSampler, float3(TextureUV, 0), 0);
+	return tsr_half(PrevHistoryCoverage.SampleLevel(GlobalPointClampedSampler, float3(TextureUV, 0), 0));
 }
 #endif
 
@@ -240,10 +240,10 @@ void ReprojectAllPrevTextures(
 		KernelHistoryBufferUV = fastClamp(KernelHistoryBufferUV, ResurrectionGuideUVViewportBilinearMin, ResurrectionGuideUVViewportBilinearMax);
 
 		#if CONFIG_SCENE_COLOR_ALPHA
-			ResurrectedHistoryGuideColor       = PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex * 2.0 + 0.0), 0);
-			ResurrectedHistoryGuideUncertainty = PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex * 2.0 + 1.0), 0).r;
+			ResurrectedHistoryGuideColor       = tsr_half4(PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex * 2.0 + 0.0), 0));
+			ResurrectedHistoryGuideUncertainty = tsr_half(PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex * 2.0 + 1.0), 0).r);
 		#else
-			tsr_half4 RawGuide                 = PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex), 0);
+			tsr_half4 RawGuide                 = tsr_half4(PrevHistoryGuide.SampleLevel(GlobalBilinearClampedSampler, float3(KernelHistoryBufferUV, ResurrectionFrameIndex), 0));
 			ResurrectedHistoryGuideColor = RawGuide.rgb;
 			ResurrectedHistoryGuideUncertainty = RawGuide.a;
 		#endif

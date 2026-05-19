@@ -33,13 +33,13 @@ float MaxRelaxationWeight;
 float TranslucencyRejectionThreshold;
 int bIntensityLineDetectionEnabled;
 
-Texture2D<tsr_half>  CurrentCoverageTexture;
-Texture2D<tsr_half>  InputMoireLumaTexture;
-Texture2D<tsr_halfC> InputTexture;
-Texture2D<tsr_half4> InputSceneTranslucencyTexture;
+Texture2D<tsr_half_resource>  CurrentCoverageTexture;
+Texture2D<tsr_half_resource>  InputMoireLumaTexture;
+Texture2D<tsr_halfC_resource> InputTexture;
+Texture2D<tsr_half4_resource> InputSceneTranslucencyTexture;
 
-RWTexture2DArray<tsr_ushort> R8Output;
-RWTexture2DArray<tsr_half> HistoryCoverageOutput;
+RWTexture2DArray<tsr_ushort_resource> R8Output;
+RWTexture2DArray<tsr_half_resource> HistoryCoverageOutput;
 
 //------------------------------------------------------- GLOBALS
 static uint2 GGroupId = 0;
@@ -132,8 +132,8 @@ void FetchInput(
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
-		InputLuma.SetElement(ElementIndex,ComputeRGBLuma(InputTexture[ClampedFetchPixelPos].xyz));
-		tsr_half4 FullTranslucency = InputSceneTranslucencyTexture[ClampedFetchPixelPos];
+		InputLuma.SetElement(ElementIndex,ComputeRGBLuma(tsr_half3(InputTexture[ClampedFetchPixelPos].xyz)));
+		tsr_half4 FullTranslucency = tsr_half4(InputSceneTranslucencyTexture[ClampedFetchPixelPos]);
 		Translucency.SetElement(ElementIndex, tsr_half2(ComputeRGBLuma(FullTranslucency.rgb),FullTranslucency.a));
 		ThinGeometryCache.SetElement(ElementIndex, tsr_ushort(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
 	}

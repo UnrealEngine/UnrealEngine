@@ -48,15 +48,15 @@ float HighContrastLineFadeRateInsideRegion;
 float HighContrastLineWeight;
 
 Texture2D<float> SceneDepthTexture;
-Texture2D<tsr_half> CurrentCoverageTexture;
+Texture2D<tsr_half_resource> CurrentCoverageTexture;
 #if CONFIG_INTENSITY_LINE_DETECTION
-Texture2D<tsr_half> FlickeringLumaTexture;
+Texture2D<tsr_half_resource> FlickeringLumaTexture;
 #endif
-Texture2D<tsr_half> ReprojectedHistoryCoverageTexture;
-Texture2D<tsr_half2> DecimateMaskTexture;
+Texture2D<tsr_half_resource> ReprojectedHistoryCoverageTexture;
+Texture2D<tsr_half2_resource> DecimateMaskTexture;
 
-RWTexture2DArray<tsr_half> HistoryCoverageOutput;
-RWTexture2DArray<tsr_ushort> R8Output;
+RWTexture2DArray<tsr_half_resource> HistoryCoverageOutput;
+RWTexture2DArray<tsr_ushort_resource> R8Output;
 
 //------------------------------------------------------- GLOBALS
 static uint2 GGroupId = 0;
@@ -122,12 +122,12 @@ void FetchCommonInput(
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
-		CurrentCoverage.SetElement(ElementIndex, CurrentCoverageTexture[ClampedFetchPixelPos]);
+		CurrentCoverage.SetElement(ElementIndex, tsr_half(CurrentCoverageTexture[ClampedFetchPixelPos]));
 
-		tsr_ushort EncodedDilateMask = R8Output[int3(ClampedFetchPixelPos,0)];
+		tsr_ushort EncodedDilateMask = tsr_ushort(R8Output[int3(ClampedFetchPixelPos,0)]);
 		bHasReprojectionOffset.SetElement(ElementIndex, (EncodedDilateMask & tsr_ushort(0x80)) != tsr_ushort(0));
-		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
-		tsr_ushort BitMask = tsr_ushort(DecimateMaskTexture[ClampedFetchPixelPos].r * tsr_half(255.0));
+		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(tsr_ushort(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)])));
+		tsr_ushort BitMask = tsr_ushort(tsr_half(DecimateMaskTexture[ClampedFetchPixelPos].r) * tsr_half(255.0));
 		bHasPixelAnimation.SetElement(ElementIndex,(BitMask & tsr_ushort(0x4)) != tsr_ushort(0));
 	}
 
@@ -136,7 +136,7 @@ void FetchCommonInput(
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex) + ReprojectionOffset.GetElement(ElementIndex);
-		ReprojectedCurrentCoverage.SetElement(ElementIndex, CurrentCoverageTexture[ClampedFetchPixelPos]);
+		ReprojectedCurrentCoverage.SetElement(ElementIndex, tsr_half(CurrentCoverageTexture[ClampedFetchPixelPos]));
 	}
 	CurrentCoverage = select(bHasReprojectionOffset, max(CurrentCoverage, ReprojectedCurrentCoverage), tsr_tensor_half::Const(0));
 
@@ -172,12 +172,12 @@ void FetchRegularPassInput(
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
 #if CONFIG_INTENSITY_LINE_DETECTION
-		FlickeringLuma.SetElement(ElementIndex, FlickeringLumaTexture[ClampedFetchPixelPos]);
-		RawCoverageCache.SetElement(ElementIndex, ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]);
+		FlickeringLuma.SetElement(ElementIndex, tsr_half(FlickeringLumaTexture[ClampedFetchPixelPos]));
+		RawCoverageCache.SetElement(ElementIndex, tsr_half(ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]));
 #elif CONFIG_TRANSLUCENCY_COVERAGE_BIT
-		RawCoverageCache.SetElement(ElementIndex, ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]);
+		RawCoverageCache.SetElement(ElementIndex, tsr_half(ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]));
 #else
-		ReprojectedHistoryCoverage.SetElement(ElementIndex, ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]);
+		ReprojectedHistoryCoverage.SetElement(ElementIndex, tsr_half(ReprojectedHistoryCoverageTexture[ClampedFetchPixelPos]));
 #endif
 		DepthCache.SetElement(ElementIndex,SceneDepthTexture[ClampedFetchPixelPos]);
 	}

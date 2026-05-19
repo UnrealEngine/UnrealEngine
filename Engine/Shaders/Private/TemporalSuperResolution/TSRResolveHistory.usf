@@ -132,10 +132,10 @@ uint2 OutputViewRectMax;
 uint bGenerateOutputMip1;
 float HistoryValidityMultiply;
 
-Texture2D<tsr_halfC> UpdateHistoryOutputTexture;
+Texture2D<tsr_halfC_resource> UpdateHistoryOutputTexture;
 
-RWTexture2D<tsr_halfC> SceneColorOutputMip0;
-RWTexture2D<tsr_halfC> SceneColorOutputMip1;
+RWTexture2D<tsr_halfC_resource> SceneColorOutputMip0;
+RWTexture2D<tsr_halfC_resource> SceneColorOutputMip1;
 
 
 //------------------------------------------------------- ENTRY POINT NYQUIST DOWNSAMPLE
@@ -167,7 +167,7 @@ void ResolveHistoryCS(
 			tsr_short2 PixelPos = GroupPixelOffset + GetLaneSimdPixelOffset<LANE_INPUT_STRIDE_X, LANE_INPUT_STRIDE_Y>(LaneIndex, SimdIndex);
 			PixelPos = clamp(PixelPos, tsr_short2(HistoryInfo_ViewportMin), tsr_short2(HistoryInfo_ViewportMax - 1));
 
-			Colors.SetElement(SimdIndex, UpdateHistoryOutputTexture[PixelPos]);
+			Colors.SetElement(SimdIndex, tsr_halfC(UpdateHistoryOutputTexture[PixelPos]));
 		}
 	}
 
@@ -333,7 +333,7 @@ void ResolveHistoryCS(
 
 				SampleUV = clamp(SampleUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
 
-				tsr_halfC SampleColor = UpdateHistoryOutputTexture.SampleLevel(GlobalBilinearClampedSampler, SampleUV, 0);
+				tsr_halfC SampleColor = tsr_halfC(UpdateHistoryOutputTexture.SampleLevel(GlobalBilinearClampedSampler, SampleUV, 0));
 				
 				float2 PixelOffset = abs(SamplePixelPos - OutputPixelPos);
 

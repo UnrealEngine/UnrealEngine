@@ -12,15 +12,15 @@
 
 //------------------------------------------------------- SAMPLING FUNCTION
 
-tsr_half2 SampleAAInput(Texture2D<tsr_half> Texture, tsr_short2x2 KernelCenter, tsr_short2x2 Offset)
+tsr_half2 SampleAAInput(Texture2D<tsr_half_resource> Texture, tsr_short2x2 KernelCenter, tsr_short2x2 Offset)
 {
 	tsr_short2x2 SampleInputPixelPos = ClampPixelOffset(
 		KernelCenter + Offset,
 		InputPixelPosMin, InputPixelPosMax);
-	
+
 	tsr_half2 InputLuma = dpv_interleave_registers(
-		Texture[dpv_lo(SampleInputPixelPos)],
-		Texture[dpv_hi(SampleInputPixelPos)]);
+		tsr_half(Texture[dpv_lo(SampleInputPixelPos)]),
+		tsr_half(Texture[dpv_hi(SampleInputPixelPos)]));
 
 	return InputLuma;
 }
@@ -37,7 +37,7 @@ float BilinearSampleAAInput(Texture2D<float> Texture, float2 KernelCenterUV, flo
 	return Texture.SampleLevel(GlobalBilinearClampedSampler, SampleUV, 0);
 }
 
-tsr_half2 BilinearSampleAAInput(Texture2D<tsr_half> Texture, float2x2 KernelCenterUV, float2x2 UVOffset, const bool bIsNegativeDirection)
+tsr_half2 BilinearSampleAAInput(Texture2D<tsr_half_resource> Texture, float2x2 KernelCenterUV, float2x2 UVOffset, const bool bIsNegativeDirection)
 {
 	float2x2 SampleUV = KernelCenterUV + UVOffset;
 
@@ -47,8 +47,8 @@ tsr_half2 BilinearSampleAAInput(Texture2D<tsr_half> Texture, float2x2 KernelCent
 		SampleUV = min(SampleUV, dpv_interleave_mono_registers(InputInfo_UVViewportBilinearMax));
 
 	tsr_half2 InputLuma = dpv_interleave_registers(
-		Texture.SampleLevel(GlobalBilinearClampedSampler, dpv_lo(SampleUV), 0),
-		Texture.SampleLevel(GlobalBilinearClampedSampler, dpv_hi(SampleUV), 0));
+		tsr_half(Texture.SampleLevel(GlobalBilinearClampedSampler, dpv_lo(SampleUV), 0)),
+		tsr_half(Texture.SampleLevel(GlobalBilinearClampedSampler, dpv_hi(SampleUV), 0)));
 
 	return InputLuma;
 }
@@ -206,7 +206,7 @@ void AccumulateEdgeLength(
 
 void BrowseNeighborhood(
 	const uint Iterations,
-	Texture2D<tsr_half> Texture,
+	Texture2D<tsr_half_resource> Texture,
 	tsr_half2 InputC,
 	tsr_half2 EdgeLuma,
 	tsr_half2 LumaDelta,
@@ -264,7 +264,7 @@ void BrowseNeighborhood(
 
 void BrowseNeighborhoodBilinearOptimized(
 	const uint Iterations,
-	Texture2D<tsr_half> Texture,
+	Texture2D<tsr_half_resource> Texture,
 	tsr_half2 InputC,
 	tsr_half2 EdgeLuma,
 	tsr_short2x2 InputPixelPos,

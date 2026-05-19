@@ -106,9 +106,11 @@
 #if CONFIG_METADATA_CHANNELS == 2
 	#define tsr_halfM tsr_half2
 	#define tsr_halfMx2 tsr_half2x2
+	#define tsr_halfM_resource tsr_half2_resource
 #elif CONFIG_METADATA_CHANNELS == 1
 	#define tsr_halfM tsr_half
 	#define tsr_halfMx2 tsr_half2
+	#define tsr_halfM_resource tsr_half_resource
 #else
 	#error Unknown CONFIG_METADATA_CHANNELS
 #endif
@@ -116,16 +118,16 @@
 
 //------------------------------------------------------- PARAMETERS
 
-Texture2D<tsr_halfC> InputSceneColorTexture;
+Texture2D<tsr_halfC_resource> InputSceneColorTexture;
 
-Texture2D<tsr_half4> HistoryRejectionTexture;
+Texture2D<tsr_half4_resource> HistoryRejectionTexture;
 
 #if CONFIG_REPROJECTION_FIELD
 	Texture2D<uint> ReprojectionBoundaryTexture;
 	Texture2D<uint> ReprojectionJacobianTexture;
 #endif
 Texture2D<uint> ReprojectionVectorTexture;
-Texture2D<tsr_ushort2> AntiAliasingTexture;
+Texture2D<tsr_ushort2_resource> AntiAliasingTexture;
 
 #if CONFIG_LENS_DISTORTION
 	Texture2D<float2> PrevDistortingDisplacementTexture;
@@ -158,13 +160,13 @@ uint bGenerateOutputMip2;
 uint bGenerateOutputMip3;
 uint HistoryArrayIndices_HighFrequency;
 
-Texture2DArray<tsr_halfC> PrevHistoryColorTexture;
-Texture2DArray<tsr_halfM> PrevHistoryMetadataTexture;
+Texture2DArray<tsr_halfC_resource> PrevHistoryColorTexture;
+Texture2DArray<tsr_halfM_resource> PrevHistoryMetadataTexture;
 
-RWTexture2DArray<tsr_halfC> HistoryColorOutput;
-RWTexture2DArray<tsr_halfM> HistoryMetadataOutput;
+RWTexture2DArray<tsr_halfC_resource> HistoryColorOutput;
+RWTexture2DArray<tsr_halfM_resource> HistoryMetadataOutput;
 
-RWTexture2DArray<tsr_halfC> SceneColorOutputMip1;
+RWTexture2DArray<tsr_halfC_resource> SceneColorOutputMip1;
 
 
 //------------------------------------------------------- LDS
@@ -781,14 +783,14 @@ void UpdateHistoryCS(
 				RawEncodedReprojectionVector[PixelId]   = ReprojectionVectorTexture[LocalInputPixelPosWithReprojectionAA];
 				#if CONFIG_REPROJECTION_FIELD
 					RawEncodedReprojectionJacobian[PixelId] = ReprojectionJacobianTexture[LocalInputPixelPosWithReprojectionAA];
-					RawDilatedHistoryRejection[PixelId] = HistoryRejectionTexture[LocalInputPixelPosWithReprojectionAA];
+					RawDilatedHistoryRejection[PixelId] = tsr_half4(HistoryRejectionTexture[LocalInputPixelPosWithReprojectionAA]);
 				#endif
 
-				RawHistoryRejection[PixelId] = HistoryRejectionTexture[LocalInputPixelPos];
-				
+				RawHistoryRejection[PixelId] = tsr_half4(HistoryRejectionTexture[LocalInputPixelPos]);
+
 				#if CONFIG_REJECTION_ANTI_ALIASING
 				{
-					RawEncodedInputTexelOffset[PixelId] = AntiAliasingTexture[LocalInputPixelPos];
+					RawEncodedInputTexelOffset[PixelId] = tsr_ushort2(AntiAliasingTexture[LocalInputPixelPos]);
 				}
 				#endif
 			}
@@ -985,8 +987,8 @@ void UpdateHistoryCS(
 						float FrameIndex = PrevFrameIndex;
 					#endif
 
-					RawHighFrequency[i][PixelId] = BilinearSampleColorHistory(PrevHistoryColorTexture, float3(SampleUV, FrameIndex));
-					RawMetadata[i][PixelId]      = PrevHistoryMetadataTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, FrameIndex), 0);
+					RawHighFrequency[i][PixelId] = tsr_halfC(BilinearSampleColorHistory(PrevHistoryColorTexture, float3(SampleUV, FrameIndex)));
+					RawMetadata[i][PixelId]      = tsr_halfM(PrevHistoryMetadataTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, FrameIndex), 0));
 				}
 
 			} // for (uint i = 0; i < BICUBIC_CATMULL_ROM_SAMPLES; i++)
@@ -1194,7 +1196,7 @@ void UpdateHistoryCS(
 				UNROLL_N(DPV_PIXEL_PER_LANE)
 				for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
 				{
-					RawInputColorArray[SampleId][PixelId] = InputSceneColorTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)];
+					RawInputColorArray[SampleId][PixelId] = tsr_halfC(InputSceneColorTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)]);
 				}
 			} // for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
 		}

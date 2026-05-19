@@ -27,10 +27,10 @@
 
 //------------------------------------------------------- PARAMETERS
 
-Texture2D<tsr_ushort> AntiAliasMaskTexture;
-Texture2D<tsr_half>  InputSceneColorLdrLumaTexture;
+Texture2D<tsr_ushort_resource> AntiAliasMaskTexture;
+Texture2D<tsr_half_resource>  InputSceneColorLdrLumaTexture;
 
-RWTexture2D<tsr_ushort2> AntiAliasingOutput;
+RWTexture2D<tsr_ushort2_resource> AntiAliasingOutput;
 
 
 //------------------------------------------------------- FUNCTIONS
@@ -60,7 +60,7 @@ tsr_half SampleInputLDRLuma(tsr_short2 KernelCenter, tsr_short2 Offset)
 		Offset, Offset,
 		InputPixelPosMin, InputPixelPosMax);
 	
-	return InputSceneColorLdrLumaTexture[SampleInputPixelPos];
+	return tsr_half(InputSceneColorLdrLumaTexture[SampleInputPixelPos]);
 }
 
 tsr_half2 SampleInputLDRLuma(tsr_short2x2 KernelCenter, tsr_short2 Offset)
@@ -69,10 +69,10 @@ tsr_half2 SampleInputLDRLuma(tsr_short2x2 KernelCenter, tsr_short2 Offset)
 		KernelCenter,
 		dpv_interleave_mono_registers(Offset), Offset,
 		InputPixelPosMin, InputPixelPosMax);
-	
+
 	tsr_half2 InputLuma = dpv_interleave_registers(
-		InputSceneColorLdrLumaTexture[dpv_lo(SampleInputPixelPos)],
-		InputSceneColorLdrLumaTexture[dpv_hi(SampleInputPixelPos)]);
+		tsr_half(InputSceneColorLdrLumaTexture[dpv_lo(SampleInputPixelPos)]),
+		tsr_half(InputSceneColorLdrLumaTexture[dpv_hi(SampleInputPixelPos)]));
 
 	return InputLuma;
 }
@@ -100,8 +100,8 @@ void SpatialAntiAliasingCS(
 	//Debug[0] = 1.0;
 
 	bool2 bAntiAlias;
-	bAntiAlias[0] = AntiAliasMaskTexture[dpv_lo(InputPixelPos)] > tsr_ushort(0);
-	bAntiAlias[1] = AntiAliasMaskTexture[dpv_hi(InputPixelPos)] > tsr_ushort(0);
+	bAntiAlias[0] = tsr_ushort(AntiAliasMaskTexture[dpv_lo(InputPixelPos)]) > tsr_ushort(0);
+	bAntiAlias[1] = tsr_ushort(AntiAliasMaskTexture[dpv_hi(InputPixelPos)]) > tsr_ushort(0);
 	
 	// Whether it is worth to anti-aliasing.
 	bool bSkipAntiAliaser = all(!bAntiAlias);

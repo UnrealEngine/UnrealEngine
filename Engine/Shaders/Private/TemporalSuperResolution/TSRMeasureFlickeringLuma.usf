@@ -12,8 +12,8 @@
 
 //------------------------------------------------------- PARAMETERS
 float ExposureOffsetFactor;
-Texture2D<tsr_half3> SceneColorTexture;
-RWTexture2DArray<tsr_half> FlickeringLumaOutput;
+Texture2D<tsr_half3_resource> SceneColorTexture;
+RWTexture2DArray<tsr_half_resource> FlickeringLumaOutput;
 
 
 //------------------------------------------------------- ENTRY POINT
@@ -39,7 +39,7 @@ void MeasureFlickeringLumaCS(
 				const uint2 PixelOffset = uint2(x, y) * TILE_SIZE;
 				uint2 InputPixelPos = OutputPixelOrigin + PixelOffset;
 			
-				ColorArray[x + y * TILE_ROWS] = SceneColorTexture[InputPixelPos];
+				ColorArray[x + y * TILE_ROWS] = tsr_half3(SceneColorTexture[InputPixelPos]);
 			}
 		}
 	}

@@ -48,24 +48,24 @@ float ExposureOffsetFactor;
 Texture2D<float2>    PrevDistortingDisplacementTexture;
 Texture2D<float2>    ResurrectedDistortingDisplacementTexture;
 Texture2D<float2>    UndistortingDisplacementTexture;
-Texture2D<tsr_half3> InputTexture;
-Texture2D<tsr_half>  InputMoireLumaTexture;
-Texture2D<tsr_half4> InputSceneTranslucencyTexture;
-Texture2D<tsr_half3> SceneColorTexture;
+Texture2D<tsr_half3_resource> InputTexture;
+Texture2D<tsr_half_resource>  InputMoireLumaTexture;
+Texture2D<tsr_half4_resource> InputSceneTranslucencyTexture;
+Texture2D<tsr_half3_resource> SceneColorTexture;
 Texture2D<float2>    ClosestDepthTexture;
 Texture2D<uint>      ReprojectionBoundaryTexture;
 Texture2D<uint>      ReprojectionJacobianTexture;
 Texture2D<uint>      ReprojectionVectorTexture;
-Texture2D<tsr_ushort> IsMovingMaskTexture;
-Texture2D<tsr_ushort> ThinGeometryTexture;
-Texture2D<tsr_half2> DecimateMaskTexture;
-Texture2D<tsr_half4> HistoryRejectionTexture;
-Texture2D<tsr_half4> MoireHistoryTexture;
-Texture2D<tsr_ushort> AntiAliasMaskTexture;
-Texture2D<tsr_half4> HistoryMetadataTexture;
-Texture2D<tsr_half3> ResurrectedHistoryColorTexture;
+Texture2D<tsr_ushort_resource> IsMovingMaskTexture;
+Texture2D<tsr_ushort_resource> ThinGeometryTexture;
+Texture2D<tsr_half2_resource> DecimateMaskTexture;
+Texture2D<tsr_half4_resource> HistoryRejectionTexture;
+Texture2D<tsr_half4_resource> MoireHistoryTexture;
+Texture2D<tsr_ushort_resource> AntiAliasMaskTexture;
+Texture2D<tsr_half4_resource> HistoryMetadataTexture;
+Texture2D<tsr_half3_resource> ResurrectedHistoryColorTexture;
 
-RWTexture2D<tsr_half4> Output;
+RWTexture2D<tsr_half4_resource> Output;
 
 
 //------------------------------------------------------- DEBUG
@@ -99,12 +99,12 @@ struct FContext
 
 tsr_half3 SampleTSROutputColor(FContext Ctx)
 {
-	return SceneColorTexture[Ctx.OutputPixelPos];
+	return tsr_half3(SceneColorTexture[Ctx.OutputPixelPos]);
 }
 
 tsr_half3 SampleTSROutputGray(FContext Ctx)
 {
-	return GrayScaleColor(SceneColorTexture[Ctx.OutputPixelPos]);
+	return GrayScaleColor(tsr_half3(SceneColorTexture[Ctx.OutputPixelPos]));
 }
 
 struct FReprojectionFieldSample
@@ -166,7 +166,7 @@ FDecimateMaskSample SampleDecimateMask(FContext Ctx)
 {
 	FDecimateMaskSample Decimate;
 
-	tsr_half2 DecimateMask = DecimateMaskTexture[Ctx.InputPixelPos];
+	tsr_half2 DecimateMask = tsr_half2(DecimateMaskTexture[Ctx.InputPixelPos]);
 	
 	tsr_ushort BitMask = tsr_ushort(DecimateMask.r * tsr_half(255.0));
 	Decimate.bIsOffScreen            = (BitMask & tsr_ushort(0x01)) != tsr_ushort(0);
@@ -186,7 +186,7 @@ tsr_half3 DisplayHistorySampleCount(FContext Ctx)
 	float2 HistoryUV =  ApplyScreenTransform(Ctx.ScreenPos, ScreenPosToHistoryUV);
 	HistoryUV = fastClamp(HistoryUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
 
-	tsr_half Validity = HistoryMetadataTexture.SampleLevel(GlobalBilinearClampedSampler, HistoryUV, 0).x;
+	tsr_half Validity = tsr_half(HistoryMetadataTexture.SampleLevel(GlobalBilinearClampedSampler, HistoryUV, 0).x);
 
 #if 0
 	tsr_half SampleCount = Validity * MaxHistorySampleCount;
@@ -206,7 +206,7 @@ tsr_half3 DisplayHistorySampleCount(FContext Ctx)
 
 tsr_half3 DisplayThinGeometry(FContext Ctx)
 {
-	tsr_ushort EncodedThinGeometryFlag = ThinGeometryTexture[Ctx.InputPixelPos];
+	tsr_ushort EncodedThinGeometryFlag = tsr_ushort(ThinGeometryTexture[Ctx.InputPixelPos]);
 	bool bClusterHole = bool(EncodedThinGeometryFlag & 0x1u);
 	tsr_half HistoryRelaxation = saturate(tsr_half(EncodedThinGeometryFlag >> 0x1u)*rcp(tsr_half(127.0)));
 	bool bUseV2Rectifier = HistoryRelaxation > tsr_half(1.0 / 127.0);
@@ -221,7 +221,7 @@ tsr_half3 DisplayThinGeometry(FContext Ctx)
 
 tsr_half3 DisplayHistoryRejection(FContext Ctx)
 {
-	tsr_half LowFrequencyRejection = HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r;
+	tsr_half LowFrequencyRejection = tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r);
 
 	tsr_half3 Color = kWhite;
 	Color = lerp(kOrange, Color, saturate((LowFrequencyRejection - 0.5) * 2.0));
@@ -233,7 +233,7 @@ tsr_half3 DisplayHistoryRejection(FContext Ctx)
 
 tsr_half3 DisplayHistoryClamp(FContext Ctx)
 {
-	tsr_half LowFrequencyClamp = HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).g;
+	tsr_half LowFrequencyClamp = tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).g);
 
 	tsr_half3 Color = kWhite;
 	Color = lerp(kOrange, Color, saturate((LowFrequencyClamp - 0.5) * 2.0));
@@ -261,12 +261,12 @@ tsr_half3 DisplayResurrectionMask(FContext Ctx)
 		return SampleTSROutputGray(Ctx) * kPink;
 	}
 
-	tsr_half LowFrequencyRejection = HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r;
+	tsr_half LowFrequencyRejection = tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r);
 	float ClosestDeviceZ = ClosestDepthTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).g;
-	bool ResurrectionMask = (tsr_ushort(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).a * tsr_half(255.0)) & tsr_ushort(0x2)) != tsr_ushort(0x0);
+	bool ResurrectionMask = (tsr_ushort(tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).a) * tsr_half(255.0)) & tsr_ushort(0x2)) != tsr_ushort(0x0);
 
 	float4 ThisClip = float4(ApplyLensDistortionOnScreenPos(UndistortingDisplacementTexture, Ctx.ScreenPos), ClosestDeviceZ, 1);
-	float4 ResurrectionClip = mul(ThisClip, ClipToResurrectionClip); 
+	float4 ResurrectionClip = mul(ThisClip, ClipToResurrectionClip);
 	float2 ResurrectionScreen = ApplyLensDistortionOnScreenPos(ResurrectedDistortingDisplacementTexture, ResurrectionClip.xy / ResurrectionClip.w);
 
 	tsr_half3 Color = kWhite;
@@ -283,9 +283,9 @@ tsr_half3 DisplayResurrectedColor(FContext Ctx)
 		return SampleTSROutputGray(Ctx) * kPink;
 	}
 
-	tsr_half LowFrequencyRejection = HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r;
+	tsr_half LowFrequencyRejection = tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).r);
 	float ClosestDeviceZ = ClosestDepthTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).g;
-	bool ResurrectionMask = (tsr_ushort(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).a * tsr_half(255.0)) & tsr_ushort(0x2)) != tsr_ushort(0x0);
+	bool ResurrectionMask = (tsr_ushort(tsr_half(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).a) * tsr_half(255.0)) & tsr_ushort(0x2)) != tsr_ushort(0x0);
 
 	float4 ThisClip = float4(ApplyLensDistortionOnScreenPos(UndistortingDisplacementTexture, Ctx.ScreenPos), ClosestDeviceZ, 1);
 	float4 ResurrectionClip = mul(ThisClip, ClipToResurrectionClip); 
@@ -294,7 +294,7 @@ tsr_half3 DisplayResurrectedColor(FContext Ctx)
 	float2 KernelHistoryBufferUV = ApplyScreenTransform(ResurrectionScreen, ScreenPosToPrevHistoryBufferUV);
 	KernelHistoryBufferUV = fastClamp(KernelHistoryBufferUV, PrevHistoryInfo_UVViewportBilinearMin, PrevHistoryInfo_UVViewportBilinearMax);
 
-	tsr_half3 ResurrectedColor = ResurrectedHistoryColorTexture.SampleLevel(GlobalBilinearClampedSampler, KernelHistoryBufferUV, 0) * tsr_half(ResurrectionPreExposureCorrection);
+	tsr_half3 ResurrectedColor = tsr_half3(ResurrectedHistoryColorTexture.SampleLevel(GlobalBilinearClampedSampler, KernelHistoryBufferUV, 0)) * tsr_half(ResurrectionPreExposureCorrection);
 	
 	tsr_half3 Color = kWhite;
 	Color = select(any(ResurrectionScreen != clamp(ResurrectionScreen, -1.0, 1.0)), kPink, Color);
@@ -305,7 +305,7 @@ tsr_half3 DisplayResurrectedColor(FContext Ctx)
 
 tsr_half3 DisplaySpatialAntiAliasingMask(FContext Ctx)
 {
-	bool bSpatialAntiAlias = AntiAliasMaskTexture[Ctx.InputPixelPos] != tsr_ushort(0x0);
+	bool bSpatialAntiAlias = tsr_ushort(AntiAliasMaskTexture[Ctx.InputPixelPos]) != tsr_ushort(0x0);
 	if (!bCanSpatialAntiAlias)
 	{
 		return SampleTSROutputGray(Ctx) * kPink;
@@ -332,10 +332,10 @@ tsr_half3 DisplayAntiFlickering(FContext Ctx)
 	MoireHistoryUV = fastClamp(MoireHistoryUV, MoireHistoryUVBilinearMin, MoireHistoryUVBilinearMax);
 
 	// Texture fetches
-	tsr_half3 OriginalOpaqueInput = InputTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0);
-	tsr_half  MoireInput = InputMoireLumaTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0);
-	tsr_half4 OriginalTranslucencyInput = InputSceneTranslucencyTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0);
-	tsr_half4 MoireHistory = MoireHistoryTexture.SampleLevel(GlobalPointClampedSampler, MoireHistoryUV, 0);
+	tsr_half3 OriginalOpaqueInput = tsr_half3(InputTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0));
+	tsr_half  MoireInput = tsr_half(InputMoireLumaTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0));
+	tsr_half4 OriginalTranslucencyInput = tsr_half4(InputSceneTranslucencyTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0));
+	tsr_half4 MoireHistory = tsr_half4(MoireHistoryTexture.SampleLevel(GlobalPointClampedSampler, MoireHistoryUV, 0));
 	tsr_half DisableAntiFlickering = tsr_half(1.0) - tsr_half(IsMovingMaskTexture[Ctx.InputPixelPos]) * rcp(tsr_half(255.0));
 
 	// Unpack history
