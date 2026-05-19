@@ -427,8 +427,9 @@ FMovieGraphDeferredPass::FCreateViewResult FMovieGraphDeferredPass::CreateConfig
 {
 	FSceneViewStateInterface* ViewState = GetSceneViewState(InParentNode, TileX, TileY);
 
-	// Optional system memory mirroring
-	if (ViewState && InParentNode->GetEnableHistoryPerTile() && InParentNode->GetEnablePageToSystemMemory())
+	// Optional system memory mirroring. Skipped when bAutoRestoreViewStateMirror is false so derived passes
+	// can drive restore/backup as needed.
+	if (bAutoRestoreViewStateMirror && ViewState && InParentNode->GetEnableHistoryPerTile() && InParentNode->GetEnablePageToSystemMemory())
 	{
 		ViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
 	}

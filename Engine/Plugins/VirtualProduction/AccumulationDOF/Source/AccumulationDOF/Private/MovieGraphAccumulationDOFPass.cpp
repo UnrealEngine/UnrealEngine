@@ -47,6 +47,11 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 {
 	FMovieGraphDeferredPass::Setup(InRenderer, InRenderPassNode, InLayer);
 
+	// Opt out of the base's per-CreateConfiguredView auto-restore. ADOF reuses each tile's capture view
+	// state across many aperture-sample renders; per-call restore would clobber accumulating history.
+	// Render() drives restore/backup explicitly once per tile.
+	bAutoRestoreViewStateMirror = false;
+
 	// For telemetry
 	CachedActualNumSamples = 0;
 	CachedEffectiveDOFSplatSize = 0.f;
@@ -58,13 +63,34 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 		return;
 	}
 
-	// Allocate dedicated view state for injection renders.
-	InjectionViewState.Allocate(World->GetFeatureLevel());
-
-	// Add Lumen scene data initialization
-	if (InjectionViewState.GetReference() && World && World->Scene)
+	// Allocate dedicated injection view state per tile. Unlike the base class's SceneViewStates map (which
+	// honors GetEnableHistoryPerTile()), the injection pass *always* needs per-tile history: it re-runs TAA,
+	// Lumen and motion blur on the accumulated DOF result, and sharing one history across tiles produces
+	// visible seams at tile boundaries.
+	//
+	// TileCount is captured here once and held in CurrentTileCount for the lifetime of the pass. ADOF does
+	// not support mid-shot TileCount changes; Render() asserts the live value still matches.
+	const UMovieGraphImagePassBaseNode* ParentNode = Cast<UMovieGraphImagePassBaseNode>(InLayer.RenderPassNode);
+	check(ParentNode);
+	CurrentTileCount = ParentNode->GetTileCount();
+	for (int32 TileY = 0; TileY < CurrentTileCount.Y; ++TileY)
 	{
-		InjectionViewState.GetReference()->AddLumenSceneData(World->Scene, 1.0f);
+		for (int32 TileX = 0; TileX < CurrentTileCount.X; ++TileX)
+		{
+			InjectionViewStates.Add(FIntPoint(TileX, TileY));
+		}
+	}
+	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
+	{
+		// Allocate after the map is populated
+		Pair.Value.Allocate(World->GetFeatureLevel());
+		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetReference())
+		{
+			if (World->Scene)
+			{
+				ViewStateInterface->AddLumenSceneData(World->Scene, 1.0f);
+			}
+		}
 	}
 
 	// Override LUT size to minimize banding
@@ -88,7 +114,18 @@ void FMovieGraphAccumulationDOFPass::Teardown()
 	CachedDOFComponent.Reset();
 	CaptureExtension.Reset();
 	InjectionExtension.Reset();
-	InjectionViewState.Destroy();
+
+	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
+	{
+		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetReference())
+		{
+			ViewStateInterface->ClearMIDPool();
+		}
+		Pair.Value.Destroy();
+	}
+
+	InjectionViewStates.Empty();
+	InjectionStatesInitialized.Empty();
 
 	FMovieGraphDeferredPass::Teardown();
 }
@@ -102,11 +139,13 @@ void FMovieGraphAccumulationDOFPass::AddReferencedObjects(FReferenceCollector& C
 	// aperture sampling loop via ReleaseRenderingMemory().
 	Collector.AddReferencedObject(ApertureSampler);
 
-	// Protect the InjectionViewState from garbage collection
-	FSceneViewStateInterface* InjectionViewRef = InjectionViewState.GetReference();
-	if (InjectionViewRef)
+	// Protect the per-tile injection view states from garbage collection
+	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
 	{
-		InjectionViewRef->AddReferencedObjects(Collector);
+		if (FSceneViewStateInterface* InjectionViewRef = Pair.Value.GetReference())
+		{
+			InjectionViewRef->AddReferencedObjects(Collector);
+		}
 	}
 }
 
@@ -147,21 +186,7 @@ void FMovieGraphAccumulationDOFPass::UpdateCameraDependentState()
 
 void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData)
 {
-	// Initialize the sampler first. This would ideally be done in Setup(), but we need access to the evaluated graph for this.
-	if (!ApertureSampler)
-	{
-		InitializeSampler(InTimeData.EvaluatedConfig.Get());
-	}
-
 	CachedMotionBlurFraction = InTimeData.MotionBlurFraction;
-
-	UpdateCameraDependentState();
-
-	if (!ApertureSampler || !ApertureSampler->IsInitialized())
-	{
-		UE_LOGF(LogAccumulationDOFMRG, Error, "ApertureSampler not initialized");
-		return;
-	}
 
 	TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();
 	if (!GraphRenderer)
@@ -172,52 +197,129 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 	const FResolutionAndCameraInfo ResolutionAndCameraInfo = GetResolutionAndCameraInfo(InTimeData.EvaluatedConfig.Get());
 	const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, ResolutionAndCameraInfo.BackbufferResolution);
 
-	// During warmup frames, render a single aperture sample to prime temporal history
-	if (InTimeData.bDiscardOutput)
+	// Resolution invariance guard: if the per-tile BackbufferResolution has changed since the sampler was
+	// initialized (e.g. graph variable changed TileCount mid-shot), tear it down so it re-initializes below.
+	if (ApertureSampler && ApertureSampler->GetConfig().Resolution != ResolutionAndCameraInfo.BackbufferResolution)
 	{
-		CurrentApertureSampleIndex = 0;
+		ApertureSampler->Shutdown();
+		ApertureSampler = nullptr;
+	}
 
-		UMovieGraphImagePassBaseNode* ParentNodeThisFrame = GetParentNode(InTimeData.EvaluatedConfig);
+	// Initialize the sampler. This would ideally be done in Setup(), but we need access to the evaluated graph for this.
+	if (!ApertureSampler)
+	{
+		InitializeSampler(InTimeData.EvaluatedConfig.Get());
+	}
 
-		UTextureRenderTarget2D* RenderTarget = GraphRenderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
-		FRenderTarget* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
-		check(RenderTargetResource);
-
-		UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
-		CameraInfo.bAllowCameraAspectRatio = true;
-		CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
-		CameraInfo.TilingParams.TileIndexes = FIntPoint(0, 0);
-		CameraInfo.TilingParams.TileSize = ResolutionAndCameraInfo.TileSize;
-		CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(FVector2D::ZeroVector, ResolutionAndCameraInfo.BackbufferResolution);
-		CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
-		{
-			const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), ResolutionAndCameraInfo.CameraAspectRatio);
-			ReapplyOverscanPreservingEngineScaling(CameraInfo, ResolutionAndCameraInfo.OverscanFraction, ResolutionAndCameraInfo.AccumulatorResolution, OutputResolution);
-		}
-
-		UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
-		ViewFamilyInitData.RenderTarget = RenderTargetResource;
-		ViewFamilyInitData.World = GraphRenderer->GetWorld();
-		ViewFamilyInitData.TimeData = InTimeData;
-		ViewFamilyInitData.SceneCaptureSource = ESceneCaptureSource::SCS_FinalToneCurveHDR;
-		ViewFamilyInitData.bWorldIsPaused = false;
-		ViewFamilyInitData.FrameIndex = InTimeData.RenderedFrameNumber;
-		ViewFamilyInitData.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
-		ViewFamilyInitData.ShowFlags = ParentNodeThisFrame ? ParentNodeThisFrame->GetShowFlags() : FEngineShowFlags(ESFIM_Game);
-		ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame ? ParentNodeThisFrame->GetViewModeIndex() : VMI_Lit;
-		ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
-
-		FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, ResolutionAndCameraInfo.BackbufferResolution, ResolutionAndCameraInfo.AccumulatorResolution, ParentNodeThisFrame, 0, 0);
-
-		FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
-		GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewResult.ViewFamily.ToSharedPtr().Get());
-
-		CurrentApertureSampleIndex = -1;
+	if (!ApertureSampler || !ApertureSampler->IsInitialized())
+	{
+		UE_LOGF(LogAccumulationDOFMRG, Error, "ApertureSampler not initialized");
 		return;
 	}
 
-	// Full render: all aperture samples + injection + submission
-	RenderSamples(InFrameTraversalContext, InTimeData, ResolutionAndCameraInfo, RenderTargetInitParams);
+	UpdateCameraDependentState();
+
+	UMovieGraphImagePassBaseNode* ParentNodeThisFrame = GetParentNode(InTimeData.EvaluatedConfig);
+	if (!ParentNodeThisFrame)
+	{
+		return;
+	}
+
+	// CurrentTileCount is locked at Setup time. A mid-shot change would desync InjectionViewStates from the
+	// loop bounds AND poison the already-computed ResolutionAndCameraInfo (whose TileSize/BackbufferResolution
+	// were derived from the live count via GetResolutionAndCameraInfo above). Bail.
+	const FIntPoint LiveTileCount = ParentNodeThisFrame->GetTileCount();
+	if (!ensureMsgf(LiveTileCount == CurrentTileCount,
+		TEXT("AccumulationDOF: TileCount changed mid-shot from [%d,%d] to [%d,%d]. Frame skipped - mid-shot tile-count changes are unsupported."),
+		CurrentTileCount.X, CurrentTileCount.Y, LiveTileCount.X, LiveTileCount.Y))
+	{
+		return;
+	}
+
+	const float TileOverlapFraction = ParentNodeThisFrame->GetTileOverlapPercentage() / 100.f;
+	CurrentTileOverlappedPad = FIntPoint(
+		FMath::CeilToInt(ResolutionAndCameraInfo.TileSize.X * TileOverlapFraction),
+		FMath::CeilToInt(ResolutionAndCameraInfo.TileSize.Y * TileOverlapFraction));
+
+	for (int32 TileY = 0; TileY < CurrentTileCount.Y; ++TileY)
+	{
+		for (int32 TileX = 0; TileX < CurrentTileCount.X; ++TileX)
+		{
+			CurrentTileIndex = FIntPoint(TileX, TileY);
+
+			// Page-to-system-memory: explicitly restore this tile's capture view state before any rendering
+			// (warmup or full). The base's auto-restore is suppressed via bAutoRestoreViewStateMirror=false;
+			// doing it once per tile (instead of once per aperture sample) is why we opt out.
+			const bool bMirrorViewStates = ParentNodeThisFrame->GetEnableHistoryPerTile()
+				&& ParentNodeThisFrame->GetEnablePageToSystemMemory();
+			if (bMirrorViewStates)
+			{
+				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y))
+				{
+					CaptureViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
+				}
+			}
+
+			if (InTimeData.bDiscardOutput)
+			{
+				// During warmup frames, render a single aperture sample per tile to prime temporal history for each tile's view state.
+				CurrentApertureSampleIndex = 0;
+
+				UTextureRenderTarget2D* RenderTarget = GraphRenderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
+				FRenderTarget* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+				check(RenderTargetResource);
+
+				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
+				CameraInfo.bAllowCameraAspectRatio = true;
+				CameraInfo.TilingParams.TileCount = CurrentTileCount;
+				CameraInfo.TilingParams.TileIndexes = CurrentTileIndex;
+				CameraInfo.TilingParams.TileSize = ResolutionAndCameraInfo.TileSize;
+				CameraInfo.TilingParams.OverlapPad = CurrentTileOverlappedPad;
+				CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(FVector2D::ZeroVector, ResolutionAndCameraInfo.BackbufferResolution);
+				CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
+				{
+					const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), ResolutionAndCameraInfo.CameraAspectRatio);
+					ReapplyOverscanPreservingEngineScaling(CameraInfo, ResolutionAndCameraInfo.OverscanFraction, ResolutionAndCameraInfo.AccumulatorResolution, OutputResolution);
+				}
+
+				UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
+				ViewFamilyInitData.RenderTarget = RenderTargetResource;
+				ViewFamilyInitData.World = GraphRenderer->GetWorld();
+				ViewFamilyInitData.TimeData = InTimeData;
+				ViewFamilyInitData.SceneCaptureSource = ESceneCaptureSource::SCS_FinalToneCurveHDR;
+				ViewFamilyInitData.bWorldIsPaused = false;
+				ViewFamilyInitData.FrameIndex = InTimeData.RenderedFrameNumber;
+				ViewFamilyInitData.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
+				ViewFamilyInitData.ShowFlags = ParentNodeThisFrame->GetShowFlags();
+				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
+				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
+
+				FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, ResolutionAndCameraInfo.BackbufferResolution, ResolutionAndCameraInfo.AccumulatorResolution, ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y);
+
+				FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+				GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewResult.ViewFamily.ToSharedPtr().Get());
+
+				CurrentApertureSampleIndex = -1;
+			}
+			else
+			{
+				// Full render for this tile: reset accumulator, run all aperture samples + injection, submit per tile.
+				ApertureSampler->ResetAccumulation();
+				RenderSamples(InFrameTraversalContext, InTimeData, ResolutionAndCameraInfo, RenderTargetInitParams);
+			}
+
+			// Page-to-system-memory: backup this tile's capture view state after all renders for this tile
+			// have submitted. Symmetric with the restore above. The injection view state lives in a separate
+			// per-tile map and has its own backup inside RenderInjectionAndSubmit.
+			if (bMirrorViewStates)
+			{
+				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y))
+				{
+					CaptureViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+				}
+			}
+		}
+	}
 }
 
 TSharedRef<FSceneViewFamilyContext> FMovieGraphAccumulationDOFPass::CreateSceneViewFamily(const UE::MovieGraph::Rendering::FViewFamilyInitData& InInitData) const
@@ -353,11 +455,18 @@ void FMovieGraphAccumulationDOFPass::ApplyMovieGraphOverridesToSceneView(
 
 FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
 {
-	// During injection pass, always use dedicated injection view state
-
-	if (bInInjectionPass && InjectionViewState.GetReference())
+	// During injection pass, use the per-tile dedicated injection view state.
+	if (bInInjectionPass)
 	{
-		return InjectionViewState.GetReference();
+		FSceneViewStateReference* Ref = InjectionViewStates.Find(FIntPoint(TileX, TileY));
+		if (ensureMsgf(Ref, TEXT("AccumulationDOF: missing per-tile injection view state for [%d,%d] (CurrentTileCount [%d,%d]). Falling back to base view state — temporal history will be wrong."),
+				TileX, TileY, CurrentTileCount.X, CurrentTileCount.Y))
+		{
+			if (FSceneViewStateInterface* ViewStateInterface = Ref->GetReference())
+			{
+				return ViewStateInterface;
+			}
+		}
 	}
 
 	FSceneViewStateInterface* BaseState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
@@ -380,8 +489,7 @@ void FMovieGraphAccumulationDOFPass::RenderSamples(
 {
 	const int32 ActualNumSamples = ApertureSampler->GetActualNumSamples();
 
-	// Reset accumulation for new frame
-	ApertureSampler->ResetAccumulation();
+	// Note: ResetAccumulation is called per-tile in Render() before RenderSamples is invoked.
 
 	// Check for axial chromatic aberration
 	const float AxialCAIntensity = CachedDOFComponent.IsValid()
@@ -536,8 +644,9 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 	CameraInfo.bAllowCameraAspectRatio = true;
 	CameraInfo.TilingParams.TileSize = InResolutionInfo.TileSize;
-	CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
-	CameraInfo.TilingParams.TileIndexes = FIntPoint(0, 0);
+	CameraInfo.TilingParams.TileCount = CurrentTileCount;
+	CameraInfo.TilingParams.TileIndexes = CurrentTileIndex;
+	CameraInfo.TilingParams.OverlapPad = CurrentTileOverlappedPad;
 	CameraInfo.SamplingParams.TemporalSampleIndex = InTimeData.TemporalSampleIndex;
 	CameraInfo.SamplingParams.TemporalSampleCount = InTimeData.TemporalSampleCount;
 	CameraInfo.SamplingParams.SpatialSampleIndex = 0;
@@ -566,7 +675,7 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 	ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
 
 	bInCapturePass = true;
-	FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, 0, 0);
+	FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y);
 	bInCapturePass = false;
 
 	TSharedRef<FSceneViewFamilyContext> ViewFamily = ViewResult.ViewFamily;
@@ -579,12 +688,17 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 		return;
 	}
 
-	// Modify OverrideFrameIndexValue — combine with aperture sample index for uniqueness
+	// Modify OverrideFrameIndexValue — combine with tile index and aperture sample index for uniqueness so
+	// each tile gets a distinct TAA/jitter pseudo-random sequence.
 	const int32 ActualNumSamples = ApertureSampler->GetActualNumSamples();
 	if (View->OverrideFrameIndexValue.IsSet())
 	{
+		const int32 TotalTiles = FMath::Max(1, CurrentTileCount.X * CurrentTileCount.Y);
+		const int32 TileLinearIndex = CurrentTileIndex.Y * CurrentTileCount.X + CurrentTileIndex.X;
 		const int64 BaseFrameIndex = View->OverrideFrameIndexValue.GetValue();
-		const int64 CombinedIndex = BaseFrameIndex * static_cast<int64>(ActualNumSamples) + SampleIndex;
+		const int64 CombinedIndex = BaseFrameIndex * static_cast<int64>(ActualNumSamples) * static_cast<int64>(TotalTiles)
+			+ static_cast<int64>(TileLinearIndex) * static_cast<int64>(ActualNumSamples)
+			+ static_cast<int64>(SampleIndex);
 		View->OverrideFrameIndexValue = static_cast<int32>(CombinedIndex & 0x7FFFFFFF);
 	}
 
@@ -625,6 +739,9 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 		{
 			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
 		});
+
+	// Note: page-to-system-memory backup of the capture view state is handled once per tile in Render(),
+	// not per aperture sample.
 
 	// Capture SceneFringeIntensity from first sample
 	if (SampleIndex == 0 && CaptureExtension.IsValid())
@@ -707,8 +824,9 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 	CameraInfo.bAllowCameraAspectRatio = true;
 	CameraInfo.TilingParams.TileSize = InResolutionInfo.TileSize;
-	CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
-	CameraInfo.TilingParams.TileIndexes = FIntPoint(0, 0);
+	CameraInfo.TilingParams.TileCount = CurrentTileCount;
+	CameraInfo.TilingParams.TileIndexes = CurrentTileIndex;
+	CameraInfo.TilingParams.OverlapPad = CurrentTileOverlappedPad;
 	CameraInfo.SamplingParams.TemporalSampleIndex = InTimeData.TemporalSampleIndex;
 	CameraInfo.SamplingParams.TemporalSampleCount = InTimeData.TemporalSampleCount;
 	CameraInfo.SamplingParams.SpatialSampleIndex = 0;
@@ -735,8 +853,22 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 	ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
 
+	// Page-to-system-memory: explicitly restore this tile's injection view state. The base's auto-restore
+	// in CreateConfiguredView is suppressed (bAutoRestoreViewStateMirror=false in Setup), so we drive it
+	// here. Symmetric with the backup added after BeginRenderingViewFamily below.
+	if (ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
+	{
+		if (FSceneViewStateReference* InjectionRef = InjectionViewStates.Find(CurrentTileIndex))
+		{
+			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetReference())
+			{
+				InjectionViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
+			}
+		}
+	}
+
 	bInInjectionPass = true;
-	FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, 0, 0);
+	FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y);
 	bInInjectionPass = false;
 
 	TSharedRef<FSceneViewFamilyContext> ViewFamily = ViewResult.ViewFamily;
@@ -749,14 +881,14 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 		return;
 	}
 
-	// On the first injection render, InjectionViewState has no temporal history (warmup only
-	// renders through the main SceneViewStates). Set bCameraCut to signal the renderer to
-	// initialize temporal effects (eye adaptation, etc.) from scratch instead of reading
+	// On the first injection render for each tile, its per-tile injection view state has no temporal
+	// history (warmup only renders through the main SceneViewStates). Set bCameraCut to signal the
+	// renderer to initialize temporal effects (eye adaptation, etc.) from scratch instead of reading
 	// uninitialized history, which would produce a black frame.
-	if (bFirstInjection)
+	if (!InjectionStatesInitialized.Contains(CurrentTileIndex))
 	{
 		View->bCameraCut = true;
-		bFirstInjection = false;
+		InjectionStatesInitialized.Add(CurrentTileIndex);
 	}
 
 	// Render injection
@@ -773,6 +905,18 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
 		});
 
+	// After submission, if we're paging to system memory, mark the resources for download into system memory.
+	if (ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
+	{
+		if (FSceneViewStateReference* InjectionRef = InjectionViewStates.Find(CurrentTileIndex))
+		{
+			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetReference())
+			{
+				InjectionViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+			}
+		}
+	}
+
 	InjectionExtension.Reset();
 
 	// Build sample state and submit — DOF calls PostRendererSubmission directly (no FIFO queue delay)
@@ -784,17 +928,23 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 		UpdatedTraversalContext.Time.SpatialSampleCount = 1;
 		UpdatedTraversalContext.RenderDataIdentifier = RenderDataIdentifier;
 
+		const bool bHasTiles = (CurrentTileCount.X * CurrentTileCount.Y) > 1;
+		const bool bIsLastTile = (CurrentTileIndex == CurrentTileCount - FIntPoint(1, 1));
+		const FIntPoint OverlappedOffset = FIntPoint(
+			CurrentTileIndex.X * InResolutionInfo.TileSize.X - CurrentTileOverlappedPad.X,
+			CurrentTileIndex.Y * InResolutionInfo.TileSize.Y - CurrentTileOverlappedPad.Y);
+
 		SampleState.TraversalContext = MoveTemp(UpdatedTraversalContext);
 		SampleState.OverscannedResolution = AccumulatorResolution;
 		SampleState.UnpaddedTileSize = InResolutionInfo.TileSize;
 		SampleState.BackbufferResolution = BackbufferResolution;
 		SampleState.AccumulatorResolution = AccumulatorResolution;
 		SampleState.bWriteSampleToDisk = false;
-		SampleState.bRequiresAccumulator = InTimeData.bRequiresAccumulator;
-		SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame;
-		SampleState.OverlappedPad = FIntPoint(0, 0);
-		SampleState.OverlappedOffset = FIntPoint(0, 0);
-		SampleState.OverlappedSubpixelShift = FVector2D(0.5, 0.5);
+		SampleState.bRequiresAccumulator = InTimeData.bRequiresAccumulator || bHasTiles;
+		SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame && bIsLastTile;
+		SampleState.OverlappedPad = CurrentTileOverlappedPad;
+		SampleState.OverlappedOffset = OverlappedOffset;
+		SampleState.OverlappedSubpixelShift = FVector2D(0.5, 0.5); // ADOF does no spatial jitter
 		SampleState.OverscanFraction = CameraInfo.ViewInfo.GetOverscan();
 		SampleState.CropRectangle = InResolutionInfo.AccumulatorResolutionCropRect;
 		SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
@@ -821,10 +971,11 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 
 	PostRendererSubmission(SampleState, InRenderTargetInitParams, Canvas, CameraInfo);
 
-	// Flush render commands so the surface reader captures the injection result before the next frame's aperture
-	// samples reuse the pooled view RT. This serializes game/render threads briefly, but is negligible compared
-	// to the cost of rendering N aperture samples for this frame. The alternative (a dedicated staging RT that
-	// the injection result would be copied to immediately) would avoid the stall at the cost of extra VRAM.
+	// Flush render commands so the surface reader captures this tile's injection result before the next tile's
+	// (or next frame's) aperture samples reuse the pooled view RT. GetOrCreateViewRenderTarget returns the same
+	// pooled RT instance keyed by RenderDataIdentifier, so without this flush the next tile's capture would
+	// overwrite pixels we haven't read back yet. This serializes game/render threads briefly, but is negligible
+	// compared to the cost of rendering N aperture samples per tile.
 	FlushRenderingCommands();
 }
 
