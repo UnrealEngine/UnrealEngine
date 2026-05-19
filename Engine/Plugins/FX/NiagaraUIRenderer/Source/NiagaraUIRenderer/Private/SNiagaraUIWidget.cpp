@@ -37,6 +37,17 @@ void SNiagaraUIWidget::Tick(const FGeometry& AllottedGeometry, const double InCu
 	UNiagaraUIComponent* NiagaraComponent = WeakNiagaraComponent.Get();
 	if (NiagaraComponent)
 	{
+		FNiagaraUIWidgetRenderData WidgetRenderData;
+		WidgetRenderData.bValid				= true;
+		WidgetRenderData.LocalSize			= FVector2f(AllottedGeometry.GetLocalSize());
+		WidgetRenderData.AbsoluteSize		= FVector2f(AllottedGeometry.GetAbsoluteSize());
+		WidgetRenderData.AbsolutePosition	= FVector2f(AllottedGeometry.GetAbsolutePosition());
+		WidgetRenderData.DPIScale			= AllottedGeometry.Scale;
+		WidgetRenderData.ScreenScale		= WorldToScreenScale;
+		WidgetRenderData.ScreenPlane		= WorldToScreenPlane;
+		WidgetRenderData.ScreenOrigin		= FNiagaraUIRenderContext::ComputeScreenOrigin(WidgetRenderData.LocalSize, HorizontalAlignment, VerticalAlignment);
+
+		NiagaraComponent->SetWidgetRenderData(WidgetRenderData);
 		NiagaraComponent->TickComponent(InDeltaTime, ELevelTick::LEVELTICK_All, nullptr);
 	}
 }

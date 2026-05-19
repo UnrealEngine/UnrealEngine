@@ -61,6 +61,8 @@ public:
 	void SetScreenOriginAlignment(EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment);
 	void SetScreenScale(float InScreenScale) { ScreenScale = InScreenScale; }
 
+	static FVector2f ComputeScreenOrigin(const FVector2f& LocalSize, EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment);
+
 protected:
 	const FSlateResourceHandle& GetOrCreateMaterialHandle(const UMaterialInterface* Material) const;
 

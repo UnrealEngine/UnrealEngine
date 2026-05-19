@@ -137,18 +137,23 @@ const FSlateResourceHandle& FNiagaraUIRenderContext::GetOrCreateMaterialHandle(c
 
 void FNiagaraUIRenderContext::SetScreenOriginAlignment(EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment)
 {
-	const FVector2D GeometrySize = AllottedGeometry.GetLocalSize();
+	ScreenOrigin = ComputeScreenOrigin(FVector2f(AllottedGeometry.GetLocalSize()), HorizontalAlignment, VerticalAlignment);
+}
+
+FVector2f FNiagaraUIRenderContext::ComputeScreenOrigin(const FVector2f& LocalSize, EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment)
+{
+	FVector2f Origin = FVector2f::ZeroVector;
 	switch (HorizontalAlignment)
 	{
-		case HAlign_Left:	ScreenOrigin.X = 0.0f; break;
-		case HAlign_Center:	ScreenOrigin.X = float(GeometrySize.X) * 0.5f; break;
-		case HAlign_Right:	ScreenOrigin.X = float(GeometrySize.X); break;
+		case HAlign_Left:	Origin.X = 0.0f;				break;
+		case HAlign_Center:	Origin.X = LocalSize.X * 0.5f;	break;
+		case HAlign_Right:	Origin.X = LocalSize.X;			break;
 	}
-
 	switch (VerticalAlignment)
 	{
-		case VAlign_Top:	ScreenOrigin.Y = 0.0f; break;
-		case VAlign_Center:	ScreenOrigin.Y = float(GeometrySize.Y) * 0.5f; break;
-		case VAlign_Bottom:	ScreenOrigin.Y = float(GeometrySize.Y); break;
+		case VAlign_Top:	Origin.Y = 0.0f;				break;
+		case VAlign_Center:	Origin.Y = LocalSize.Y * 0.5f;	break;
+		case VAlign_Bottom:	Origin.Y = LocalSize.Y;			break;
 	}
+	return Origin;
 }

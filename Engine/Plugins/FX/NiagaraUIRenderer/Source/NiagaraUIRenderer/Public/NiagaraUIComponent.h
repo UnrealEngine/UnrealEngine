@@ -22,9 +22,14 @@ public:
 	// Get the last generated UI render data
 	const FNiagaraUIRenderData* GetRenderData() const;
 
+	// Widget render data stored on tick and can be read during the simulation by data interfaces
+	void SetWidgetRenderData(const FNiagaraUIWidgetRenderData& InWidgetRenderData) { CachedWidgetRenderData = InWidgetRenderData; }
+	const FNiagaraUIWidgetRenderData& GetWidgetRenderData() const { return CachedWidgetRenderData; }
+
 private:
 	void CreateRenderData();
 
 private:
 	TUniquePtr<FNiagaraUIRenderData> RenderData;
+	FNiagaraUIWidgetRenderData CachedWidgetRenderData;
 };

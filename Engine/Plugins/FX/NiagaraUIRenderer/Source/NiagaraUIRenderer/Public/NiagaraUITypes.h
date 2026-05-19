@@ -32,3 +32,15 @@ struct FNiagaraUIRenderData
 	TArray<TUniquePtr<FNiagaraUIRendererRenderData>> RendererRenderDatas;
 };
 
+struct FNiagaraUIWidgetRenderData
+{
+	bool					bValid = false;
+	FVector2f				LocalSize = FVector2f::ZeroVector;
+	FVector2f				AbsoluteSize = FVector2f::ZeroVector;
+	FVector2f				AbsolutePosition = FVector2f::ZeroVector;
+	float					DPIScale = 1.0f;
+	FVector2f				ScreenOrigin = FVector2f::ZeroVector;
+	float					ScreenScale = 1.0f;
+	ENiagaraUIScreenPlane	ScreenPlane = ENiagaraUIScreenPlane::XY;
+};
+
