@@ -76,48 +76,40 @@ void UAbstractSkeletonLabelBinding::PostEditChangeProperty(FPropertyChangedEvent
 	}
 }
 
-bool UAbstractSkeletonLabelBinding::BindBoneToLabel(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName BoneName, const FName Label)
+bool UAbstractSkeletonLabelBinding::BindAttribute(const FUAFLabelReference InLabel, const FName AttributeName)
 {
-	if (!IsLabelBound(InCollection, Label))
-	{
-		Modify();
-		
-		FAbstractSkeleton_LabelBinding& NewBinding = LabelBindings.AddDefaulted_GetRef();
-		NewBinding.BoneName = BoneName;
-		NewBinding.Label = Label;
-		NewBinding.SourceCollection = InCollection;
-
-		OnBindingsChanged();
-		
-		return true;
-	}
-	else
+	if (IsLabelBound(InLabel))
 	{
 		return false;
 	}
+	
+	Modify();
+	
+	FAbstractSkeleton_LabelBinding& NewBinding = LabelBindings.AddDefaulted_GetRef();
+	NewBinding.AttributeName = AttributeName;
+	NewBinding.Label = InLabel;
+
+	OnBindingsChanged();
+	
+	return true;
 }
 
-bool UAbstractSkeletonLabelBinding::UnbindBoneFromLabel(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName BoneName, const FName Label)
+bool UAbstractSkeletonLabelBinding::UnbindAttribute(const FUAFLabelReference InLabel)
 {
-	if (IsLabelBound(InCollection, Label))
+	if (!IsLabelBound(InLabel))
 	{
-		Modify();
-		
-		const int32 BindingIndex = LabelBindings.IndexOfByPredicate([&](const FAbstractSkeleton_LabelBinding& Binding)
-		{
-			return Binding.SourceCollection == InCollection && Binding.BoneName == BoneName && Binding.Label == Label;
-		});
-
-		if (ensure(BindingIndex != INDEX_NONE))
-		{
-			LabelBindings.RemoveAt(BindingIndex);
-			OnBindingsChanged();
-			
-			return true;
-		}
+		return false;
 	}
+	
+	Modify();
+	
+	int32 BindingIndex = FindBindingIndex(InLabel);
+	check(BindingIndex != INDEX_NONE);
 
-	return false;
+	LabelBindings.RemoveAt(BindingIndex);
+	OnBindingsChanged();
+	
+	return true;
 }
 
 bool UAbstractSkeletonLabelBinding::AddLabelCollection(const TNonNullPtr<UAbstractSkeletonLabelCollection> InCollection)
@@ -157,12 +149,14 @@ bool UAbstractSkeletonLabelBinding::RemoveLabelCollection(const TNonNullPtr<UAbs
 
 	LabelBindings.RemoveAll([InCollection](const FAbstractSkeleton_LabelBinding& InBinding)
 	{
-		return InBinding.SourceCollection == InCollection;
+		return InBinding.Label.LabelCollection == InCollection.Get();
 	});
 
 	OnBindingsChanged();
 	return true;
 }
+
+#endif // WITH_EDITOR
 
 bool UAbstractSkeletonLabelBinding::SetSkeleton(const TObjectPtr<USkeleton> InSkeleton)
 {
@@ -186,24 +180,12 @@ bool UAbstractSkeletonLabelBinding::SetSkeleton(const TObjectPtr<USkeleton> InSk
 	return true;
 }
 
-#endif // WITH_EDITOR
-
-bool UAbstractSkeletonLabelBinding::IsLabelBound(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName LabelName) const
+bool UAbstractSkeletonLabelBinding::IsLabelBound(const FUAFLabelReference InLabel) const
 {
 	return LabelBindings.ContainsByPredicate([&](const FAbstractSkeleton_LabelBinding& Binding)
 	{
-		return Binding.SourceCollection == InCollection && Binding.Label == LabelName;
+		return Binding.Label == InLabel;
 	});
-}
-
-FName UAbstractSkeletonLabelBinding::GetLabelBinding(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName LabelName) const
-{
-	const int32 BindingIndex = LabelBindings.IndexOfByPredicate([&](const FAbstractSkeleton_LabelBinding& Binding)
-		{
-			return Binding.SourceCollection == InCollection && Binding.Label == LabelName;
-		});
-	
-	return BindingIndex == INDEX_NONE ? NAME_None : LabelBindings[BindingIndex].BoneName;
 }
 
 TConstArrayView<FAbstractSkeleton_LabelBinding> UAbstractSkeletonLabelBinding::GetLabelBindings() const
@@ -309,6 +291,24 @@ void UAbstractSkeletonLabelBinding::OnBindingsChanged() const
 #endif
 }
 
+TOptional<FAbstractSkeleton_LabelBinding> UAbstractSkeletonLabelBinding::FindBinding(const FUAFLabelReference InLabel) const
+{
+	const FAbstractSkeleton_LabelBinding* Binding = LabelBindings.FindByPredicate([InLabel](const FAbstractSkeleton_LabelBinding& Binding)
+	{
+		return Binding.Label == InLabel;
+	});
+	
+	return Binding ? TOptional<FAbstractSkeleton_LabelBinding>(*Binding) : NullOpt;
+}
+
+int32 UAbstractSkeletonLabelBinding::FindBindingIndex(const FUAFLabelReference InLabel)
+{
+	return LabelBindings.IndexOfByPredicate([InLabel](const FAbstractSkeleton_LabelBinding& Binding)
+	{
+		return Binding.Label == InLabel;
+	});
+}
+
 #if WITH_EDITOR
 
 void UAbstractSkeletonLabelBinding::OnSkeletonChanged() const
@@ -321,7 +321,7 @@ void UAbstractSkeletonLabelBinding::FilterOrphanedBindings()
 {
 	LabelBindings.RemoveAll([](const FAbstractSkeleton_LabelBinding& Binding)
 		{
-			return !Binding.SourceCollection || !Binding.SourceCollection->HasLabel(Binding.Label);
+			return !Binding.Label.LabelCollection.IsValid() || !Binding.Label.LabelCollection->HasLabel(Binding.Label.LabelGuid);
 		});
 	
 	OnBindingsChanged();

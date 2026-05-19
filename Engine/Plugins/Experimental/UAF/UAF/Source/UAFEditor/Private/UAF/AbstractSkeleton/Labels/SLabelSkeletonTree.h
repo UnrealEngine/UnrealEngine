@@ -22,19 +22,13 @@ namespace UE::UAF::Editor
 	public:
 		struct FTreeItem
 		{
-			struct FBindings
-			{
-				TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
-				FName Label;
-			};
-
 			FName BoneName;
 			TArray<TSharedPtr<FTreeItem>> Children;
-			TArray<FBindings> AssignedLabels;
+			TArray<FUAFLabelReference> AssignedLabels;
 		};
 		
 		using FTreeItemPtr = TSharedPtr<FTreeItem>;
-		using FLabelHyperlinkClickedDelegate = TDelegate<void(TNonNullPtr<const UAbstractSkeletonLabelCollection>, FName)>;
+		using FLabelHyperlinkClickedDelegate = TDelegate<void(FUAFLabelReference)>;
 		
 		SLATE_BEGIN_ARGS(SLabelSkeletonTree) {}
 			SLATE_EVENT(FSimpleDelegate, OnBoneSelected)

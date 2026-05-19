@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
@@ -20,7 +22,7 @@ namespace UE::UAF::Editor
 	class SLabelBinding : public SCompoundWidget
 	{
 	public:
-		using FLabelHyperlinkClickedDelegate = TDelegate<void(TNonNullPtr<const UAbstractSkeletonLabelCollection>, FName)>;
+		using FLabelHyperlinkClickedDelegate = TDelegate<void(FUAFLabelReference)>;
 		
 		SLATE_BEGIN_ARGS(SLabelBinding) {}
 			SLATE_EVENT(FLabelHyperlinkClickedDelegate, OnHyperlinkLabel)
@@ -35,7 +37,6 @@ namespace UE::UAF::Editor
 			virtual void OnRemove(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding) = 0;
 		};
 
-
 		using FTreeItemPtr = TSharedPtr<ITreeItem>;
 
 		struct FTreeItem_LabelBinding : public ITreeItem
@@ -46,9 +47,7 @@ namespace UE::UAF::Editor
 			virtual bool GenerateContextMenu(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, FMenuBuilder& Menu) override;
 			virtual void OnRemove(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding) override;
 
-			FName Label;
-			FName BoneName;
-			TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
+			FAbstractSkeleton_LabelBinding Binding;
 		};
 
 		struct FTreeItem_LabelCollection : public ITreeItem
@@ -68,7 +67,7 @@ namespace UE::UAF::Editor
 
 		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InSetBinding);
 
-		void ScrollToLabel(const TObjectPtr<const UAbstractSkeletonLabelCollection> InLabelCollection, const FName InLabel);
+		void ScrollToLabel(const FUAFLabelReference InLabel);
 
 	private:
 		void RepopulateTreeData();

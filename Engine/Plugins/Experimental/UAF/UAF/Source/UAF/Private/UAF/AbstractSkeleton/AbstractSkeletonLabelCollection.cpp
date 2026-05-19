@@ -2,9 +2,76 @@
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 
+#include "UAF/Attributes/EngineAttributes.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonLabelCollection)
 
+void FUAFLabelGuid::Regenerate()
+{
+	Guid = FGuid::NewGuid();
+}
+
+bool FUAFLabelGuid::IsValid() const
+{
+	return Guid.IsValid();
+}
+
+bool FUAFLabel::Serialize(FArchive& Ar)
+{
+	FUAFLabelGuid::StaticStruct()->SerializeItem(Ar, &Guid, nullptr);
+	Ar << Label;
+	Ar << TypePath;
+
+	if (Ar.IsLoading())
+	{			
+		TypeStruct = Cast<UScriptStruct>(TypePath.ResolveObject());
+	}
+
+	return true;
+}
+
+FSoftObjectPath FUAFLabel::GetTypePath() const
+{
+	return TypePath;
+}
+
+TObjectPtr<const UScriptStruct> FUAFLabel::GetTypeStruct() const
+{
+	return TypeStruct;
+}
+
+void FUAFLabel::SetType(const UScriptStruct* InType)
+{
+	TypeStruct = InType;
+	TypePath = InType ? FSoftObjectPath(InType) : FSoftObjectPath();
+}
+
 #if WITH_EDITOR
+
+void UAbstractSkeletonLabelCollection::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	if (!Labels_DEPRECATED.IsEmpty())
+	{
+		check(TypedLabels.IsEmpty());
+		for (FName OldLabel : Labels_DEPRECATED)
+		{
+			FUAFLabel NewLabel;
+			NewLabel.Label = OldLabel;
+			NewLabel.Guid.Regenerate();
+			// We didn't have typed labels before so we have a make up a type to assign to old labels.
+			NewLabel.SetType(FBoneTransformAnimationAttribute::StaticStruct());
+
+			TypedLabels.Add(NewLabel);
+		}
+
+		Labels_DEPRECATED.Empty();
+		(void)MarkPackageDirty();
+	}
+#endif
+}
 
 void UAbstractSkeletonLabelCollection::PostEditUndo()
 {
@@ -13,7 +80,22 @@ void UAbstractSkeletonLabelCollection::PostEditUndo()
 	OnLabelsChanged();
 }
 
-bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel)
+void UAbstractSkeletonLabelCollection::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	
+#if WITH_EDITOR
+	if (!bDuplicateForPIE)
+	{
+		for (FUAFLabel& Label : TypedLabels)
+		{
+			Label.Guid.Regenerate();
+		}
+	}
+#endif
+}
+
+bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel, TNonNullPtr<const UScriptStruct> InType)
 {
 	if (HasLabel(InLabel))
 	{
@@ -21,13 +103,19 @@ bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel)
 	}
 
 	Modify();
-	Labels.Add(InLabel);
+	
+	FUAFLabel NewLabel;
+	NewLabel.Label = InLabel;
+	NewLabel.Guid.Regenerate();
+	NewLabel.SetType(InType);
+	
+	TypedLabels.Add(NewLabel);
 	OnLabelsChanged();
 	
 	return true;
 }
 
-bool UAbstractSkeletonLabelCollection::MoveLabelBefore(const FName LabelToInsert, const FName ExistingLabel)
+bool UAbstractSkeletonLabelCollection::MoveLabelBefore(const FUAFLabelGuid LabelToMove, const FUAFLabelGuid ExistingLabel)
 {
 	if (!HasLabel(ExistingLabel))
 	{
@@ -35,15 +123,20 @@ bool UAbstractSkeletonLabelCollection::MoveLabelBefore(const FName LabelToInsert
 	}
 
 	Modify();
-	Labels.Remove(LabelToInsert);
-	const int32 ExistingLabelIndex = Labels.IndexOfByKey(ExistingLabel);
-	Labels.Insert(LabelToInsert, ExistingLabelIndex);
+	
+	int32 MovingLabelIndex = FindLabelIndex(LabelToMove);
+	FUAFLabel MovingLabel = TypedLabels[MovingLabelIndex];
+	TypedLabels.RemoveAt(FindLabelIndex(LabelToMove));
+	
+	const int32 ExistingLabelIndex = FindLabelIndex(ExistingLabel);
+	TypedLabels.Insert(MovingLabel, ExistingLabelIndex);
+	
 	OnLabelsChanged();
 
 	return true;
 }
 
-bool UAbstractSkeletonLabelCollection::MoveLabelAfter(const FName LabelToInsert, const FName ExistingLabel)
+bool UAbstractSkeletonLabelCollection::MoveLabelAfter(const FUAFLabelGuid LabelToMove, const FUAFLabelGuid ExistingLabel)
 {
 	if (!HasLabel(ExistingLabel))
 	{
@@ -51,18 +144,23 @@ bool UAbstractSkeletonLabelCollection::MoveLabelAfter(const FName LabelToInsert,
 	}
 
 	Modify();
-	Labels.Remove(LabelToInsert);
-	const int32 ExistingLabelIndex = Labels.IndexOfByKey(ExistingLabel);
-	Labels.Insert(LabelToInsert, ExistingLabelIndex + 1);
+	
+	int32 MovingLabelIndex = FindLabelIndex(LabelToMove);
+    FUAFLabel MovingLabel = TypedLabels[MovingLabelIndex];
+    TypedLabels.RemoveAt(FindLabelIndex(LabelToMove));
+	
+	const int32 ExistingLabelIndex = FindLabelIndex(ExistingLabel);
+	TypedLabels.Insert(MovingLabel, ExistingLabelIndex + 1);
+	
 	OnLabelsChanged();
 
 	return true;
 }
 
-bool UAbstractSkeletonLabelCollection::SwapLabels(const FName LabelA, const FName LabelB)
+bool UAbstractSkeletonLabelCollection::SwapLabels(const FUAFLabelGuid LabelA, const FUAFLabelGuid LabelB)
 {
-	const int32 LabelAIndex = Labels.IndexOfByKey(LabelA);
-	const int32 LabelBIndex = Labels.IndexOfByKey(LabelB);
+	const int32 LabelAIndex = FindLabelIndex(LabelA);
+	const int32 LabelBIndex = FindLabelIndex(LabelB);
 
 	if (LabelAIndex == INDEX_NONE || LabelBIndex == INDEX_NONE)
 	{
@@ -70,15 +168,15 @@ bool UAbstractSkeletonLabelCollection::SwapLabels(const FName LabelA, const FNam
 	}
 
 	Modify();
-	Labels.Swap(LabelAIndex, LabelBIndex);
+	TypedLabels.Swap(LabelAIndex, LabelBIndex);
 	OnLabelsChanged();
 
 	return true;
 }
 
-bool UAbstractSkeletonLabelCollection::RenameLabel(const FName OldLabel, const FName NewLabel)
+bool UAbstractSkeletonLabelCollection::RenameLabel(const FUAFLabelGuid Label, const FName NewLabel)
 {
-	const int32 OldLabelIndex = Labels.IndexOfByKey(OldLabel);
+	const int32 OldLabelIndex = FindLabelIndex(Label);
 	if (OldLabelIndex == INDEX_NONE)
 	{
 		return false;
@@ -90,23 +188,39 @@ bool UAbstractSkeletonLabelCollection::RenameLabel(const FName OldLabel, const F
 	}
 
 	Modify();
-	Labels[OldLabelIndex] = NewLabel;
+	TypedLabels[OldLabelIndex].Label = NewLabel;
 	OnLabelsChanged();
 
 	return true;
 }
 
-bool UAbstractSkeletonLabelCollection::RemoveLabel(const FName InLabel)
+bool UAbstractSkeletonLabelCollection::RemoveLabel(const FUAFLabelGuid InLabelGuid)
 {
-	if (!HasLabel(InLabel))
+	const int32 LabelIndex = FindLabelIndex(InLabelGuid);
+	if (LabelIndex == INDEX_NONE)
 	{
 		return false;
 	}
 	
 	Modify();
-	Labels.Remove(InLabel);
+	TypedLabels.RemoveAt(LabelIndex);
 	OnLabelsChanged();
 	
+	return true;
+}
+
+bool UAbstractSkeletonLabelCollection::SetLabelType(const FUAFLabelGuid Label, const UScriptStruct* NewType)
+{
+	const int32 OldLabelIndex = FindLabelIndex(Label);
+	if (OldLabelIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	
+	Modify();
+	TypedLabels[OldLabelIndex].SetType(NewType);
+	OnLabelsChanged();
+
 	return true;
 }
 
@@ -122,14 +236,53 @@ bool UAbstractSkeletonLabelCollection::UnregisterOnLabelsChanged(const FDelegate
 
 #endif // WITH_EDITOR
 
-bool UAbstractSkeletonLabelCollection::HasLabel(const FName InLabel) const
+FName UAbstractSkeletonLabelCollection::FindLabelName(const FUAFLabelGuid InLabelGuid) const
 {
-	return Labels.Contains(InLabel);
+	int32 LabelIndex = FindLabelIndex(InLabelGuid);
+	return LabelIndex == INDEX_NONE ? NAME_None : TypedLabels[LabelIndex].Label;
 }
 
-TConstArrayView<FName> UAbstractSkeletonLabelCollection::GetLabels() const
+const UScriptStruct* UAbstractSkeletonLabelCollection::FindLabelType(const FUAFLabelGuid InLabelGuid) const
 {
-	return Labels;
+	int32 LabelIndex = FindLabelIndex(InLabelGuid);
+	return LabelIndex == INDEX_NONE ? nullptr : TypedLabels[LabelIndex].GetTypeStruct();
+}
+
+bool UAbstractSkeletonLabelCollection::HasLabel(FUAFLabelGuid InLabelGuid) const
+{
+	return TypedLabels.ContainsByPredicate([InLabelGuid](const FUAFLabel& LabelIt)
+	{
+		return LabelIt.Guid == InLabelGuid;
+	});
+}
+
+bool UAbstractSkeletonLabelCollection::HasLabel(FName InLabelName) const
+{
+	return TypedLabels.ContainsByPredicate([InLabelName](const FUAFLabel& LabelIt)
+	{
+		return LabelIt.Label == InLabelName;
+	});
+}
+
+TConstArrayView<FUAFLabel> UAbstractSkeletonLabelCollection::GetLabels() const
+{
+	return TypedLabels;
+}
+
+int32 UAbstractSkeletonLabelCollection::FindLabelIndex(FUAFLabelGuid InLabelGuid) const
+{
+	return TypedLabels.IndexOfByPredicate([InLabelGuid](const FUAFLabel& LabelIt)
+	{
+		return LabelIt.Guid == InLabelGuid;
+	});
+}
+
+int32 UAbstractSkeletonLabelCollection::FindLabelIndex(FName InLabelName) const
+{
+	return TypedLabels.IndexOfByPredicate([InLabelName](const FUAFLabel& LabelIt)
+	{
+		return LabelIt.Label == InLabelName;
+	});
 }
 
 void UAbstractSkeletonLabelCollection::OnLabelsChanged() const

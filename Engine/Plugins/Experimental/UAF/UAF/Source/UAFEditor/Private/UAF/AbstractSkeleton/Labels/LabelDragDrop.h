@@ -4,8 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
-
-class UAbstractSkeletonLabelCollection;
+#include "UAF/AbstractSkeleton/LabelReference.h"
 
 namespace UE::UAF::Editor
 {
@@ -14,10 +13,9 @@ namespace UE::UAF::Editor
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FLabelDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FLabelDragDropOp> New(const TWeakObjectPtr<const UAbstractSkeletonLabelCollection> InLabelCollection, const FName InLabel)
+		static TSharedRef<FLabelDragDropOp> New(FUAFLabelReference InLabel)
 		{
 			TSharedRef<FLabelDragDropOp> Operation = MakeShared<FLabelDragDropOp>();
-			Operation->LabelCollection = InLabelCollection;
 			Operation->Label = InLabel;
 
 			Operation->Construct();
@@ -32,11 +30,10 @@ namespace UE::UAF::Editor
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 				[
 					SNew(STextBlock)
-						.Text(FText::FromName(Label))
+						.Text(FText::FromName(Label.FindName()))
 				];
 		}
 
-		TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
-		FName Label;
+		FUAFLabelReference Label;
 	};
 }

@@ -2,14 +2,17 @@
 
 #include "UAF/AbstractSkeleton/Labels/SLabelCollection.h"
 
+#include "PropertyCustomizationHelpers.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "SPositiveActionButton.h"
+#include "Animation/BuiltInAttributeTypes.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -17,10 +20,10 @@
 
 namespace UE::UAF::Editor
 {
-	class FLabelCollectionDragDropOp : public FDecoratedDragDropOp
+	class FLabelCollectionLabelDragDropOp : public FDecoratedDragDropOp
 	{
 	public:
-		DRAG_DROP_OPERATOR_TYPE(FLabelCollectionDragDropOp, FDecoratedDragDropOp)
+		DRAG_DROP_OPERATOR_TYPE(FLabelCollectionLabelDragDropOp, FDecoratedDragDropOp)
 
 		enum class EAction
 		{
@@ -30,9 +33,9 @@ namespace UE::UAF::Editor
 			MoveLabelBelow
 		};
 
-		static TSharedRef<FLabelCollectionDragDropOp> New(const FName InLabel)
+		static TSharedRef<FLabelCollectionLabelDragDropOp> New(const FUAFLabelReference InLabel)
 		{
-			TSharedRef<FLabelCollectionDragDropOp> Operation = MakeShared<FLabelCollectionDragDropOp>();
+			TSharedRef<FLabelCollectionLabelDragDropOp> Operation = MakeShared<FLabelCollectionLabelDragDropOp>();
 			Operation->Label = InLabel;
 			Operation->Construct();
 
@@ -57,7 +60,7 @@ namespace UE::UAF::Editor
 						SNew(STextBlock)
 							.Text_Lambda([this]()
 							{
-								return FText::FromName(Label);
+								return FText::FromName(Label.FindName());
 							})
 					]
 				];
@@ -77,7 +80,7 @@ namespace UE::UAF::Editor
 							.DecoratorStyleSet(&FAppStyle::Get())
 							.Text_Lambda([this]()
 								{
-									return FText::Format(LOCTEXT("SwapLabels", "Swap <RichTextBlock.Bold>{0}</> with <RichTextBlock.Bold>{1}</>"), FText::FromName(Label), ActionLabel);
+									return FText::Format(LOCTEXT("SwapLabels", "Swap <RichTextBlock.Bold>{0}</> with <RichTextBlock.Bold>{1}</>"), FText::FromName(Label.FindName()), ActionLabel);
 								})
 					]
 				];
@@ -97,7 +100,7 @@ namespace UE::UAF::Editor
 							.DecoratorStyleSet(&FAppStyle::Get())
 							.Text_Lambda([this]()
 								{
-									return FText::Format(LOCTEXT("MoveAbove", "Move <RichTextBlock.Bold>{0}</> above <RichTextBlock.Bold>{1}</>"), FText::FromName(Label), ActionLabel);
+									return FText::Format(LOCTEXT("MoveAbove", "Move <RichTextBlock.Bold>{0}</> above <RichTextBlock.Bold>{1}</>"), FText::FromName(Label.FindName()), ActionLabel);
 								})
 					]
 				];
@@ -118,7 +121,7 @@ namespace UE::UAF::Editor
 							.DecoratorStyleSet(&FAppStyle::Get())
 							.Text_Lambda([this]()
 								{
-									return FText::Format(LOCTEXT("MoveBelow", "Move <RichTextBlock.Bold>{0}</> below <RichTextBlock.Bold>{1}</>"), FText::FromName(Label), ActionLabel);
+									return FText::Format(LOCTEXT("MoveBelow", "Move <RichTextBlock.Bold>{0}</> below <RichTextBlock.Bold>{1}</>"), FText::FromName(Label.FindName()), ActionLabel);
 								})
 					]
 				];
@@ -147,8 +150,179 @@ namespace UE::UAF::Editor
 		EAction Action = EAction::None;
 		
 		FText ActionLabel;
+	
+		FUAFLabelReference Label;
+	};
 
-		FName Label;
+	class SLabelCollectionRow : public SMultiColumnTableRow<SLabelCollection::FListItemPtr>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SLabelCollectionRow) {}
+			SLATE_ARGUMENT(SLabelCollection::FListItemPtr, Item)
+			SLATE_ATTRIBUTE(FText, FilterText)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView)
+		{
+			Item = InArgs._Item;
+			FilterText = InArgs._FilterText;
+
+			SMultiColumnTableRow<SLabelCollection::FListItemPtr>::Construct(
+				SMultiColumnTableRow<SLabelCollection::FListItemPtr>::FArguments()
+				.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
+				.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+				{
+					const TSharedPtr<FLabelCollectionLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionLabelDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						DragDropOp->ClearAction();
+					}
+				})
+				.OnDragDetected_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+				{
+					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+					{
+						const TSharedRef<FLabelCollectionLabelDragDropOp> DragDropOp = FLabelCollectionLabelDragDropOp::New(Item->Label);
+						return FReply::Handled().BeginDragDrop(DragDropOp);
+					}
+
+					return FReply::Unhandled();
+				})
+				.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, SLabelCollection::FListItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
+				{
+					using namespace UE::UAF;
+
+					TOptional<EItemDropZone> ReturnedDropZone;
+
+					const TSharedPtr<FLabelCollectionLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionLabelDragDropOp>();
+					if (DragDropOp.IsValid() && DragDropOp->Label != TargetTreeItem->Label)
+					{
+						if (DropZone == EItemDropZone::OntoItem)
+						{
+							DragDropOp->SetAction(FLabelCollectionLabelDragDropOp::EAction::SwapLabels, FText::FromName(TargetTreeItem->Label.FindName()));
+						}
+						else if (DropZone == EItemDropZone::AboveItem)
+						{
+							DragDropOp->SetAction(FLabelCollectionLabelDragDropOp::EAction::MoveLabelAbove, FText::FromName(TargetTreeItem->Label.FindName()));
+						}
+						else if (DropZone == EItemDropZone::BelowItem)
+						{
+							DragDropOp->SetAction(FLabelCollectionLabelDragDropOp::EAction::MoveLabelBelow, FText::FromName(TargetTreeItem->Label.FindName()));
+						}
+						
+						ReturnedDropZone = DropZone;
+					}
+
+					return ReturnedDropZone;
+				})
+				.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, SLabelCollection::FListItemPtr TargetTreeItem) -> FReply
+				{
+					const TSharedPtr<FLabelCollectionLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionLabelDragDropOp>();
+					if (DragDropOp.IsValid())
+					{
+						const FScopedTransaction Transaction(LOCTEXT("MoveLabel", "Move Label"));
+
+						if (DropZone == EItemDropZone::OntoItem)
+						{
+							Item->Label.LabelCollection->SwapLabels(DragDropOp->Label.LabelGuid, TargetTreeItem->Label.LabelGuid);
+						}
+						else if (DropZone == EItemDropZone::BelowItem)
+						{
+							Item->Label.LabelCollection->MoveLabelAfter(DragDropOp->Label.LabelGuid, TargetTreeItem->Label.LabelGuid);
+						}
+						else
+						{
+							Item->Label.LabelCollection->MoveLabelBefore(DragDropOp->Label.LabelGuid, TargetTreeItem->Label.LabelGuid);
+						}
+
+						return FReply::Handled();
+					}
+
+					return FReply::Unhandled();
+				}),
+			OwnerTableView);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+		{
+			if (ColumnName == "Labels")
+			{
+				Item->OnRequestRename = SLabelCollection::FListItem::FOnRequestRename::CreateLambda([this]()
+                {
+					InlineWidget->EnterEditingMode();
+                });
+
+				return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(3.0f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Tag"))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.AutoWidth()
+				.Padding(3.0f)
+				[
+					SAssignNew(InlineWidget, SInlineEditableTextBlock)
+					.HighlightText(FilterText)
+					.Text(FText::FromName(Item->Label.FindName()))
+					.OnVerifyTextChanged_Lambda([this](const FText& InText, FText& OutErrorMessage)
+					{
+						const FName NewName = FName(InText.ToString());
+
+						if (Item->Label.FindName() == NewName)
+						{
+							return true;
+						}
+
+						check(Item->CanRenameTo.IsBound());
+						if (Item->CanRenameTo.Execute(Item->Label, NewName))
+						{
+							return true;
+						}
+						else
+						{
+							OutErrorMessage = LOCTEXT("SetNameTaken", "Name already taken");
+							return false;
+						}
+					})
+					.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type CommitInfo)
+					{
+						const FName NewName = FName(InText.ToString());
+
+						Item->OnRenamed.ExecuteIfBound(Item->Label, NewName);
+					})
+				];
+			}
+			else
+			{
+				return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(2, 2)
+				[
+					SNew(SStructPropertyEntryBox)
+					.AllowNone(false)
+					.SelectedStruct_Lambda([this]()
+					{
+						return Item->Label.FindType();
+					})
+					.OnSetStruct_Lambda([this](const UScriptStruct* InNewAttributeType)
+					{
+						Item->OnTypeChanged.ExecuteIfBound(Item->Label, InNewAttributeType);
+					})
+				];
+			}
+		}
+		
+	private:
+		SLabelCollection::FListItemPtr Item;
+		TSharedPtr<SInlineEditableTextBlock> InlineWidget;
+		TAttribute<FText> FilterText;
 	};
 
 	SLabelCollection::~SLabelCollection()
@@ -211,9 +385,12 @@ namespace UE::UAF::Editor
 						.HeaderRow
 						(
 							SNew(SHeaderRow)
-								+ SHeaderRow::Column(FName("Labels"))
-								.FillWidth(0.5f)
-								.DefaultLabel(LOCTEXT("ListView_Header", "Labels"))
+							+ SHeaderRow::Column(FName("Labels"))
+							.FillWidth(0.5f)
+							.DefaultLabel(LOCTEXT("Header_Label", "Labels"))
+							+ SHeaderRow::Column(FName("Type"))
+							.FillWidth(0.5f)
+							.DefaultLabel(LOCTEXT("Header_Type", "Type"))
 						)
 				]
 		];
@@ -243,133 +420,12 @@ namespace UE::UAF::Editor
 
 	TSharedRef<ITableRow> SLabelCollection::ListView_OnGenerateRow(FListItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		TSharedPtr<SInlineEditableTextBlock> InlineWidget;
-
-		TSharedRef<STableRow<FListItemPtr>> RowWidget = SNew(STableRow<FListItemPtr>, OwnerTable)
-			.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
-			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
-			{
-				const TSharedPtr<FLabelCollectionDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionDragDropOp>();
-				if (DragDropOp.IsValid())
-				{
-					DragDropOp->ClearAction();
-				}
-			})
-			.OnDragDetected_Lambda([InItem](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-				{
-					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-					{
-						const TSharedRef<FLabelCollectionDragDropOp> DragDropOp = FLabelCollectionDragDropOp::New(InItem->Label);
-						return FReply::Handled().BeginDragDrop(DragDropOp);
-					}
-
-					return FReply::Unhandled();
-				})
-			.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FListItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
-				{
-					using namespace UE::UAF;
-
-					TOptional<EItemDropZone> ReturnedDropZone;
-
-					const TSharedPtr<FLabelCollectionDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionDragDropOp>();
-					if (DragDropOp.IsValid() && DragDropOp->Label != TargetTreeItem->Label)
-					{
-						if (DropZone == EItemDropZone::OntoItem)
-						{
-							DragDropOp->SetAction(FLabelCollectionDragDropOp::EAction::SwapLabels, FText::FromName(TargetTreeItem->Label));
-						}
-						else if (DropZone == EItemDropZone::AboveItem)
-						{
-							DragDropOp->SetAction(FLabelCollectionDragDropOp::EAction::MoveLabelAbove, FText::FromName(TargetTreeItem->Label));
-						}
-						else if (DropZone == EItemDropZone::BelowItem)
-						{
-							DragDropOp->SetAction(FLabelCollectionDragDropOp::EAction::MoveLabelBelow, FText::FromName(TargetTreeItem->Label));
-						}
-						
-						ReturnedDropZone = DropZone;
-					}
-
-					return ReturnedDropZone;
-				})
-			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FListItemPtr TargetTreeItem) -> FReply
-				{
-					const TSharedPtr<FLabelCollectionDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelCollectionDragDropOp>();
-					if (DragDropOp.IsValid())
-					{
-						const FScopedTransaction Transaction(LOCTEXT("MoveLabel", "Move Label"));
-
-						if (DropZone == EItemDropZone::OntoItem)
-						{
-							LabelCollection->SwapLabels(DragDropOp->Label, TargetTreeItem->Label);
-						}
-						else if (DropZone == EItemDropZone::BelowItem)
-						{
-							LabelCollection->MoveLabelAfter(DragDropOp->Label, TargetTreeItem->Label);
-						}
-						else
-						{
-							LabelCollection->MoveLabelBefore(DragDropOp->Label, TargetTreeItem->Label);
-						}
-
-						return FReply::Handled();
-					}
-
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(3.0f)
-					[
-						SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.Tag"))
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0)
-					.AutoWidth()
-					.Padding(3.0f)
-					[
-						SAssignNew(InlineWidget, SInlineEditableTextBlock)
-							.HighlightText_Lambda([this]() { return SearchText; })
-							.Text(FText::FromName(InItem->Label))
-							.OnVerifyTextChanged_Lambda([InItem](const FText& InText, FText& OutErrorMessage)
-								{
-									const FName OldName = InItem->Label;
-									const FName NewName = FName(InText.ToString());
-
-									if (InItem->Label == NewName)
-									{
-										return true;
-									}
-
-									check(InItem->CanRenameTo.IsBound());
-									if (InItem->CanRenameTo.Execute(OldName, NewName))
-									{
-										return true;
-									}
-									else
-									{
-										OutErrorMessage = LOCTEXT("SetNameTaken", "Name already taken");
-										return false;
-									}
-								})
-							.OnTextCommitted_Lambda([InItem](const FText& InText, ETextCommit::Type CommitInfo)
-								{
-									const FName OldName = InItem->Label;
-									const FName NewName = FName(InText.ToString());
-
-									InItem->OnRenamed.ExecuteIfBound(OldName, NewName);
-								})
-					]
-
-			];
-
-		InItem->OnRequestRename.BindSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
-
-		return RowWidget;
+		return SNew(SLabelCollectionRow, OwnerTable)
+		.Item(InItem)
+		.FilterText_Lambda([this]()
+		{
+			return SearchText;
+		});
 	}
 
 	TSharedPtr<SWidget> SLabelCollection::ListView_OnContextMenuOpening()
@@ -426,14 +482,14 @@ namespace UE::UAF::Editor
 			LabelName = FName(FText::Format(DefaultLabelFormat, Suffix).ToString());
 		}
 
-		const bool bSuccess = LabelCollection->AddLabel(LabelName);
+		const bool bSuccess = LabelCollection->AddLabel(LabelName, FFloatAnimationAttribute::StaticStruct());
 		check(bSuccess);
 
 		RepopulateListData();
 
 		const FListItemPtr* const LabelItem = ListItems.FindByPredicate([LabelName](const FListItemPtr& InItem)
 		{
-			return InItem->Label == LabelName;
+			return InItem->Label.FindName() == LabelName;
 		});
 		check(LabelItem);
 
@@ -461,9 +517,7 @@ namespace UE::UAF::Editor
 			const FScopedTransaction Transaction(LOCTEXT("RemoveLabel", "Remove Label"));
 			LabelCollection->Modify();
 
-			const FName LabelToRemove = SelectedItems[0]->Label;
-
-			const bool bSuccess = LabelCollection->RemoveLabel(LabelToRemove);
+			const bool bSuccess = LabelCollection->RemoveLabel(SelectedItems[0]->Label.LabelGuid);
 			check(bSuccess);
 		
 			RepopulateListData();
@@ -474,12 +528,13 @@ namespace UE::UAF::Editor
 	{
 		ListItems.Reset();
 
-		for (const FName& Label : LabelCollection->GetLabels())
+		for (const FUAFLabel& Label : LabelCollection->GetLabels())
 		{
 			FListItemPtr LabelItem = MakeShared<FListItem>();
-			LabelItem->Label = Label;
+			LabelItem->Label = FUAFLabelReference(LabelCollection, Label.Guid);
 			LabelItem->OnRenamed = FListItem::FOnRenamed::CreateSP(this, &SLabelCollection::HandleItemRenamed);
 			LabelItem->CanRenameTo = FListItem::FCanRenameTo::CreateSP(this, &SLabelCollection::CanRenameItem);
+			LabelItem->OnTypeChanged = TDelegate<void(const FUAFLabelReference, const UScriptStruct*)>::CreateSP(this, &SLabelCollection::HandleChangeLabelType);
 
 			ListItems.Add(MoveTemp(LabelItem));
 		}
@@ -503,18 +558,23 @@ namespace UE::UAF::Editor
 		);
 	}
 
-	void SLabelCollection::HandleItemRenamed(const FName OldLabel, const FName NewLabel)
+	void SLabelCollection::HandleItemRenamed(const FUAFLabelReference InLabel, const FName NewLabel)
 	{
-		if (NewLabel != OldLabel)
+		if (InLabel.FindName() != NewLabel)
 		{
-			const bool bSuccess = LabelCollection->RenameLabel(OldLabel, NewLabel);
+			const bool bSuccess = LabelCollection->RenameLabel(InLabel.LabelGuid, NewLabel);
 			check(bSuccess);
 		}
 	}
 
-	bool SLabelCollection::CanRenameItem(const FName OldLabel, const FName NewLabel) const
+	bool SLabelCollection::CanRenameItem(const FUAFLabelReference InLabel, const FName NewLabel) const
 	{
 		return !LabelCollection->HasLabel(NewLabel);
+	}
+
+	void SLabelCollection::HandleChangeLabelType(const FUAFLabelReference InLabel, const UScriptStruct* NewType)
+	{
+		LabelCollection->SetLabelType(InLabel.LabelGuid, NewType);
 	}
 	
 	void SLabelCollection::ApplySearchFilter()
@@ -523,7 +583,7 @@ namespace UE::UAF::Editor
 
 		FilteredItems = ListItems.FilterByPredicate([&](const FListItemPtr ListItem)
 		{
-			return ListItem->Label.ToString().Contains(SearchString, ESearchCase::Type::IgnoreCase);
+			return ListItem->Label.FindName().ToString().Contains(SearchString, ESearchCase::Type::IgnoreCase);
 		});
 
 		ListView->RequestListRefresh();

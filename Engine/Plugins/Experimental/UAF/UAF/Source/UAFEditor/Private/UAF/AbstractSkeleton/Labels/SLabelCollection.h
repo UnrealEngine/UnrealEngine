@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
@@ -26,18 +28,22 @@ namespace UE::UAF::Editor
 	private:
 		struct FListItem
 		{
-			FName Label;
+			FUAFLabelReference Label;
 
 			DECLARE_DELEGATE(FOnRequestRename);
 			FOnRequestRename OnRequestRename;
 
-			DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanRenameTo, const FName /* Old Name */, const FName /* New Name */);
+			DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanRenameTo, const FUAFLabelReference, const FName /* New Name */);
 			FCanRenameTo CanRenameTo;
 
-			DECLARE_DELEGATE_TwoParams(FOnRenamed, const FName /* Old Name */, const FName /* New Name */);
+			DECLARE_DELEGATE_TwoParams(FOnRenamed, const FUAFLabelReference, const FName /* New Name */);
 			FOnRenamed OnRenamed;
+
+			TDelegate<void(const FUAFLabelReference, const UScriptStruct*)> OnTypeChanged;
 		};
 
+		friend class SLabelCollectionRow;
+		
 		using FListItemPtr = TSharedPtr<FListItem>;
 
 		// SCompoundWidget
@@ -62,9 +68,11 @@ namespace UE::UAF::Editor
 
 		void BindCommands();
 
-		void HandleItemRenamed(const FName OldLabel, const FName NewLabel);
+		void HandleItemRenamed(const FUAFLabelReference InLabel, const FName NewLabel);
 
-		bool CanRenameItem(const FName OldLabel, const FName NewLabel) const;
+		bool CanRenameItem(const FUAFLabelReference InLabel, const FName NewLabel) const;
+
+		void HandleChangeLabelType(const FUAFLabelReference InLabel, const UScriptStruct* NewType);
 
 		void ApplySearchFilter();
 

@@ -4,25 +4,27 @@
 
 #include "CoreMinimal.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "UAF/Attributes/EngineAttributes.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
 class UAbstractSkeletonLabelBinding;
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Editor::FBoneDragDropOp"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::FAttributeDragDropOp"
 
 namespace UE::UAF::Editor
 {
-	class FBoneDragDropOp : public FDecoratedDragDropOp
+	class FAttributeDragDropOp : public FDecoratedDragDropOp
 	{
 	public:
-		DRAG_DROP_OPERATOR_TYPE(FBoneDragDropOp, FDecoratedDragDropOp)
+		DRAG_DROP_OPERATOR_TYPE(FAttributeDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FBoneDragDropOp> New(const TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding, const FName InBoneName)
+		static TSharedRef<FAttributeDragDropOp> New(const TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding, const FName InAttributeName, const UScriptStruct* InAttributeType)
 		{
-			TSharedRef<FBoneDragDropOp> Operation = MakeShared<FBoneDragDropOp>();
+			TSharedRef<FAttributeDragDropOp> Operation = MakeShared<FAttributeDragDropOp>();
 			Operation->LabelBinding = InLabelBinding;
-			Operation->BoneName = InBoneName;
-
+			Operation->AttributeName = InAttributeName;
+			Operation->AttributeType = InAttributeType;
+			
 			Operation->Construct();
 
 			return Operation;
@@ -43,7 +45,7 @@ namespace UE::UAF::Editor
 						SNew(SImage)
 							.Visibility_Lambda([this]()
 								{
-									return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+									return (AttributeType != FBoneTransformAnimationAttribute::StaticStruct() || HoveredLabel != NAME_None) ? EVisibility::Collapsed : EVisibility::Visible;
 								})
 							.Image(FAppStyle::Get().GetBrush("SkeletonTree.Bone"))
 					]
@@ -56,7 +58,7 @@ namespace UE::UAF::Editor
 								{
 									return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
 								})
-							.Text(FText::FromName(BoneName))
+							.Text(FText::FromName(AttributeName))
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -82,7 +84,7 @@ namespace UE::UAF::Editor
 								})
 							.Text_Lambda([this]()
 								{
-									return FText::Format(LOCTEXT("BindBoneToLabelTooltip", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(BoneName), FText::FromName(HoveredLabel));
+									return FText::Format(LOCTEXT("BindBoneToLabelTooltip", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(AttributeName), FText::FromName(HoveredLabel));
 								})
 					]
 					
@@ -95,7 +97,8 @@ namespace UE::UAF::Editor
 		}
 
 		TWeakObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
-		FName BoneName;
+		FName AttributeName;
+		const UScriptStruct* AttributeType;
 		FName HoveredLabel;
 	};
 }

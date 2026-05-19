@@ -11,7 +11,7 @@
 #include "ScopedTransaction.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
-#include "UAF/AbstractSkeleton/Labels/BoneDragDrop.h"
+#include "UAF/AbstractSkeleton/Labels/AttributeDragDrop.h"
 #include "UAF/AbstractSkeleton/Labels/LabelDragDrop.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -134,7 +134,7 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						const TSharedRef<FBoneDragDropOp> DragDropOp = FBoneDragDropOp::New(LabelBinding, InItem->BoneName);
+						const TSharedRef<FAttributeDragDropOp> DragDropOp = FAttributeDragDropOp::New(LabelBinding, InItem->BoneName, FBoneTransformAnimationAttribute::StaticStruct());
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 
@@ -160,7 +160,7 @@ namespace UE::UAF::Editor
 					{
 						const FScopedTransaction Transaction(LOCTEXT("BindBoneToLabel", "Bind Bone to Label"));
 
-						const bool bSuccess = LabelBinding->BindBoneToLabel(DragDropOp->LabelCollection.Get(), TargetTreeItem->BoneName, DragDropOp->Label);
+						const bool bSuccess = LabelBinding->BindAttribute(DragDropOp->Label, TargetTreeItem->BoneName);
 						check(bSuccess);
 
 						return FReply::Handled();
@@ -187,7 +187,7 @@ namespace UE::UAF::Editor
 					]
 			];
 
-		for (const FTreeItem::FBindings Binding : InItem->AssignedLabels)
+		for (const FUAFLabelReference& Label : InItem->AssignedLabels)
 		{
 			HBox->AddSlot()
 				.AutoWidth()
@@ -211,12 +211,12 @@ namespace UE::UAF::Editor
 					.Padding(FMargin(2.0f, 0.0f))
 					[
 						SNew(SHyperlink)
-							.Text(FText::FromName(Binding.Label))
-							.OnNavigate_Lambda([this, Binding]()
+							.Text(FText::FromName(Label.FindName()))
+							.OnNavigate_Lambda([this, Label]()
 							{
 								if (OnLabelHyperlinkClickedDelegate.IsBound())
 								{
-									OnLabelHyperlinkClickedDelegate.ExecuteIfBound(Binding.LabelCollection.Get(), Binding.Label);
+									OnLabelHyperlinkClickedDelegate.ExecuteIfBound(Label);
 								}
 							})
 					]
@@ -251,9 +251,9 @@ namespace UE::UAF::Editor
 							{
 								const FScopedTransaction Transaction(LOCTEXT("UnbindAll", "Unbind All"));
 
-								for (const FTreeItem::FBindings Binding : Selected->AssignedLabels)
+								for (const FUAFLabelReference Label : Selected->AssignedLabels)
 								{
-									const bool bSuccess = LabelBinding->UnbindBoneFromLabel(Binding.LabelCollection.Get(), Selected->BoneName, Binding.Label);
+									const bool bSuccess = LabelBinding->UnbindAttribute(Label);
 									check(bSuccess);
 								}
 							}
@@ -263,19 +263,19 @@ namespace UE::UAF::Editor
 				MenuBuilder.AddSeparator();
 			}
 
-			for (const FTreeItem::FBindings Binding : Selected->AssignedLabels)
+			for (const FUAFLabelReference Label : Selected->AssignedLabels)
 			{
 				MenuBuilder.AddMenuEntry(
-					FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Binding.Label)),
+					FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Label.FindName())),
 					LOCTEXT("UnbindBone_Tooltip", "Unbind the selected bone and label"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
 					FUIAction(
-						FExecuteAction::CreateLambda([this, Binding, Selected]()
+						FExecuteAction::CreateLambda([this, Label]()
 							{
-								const FScopedTransaction Transaction(FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Binding.Label)));
+								const FScopedTransaction Transaction(FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Label.FindName())));
 								LabelBinding->Modify();
 
-								const bool bSuccess = LabelBinding->UnbindBoneFromLabel(Binding.LabelCollection.Get(), Selected->BoneName, Binding.Label);
+								const bool bSuccess = LabelBinding->UnbindAttribute(Label);
 								check(bSuccess);
 							}
 						)
@@ -349,12 +349,10 @@ namespace UE::UAF::Editor
 
 				for (const FAbstractSkeleton_LabelBinding& Binding : LabelBinding->GetLabelBindings())
 				{
-					const int32 BoneIndex = RefSkeleton.FindBoneIndex(Binding.BoneName);
+					const int32 BoneIndex = RefSkeleton.FindBoneIndex(Binding.AttributeName);
 					if (ensure(BoneIndex != INDEX_NONE && TreeItemsMap.Contains(BoneIndex)))
 					{
-						FTreeItem::FBindings& Bindings = TreeItemsMap[BoneIndex]->AssignedLabels.AddDefaulted_GetRef();
-						Bindings.Label = Binding.Label;
-						Bindings.LabelCollection = Binding.SourceCollection;
+						TreeItemsMap[BoneIndex]->AssignedLabels.Add(Binding.Label);
 					}
 				}
 			}

@@ -141,9 +141,9 @@ namespace UE::UAF::Editor
 								const TArray<FName> SelectedBones = LabelSkeletonTreeWidget->GetSelection();
 								PersonaToolkit->GetPreviewScene()->SetSelectedBones(SelectedBones, ESelectInfo::Direct);
 							})
-						.OnHyperlinkLabel_Lambda([this](TNonNullPtr<const UAbstractSkeletonLabelCollection> InSetCollection, FName InLabel)
+						.OnHyperlinkLabel_Lambda([this](FUAFLabelReference InLabel)
 							{
-								LabelBindingWidget->ScrollToLabel(InSetCollection, InLabel);
+								LabelBindingWidget->ScrollToLabel(InLabel);
 							})
 					];
 			}))

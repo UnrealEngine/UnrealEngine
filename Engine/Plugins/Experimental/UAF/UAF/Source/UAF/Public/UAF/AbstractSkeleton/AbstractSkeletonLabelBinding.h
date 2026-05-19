@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AbstractSkeletonLabelCollection.h"
+#include "LabelReference.h"
 
 #include "AbstractSkeletonLabelBinding.generated.h"
 
@@ -17,13 +19,10 @@ struct FAbstractSkeleton_LabelBinding
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FName Label;
+	FUAFLabelReference Label;
 
 	UPROPERTY()
-	FName BoneName;
-
-	UPROPERTY()
-	TObjectPtr<const UAbstractSkeletonLabelCollection> SourceCollection;
+	FName AttributeName;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -42,21 +41,21 @@ public:
 #endif // WITH_EDITOR
 	
 #if WITH_EDITOR
-	UE_API bool BindBoneToLabel(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName BoneName, const FName Label);
-
-	UE_API bool UnbindBoneFromLabel(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName BoneName, const FName Label);
+	UE_API bool BindAttribute(const FUAFLabelReference InLabel, const FName AttributeName);
+	
+	UE_API bool UnbindAttribute(const FUAFLabelReference InLabel);
 
 	UE_API bool AddLabelCollection(const TNonNullPtr<UAbstractSkeletonLabelCollection> InCollection);
 
 	UE_API bool RemoveLabelCollection(const TNonNullPtr<UAbstractSkeletonLabelCollection> InCollection);
-	
-	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
-
 #endif // WITH_EDITOR
-	
-	UE_API bool IsLabelBound(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName LabelName) const;
 
-	UE_API FName GetLabelBinding(const TNonNullPtr<const UAbstractSkeletonLabelCollection> InCollection, const FName LabelName) const;
+	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
+	
+	UE_API bool IsLabelBound(const FUAFLabelReference InLabel) const;
+
+	UE_API TOptional<FAbstractSkeleton_LabelBinding> FindBinding(const FUAFLabelReference InLabel) const;
+	UE_API int32 FindBindingIndex(const FUAFLabelReference InLabel);
 
 	UE_API TConstArrayView<FAbstractSkeleton_LabelBinding> GetLabelBindings() const;
 	
@@ -76,6 +75,7 @@ public:
 private:
 	// Called internally whenever a change is made to the bindings
 	void OnBindingsChanged() const;
+	
 
 #if WITH_EDITOR
 	// Called whenever the skeleton asset we are bound to is changed to another skeleton
