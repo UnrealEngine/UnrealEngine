@@ -421,8 +421,23 @@ void UToolMeshSelectorSelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
 	ParentToolIn->AddInputBehavior(EdgeLoopDoubleClickBehavior, this);
 }
 
+void UToolMeshSelectorSelectionMechanic::Shutdown()
+{
+	if (UInteractiveTool* ParentToolPtr = GetParentTool())
+	{
+		ParentToolPtr->RemoveInputBehaviorsBySource(this);
+	}
+	EdgeLoopDoubleClickBehavior = nullptr;
+
+	Super::Shutdown();
+}
+
 FInputRayHit UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClickHit(const FInputDeviceRay& ClickPos)
 {
+	if (!bIsEnabled)
+	{
+		return FInputRayHit();
+	}
 	if (!Properties || !Properties->bSelectVertices)
 	{
 		return FInputRayHit();
@@ -440,6 +455,10 @@ void UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClicked(const FInputDev
 {
 	using namespace UE::Geometry;
 
+	if (!ensure(bIsEnabled))
+	{
+		return;
+	}
 	if (!Mesh)
 	{
 		return;
@@ -516,6 +535,11 @@ void UToolMeshSelectorSelectionMechanic::OnEdgeLoopDoubleClicked(const FInputDev
 
 void UToolMeshSelectorSelectionMechanic::OnClicked(const FInputDeviceRay& ClickPos)
 {
+	if (!ensure(bIsEnabled))
+	{
+		return;
+	}
+
 	// Snapshot the corner under the cursor before Super mutates PersistentSelection. Only
 	// a single, unambiguous corner hit qualifies; edge/face hits and empty-space clicks
 	// push INDEX_NONE through the tracker.
