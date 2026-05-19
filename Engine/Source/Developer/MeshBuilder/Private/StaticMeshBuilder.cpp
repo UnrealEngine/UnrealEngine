@@ -151,7 +151,6 @@ struct FStaticMeshNaniteBuildContext
 	bool bIsAssembly 			: 1	= false;
 	bool bIsAssemblyPart		: 1	= false;
 	bool bHiResSourceModel 		: 1	= false;
-	bool bTargetSupportsNanite	: 1	= false;
 
 	bool IsValid() const { return StaticMesh != nullptr; }
 };
@@ -265,7 +264,6 @@ static bool PrepareNaniteStaticMeshBuild(
 	OutContext.bIsAssembly 				= bIsAssembly;
 	OutContext.bIsAssemblyPart 			= bIsAssemblyPart;
 	OutContext.bHiResSourceModel		= bUseHiResSourceModel;
-	OutContext.bTargetSupportsNanite	= bTargetSupportsNanite;
 
 	return true;
 }
@@ -643,39 +641,15 @@ static bool BuildNanite(
 		return false;
 	}
 
-	// Decide if we need to build the resources or if we can skip them, as an optimization.
-	// NOTE: Using the original settings instead of the corrected here to match exactly what we use to build the DDC key.
-	// Otherwise, in Auto fallback mode, we could decide to NOT reduce the mesh and that would leave empty resources for any shared Nanite platform
-	const bool bUsedForReduction = Context.StaticMesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
-		Context.StaticMesh->GetRayTracingProxySettings().IsPotentiallyReduced();
-	const bool bShouldBuildNaniteResources = Context.bTargetSupportsNanite || (!Context.bHiResSourceModel && bUsedForReduction);
-
-	bool bBuildSucceeded;
-	if (bShouldBuildNaniteResources)
-	{
-		bBuildSucceeded = Context.Builder->Build(
+	if (!Context.Builder->Build(
 			NaniteResources,
 			InputMeshData,
 			bGenerateFallback ? &FallbackMeshData : nullptr,
 			bGenerateRayTracingFallback ? &RayTracingFallbackMeshData : nullptr,
 			bGenerateRayTracingFallback ? &RayTracingFallbackBuildContext.Settings : nullptr,
 			Context.Settings,
-			&InputAssemblyData);
-	}
-	else
-	{
-		// DDC entry is unshareable with Nanite-platform builds — safe to skip the Nanite encode.
-		check(bGenerateFallback);
-		bBuildSucceeded = Context.Builder->BuildFallbackMesh(
-			InputMeshData,
-			FallbackMeshData,
-			bGenerateRayTracingFallback ? &RayTracingFallbackMeshData : nullptr,
-			bGenerateRayTracingFallback ? &RayTracingFallbackBuildContext.Settings : nullptr,
-			Context.Settings,
-			&InputAssemblyData);
-	}
-
-	if (!bBuildSucceeded)
+			&InputAssemblyData
+	))
 	{
 		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 		{

@@ -3676,9 +3676,10 @@ const FString& GetStaticMeshDerivedDataVersion()
 	{
 		// Static mesh versioning is controlled by the version reported by the mesh utilities module.
 		IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
-		CachedVersionString = FString::Printf(TEXT("%s_%s"),
+		CachedVersionString = FString::Printf(TEXT("%s_%s_%s"),
 			*FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().STATICMESH_DERIVEDDATA_VER).ToString(),
-			*MeshUtilities.GetVersionString()
+			*MeshUtilities.GetVersionString(),
+			*Nanite::IBuilderModule::Get().GetVersionString()
 			);
 	}
 	return CachedVersionString;
@@ -3744,27 +3745,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	}
 #endif
 
-	const bool bHasHiResSource = !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
-	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
-
-	// Include the Nanite version and settings only when the cached payload depends on it, meaning the target uses the Nanite
-	// resources, or the fallback is built by Nanite reduction. Unreduced fallbacks simply use the input mesh data, so we can
-	// reduce churn of unaffected assets by excluding the Nanite part of the key for those platforms/assets.
-	bool bUsesNaniteBuild = false;
 	if (Mesh->IsNaniteEnabled())
-	{
-		if (bTargetSupportsNanite)
-		{
-			bUsesNaniteBuild = true;
-		}
-		else if (!bHasHiResSource)
-		{
-			bUsesNaniteBuild = Mesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
-				Mesh->GetRayTracingProxySettings().IsPotentiallyReduced();
-		}
-	}
-
-	if (bUsesNaniteBuild)
 	{
 		TempBytes.Reset();
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
@@ -3814,8 +3795,19 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 			KeySuffix += TEXT("_SMUVD_");
 		}
 
-		static const FString CachedNaniteVersion = *Nanite::IBuilderModule::Get().GetVersionString();
-		KeySuffix += *CachedNaniteVersion;
+		{
+			// Value of this CVar may effect adaptive tessellation
+			static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
+			if (CVar)
+			{
+				const int32 Mode = CVar->GetValueOnAnyThread();
+				if (Mode != 0)
+				{
+					// no invalidation needed for mode 0, which corresponds to behavior before CVar was introduced
+					KeySuffix += FString::Printf(TEXT("_AT%d"), CVar->GetValueOnAnyThread());
+				}
+			}
+		}
 	}
 
 	int32 NumLODs = Mesh->GetNumSourceModels();
@@ -3877,7 +3869,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 #endif
 
 	// Add hi-res mesh description into DDC key (only on platforms that build from it)
-	if (bTargetSupportsNanite && bHasHiResSource)
+	if (DoesTargetPlatformSupportNanite(TargetPlatform) && !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty())
 	{
 		KeySuffix += Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedIdString();
 	}
@@ -7884,15 +7876,6 @@ void UStaticMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstru
 void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
-
-	// Adding this invalidates static mesh cook data when render data serialization changes
-	const FString& StaticMeshVersion = GetStaticMeshDerivedDataVersion();
-	Context.Update(*StaticMeshVersion, StaticMeshVersion.Len() * sizeof(**StaticMeshVersion));
-	
-	// Also let changes to Nanite builder version invalidate cook data, as it can invalidate a subset of meshes
-	static const FString CachedNaniteVersion = *Nanite::IBuilderModule::Get().GetVersionString();
-	Context.Update(*CachedNaniteVersion, CachedNaniteVersion.Len() * sizeof(**CachedNaniteVersion));
-
 	AppendMeshCardConstantsToClassSchema(Context);
 	AppendDistanceFieldConstantsToClassSchema(Context);
 }

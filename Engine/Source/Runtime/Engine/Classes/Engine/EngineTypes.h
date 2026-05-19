@@ -3394,28 +3394,6 @@ struct FMeshNaniteSettings
 	, bVoxelOpacity(false)
 	{}
 
-	/**
-	 * Whether the Nanite builder might reduce the fallback mesh given these settings.
-	 * When FallbackTarget is "Auto", there is a possibility of this returning a false
-	 * positive if the builder decides it low enough poly to remain unreduced.
-	 */
-	bool IsFallbackPotentiallyReduced() const
-	{
-		if (NaniteAssemblyData.IsValid()) return true;
-		if (KeepPercentTriangles < 1.0f)  return true;
-		if (TrimRelativeError > 0.0f)     return true;
-
-		switch (FallbackTarget)
-		{
-			case ENaniteFallbackTarget::Auto:
-				return true;
-			case ENaniteFallbackTarget::PercentTriangles:
-				return FallbackPercentTriangles < 1.0f;
-			case ENaniteFallbackTarget::RelativeError:
-				return FallbackRelativeError > 0.0f;
-		}
-		return false;
-	}
 
 	/** Equality operator. */
 	bool operator==(const FMeshNaniteSettings& Other) const
@@ -3596,25 +3574,6 @@ public:
 	bool operator!=(const FMeshRayTracingProxySettings& Other) const
 	{
 		return !(*this == Other);
-	}
-
-	/**
-	 * Whether the Nanite builder might reduce the raytracing proxy given these settings.
-	 * When FallbackTarget is "Auto", there is a possibility of this returning a false
-	 * positive if the builder decides it low enough poly to remain unreduced.
-	 */
-	bool IsPotentiallyReduced() const
-	{
-		switch (FallbackTarget)
-		{
-			case ENaniteFallbackTarget::Auto:
-				return true;
-			case ENaniteFallbackTarget::PercentTriangles:
-				return FallbackPercentTriangles < 1.0f;
-			case ENaniteFallbackTarget::RelativeError:
-				return FallbackRelativeError > 0.0f;
-		}
-		return false;
 	}
 };
 

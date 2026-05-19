@@ -28,7 +28,6 @@
 #include "NaniteBuilder.h"
 #include "NaniteHelper.h"
 #include "Rendering/NaniteResources.h"
-#include "RenderUtils.h"
 
 DEFINE_LOG_CATEGORY(LogSkeletalMeshBuilder);
 
@@ -204,7 +203,6 @@ public:
 	bool								bNaniteAssembly 		= false;
 	bool								bNaniteAssemblyPart		= false;
 	bool								bRegenDepLODs			= false;
-	bool								bBuildNaniteResources 	= false;
 	bool								bBuildNaniteFallback	= false;
 	Nanite::FMeshDataSectionArray		NaniteFallbackMeshSections;
 	const FSkeletalMeshUnifiedBoneIndices UnifiedBoneIndices;
@@ -213,7 +211,7 @@ public:
 		const FSkeletalMeshBuildParameters& InBuildParameters,
 		const FMeshDescription* InSourceMeshDescription,
 		FMeshDescription* OutFallbackMeshDescription,
-		bool bInBuildNaniteResources,
+		bool bInBuildNanite,
 		bool bInBuildNaniteFallback,
 		Nanite::FMeshDataSectionArray&& InNaniteFallbackMeshSections = {},
 		TConstArrayView<uint16> UnifiedBoneMap = {}
@@ -225,12 +223,11 @@ public:
 		, TargetPlatform(InBuildParameters.TargetPlatform)
 		, LODIndex(InBuildParameters.LODIndex)
 		, bRegenDepLODs(InBuildParameters.bRegenDepLODs)
-		, bBuildNaniteResources(bInBuildNaniteResources)
 		, bBuildNaniteFallback(bInBuildNaniteFallback)
 		, NaniteFallbackMeshSections(InNaniteFallbackMeshSections)
 		, UnifiedBoneIndices(UnifiedBoneMap)
 	{
-		if ((bInBuildNaniteResources || bInBuildNaniteFallback) && SkeletalMesh->IsNaniteEnabled())
+		if (bInBuildNanite && SkeletalMesh->IsNaniteEnabled())
 		{
 			NaniteBuilder = &Nanite::IBuilderModule::Get();
 			bNaniteAssembly = SkeletalMesh->IsNaniteAssembly();
@@ -448,35 +445,20 @@ public:
 		Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
 
 		Nanite::FResources& NaniteResources = *OutRenderData.NaniteResourcesPtr.Get();
-
-		// Decide if we need to build the resources or if we can skip them, as an optimization.
-		bool bBuildSucceeded;
-		if (bBuildNaniteResources)
+		if (!NaniteBuilder->Build(
+			NaniteResources,
+			InputMeshData,
+			bGenerateFallback ? &FallbackMeshData : nullptr,
+			nullptr, // OutRayTracingFallbackMeshData
+			nullptr, // RayTracingFallbackBuildSettings
+			NaniteSettings,
+			IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr))
 		{
-			bBuildSucceeded = NaniteBuilder->Build(
-				NaniteResources,
-				InputMeshData,
-				bGenerateFallback ? &FallbackMeshData : nullptr,
-				nullptr, // OutRayTracingFallbackMeshData
-				nullptr, // RayTracingFallbackBuildSettings
-				NaniteSettings,
-				IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr);
-		}
-		else
-		{
-			// We only need Nanite builder for generating a reduced fallback
-			check(bGenerateFallback);
-			bBuildSucceeded = NaniteBuilder->BuildFallbackMesh(
-				InputMeshData,
-				FallbackMeshData,
-				nullptr, // OutRayTracingFallbackMeshData
-				nullptr, // RayTracingFallbackBuildSettings
-				NaniteSettings,
-				IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr);
+			return false;
 		}
 
 		// Fill out the mesh description for non-Nanite build/reduction
-		if (bBuildSucceeded && bGenerateFallback)
+		if (bGenerateFallback)
 		{
 			check(FallbackMeshDescription);
 			BuildNaniteFallbackMeshDescription(SkeletalMesh, FallbackMeshData, *FallbackMeshDescription, UnifiedBoneIndices);
@@ -484,7 +466,7 @@ public:
 			NaniteFallbackMeshSections = MoveTemp(FallbackMeshData.Sections);
 		}
 
-		return bBuildSucceeded;
+		return true;
 	}
 
 	Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart()
@@ -891,28 +873,17 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 
 	const bool bHasClothing = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshClothingAssets().Num() > 0;
 	const bool bHasMorphTargets = MeshAttributes.GetMorphTargetNames().Num() > 0;
-	const bool bIsAssembly = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteAssembly();
-	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(SkeletalMeshBuildParameters.TargetPlatform);
+	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
+	const bool bAssemblyBuild = bBuildNanite && SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteAssembly();
 
 	// TODO: Some issues to work out with missing triangles, and corrupt TSB if recompute normals/tangents is enabled.
-	// NOTE: When this is fixed, USkeletalMesh::BuildDerivedDataKey must be updated to match!
-	const bool bFallbackAllowed = bIsAssembly;// || (!bHasClothing && !bHasMorphTargets);
-	const bool bFallbackPotentiallyReduced = bFallbackAllowed && SkeletalMeshBuildParameters.SkeletalMesh->NaniteSettings.IsFallbackPotentiallyReduced();
-
-	bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
-	
-	// Optimization: We know that Nanite platforms do not share DDC cache with non-Nanite platforms for skeletal meshes
-	// that have unreduced fallbacks (see USkeletalMesh::BuildDerivedDataKey), so building Nanite for this mesh is
-	// unnecessary. It's not used to generate the non-Nanite mesh and the Nanite resources would be stripped at cook
-	// time and remain unused by any consumer of the built cache.
-	const bool bBuildNaniteResources = bBuildNanite && (bTargetSupportsNanite || bFallbackPotentiallyReduced);
-	const bool bBuildNaniteFallback = bBuildNanite && bFallbackPotentiallyReduced;
+	const bool bBuildNaniteFallback = bAssemblyBuild;// bBuildNanite && (bAssemblyBuild || (!bHasClothing && !bHasMorphTargets));
 
 	const float TaskTotal = 
 		5.01f /*FinalizeContext*/ + 
 		1.0f /* BuildLODModel */ +
 		(bBuildNanite ? 1.0f : 0.0f) +
-		(bBuildNanite && bIsAssembly ? 1.0f : 0.0f);
+		(bAssemblyBuild ? 1.0f : 0.0f);
 
 	FScopedSlowTask SlowTask(TaskTotal, NSLOCTEXT("SkeletalMeshBuilder", "BuildingSkeletalMeshLOD", "Building skeletal mesh LOD"));
 	SlowTask.MakeDialog();
@@ -931,7 +902,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 				SkeletalMeshBuildParameters,
 				MeshDescriptionPtr,
 				&FallbackMeshDescription,
-				bBuildNaniteResources,
+				bBuildNanite,
 				bBuildNaniteFallback,
 				{},
 				OutRenderData.GetUnifiedBoneMap()
@@ -972,7 +943,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			SkeletalMeshBuildParameters,
 			MeshDescriptionPtr,
 			nullptr /* FallbackMeshDescription */,
-			bBuildNaniteResources,
+			bBuildNanite,
 			false /* bBuildNaniteFallback */,
 			{},
 			OutRenderData.GetUnifiedBoneMap()
@@ -984,7 +955,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 		SlowTask.EnterProgressFrame(1.0f);
 		Context.BuildLODModel();
 
-		if (bBuildNaniteResources)
+		if (bBuildNanite)
 		{
 			if (!BuildNanite(SlowTask, Context, OutRenderData))
 			{

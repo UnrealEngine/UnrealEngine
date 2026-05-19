@@ -1390,7 +1390,8 @@ void USkeletalMesh::CancelAllPendingStreamingActions()
 
 	for (TObjectIterator<USkeletalMesh> It; It; ++It)
 	{
-		(*It)->CancelPendingStreamingRequest();
+		USkeletalMesh* StaticMesh = *It;
+		StaticMesh->CancelPendingStreamingRequest();
 	}
 
 	FlushRenderingCommands();
@@ -2393,7 +2394,7 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	// Unregister all instances of this component
 	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
 
-	// Release the skeletal mesh's resources.
+	// Release the static mesh's resources.
 	ReleaseResources();
 
 	if (!HasCachedNaniteAssemblyReferences())
@@ -4143,14 +4144,8 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 void USkeletalMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
-	
-	// Adding this invalidates skeletal mesh cook data when render data serialization changes
 	const FString& DerivedDataVersion = GetSkeletalMeshDerivedDataVersion();
 	Context.Update(*DerivedDataVersion, DerivedDataVersion.Len() * sizeof(**DerivedDataVersion));
-
-	// Also let changes to Nanite builder version invalidate cook data, as it can invalidate a subset of meshes
-	static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
-	Context.Update(*CachedNaniteVersion, CachedNaniteVersion.Len() * sizeof(**CachedNaniteVersion));
 }
 
 void USkeletalMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
@@ -6039,19 +6034,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	// Include the global default bone influences limit in case any LODs don't set an explicit limit (highly likely)
 	KeySuffix += FString::FromInt(GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatform->IniPlatformName()));
 
-	// Include the Nanite version and settings only when the cached payload depends on it, meaning the target uses the Nanite
-	// resources, or the fallback is built by Nanite reduction. Unreduced fallbacks simply use the input mesh data, so we can
-	// reduce churn of unaffected assets by excluding the Nanite part of the key for those platforms/assets.
-	bool bUsesNaniteBuild = false;
 	if (IsNaniteEnabled())
-	{
-		// For the time being, only Nanite assemblies are reduced due to some issues with simplification that need solving
-		// TODO: Once fallbacks are supported for non-assemblies, change this (see FSkeletalMeshBuilder::Build for more info)
-		const bool bFallbackPotentiallyReduced = NaniteSettings.IsFallbackPotentiallyReduced() && IsNaniteAssembly();
-		bUsesNaniteBuild = DoesTargetPlatformSupportNanite(TargetPlatform) || bFallbackPotentiallyReduced;
-	}
-
-	if (bUsesNaniteBuild)
 	{
 		TempBytes.Reset();
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
@@ -6064,7 +6047,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 
 			TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
 			HashAr.SetIsPersistent(true);
-
+		
 			for (USkeletalMesh* Reference : AssemblyReferenceCache)
 			{
 				if (Reference != nullptr)
@@ -6078,7 +6061,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 					HashAr << MissingKey;
 				}
 			}
-
+			
 			uint64 AssemblyDataHash = HashAr.Finalize().Hash;
 			Ar << AssemblyDataHash;
 		}
@@ -6098,7 +6081,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		// Nanite skeletal mesh version
 		KeySuffix += TEXT("_NSK_WIP_2");
 
-		static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
+		static FString CachedNaniteVersion = *Nanite::IBuilderModule::Get().GetVersionString();
 		KeySuffix += *CachedNaniteVersion;
 	}
 	
