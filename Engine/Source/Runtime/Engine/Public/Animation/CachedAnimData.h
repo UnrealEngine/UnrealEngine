@@ -52,6 +52,9 @@ struct FCachedAnimStateData
 	/** Is State active? */
 	ENGINE_API bool IsActiveState(class UAnimInstance& InAnimInstance) const;
 
+	/** Get the current elapsed time of the cached state machine's active state */
+	ENGINE_API float GetCurrentStateElapsedTime(UAnimInstance& InAnimInstance) const;
+
 	ENGINE_API bool WasAnimNotifyStateActive(UAnimInstance& InAnimInstance, TSubclassOf<UAnimNotifyState> AnimNotifyStateType) const;
 		
 private:

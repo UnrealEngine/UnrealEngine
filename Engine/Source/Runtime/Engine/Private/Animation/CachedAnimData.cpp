@@ -66,6 +66,11 @@ bool FCachedAnimStateData::IsActiveState(class UAnimInstance& InAnimInstance) co
 	return IsValid(InAnimInstance) ? (InAnimInstance.GetCurrentStateName(MachineIndex) == StateName) : false;
 }
 
+float FCachedAnimStateData::GetCurrentStateElapsedTime(UAnimInstance& InAnimInstance) const
+{
+	return IsValid(InAnimInstance) ? InAnimInstance.GetInstanceCurrentStateElapsedTime(MachineIndex) : 0.f;
+}
+
 bool FCachedAnimStateData::WasAnimNotifyStateActive(UAnimInstance& InAnimInstance, TSubclassOf<UAnimNotifyState> AnimNotifyStateType) const
 {
 	return IsValid(InAnimInstance) ? (InAnimInstance.WasAnimNotifyStateActiveInSourceState(MachineIndex, StateIndex, AnimNotifyStateType)) : false;
