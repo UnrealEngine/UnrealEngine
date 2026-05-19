@@ -16,6 +16,7 @@
 #include "Types/Package/PurgePackageArgs.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
+#include "Utils/MountPointUtils.h"
 #include "Utils/FileChange/FileChange.h"
 #include "Utils/PackageSandboxUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
@@ -100,7 +101,7 @@ TUniquePtr<FSandboxInstance> FSandboxInstance::CreateNewSandbox(
 	)
 {
 	FFileSandboxCore_ManifestData ManifestData;
-	ManifestData.VersionInfo.Initialize();
+	ManifestData.Initialize();
 	
 	const bool bSuccess = FileSandboxCore::SaveManifest(ManifestData, *InRootDirectory) && SaveMetaData(InMetaData, InRootDirectory);
 	return bSuccess ? MakeUnique<FSandboxInstance>(MoveTemp(InRootDirectory), InInitArgs, ManifestData, InMetaData) : nullptr;
@@ -111,6 +112,12 @@ TUniquePtr<FSandboxInstance> FSandboxInstance::LoadSandbox(FString InRootDirecto
 	TOptional<FFileSandboxCore_ManifestData> ManifestData = LoadManifest(InRootDirectory);
 	TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(InRootDirectory);
 	const bool bSuccess = ManifestData && MetaData;
+	if (!bSuccess)
+	{
+		return nullptr;
+	}
+	
+	MigrateManifestFilePaths(*ManifestData);
 	return bSuccess ? MakeUnique<FSandboxInstance>(MoveTemp(InRootDirectory), InInitArgs, MoveTemp(*ManifestData), MoveTemp(*MetaData)) : nullptr;
 }
 
@@ -300,8 +307,9 @@ void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePa
 	RefreshFlags = CurrentFlags | ESandboxRefreshFlags::UpdateManifest | ESandboxRefreshFlags::BroadcastChanges;
 }
 
-bool FSandboxInstance::SaveManifest() const
+bool FSandboxInstance::SaveManifest()
 {
+	TrimToReferencedMountPoints(ManifestContent);
 	return FileSandboxCore::SaveManifest(ManifestContent, GetRootDirectory());
 }
 
@@ -319,7 +327,7 @@ void FSandboxInstance::OnEndOfFrame()
 	if (EnumHasAnyFlags(CurrentFlags, ESandboxRefreshFlags::UpdateManifest))
 	{
 		FFileSandboxCore_ManifestData NewManifest;
-		NewManifest.VersionInfo.Initialize();
+		NewManifest.Initialize();
 		EnumerateFileChanges([&NewManifest](const FSandboxedFileChangeInfo& Change)
 		{
 			Private::TrackFileChangeInManifest(NewManifest, Change);
