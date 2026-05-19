@@ -3,13 +3,16 @@
 #include "WintabInstance.h"
 
 #include <StylusInput.h>
+#include <StylusInputPacket.h>
 #include <StylusInputUtils.h>
-#include <Framework/Application/SlateApplication.h>
 
 #include "WintabAPI.h"
+#include "WintabInterface.h"
 
 #define LOCTEXT_NAMESPACE "WintabInstance"
 #define LOG_PREAMBLE "WintabInstance"
+
+#define ENABLE_DEBUG_EVENTS_FOR_INVALID_PACKETS 0
 
 using namespace UE::StylusInput::Private;
 
@@ -21,6 +24,11 @@ namespace UE::StylusInput::Wintab
 
 		WintabContext.lcPktData = PACKETDATA;
 		WintabContext.lcPktMode = PACKETMODE;
+
+		// CXO_SYSTEM is intentional even though we override lcOut* below: it tells the driver to incorporate user-side control-panel mappings
+		// (Wacom Mapping, Force Proportions, active-area restrictions, etc.) into lcIn* of the returned context. We then keep lcOut* matching lcIn*
+		// (with Y flipped) so the driver delivers pkX/pkY in tablet-resolution units — preserving sub-pixel precision after the manual screen mapping
+		// in SetPropertyX/Y. Switching to a "pure" system context (WTI_DSCTXS) would lose that precision since pkX/pkY would arrive in integer screen pixels.
 		WintabContext.lcOptions |= CXO_CSRMESSAGES | CXO_MESSAGES | CXO_SYSTEM;
 
 		AXIS AxisX = {};
@@ -140,14 +148,14 @@ namespace UE::StylusInput::Wintab
 
 	void SetPropertyCursor(FStylusInputPacket& Packet, const PACKET& WintabPacket, const int8* Data)
 	{
-		const FWintabMessageHandler* MessageHandler = *reinterpret_cast<FWintabMessageHandler *const *>(Data);
-		Packet.CursorID = MessageHandler->GetCurrentStylusID();
+		const uint32* CursorIDPtr = *reinterpret_cast<uint32 *const *>(Data);
+		Packet.CursorID = *CursorIDPtr;
 	}
 	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyCursor)>);
 
-	void AssignSetPropertyCursorData(int8 *const Data, const FWintabMessageHandler* MessageHandler)
+	void AssignSetPropertyCursorData(int8 *const Data, const uint32* CursorID)
 	{
-		*reinterpret_cast<const FWintabMessageHandler**>(Data) = MessageHandler;
+		*reinterpret_cast<const uint32**>(Data) = CursorID;
 	}
 
 	void SetPropertyButtons(FStylusInputPacket& Packet, const PACKET& WintabPacket, const int8* Data)
@@ -302,7 +310,7 @@ namespace UE::StylusInput::Wintab
 	}
 
 	bool SetupTabletContextPacketDescriptionData(const FWintabAPI& WintabAPI, UINT WintabContextIndex, const LOGCONTEXT& WintabContext,
-	                                             const RECT& WindowRect, FTabletContext& TabletContext, const FWintabMessageHandler& MessageHandler)
+	                                             const RECT& WindowRect, FTabletContext& TabletContext, const uint32* CursorIDPtr)
 	{
 		bool bSuccess = true;
 
@@ -364,7 +372,7 @@ namespace UE::StylusInput::Wintab
 		{
 			FPacketPropertyHandler& PropertyHandler = AddProperty(EPacketPropertyType::Cursor, ETabletPropertyMetricUnit::Default, 0, 0, 0.0f);
 			PropertyHandler.SetProperty = &SetPropertyCursor;
-			AssignSetPropertyCursorData(PropertyHandler.SetPropertyData, &MessageHandler);
+			AssignSetPropertyCursorData(PropertyHandler.SetPropertyData, CursorIDPtr);
 		}
 
 		if (DataAvailable & PK_BUTTONS)
@@ -382,8 +390,16 @@ namespace UE::StylusInput::Wintab
 				FPacketPropertyHandler& PropertyHandler = AddProperty(EPacketPropertyType::X, static_cast<ETabletPropertyMetricUnit>(Axis.axUnits), Axis.axMin,
 				                                                      Axis.axMax, Fix32ToFloat(Axis.axResolution));
 				PropertyHandler.SetProperty = &SetPropertyX;
+
+				// Absorb lcInOrgX into the cached origin so SetPropertyX can keep its simple `pkX * scale + origin - WindowOffset` form even when the driver
+				// reports a non-zero input origin (rare in practice; defensive against exotic Wintab implementations). Intermediate stays well within int32
+				// for any realistic combination of operands (worst-case ~100000 * 32768 << INT32_MAX).
+				const int32 VirtualScreenWidth = WintabAPI.GetSystemMetrics(SM_CXVIRTUALSCREEN);
+				const int32 VirtualOriginX = WintabAPI.GetSystemMetrics(SM_XVIRTUALSCREEN);
+				const int32 AdjustedVirtualOriginX = VirtualOriginX - WintabContext.lcInOrgX * VirtualScreenWidth / WintabContext.lcInExtX;
+
 				AssignSetPropertyXData(PropertyHandler.SetPropertyData, WintabContext.lcInExtX,
-				                       WintabAPI.GetSystemMetrics(SM_CXVIRTUALSCREEN), WintabAPI.GetSystemMetrics(SM_XVIRTUALSCREEN),
+				                       VirtualScreenWidth, AdjustedVirtualOriginX,
 				                       &WindowRect);
 			}
 			else
@@ -401,8 +417,14 @@ namespace UE::StylusInput::Wintab
 				FPacketPropertyHandler& PropertyHandler = AddProperty(EPacketPropertyType::Y, static_cast<ETabletPropertyMetricUnit>(Axis.axUnits), Axis.axMin,
 				                                                      Axis.axMax, Fix32ToFloat(Axis.axResolution));
 				PropertyHandler.SetProperty = &SetPropertyY;
+
+				// See PK_X above for rationale on the lcInOrgY adjustment.
+				const int32 VirtualScreenHeight = WintabAPI.GetSystemMetrics(SM_CYVIRTUALSCREEN);
+				const int32 VirtualOriginY = WintabAPI.GetSystemMetrics(SM_YVIRTUALSCREEN);
+				const int32 AdjustedVirtualOriginY = VirtualOriginY - WintabContext.lcInOrgY * VirtualScreenHeight / WintabContext.lcInExtY;
+
 				AssignSetPropertyYData(PropertyHandler.SetPropertyData, WintabContext.lcInExtY,
-				                       WintabAPI.GetSystemMetrics(SM_CYVIRTUALSCREEN), WintabAPI.GetSystemMetrics(SM_YVIRTUALSCREEN),
+				                       VirtualScreenHeight, AdjustedVirtualOriginY,
 				                       &WindowRect);
 			}
 			else
@@ -501,6 +523,13 @@ namespace UE::StylusInput::Wintab
 					                                 Fix32ToFloat(Orientation[1].axResolution),
 					                                 Fix32ToFloat(Orientation[2].axResolution));
 				}
+				else
+				{
+					LogWarning(LOG_PREAMBLE, FString::Format(
+						           TEXT(
+							           "Orientation reported as supported but azimuth/altitude resolution is zero for Wintab context with index {0}; orientation will be unavailable."),
+						           {WintabContextIndex}));
+				}
 			}
 			else
 			{
@@ -543,51 +572,29 @@ namespace UE::StylusInput::Wintab
 	}
 
 	bool SetupTabletContext(const FWintabAPI& WintabAPI, UINT WintabContextIndex, HCTX WintabContextHandle, const LOGCONTEXT& WintabContext,
-	                        const RECT& WindowRect, FTabletContext& TabletContext, const FWintabMessageHandler& MessageHandler)
+	                        const RECT& WindowRect, FTabletContext& TabletContext, const uint32* CursorIDPtr)
 	{
 		bool bSuccess = true;
 
 		bSuccess &= SetupTabletContextMetadata(WintabAPI, WintabContextIndex, WintabContextHandle, WintabContext, TabletContext);
-		bSuccess &= SetupTabletContextPacketDescriptionData(WintabAPI, WintabContextIndex, WintabContext, WindowRect, TabletContext, MessageHandler);
+		bSuccess &= SetupTabletContextPacketDescriptionData(WintabAPI, WintabContextIndex, WintabContext, WindowRect, TabletContext, CursorIDPtr);
 
 		return bSuccess;
 	}
 
-	FWintabInstance::FWintabInstance(const uint32 ID, const HWND OSWindowHandle)
-        : ID(ID)
+	FWintabInstance::FWintabInstance(const uint32 ID, const HWND OSWindowHandle, FWintabInterface& Interface)
+		: ID(ID)
 		, WintabAPI(FWintabAPI::GetInstance())
-		, OSWindowHandle(OSWindowHandle) 
-		, MessageHandler(this,
-		                 FGetTabletContextCallback::CreateRaw(this, &FWintabInstance::GetTabletContextInternal),
-		                 FGetStylusIDCallback::CreateRaw(this, &FWintabInstance::GetStylusID),
-		                 FUpdateWindowRectCallback::CreateRaw(this, &FWintabInstance::UpdateWindowRect),
-						 FUpdateTabletContextsCallback::CreateRaw(this, &FWintabInstance::UpdateTabletContexts))
+		, Interface(Interface)
+		, OSWindowHandle(OSWindowHandle)
 	{
-		if (FSlateApplication::IsInitialized())
-		{
-			if (const TSharedPtr<GenericApplication> WindowsApplication = FSlateApplication::Get().GetPlatformApplication())
-			{
-				static_cast<FWindowsApplication*>(WindowsApplication.Get())->AddMessageHandler(MessageHandler);
-			}
-		}
-
 		UpdateWindowRect();
-	    UpdateTabletContexts();
-    }
+		UpdateTabletContexts();
+	}
 
 	FWintabInstance::~FWintabInstance()
 	{
 		ClearTabletContexts();
-
-		if (FSlateApplication::IsInitialized())
-		{
-			if (const TSharedPtr<GenericApplication> WindowsApplication = FSlateApplication::Get().GetPlatformApplication())
-			{
-				static_cast<FWindowsApplication*>(WindowsApplication.Get())->RemoveMessageHandler(MessageHandler);
-			}
-		}
-
-		const FPacketStats& PacketStats = MessageHandler.GetPacketStats();
 
 		if (const uint32 NumInvalidPackets = PacketStats.GetNumInvalidPackets())
 		{
@@ -604,15 +611,25 @@ namespace UE::StylusInput::Wintab
 
 	bool FWintabInstance::AddEventHandler(IStylusInputEventHandler* EventHandler, const EEventHandlerThread Thread)
 	{
-        if (!EventHandler)
-        {
-            LogWarning(LOG_PREAMBLE, "Tried to add nullptr as event handler.");
-            return false;
-        }
+		if (!EventHandler)
+		{
+			LogWarning(LOG_PREAMBLE, "Tried to add nullptr as event handler.");
+			return false;
+		}
 
 		if (Thread == EEventHandlerThread::OnGameThread)
 		{
-			return MessageHandler.AddEventHandler(EventHandler);
+			if (EventHandlers.Contains(EventHandler))
+			{
+				LogWarning(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' already exists."), {EventHandler->GetName()}));
+				return false;
+			}
+
+			EventHandlers.Add(EventHandler);
+
+			LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' was added."), {EventHandler->GetName()}));
+
+			return true;
 		}
 
 		if (Thread == EEventHandlerThread::Asynchronous)
@@ -622,19 +639,20 @@ namespace UE::StylusInput::Wintab
 			return false;
 		}
 
-        return false;
+		return false;
 	}
 
 	bool FWintabInstance::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
 	{
-        if (!EventHandler)
-        {
-            LogWarning(LOG_PREAMBLE, "Tried to remove nullptr event handler.");
-            return false;
-        }
-
-		if (MessageHandler.RemoveEventHandler(EventHandler))
+		if (!EventHandler)
 		{
+			LogWarning(LOG_PREAMBLE, "Tried to remove nullptr event handler.");
+			return false;
+		}
+
+		if (EventHandlers.Remove(EventHandler) > 0)
+		{
+			LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' was removed."), {EventHandler->GetName()}));
 			return true;
 		}
 
@@ -645,8 +663,8 @@ namespace UE::StylusInput::Wintab
 
 	const TSharedPtr<IStylusInputTabletContext> FWintabInstance::GetTabletContext(const uint32 TabletContextID)
 	{
-        return TabletContexts.Get(TabletContextID);
-    }
+		return TabletContexts.Get(TabletContextID);
+	}
 
 	const TSharedPtr<IStylusInputStylusInfo> FWintabInstance::GetStylusInfo(const uint32 StylusID)
 	{
@@ -655,8 +673,8 @@ namespace UE::StylusInput::Wintab
 
 	float FWintabInstance::GetPacketsPerSecond(const EEventHandlerThread EventHandlerThread) const
 	{
-        return MessageHandler.GetPacketStats().GetPacketsPerSecond();
-    }
+		return PacketStats.GetPacketsPerSecond();
+	}
 
 	FName FWintabInstance::GetInterfaceName()
 	{
@@ -671,6 +689,105 @@ namespace UE::StylusInput::Wintab
 	bool FWintabInstance::WasInitializedSuccessfully() const
 	{
 		return true;
+	}
+
+	void FWintabInstance::OnPacket(HCTX TabletContextHandle, UINT SerialNumber)
+	{
+		if (SerialNumber != 0)
+		{
+			PACKET WintabPacket = {};
+			if (WintabAPI.WtPacket(TabletContextHandle, SerialNumber, &WintabPacket))
+			{
+				const uint32 TabletContextID = HctxToUint32(TabletContextHandle);
+
+				if (bCursorChange)
+				{
+					ProcessCursorChange(TabletContextID, WintabPacket);
+				}
+
+				PacketStats.NewPacket(WintabPacket.pkSerialNumber);
+
+				const FStylusInputPacket Packet = ProcessPacket(TabletContextID, WintabPacket);
+
+				if (Packet.Type != EPacketType::Invalid)
+				{
+					for (IStylusInputEventHandler* EventHandler : EventHandlers)
+					{
+						EventHandler->OnPacket(Packet, this);
+					}
+				}
+			}
+			else
+			{
+				PacketStats.InvalidPacket();
+#if ENABLE_DEBUG_EVENTS_FOR_INVALID_PACKETS
+				DebugEvent(FString::Format(TEXT("Failed to retrieve Wintab packet number {0}."), {SerialNumber}));
+#endif
+			}
+		}
+	}
+
+	void FWintabInstance::OnProximity(HCTX TabletContextHandle, LPARAM LParam)
+	{
+		if (LOWORD(LParam) || HIWORD(LParam))
+		{
+			// While the Wintab documentation is somewhat confusing about what is encoded in LParam, it appears that the high-order word is effectively
+			// indicating that the event is triggered by hardware proximity, and the low-order word is triggered both with and without hardware proximity
+			// support. Just in case, we trigger a cursor change if either of the flags are set.
+
+			bCursorChange = true;
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+			CursorChangeTabletContextID = HctxToUint32(TabletContextHandle);
+#endif
+		}
+	}
+
+	void FWintabInstance::OnCursorChange(HCTX TabletContextHandle, UINT SerialNumber)
+	{
+		bCursorChange = true;
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+		CursorChangeTabletContextID = HctxToUint32(TabletContextHandle);
+		CursorChangeSerialNumber = SerialNumber;
+#endif
+	}
+
+	void FWintabInstance::OnInfoChange()
+	{
+		UpdateTabletContexts();
+	}
+
+	void FWintabInstance::OnWindowActivated()
+	{
+		if (!WintabAPI.WtOverlap)
+		{
+			return;
+		}
+
+		for (int32 Index = 0, Num = TabletContexts.Num(); Index < Num; ++Index)
+		{
+			const HCTX WintabContextHandle = TabletContexts[Index]->WintabContextHandle;
+			if (!WintabAPI.WtOverlap(WintabContextHandle, Windows::TRUE))
+			{
+				LogWarning(LOG_PREAMBLE, FString::Format(TEXT("WTOverlap returned FALSE for HCTX {0}"), {HctxToUint32(WintabContextHandle)}));
+			}
+		}
+	}
+
+	void FWintabInstance::OnWindowPosChanged()
+	{
+		UpdateWindowRect();
+	}
+
+	void FWintabInstance::OnDisplayChange()
+	{
+		UpdateTabletContexts();
+	}
+
+	void FWintabInstance::OnDpiChanged()
+	{
+		UpdateTabletContexts();
 	}
 
 	const FTabletContext* FWintabInstance::GetTabletContextInternal(const uint32 TabletContextID) const
@@ -808,6 +925,8 @@ namespace UE::StylusInput::Wintab
 		{
 			const HCTX WintabContextHandle = TabletContexts[Index]->WintabContextHandle;
 
+			Interface.UnregisterTabletContext(WintabContextHandle);
+
 			if (WintabAPI.WtClose(WintabContextHandle))
 			{
 				LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Closed Wintab context with handle {0}."),
@@ -834,7 +953,7 @@ namespace UE::StylusInput::Wintab
 		{
 			if (!SetupWintabContext(WintabAPI, WintabContextIndex, WintabContext))
 			{
-				LogError(LOG_PREAMBLE, FString::Format(TEXT("Failed to setup Wintab context with index {0}}."), {WintabContextIndex}));
+				LogError(LOG_PREAMBLE, FString::Format(TEXT("Failed to setup Wintab context with index {0}."), {WintabContextIndex}));
 				++WintabContextIndex;
 				continue;
 			}
@@ -846,6 +965,8 @@ namespace UE::StylusInput::Wintab
 				++WintabContextIndex;
 				continue;
 			}
+
+			Interface.RegisterTabletContext(WintabContextHandle, this);
 
 			const uint32 TabletContextID = HctxToUint32(WintabContextHandle);
 
@@ -860,11 +981,13 @@ namespace UE::StylusInput::Wintab
 
 			FTabletContext& TabletContext = *TabletContextPtr;
 
-			if (!SetupTabletContext(WintabAPI, WintabContextIndex, WintabContextHandle, WintabContext, WindowRect, TabletContext, MessageHandler))
+			if (!SetupTabletContext(WintabAPI, WintabContextIndex, WintabContextHandle, WintabContext, WindowRect, TabletContext, &CurrentStylusID))
 			{
 				LogError(LOG_PREAMBLE, FString::Format(TEXT("Failed setting up tablet context with ID {0}."), {TabletContextID}));
 
 				TabletContexts.Remove(TabletContextID);
+
+				Interface.UnregisterTabletContext(WintabContextHandle);
 
 				if (!WintabAPI.WtClose(WintabContextHandle))
 				{
@@ -888,6 +1011,57 @@ namespace UE::StylusInput::Wintab
 		if (!ensure(WintabAPI.GetWindowRect(OSWindowHandle, &WindowRect)))
 		{
 			LogError(LOG_PREAMBLE, "Could not retrieve window rectangle; coordinates mapping will be incorrect!");
+		}
+	}
+
+	void FWintabInstance::ProcessCursorChange(uint32 TabletContextID, const PACKET& WintabPacket)
+	{
+		check(bCursorChange);
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+		if (CursorChangeTabletContextID != TabletContextID || !(CursorChangeSerialNumber == 0 || CursorChangeSerialNumber == WintabPacket.pkSerialNumber))
+		{
+			DebugEvent("Cursor change assumptions violated: the next packet does not match the previous WT_PROXIMITY/WT_CSRCHANGE messages.");
+		}
+#endif
+
+		CurrentStylusID = GetStylusID(TabletContextID, WintabPacket.pkCursor);
+
+		bCursorChange = false;
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+		CursorChangeTabletContextID = 0;
+		CursorChangeSerialNumber = 0;
+#endif
+	}
+
+	FStylusInputPacket FWintabInstance::ProcessPacket(uint32 TabletContextID, const PACKET& WintabPacket)
+	{
+		FStylusInputPacket Packet{TabletContextID};
+
+		if (const FTabletContext* TabletContext = GetTabletContextInternal(TabletContextID))
+		{
+			const bool bPacketOnDigitizer = !static_cast<bool>(TabletContext->SupportedProperties & ETabletSupportedProperties::Z) || WintabPacket.pkZ == 0;
+			Packet.Type = bPacketOnDigitizer
+							  ? bLastPacketOnDigitizer ? EPacketType::OnDigitizer : EPacketType::StylusDown
+							  : bLastPacketOnDigitizer ? EPacketType::StylusUp : EPacketType::AboveDigitizer;
+			bLastPacketOnDigitizer = bPacketOnDigitizer;
+
+			for (int32 Index = 0, Num = TabletContext->NumPacketProperties; Index < Num; ++Index)
+			{
+				const FPacketPropertyHandler& PropertyHandler = TabletContext->PacketPropertyHandlers[Index];
+				PropertyHandler.SetProperty(Packet, WintabPacket, PropertyHandler.SetPropertyData);
+			}
+		}
+
+		return Packet;
+	}
+
+	void FWintabInstance::DebugEvent(const FString& Message)
+	{
+		for (IStylusInputEventHandler* EventHandler : EventHandlers)
+		{
+			EventHandler->OnDebugEvent(Message, this);
 		}
 	}
 }
