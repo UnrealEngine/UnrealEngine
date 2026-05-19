@@ -227,7 +227,7 @@ void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<F
 					InOutTextureInfo.Remove(TextureType);
 				}
 
-				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType,
+				InOutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType,
 																			   GetSkinToneIndex(InSkinProperties),
 																			   GetBodySurfaceMapId(InSkinProperties),
 																			   bInUseVirtualTextures);
@@ -250,7 +250,7 @@ void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<F
 					InOutTextureInfo.Remove(TextureType);
 				}
 
-				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType,
+				InOutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType,
 																			   GetSkinToneIndex(InSkinProperties),
 																			   GetBodySurfaceMapId(InSkinProperties),
 																			   bInUseVirtualTextures);
