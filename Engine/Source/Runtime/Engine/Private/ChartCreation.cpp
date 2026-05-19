@@ -70,6 +70,14 @@ static FAutoConsoleVariableRef GMaximumFrameTimeToConsiderForHitchesAndBinningCV
 	TEXT("The maximum length a frame can be (in seconds) to be considered for FPS chart binning (default 1.0s; no maximum length if <= 0.0)")
 	);
 
+float GHitchClassifierMinThreadTimeRatio = 0.5f;
+
+static FAutoConsoleVariableRef GHitchClassifierMinThreadTimeRatioCVar(
+	TEXT("t.FPSChart.HitchClassifierMinThreadTimeRatio"),
+	GHitchClassifierMinThreadTimeRatio,
+	TEXT("For hitch classification: if max(GameThread, RenderThread, RHIThread, GPU) is below this fraction of the wall-clock hitch duration, classify as UnknownUnit instead of the largest per-thread bucket. Guards against misclassification when the work that caused the hitch ran in a timeline none of the four counters cover (e.g. post-Draw STAT_DeferredTickTime on the GameThread). Default 0.5. Set to 0 to disable.")
+	);
+
 /** The engine-wide performance tracking chart */
 FPerformanceTrackingSystem GPerformanceTrackingSystem;
 
@@ -1374,8 +1382,19 @@ IPerformanceDataConsumer::FFrameData FPerformanceTrackingSystem::AnalyzeFrame(fl
 				if (DeltaSeconds > (LastDeltaSeconds * HitchMultiplierAmount))
 				{
 			
-					// Check to see what we were limited by this frame
-					if (GGameThreadTime >= (MaxThreadTimeValue - EpsilonCycles))
+					// Check to see what we were limited by this frame.
+					// Pre-check: if the largest per-thread time is far below the wall-clock hitch duration,
+					// none of our four counters caught the work that caused the hitch (this happens when work
+					// runs in a timeline none of the counters cover -- e.g. GameThread work in the post-Draw
+					// STAT_DeferredTickTime block, which is written AFTER FViewport::Draw updates GGameThreadTime,
+					// or sleep/throttle stalls). In that case the ladder below would misclassify based on stale
+					// values from a previous frame, so we mark UnknownUnit instead.
+					const float MinThreadTimeToTrustClassifier = (float)DeltaSeconds * GHitchClassifierMinThreadTimeRatio;
+					if (FrameTime < MinThreadTimeToTrustClassifier)
+					{
+						FrameData.HitchStatus = EFrameHitchType::UnknownUnit;
+					}
+					else if (GGameThreadTime >= (MaxThreadTimeValue - EpsilonCycles))
 					{
 						// Bound by game thread
 						FrameData.HitchStatus = EFrameHitchType::GameThread;
