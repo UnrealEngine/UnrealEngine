@@ -18,15 +18,6 @@ enum class EGameFeatureStateHandleOptions : uint8
 };
 ENUM_CLASS_FLAGS(EGameFeatureStateHandleOptions)
 
-// In editor, KeepRegistered prevents StateHandle release from decaying builtin GFPs below Registered.
-#if WITH_EDITOR
-inline constexpr EGameFeatureStateHandleOptions DefaultGameFeatureStateHandleOptions =
-	EGameFeatureStateHandleOptions::TrackDependencies | EGameFeatureStateHandleOptions::KeepRegistered;
-#else
-inline constexpr EGameFeatureStateHandleOptions DefaultGameFeatureStateHandleOptions =
-	EGameFeatureStateHandleOptions::TrackDependencies;
-#endif
-
 /**
  * Public class keep track of ownership and reference counts on which plugins + depends through a public GUID
  *   Used internally to reference a structure containing this data
@@ -36,7 +27,7 @@ class FGameFeatureStateHandle
 {
 public:
 	FGameFeatureStateHandle() = default;
-	explicit UE_API FGameFeatureStateHandle(const FString& Owner, EGameFeatureStateHandleOptions Options = DefaultGameFeatureStateHandleOptions);
+	explicit UE_API FGameFeatureStateHandle(const FString& Owner, EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::TrackDependencies);
 
 	/** Releases all the ref counts, and if any GFPs need to be downgraded moves them. When done we call the Callback if setup. The Dtor call this */
 	UE_API void ReleaseAndUnregister(TFunction<void(bool)> ResetCompleteCallback = [](bool){});
@@ -50,7 +41,7 @@ public:
 	UE_API FGameFeatureStateHandle& operator=(FGameFeatureStateHandle&&);
 
 	/** Init the StateHandle with a unique id, owner, options and registers it with the StateHandleRefController, if this StateHandle already has a valid GUID, we return false */
-	UE_API bool InitAndRegister(const FString& Owner, EGameFeatureStateHandleOptions Options = DefaultGameFeatureStateHandleOptions);
+	UE_API bool InitAndRegister(const FString& Owner, EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::TrackDependencies);
 
 	UE_API FString ToString() const;
 	UE_API FGuid GetUniqueId() const;
