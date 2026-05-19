@@ -167,9 +167,17 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FFolderCompatibilityColumn& FolderColumn)
 			{
-				if (Cast<ILevelInstanceInterface>(FolderColumn.Folder.GetRootObjectPtr()))
+				if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(FolderColumn.Folder.GetRootObjectPtr()))
 				{
 					Context.AddColumns<FInLevelInstanceTag>(Row);
+					if (!LevelInstance->IsEditing() && !LevelInstance->IsEditingPropertyOverrides())
+					{
+						Context.AddColumns<FHideRowFromUITag>(Row);
+					}
+					else
+					{
+						Context.RemoveColumns<FHideRowFromUITag>(Row);
+					}
 				}
 				else
 				{
@@ -179,45 +187,4 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 		.Where()
 			.All<FFolderTag, FTypedElementSyncFromWorldTag>()
 		.Compile());
-		
-	InDataStorage.RegisterQuery(
-        Select(
-        	TEXT("Hide actor desc rows inside non-editing level instances"),
-        	FProcessor(EQueryTickPhase::DuringPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-        		.SetExecutionMode(EExecutionMode::GameThread),
-        	[](IQueryContext& Context, RowHandle Row, const FWorldPartitionHandleColumn& HandleColumn,
-        		const FTypedElementWorldColumn& WorldColumn)
-        	{
-        		if (const UWorld* World = WorldColumn.World.Get(); World && HandleColumn.Handle.IsValid())
-        		{
-        			if (const FWorldPartitionActorDescInstance* ActorDescInstance = *HandleColumn.Handle)
-        			{
-        				const ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(World);
-        				if (!LevelInstanceSubsystem)
-        				{
-        					return;
-        				}
-
-        				if (const UActorDescContainerInstance* ContainerInstance = ActorDescInstance->GetContainerInstance())
-        				{
-							if (const UWorld* OuterWorld = ContainerInstance->GetTypedOuter<UWorld>(); OuterWorld && OuterWorld->PersistentLevel)
-							{
-								if (Context.HasColumn<FInLevelInstanceTag>() || ActorDescInstance->IsLoaded()
-								|| Cast<UActorDescContainerInstance>(ContainerInstance->GetOuter()) != nullptr)
-								{
-									Context.AddColumns<FHideRowFromUITag>(Row);
-								}
-								else
-								{
-									Context.RemoveColumns<FHideRowFromUITag>(Row);
-								}
-							}
-        				}
-        			}
-        		}
-        	})
-        .Where()
-        	.All<FActorDescTag, FTypedElementSyncFromWorldTag>()
-        .Compile()
-        );
 }

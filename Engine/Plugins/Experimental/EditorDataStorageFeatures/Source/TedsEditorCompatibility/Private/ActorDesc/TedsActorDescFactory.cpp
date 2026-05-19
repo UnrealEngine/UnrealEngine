@@ -212,6 +212,18 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 								Context.SetParentRow(ActorDescRow, InvalidRowHandle);
 							}
 						}
+
+						// Sync Hide state
+						{
+							if(ActorDescInstance->IsListedInSceneOutliner() && !ActorDescInstance->IsLoaded() && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
+							{
+								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
+							}
+							else
+							{
+								Context.AddColumns<FHideRowFromUITag>(ActorDescRow);
+							}
+						}
 					}
 				}
 			)
@@ -261,7 +273,10 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 						{
 							RowHandle ActorDescRow = Context.LookupMappedRow(GetActorDescMappingDomain(), GetActorDescMappingKey(ActorDescInstance));
 							
-							Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
+							if(ActorDescInstance->IsListedInSceneOutliner() && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
+							{
+								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
+							}
 							
 							// Also sync data before showing the actor desc in case it's needed
 							Context.AddColumns<FTypedElementSyncFromWorldTag>(ActorDescRow);
