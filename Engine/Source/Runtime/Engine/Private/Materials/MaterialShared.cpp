@@ -1423,6 +1423,18 @@ void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 	});
 }
 
+#if WITH_EDITOR
+void FMaterial::SetGameThreadShaderMapForStats(FMaterialShaderMap* InMaterialShaderMap)
+{
+	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
+	check(IsUsedForMaterialStats());
+
+	const bool bIsComplete = InMaterialShaderMap ? InMaterialShaderMap->IsComplete(this, true) : false;
+	GameThreadShaderMap = InMaterialShaderMap;
+	bGameThreadShaderMapIsComplete.store(bIsComplete, std::memory_order_relaxed);
+}
+#endif // WITH_EDITOR
+
 void FMaterial::UpdateInlineShaderMapIsComplete()
 {
 	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
@@ -1524,10 +1536,13 @@ void FMaterial::ReleaseRenderThreadCompilingShaderMap()
 	});
 }
 
-FMaterialShaderMap* FMaterial::GetRenderingThreadShaderMap() const 
-{ 
+FMaterialShaderMap* FMaterial::GetRenderingThreadShaderMap() const
+{
 	check(IsInParallelRenderingThread());
-	return RenderingThreadShaderMap; 
+#if WITH_EDITOR
+	checkf(!IsUsedForMaterialStats(), TEXT("FMaterial::GetRenderingThreadShaderMap() called on an FMaterialResourceStats.  Shader stats are never intended to be rendered with."));
+#endif
+	return RenderingThreadShaderMap;
 }
 
 void FMaterial::SetRenderingThreadShaderMap(TRefCountPtr<FMaterialShaderMap>& InMaterialShaderMap)
@@ -3881,6 +3896,7 @@ bool FMaterial::BeginCompileShaderMap(
 	STAT(double MaterialCompileTime = 0);
 
 	TRefCountPtr<FMaterialShaderMap> NewShaderMap = new FMaterialShaderMap();
+	NewShaderMap->SetIsFromMaterialStats(IsUsedForMaterialStats());
 
 	SCOPE_SECONDS_COUNTER(MaterialCompileTime);
 
