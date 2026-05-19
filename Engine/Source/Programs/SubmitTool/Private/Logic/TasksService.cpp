@@ -330,8 +330,8 @@ bool FTasksService::GetIsRunSuccessful(bool bWaitForOptionalCompletes) const
 			}
 			else
 			{
-				// If we pass 'wait for optional completes' or the task is set up to always require completion
-				if (bWaitForOptionalCompletes || TaskPair.Value->Definition->bRequireCompleteWhenOptional)
+				// If we pass 'wait for optional completes' and the task is set up to always require completion
+				if (bWaitForOptionalCompletes && TaskPair.Value->Definition->bRequireCompleteWhenOptional)
 				{
 					// Even if the task is optional, we're requiring it to be ran to completion so if state is Running|Queued|Not_Run we fail here.
 					if (TaskPair.Value->GetIsRunningOrQueued() || TaskPair.Value->GetState() == EValidationStates::Not_Run)
