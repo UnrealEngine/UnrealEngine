@@ -479,14 +479,32 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 			{
 				auto AsFloat = [&CullingCellData](int32 Index) { return FGenericPlatformMath::AsFloat(CullingCellData[Index]); };
 
-				for (int32 BufferPrimitiveIndex = 0; BufferPrimitiveIndex < NumPrimitivesInBuffer; ++BufferPrimitiveIndex)
+				for (const TPair<int32, TArray<FPCGInstanceRange>>& PrimIdAndRanges : PrimitiveIdToInstanceRanges)
 				{
-					TArray<FBox> CullingCellBounds;
-					CullingCellBounds.Reserve(NumCullingCellsTotal);
+					const int32 BufferPrimitiveIndex = PrimIdAndRanges.Key;
+					const TArray<FPCGInstanceRange>& InstanceRanges = PrimIdAndRanges.Value;
 
-					for (int32 CullingCellIndex = 0; CullingCellIndex < NumCullingCellsTotal; ++CullingCellIndex)
+					if (InstanceRanges.IsEmpty() || !ensure(BufferPrimitiveIndex >= 0 && BufferPrimitiveIndex < NumPrimitivesInBuffer))
 					{
-						const int32 BaseIndex = Stride * (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex);
+						continue;
+					}
+
+					// Per-range world bounds, aligned 1:1 with InstanceRanges.
+					TArray<FBox> CullingCellBounds;
+					CullingCellBounds.SetNumUninitialized(InstanceRanges.Num());
+					FBox PrimitiveBounds(EForceInit::ForceInit);
+
+					for (int32 RangeIndex = 0; RangeIndex < InstanceRanges.Num(); ++RangeIndex)
+					{
+						const FPCGInstanceRange& Range = InstanceRanges[RangeIndex];
+						const uint32 CullingCellIndex = Range.GetCellID();
+						if (!ensure(CullingCellIndex < static_cast<uint32>(NumCullingCellsTotal)))
+						{
+							CullingCellBounds[RangeIndex] = FBox(EForceInit::ForceInit);
+							continue;
+						}
+
+						const int32 BaseIndex = Stride * (BufferPrimitiveIndex * NumCullingCellsTotal + static_cast<int32>(CullingCellIndex));
 
 						FVector CullingCellMin, CullingCellMax;
 						// Min components are stored inverted (1.0 - pos) by the shader so it can use AtomicMax against a zero-initialized buffer; undo the inversion here.
@@ -499,19 +517,14 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 						if (CullingCellMin.X <= CullingCellMax.X && CullingCellMin.Y <= CullingCellMax.Y && CullingCellMin.Z <= CullingCellMax.Z)
 						{
-							CullingCellBounds.Emplace(CullingCellMin, CullingCellMax);
+							FBox& CellBox = CullingCellBounds[RangeIndex];
+							CellBox = FBox(CullingCellMin, CullingCellMax);
+							PrimitiveBounds += CellBox;
 						}
 						else
 						{
-							CullingCellBounds.Emplace(EForceInit::ForceInit); // Empty: no instances in this culling cell
+							CullingCellBounds[RangeIndex] = FBox(EForceInit::ForceInit);
 						}
-					}
-
-					// Union all cells to derive primitive bounds. Empty cells (zero-initialized) decode to invalid FBox(ForceInit) and contribute nothing.
-					FBox PrimitiveBounds(EForceInit::ForceInit);
-					for (const FBox& CellBox : CullingCellBounds)
-					{
-						PrimitiveBounds += CellBox;
 					}
 
 					if (PrimitiveBounds.IsValid)
