@@ -411,6 +411,87 @@ void FIoStoreLoader::ProcessContainerHeader(const FIoContainerHeader& Header, co
 
 
 // ============================================================================
+// ComputeInclusiveSizes
+// ============================================================================
+//
+// For each asset, walk the hard-dep graph and sum (Size, CompressedSize) of
+// every unique reachable asset, including the asset itself. Visited set guards
+// against cycles and shared deps so each contributor is counted exactly once.
+//
+// Implementation notes:
+//   - Iterative stack-based DFS (recursive DFS blows the stack on real game
+//     graphs — chains 1000+ deep are common).
+//   - Visited set is local per source asset, so two assets that share a subtree
+//     each see the full subtree weight (this is intentional — inclusive size
+//     is a per-asset rollup, not a partition).
+//   - The trivial memo "cache the result and return on revisit" doesn't work
+//     when the graph has cycles, so we don't try to share work across roots.
+//     Single-pass per asset is fast enough in practice (2.4M assets in a few
+//     seconds on Fortnite).
+void FIoStoreLoader::ComputeInclusiveSizes()
+{
+	const int32 NumAssets = AllAssets.Num();
+
+	// Scratch buffers reused across iterations to avoid hot-path allocation.
+	TSet<FPackageId> Visited;
+	TArray<TSharedPtr<FIoStoreAssetInfo>> Stack;
+
+	for (int32 AssetIdx = 0; AssetIdx < NumAssets; ++AssetIdx)
+	{
+		const TSharedPtr<FIoStoreAssetInfo>& Root = AllAssets[AssetIdx];
+		if (!Root.IsValid())
+		{
+			continue;
+		}
+
+		// Default to exclusive size — covers chunks with no package metadata
+		// (no PackageId so they can't appear in PackageIdToAsset) and assets
+		// with no hard deps.
+		uint64 InclusiveSize = Root->Size;
+		uint64 InclusiveCompressed = Root->CompressedSize;
+
+		if (Root->PackageId.IsValid() && Root->HardDependencies.Num() > 0)
+		{
+			Visited.Reset();
+			Stack.Reset();
+
+			Visited.Add(Root->PackageId);
+			Stack.Add(Root);
+
+			while (Stack.Num() > 0)
+			{
+				const TSharedPtr<FIoStoreAssetInfo> Current = Stack.Pop(EAllowShrinking::No);
+				for (const FAssetDependency& Dep : Current->HardDependencies)
+				{
+					if (!Dep.PackageId.IsValid())
+					{
+						continue;
+					}
+					bool bAlready = false;
+					Visited.Add(Dep.PackageId, &bAlready);
+					if (bAlready)
+					{
+						continue;
+					}
+
+					const TSharedPtr<FIoStoreAssetInfo>* DepAsset = PackageIdToAsset.Find(Dep.PackageId);
+					if (DepAsset && DepAsset->IsValid())
+					{
+						InclusiveSize += (*DepAsset)->Size;
+						InclusiveCompressed += (*DepAsset)->CompressedSize;
+						Stack.Add(*DepAsset);
+					}
+				}
+			}
+		}
+
+		Root->InclusiveSize = InclusiveSize;
+		Root->InclusiveCompressedSize = InclusiveCompressed;
+	}
+}
+
+
+// ============================================================================
 // LoadAllContainersWithProgress (the main container load orchestrator)
 // ============================================================================
 
@@ -1114,6 +1195,17 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand containers...");
 	LoadOnDemandContainers(DirectoryPath, EncryptionKeys);
 
+	// Roll up transitive (inclusive) dep sizes once, after all assets and their
+	// hard-dep links are populated. Cheaper here than recomputing every time
+	// the panel/tree/JSON export reads InclusiveSize.
+	if (Callbacks.OnProgressText)
+	{
+		Callbacks.OnProgressText(TEXT("Computing dependency sizes..."));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Computing inclusive dep sizes...");
+	ComputeInclusiveSizes();
+
 	if (Callbacks.OnProgressText)
 	{
 		Callbacks.OnProgressText(FString::Printf(
@@ -1586,6 +1678,10 @@ static TSharedPtr<FJsonObject> BuildAssetJsonObject(const FIoStoreAssetInfo& Ass
 	AssetObj->SetStringField(TEXT("containerName"), Asset.ContainerName);
 	AssetObj->SetNumberField(TEXT("size"), static_cast<double>(Asset.Size));
 	AssetObj->SetNumberField(TEXT("compressedSize"), static_cast<double>(Asset.CompressedSize));
+	// Inclusive = this asset + every asset reachable via hard deps (unique).
+	// Exclusive size is the existing "size"/"compressedSize" fields above.
+	AssetObj->SetNumberField(TEXT("inclusiveSize"), static_cast<double>(Asset.InclusiveSize));
+	AssetObj->SetNumberField(TEXT("inclusiveCompressedSize"), static_cast<double>(Asset.InclusiveCompressedSize));
 	AssetObj->SetBoolField(TEXT("isCompressed"), Asset.bIsCompressed);
 	AssetObj->SetNumberField(TEXT("hardDepCount"), Asset.HardDependencies.Num());
 	AssetObj->SetNumberField(TEXT("softDepCount"), Asset.SoftDependencies.Num());

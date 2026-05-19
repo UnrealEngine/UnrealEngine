@@ -1138,13 +1138,18 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 		}
 	}
 
+	// "Exclusive" = this asset alone; "Inclusive" = this asset + every asset
+	// reachable through hard deps (unique). Pre-computed by FIoStoreLoader::
+	// ComputeInclusiveSizes after load — see IoStoreLoader.h for the definition.
 	FString InfoString = FString::Printf(
 		TEXT("File: %s\n")
 		TEXT("Container: %s\n")
 		TEXT("Package ID: %s\n")
 		TEXT("Chunk ID: %s\n")
-		TEXT("Size: %llu bytes (%.2f MB)\n")
-		TEXT("Compressed: %llu bytes (%.2f MB)\n")
+		TEXT("Exclusive Size: %llu bytes (%.2f MB)\n")
+		TEXT("Exclusive Compressed: %llu bytes (%.2f MB)\n")
+		TEXT("Inclusive Size: %llu bytes (%.2f MB)\n")
+		TEXT("Inclusive Compressed: %llu bytes (%.2f MB)\n")
 		TEXT("Compression: %s\n")
 		TEXT("Partition: %d\n")
 		TEXT("Hard Dependencies: %d\n")
@@ -1158,6 +1163,10 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 		AssetInfo->Size / (1024.0 * 1024.0),
 		AssetInfo->CompressedSize,
 		AssetInfo->CompressedSize / (1024.0 * 1024.0),
+		AssetInfo->InclusiveSize,
+		AssetInfo->InclusiveSize / (1024.0 * 1024.0),
+		AssetInfo->InclusiveCompressedSize,
+		AssetInfo->InclusiveCompressedSize / (1024.0 * 1024.0),
 		AssetInfo->bIsCompressed ? TEXT("Yes") : TEXT("No"),
 		AssetInfo->PartitionIndex,
 		AssetInfo->HardDependencies.Num(),
@@ -1525,7 +1534,10 @@ void SIoStoreDependencyViewer::CopySoftDepsToClipboard()
 
 TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	FString SizeStr = FString::Printf(TEXT("%.2f MB"), AssetInfo->Size / (1024.0 * 1024.0));
+	FString SizeStr = FString::Printf(
+		TEXT("%.2f MB excl | %.2f MB incl"),
+		AssetInfo->Size / (1024.0 * 1024.0),
+		AssetInfo->InclusiveSize / (1024.0 * 1024.0));
 
 	return SNew(STableRow<TSharedPtr<FIoStoreAssetInfo>>, OwnerTable)
 		[
@@ -1598,11 +1610,28 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForDependencyList(T
 	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId) : nullptr;
 	FString DisplayName = DepAsset.IsValid() ? DepAsset->FileName : Dependency->PackageName;
 
+	// Append "  [excl MB | incl MB]" so users can compare dep weights inline
+	// without selecting each one. Skipped when the dep is unresolved (no entry
+	// in PackageIdToAsset — e.g. dep points outside the loaded build).
+	if (DepAsset.IsValid())
+	{
+		DisplayName += FString::Printf(
+			TEXT("  [%.2f MB | %.2f MB incl]"),
+			DepAsset->Size / (1024.0 * 1024.0),
+			DepAsset->InclusiveSize / (1024.0 * 1024.0));
+	}
+
+	FString TooltipText = DepAsset.IsValid()
+		? FString::Printf(
+			TEXT("Package ID: %s\nExclusive: %llu bytes\nInclusive: %llu bytes (hard-dep rollup)"),
+			*Dependency->PackageName, DepAsset->Size, DepAsset->InclusiveSize)
+		: FString::Printf(TEXT("Package ID: %s"), *Dependency->PackageName);
+
 	return SNew(STableRow<TSharedPtr<FAssetDependency>>, OwnerTable)
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(DisplayName))
-			.ToolTipText(FText::FromString(FString::Printf(TEXT("Package ID: %s"), *Dependency->PackageName)))
+			.ToolTipText(FText::FromString(TooltipText))
 		];
 }
 

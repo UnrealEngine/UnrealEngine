@@ -1028,6 +1028,24 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 		FLinearColor::White
 	);
 
+	// Draw size summary on its own line: "X.XX MB | Y.YY MB incl"
+	// Surfaces transitive cost inline so users don't have to select+read the
+	// info panel for each node. Inclusive == exclusive when no hard deps.
+	FString SizeText = FString::Printf(
+		TEXT("%.2f MB | %.2f MB incl"),
+		Node->AssetInfo->Size / (1024.0 * 1024.0),
+		Node->AssetInfo->InclusiveSize / (1024.0 * 1024.0));
+	FVector2D SizeTextPos = ScreenPos + FVector2D(5 * ZoomLevel, ScreenSize.Y * 0.5f - 7 * ZoomLevel);
+	FSlateDrawElement::MakeText(
+		OutDrawElements,
+		LayerId++,
+		AllottedGeometry.ToPaintGeometry(FVector2f(ScreenSize), FSlateLayoutTransform(FVector2f(SizeTextPos))),
+		SizeText,
+		FontInfo,
+		ESlateDrawEffect::None,
+		FLinearColor(0.85f, 0.85f, 0.6f)
+	);
+
 	// Draw dependency count
 	FString DepText = FString::Printf(TEXT("H:%d S:%d"),
 		Node->AssetInfo->HardDependencies.Num(),

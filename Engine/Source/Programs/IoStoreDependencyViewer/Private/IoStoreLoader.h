@@ -41,6 +41,14 @@ struct FIoStoreAssetInfo
 	TArray<FString> Tags;
 	int32 PartitionIndex = 0;
 
+	// Transitive size summary, computed by FIoStoreLoader::ComputeInclusiveSizes
+	// after loading completes. "Inclusive" = this asset's own size plus the sizes
+	// of every asset reachable through hard dependencies (visited-set guards
+	// cycles and shared deps so each contributor is counted once). The exclusive
+	// size is just the Size / CompressedSize fields above.
+	uint64 InclusiveSize = 0;
+	uint64 InclusiveCompressedSize = 0;
+
 	FIoStoreAssetInfo() = default;
 };
 
@@ -199,6 +207,12 @@ private:
 	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
+
+	// Walks the hard-dependency graph and fills in InclusiveSize / InclusiveCompressedSize
+	// on every entry of AllAssets. Run once after the container-load and on-demand passes
+	// have joined; not safe to call concurrently with loading. Subsequent reads (panel,
+	// tree, JSON export) just consume the cached values.
+	void ComputeInclusiveSizes();
 
 	// On-demand TOC format detection + per-version loaders.
 	// V1 and V2 are separate side-by-side namespaces in the engine
