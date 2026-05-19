@@ -289,14 +289,18 @@ namespace uba
 
 		StringBuffer<MaxPath> path;
 		StringBuffer<MaxPath> originalEntryName(entryName);
-		bool checkRealPath = true;
+		StringBuffer<MaxPath> lastResolved;
+		u32 realpathRetries = 8;
 		u32 hops = 40; // POSIX ELOOP guard (SYMLOOP_MAX)
 
 		while (true)
 		{
 			if (!Rpc_GetEntryOffset(out.dirTableOffset, entryNameKey, entryName, checkIfDir))
 			{
-				if (!checkRealPath)
+				// Each failed Rpc_UpdateDirectory still populates ancestor dirs as a side effect,
+				// so a subsequent GetRealPath may resolve more symlinks. Keep retrying until either
+				// GetRealPath returns the same path twice (no progress) or we hit the bound.
+				if (realpathRetries-- == 0)
 					return false;
 				StringBuffer<MaxPath> raw;
 				if (!g_directoryTable.GetRealPath(raw, originalEntryName.data))
@@ -304,9 +308,12 @@ namespace uba
 				path.Clear();
 				FixPath(path, raw); // GetRealPath leaves `..` unresolved; normalize for the key
 
+				if (lastResolved.count && path.Equals(lastResolved))
+					return false;
+				lastResolved.Clear().Append(path);
+
 				entryName = path;
 				entryNameKey = ToStringKey(entryName);
-				checkRealPath = false;
 				continue;
 			}
 			g_directoryTable.GetEntryInformation(out, out.dirTableOffset);

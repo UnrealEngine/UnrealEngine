@@ -20,7 +20,7 @@
 // Need special binary patching to be able to hook Go applications on Linux. Only works for non-static applications.
 #define UBA_SUPPORTS_GO PLATFORM_LINUX && !PLATFORM_CPU_ARM_FAMILY
 
-#define UBA_SUPPORT_SYMLINKS PLATFORM_LINUX
+#define UBA_SUPPORT_SYMLINKS !PLATFORM_WINDOWS
 
 namespace uba
 {
