@@ -211,7 +211,7 @@ public:
 	 * pre/post change when editing property metadata (tooltips, clamp values, etc.) via the hierarchy editor.
 	 *
 	 * Note: PropertyUtilities must be set separately via SetPropertyUtilities() after Initialize returns.
-	 * This is because Initialize triggers a PropertyRowGenerator layout rebuild which re-enters FindOrCreateHierarchyViewModel,
+	 * This is because Initialize triggers a PropertyRowGenerator layout rebuild which re-enters AcquireHierarchyViewModel,
 	 * and setting utilities during that reentrancy would overwrite them with the generator's internal utilities.
 	 *
 	 * @param InOwningObject The UObject that owns the property bag (e.g. the Blueprint CDO or actor). Used to populate the PropertyRowGenerator.

@@ -16,6 +16,7 @@
 
 class UPropertyBagSchema;
 class UPropertyBagHierarchyViewModel;
+struct FPropertyBagHierarchyViewModelOwner;
 
 /** A wrapper around the actual hierarchy editor. Receives and holds a shared reference to the view model. */
 class SPropertyBagHierarchyEditor : public SCompoundWidget
@@ -26,7 +27,7 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnCloseRequested)
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs, TNotNull<UPropertyBagHierarchyViewModel*> InHierarchyViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FPropertyBagHierarchyViewModelOwner> InHierarchyViewModelOwner);
 	UE_API virtual ~SPropertyBagHierarchyEditor() override;
 
 	/** Returns the property handle that we generated ourselves via property row generator. */
@@ -42,8 +43,9 @@ private:
 
 private:
 	TWeakObjectPtr<const UPropertyBagSchema> PropertyBagSchemaCDO;
-	/** Shared ownership — keeps the view model alive as long as this widget exists, even if the details panel is destroyed. */
-	TStrongObjectPtr<UPropertyBagHierarchyViewModel> HierarchyViewModel;
+	/** Shared ownership — keeps the view model alive as long as this widget exists, even if the details panel is destroyed.
+	 *  When the last owner is released, the view model is finalized and marked as garbage. */
+	TSharedPtr<FPropertyBagHierarchyViewModelOwner> HierarchyViewModelOwner;
 
 	TWeakObjectPtr<UHierarchyRoot> HierarchyRoot;
 

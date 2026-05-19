@@ -499,7 +499,12 @@ void UPropertyBagHierarchyViewModel::Tick(float DeltaTime)
 
 bool UPropertyBagHierarchyViewModel::IsTickable() const
 {
-	return !HasAnyFlags(RF_ClassDefaultObject);
+	// Stop ticking the instant the last FPropertyBagHierarchyViewModelOwner is released:
+	// the owner destructor calls Finalize() (flipping IsFinalized()) and MarkAsGarbage()
+	// (setting RF_MirroredGarbage / IsUnreachable becomes true on the next GC).
+	return !HasAnyFlags(RF_ClassDefaultObject | RF_MirroredGarbage)
+		&& !IsUnreachable()
+		&& IsInitialized() && !IsFinalized();
 }
 
 TStatId UPropertyBagHierarchyViewModel::GetStatId() const

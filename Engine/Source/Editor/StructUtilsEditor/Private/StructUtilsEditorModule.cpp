@@ -66,32 +66,48 @@ void FStructUtilsEditorModule::ShutdownModule()
 	}
 }
 
-TNotNull<UPropertyBagHierarchyViewModel*> FStructUtilsEditorModule::FindOrCreateHierarchyViewModel(
+FPropertyBagHierarchyViewModelOwner::FPropertyBagHierarchyViewModelOwner(UPropertyBagHierarchyViewModel* InViewModel)
+	: ViewModel(InViewModel)
+{
+}
+
+FPropertyBagHierarchyViewModelOwner::~FPropertyBagHierarchyViewModelOwner()
+{
+	if (UPropertyBagHierarchyViewModel* VM = ViewModel.Get())
+	{
+		// Finalize first so IsTickable() flips off before the strong ref drops; MarkAsGarbage then
+		// makes the VM eligible for the next GC pass.
+		VM->Finalize();
+		VM->MarkAsGarbage();
+	}
+}
+
+TSharedRef<FPropertyBagHierarchyViewModelOwner> FStructUtilsEditorModule::AcquireHierarchyViewModel(
 	UPropertyBagHierarchyRoot* InHierarchyRoot,
 	UObject* InOwningObject,
 	TSharedRef<FPropertyPath> InPropertyPath,
 	TSharedRef<IPropertyUtilities> PropertyUtilities)
 {
-	// Look up existing
-	if (TWeakObjectPtr<UPropertyBagHierarchyViewModel>* Existing = HierarchyViewModelMap.Find(InHierarchyRoot))
+	if (TWeakPtr<FPropertyBagHierarchyViewModelOwner>* Existing = HierarchyViewModelMap.Find(InHierarchyRoot))
 	{
-		if (UPropertyBagHierarchyViewModel* ExistingVM = Existing->Get())
+		if (TSharedPtr<FPropertyBagHierarchyViewModelOwner> ExistingOwner = Existing->Pin())
 		{
-			// Refresh property utilities so RebuildDetails works with the current details panel
-			ExistingVM->SetPropertyUtilities(PropertyUtilities);
-			return ExistingVM;
+			// Refresh property utilities so RebuildDetails() works with the current details panel.
+			ExistingOwner->Get()->SetPropertyUtilities(PropertyUtilities);
+			return ExistingOwner.ToSharedRef();
 		}
 	}
 
-	// Create new - add to map BEFORE Initialize to prevent reentrancy.
-	// Initialize() creates a PropertyRowGenerator which triggers a layout rebuild,
-	// which re-enters FindOrCreateHierarchyViewModel. The map entry ensures the recursive call
-	// finds the existing (not-yet-initialized) VM and returns it instead of creating another.
+	// Create new - publish the map entry BEFORE Initialize() to handle reentrancy.
+	// Initialize() spins up a PropertyRowGenerator that triggers a details-layout rebuild,
+	// which re-enters AcquireHierarchyViewModel. The map entry lets that reentrant call join
+	// as an additional sharer of the same owner instead of constructing a second view model.
 	UPropertyBagHierarchyViewModel* NewVM = NewObject<UPropertyBagHierarchyViewModel>(GetTransientPackage());
-	HierarchyViewModelMap.Add(InHierarchyRoot, NewVM);
+	TSharedRef<FPropertyBagHierarchyViewModelOwner> NewOwner = MakeShared<FPropertyBagHierarchyViewModelOwner>(NewVM);
+	HierarchyViewModelMap.Add(InHierarchyRoot, NewOwner);
 	NewVM->Initialize(InOwningObject, InPropertyPath);
 	NewVM->SetPropertyUtilities(PropertyUtilities);
-	return NewVM;
+	return NewOwner;
 }
 
 void FStructUtilsEditorModule::OnPostGarbageCollect()

@@ -29,6 +29,7 @@ class UPropertyBagHierarchyProperty;
 class UPropertyBagHierarchySection;
 class UPropertyBagHierarchyCategory;
 class UPropertyBagHierarchyViewModel;
+struct FPropertyBagHierarchyViewModelOwner;
 
 /**
  * The property bag details child rows can be completely customized by assigning a combination of these values
@@ -177,8 +178,10 @@ private:
 	static TWeakPtr<SWindow> PropertyBagHierarchyEditorWindow;
 	static TWeakPtr<class SPropertyBagHierarchyEditor> PropertyBagHierarchyEditor;
 
-	/** Strong reference to the hierarchy view model for this customization instance's lifetime. */
-	TStrongObjectPtr<UPropertyBagHierarchyViewModel> HierarchyViewModel;
+	/** Shared ownership of the hierarchy view model for this customization instance's lifetime.
+	 *  Released in the destructor; when the last consumer drops the owner, the view model is
+	 *  finalized and marked as garbage. */
+	TSharedPtr<FPropertyBagHierarchyViewModelOwner> HierarchyViewModelOwner;
 
 	UE_DEPRECATED(5.6, "Use 'ChildRowFeatures' instead.")
 	bool bFixedLayout = false;
