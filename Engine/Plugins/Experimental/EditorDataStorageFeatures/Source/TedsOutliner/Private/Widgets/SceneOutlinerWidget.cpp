@@ -867,7 +867,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 					return Storage->HasColumns<FExpandedInUITag>(Row);
 				}
 				// Actor have to check their default expansion state in the AActor class
-				else if (Storage->HasColumns<FTypedElementActorTag>(Row))
+				else if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
 				{
 					if (FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 					{
@@ -1435,7 +1435,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 					{
 						return false;
 					}
-					if (DataStorage->HasColumns<FTypedElementActorTag>(InRow))
+					if (DataStorage->IsInTable(InRow, ActorCompatibility::StandardActorTableName))
 					{
 						// The LI Actor should remain editable
 						if (DataStorage->HasColumns<FLevelInstanceTag>(InRow)

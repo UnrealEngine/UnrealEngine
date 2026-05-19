@@ -22,6 +22,10 @@ namespace UE::Editor::DataStorage::ActorFolders
 	{
 		static const FName TableName("Editor_ActorFolderTable");
 
+		// Mirrors UE::Editor::DataStorage::ActorCompatibility::StandardActorTableName in TedsActorTableNames.h.
+		// Declared locally because UnrealEd (core engine) cannot depend on the TedsActorCompatibility plugin.
+		static const FName StandardActorTableName("Editor_StandardActorTable");
+
 		// Kept private on purpose because actor folders and non-actor folders are mapped under different domains and keys and we want the user to go through
 		// LookupMappedRow instead of needing to know which one a folder is
 		static const FName MappingDomain("ActorFolders");
@@ -92,7 +96,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 			// Grab all actors in this folder
 			Storage->IterateChildren(FolderHierarchy, FolderRow, [&ChildActors](const ICoreProvider& Context, RowHandle ChildRow)
 				{
-					if (Context.HasColumns<FTypedElementActorTag>(ChildRow))
+					if (Context.IsInTable(ChildRow, StandardActorTableName))
 					{
 						ChildActors.Add(ChildRow);
 					}

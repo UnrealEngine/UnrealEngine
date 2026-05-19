@@ -18,6 +18,7 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "TedsActorTableNames.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
@@ -69,6 +70,7 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	InDataStorage.RegisterQuery(
 		Select(
@@ -101,8 +103,9 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					Context.RemoveColumns<FInLevelInstanceTag>(Row);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
 
 	InDataStorage.RegisterQuery(

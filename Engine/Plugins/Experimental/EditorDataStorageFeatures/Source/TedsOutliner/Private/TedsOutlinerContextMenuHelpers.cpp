@@ -32,6 +32,7 @@
 #include "ActorDesc/TedsActorDescColumns.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "TedsActorTableNames.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -297,7 +298,7 @@ namespace UE::Editor::Outliner::Helpers
 				Selection.ForEach(
 					[&Storage](RowHandle Row)
 				{
-					return Storage.HasColumns<FTypedElementActorTag>(Row);
+					return Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName);
 				},
 				[&SelectedActorItems](RowHandle, const FSceneOutlinerTreeItemPtr& Item)
 				{
@@ -357,7 +358,7 @@ namespace UE::Editor::Outliner::Helpers
 								if (const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr)
 								{
 									const RowHandle Row = TedsItem->GetRowHandle();
-									if (Storage->HasColumns<FTypedElementActorTag>(Row))
+									if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
 									{
 										if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 										{

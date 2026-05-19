@@ -30,6 +30,10 @@
 
 namespace UE::Editor::DataStorage::UnloadedActor
 {
+	// Mirrors UE::Editor::DataStorage::ActorCompatibility::StandardActorTableName in TedsActorTableNames.h.
+	// Declared locally to avoid a circular dependency on TedsActorCompatibility.
+	static const FName StandardActorTableName(TEXT("Editor_StandardActorTable"));
+
 	static bool bRegisterActorDescsInTeds = false;
 	
 	// CVar to control registration of actor descs in TEDS
@@ -254,10 +258,9 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 					}
 				}
 			})
-		.Where()
-			.All<FTypedElementActorTag>()
+		.From(StandardActorTableName)
 		.Compile());
-	
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Show actor desc on actor unloaded"),
@@ -272,20 +275,19 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 						if (FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(ActorGuid))
 						{
 							RowHandle ActorDescRow = Context.LookupMappedRow(GetActorDescMappingDomain(), GetActorDescMappingKey(ActorDescInstance));
-							
+
 							if(ActorDescInstance->IsListedInSceneOutliner() && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
 							{
 								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
 							}
-							
+
 							// Also sync data before showing the actor desc in case it's needed
 							Context.AddColumns<FTypedElementSyncFromWorldTag>(ActorDescRow);
 						}
 					}
 				}
 			})
-		.Where()
-			.All<FTypedElementActorTag>()
+		.From(StandardActorTableName)
 		.Compile());
 }
 
