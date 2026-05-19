@@ -583,7 +583,14 @@ namespace uba
 			UBA_ASSERT(res);
 			dirLock.Enter();
 		}
-		UBA_ASSERTF(dir.populatedOffset == 1 || (!ShouldWriteToDisk(filePath) && dir.populatedOffset != 3), TC("Registering create file for write %s with unexpect dir.populatedOffset %u "), filePath.data, dir.populatedOffset);
+
+		// Refuse to register a file when the parent dir is not in populatedOffset==1.
+		// populatedOffset==2 means TraverseDir failed (or parent's cached enumeration
+		// didn't list this dir, e.g. dir was created after parent was enumerated). Writing
+		// a non-root entry with prev_offset=dir.latestOffset==0 aliases onto the parser's
+		// root-entry grammar in PopulateDirectoryRecursive and corrupts the journal.
+		if (dir.populatedOffset != 1)
+			return m_logger.Error(TC("Refusing to register create-for-write '%.*s': dir not populated. dir='%.*s' dirKey=%s populatedOffset=%u latestOffset=%u shouldWriteToDisk=%u attributes=0x%x fileSize=%llu lastWriteTime=%llu dirFilesCached=%zu"), filePath.count, filePath.data, dirName.count, dirName.data, KeyToString(dirKey).data, dir.populatedOffset, dir.latestOffset, u32(shouldWriteToDisk), attributes, fileSize, lastWriteTime, dir.files.size());
 
 		if (filePathKey == StringKeyZero)
 		{
@@ -606,7 +613,7 @@ namespace uba
 			{
 				if (insres.second)
 					dir.files.erase(insres.first);
-				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s) [size=%llu lastWriteTime=%llu attributes=0x%x newEntry=%i]"), filePath.count, filePath.data, LastErrorToText().data, (unsigned long long)fileSize, (unsigned long long)lastWriteTime, (unsigned)attributes, insres.second ? 1 : 0);
+				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s) [size=%llu lastWriteTime=%llu attributes=0x%x newEntry=%i]"), filePath.count, filePath.data, LastErrorToText().data, fileSize, lastWriteTime, attributes, insres.second ? 1 : 0);
 			}
 
 			attributes = info.attributes;
@@ -766,7 +773,8 @@ namespace uba
 		if (dir.populatedOffset == 2) // Invalid directory, don't need to register this
 			return true;
 
-		UBA_ASSERTF(dir.populatedOffset == 1, TC("Registering deleted file %s with unexpect dir.populatedOffset %u "), filePath.data, dir.populatedOffset);
+		if (dir.populatedOffset != 1)
+			return m_logger.Error(TC("Refusing to register delete '%.*s': dir not populated. dir='%.*s' dirKey=%s populatedOffset=%u latestOffset=%u dirFilesCached=%zu"), filePath.count, filePath.data, dirName.count, dirName.data, KeyToString(dirKey).data, dir.populatedOffset, dir.latestOffset, dir.files.size());
 
 		if (filePathKey == StringKeyZero)
 		{

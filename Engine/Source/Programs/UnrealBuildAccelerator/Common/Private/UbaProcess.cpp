@@ -2052,33 +2052,6 @@ namespace uba
 	{
 		auto& rules = *m_startInfo.rules;
 
-		Vector<WrittenFile*> files;
-		TimerScope ts(m_processStats.writeFiles);
-		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
-		for (auto& kv : m_shared.writtenFiles)
-		{
-			// TODO: This requires some more logic. In some cases we have long living batch files as parent and then maybe we want to write out files to disk
-			// But for now we only let the root process write out all output files
-			if (m_parentProcess)
-				continue;
-			kv.second.ownerId = 0;
-			if (kv.second.memoryHandle.IsValid())
-			{
-				files.push_back(&kv.second);
-				continue;
-			}
-			if (m_runningRemote)
-				continue;
-			StringView file(kv.second.name);
-			if (file.StartsWith(m_shared.m_tempPath) && !rules.KeepTempOutputFile(file))
-				continue;
-			if (rules.IsInvisible(file))
-				continue;
-			if (rules.IsThrowAway(file, m_runningRemote))
-				continue;
-			m_session.RegisterCreateFileForWrite(StringKeyZero, file, kv.second.memoryWritten, kv.second.lastWriteTime, kv.second.attributes, true, true); // Files that were written directly to disk like Default.rc2.res.obj
-		}
-
 		if (!m_runningRemote && !m_parentProcess)
 		{
 			SCOPED_READ_LOCK(m_shared.overlay.lock, overlayLock);
@@ -2121,6 +2094,33 @@ namespace uba
 				if (!ToView(symlink.first).StartsWith(m_shared.m_tempPath))
 					m_session.RegisterCreateFileForWrite(StringKeyZero, symlink.first, 0, 0, DefaultAttributes(), true, true);
 			#endif
+		}
+
+		Vector<WrittenFile*> files;
+		TimerScope ts(m_processStats.writeFiles);
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		for (auto& kv : m_shared.writtenFiles)
+		{
+			// TODO: This requires some more logic. In some cases we have long living batch files as parent and then maybe we want to write out files to disk
+			// But for now we only let the root process write out all output files
+			if (m_parentProcess)
+				continue;
+			kv.second.ownerId = 0;
+			if (kv.second.memoryHandle.IsValid())
+			{
+				files.push_back(&kv.second);
+				continue;
+			}
+			if (m_runningRemote)
+				continue;
+			StringView file(kv.second.name);
+			if (file.StartsWith(m_shared.m_tempPath) && !rules.KeepTempOutputFile(file))
+				continue;
+			if (rules.IsInvisible(file))
+				continue;
+			if (rules.IsThrowAway(file, m_runningRemote))
+				continue;
+			m_session.RegisterCreateFileForWrite(StringKeyZero, file, kv.second.memoryWritten, kv.second.lastWriteTime, kv.second.attributes, true, true); // Files that were written directly to disk like Default.rc2.res.obj
 		}
 
 		// We want file count to match number of files.. and it is actually fine that count is 0
