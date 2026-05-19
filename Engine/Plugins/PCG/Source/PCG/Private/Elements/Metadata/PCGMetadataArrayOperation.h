@@ -37,11 +37,11 @@ enum class EPCGMetadataArrayOperation : uint16
 	
 	TwoInputs = 1 << 11 UMETA(Hidden),
 	/** Add an element at the end of an array. */
-	Add,
+	Add UMETA(DisplayName = "Add To Array"),
 	/** Add an element at the end of the array if it doesn't exist already in this array. */
-	AddUnique,
+	AddUnique UMETA(DisplayName = "Add Unique To Array"),
 	/** Get the element of the array at the given index. Negative index start from the end (-1 = last element). Will error out if the index is out of bounds. */
-	Get,
+	Get UMETA(DisplayName = "Get At Index"),
 	/** Append the content of another array. */
 	Append,
 	/** Get the index of a given value. Return -1 if not found. */
@@ -53,7 +53,7 @@ enum class EPCGMetadataArrayOperation : uint16
 	
 	ThreeInputs = 1 << 12 UMETA(Hidden),
 	/** Insert an element at the given index. Negative index start from the end (-1 = last element, insert at the end). Will error out if the index is out of bounds. */
-	Insert,
+	Insert UMETA(DisplayName = "Insert At Index"),
 	/** Replace the value at the given index. Will error out if the index is out of bounds. */
 	ReplaceAtIndex,
 };
@@ -113,7 +113,6 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
-	FName GetInputPinName(int32 PinIndex) const;
 	bool IsValidType(int32 PinIndex, const FPCGMetadataAttributeDesc& AttributePinType, const FPCGMetadataAttributeDesc& WorkingType) const;
 	FPCGMetadataAttributeDesc GetOutputType(const FPCGMetadataAttributeDesc& WorkingType) const;
 	bool ValidateInputData(int32 PinIndex, const UPCGData* InData) const;
@@ -128,6 +127,8 @@ protected:
 	bool SupportsSingleEntryDomains(int32 NumberOfElementsToProcess) const;
 
 public:
+	FName GetInputPinName(int32 PinIndex) const;
+
 	UFUNCTION()
 	int32 GetNumOperands() const;
 	
@@ -179,6 +180,8 @@ struct FPCGMetadataArrayOperationIterState
 	FPCGMetadataAttributeDesc WorkingType;
 	FPCGMetadataAttributeDesc OutputType;
 	int32 NumberOfElementsToProcess = 0;
+
+	const UPCGMetadataArrayOperationSettings* Settings = nullptr;
 };
 
 class FPCGMetadataArrayOperationElement : public TPCGTimeSlicedElementBase<FPCGMetadataArrayOperationExecState, FPCGMetadataArrayOperationIterState>
