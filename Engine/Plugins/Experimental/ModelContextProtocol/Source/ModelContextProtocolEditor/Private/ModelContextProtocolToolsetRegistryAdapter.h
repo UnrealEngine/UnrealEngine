@@ -27,9 +27,8 @@ private:
 
 /**
  * Registers and manages ToolsetRegistry tool adapters with the MCP module.
- * Supports eager mode (all tools registered upfront) and deferred mode
- * (list_toolsets, describe_toolset, and load_toolset registered for
- * on-demand discovery and loading).
+ * In eager mode (bEnableToolSearch = false), every toolset tool is registered as a native MCP tool at startup.
+ * In tool-search mode (bEnableToolSearch = true), only list_toolsets, describe_toolset, and call_tool are registered; toolset tools are dispatched through call_tool without being registered.
  */
 struct FToolsetRegistryToolAdapterManager
 {
@@ -40,25 +39,12 @@ struct FToolsetRegistryToolAdapterManager
 
 	/**
 	 * Enumerates ToolsetRegistry tools and registers them with the MCP module.
-	 * In eager mode, registers all tool adapters directly. In deferred mode,
-	 * registers list_toolsets, describe_toolset, and load_toolset for
-	 * on-demand discovery and loading.
+	 * In eager mode, registers all tool adapters directly. In tool-search mode, registers list_toolsets, describe_toolset, and call_tool for on-demand discovery and dispatch.
 	 */
 	void RegisterTools();
 
 	/** Removes all previously registered adapter tools. Optionally broadcasts tools/list_changed. */
 	void DeregisterTools(bool bBroadcast = true);
-
-	/**
-	 * Load a specific toolset on demand (deferred mode).
-	 * If the toolset is not yet loaded, registers its individual tool adapters
-	 * and broadcasts tools/list_changed. If already loaded, returns true immediately.
-	 * @param ToolsetName The toolset to load.
-	 * @param OutResultText Output message describing what was loaded or error details.
-	 * @return true if the toolset was loaded successfully or was already loaded.
-	 *         False if not found or contains no tools.
-	 */
-	bool RegisterToolset(const FString& ToolsetName, FString& OutResultText);
 
 private:
 	/** Register all tools from a toolset's JSON schema string. Returns the number of tools registered. */
@@ -70,7 +56,9 @@ private:
 	/** Returns the full JSON schema for a named toolset, or an error. */
 	TValueOrError<FString, FString> GetToolsetSchemaText(const FString& ToolsetName) const;
 
+	/** Dispatches a tool call through ToolsetRegistry (when ToolsetName is non-empty) or through the MCP module's top-level tool table (otherwise). Result is delivered via OnComplete. */
+	void DispatchToolCall(const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete) const;
+
 	TArray<TSharedRef<FToolsetRegistryToolAdapter>> RegisteredAdapters;
-	TArray<TSharedRef<IModelContextProtocolTool>> DeferredTools;
-	TSet<FString> LoadedToolsetNames;
+	TArray<TSharedRef<IModelContextProtocolTool>> MetaTools;
 };
