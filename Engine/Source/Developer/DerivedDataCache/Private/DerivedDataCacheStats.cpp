@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DerivedDataCacheStats.h"
-#include "DerivedDataLegacyCacheStore.h"
 
 #include "Algo/BinarySearch.h"
+#include "DerivedDataPrivate.h"
 
 namespace UE::DerivedData
 {

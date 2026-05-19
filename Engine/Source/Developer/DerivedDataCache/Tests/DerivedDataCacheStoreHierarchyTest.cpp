@@ -4,7 +4,6 @@
 
 #include "Algo/AllOf.h"
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequestOwner.h"
 #include "TestCacheStore.h"
 #include "TestHarness.h"
