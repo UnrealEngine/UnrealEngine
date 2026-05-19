@@ -105,6 +105,15 @@ namespace NiagaraStateless
 			BufferFloatData	= FloatBuffer.NumBytes > 0 ? reinterpret_cast<uint8*>(RHICmdList.LockBuffer(FloatBuffer.Buffer, 0, FloatBuffer.NumBytes, RLM_WriteOnly)) : nullptr;
 			BufferInt32Data	= Int32Buffer.NumBytes > 0 ? reinterpret_cast<uint8*>(RHICmdList.LockBuffer(Int32Buffer.Buffer, 0, Int32Buffer.NumBytes, RLM_WriteOnly)) : nullptr;
 
+			// Some RHIs will return nullptr if we OOM, adding a fatal here as something else will likely crash anyway
+			const bool bFloatLockFailed = FloatBuffer.NumBytes > 0 && BufferFloatData == nullptr;
+			const bool bInt32LockFailed = Int32Buffer.NumBytes > 0 && BufferInt32Data == nullptr;
+			if (bFloatLockFailed || bInt32LockFailed)
+			{
+				UE_LOGF(LogNiagara, Fatal, "Lock buffer returned nullptr, this is fatal, float(%d - %u bytes) int32(%d - %u bytes)", bFloatLockFailed, FloatBuffer.NumBytes, bInt32LockFailed, Int32Buffer.NumBytes);
+				return;
+			}
+
 			// Run Simulation
 			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, SpawnParameters, ActiveParticles);
 
