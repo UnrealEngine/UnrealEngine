@@ -52,7 +52,7 @@ namespace UE::DataValidation
 		AssetValidationBatchSize,
 		TEXT("Controls number of assets per batch. Affects number of assets preloaded at a time, and number of assets unloaded at a time"));
 
-	static bool bEnablePreloadingAssets = false;
+	static bool bEnablePreloadingAssets = true;
 	static FAutoConsoleVariableRef CVarEnablePreloadingAssets(
 		TEXT("EditorValidator.EnablePreloadingAssets"),
 		bEnablePreloadingAssets,
