@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
+
 #include "CoreTypes.h"
 #include "AutoRTFM.h"
 #include "HAL/PlatformMath.h"
@@ -8,43 +10,41 @@
 
 namespace UE
 {
-// Sends a cache line to another server (for read or exclusive response)
-// Includes LastMutatorServerId so the receiver knows the sharing tree root
-extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*Destination*/,
-	TConstArrayView<uint8> /*Data*/, FRemoteServerId /*LastMutatorServerId*/,
-	uint64 /*LineVersion*/, uint64 /*AllocationBase*/, uint64 /*AllocationSize*/)>
-	RemoteHeapSendLineDelegate;
-
-// Requests a cache line for read (Shared) access
-extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*ExpectedOwner*/,
-	FRemoteWorkPriority /*Priority*/, FRemoteServerId /*Destination*/)>
-	RemoteHeapRequestLineReadDelegate;
-
-// Requests a cache line for exclusive (write) access
-// HasDataAtVersion: the line version the requester currently holds; 0 means
-// the requester has no data. An ack-server must send the line data iff its
-// LocalLineVersion > HasDataAtVersion. Line versions start at 1 (see the
-// allocator), so 0 is an unambiguous "no data" sentinel.
-extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*ExpectedOwner*/,
-	FRemoteWorkPriority /*Priority*/, FRemoteServerId /*Destination*/,
-	uint64 /*HasDataAtVersion*/)>
-	RemoteHeapRequestLineExclusiveDelegate;
-
-// Acknowledge eviction of a cache line for exclusive request
-// Includes the list of servers the evicting server forwarded the invalidation to
-extern TDelegate<void(FRemoteServerId /*Destination*/,
-	uint64 /*Address*/, uint64 /*LineVersion*/,
-	const TArray<FRemoteServerId>& /*ForwardedServers*/)>
-	RemoteHeapExclusiveAckDelegate;
-
-extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*Owner*/)> RemoteHeapDeallocateDelegate;
-
-// Notifies a server that a line it requested has been deallocated by the allocating server
-extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*Destination*/)>
-	RemoteHeapNotifyLineDeallocatedDelegate;
-
 const uint64 RemoteHeapSizePerServer = 0x0000000400000000ull; // 16GiB
 constexpr uint64 RemoteHeapLineSize = 128;
+
+enum class ERemoteHeapLineState : uint8
+{
+	Exclusive,
+	Shared,
+};
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/,
+	FRemoteWorkPriority /*ReadPriority*/, FRemoteWorkPriority /*WritePriority*/)>
+	RemoteHeapRequestLineDelegate;
+
+// Eviction request
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/, bool /*bForDeallocation*/)>
+	RemoteHeapEvictLineDelegate;
+
+// Acks
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/)>
+	RemoteHeapEvictAckSharedDelegate;
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/, TConstArrayView<uint8> /*Data*/)>
+	RemoteHeapEvictAckExclusiveDelegate;
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/)>
+	RemoteHeapEvictAckDeallocatedDelegate;
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/, TConstArrayView<uint8> /*Data*/, ERemoteHeapLineState /*Access*/)>
+	RemoteHeapGrantLineDelegate;
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*AllocationBase*/)>
+	RemoteHeapDeallocateDelegate;
+
+extern TDelegate<void(FRemoteServerId /*Destination*/, uint64 /*Address*/)>
+	RemoteHeapNotifyLineDeallocatedDelegate;
 
 class FRemoteHeapBuddyAllocator
 {
@@ -67,19 +67,18 @@ class FRemoteHeapBuddyAllocator
 	};
 
 	uint64 Base = 0;
+	uint64 AllocatedBytes = 0;
 	FOrderBitmap OrderBitmaps[OrderCount];
 
 public:
 	void SetBase(uint64 InBase);
 	uint64 Allocate(uint64 Size);
 	void Free(uint64 Address, uint64 Size);
-};
 
-enum class ERemoteHeapLineState : uint8
-{
-	Exclusive,
-	Shared,
-	Remote,
+	uint64 GetAllocatedBytes() const
+	{
+		return AllocatedBytes;
+	}
 };
 
 struct SRemoteHeapLineData
@@ -91,11 +90,6 @@ struct SRemoteHeapLineData
 struct SRemoteHeapLineEntry : SRemoteHeapLineData
 {
 	ERemoteHeapLineState State = ERemoteHeapLineState::Exclusive;
-	FRemoteServerId LastMutatorServerId;
-	TArray<FRemoteServerId> RemoteServers;
-	uint64 LineVersion = 0;
-	uint64 AllocationBase = 0;
-	uint64 AllocationSize = 0;
 };
 
 struct FRemoteHeapSpeculativeLine
@@ -147,60 +141,42 @@ public:
 	}
 };
 
-class FRemoteHeapOutgoingLineRequest
+struct FRemoteHeapOutgoingLineRequest
 {
-public:
-	uint64 Address = 0;
-	FRemoteServerId DestinationServerId;
-	FRemoteWorkPriority RequestPriority;
-	ERemoteHeapLineState RequestedAccess;
-	uint64 HasDataAtVersion = 0;
+	FRemoteWorkPriority ReadPriority;
+	FRemoteWorkPriority WritePriority;
 
-	FString ToString() const
+	bool IsEmpty() const
 	{
-		return FString::Format(TEXT("[address %llx dest %s %s %s has-data-v%llu]"),
-			{Address,
-			*DestinationServerId.ToString(),
-			*RequestPriority.ToString(),
-			RequestedAccess == ERemoteHeapLineState::Exclusive ? TEXT("exclusive") : TEXT("read"),
-			HasDataAtVersion});
+		return !ReadPriority.IsValid() && !WritePriority.IsValid();
+	}
+
+	bool operator==(const FRemoteHeapOutgoingLineRequest& Other) const
+	{
+		return ReadPriority == Other.ReadPriority && WritePriority == Other.WritePriority;
+	}
+
+	bool operator!=(const FRemoteHeapOutgoingLineRequest& Other) const
+	{
+		return !(*this == Other);
 	}
 };
 
-class FRemoteHeapOutgoingLineRequests
+struct FRemoteHeapAllocatorLineEntry
 {
-public:
-	uint64 Address = 0;
+	uint8 Data[RemoteHeapLineSize] = {};
 
-	// IndividualRequests is sorted by priority (highest first)
-	TArray<FRemoteHeapOutgoingLineRequest> IndividualRequests;
-};
+	uint64 AllocationBase = 0;
+	uint64 AllocationSize = 0;
 
-class FRemoteHeapLineRequest
-{
-public:
-	uint64 Address = 0;
-	FRemoteWorkPriority RequestPriority;
-	ERemoteHeapLineState RequestedAccess;
-	uint64 AckVersion = 0;
-	TSet<FRemoteServerId> NeededAcks;
-	TSet<FRemoteServerId> ReceivedAcks;
+	FRemoteServerId ExclusiveOwner;
+	TSet<FRemoteServerId> SharedHolders;
 
-	bool AreAcksSatisfied() const
-	{
-		if (ReceivedAcks.Num() < NeededAcks.Num())
-		{
-			return false;
-		}
-		for (const FRemoteServerId& Needed : NeededAcks)
-		{
-			if (!ReceivedAcks.Contains(Needed))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
+	TSet<FRemoteServerId> PendingEvictionAcks;
+
+	TMap<FRemoteServerId, FRemoteHeapOutgoingLineRequest> PendingRequests;
+
+	bool bDeallocating = false;
 };
 
 class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
@@ -209,20 +185,14 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 
 	FRemoteHeapBuddyAllocator BuddyAllocator;
 
+	// lines this server currently holds (Shared or Exclusive).
 	TMap<uint64, SRemoteHeapLineEntry> HeapLines;
 
-	// this is a list of heap lines that we have locally that 
-	// other servers are asking for
-	TArray<FRemoteHeapOutgoingLineRequests> OutgoingLineRequests;
+	// Directory for lines this server allocated.
+	TMap<uint64, FRemoteHeapAllocatorLineEntry> AllocatorLines;
 
-	// this is a list of heap lines that we have sent requests
-	// for and are awaiting responses
-	TArray<FRemoteHeapLineRequest> PendingLineRequests;
+	TMap<uint64, FRemoteHeapOutgoingLineRequest> LastSentLineRequest;
 
-	void NotifyIndividualRequestsDeallocated(const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests);
-	void ForwardIndividualRequests(FRemoteServerId DestinationServer, const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests);
-
-	enum class ELineRequestAction { Consumed, Advance, Retry };
 	SRemoteHeapLineEntry* FindHeapLine(uint64 Address);
 	const SRemoteHeapLineEntry* FindHeapLine(uint64 Address) const;
 
@@ -230,17 +200,32 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 	void RemoveHeapLine(uint64 Address);
 
 	void LookupLineWithCache(uint64 LineAddress);
-	ELineRequestAction ProcessExclusiveLineRequest(FRemoteHeapOutgoingLineRequests& LineRequests, SRemoteHeapLineEntry& LineEntry, const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest);
-	ELineRequestAction ProcessSharedLineRequest(FRemoteHeapOutgoingLineRequests& LineRequests, SRemoteHeapLineEntry& LineEntry, const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest);
-
 
 public:
 	static void CreateInstance(class FRemoteExecutor* Executor, FRemoteServerId LocalServerId);
 	static uint64 GetRemoteHeapBaseAddressForServerId(FRemoteServerId ServerId);
 
-	const TMap<uint64, SRemoteHeapLineEntry>& GetHeapLinesForTesting() const { return HeapLines; }
+	const TMap<uint64, SRemoteHeapLineEntry>& GetHeapLinesForTesting() const
+	{
+		return HeapLines;
+	}
+	const TMap<uint64, FRemoteHeapAllocatorLineEntry>& GetAllocatorLinesForTesting() const
+	{
+		return AllocatorLines;
+	}
+	uint64 GetAllocatedBytesForTesting() const
+	{
+		return BuddyAllocator.GetAllocatedBytes();
+	}
+	int32 GetTrackedLineCountForTesting() const
+	{
+		return AllocatorLines.Num() + HeapLines.Num();
+	}
 
-	const TCHAR* NameForDebug() final { return TEXT("RemoteHeap"); }
+	const TCHAR* NameForDebug() final
+	{
+		return TEXT("RemoteHeap");
+	}
 	void BeginRequest() final;
 	void TickSubsystem() final;
 	void TickRequest() final;
@@ -253,21 +238,15 @@ public:
 	void ExecuteMultiServerCommit() final;
 	void AbortMultiServerCommit() final;
 	void CommitMultiServerCommit() final;
-	
-	void OnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
-		FRemoteServerId LastMutatorServerId, uint64 LineVersion,
-		FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize);
 
-	void OnReadLineRequested(uint64 Address, FRemoteWorkPriority Priority,
-		FRemoteServerId Destination);
-
-	void OnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority,
-		FRemoteServerId Destination, uint64 HasDataAtVersion);
-
-	void OnExclusiveAck(uint64 Address, uint64 LineVersion,
-		FRemoteServerId AckingServer,
-		const TArray<FRemoteServerId>& ForwardedServers);
-
+	// Inbound protocol handlers, dispatched from the transport layer.
+	void OnRequestLine(uint64 Address, FRemoteWorkPriority ReadPriority, FRemoteWorkPriority WritePriority, FRemoteServerId Sender);
+	void OnEvictLine(uint64 Address, bool bForDeallocation);
+	void OnEvictAckShared(uint64 Address, FRemoteServerId Sender);
+	void OnEvictAckExclusive(uint64 Address, TConstArrayView<uint8> Data, FRemoteServerId Sender);
+	void OnEvictAckDeallocated(uint64 Address, FRemoteServerId Sender);
+	void OnGrantLine(uint64 Address, TConstArrayView<uint8> Data, ERemoteHeapLineState Access);
+	void OnDeallocate(uint64 AllocationBase);
 	void OnLineDeallocated(uint64 Address);
 
 	void ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, void* DstData, bool bWillWriteHint);
@@ -292,18 +271,14 @@ public:
 	void RemoteHeapDeallocate(void* Ptr);
 };
 
-void RemoteHeapOnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
-	FRemoteServerId LastMutatorServerId, uint64 LineVersion,
-	FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize);
-void RemoteHeapOnLineRequested(uint64 Address, FRemoteWorkPriority Priority,
-	FRemoteServerId Destination);
-void RemoteHeapOnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority,
-	FRemoteServerId Destination, uint64 HasDataAtVersion);
-void RemoteHeapOnExclusiveAck(uint64 Address, uint64 LineVersion,
-	FRemoteServerId AckingServer,
-	const TArray<FRemoteServerId>& ForwardedServers);
+void RemoteHeapOnRequestLine(uint64 Address, FRemoteWorkPriority ReadPriority, FRemoteWorkPriority WritePriority, FRemoteServerId Sender);
+void RemoteHeapOnEvictLine(uint64 Address, bool bForDeallocation);
+void RemoteHeapOnEvictAckShared(uint64 Address, FRemoteServerId Sender);
+void RemoteHeapOnEvictAckExclusive(uint64 Address, TConstArrayView<uint8> Data, FRemoteServerId Sender);
+void RemoteHeapOnEvictAckDeallocated(uint64 Address, FRemoteServerId Sender);
+void RemoteHeapOnGrantLine(uint64 Address, TConstArrayView<uint8> Data, ERemoteHeapLineState Access);
+void RemoteHeapOnDeallocate(uint64 AllocationBase);
 void RemoteHeapOnLineDeallocated(uint64 Address);
-void RemoteHeapDeallocate(uint64 Address);
 
 } // namespace UE
 
@@ -313,7 +288,6 @@ inline const TCHAR* LexToString(UE::ERemoteHeapLineState State)
 	{
 	case UE::ERemoteHeapLineState::Exclusive: return TEXT("Exclusive");
 	case UE::ERemoteHeapLineState::Shared:    return TEXT("Shared");
-	case UE::ERemoteHeapLineState::Remote:    return TEXT("Remote");
 	default:                                  return TEXT("Unknown");
 	}
 }
@@ -324,38 +298,38 @@ inline const TCHAR* LexToString(UE::ERemoteHeapLineState State)
 UENUM()
 enum class ERemoteHeapCoverageFlow : uint32
 {
-	// TickSubsystem flows
-	TickSubsystem_LineNotFound_AllocatingServer         UMETA(DisplayName="TickSubsystem: line not found, we are allocator -> notify deallocated"),
-	TickSubsystem_LineRemote_Forward                    UMETA(DisplayName="TickSubsystem: line is Remote -> forward to LastMutatorServerId"),
-	TickSubsystem_ExclusiveRequest_LineLocked           UMETA(DisplayName="TickSubsystem: lower-priority remote exclusive -> deferred"),
-	TickSubsystem_ExclusiveRequest_FromExclusive        UMETA(DisplayName="TickSubsystem: evict Exclusive line, empty ForwardedServers"),
-	TickSubsystem_ExclusiveRequest_FromShared_NoPendingWrite UMETA(DisplayName="TickSubsystem: evict Shared line, build ForwardedServers"),
-	TickSubsystem_ExclusiveRequest_FromShared_PendingWrite   UMETA(DisplayName="TickSubsystem: yield pending write to higher-priority requester"),
-	TickSubsystem_SharedRequest_LineLocked              UMETA(DisplayName="TickSubsystem: lower-priority remote read -> deferred"),
-	TickSubsystem_SharedRequest_Served                  UMETA(DisplayName="TickSubsystem: send copy, downgrade Exclusive->Shared if needed"),
-	TickSubsystem_SharedRequest_HasPendingExclusiveUpgrade   UMETA(DisplayName="TickSubsystem: add new child to NeededAcks, request eviction"),
+	// Scheduler
+	Scheduler_GrantExclusive_ToRemote           UMETA(DisplayName="Scheduler: grant Exclusive to remote from OwnedHere"),
+	Scheduler_GrantShared_ToRemote              UMETA(DisplayName="Scheduler: grant Shared to remote from OwnedHere"),
+	Scheduler_SelfGrantExclusive                UMETA(DisplayName="Scheduler: self-grant Exclusive (no wire message)"),
+	Scheduler_SelfGrantShared                   UMETA(DisplayName="Scheduler: self-grant Shared (no wire message)"),
+	Scheduler_EvictForRegrant                   UMETA(DisplayName="Scheduler: evict current holder(s) to regrant"),
+	Scheduler_WaitingForEvictionAcks            UMETA(DisplayName="Scheduler: skip line while evictions outstanding"),
 
-	// TickRequest flows
-	TickRequest_AlreadySatisfied                        UMETA(DisplayName="TickRequest: line present at required access level, skip"),
-	TickRequest_NewExclusiveRequest                     UMETA(DisplayName="TickRequest: no pending write request -> send new exclusive RPC"),
-	TickRequest_BoostExclusiveRequest                   UMETA(DisplayName="TickRequest: pending write exists at lower priority -> re-send at higher"),
-	TickRequest_NewReadRequest                          UMETA(DisplayName="TickRequest: no pending read request -> send new read RPC"),
-	TickRequest_BoostReadRequest                        UMETA(DisplayName="TickRequest: pending read exists at lower priority -> re-send at higher"),
-	TickRequest_ReadSkipped_HigherPriorityWrite         UMETA(DisplayName="TickRequest: higher-priority write pending -> skip read request"),
+	// TickRequest (requester side)
+	TickRequest_SendRequestLine                 UMETA(DisplayName="TickRequest: request changed -> send RequestLine"),
+	TickRequest_NoChange                        UMETA(DisplayName="TickRequest: request unchanged -> no send"),
 
-	// OnLineReceived flows
-	OnLineReceived_SharedRequestSatisfied               UMETA(DisplayName="OnLineReceived: pending Shared request satisfied, removed"),
-	OnLineReceived_ExclusiveRequest_WaitingForAcks      UMETA(DisplayName="OnLineReceived: pending Exclusive request, data arrived, still waiting on acks"),
+	// Inbound (allocator-side)
+	OnRequestLine_New                           UMETA(DisplayName="OnRequestLine: new entry created"),
+	OnRequestLine_Update                        UMETA(DisplayName="OnRequestLine: existing entry updated"),
+	OnRequestLine_Clear                         UMETA(DisplayName="OnRequestLine: both priorities Invalid -> removed"),
+	OnEvictAck_AllAcksDrained                   UMETA(DisplayName="OnEvictAck: last pending eviction ack landed"),
 
-	// OnExclusiveAck flows
-	OnExclusiveAck_Abandoned                            UMETA(DisplayName="OnExclusiveAck: no matching write request -> forward ack onward"),
-	OnExclusiveAck_NewerVersion                         UMETA(DisplayName="OnExclusiveAck: ack version newer than tracked -> reset ack tracking"),
-	OnExclusiveAck_SameVersion_Promoted                 UMETA(DisplayName="OnExclusiveAck: all acks collected and data present -> promote to Exclusive"),
+	// Inbound (holder-side)
+	OnEvictLine_DropShared                      UMETA(DisplayName="OnEvictLine: dropped Shared local copy"),
+	OnEvictLine_DropExclusive                   UMETA(DisplayName="OnEvictLine: dropped Exclusive local copy"),
+	OnEvictLine_DropDeallocate                  UMETA(DisplayName="OnEvictLine: dropped local copy (deallocate)"),
+	OnGrantLine_Installed                       UMETA(DisplayName="OnGrantLine: line installed into HeapLines"),
 
-	// OnLineDeallocated flow
-	OnLineDeallocated                                   UMETA(DisplayName="OnLineDeallocated: remove line and pending requests from local cache"),
+	// Deallocation flow
+	OnDeallocate_StartedDrain                   UMETA(DisplayName="OnDeallocate: drain started"),
+	TryFinishDeallocation_LineRemoved           UMETA(DisplayName="TryFinishDeallocation: single line cleared"),
+	TryFinishDeallocation_AllocationFreed       UMETA(DisplayName="TryFinishDeallocation: BuddyAllocator.Free()"),
 
-	Count                                               UMETA(Hidden)
+	OnLineDeallocated                           UMETA(DisplayName="OnLineDeallocated: receiver-side cleanup"),
+
+	Count                                       UMETA(Hidden)
 };
 
 namespace UE

@@ -876,7 +876,7 @@ void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPrio
 	}
 	else if (GRemoteExecutor)
 	{
-		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
+		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork] AUTORTFM_ENABLE () { InWork(); });
 		UE::RemoteExecutor::ExecutePendingWork();
 	}
 	else
