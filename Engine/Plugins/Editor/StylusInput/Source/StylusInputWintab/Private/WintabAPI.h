@@ -53,6 +53,8 @@ namespace UE::StylusInput::Wintab
 
 		bool IsValid() const;
 
+		void LogValidityDiagnostics() const;
+
 		void UpdateNumberOfDevices() const;
 
 		using FFuncGetWindowRect = BOOL(HWND, LPRECT);
@@ -69,6 +71,9 @@ namespace UE::StylusInput::Wintab
 
 		using FFuncWtClose = BOOL(HCTX);
 		FFuncWtClose* WtClose = nullptr;
+
+		using FFuncWtOverlap = BOOL(HCTX, BOOL);
+		FFuncWtOverlap* WtOverlap = nullptr;
 
 		using FFuncWtPacket = BOOL(HCTX, UINT, LPVOID);
 		FFuncWtPacket* WtPacket = nullptr;
@@ -123,7 +128,7 @@ namespace UE::StylusInput::Wintab
 		}
 
 	private:
-		enum { Size = 2048 };
+		enum { Size = 8192 };
 		TUniquePtr<TCHAR[]> Buffer;
 	};
 
