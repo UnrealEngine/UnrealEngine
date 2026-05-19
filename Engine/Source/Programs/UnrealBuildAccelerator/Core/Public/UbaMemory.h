@@ -50,7 +50,15 @@ namespace uba
 		Allocator() = default;
 		Allocator(const Allocator& o) = default;
 		Allocator(Allocator&& o) noexcept = default;
-		void* Allocate(u64 size, u64 align) { return aligned_alloc(align, size); }
+		void* Allocate(u64 size, u64 align)
+		{
+			// macOS/glibc aligned_alloc requires align >= sizeof(void*) and size to be a
+			// multiple of align; malloc already returns max_align_t-aligned memory, so use it
+			// for small alignments (e.g. alignof(char) = 1 from TString).
+			if (align <= sizeof(void*))
+				return malloc(size);
+			return aligned_alloc(align, (size + align - 1) & ~(align - 1));
+		}
 		void Deallocate(void* p, u64 size, u64 align) { free(p); }
 		bool TryGrowInPlace(void* p, u64 /*oldSize*/, u64 newSize) { return false; }
 	};

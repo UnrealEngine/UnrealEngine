@@ -427,7 +427,15 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 
 		GetMappingHandleName(uidName, uid);
 
+		// Linux shm_open is implemented via open("/dev/shm/<name>", …) so O_NOFOLLOW
+		// is meaningful (and a useful guard). Darwin's shm_open is a kernel-namespace
+		// call that validates oflag against {O_RDONLY,O_WRONLY,O_RDWR,O_CREAT,O_EXCL,
+		// O_TRUNC} and returns EINVAL for any other bit, so O_NOFOLLOW must be omitted.
+		#if PLATFORM_MAC
+		int oflags = O_CREAT | O_RDWR | O_EXCL;
+		#else
 		int oflags = O_CREAT | O_RDWR | O_NOFOLLOW | O_EXCL;
+		#endif
 		shmFd = shm_open(uidName, oflags, S_IRUSR | S_IWUSR);
 		if (shmFd != -1)
 			break;

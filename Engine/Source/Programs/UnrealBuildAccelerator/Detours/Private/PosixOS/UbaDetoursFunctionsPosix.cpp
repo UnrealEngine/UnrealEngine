@@ -15,12 +15,6 @@
 #include <glob.h>
 #include <dlfcn.h>
 
-// Forward-decl instead of <link.h>: it pulls <elf.h> ELFMAG macros that collide with UbaElf.h.
-struct dl_phdr_info {
-	unsigned long dlpi_addr;
-	const char* dlpi_name;
-};
-extern "C" int dl_iterate_phdr(int (*callback)(struct dl_phdr_info* info, size_t size, void* data), void* data);
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -144,7 +138,6 @@ using namespace uba;
 	DETOURED_FUNCTION(system) \
 	DETOURED_FUNCTION(dlopen) \
 	DETOURED_FUNCTION(dladdr) \
-	DETOURED_FUNCTION(dl_iterate_phdr) \
 	DETOURED_FUNCTION(execv) \
 	DETOURED_FUNCTION(execve) \
 	DETOURED_FUNCTION(execvp) \
@@ -925,6 +918,8 @@ UBA_EXPORT int UBA_WRAPPER(chdir)(const char* path)
 		return -1;
 	}
 	int rc = Shared_chdir("chdir", path, errno);
+
+#if PLATFORM_LINUX
 	if (rc == 0) // mirror to kernel when cwd is under a pass-through subtree so NODETOUR relative ops resolve there
 	{
 		StringBuffer<MaxPath> devirt;
@@ -936,6 +931,7 @@ UBA_EXPORT int UBA_WRAPPER(chdir)(const char* path)
 			DEBUG_LOG_TRUE("chdir", "(passthrough kernel) %s -> %ld", g_virtualWorkingDir.data, krc);
 		}
 	}
+#endif
 	return rc;
 }
 
@@ -944,6 +940,7 @@ UBA_EXPORT int UBA_WRAPPER(fchdir)(int fd)
 	UBA_INIT_DETOUR(fchdir, fd);
 	int err = 0;
 	int rc = Shared_fchdir(fd, err);
+#if PLATFORM_LINUX
 	if (rc < 0 && err == EBADF) // NODETOUR-opened fd: kernel fchdir + readlink /proc/self/fd to resync virtual cwd
 	{
 		long krc = ::syscall(SYS_fchdir, fd);
@@ -968,6 +965,8 @@ UBA_EXPORT int UBA_WRAPPER(fchdir)(int fd)
 		DEBUG_LOG_TRUE("fchdir", "(kernel fallback) fd=%d -> -1 errno=%d", fd, errno);
 		return -1;
 	}
+#endif
+
 	if (rc < 0) errno = err;
 	return rc;
 }
@@ -3553,14 +3552,6 @@ UBA_EXPORT int UBA_WRAPPER(dladdr)(const void *addr, Dl_info *info)
 	}
 	DEBUG_LOG_TRUE("dladdr", "%s -> %i", (res && info->dli_fname && *info->dli_fname) ? info->dli_fname : "", res);
 	return res;
-}
-
-// Passthrough only — Rust unwinder calls this in async-signal-unsafe context where Strdup races with dlopen. Unwinder only needs dlpi_phdr.
-UBA_EXPORT int UBA_WRAPPER(dl_iterate_phdr)(int (*callback)(struct dl_phdr_info*, size_t, void*), void* data)
-{
-	UBA_INIT_DETOUR(dl_iterate_phdr, callback, data);
-	DEBUG_LOG_TRUE("dl_iterate_phdr", "");
-	return TRUE_WRAPPER(dl_iterate_phdr)(callback, data);
 }
 
 int Internal_exec(const char* func, const char* pathname, char* const _Nullable argv[], char* const _Nullable envp[], bool fixupPath)

@@ -941,6 +941,7 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 
+#if PLATFORM_LINUX
 	// Open without CLOEXEC then dup3(fd, fd+10, O_CLOEXEC); per-fd CLOEXEC must be tracked separately on dup3.
 	if (VEq(arg,nL,"dup3_cloexec_exec"))
 	{
@@ -964,7 +965,7 @@ static int VRunVerb(const char* arg)
 		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return VErr("dup3_cloexec_exec child ec=%d", WEXITSTATUS(status));
 		return 0;
 	}
-
+#endif
 	if (VEq(arg,nL,"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr("mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
 	return VErr("unknown verb %s", arg);
 }

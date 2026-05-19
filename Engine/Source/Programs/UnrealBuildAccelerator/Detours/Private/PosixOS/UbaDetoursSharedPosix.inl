@@ -553,8 +553,9 @@ namespace uba
 		// mapping via raw syscall using the real outside uid/gid, then hand the caller a /dev/null
 		// fd to write into. Inside the userns the kernel-real id is 1000; detoured tools see 1000.
 		bool userNsFake = false;
-		if (prep.isWrite && prep.fileName.StartsWith("/proc/")
-			&& (prep.fileName.EndsWith("/setgroups") || prep.fileName.EndsWith("/uid_map") || prep.fileName.EndsWith("/gid_map")))
+
+		#if PLATFORM_LINUX
+		if (prep.isWrite && prep.fileName.StartsWith("/proc/") && (prep.fileName.EndsWith("/setgroups") || prep.fileName.EndsWith("/uid_map") || prep.fileName.EndsWith("/gid_map")))
 		{
 			int realFd = (int)trueOpen(file, flags, mode);
 			if (realFd >= 0)
@@ -584,6 +585,7 @@ namespace uba
 			}
 			userNsFake = true;
 		}
+		#endif
 
 		switch (prep.action)
 		{
@@ -1291,6 +1293,7 @@ namespace uba
 	template<typename TrueGetenv>
 	u32 Shared_AdoptInheritedHandles(const TrueGetenv& trueGetenv)
 	{
+#if PLATFORM_LINUX
 		// LD_PRELOAD: scan ::environ directly — getenv returns null at detour init time
 		// (early libc cache / RTLD_NEXT timing). Stub has no ::environ — skip; trueGetenv
 		// is the envp-scan helper.
@@ -1393,6 +1396,9 @@ namespace uba
 			++adopted;
 		}
 		return adopted;
+#else
+		return 0;
+#endif
 	}
 
 	// UBA_VFS_OVERLAYS: propagate g_vfsEntries across execve (bind mounts + chroot/pivot_root).
@@ -1402,6 +1408,7 @@ namespace uba
 	template<typename TrueGetenv>
 	u32 Shared_AdoptVfsEntries(const TrueGetenv& trueGetenv)
 	{
+#if PLATFORM_LINUX
 		// Same getenv-vs-environ caveat as Shared_AdoptInheritedHandles.
 		const char* env = nullptr;
 		#if !UBA_STUB_BUILD
@@ -1458,12 +1465,16 @@ namespace uba
 		if (adopted)
 			FinalizeVfsEntriesAfterBulk();
 		return adopted;
+#else
+		return 0;
+#endif
 	}
 
 	// Adopt UBA_PASSTHROUGH_ROOTS — paths registered by parent's Shared_mount fstype branch.
 	template<typename TrueGetenv>
 	u32 Shared_AdoptPassThroughRoots(const TrueGetenv& trueGetenv)
 	{
+#if PLATFORM_LINUX
 		const char* env = nullptr;
 		#if !UBA_STUB_BUILD
 		static const char kKey[] = "UBA_PASSTHROUGH_ROOTS=";
@@ -1508,6 +1519,9 @@ namespace uba
 				++adopted;
 		}
 		return adopted;
+#else
+		return 0;
+#endif
 	}
 
 	// Shared_Internal_exec — see header for the contract. Both LD_PRELOAD's
