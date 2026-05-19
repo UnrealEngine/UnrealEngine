@@ -26,7 +26,9 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 namespace
 {
 
-bool _StartsWithAsciiAlpha(const std::string& str)
+// Matches USD/SDF prim-name rules for the leading character: an ASCII alpha
+// or an underscore
+bool _StartsWithValidIdChar(const std::string& str)
 {
 	if (str.empty())
 	{
@@ -36,7 +38,8 @@ bool _StartsWithAsciiAlpha(const std::string& str)
 	const char c = str.front();
 
 	return (c >= 'A' && c <= 'Z') ||
-		   (c >= 'a' && c <= 'z');
+		   (c >= 'a' && c <= 'z') ||
+		   c == '_';
 }
 
 } // anonymous namespace
@@ -214,14 +217,18 @@ ExtAssetDefinition::IsValid(std::string* reason) const
 	// TODO: figure out what characters are valid/invalid in the generated (or user
 	// supplied) UID. It's likely these will be derived from URI identifiers and
 	// so we can't be overly restrictive. For now disallow the uid if it doesn't
-	// begin with an ascii alpha character.
-	const std::string& uid = GetUniqueId();;
+	// begin with an ascii alpha character or an underscore (matching USD/SDF
+	// prim-name rules). MakeDefaultUniqueId sanitizes default uids to satisfy
+	// this, but custom uids supplied via the customUniqueId constructor still
+	// have to meet it on their own.
+	const std::string& uid = GetUniqueId();
 
-	if (!_StartsWithAsciiAlpha(uid))
+	if (!_StartsWithValidIdChar(uid))
 	{
 		if (reason)
 		{
-			*reason = "unique identifier must start with a ascii alpha character";
+			*reason = "unique identifier must start with an ascii alpha "
+			          "character or an underscore";
 		}
 		return false;
 	}
@@ -278,14 +285,17 @@ ExtAssetDefinition::MakeDefaultUniqueId(
 	const std::string& name,
 	const std::string& version)
 {
-	if (version.empty())
+	std::string uid = version.empty()
+		? name
+		: name + "_v" + version;
+
+	// Sanitize the leading character so the resulting uid satisfies IsValid()
+	if (!_StartsWithValidIdChar(uid))
 	{
-		return name;
+		uid.insert(uid.begin(), '_');
 	}
-	else
-	{
-		return name + "_v" + version;
-	}
+
+	return uid;
 }
 
 // static
