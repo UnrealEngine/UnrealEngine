@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorCreateActorMenu.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
@@ -306,10 +307,21 @@ static void FillAssetAddReplaceActorMenu(UToolMenu* Menu, const FAssetData Asset
 	for( int32 ItemIndex = 0; ItemIndex < AssetMenuOptions.Num(); ++ItemIndex )
 	{
 		const FActorFactoryAssetProxy::FMenuItem& MenuItem = AssetMenuOptions[ItemIndex];
+
+		// Verify if the actor can be placed / replaced according to configured rules
+		FText PlaceValidationFailureReason;
+		bool bCanPlace = true;
+		if (GEditor && GEditor->OnValidateActorForPlacement().IsBound())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FillAssetAddReplaceActorMenu_OnValidateActorForPlacement);
+			UWorld* TargetWorld = GEditor->GetEditorWorldContext().World();
+			bCanPlace = GEditor->OnValidateActorForPlacement().Execute(MenuItem.AssetData, TargetWorld, PlaceValidationFailureReason);
+		}
+
 		AActor* DefaultActor = MenuItem.FactoryToUse->GetDefaultActor( MenuItem.AssetData );
 
 		FText Label = MenuItem.FactoryToUse->DisplayName;
-		FText ToolTip = MenuItem.FactoryToUse->DisplayName;
+		FText ToolTip = (!bCanPlace) ? PlaceValidationFailureReason : MenuItem.FactoryToUse->DisplayName;
 
 		FSlateIcon Icon = FSlateIconFinder::FindIcon(*FString::Printf(TEXT("ClassIcon.%s"), *MenuItem.FactoryToUse->GetClass()->GetName()));
 		if ( !Icon.IsSet() )
@@ -320,11 +332,17 @@ static void FillAssetAddReplaceActorMenu(UToolMenu* Menu, const FAssetData Asset
 		FUIAction Action;
 		if ( CreateMode == EActorCreateMode::Replace )
 		{
-			Action = FUIAction( FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ReplaceActors_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData ) );
+			Action = FUIAction(
+				FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ReplaceActors_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData ),
+				FCanExecuteAction::CreateLambda([bCanPlace]() { return bCanPlace; })
+			);
 		}
 		else
 		{
-			Action = FUIAction( FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::AddActor_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData) );
+			Action = FUIAction(
+				FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::AddActor_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData),
+				FCanExecuteAction::CreateLambda([bCanPlace]() { return bCanPlace; })
+			);
 		}
 
 		Section.AddMenuEntry(NAME_None, Label, ToolTip, Icon, Action);
@@ -350,14 +368,31 @@ static void BuildSingleAssetAddReplaceActorMenu(FToolMenuSection& Section, const
 	{
 		const FActorFactoryAssetProxy::FMenuItem& MenuItem = AssetMenuOptions[0];
 
+		// Verify if the actor can be placed / replaced according to configured rules
+		FText PlaceValidationFailureReason;
+		bool bCanPlace = true;
+		if (GEditor && GEditor->OnValidateActorForPlacement().IsBound())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(BuildSingleAssetAddReplaceActorMenu_OnValidateActorForPlacement);
+			UWorld* TargetWorld = GEditor->GetEditorWorldContext().World();
+			bCanPlace = GEditor->OnValidateActorForPlacement().Execute(MenuItem.AssetData, TargetWorld, PlaceValidationFailureReason);
+		}
+		TAttribute<FText> Tooltip = (!bCanPlace) ? PlaceValidationFailureReason : TAttribute<FText>();
+
 		FUIAction Action;
 		if ( CreateMode == EActorCreateMode::Replace )
 		{
-			Action = FUIAction( FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ReplaceActors_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData ) );
+			Action = FUIAction(
+				FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ReplaceActors_Clicked, MenuItem.FactoryToUse, MenuItem.AssetData ),
+				FCanExecuteAction::CreateLambda([bCanPlace]() { return bCanPlace; })
+			);
 		}
 		else
 		{
-			Action = FUIAction( FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::AddActor_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData) );
+			Action = FUIAction(
+				FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::AddActor_Clicked, MenuItem.FactoryToUse,  MenuItem.AssetData),
+				FCanExecuteAction::CreateLambda([bCanPlace]() { return bCanPlace; })
+			);
 		}
 
 		// For a single option that doesn't open a submenu, we have an option of the custom tile widget (used for recents, selection) and a regular menu entry.
@@ -366,6 +401,7 @@ static void BuildSingleAssetAddReplaceActorMenu(FToolMenuSection& Section, const
 			FString EntryName = LabelOverride.BuildSourceString();
 			EntryName.RemoveSpacesInline();
 			FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(*EntryName, Action, SNew(SAssetMenuEntry, Asset, AssetMenuOptions).LabelOverride(LabelOverride));
+			Entry.ToolTip = Tooltip;
 			Section.AddEntry(Entry);
 		}
 		else
@@ -384,7 +420,7 @@ static void BuildSingleAssetAddReplaceActorMenu(FToolMenuSection& Section, const
 			FString EntryName = AssetDisplayName.BuildSourceString();
 			EntryName.RemoveSpacesInline();
 			FSlateIcon Icon = FSlateIconFinder::FindIconForClass(FClassIconFinder::GetIconClassForAssetData(Asset));
-			Section.AddMenuEntry(*EntryName, AssetDisplayName, TAttribute<FText>(), Icon, Action, EUserInterfaceActionType::Button);
+			Section.AddMenuEntry(*EntryName, AssetDisplayName, Tooltip, Icon, Action, EUserInterfaceActionType::Button);
 		}
 	}
 	else
@@ -445,6 +481,7 @@ void LevelEditorCreateActorMenu::FillAddReplaceContextMenuSections(FToolMenuSect
 bool GReplaceSelectedActorsWithSelectedClassCopyProperties = false;
 void LevelEditorCreateActorMenu::FillAddReplaceActorMenu(UToolMenu* Menu, EActorCreateMode::Type CreateMode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(BLevelEditorCreateActorMenu::FillAddReplaceActorMenu);
 	if ( CreateMode == EActorCreateMode::Replace )
 	{
 		FToolMenuSection& Section = Menu->AddSection("Options", NSLOCTEXT("LevelViewportContextMenu", "Options", "Options"));

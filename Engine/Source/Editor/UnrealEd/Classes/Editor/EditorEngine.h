@@ -2562,6 +2562,10 @@ public:
 	FOnCreateLevelEditorDragDropHandler& OnCreateLevelEditorDragDropHandler() { return OnCreateLevelEditorDragDropHandlerDelegate; }
 	UNREALED_API ULevelEditorDragDropHandler* GetLevelEditorDragDropHandler() const;
 
+	/** Called to validate whether an asset can be placed at/replace selected actors in the given world. Returns false and sets OutFailureReason if placement is invalid. If multiple validators are needed, chain them in a single delegate. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnValidateActorForPlacement, const FAssetData& /*AssetData*/, UWorld* /*TargetWorld*/, FText& /*OutFailureReason*/);
+	FOnValidateActorForPlacement& OnValidateActorForPlacement() { return OnValidateActorForPlacementDelegate; }
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilterCopiedActors, TArray<AActor*>&);
 	UE_INTERNAL FOnFilterCopiedActors& OnFilterCopiedActors() { return OnFilterCopiedActorsDelegate; }
 	UE_INTERNAL const FOnFilterCopiedActors& OnFilterCopiedActors() const { return OnFilterCopiedActorsDelegate; }
@@ -2586,6 +2590,7 @@ private:
 	FOnMakeAssetReferenceFilter OnMakeAssetReferenceFilterDelegate;
 	FOnMakeAssetReferenceFixer OnMakeAssetReferenceFixerDelegate;
 	FOnCreateLevelEditorDragDropHandler OnCreateLevelEditorDragDropHandlerDelegate;
+	FOnValidateActorForPlacement OnValidateActorForPlacementDelegate;
 	FOnFilterCopiedActors OnFilterCopiedActorsDelegate;
 
 public:
