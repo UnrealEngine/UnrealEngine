@@ -833,7 +833,6 @@ void FNiagaraRendererRibbons::ReleaseRenderThreadResources()
 	if (IsRayTracingAllowed())
 	{
 		RayTracingGeometry.ReleaseResource();
-		RayTracingDynamicVertexBuffer.Release();
 	}
 #endif
 }
@@ -1224,9 +1223,6 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	}
 	RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
-	// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
-	FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
-
 	if (bDataGeneratedOnGpu)
 	{
 		//-TODO: We can optimize this to potentially share the data
@@ -1243,7 +1239,7 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		UpdateParams.VertexBufferSize = VertexCount * static_cast<uint32>(sizeof(FVector3f));
 		UpdateParams.NumTriangles = TriangleCount;
 		UpdateParams.Geometry = &RayTracingGeometry;
-		UpdateParams.Buffer = VertexBuffer;
+		UpdateParams.Buffer = nullptr; // use the shared vertex buffer
 		UpdateParams.bApplyWorldPositionOffset = true;
 
 		Collector.AddRayTracingGeometryUpdate(BLASViewIndex, MoveTemp(UpdateParams));

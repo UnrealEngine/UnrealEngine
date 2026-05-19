@@ -201,7 +201,6 @@ void FNiagaraRendererSprites::ReleaseRenderThreadResources()
 	if (IsRayTracingAllowed())
 	{
 		RayTracingGeometry.ReleaseResource();
-		RayTracingDynamicVertexBuffer.Release();
 	}
 #endif
 }
@@ -1186,9 +1185,6 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
 		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
-		// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
-		FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
-
 		// Different numbers of cutout vertices correspond to different index buffers
 		// For 8 verts, use GSixTriangleParticleIndexBuffer
 		// For 4 verts cutout geometry and normal particle geometry, use the typical 6 indices
@@ -1203,7 +1199,7 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			UpdateParams.VertexBufferSize = NumVerticesPerInstance * NumInstances * (uint32)sizeof(FVector3f);
 			UpdateParams.NumTriangles = NumTrianglesPerInstance * NumInstances;
 			UpdateParams.Geometry = &RayTracingGeometry;
-			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.Buffer = nullptr; // use the shared vertex buffer
 			UpdateParams.bApplyWorldPositionOffset = true;
 
 			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
