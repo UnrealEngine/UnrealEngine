@@ -21,6 +21,7 @@
 #include "InterchangeMaterialReferenceNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
+#include "InterchangeTextureNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Misc/Paths.h"
@@ -70,6 +71,91 @@ namespace UE::MaterialXSchemaHandler::Private
 		);
 
 		return Result;
+	}
+
+	// Walks the shader graph rooted at RootMaterial via UInterchangeShaderPortsAPI, finds every
+	// UInterchangeTextureNode reachable through input connections and string-valued inputs, and tags
+	// each of them with PrimPathString via UE::Interchange::USD::SetPrimPath. Intermediate
+	// UInterchangeShaderNodes (e.g. TextureSample, math nodes) are followed but not tagged themselves,
+	// since they don't produce UAssets by themselves: only the root material and the texture nodes do,
+	// and those are the only ones the pregen pipeline ever needs to map back to a USD prim path.
+	//
+	// Note that some texture references (notably the MaterialX TextureSample pattern) live as Value
+	// or Parameter string attributes on a shader node's input rather than as a connection (see
+	// MaterialXSurfaceShaderAbstract.cpp ~line 605, which writes the texture UID via
+	// MakeInputValueKey(...)), so we check both connections and string-valued inputs at every node.
+	void TagTexturesReachableFromMaterial(
+		UInterchangeShaderNode& RootMaterial,
+		UInterchangeBaseNodeContainer& NodeContainer,
+		const FString& PrimPathString
+	)
+	{
+		TSet<FString> Visited;
+		TArray<UInterchangeShaderNode*> ToProcess;
+
+		Visited.Add(RootMaterial.GetUniqueID());
+		ToProcess.Push(&RootMaterial);
+
+		while (!ToProcess.IsEmpty())
+		{
+			UInterchangeShaderNode* Current = ToProcess.Pop();
+
+			TArray<FString> InputNames;
+			UInterchangeShaderPortsAPI::GatherInputs(Current, InputNames);
+
+			for (const FString& InputName : InputNames)
+			{
+				// 1) Follow shader-graph connections. This is how the material's BaseColor (etc.) reaches
+				// a TextureSample shader node, and how chained math nodes link together.
+				FString ConnectedUid;
+				FString OutputName;
+				if (UInterchangeShaderPortsAPI::GetInputConnection(Current, InputName, ConnectedUid, OutputName)
+					&& !ConnectedUid.IsEmpty())
+				{
+					bool bAlreadyVisited = false;
+					Visited.Add(ConnectedUid, &bAlreadyVisited);
+					if (!bAlreadyVisited)
+					{
+						if (UInterchangeBaseNode* Connected = const_cast<UInterchangeBaseNode*>(NodeContainer.GetNode(ConnectedUid)))
+						{
+							if (UInterchangeTextureNode* TextureNode = Cast<UInterchangeTextureNode>(Connected))
+							{
+								UE::Interchange::USD::SetPrimPath(*TextureNode, PrimPathString);
+							}
+							else if (UInterchangeShaderNode* ShaderNode = Cast<UInterchangeShaderNode>(Connected))
+							{
+								ToProcess.Push(ShaderNode);
+							}
+						}
+					}
+				}
+
+				// 2) Check string-valued inputs. MaterialX TextureSample stores the texture's UID as a
+				// string attribute under Inputs:Texture:Value (or :Parameter), not as a connection -
+				// so a pure connection walk would miss every MaterialX-bound texture without this step.
+				const bool bIsAParameter = UInterchangeShaderPortsAPI::HasParameter(Current, FName{*InputName});
+				const FString InputKey = bIsAParameter
+					? UInterchangeShaderPortsAPI::MakeInputParameterKey(InputName)
+					: UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
+
+				FString CandidateUid;
+				if (Current->GetStringAttribute(InputKey, CandidateUid) && !CandidateUid.IsEmpty())
+				{
+					bool bAlreadyVisited = false;
+					Visited.Add(CandidateUid, &bAlreadyVisited);
+					if (!bAlreadyVisited)
+					{
+						if (UInterchangeBaseNode* Referenced = const_cast<UInterchangeBaseNode*>(NodeContainer.GetNode(CandidateUid)))
+						{
+							if (UInterchangeTextureNode* TextureNode = Cast<UInterchangeTextureNode>(Referenced))
+							{
+								UE::Interchange::USD::SetPrimPath(*TextureNode, PrimPathString);
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	bool AddMaterialXShaderGraph(const UE::FUsdPrim& Prim, TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues, UInterchangeUsdContext& UsdContext)
@@ -201,12 +287,17 @@ namespace UE::Interchange::USD
 		FString MaterialXMaterialUid = GetMaterialXMaterialUid(MaterialPrimName, *NodeContainer);
 
 		// Add the main shadergraph material node to the list of assets produced for this prim
-		if (const UInterchangeShaderGraphNode* MaterialXMaterial = Cast<UInterchangeShaderGraphNode>(NodeContainer->GetNode(MaterialXMaterialUid)))
+		if (UInterchangeShaderGraphNode* MaterialXMaterial = const_cast<UInterchangeShaderGraphNode*>(Cast<UInterchangeShaderGraphNode>(NodeContainer->GetNode(MaterialXMaterialUid))))
 		{
 			// Insert the main material at the front so we run into it first, as in case we have twosided materials we want to use the
 			// twosided version
 			const uint32 Index = 0;
-			AccumulatedInfo.PrimAssetNodes.Insert(const_cast<UInterchangeShaderGraphNode*>(MaterialXMaterial), Index);
+			AccumulatedInfo.PrimAssetNodes.Insert(MaterialXMaterial, Index);
+
+			// Annotate shader graph nodes and texture nodes with the prim path (needed for pregen)
+			const FString PrimPathString = Prim.GetPrimPath().GetString();
+			UE::Interchange::USD::SetPrimPath(*MaterialXMaterial, PrimPathString);
+			TagTexturesReachableFromMaterial(*MaterialXMaterial, *NodeContainer, PrimPathString);
 		}
 
 		if (GeomPropValues.Num() > 0)
