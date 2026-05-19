@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { DEBUG_MODE_PARAM, INCLUDE_CANCELLED_PARAM, INCLUDE_PREFLIGHT_PARAM, JOB_START_URL_PARAM_ALL_NAMES, JOB_STARTS_URL_PARAM_NAME, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { DEBUG_MODE_PARAM, FILTER_ID_URL_PARAM, INCLUDE_CANCELLED_PARAM, INCLUDE_PREFLIGHT_PARAM, JOB_START_URL_PARAM_ALL_NAMES, JOB_STARTS_URL_PARAM_NAME, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeLabelKeyFromStrings, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -42,6 +42,7 @@ type BuildHealthQueryParams = {
     includeCancelledJobs: boolean;
     debugMode: boolean;
     querySchemaVersion: number;
+    filterId: string | null;
 };
 
 /**
@@ -202,6 +203,12 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
     params.set(INCLUDE_CANCELLED_PARAM, String(includeCancelledJobs));
     params.set(QUERY_SCHEMA_PARAM_NAME, querySchemaVersion.toString());
 
+    // Filter ID is intentionally NOT written here. The URL captures literal/verbose state; a saved
+    // filter is shared via the explicit "Share Filter Link" button (in BuildHealthFilterComponent).
+    // We do strip any inherited filterId from the seeded location.search so that loading a
+    // `?filterId=X` link rewrites to the verbose form after the filter is applied on mount.
+    params.delete(FILTER_ID_URL_PARAM);
+
     // Handle UI Option State
     params.set(UI_DATE_ANCHORS_PARAM, String(uiOptionsState.includeDateAnchors));
     params.set(UI_SUMMARY_WARNING_AS_ERROR_PARAM, String(uiOptionsState.warningsAsSummaryFailure));
@@ -344,8 +351,11 @@ export function parseBuildHealthQueryParams(searchParams: URLSearchParams): { bu
     // Debug Modes
     const debugMode = getBoolParam(DEBUG_MODE_PARAM);
 
+    // Filter ID — when present, the URL is asking to load a saved filter by id and populate all controls from it.
+    const filterId = searchParams.get(FILTER_ID_URL_PARAM) || null;
+
     return {
-        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, jobStartNames, timeSpanKey, includePreflight, includeCancelledJobs, debugMode, querySchemaVersion },
+        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, jobStartNames, timeSpanKey, includePreflight, includeCancelledJobs, debugMode, querySchemaVersion, filterId },
         buildHealthUIParams: { showDateAnchor: uiDateAnchors, summaryWarningAsErrors: uiWarningsAsErrors }
     };
 }

@@ -16,6 +16,7 @@ export const TIME_SPAN_URL_PARAM: string = "lastTimeRange";
 export const INCLUDE_PREFLIGHT_PARAM: string = "includePreflight";
 export const INCLUDE_CANCELLED_PARAM: string = "includeCancelled";
 export const DEBUG_MODE_PARAM: string = "debugMode";
+export const FILTER_ID_URL_PARAM: string = "filterId";
 export const KEY_SEPARATOR: string = "::";
 
 export const UI_SUMMARY_WARNING_AS_ERROR_PARAM: string = "warningAsError";
