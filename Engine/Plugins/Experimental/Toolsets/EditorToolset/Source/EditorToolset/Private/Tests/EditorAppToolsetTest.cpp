@@ -46,9 +46,27 @@ namespace
 	{
 		FCVarTestFixture(const CVarTypeT& InitialValue) :
 			CVarNamespace(TEXT("toolset.")),
-			CVarName(FString::Printf(TEXT("%stest.TestString"), *CVarNamespace)),
+			CVarName(FString::Printf(TEXT("%stest.Test%s"), *CVarNamespace, GetTypeSuffix())),
 			CVar(*CVarName, InitialValue, TEXT("A test cvar."))
 		{
+			// TAutoConsoleVariable destruction leaves the object in the registry with
+			// ECVF_Unregistered set, and re-registration of the same name/type keeps
+			// the previous value (see FConsoleManager::AddConsoleObject). Force the
+			// requested initial value so each test starts from a known state.
+			CVar->AsVariable()->Set(*LexToString(InitialValue), ECVF_SetByConsole);
+		}
+
+		// Per-type suffix so fixtures of different types don't collide on the same name.
+		// TAutoConsoleVariable's destructor leaves the object in the registry with
+		// ECVF_Unregistered (bKeepCVarObject=true), and a same-name re-registration
+		// with a different type returns the original — clobbering the new type.
+		static const TCHAR* GetTypeSuffix()
+		{
+			if constexpr (std::is_same_v<CVarTypeT, bool>)    return TEXT("Bool");
+			else if constexpr (std::is_same_v<CVarTypeT, int>)     return TEXT("Int");
+			else if constexpr (std::is_same_v<CVarTypeT, float>)   return TEXT("Float");
+			else if constexpr (std::is_same_v<CVarTypeT, FString>) return TEXT("String");
+			else return TEXT("Other");
 		}
 
 		TSharedPtr<FJsonObject> FindCVarJsonData() const
@@ -165,6 +183,140 @@ void FEditorAppToolsetSpec::Define()
 		TSharedPtr<FJsonObject> CVarJsonData = ParseJsonObject(CVarJsonString);
 		TestTrue("CVar", CVarJsonData.IsValid());
 		TestEqual("CVar", CVarJsonData->Values.Num(), 0);
+	});
+
+	It(TEXT("GetCVarValue returns the value of a bool cvar"), [this]()
+	{
+		FCVarTestFixture<bool> Fixture(true);
+		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("true")));
+	});
+
+	It(TEXT("GetCVarValue returns the value of an int cvar"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(42);
+		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("42")));
+	});
+
+	It(TEXT("GetCVarValue returns the value of a float cvar"), [this]()
+	{
+		FCVarTestFixture<float> Fixture(1.5f);
+		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("1.5")));
+	});
+
+	It(TEXT("GetCVarValue returns the value of a string cvar"), [this]()
+	{
+		FCVarTestFixture<FString> Fixture(TEXT("hello"));
+		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("hello")));
+	});
+
+	It(TEXT("GetCVarValue raises a script error for a non-existent cvar"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::GetCVarValue(TEXT("toolset.test.DoesNotExist"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
+	});
+
+	It(TEXT("SetCVarValue updates a bool cvar"), [this]()
+	{
+		FCVarTestFixture<bool> Fixture(false);
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("true"));
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
+	});
+
+	It(TEXT("SetCVarValue updates an int cvar"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(0);
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("123"));
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 123);
+	});
+
+	It(TEXT("SetCVarValue updates a float cvar"), [this]()
+	{
+		FCVarTestFixture<float> Fixture(0.f);
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("2.5"));
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 2.5f);
+	});
+
+	It(TEXT("SetCVarValue updates a string cvar"), [this]()
+	{
+		FCVarTestFixture<FString> Fixture(TEXT("before"));
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("after"));
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetString(), FString(TEXT("after")));
+	});
+
+	It(TEXT("SetCVarValue raises a script error for a non-existent cvar"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SetCVarValue(TEXT("toolset.test.DoesNotExist"), TEXT("1"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
+	});
+
+	It(TEXT("SetCVarValue raises a script error for a read-only cvar"), [this]()
+	{
+		FString CVarName(TEXT("toolset.test.TestReadOnly"));
+		TAutoConsoleVariable<int> CVar(*CVarName, 7, TEXT("A read-only cvar."), ECVF_ReadOnly);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&CVarName]
+		{
+			UEditorAppToolset::SetCVarValue(CVarName, TEXT("9"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("read-only")));
+		// Underlying value is unchanged.
+		TestEqual("Value", CVar->AsVariable()->GetInt(), 7);
+	});
+
+	It(TEXT("SetCVarValue rejects non-bool input for a bool cvar"), [this]()
+	{
+		FCVarTestFixture<bool> Fixture(true);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&Fixture]
+		{
+			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("yes"));
+		});
+		TestTrue("Script error mentions bool", Handler.GetException().Contains(TEXT("bool")));
+		// Underlying value is unchanged.
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
+	});
+
+	It(TEXT("SetCVarValue accepts numeric forms for a bool cvar"), [this]()
+	{
+		FCVarTestFixture<bool> Fixture(true);
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("0"));
+		TestEqual("0 sets false", Fixture.CVar->AsVariable()->GetBool(), false);
+		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("1"));
+		TestEqual("1 sets true", Fixture.CVar->AsVariable()->GetBool(), true);
+	});
+
+	It(TEXT("SetCVarValue rejects non-int input for an int cvar"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(42);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&Fixture]
+		{
+			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
+		});
+		TestTrue("Script error mentions int", Handler.GetException().Contains(TEXT("int")));
+		// Underlying value is unchanged (would silently coerce to 0 without validation).
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 42);
+	});
+
+	It(TEXT("SetCVarValue rejects non-float input for a float cvar"), [this]()
+	{
+		FCVarTestFixture<float> Fixture(1.5f);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&Fixture]
+		{
+			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
+		});
+		TestTrue("Script error mentions float", Handler.GetException().Contains(TEXT("float")));
+		// Underlying value is unchanged.
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 1.5f);
 	});
 
 	// CaptureAssetImage tests
