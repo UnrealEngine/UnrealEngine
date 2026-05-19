@@ -1619,25 +1619,6 @@ FORCEINLINE VectorRegister4Double VectorPow(VectorRegister4Double Base, VectorRe
 	return Values.ToVectorRegister();
 }
 
-/**
- * Computes an estimate of the reciprocal of a vector (component-wise) and returns the result.
- *
- * @param Vec	1st vector
- * @return		VectorRegister4Float( (Estimate) 1.0f / Vec.x, (Estimate) 1.0f / Vec.y, (Estimate) 1.0f / Vec.z, (Estimate) 1.0f / Vec.w )
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(VectorRegister4Float Vec)
-{
-	return vrecpeq_f32(Vec);
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(VectorRegister4Double Vec)
-{
-	VectorRegister4Double Result;
-	Result.XY = vrecpeq_f64(Vec.XY);
-	Result.ZW = vrecpeq_f64(Vec.ZW);
-	return Result;
-}
-
 
 /**
  * Computes the reciprocal of a vector (component-wise) and returns the result.
@@ -1647,21 +1628,7 @@ FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(VectorRegister4Double
  */
 FORCEINLINE VectorRegister4Float VectorReciprocal(VectorRegister4Float Vec)
 {
-	// Perform two passes of Newton-Raphson iteration on the hardware estimate
-	// The built-in instruction (VRECPS) is not as accurate
-
-	// Initial estimate
-	VectorRegister4Float Reciprocal = VectorReciprocalEstimate(Vec);
-
-	// First iteration
-	VectorRegister4Float Squared = VectorMultiply(Reciprocal, Reciprocal);
-	VectorRegister4Float Double = VectorAdd(Reciprocal, Reciprocal);
-	Reciprocal = VectorNegateMultiplyAdd(Vec, Squared, Double);
-
-	// Second iteration
-	Squared = VectorMultiply(Reciprocal, Reciprocal);
-	Double = VectorAdd(Reciprocal, Reciprocal);
-	return VectorNegateMultiplyAdd(Vec, Squared, Double);
+	return VectorDivide(GlobalVectorConstants::FloatOne, Vec);
 }
 
 FORCEINLINE VectorRegister4Double VectorReciprocal(VectorRegister4Double Vec)
@@ -1690,25 +1657,6 @@ FORCEINLINE VectorRegister4Double VectorSqrt(VectorRegister4Double Vec)
 }
 
 /**
- * Returns an estimate of 1/sqrt(c) for each component of the vector
- *
- * @param Vector	Vector 
- * @return			VectorRegister4Float(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(VectorRegister4Float Vec)
-{
-	return vrsqrteq_f32(Vec);
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(VectorRegister4Double Vec)
-{
-	VectorRegister4Double Result;
-	Result.XY = vrsqrteq_f64(Vec.XY);
-	Result.ZW = vrsqrteq_f64(Vec.ZW);
-	return Result;
-}
-
-/**
  * Return the reciprocal of the square root of each component
  *
  * @param Vector	Vector
@@ -1716,29 +1664,14 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(VectorRegister4Do
  */
 FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(VectorRegister4Float Vec)
 {
-	// Initial estimate
-	VectorRegister4Float RecipSqrt = VectorReciprocalSqrtEstimate(Vec);
-
-	// Two refinement
-	RecipSqrt = VectorMultiply(vrsqrtsq_f32(Vec, VectorMultiply(RecipSqrt, RecipSqrt)), RecipSqrt);
-	return VectorMultiply(vrsqrtsq_f32(Vec, VectorMultiply(RecipSqrt, RecipSqrt)), RecipSqrt);
+	return VectorDivide(GlobalVectorConstants::FloatOne, VectorSqrt(Vec));
 }
 
 FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(VectorRegister4Double Vec)
 {
-	// Initial estimate
-	VectorRegister4Double RecipSqrt = VectorReciprocalSqrtEstimate(Vec);
-
-	// Two refinement
-	VectorRegister4Double Tmp;
-	Tmp.XY = vrsqrtsq_f64(Vec.XY, VectorMultiply(RecipSqrt.XY, RecipSqrt.XY));
-	Tmp.ZW = vrsqrtsq_f64(Vec.ZW, VectorMultiply(RecipSqrt.ZW, RecipSqrt.ZW));
-	RecipSqrt = VectorMultiply(Tmp, RecipSqrt);
-
-	Tmp.XY = vrsqrtsq_f64(Vec.XY, VectorMultiply(RecipSqrt.XY, RecipSqrt.XY));
-	Tmp.ZW = vrsqrtsq_f64(Vec.ZW, VectorMultiply(RecipSqrt.ZW, RecipSqrt.ZW));
-	return VectorMultiply(Tmp, RecipSqrt);
+	return VectorDivide(GlobalVectorConstants::DoubleOne, VectorSqrt(Vec));
 }
+
 
 /**
  * Return Reciprocal Length of the vector
@@ -1755,23 +1688,6 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLen(VectorRegister4Double Vect
 {
 	return VectorReciprocalSqrt(VectorDot4(Vector, Vector));
 }
-
-/**
- * Return Reciprocal Length of the vector (estimate)
- *
- * @param Vector	Vector
- * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V)) (estimate)
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(VectorRegister4Float Vector)
-{
-	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(VectorRegister4Double Vector)
-{
-	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
-}
-
 
 /**
 * Loads XYZ and sets W=0
@@ -2925,7 +2841,38 @@ FORCEINLINE VectorRegister4i VectorIntExpandLow16To32(VectorRegister4i V)
 	return vmovl_u16(vget_low_u16(V));
 }
 
-// To be continued...
+
+// Estimate functions are deprecated , do not use!
+//	they are now redirected to call to the non-Estimate variants for backwards compatibility
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
 
 #endif // #if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
 

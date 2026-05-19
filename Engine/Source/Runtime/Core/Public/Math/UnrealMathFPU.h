@@ -1271,7 +1271,7 @@ FORCEINLINE VectorRegister4Double VectorSqrt(const VectorRegister4Double& Vec)
 }
 
 /**
-* Returns an estimate of 1/sqrt(c) for each component of the vector
+* Returns 1/sqrt(c) for each component of the vector
 *
 * @param Vector		Vector
 * @return			VectorRegister(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
@@ -1284,22 +1284,6 @@ FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(const VectorRegister4Float
 FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(const VectorRegister4Double& Vec)
 {
 	return MakeVectorRegisterDouble(1.0 / FMath::Sqrt(Vec.V[0]), 1.0 / FMath::Sqrt(Vec.V[1]), 1.0 / FMath::Sqrt(Vec.V[2]), 1.0 / FMath::Sqrt(Vec.V[3]));
-}
-
-/**
-* Returns an estimate of 1/sqrt(c) for each component of the vector
-*
-* @param Vector		Vector 
-* @return			VectorRegister(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
-*/
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
-{
-	return MakeVectorRegisterFloat(FMath::InvSqrtEst(Vec.V[0]), FMath::InvSqrtEst(Vec.V[1]), FMath::InvSqrtEst(Vec.V[2]), FMath::InvSqrtEst(Vec.V[3]));
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
-{
-	return MakeVectorRegisterDouble(FMath::InvSqrtEst(Vec.V[0]), FMath::InvSqrtEst(Vec.V[1]), FMath::InvSqrtEst(Vec.V[2]), FMath::InvSqrtEst(Vec.V[3]));
 }
 
 /**
@@ -1316,22 +1300,6 @@ FORCEINLINE VectorRegister4Float VectorReciprocal(const VectorRegister4Float& Ve
 FORCEINLINE VectorRegister4Double VectorReciprocal(const VectorRegister4Double& Vec)
 {
 	return VectorDivide(GlobalVectorConstants::DoubleOne, Vec);
-}
-
-/**
- * Computes an estimate of the reciprocal of a vector (component-wise) and returns the result.
- *
- * @param Vec	1st vector
- * @return		VectorRegister( (Estimate) 1.0f / Vec.x, (Estimate) 1.0f / Vec.y, (Estimate) 1.0f / Vec.z, (Estimate) 1.0f / Vec.w )
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
-{
-	return VectorReciprocal(Vec);
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
-{
-	return VectorReciprocal(Vec);
 }
 
 /**
@@ -1364,22 +1332,6 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLen(const VectorRegister4Doubl
 	Result.V[2] = rlen;
 	Result.V[3] = rlen;
 	return Result;
-}
-
-/**
- * Return Reciprocal Length of the vector (estimate)
- *
- * @param Vector		Vector
- * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V))
- */
-FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
-{
-	return VectorReciprocalLen(Vector);
-}
-
-FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
-{
-	return VectorReciprocalLen(Vector);
 }
 
 /**
@@ -2659,3 +2611,37 @@ FORCEINLINE VectorRegister2Double VectorDoubleLoad(const void* Ptr)
 #define VectorShiftRightImmArithmetic(Vec, ImmAmt)  static_assert(false, "Unimplemented") // TODO: implement
 #define VectorShiftRightImmLogical(Vec, ImmAmt)		static_assert(false, "Unimplemented") // TODO: implement
 #define VectorIntExpandLow16To32(V0)				static_assert(false, "Unimplemented") // TODO: implement
+
+
+// Estimate functions are deprecated , do not use!
+//	they are now redirected to call to the non-Estimate variants for backwards compatibility
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocalSqrt(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
+{
+	return VectorReciprocal(Vec);
+}
+
+FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
+
+FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
+{
+	return VectorReciprocalLen(Vector);
+}
+
