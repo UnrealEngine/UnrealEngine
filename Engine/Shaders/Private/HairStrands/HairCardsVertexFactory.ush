@@ -322,7 +322,13 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.LWCData = MakeMaterialLWCData(Result);
 
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
-	GetTexCoords(Input, Result.TexCoords);
+	float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
+	GetTexCoords(Input, TexCoords);
+	UNROLL
+	for (uint CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; ++CoordinateIndex)
+	{
+		Result.TexCoords[CoordinateIndex] = TexCoords[CoordinateIndex];
+	}
 #endif
 
 	return Result;
