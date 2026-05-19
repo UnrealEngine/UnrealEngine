@@ -6,6 +6,7 @@
 #include "Pipeline/Pipeline.h"
 #include "GameFramework/Actor.h"
 #include "FrameRange.h"
+#include "Templates/SubclassOf.h"
 
 #if WITH_EDITOR
 #include "DetailLayoutBuilder.h"
@@ -104,7 +105,7 @@ public:
 
 	virtual bool ExtendPipeline(const FBodyTrackerInputParams& InBodyTrackerInputParams, UE::MetaHuman::Pipeline::FPipeline& InOutPipeline, FBodyTrackerOutputParams& OutBodyTrackerOutputParams) const = 0;
 
-	virtual AMetaHumanBodyDriverActorInterface* MakeBodyDriverActor(UObject* InOuter) const = 0;
+	virtual TSubclassOf<AMetaHumanBodyDriverActorInterface> GetBodyDriverActorClass() const = 0;
 
 	virtual FString GetBodyControlRigAssetPath() const = 0;
 
