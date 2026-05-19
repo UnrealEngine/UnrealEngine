@@ -24,7 +24,6 @@
 #include "RenderUtils.h"
 #include "ShaderCore.h"
 #include "ShaderCompiler.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 
@@ -256,6 +255,7 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			case MIR::ETypeKind::TextureExternal: Printer << TEXTVIEW("TextureExternal"); break;
 			case MIR::ETypeKind::VirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::RuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
+			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
 			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
 			default: UE_MIR_UNREACHABLE();
@@ -546,8 +546,6 @@ struct FEntryPointCodeGen
 			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
-			case MIR::VK_RuntimeVirtualTextureUniform: LowerRuntimeVirtualTextureUniform(static_cast<const MIR::FRuntimeVirtualTextureUniform*>(Value)); break;
-			case MIR::VK_SparseVolumeTextureUniform: LowerSparseVolumeTextureUniform(static_cast<const MIR::FSparseVolumeTextureUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 			case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
 			default: UE_MIR_UNREACHABLE();
@@ -649,21 +647,16 @@ struct FEntryPointCodeGen
 
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
 	{
+		if (TextureUniform->Type.IsSparseVolumeTexture())
+		{
+			const int32 N = TextureUniform->Analysis_UniformIndex;
+			check(N >= 0);
+			Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
+				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2], ")
+				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2+1])");
+			return;
+		}
 		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
-	}
-
-	void LowerRuntimeVirtualTextureUniform(const MIR::FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform)
-	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(MIR::FType::MakeRuntimeVirtualTexture(), true) << TEXTVIEW("_") << RuntimeVirtualTextureUniform->Analysis_UniformIndex;
-	}
-
-	void LowerSparseVolumeTextureUniform(const MIR::FSparseVolumeTextureUniform* SVTUniform)
-	{
-		const int32 N = SVTUniform->Analysis_UniformIndex;
-		check(N >= 0);
-		Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
-			<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2], ")
-			<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2+1])");
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -1605,37 +1598,56 @@ struct FEntryPointCodeGen
 	{
 		checkf(TextureRead->VTPageTable, TEXT("Missing page table for virtual texture read instruction"));
 		const MIR::FVTPageTableRead* VTPageTableResult = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
+		check(VTPageTableResult);
 
-		const int32 VirtualTextureIndex = TextureRead->TextureUniform->GetUniformIndex();
-		check(VirtualTextureIndex >= 0);
+		// TextureVirtualSample(<physical>, <sampler>, <PageTableResult>, <LayerIndex>, <PackedUniform>)
+		Printer << TEXTVIEW("TextureVirtualSample") << BeginArgs << ListSeparator;
 
-		// Sampling function
-		Printer << TEXTVIEW("TextureVirtualSample");
-
-		// 'Texture name/sampler', 'PageTableResult', 'LayerIndex', 'PackedUniform'
-		Printer
-			<< BeginArgs
-			<< ListSeparator << LowerValue(TextureRead->TextureUniform)
-			<< ListSeparator;
-		
-		// Sampling function argument list
-		if (TextureRead->SamplerSourceMode != SSM_FromTextureAsset)
+		switch (TextureRead->TextureUniform->Type.GetKind())
 		{
-			// VT doesn't care if the shared sampler is wrap or clamp. It only cares if it is aniso or not.
-			// The wrap/clamp/mirror operation is handled in the shader explicitly.
-			// This generates: GetMaterialSharedSampler(Material.VirtualTexturePhysical_<VirtualTextureIndex>Sampler, <SharedSamplerName>)
-			FStringView SharedSamplerName = TextureRead->bUseAnisoSampler ? TEXTVIEW("View.SharedBilinearAnisoClampedSampler") : TEXTVIEW("View.SharedBilinearClampedSampler");
-			Printer << TEXTVIEW("GetMaterialSharedSampler(") << GetMaterialUBName() << TEXTVIEW(".VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler, ") << SharedSamplerName << TEXTVIEW(")");
-		}
-		else
-		{
-			Printer << GetMaterialUBName() << TEXTVIEW(".VirtualTexturePhysical_") << VirtualTextureIndex << TEXTVIEW("Sampler");
+			case MIR::ETypeKind::VirtualTexture:
+			case MIR::ETypeKind::RuntimeVirtualTexture:
+			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
+			{
+				const int32 N = TextureRead->TextureUniform->GetUniformIndex();
+				check(N >= 0);
+				const FStringView UB = GetMaterialUBName();
+
+				Printer << LowerValue(TextureRead->TextureUniform) << TEXTVIEW(", ");
+				if (TextureRead->SamplerSourceMode != SSM_FromTextureAsset)
+				{
+					// Shared sampler: Consider aniso but not wrap/clamp which are handled in shader.
+					FStringView Shared = TextureRead->bUseAnisoSampler
+						? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
+						: TEXTVIEW("View.SharedBilinearClampedSampler");
+					Printer << TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".VirtualTexturePhysical_") << N
+						<< TEXTVIEW("Sampler, ") << Shared << TEXTVIEW(")");
+				}
+				else
+				{
+					Printer << UB << TEXTVIEW(".VirtualTexturePhysical_") << N << TEXTVIEW("Sampler");
+				}
+
+				Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
+					<< ListSeparator << VTPageTableResult->VTPageTableIndex
+					<< ListSeparator
+					<< TEXTVIEW("VTUniform_Unpack(") << UB << TEXTVIEW(".VTPackedUniform[") << N << TEXTVIEW("])");
+				break;
+			}
+			case MIR::ETypeKind::MeshPaintVirtualTexture:
+			{
+				Printer << TEXTVIEW("Scene.MeshPaint.PhysicalTexture, View.SharedBilinearClampedSampler")
+					<< ListSeparator << LowerValue(TextureRead->VTPageTable)
+					<< ListSeparator << VTPageTableResult->VTPageTableIndex
+					<< ListSeparator
+					<< TEXTVIEW("VTUniform_Unpack(Scene.MeshPaint.PackedUniform)");
+				break;
+			}
+			default:
+				UE_MIR_UNREACHABLE();
 		}
 
-		Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
-			<< ListSeparator << VTPageTableResult->VTPageTableIndex
-			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << GetMaterialUBName() << TEXTVIEW(".VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
-			<< EndArgs;
+		Printer << EndArgs;
 	}
 
 	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
@@ -1649,7 +1661,7 @@ struct FEntryPointCodeGen
 
 		checkf(
 			TextureRead->TextureUniform->Type.IsTexture() ||
-			TextureRead->TextureUniform->Type.IsRuntimeVirtualTexture(),
+			TextureRead->TextureUniform->Type.IsAnyVirtualTexture(),
 			TEXT("Invalid texture object type")
 		);
 
@@ -1676,7 +1688,7 @@ struct FEntryPointCodeGen
 
 		// Construct VT page table load function name 'TextureLoadVirtualPageTable [ Adaptive ] [ * | Grad | Level ]'
 		Printer << TEXTVIEW("TextureLoadVirtualPageTable");
-		if (VTPageTableRead->bIsAdaptive)
+		if (VTPageTableRead->IsAdaptive())
 		{
 			Printer << TEXTVIEW("Adaptive");
 		}
@@ -2898,15 +2910,49 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
 	{
 		const FMaterialVirtualTextureStack& VTStack = CompilationOutput.UniformExpressionSet.GetVTStack(VTStackIndex);
-		const TCHAR* UniformUBName = (VTStack.ShaderFrequencyMask & (1ULL << ((uint64)SF_Vertex))) ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
+		const MIR::ETypeKind TypeKind = Module->GetVTStackTypeKind(VTStackIndex);
 
-		// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
-		FString PageTableValue = FString::Printf(TEXT("%s.VirtualTexturePageTable0_%d"), UniformUBName, VTStackIndex);
-		OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex), *PageTableValue);
+		switch (TypeKind)
+		{
+			case MIR::ETypeKind::VirtualTexture:
+			case MIR::ETypeKind::RuntimeVirtualTexture:
+			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
+			{
+				// VIRTUALTEXTURE_PAGETABLE_<N> = page-table textures (+ indirection for adaptive); VIRTUALTEXTURE_PAGETABLE_UNIFORM_<N> = packed uniform pair.
+				const bool bAdaptive = (TypeKind == MIR::ETypeKind::AdaptiveRuntimeVirtualTexture);
+				const MIR::EStage UBStage = (VTStack.ShaderFrequencyMask & (1ULL << SF_Vertex)) ? MIR::Stage_Vertex : MIR::Stage_Pixel;
+				const TCHAR* UniformUBName = GetMaterialUBName(UBStage);
 
-		// Setup page table uniform defines.
-		FString PageTableUniformValue = FString::Printf(TEXT("%s.VTPackedPageTableUniform[%d*2], %s.VTPackedPageTableUniform[%d*2+1]"), UniformUBName, VTStackIndex, UniformUBName, VTStackIndex);
-		OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex), *PageTableUniformValue);
+				FString PageTableValue = FString::Printf(TEXT("%s.VirtualTexturePageTable0_%d"), UniformUBName, VTStackIndex);
+				if (VTStack.GetNumLayers() > 4u)
+				{
+					PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTable1_%d"), UniformUBName, VTStackIndex);
+				}
+				if (bAdaptive)
+				{
+					PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTableIndirection_%d"), UniformUBName, VTStackIndex);
+				}
+				OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex), *PageTableValue);
+
+				OutEnvironment.SetDefine(
+					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex),
+					*FString::Printf(TEXT("%s.VTPackedPageTableUniform[%d*2], %s.VTPackedPageTableUniform[%d*2+1]"), UniformUBName, VTStackIndex, UniformUBName, VTStackIndex));
+				break;
+			}
+			case MIR::ETypeKind::MeshPaintVirtualTexture:
+			{
+				OutEnvironment.SetDefine(
+					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex),
+					TEXT("Scene.MeshPaint.PageTableTexture"));
+				OutEnvironment.SetDefine(
+					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex),
+					TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
+				break;
+			}
+			default:
+				checkf(false, TEXT("VT stack %d has unsupported source ETypeKind."), VTStackIndex);
+				break;
+		}
 	}
 
 	TConstArrayView<UMaterialParameterCollection*> ParameterCollections = Module->GetParameterCollections();

@@ -170,10 +170,6 @@ static FString BuildValueName(const FValue* Value)
 	{
 		Result = TU->Name.ToString();
 	}
-	else if (const FRuntimeVirtualTextureUniform* VTU = Value->As<FRuntimeVirtualTextureUniform>())
-	{
-		Result = VTU->Name.ToString();
-	}
 	return Result;
 }
 
@@ -868,11 +864,6 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT("[UniformIndex #%d SamplerType=\"%s\"]"), TextureUniform->Analysis_UniformIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureUniform->SamplerType).ToString());
 			ReferencedUniforms.AddUnique({ TextureUniform->Analysis_UniformIndex, TextureUniform });
 		}
-		else if (const FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform = Value->As<FRuntimeVirtualTextureUniform>())
-		{
-			Out.Appendf(TEXT("[UniformIndex #%d]"), RuntimeVirtualTextureUniform->Analysis_UniformIndex);
-			ReferencedUniforms.AddUnique({ RuntimeVirtualTextureUniform->Analysis_UniformIndex, RuntimeVirtualTextureUniform });
-		}
 		else
 		{
 			Out.Appendf(TEXT("[%s]"), LexToString(Value->Kind));
@@ -1022,11 +1013,7 @@ struct FDebugDumpIRState
 			}
 			else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), TEXT("Texture"));
-			}
-			else if (const FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform = Value->As<FRuntimeVirtualTextureUniform>())
-			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), RuntimeVirtualTextureUniform->Analysis_UniformIndex, *RuntimeVirtualTextureUniform->Name.ToString(), TEXT("RuntimeVirtualTexture"));
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), *TextureUniform->Type.GetSpelling());
 			}
 		}
 	}

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Engine/TextureDefines.h"
 #include "Materials/MIR/MIRCommon.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialParameters.h" // @todo remove this dependency
-#include "Engine/TextureDefines.h"
 
 #if WITH_EDITOR
 
@@ -82,8 +82,6 @@ enum EValueKind
 	VK_ShadingModel,
 	VK_PrimitiveUniform,
 	VK_TextureUniform,
-	VK_RuntimeVirtualTextureUniform,
-	VK_SparseVolumeTextureUniform,
 	VK_GetVertexInterpolator,
 
 	// Instructions
@@ -285,8 +283,11 @@ struct FValue : FValueAnalysisData
 	// Returns whether this value equals the given constant vector.
 	bool EqualsConstant(FVector4f Value) const;
 
-	// Returns the UTexture or URuntimeVirtualTexture object if this value references such texture. Returns null otherwise.
+	// Returns the texture like UObject (UTexture, URuntimeVirtualTexture, USparseVolumeTexture etc) backing this value if it exists. Returns null otherwise.
 	UObject* GetTextureObject() const;
+
+	// Returns the texture uniform from this value if it exists. Returns null otherwise.
+	const struct FTextureUniform* GetTextureUniform() const;
 
 	// Returns the uniform index if this value associated to this value if its a uniform (primitive, texture, etc). Returns INDEX_NONE otherwise.
 	int32 GetUniformIndex() const;
@@ -477,14 +478,19 @@ struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
 	int32 Analysis_NumComponents() const;
 };
 
-// It represents a texture uniform value.
+// It represents a texture-like uniform value backed by a UObject.
+// The Type discriminates between 2D textures, virtual textures, runtime virtual textures, sparse volume textures, etc.
 struct FTextureUniform : TValue<VK_TextureUniform>
 {
 	// A uniquely identifying name.
 	FScriptName Name; // Is FMinimalName ok too?
 
-	// The texture object.
-	UTexture* Texture;
+	// The texture-like UObject this uniform binds. Concrete class depends on Type:
+	//   Type.IsTexture()                  -> UTexture*
+	//   Type.IsVirtualTexture()           -> UTexture* (with bVirtualTextureStreaming=true)
+	//   Type.IsRuntimeVirtualTexture()    -> URuntimeVirtualTexture* (does not extend UTexture)
+	//   Type.IsSparseVolumeTexture()      -> USparseVolumeTexture* (does not extend UTexture)
+	UObject* Texture;
 
 	// The sampler type associated to this texture object.
 	EMaterialSamplerType SamplerType : 16;
@@ -497,55 +503,12 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 
 	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;
-};
 
-// It represents a runtime virtual texture (RVT) uniform value.
-struct FRuntimeVirtualTextureUniform : TValue<VK_RuntimeVirtualTextureUniform>
-{
-	// A uniquely identifying name.
-	FScriptName Name; // Is FMinimalName ok too?
-
-	// The runtime virtual texture object.
-	// Note: URuntimeVirtualTexture does not extend UTexture.
-	URuntimeVirtualTexture* VirtualTexture;
-
-	// Field to explicitly assign a VT stack layer index (INDEX_NONE if unset). Regular VTs are assigned these indices automatically.
+	// VT stack layer index baked by the asset. Meaningful only when Type.IsRuntimeVirtualTexture().
 	int16 VTLayerIndex;
 
-	// Field to explicitly assign a VT page table index. Regular VTs are assigned these indices automatically.
+	// VT page-table index baked by the asset, paired with VTLayerIndex. Meaningful only when Type.IsRuntimeVirtualTexture().
 	uint16 VTPageTableIndex;
-
-	// Whether this parameter belongs to a layer, blend, or is global.
-	TEnumAsByte<EMaterialParameterAssociation> Association;
-
-	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
-	int32 LayerIndex;
-
-	// Index of this parameter in the uniform expression set generated during analysis.
-	int16 Analysis_UniformIndex;
-};
-
-// It represents a sparse volume texture (SVT) uniform value.
-struct FSparseVolumeTextureUniform : TValue<VK_SparseVolumeTextureUniform>
-{
-	// A uniquely identifying name.
-	FScriptName Name;
-
-	// The sparse volume texture object.
-	// Note: USparseVolumeTexture does not extend UTexture.
-	USparseVolumeTexture* SparseVolumeTexture;
-
-	// The sampler type associated to this texture object.
-	EMaterialSamplerType SamplerType : 16;
-
-	// Whether this parameter belongs to a layer, blend, or is global.
-	TEnumAsByte<EMaterialParameterAssociation> Association;
-
-	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
-	int32 LayerIndex;
-
-	// Index of this uniform in the uniform expression set generated during analysis.
-	int16 Analysis_UniformIndex;
 };
 
 // A value that identifies a specific shading model
@@ -1058,8 +1021,8 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 // This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.
 struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 {
-	// The texture object to load the page table for.
-	FValue* VirtualTextureUniform;
+	// The texture object to load the page table for. The variant of virtual texture is set by TextureUniform->Type.Kind.
+	FValue* TextureUniform;
 
 	// The texture coordinate at which to sample.
 	FValue* TexCoord;
@@ -1091,12 +1054,12 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 	// Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
 	bool bEnableFeedback : 1;
 
-	// Determines whether adaptive or regular VT page table loads will be emitted, i.e. TextureLoadVirtualPageTable*() or TextureLoadVirtualPageTableAdaptive*().
-	bool bIsAdaptive : 1;
-
 	// Aspect ratio (width/height) of the source texture. Used to prevent merging VTs with different aspect ratios into the same stack.
 	// Defaults to 1.0f for RVTs and texture parameters with no default texture assigned.
 	float AspectRatio = 1.0f;
+
+	// Determines whether adaptive or regular VT page table loads will be emitted.
+	bool IsAdaptive() const { return TextureUniform && TextureUniform->Type.IsAdaptiveRuntimeVirtualTexture(); }
 };
 
 // Utility value for selecting a different value based on the execution stage.

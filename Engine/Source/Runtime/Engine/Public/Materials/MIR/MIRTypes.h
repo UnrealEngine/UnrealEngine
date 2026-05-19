@@ -23,18 +23,20 @@ enum class ETypeKind : uint8
 
 	// Opaque Objects
 	
-	Texture2D,				// A 2D texture object.
-	TextureCube,			// A cube texture object.
-	Texture2DArray,			// A 2D texture array object.
-	TextureCubeArray,		// A cube texture array object.
-	Texture3D,				// A 3D (volume) texture object.
-	TextureExternal,		// An external texture
-	VirtualTexture,			// A virtual texture object (UTexture - MCT_TextureVirtual).
-	RuntimeVirtualTexture,	// A runtime virtual texture object (URuntimeVirtualTexture).
-	SparseVolumeTexture,	// A sparse volume texture object (USparseVolumeTexture).
-	ParameterCollection,	// Material parameter collection object.
-	SubstrateData,			// Substrate-specific data structure.
-	VTPageTableResult,		// A virtual texture page table lookup result.
+	Texture2D,						// A 2D texture object.
+	TextureCube,					// A cube texture object.
+	Texture2DArray,					// A 2D texture array object.
+	TextureCubeArray,				// A cube texture array object.
+	Texture3D,						// A 3D (volume) texture object.
+	TextureExternal,				// An external texture
+	VirtualTexture,					// A virtual texture object (UTexture - MCT_TextureVirtual).
+	RuntimeVirtualTexture,			// A non-adaptive runtime virtual texture object (URuntimeVirtualTexture).
+	AdaptiveRuntimeVirtualTexture,	// An adaptive runtime virtual texture object (URuntimeVirtualTexture with bAdaptive=true).
+	MeshPaintVirtualTexture,		// A mesh-paint virtual texture object (sampled via Scene.MeshPaint).
+	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
+	ParameterCollection,			// Material parameter collection object.
+	SubstrateData,					// Substrate-specific data structure.
+	VTPageTableResult,				// A virtual texture page table lookup result.
 };
 
 // Returns the string representation of a ETypeKind.
@@ -219,8 +221,14 @@ struct FType
 	// Returns the VirtualTexture object type (for MCT_TextureVirtual, backed by UTexture).
 	static FType MakeVirtualTexture();
 
-	// Returns the RuntimeVirtualTexture object type.
+	// Returns the (non-adaptive) RuntimeVirtualTexture object type.
 	UE_API static FType MakeRuntimeVirtualTexture();
+
+	// Returns the AdaptiveRuntimeVirtualTexture object type.
+	UE_API static FType MakeAdaptiveRuntimeVirtualTexture();
+
+	// Returns the MeshPaintVirtualTexture object type.
+	UE_API static FType MakeMeshPaintVirtualTexture();
 
 	// Returns the SparseVolumeTexture object type.
 	UE_API static FType MakeSparseVolumeTexture();
@@ -291,8 +299,17 @@ struct FType
 	// Returns whether this type is a VirtualTexture object (MCT_TextureVirtual, backed by UTexture).
 	bool IsVirtualTexture() const { return Kind == ETypeKind::VirtualTexture; }
 
-	// Returns whether this type is a RuntimeVirtualTexture object.
-	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }
+	// Returns whether this type is a RuntimeVirtualTexture object (either adaptive or non-adaptive variant).
+	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture || Kind == ETypeKind::AdaptiveRuntimeVirtualTexture; }
+
+	// Returns whether this type is specifically an adaptive RuntimeVirtualTexture object.
+	bool IsAdaptiveRuntimeVirtualTexture() const { return Kind == ETypeKind::AdaptiveRuntimeVirtualTexture; }
+
+	// Returns whether this type is a MeshPaintVirtualTexture object.
+	bool IsMeshPaintVirtualTexture() const { return Kind == ETypeKind::MeshPaintVirtualTexture; }
+
+	// Returns whether this type is any virtual texture variant (asset VT, RVT, adaptive RVT, mesh-paint VT).
+	bool IsAnyVirtualTexture() const { return IsVirtualTexture() || IsRuntimeVirtualTexture() || IsMeshPaintVirtualTexture(); }
 
 	// Returns whether this type is a SparseVolumeTexture object.
 	bool IsSparseVolumeTexture() const { return Kind == ETypeKind::SparseVolumeTexture; }

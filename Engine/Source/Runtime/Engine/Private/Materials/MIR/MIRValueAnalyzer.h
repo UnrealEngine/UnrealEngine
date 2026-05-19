@@ -91,6 +91,7 @@ struct FValueAnalyzer
 		bool bIsAdaptive{};
 		float AspectRatio{ 1.0f };
 		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
+		MIR::ETypeKind TypeKind{ MIR::ETypeKind::Poison };
 	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.

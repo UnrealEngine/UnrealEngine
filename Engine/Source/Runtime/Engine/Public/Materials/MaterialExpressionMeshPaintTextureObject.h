@@ -13,6 +13,7 @@ class UMaterialExpressionMeshPaintTextureObject : public UMaterialExpressionExte
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;

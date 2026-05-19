@@ -194,6 +194,12 @@ public:
 	// Provides mutable access to the translated material statistics.
 	FStatistics& GetStatistics() { return Statistics; }
 
+	// Get virtual texture kind for the given stack index.
+	MIR::ETypeKind GetVTStackTypeKind(int32 VTStackIndex) const { return VTStackTypeKinds[VTStackIndex]; }
+	
+	// Add virtual texture kind for a new stack index. (Expected to be called in lock step with adding to FUniformExpressionSet::VTStacks).
+	void AddVTStackTypeKind(MIR::ETypeKind TypeKind) { VTStackTypeKinds.Add(TypeKind); }
+
 	// Retrieves parameter info for a given parameter ID.
 	const FMaterialParameterInfo& GetParameterInfo(uint32 ParameterId) const { return ParameterIdToData[ParameterId].Key; }
 
@@ -315,6 +321,9 @@ private:
 
 	// Parameter collections referenced by this module.
 	TArray<UMaterialParameterCollection*> ParameterCollections;
+
+	// ETypeKind per VT stack to track what sort of VT the stack represents. Indexed by VT stack index parallel to FUniformExpressionSet::VTStacks.
+	TArray<MIR::ETypeKind> VTStackTypeKinds;
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;

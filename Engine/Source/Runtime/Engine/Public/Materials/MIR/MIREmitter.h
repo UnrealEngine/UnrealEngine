@@ -203,8 +203,6 @@ struct FTextureSampleAttributes
 	// Specifies whether to enable virtual texture sampling feedback. Enabled by default. Not used on vertex stage.
 	bool bEnableFeedback : 1 { true };
 
-	// True if adaptive runtime virtual texture sampling is used. Only used for virtual textures.
-	bool bIsAdaptive : 1 { false };
 };
 
 //
@@ -606,17 +604,19 @@ public:
 	// The uniform will be declared onto the MaterialCompilationOutput UniformExpressionSet as a numeric parameter.
 	UE_API FValueRef NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant);
 
-	// Emits a texture uniform value of any type except for runtime virtual textures.
-	// - SamplerType specifies the default sampler associated to this texture.
+	// Emits a texture uniform value for a UTexture.
 	UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
 
-	// Emits a runtime virtual texture uniform value.
-	// - VTLayerIndex specifies VT stack layer index. If set to INDEX_NONE, it is assigned automatically from the uniform expression set.
-	// - VTPageTableIndex specifies the VT page table index.
-	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex);
+	// Overload for sparse volume textures.
+	UE_API FValueRef TextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
 
-	// Emits a sparse volume texture uniform value.
-	UE_API FValueRef SparseVolumeTextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
+	// Emits a virtual texture uniform value for a UTexture. The texture's material type drives whether
+	// the emitted uniform's MIR Type is VirtualTexture or a non-VT fallback.
+	UE_API FValueRef VirtualTextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+
+	// Overload for runtime virtual textures. Adaptive vs non-adaptive RVT is picked from the URVT's
+	// own GetAdaptivePageTable() flag and surfaces as the MIR Type's ETypeKind.
+	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
 
 	// Emits a preshader parameter value with given opcode.
 	UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});

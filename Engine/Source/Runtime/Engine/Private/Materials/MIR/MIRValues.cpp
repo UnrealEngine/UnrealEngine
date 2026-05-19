@@ -30,8 +30,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
 		case VK_TextureUniform: return TEXT("TextureUniform");
-		case VK_RuntimeVirtualTextureUniform: return TEXT("RuntimeVirtualTextureUniform");
-		case VK_SparseVolumeTextureUniform: return TEXT("SparseVolumeTextureUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
@@ -130,8 +128,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
 		case VK_TextureUniform: return sizeof(FTextureUniform);
-		case VK_RuntimeVirtualTextureUniform: return sizeof(FRuntimeVirtualTextureUniform);
-		case VK_SparseVolumeTextureUniform: return sizeof(FSparseVolumeTextureUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
 		case VK_SideEffect: return sizeof(FSideEffect);
@@ -236,7 +232,7 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_VTPageTableRead:
 		{
 			auto This = static_cast<const FVTPageTableRead*>(this);
-			return { &This->VirtualTextureUniform, FVTPageTableRead::NumStaticUses };
+			return { &This->TextureUniform, FVTPageTableRead::NumStaticUses };
 		}
 
 		case VK_Extern:
@@ -671,21 +667,26 @@ bool FValue::EqualsConstant(FVector4f TestValue) const
 
 UObject* FValue::GetTextureObject() const
 {
-	if (const FTextureUniform* TextureObject = As<FTextureUniform>())
+	if (const FTextureUniform* Uniform = As<FTextureUniform>())
 	{
-		return TextureObject->Texture;
-	}
-	if (const FRuntimeVirtualTextureUniform* RVTextureObject = As<FRuntimeVirtualTextureUniform>())
-	{
-		return RVTextureObject->VirtualTexture;
-	}
-	if (const FSparseVolumeTextureUniform* SVTObject = As<FSparseVolumeTextureUniform>())
-	{
-		return SVTObject->SparseVolumeTexture;
+		return Uniform->Texture;
 	}
 	if (const FSideEffect* SideEffect = As<FSideEffect>())
 	{
 		return SideEffect->PassthroughValue->GetTextureObject();
+	}
+	return nullptr;
+}
+
+const FTextureUniform* FValue::GetTextureUniform() const
+{
+	if (const FTextureUniform* Uniform = As<FTextureUniform>())
+	{
+		return Uniform;
+	}
+	if (const FSideEffect* SideEffect = As<FSideEffect>())
+	{
+		return SideEffect->PassthroughValue->GetTextureUniform();
 	}
 	return nullptr;
 }
@@ -697,14 +698,6 @@ int32 FValue::GetUniformIndex() const
 		return Uniform->Analysis_UniformIndex;
 	}
 	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
-	{
-		return Uniform->Analysis_UniformIndex;
-	}
-	if (const MIR::FRuntimeVirtualTextureUniform* Uniform = As<MIR::FRuntimeVirtualTextureUniform>())
-	{
-		return Uniform->Analysis_UniformIndex;
-	}
-	if (const MIR::FSparseVolumeTextureUniform* Uniform = As<MIR::FSparseVolumeTextureUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
 	}

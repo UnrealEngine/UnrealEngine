@@ -25,6 +25,8 @@
 #include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "TextureResource.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 
@@ -160,6 +162,14 @@ struct FEmitter::FPrivate
 	static void CacheAnalyticalDerivative(FEmitter& Emitter, FValue* Key, EDerivativeAxis Axis, FValueRef Result)
 	{
 		Emitter.AnalyticalDerivativeCache.Add(MakeTuple(Key, Axis), Result);
+	}
+
+	// Wraps the deprecated FEmitter::MakeParameterInfo.
+	static FMaterialParameterInfo MakeParameterInfo(FEmitter& Emitter, FName ParameterName)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Emitter.MakeParameterInfo(ParameterName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
@@ -1329,9 +1339,7 @@ FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 		return Poison();
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = FPrivate::MakeParameterInfo(*this, Name);
 
 	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
 	Proto.Name = FScriptName{ ParameterInfo.Name };
@@ -1342,6 +1350,25 @@ FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
+}
+
+// Shared FTextureUniform construction used by every TextureUniform / VirtualTextureUniform overload.
+static FValueRef EmitTextureUniformPrototype(FEmitter& Em, FName Name, UObject* TextureObject, FType TextureType, EMaterialSamplerType SamplerType, int16 VTLayerIndex, uint16 VTPageTableIndex)
+{
+	const FMaterialParameterInfo ParameterInfo = FEmitter::FPrivate::MakeParameterInfo(Em, Name);
+
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
+	Proto.Name = FScriptName{ ParameterInfo.Name };
+	Proto.Texture = TextureObject;
+	Proto.SamplerType = SamplerType;
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
+	Proto.Analysis_UniformIndex = INDEX_NONE;
+	Proto.VTLayerIndex = VTLayerIndex;
+	Proto.VTPageTableIndex = VTPageTableIndex;
+	Proto.SetFlags(EValueFlags::Uniform);
+
+	return EmitPrototype(Em, Proto);
 }
 
 FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
@@ -1356,27 +1383,16 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 		return Poison();
 	}
 
-	// When virtual texturing is disabled we need to fall back to texture 2D.
-	FType TextureType = FType::FromMaterialValueType(Texture->GetMaterialType());
-	if (TextureType.IsVirtualTexture() && !UseVirtualTexturing(GetShaderPlatform()))
-	{
-		TextureType = FType::MakeTexture2D();
-	}
+	const FType TextureType = FType::FromMaterialValueType(Texture->GetMaterialType());
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return EmitTextureUniformPrototype(*this, Name, Texture, TextureType, SamplerType, /*VTLayerIndex*/ 0, /*VTPageTableIndex*/ 0);
+}
 
-	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
-	Proto.Name = FScriptName{ ParameterInfo.Name };
-	Proto.Texture = Texture;
-	Proto.SamplerType = SamplerType;
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = INDEX_NONE;
-	Proto.SetFlags(EValueFlags::Uniform);
+FValueRef FEmitter::TextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType)
+{
+	check(SparseVolumeTexture);
 
-	return EmitPrototype(*this, Proto);
+	return EmitTextureUniformPrototype(*this, Name, SparseVolumeTexture, FType::MakeSparseVolumeTexture(), SamplerType, /*VTLayerIndex*/ 0, /*VTPageTableIndex*/ 0);
 }
 
 // Maps a sampler type from standard texture (ST) to virtual texture (VT).
@@ -1411,47 +1427,36 @@ static EMaterialSamplerType DemoteSamplerTypeFromVTtoST(EMaterialSamplerType InS
 	return InSamplerType;
 }
 
-FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex)
+FValueRef FEmitter::VirtualTextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
+{
+	check(Texture);
+
+	FString SamplerTypeError;
+	if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	{
+		Errorf(TEXT("%s"), *SamplerTypeError);
+		return Poison();
+	}
+
+	// When virtual texturing isn't supported on the current shader platform, produce a plain Texture2D uniform. 
+	if (!UseVirtualTexturing(GetShaderPlatform()))
+	{
+		return EmitTextureUniformPrototype(*this, Name, Texture, FType::MakeTexture2D(), SamplerType, /*VTLayerIndex*/ 0, /*VTPageTableIndex*/ 0);
+	}
+
+	return EmitTextureUniformPrototype(*this, Name, Texture, FType::MakeVirtualTexture(), SamplerType, /*VTLayerIndex*/ 0, /*VTPageTableIndex*/ 0);
+}
+
+FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType,
+	int32 VTLayerIndex, int32 VTPageTableIndex)
 {
 	check(VirtualTexture);
 	check(VTLayerIndex >= INT16_MIN && VTLayerIndex <= INT16_MAX);
 	check(VTPageTableIndex >= 0 && VTPageTableIndex <= UINT16_MAX);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const FType TextureType = VirtualTexture->GetAdaptivePageTable() ? FType::MakeAdaptiveRuntimeVirtualTexture() : FType::MakeRuntimeVirtualTexture();
 
-	FRuntimeVirtualTextureUniform Proto = MakePrototype<FRuntimeVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
-	Proto.Name = FScriptName{ ParameterInfo.Name };
-	Proto.VirtualTexture = VirtualTexture;
-	Proto.VTLayerIndex = VTLayerIndex;
-	Proto.VTPageTableIndex = VTPageTableIndex;
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = INDEX_NONE;
-	Proto.SetFlags(EValueFlags::Uniform);
-
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::SparseVolumeTextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType)
-{
-	check(SparseVolumeTexture);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	FSparseVolumeTextureUniform Proto = MakePrototype<FSparseVolumeTextureUniform>(FType::MakeSparseVolumeTexture());
-	Proto.Name = FScriptName{ ParameterInfo.Name };
-	Proto.SparseVolumeTexture = SparseVolumeTexture;
-	Proto.SamplerType = SamplerType;
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = INDEX_NONE;
-	Proto.SetFlags(EValueFlags::Uniform);
-
-	return EmitPrototype(*this, Proto);
+	return EmitTextureUniformPrototype(*this, Name, VirtualTexture, TextureType, SamplerType, (int16)VTLayerIndex, (uint16)VTPageTableIndex);
 }
 
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
@@ -4215,17 +4220,13 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 		{
 			InSamplerType = TextureUniform->SamplerType;
 		}
-		else if (MIR::As<MIR::FRuntimeVirtualTextureUniform>(TextureValue))
-		{
-			InSamplerType = SAMPLERTYPE_VirtualMasks;
-		}
 		else if (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(TextureValue))
 		{
 			return MapSamplerTypeForTexture(SideEffect->PassthroughValue, InSamplerType, ShaderPlatform);
 		}
 	}
 
-	const bool bIsVirtualTexture = TextureValue->Type.IsRuntimeVirtualTexture() || TextureValue->Type.IsVirtualTexture();
+	const bool bIsVirtualTexture = TextureValue->Type.IsAnyVirtualTexture();
 	return (bIsVirtualTexture && UseVirtualTexturing(ShaderPlatform)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
 }
 
@@ -4240,7 +4241,7 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 
 	// Emits the virtual texture page load instruction. VT stack and layer indices are initializes during IR analysis
 	FVTPageTableRead Prototype = MakePrototype<FVTPageTableRead>(FType::MakeVTPageTableResult());
-	Prototype.VirtualTextureUniform = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.TexCoordDdx = TexCoordDdx;
 	Prototype.TexCoordDdy = TexCoordDdy;
@@ -4249,7 +4250,6 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 	Prototype.AddressV = StaticAddressY;
 	Prototype.MipValueMode = MipValueMode;
 	Prototype.bEnableFeedback = BaseAttributes.bEnableFeedback;
-	Prototype.bIsAdaptive = BaseAttributes.bIsAdaptive;
 
 	float AspectRatio = 1.0f;
 	if (UTexture* TextureObj = Cast<UTexture>(Texture->GetTextureObject()))
