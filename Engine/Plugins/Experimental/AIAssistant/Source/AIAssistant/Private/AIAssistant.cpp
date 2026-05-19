@@ -128,9 +128,14 @@ static const FName AIAssistantTabName("AIAssistant");
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 }
 
-void FAIAssistantModule::OnOpenPluginTab()
+void FAIAssistantModule::EnsureAssistantPanelOpen()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(AIAssistantTabName);
+}
+
+void FAIAssistantModule::OnOpenPluginTab()
+{
+	EnsureAssistantPanelOpen();
 }
 
 void FAIAssistantModule::OnTogglePluginTabBasedOnCursorLocation()

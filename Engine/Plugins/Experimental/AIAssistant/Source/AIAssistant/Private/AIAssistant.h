@@ -44,6 +44,12 @@ public:
 	 */
 	TSharedPtr<SAIAssistantWebBrowser> GetAIAssistantWebBrowserWidget();
 
+	/**
+	 * Spawn / focus the AI Assistant tab if it is not already open.
+	 * Idempotent; safe to call when the panel is already visible.
+	 */
+	void EnsureAssistantPanelOpen();
+
 
 private:
 
