@@ -450,7 +450,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				OutputState.MovementEndState.RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
 			}
 
-			QueueNextMode(OutputState.MovementEndState.NextModeName);
+			// If nothing else is trying to change the mode, follow the active mode's recommendation (if any)
+			if (!QueuedModeTransition->IsSet())
+			{
+				QueueNextMode(OutputState.MovementEndState.NextModeName);
+			}
 
 			// Check if all of the time for this Substep was refunded
 			if (FMath::IsNearlyEqual(SubTimeStep.StepMs, OutputState.MovementEndState.RemainingMs, UE_KINDA_SMALL_NUMBER))
