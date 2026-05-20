@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -335,8 +336,35 @@ namespace UnrealBuildTool
 					}
 					else if (data is IEnumerable<string> contentLines)
 					{
-						string[] oldLines = FileReference.ReadAllLines(fileItem.Location, new UTF8Encoding(false));
-						isEqual = oldLines.SequenceEqual(contentLines, StringComparer.Ordinal);
+						string newText = String.Join(Environment.NewLine, contentLines);
+						int newByteCount = Encoding.UTF8.GetByteCount(newText);
+
+						using FileStream fs = new(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+						if (fs.Length == newByteCount)
+						{
+							byte[] oldBuf = ArrayPool<byte>.Shared.Rent(newByteCount);
+							byte[] newBuf = ArrayPool<byte>.Shared.Rent(newByteCount);
+							try
+							{
+								int read = 0;
+								while (read < newByteCount)
+								{
+									int n = fs.Read(oldBuf, read, newByteCount - read);
+									if (n == 0)
+									{
+										break;
+									}
+									read += n;
+								}
+								Encoding.UTF8.GetBytes(newText, newBuf);
+								isEqual = oldBuf.AsSpan(0, newByteCount).SequenceEqual(newBuf.AsSpan(0, newByteCount));
+							}
+							finally
+							{
+								ArrayPool<byte>.Shared.Return(oldBuf);
+								ArrayPool<byte>.Shared.Return(newBuf);
+							}
+						}
 					}
 
 					if (isEqual)
