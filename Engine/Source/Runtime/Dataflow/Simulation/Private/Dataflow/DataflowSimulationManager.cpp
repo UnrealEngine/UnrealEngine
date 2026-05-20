@@ -130,6 +130,20 @@ namespace UE::Dataflow
 				}
 			}
 		}
+
+		inline void NotifySimulationEnabledChanged(const TObjectPtr<UObject>& SimulationWorld, const bool bSimulationEnabled)
+		{
+			if (SimulationWorld)
+			{
+				TArray<AActor*> Actors;
+				UGameplayStatics::GetAllActorsWithInterface(SimulationWorld, UDataflowSimulationActor::StaticClass(), Actors);
+
+				for (AActor* CurrentActor : Actors)
+				{
+					IDataflowSimulationActor::Execute_OnDataflowSimulationEnabledChanged(CurrentActor, bSimulationEnabled);
+				}
+			}
+		}
 	}
 
 	void RegisterSimulationInterface(const TObjectPtr<UObject>& SimulationObject)
@@ -219,6 +233,23 @@ void UDataflowSimulationManager::Tick(float DeltaTime)
 		}
 	}
 	PostProcessSimulation(DeltaTime);
+}
+
+void UDataflowSimulationManager::SetSimulationEnabled(const bool bSimulationEnabled)
+{
+	if (bIsSimulationEnabled != bSimulationEnabled)
+	{
+		bIsSimulationEnabled = bSimulationEnabled;
+		UE::Dataflow::Private::NotifySimulationEnabledChanged(GetWorld(), bSimulationEnabled);
+	}
+}
+
+void UDataflowSimulationManager::NotifyActorOfCurrentSimulationEnabled(AActor* PreviewActor) const
+{
+	if (PreviewActor && PreviewActor->Implements<UDataflowSimulationActor>())
+	{
+		IDataflowSimulationActor::Execute_OnDataflowSimulationEnabledChanged(PreviewActor, bIsSimulationEnabled);
+	}
 }
 
 void UDataflowSimulationManager::OnStartup()
@@ -405,7 +436,7 @@ void UDataflowSimulationManager::WriteSimulationInterfaces(const float DeltaTime
 	}
 	if(bStepSimulationScene)
 	{
-		bIsSimulationEnabled = false;
+		SetSimulationEnabled(false);
 		bStepSimulationScene = false;
 	}
 	ResetSimulationInterfaces();
