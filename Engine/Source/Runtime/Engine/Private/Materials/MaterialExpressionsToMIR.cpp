@@ -900,8 +900,11 @@ FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEm
 
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
-	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
-	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+		MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	}
 
 	MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
 	UE_MIR_CHECKPOINT(Em);
@@ -922,8 +925,11 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 
 FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInputMIR(MIR::FEmitter& Em)
 {
-	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
-	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+		MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	}
 	
 	const MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
 	const bool bValue = Em.ToConstantBool(Condition);
@@ -955,9 +961,12 @@ void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
 	bool bDistanceFieldsEnabled = IsMobilePlatform(ShaderPlatform) ? IsMobileDistanceFieldEnabled(ShaderPlatform) : IsUsingDistanceFields(ShaderPlatform);
 
 	// Make sure both input pins are always connected to some expression even if we don't build one.
-	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
-	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
-	
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+		MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	}
+
 	Em.Output(0, Em.Input(bDistanceFieldsEnabled ? &Yes : &No));
 }
 
@@ -970,7 +979,7 @@ void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
 	{
 		Result = Em.Input(&Default);
 	}
-	else
+	else if (Em.IsCompatibilityProfile())
 	{
 		// Make sure the default pin is always connected to some expression even if we don't build it.
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -991,7 +1000,7 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 		{
 			Result = Em.Input(&Default);
 		}
-		else
+		else if (Em.IsCompatibilityProfile())
 		{
 			// Make sure the default pin is always connected to some expression even if we don't build it.
 			MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -1057,7 +1066,7 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 	{
 		Result = Em.Input(&Default);
 	}
-	else
+	else if (Em.IsCompatibilityProfile())
 	{
 		// Make sure the default pin is always connected to some expression even if we don't build it.
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
@@ -1074,8 +1083,11 @@ FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInputMIR(MIR
 void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
 {
 	// Make sure both input pins are always connected to some expression even if we don't build one.
-	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
-	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	if (Em.IsCompatibilityProfile())
+	{
+		MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+		MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	}
 
 	Em.Output(0, Em.Input(UseVirtualTexturing(Em.GetShaderPlatform()) ? &Yes : &No));
 }
