@@ -446,6 +446,7 @@ void UPCGComponent::SetPropertiesFromOriginal(const UPCGComponent* Original)
 	GenerationTrigger = Original->GenerationTrigger;
 	bOverrideGenerationRadii = Original->bOverrideGenerationRadii;
 	GenerationRadii = Original->GenerationRadii;
+	bActivated = Original->bActivated;
 
 	// Make sure the Graph instance on the local component is the same than the graph instance on the original component
 	// (Same graph and same parameter overrides)
@@ -2991,10 +2992,10 @@ void UPCGComponent::OnRefresh(bool bForceRefresh)
 	// We need to regenerate/cleanup the graph, depending of the state in the editor.
 	if (!bActivated)
 	{
-		CleanupLocalImmediate(/*bRemoveComponents=*/true);
-
+		CleanupLocalImmediate(/*bRemoveComponents=*/true, /*bCleanupLocalComponents=*/true);
 		// Retain our generated state when going inactive, and mark bDirtyGenerated so that the component will re-generate upon re-activation (if necessary).
 		bGenerated = bWasGenerated;
+
 		bDirtyGenerated = bWasGenerated;
 	}
 	else
