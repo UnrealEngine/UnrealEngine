@@ -6,15 +6,14 @@ public class IoStoreOnDemandUtilities : ModuleRules
 {
 	public IoStoreOnDemandUtilities(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.Add("Core");
-		PublicDependencyModuleNames.Add("TraceLog");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"CoreUObject",
+				"Core",
 				"IoStoreOnDemand",
 				"IoStoreOnDemandCore",
 				"IoStoreHttpClient",
-				"Json"
+				"Json",
+				"TraceLog"
 			}
 		);
 
@@ -23,7 +22,13 @@ public class IoStoreOnDemandUtilities : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) &&
 			(Target.Type == TargetType.Editor || Target.Type == TargetType.Program))
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "S3Client", "RSA", "SSL" });
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"RSA", 
+					"S3Client", 
+					"SSL"
+				}
+			);
 		}
 	}
 }

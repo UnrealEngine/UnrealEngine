@@ -6,11 +6,10 @@ public class IoStoreOnDemandCore : ModuleRules
 {
 	public IoStoreOnDemandCore(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.Add("Core");
-		PrivateDependencyModuleNames.AddRange(
+		PublicDependencyModuleNames.AddRange(
 			new string[] {
-				"CoreUObject",
-				"Json"
+				"Core",
+				"CoreUObject"
 			}
 		);
 

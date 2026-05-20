@@ -8,10 +8,14 @@ public class IasTool : ModuleRules
 	{
 		PublicIncludePathModuleNames.Add("Launch");
 
-		PrivateDependencyModuleNames.Add("Core");
-		PrivateDependencyModuleNames.Add("IoStoreOnDemand");
-		PrivateDependencyModuleNames.Add("IoStoreOnDemandUtilities");
-		PrivateDependencyModuleNames.Add("Projects");
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"IoStoreOnDemandUtilities",
+				"Projects"
+			}
+		);
+
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }
-
