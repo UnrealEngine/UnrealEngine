@@ -12,7 +12,7 @@ namespace Audio
 			float Value = InPriorSmoothedSample;
 			float Diff = Value - InSample;
 
-			if (Diff <= 0.f)
+			if (Value <= InSample)
 			{
 				Value = (InAttackSamples * Diff) + InSample;
 			}
@@ -22,6 +22,32 @@ namespace Audio
 			}
 
 			return Value;
+		}
+
+		template<int32 NumChannels>
+		void ProcessSmoothingFixedChannels(const float* InBuffer, const int32 InNumFrames, const float AttackSamples, const float ReleaseSamples, float* PriorEnvelopeValues)
+		{
+			check(InNumFrames > 0);
+			float EnvelopeValues[NumChannels];
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				EnvelopeValues[Channel] = PriorEnvelopeValues[Channel];
+			}
+
+			const int32 NumSamples = InNumFrames * NumChannels;
+
+			for (int32 Pos = 0; Pos < NumSamples; Pos += NumChannels)
+			{
+				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+				{
+					EnvelopeValues[Channel] = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos + Channel], EnvelopeValues[Channel], AttackSamples, ReleaseSamples);
+				}
+			}
+
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				PriorEnvelopeValues[Channel] = EnvelopeValues[Channel];
+			}
 		}
 
 		/**
@@ -132,18 +158,39 @@ namespace Audio
 			const float AttackSamples = GetAttackTimeSamples();
 			const float ReleaseSamples = GetReleaseTimeSamples();
 
-			for (int32 Channel = 0; Channel < NumChannels; Channel++)
+#define SMOOTHER_SWITCH_CASE(NumChannels)                                                                                                                                 \
+			case NumChannels:                                                                                                                                             \
+				EnvelopeFollowerPrivate::ProcessSmoothingFixedChannels<NumChannels>(InBuffer, InNumFrames, AttackSamples, ReleaseSamples, PriorEnvelopeValues.GetData()); \
+				break
+
+			// Call out to a function compiled with a fixed number of channels, so compiler and CPU can parallelize the work better.
+			switch (NumChannels)
 			{
-				float EnvelopeValue = PriorEnvelopeValues[Channel];
-
-				for (int32 Pos = Channel; Pos < NumSamples; Pos += NumChannels)
+				SMOOTHER_SWITCH_CASE(1);
+				SMOOTHER_SWITCH_CASE(2);
+				SMOOTHER_SWITCH_CASE(3);
+				SMOOTHER_SWITCH_CASE(4);
+				SMOOTHER_SWITCH_CASE(5);
+				SMOOTHER_SWITCH_CASE(6);
+				SMOOTHER_SWITCH_CASE(7);
+				SMOOTHER_SWITCH_CASE(8);
+			default:
+				for (int32 Channel = 0; Channel < NumChannels; Channel++)
 				{
-					EnvelopeValue = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos], EnvelopeValue, AttackSamples, ReleaseSamples);
-				}
+					float EnvelopeValue = PriorEnvelopeValues[Channel];
 
-				PriorEnvelopeValues[Channel] = EnvelopeValue;
+					for (int32 Pos = Channel; Pos < NumSamples; Pos += NumChannels)
+					{
+						EnvelopeValue = EnvelopeFollowerPrivate::SmoothSample(InBuffer[Pos], EnvelopeValue, AttackSamples, ReleaseSamples);
+					}
+
+					PriorEnvelopeValues[Channel] = EnvelopeValue;
+				}
+				break;
 			}
 		}
+
+#undef SMOOTHER_SWITCH_CASE
 	}
 
 	void FAttackReleaseSmoother::ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer)
@@ -173,6 +220,7 @@ namespace Audio
 	{
 		return PriorEnvelopeValues;
 	}
+
 	void FAttackReleaseSmoother::SetNumChannels(int32 InNumChannels)
 	{
 		if (InNumChannels != NumChannels)
@@ -536,6 +584,7 @@ namespace Audio
 
 	void FEnvelopeFollower::ProcessAudio(const float* InBuffer, int32 InNumFrames)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EnvelopeFollower::ProcessAudio);
 		const int32 NumSamples = InNumFrames * NumChannels;
 		if (NumSamples > 0)
 		{
