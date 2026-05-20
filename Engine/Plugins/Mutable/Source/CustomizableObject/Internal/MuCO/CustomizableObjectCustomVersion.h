@@ -282,6 +282,8 @@ struct FCustomizableObjectCustomVersion
 
 		MeshReshapeBonesToDeformAsFName,				// Mesh Reshape node BonesToDeform changed from TArray<FMeshReshapeBoneReference> to TArray<FName>.
 
+		ModifierSkeletalMeshMergeUseSkeletalMeshPin,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

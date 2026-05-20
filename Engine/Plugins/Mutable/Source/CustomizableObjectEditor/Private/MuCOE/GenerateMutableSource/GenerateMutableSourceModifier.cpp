@@ -23,6 +23,7 @@
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"
@@ -54,55 +55,24 @@ namespace UE::Mutable::Private
 
 		const FName& ParentSkeletalMeshName = Node.GetParentSkeletalMeshName(&GenerationContext.MacroNodesStack);
 		MergeNode->ParentSkeletalMeshName = ParentSkeletalMeshName;
-		
-		Ptr<NodeSkeletalMeshNew> OtherNode = new NodeSkeletalMeshNew();
-		
-		const TArray<FEdGraphPinReference>& LODPins = Node.LODPins;
 
-		const int32 NumLODs = LODPins.Num();
-		
-		OtherNode->LODs.SetNum(NumLODs);
-		
-		for (int32 CurrentLOD = 0; CurrentLOD < NumLODs; ++CurrentLOD)
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
 		{
-			GenerationContext.CurrentLOD = CurrentLOD;
+			// The mutable Skeletal Mesh Merge modifier only consumes NodeSkeletalMeshNew, which is produced by UCONodeSkeletalMeshMake_V2.
+			FSourceSkeletalMeshOptions Options;
+			Options.NumLODs = MAX_uint8;
+			Options.FirstLODAvailable = 0;
 
-			Ptr<NodeLOD> LODNode = new NodeLOD();
-			LODNode->SetMessageContext(&Node);
-
-			OtherNode->LODs[CurrentLOD] = LODNode;
-		
-			// Generate all relevant LODs for this object up until the current LODIndex.
-			for (int32 LODIndex = 0; LODIndex <= CurrentLOD; ++LODIndex)
+			Ptr<NodeSkeletalMesh> SourceMesh = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+			if (SourceMesh)
 			{
-				if (!LODPins.IsValidIndex(LODIndex))
-				{
-					continue;
-				}
-				
-				const UEdGraphPin* LODPin = LODPins[LODIndex].Get();
-				check(LODPin);
-				
-				GenerationContext.FromLOD = LODIndex;
-
-				TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
-
-				// Process non modifier nodes.
-				for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
-				{
-					Ptr<NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
-					LODNode->Surfaces.Add(SurfaceNode);
-				}
+				MergeNode->ToAddSkeletalMesh = SourceMesh.get();
 			}
 		}
 
-		// Clear the context state for LODs
-		GenerationContext.CurrentLOD = 0;
-		GenerationContext.FromLOD = 0;
-
-		MergeNode->ToAddSkeletalMesh = OtherNode;
-		
-		return MergeNode;	
+		return MergeNode;
 	}
 	
 	

@@ -19,9 +19,6 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
-	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
 	//UCustomizableObjectNode interface
 	virtual bool IsAffectedByLOD() const override;
 	virtual bool IsSingleOutputNode() const override;
@@ -46,11 +43,14 @@ private:
 	FName ParentSkeletalMeshName;
 
 public:
-	UPROPERTY(EditAnywhere, Category = ComponentMesh, meta=(ClampMin=1))
-	int32 NumLODs = 1;
+	UPROPERTY()
+	int32 NumLODs_DEPRECATED = 1;
 
 	UPROPERTY()
-	TArray<FEdGraphPinReference> LODPins;
+	TArray<FEdGraphPinReference> LODPins_DEPRECATED;
+
+	UPROPERTY()
+	FEdGraphPinReference SkeletalMeshPin;
 
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;

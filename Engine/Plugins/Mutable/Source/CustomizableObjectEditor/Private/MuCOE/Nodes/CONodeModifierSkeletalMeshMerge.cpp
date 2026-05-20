@@ -6,8 +6,10 @@
 #include "CustomizableObjectNodeObject.h"
 #include "CustomizableObjectNodeObjectChild.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
@@ -24,35 +26,8 @@ void UCONodeModifierMutableSkeletalMeshMerge::AllocateDefaultPins(UCustomizableO
 	Super::AllocateDefaultPins(RemapPins);
 
 	ParentSkeletalMeshNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Skeletal Mesh Name"), LOCTEXT("SkeletalMeshName", "Skeletal Mesh Name"));
+	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh, TEXT("Added"), LOCTEXT("CONodeModifierSkeletalMeshMerge_ToAddSkeletalMeshName", "Added"));
 	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier);
-	
-	LODPins.Empty(NumLODs);
-	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-	{
-		FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
-
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
-		Pin->PinType.ContainerType = EPinContainerType::Array;
-
-		LODPins.Add(Pin);
-	}
-}
-
-
-void UCONodeModifierMutableSkeletalMeshMerge::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	const FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if (!PropertyThatChanged)
-	{
-		return;
-	}
-
-	if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierMutableSkeletalMeshMerge, NumLODs))
-	{
-		ReconstructNode();
-	}
 }
 
 
@@ -85,18 +60,18 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeComponentMeshAddToNumLODs)
 	{
 		constexpr int32 NewNumLODs = 8;
-		
-		for (int32 LODIndex = NumLODs; LODIndex < NewNumLODs; ++LODIndex)
+
+		for (int32 LODIndex = NumLODs_DEPRECATED; LODIndex < NewNumLODs; ++LODIndex)
 		{
 			FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
 
 			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
 			Pin->PinType.ContainerType = EPinContainerType::Array;
 
-			LODPins.Add(Pin);
+			LODPins_DEPRECATED.Add(Pin);
 		}
-		
-		NumLODs = NewNumLODs;
+
+		NumLODs_DEPRECATED = NewNumLODs;
 
 		UEdGraphPin* NamePin = ParentSkeletalMeshNamePin.Get();
 
@@ -114,19 +89,19 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 		{
 			ParentSkeletalMeshNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Component Name"), LOCTEXT("ComponentName", "Component Name"));
 			OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component);
-	
-			LODPins.Empty(NumLODs);
-			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+
+			LODPins_DEPRECATED.Empty(NumLODs_DEPRECATED);
+			for (int32 LODIndex = 0; LODIndex < NumLODs_DEPRECATED; ++LODIndex)
 			{
 				FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
-	
+
 				UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
 				Pin->PinType.ContainerType = EPinContainerType::Array;
-	
-				LODPins.Add(Pin);
+
+				LODPins_DEPRECATED.Add(Pin);
 			}
 		};
-		
+
 		FixupReconstructPins(CreateRemapPinsByName(), RemappingFunction);
 	}
 	
@@ -232,6 +207,108 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 				// Create a new modifier pin (th e
 				OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier);
 			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierSkeletalMeshMergeUseSkeletalMeshPin)
+	{
+		// The LOD pins are being replaced by a single Skeletal Mesh input pin fed by a UCONodeSkeletalMeshMake_V2 node.
+		check(!SkeletalMeshPin.Get());
+		SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh, TEXT("Skeletal Mesh"), LOCTEXT("SkeletalMesh", "Skeletal Mesh"));
+
+		// Reorder the freshly created pin to sit right after the Skeletal Mesh Name pin to match the layout of newly created nodes.
+		if (UEdGraphPin* SkeletalMeshPinPtr = SkeletalMeshPin.Get())
+		{
+			Pins.Remove(SkeletalMeshPinPtr);
+
+			int32 InsertIndex = 0;
+			if (UEdGraphPin* NamePinPtr = ParentSkeletalMeshNamePin.Get())
+			{
+				const int32 NameIndex = Pins.IndexOfByKey(NamePinPtr);
+				if (NameIndex != INDEX_NONE)
+				{
+					InsertIndex = NameIndex + 1;
+				}
+			}
+
+			Pins.Insert(SkeletalMeshPinPtr, InsertIndex);
+		}
+
+		// Detect whether any of the deprecated LOD pins had connections that need to be migrated.
+		bool bIsAtLeastOneLODPinConnected = false;
+		for (const FEdGraphPinReference& LODPinRef : LODPins_DEPRECATED)
+		{
+			const UEdGraphPin* LODPin = LODPinRef.Get();
+			check(LODPin);
+			if (!LODPin->LinkedTo.IsEmpty())
+			{
+				bIsAtLeastOneLODPinConnected = true;
+				break;
+			}
+		}
+
+		// Only spawn the new make node if there is something to migrate.
+		if (bIsAtLeastOneLODPinConnected)
+		{
+			UEdGraph* Graph = GetGraph();
+			check(Graph);
+
+			constexpr float Separation = 400;
+			const FVector2D DefaultSpawnPosition = FVector2D(GetNodePosX(), GetNodePosY());
+
+			UCONodeSkeletalMeshMake_V2* MakeMutableMeshNode = Cast<UCONodeSkeletalMeshMake_V2>(
+				FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshMake_V2>())));
+
+			// Connect the new make node output to this node's new Skeletal Mesh input pin.
+			MakeMutableMeshNode->SkeletalMeshPin.Get()->MakeLinkTo(SkeletalMeshPin.Get(), false);
+
+			// Make sure the new make node has enough LOD pins to hold every connection we are about to migrate.
+			const int32 NumDeprecatedLODPins = LODPins_DEPRECATED.Num();
+			for (int32 LODIndex = MakeMutableMeshNode->LODPins.Num(); LODIndex < NumDeprecatedLODPins; ++LODIndex)
+			{
+				const FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
+
+				UEdGraphPin* LODPin = MakeMutableMeshNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
+				LODPin->PinType.ContainerType = EPinContainerType::Array;
+
+				MakeMutableMeshNode->LODPins.Add(LODPin);
+			}
+
+			check(MakeMutableMeshNode->LODPins.Num() >= NumDeprecatedLODPins);
+
+			// Transfer every connection from this node's deprecated LOD pins to the new make node.
+			for (int32 LODIndex = 0; LODIndex < NumDeprecatedLODPins; ++LODIndex)
+			{
+				UEdGraphPin* MakeNodeLODPin = MakeMutableMeshNode->LODPins[LODIndex].Get();
+				UEdGraphPin* ThisNodeLODPin = LODPins_DEPRECATED[LODIndex].Get();
+
+				for (UEdGraphPin* LinkedToPin : ThisNodeLODPin->LinkedTo)
+				{
+					MakeNodeLODPin->MakeLinkTo(LinkedToPin, false);
+				}
+
+				ThisNodeLODPin->BreakAllPinLinks(false, false);
+			}
+
+			// Place this node to the right of the new make node so the wiring stays readable.
+			SetNodePosX(DefaultSpawnPosition.X + MakeMutableMeshNode->GetWidth() + Separation);
+
+			Graph->NotifyNodeChanged(MakeMutableMeshNode);
+		}
+
+		// Remove the deprecated LOD pins from this node.
+		for (const FEdGraphPinReference& LODPinRef : LODPins_DEPRECATED)
+		{
+			if (UEdGraphPin* LODPin = LODPinRef.Get())
+			{
+				CustomRemovePin(*LODPin);
+			}
+		}
+		LODPins_DEPRECATED.Reset();
+
+		if (UEdGraph* Graph = GetGraph())
+		{
+			Graph->NotifyNodeChanged(this);
 		}
 	}
 }
