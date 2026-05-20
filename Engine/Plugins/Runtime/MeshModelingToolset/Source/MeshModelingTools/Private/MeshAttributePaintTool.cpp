@@ -482,6 +482,7 @@ void UMeshAttributePaintTool::SetColorMap(TUniquePtr<FFloatAttributeColorMapper>
 
 void UMeshAttributePaintTool::OnTick(float DeltaTime)
 {
+	Super::OnTick(DeltaTime);
 	SelectedAttributeWatcher.CheckAndUpdate();
 
 	if (bStampPending)
