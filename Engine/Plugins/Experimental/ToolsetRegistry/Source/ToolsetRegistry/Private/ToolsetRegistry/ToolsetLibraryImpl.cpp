@@ -198,8 +198,9 @@ int32 FindMapLogicalIndexByKeyString(
 }
 
 // Returns false for struct types that use a custom JSON format not mapping field-name → FProperty.
-bool ShouldRecurseIntoStruct(const UScriptStruct* Struct)
+bool ShouldRecurseIntoStruct(const FStructProperty* StructProp)
 {
+	const UScriptStruct* Struct = StructProp->Struct;
 	// IJsonObjectStructConverter implementors manage their own JSON format.
 	if (FJsonObjectStructInterfaceRegistry::HasStructConverterRegistered(Struct))
 	{
@@ -211,7 +212,31 @@ bool ShouldRecurseIntoStruct(const UScriptStruct* Struct)
 	{
 		return false;
 	}
+	// Also skip if ToolsetJson has a registered converter for this property —
+	// it owns the import format and field-by-field recursion would bypass it.
+	if (ToolsetJson::HasCustomImporter(StructProp))
+	{
+		return false;
+	}
 	return true;
+}
+
+// Returns true if any JSON key in JsonObj resolves to an FProperty on Struct.
+// UUserDefinedStruct (Blueprint) member FNames carry auto-generated suffixes, so
+// FindFProperty by the user-visible JSON key returns null and field-by-field
+// recursion would silently fail. Callers gate ImportStructFieldsWithNotify on this.
+bool JsonHasMatchingStructField(
+	const TSharedPtr<FJsonObject>& JsonObj,
+	const UScriptStruct* Struct)
+{
+	for (const TPair<FSharedString, TSharedPtr<FJsonValue>>& Pair : JsonObj->Values)
+	{
+		if (FindFProperty<FProperty>(Struct, FName(*Pair.Key)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // Returns a pointer to the LogicalIndex-th valid element in an Array or Set container.
@@ -287,7 +312,8 @@ bool HandleContainerElement(
 	if (const FStructProperty* ElemStructProp = CastField<FStructProperty>(ElemProp))
 	{
 		const TSharedPtr<FJsonObject>* ElemJsonObj = nullptr;
-		if (NewElem.IsValid() && NewElem->TryGetObject(ElemJsonObj))
+		if (NewElem.IsValid() && NewElem->TryGetObject(ElemJsonObj) && ShouldRecurseIntoStruct(ElemStructProp)
+			&& JsonHasMatchingStructField(*ElemJsonObj, ElemStructProp->Struct))
 		{
 			FPropertyImportContext ElemCtx = Ctx;
 			ElemCtx.ElementIndices.Add(ContainerProp->GetName(), LogicalIndex);
@@ -296,7 +322,8 @@ bool HandleContainerElement(
 				: FString::Printf(TEXT("[%s]"), *MapKeyString);
 			return ImportStructFieldsWithNotify(*ElemJsonObj, ElemStructProp->Struct, ElemMem, ElemCtx);
 		}
-		// Struct element whose JSON is not an object: fall through to ValueSet below.
+		// Struct element with custom importer, mangled-name UDS, or non-object JSON:
+		// fall through to ValueSet so FJsonObjectConverter handles it.
 	}
 
 	TMap<FString, int32> Indices = Ctx.ElementIndices;
@@ -707,25 +734,12 @@ bool ImportPropertyWithNotify(
 	if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 	{
 		const TSharedPtr<FJsonObject>* JsonObj = nullptr;
-		if (NewJson->TryGetObject(JsonObj) && ShouldRecurseIntoStruct(StructProp->Struct))
+		if (NewJson->TryGetObject(JsonObj) && ShouldRecurseIntoStruct(StructProp)
+			&& JsonHasMatchingStructField(*JsonObj, StructProp->Struct))
 		{
-			// Safety guard: if no JSON field matches any FProperty, the struct uses a custom
-			// JSON format — fall through to ValueSet so FJsonObjectConverter handles it.
-			bool bHasMatchingField = false;
-			for (const TPair<FSharedString, TSharedPtr<FJsonValue>>& Pair : (*JsonObj)->Values)
-			{
-				if (FindFProperty<FProperty>(StructProp->Struct, FName(*Pair.Key)))
-				{
-					bHasMatchingField = true;
-					break;
-				}
-			}
-			if (bHasMatchingField)
-			{
-				return ImportStructFieldsWithNotify(*JsonObj, StructProp->Struct, PropertyMemory, Ctx);
-			}
+			return ImportStructFieldsWithNotify(*JsonObj, StructProp->Struct, PropertyMemory, Ctx);
 		}
-		// Falls through to ValueSet below.
+		// Struct with custom importer or mangled-name UDS: falls through to ValueSet below.
 	}
 	else if (Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>())
 	{
