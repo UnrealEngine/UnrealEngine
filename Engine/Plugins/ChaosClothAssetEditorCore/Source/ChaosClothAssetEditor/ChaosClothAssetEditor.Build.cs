@@ -76,5 +76,6 @@ public class ChaosClothAssetEditor : ModuleRules
 		);
 
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));  // For thumbnail renderer
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ChaosClothAssetDataflowNodes"), "Internal"));  // For ReferenceBoneNode
 	}
 }

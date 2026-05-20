@@ -14,6 +14,9 @@
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "ChaosClothAsset/ClothEditorOptions.h"
 #include "ChaosClothAsset/ClothEditorStyle.h"
+#include "ChaosClothAsset/LegacyClothingConverter.h"
+#include "ChaosClothAsset/LegacyClothingConverterProvider.h"
+#include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "EditorModeRegistry.h"
 #include "Algo/AllOf.h"
@@ -28,6 +31,21 @@
 
 namespace UE::Chaos::ClothAsset
 {
+	/**
+	 * Concrete ILegacyClothingConverterProvider implementation that lets ChaosClothAssetTools
+	 * (which sits below us in the dependency graph) drive the new Dataflow-graph-based converter
+	 * via IModularFeatures. Registered in StartupModule, unregistered in ShutdownModule.
+	 */
+	class FLegacyClothingConverterProvider final : public ILegacyClothingConverterProvider
+	{
+	public:
+		virtual bool ConvertInto(const UClothingAssetCommon* Source, UChaosClothAsset* Target) const override
+		{
+			const FLegacyClothingConverterResult Result = FLegacyClothingConverter::ConvertInto(Source, Target);
+			return Result.CreatedAsset != nullptr;
+		}
+	};
+
 	struct FClothAssetComponentBroker : public IComponentAssetBroker
 	{
 	public:
@@ -169,10 +187,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UChaosClothAsset::StaticClass());
 
+		// Register the legacy -> ChaosClothAsset converter as a modular feature so the right-click
+		// "Export to Chaos Cloth Asset" exporter in ChaosClothAssetTools (which sits below this
+		// module in the dependency graph) can call into the new Dataflow-graph-based converter.
+		LegacyClothingConverterProvider = MakeUnique<FLegacyClothingConverterProvider>();
+		IModularFeatures::Get().RegisterModularFeature(
+			ILegacyClothingConverterProvider::FeatureName,
+			LegacyClothingConverterProvider.Get());
 	}
 
 	void FChaosClothAssetEditorModule::ShutdownModule()
 	{
+		// Unregister the legacy conversion provider so the exporter falls back to its in-tree
+		// flat-mesh path if it is invoked after we unload.
+		if (LegacyClothingConverterProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(
+				ILegacyClothingConverterProvider::FeatureName,
+				LegacyClothingConverterProvider.Get());
+			LegacyClothingConverterProvider.Reset();
+		}
+
 		if (UObjectInitialized())
 		{
 			FComponentAssetBrokerage::UnregisterBroker(ClothAssetComponentBroker);

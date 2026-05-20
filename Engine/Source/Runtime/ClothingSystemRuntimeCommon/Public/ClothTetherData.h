@@ -22,6 +22,15 @@ struct FClothTetherData
 {
 	GENERATED_BODY()
 
+	/**
+	 * Particles whose MaxDistance / TetherEnds mask is strictly less than this are treated as
+	 * kinematic for tether sorting. Authoritative source for the legacy "barely allowed to move"
+	 * cutoff — referenced by the converter and consumed throughout the cloth simulation pipeline
+	 * so the same threshold is applied to legacy assets at convert time and to runtime tether
+	 * generation.
+	 */
+	static constexpr float KinematicDistanceThreshold = 0.1f;
+
 	/** Long range attachment tether start/end/length, sorted in sequential batches of independant tethers. */
 	TArray<TArray<TTuple<int32, int32, float>>> Tethers;
 	
@@ -43,7 +52,7 @@ struct FClothTetherData
 		const TConstArrayView<FVector3f>& Points,  // Reference pose
 		const TConstArrayView<uint32>& Indices,  // Triangle mesh
 		const TConstArrayView<float>& MaxDistances,  // Mask for sorting the kinematic from the dynamic points
-		const TConstArrayView<float>& TetherEnds,  // Separate mask for specifying tether ends (using same < 0.1 cutoff as MaxDistances). Actual tether end set is the intersection of tether ends and kinematic points.
+		const TConstArrayView<float>& TetherEnds,  // Separate mask for specifying tether ends (using same KinematicDistanceThreshold cutoff as MaxDistances). Actual tether end set is the intersection of tether ends and kinematic points.
 		bool bUseGeodesicDistance);  // Whether to use geodesic (walking along the surface) or euclidean (beeline) distances to find the tethers.
 	
 	/**

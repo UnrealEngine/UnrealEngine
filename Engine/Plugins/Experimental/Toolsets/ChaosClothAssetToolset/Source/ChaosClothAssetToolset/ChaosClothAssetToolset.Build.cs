@@ -13,7 +13,7 @@ public class ChaosClothAssetToolset : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"ChaosClothAssetDataflowNodes",   // FChaosClothAssetLegacyConverter
+			"ChaosClothAssetEditor",          // FLegacyClothingConverter
 			"ChaosClothAssetEngine",          // UChaosClothAssetBase, UChaosClothAssetSKMClothingAsset
 			"ClothingSystemEditorInterface",  // FClothingSystemEditorInterfaceModule, UClothingAssetFactoryBase, FScopedSkeletalMeshPostEditChange
 			"ClothingSystemRuntimeCommon",    // UClothingAssetCommon
