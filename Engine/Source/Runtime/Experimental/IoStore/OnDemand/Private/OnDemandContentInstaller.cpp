@@ -960,21 +960,29 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 		for (const FIoChunkId& ChunkId : Missing)
 		{
-			if (IoDispatcher.DoesChunkExist(ChunkId) == false)
+			if (IoDispatcher.DoesChunkExist(ChunkId))
 			{
-				UE_CLOGF(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, "Failed to resolve the following chunk(s) for content handle '%ls':",
-					*LexToString(InstallRequest.Args.ContentHandle));
-				
-				Sb.Reset();
-				Filename.Reset();
-
-				Sb << TEXT("PackageName='");
-				TryConvertChunkIdToPackageName(ChunkId, Filename, Sb);
-				Sb << TEXT("' Filename='") << Filename << TEXT("'");
-				Sb << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
-				UE_LOGFMT(LogIoStoreOnDemand, Warning, "\t{Msg}", Sb);
-				MissingChunkIds.Add(ChunkId);
+				// We don't expect any missing package chunks to be found by the IoDispatcher because we search all package store backends
+				// Other chunk types, such as shaders, may be flagged missing if they are not found any ondemand container. This is expected behavior.
+				UE_CLOGF(ChunkId.GetChunkType() == EIoChunkType::ExportBundleData, LogIoStoreOnDemand, Error, 
+					"ChunkId='%ls' (%ls) Not found in package store but found by IoDispatcher. Content handle %ls",
+					*LexToString(ChunkId), *LexToString(ChunkId.GetChunkType()), *LexToString(InstallRequest.Args.ContentHandle));
+				continue;
 			}
+			
+			UE_CLOGF(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, "Failed to resolve the following chunk(s) for content handle '%ls':",
+				*LexToString(InstallRequest.Args.ContentHandle));
+			
+			Sb.Reset();
+			Filename.Reset();
+
+			TryConvertChunkIdToPackageName(ChunkId, Filename, Sb); // Will reset Sb when adding the package name
+			Sb.Prepend(TEXT("PackageName='"));
+			
+			Sb << TEXT("' Filename='") << Filename << TEXT("'");
+			Sb << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
+			UE_LOGFMT(LogIoStoreOnDemand, Warning, "\t{Msg}", Sb);
+			MissingChunkIds.Add(ChunkId);
 		}
 
 		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies) && !IoStore::CVars::bAllowAllMissingDependencies)
