@@ -189,15 +189,13 @@ void EnumerateOutlinerExtensionsForCurrentControlSelection(
 		for (const TSharedRef<IKeyArea>& KeyArea : ChannelModel->GetAllKeyAreas())
 		{
 			const UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(KeyArea->GetOwningSection());
-			if (!ControlRigSection)
+			if (!ControlRigSection || !ControlRigSection->GetControlRig())
 			{
 				continue;
 			}
 			
 			const UControlRig* const ControlRig = ControlRigSection->GetControlRig();
-			const MovieScene::FControlRigChannelMetaData ChannelMetaData = ControlRig 
-				? ControlRigSection->GetChannelMetaData(KeyArea->GetChannel().Get()) 
-				: MovieScene::FControlRigChannelMetaData{};
+			const MovieScene::FControlRigChannelMetaData ChannelMetaData = ControlRigSection->GetChannelMetaData(KeyArea->GetChannel().Get());
 			if (!ChannelMetaData)
 			{
 				continue;
