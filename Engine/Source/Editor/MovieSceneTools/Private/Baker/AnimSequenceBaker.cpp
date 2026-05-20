@@ -5,6 +5,7 @@
 #include "ConstraintChannel.h"
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "GameFramework/Actor.h"
+#include "IMovieSceneLinkedAnimTrackProvider.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "Misc/FrameRate.h"
@@ -56,8 +57,28 @@ uint32 FAnimSequenceBakeRecorder::GetHash()
 
 void FAnimSequenceBakeRecorder::BakeStarted(const UE::AIE::FBakeTimeRange& InRange)
 {
+	bProviderHandledBake = false;
+
 	if (TSharedPtr<FSequencerBaker> Baker = WeakBaker.Pin())
 	{
+		// Give a linked-anim provider the chance to perform the bake itself when it
+		// owns a richer evaluation model than skeletal-mesh-component sampling.
+		if (UAnimSequence* AnimSequence = WeakAnimSequence.Get())
+		{
+			if (IMovieSceneLinkedAnimTrackProvider* Provider = FCommonAnimationTrackEditor::FindProviderForBinding(Baker->GetWeakSequencer(), BindingID))
+			{
+				if (Provider->TryBakeLinkedAnimSequence(Baker->GetWeakSequencer(), BindingID, AnimSequence, LinkItem))
+				{
+					bProviderHandledBake = true;
+				}
+			}
+		}
+
+		if (bProviderHandledBake)
+		{
+			return;
+		}
+
 		if (LinkItem.bUseCustomTimeRange)
 		{
 			if (ISequencer* Sequencer = Baker->GetWeakSequencer().Pin().Get())
@@ -156,6 +177,11 @@ void FAnimSequenceBakeRecorder::InitRecorder(const UE::AIE::FBakeTimeRange& InRa
 
 void FAnimSequenceBakeRecorder::BakeFrame(const UE::AIE::FBakeTimeIndex& InIndex)
 {
+	if (bProviderHandledBake)
+	{
+		return;
+	}
+
 	if (InIndex.Index >= StartIndex && InIndex.Index <= EndIndex)
 	{
 		if (InIndex.Index == StartIndex)
@@ -171,12 +197,19 @@ void FAnimSequenceBakeRecorder::BakeFrame(const UE::AIE::FBakeTimeIndex& InIndex
 
 void FAnimSequenceBakeRecorder::BakeCancelled()
 {
+	if (bProviderHandledBake)
+	{
+		return;
+	}
 	AnimationRecorder.FinishRecording();
 }
 
 void FAnimSequenceBakeRecorder::BakeFinished()
 {
-	AnimationRecorder.FinishRecording(true);
+	if (!bProviderHandledBake)
+	{
+		AnimationRecorder.FinishRecording(true);
+	}
 
 	if (TSharedPtr<FSequencerBaker> Baker = WeakBaker.Pin())
 	{

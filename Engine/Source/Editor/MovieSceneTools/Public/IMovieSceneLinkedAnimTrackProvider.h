@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeature.h"
 
+class UAnimSequence;
 class UMovieSceneTrack;
 class ISequencer;
 struct FGuid;
+struct FLevelSequenceAnimSequenceLinkItem;
 
 namespace UE::Sequencer { class FCommonAnimationTrackEditor; }
 
@@ -65,6 +67,24 @@ public:
 
 	/** Update linked anim section ranges after bake, in case the playback range changed. */
 	virtual void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID) = 0;
+
+	/**
+	 * Perform the auto-bake for the linked animation on behalf of the recorder.
+	 *
+	 * Providers that own a richer evaluation model than per-frame skeletal mesh component
+	 * sampling can implement this to write directly into the AnimSequence. The mixer
+	 * provider, for example, calls its dedicated bake helper which composites the mixer's
+	 * RootMotionTransform onto the root bone and sets bEnableRootMotion on the asset.
+	 *
+	 * Return true if this provider performed the bake. The auto-bake recorder will skip
+	 * its frame-by-frame fallback when true is returned. The default implementation
+	 * returns false, leaving the recorder to use UAnimSequenceRecorder.
+	 */
+	virtual bool TryBakeLinkedAnimSequence(
+		const TWeakPtr<ISequencer>& InSequencer,
+		FGuid BindingID,
+		UAnimSequence* InAnimSequence,
+		const FLevelSequenceAnimSequenceLinkItem& InLinkItem) { return false; }
 
 	/**
 	 * Delete the linked animation track setup for this binding.

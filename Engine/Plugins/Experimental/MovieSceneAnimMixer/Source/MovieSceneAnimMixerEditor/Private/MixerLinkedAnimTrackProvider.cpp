@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MixerLinkedAnimTrackProvider.h"
+#include "AnimMixerBakeHelper.h"
 #include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
+#include "Exporters/AnimSeqExportOption.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "LevelSequence.h"
@@ -415,7 +417,74 @@ void FMixerLinkedAnimTrackProvider::UpdateLinkedAnimSectionRange(const TWeakPtr<
 			AnimSection->Modify();
 			AnimSection->SetRange(Range);
 		}
+
+		if (UAnimSequenceBase* Animation = AnimSection->Params.Animation)
+		{
+			if (Animation->HasRootMotion() && !AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+			{
+				AnimSection->Modify();
+				UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
+					AnimSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+				AnimSection->AddDecoration(RootMotionSettings);
+			}
+		}
 	}
+}
+
+bool FMixerLinkedAnimTrackProvider::TryBakeLinkedAnimSequence(
+	const TWeakPtr<ISequencer>& InSequencer,
+	FGuid InBindingID,
+	UAnimSequence* InAnimSequence,
+	const FLevelSequenceAnimSequenceLinkItem& InLinkItem)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid() || !InAnimSequence)
+	{
+		return false;
+	}
+
+	TPair<UMovieSceneAnimationMixerTrack*, UMovieSceneSection*> MixerTrackPair = FindMixerTrack(InSequencer, InBindingID);
+	UMovieSceneAnimationMixerTrack* MixerTrack = MixerTrackPair.Key;
+	if (!MixerTrack)
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent* SkelMeshComp = FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(InBindingID, SequencerPtr);
+	if (!SkelMeshComp)
+	{
+		return false;
+	}
+
+	UAnimSeqExportOption* ExportOptions = NewObject<UAnimSeqExportOption>(GetTransientPackage(), NAME_None);
+	ExportOptions->bExportTransforms = InLinkItem.bExportTransforms;
+	ExportOptions->bExportMorphTargets = InLinkItem.bExportMorphTargets;
+	ExportOptions->bExportAttributeCurves = InLinkItem.bExportAttributeCurves;
+	ExportOptions->bExportMaterialCurves = InLinkItem.bExportMaterialCurves;
+	ExportOptions->bSkipCurvesWithZeroValue = InLinkItem.bSkipCurvesWithZeroValue;
+	ExportOptions->bRecordInWorldSpace = InLinkItem.bRecordInWorldSpace;
+	ExportOptions->bEvaluateAllSkeletalMeshComponents = InLinkItem.bEvaluateAllSkeletalMeshComponents;
+	ExportOptions->bSetRetargetSourceAsset = InLinkItem.bSetRetargetSourceAsset;
+	ExportOptions->Interpolation = InLinkItem.Interpolation;
+	ExportOptions->CurveInterpolation = InLinkItem.CurveInterpolation;
+	ExportOptions->IncludeAnimationNames = InLinkItem.IncludeAnimationNames;
+	ExportOptions->ExcludeAnimationNames = InLinkItem.ExcludeAnimationNames;
+	ExportOptions->bRemoveExcludedCurves = InLinkItem.bRemoveExcludedCurves;
+	ExportOptions->WarmUpFrames = InLinkItem.WarmUpFrames;
+	ExportOptions->DelayBeforeStart = InLinkItem.DelayBeforeStart;
+	ExportOptions->bUseCustomTimeRange = InLinkItem.bUseCustomTimeRange;
+	ExportOptions->CustomStartFrame = InLinkItem.CustomStartFrame;
+	ExportOptions->CustomEndFrame = InLinkItem.CustomEndFrame;
+	ExportOptions->CustomDisplayRate = InLinkItem.CustomDisplayRate;
+	ExportOptions->bUseCustomFrameRate = InLinkItem.bUseCustomFrameRate;
+	ExportOptions->CustomFrameRate = InLinkItem.CustomFrameRate;
+	ExportOptions->bTransactRecording = false;
+
+	const bool bResult = UE::Sequencer::AnimMixerBake::ExportMixerToAnimSequence(
+		SequencerPtr, InAnimSequence, ExportOptions, SkelMeshComp, MixerTrack);
+
+	ExportOptions->MarkAsGarbage();
+	return bResult;
 }
 
 bool FMixerLinkedAnimTrackProvider::DeleteLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID)
