@@ -502,10 +502,7 @@ void UTakeRecorderSubsystemImplementation::ClearSources()
 		FScopedTransaction Transaction(LOCTEXT("ClearSources_Transaction", "Clear Sources"));
 	#endif // WITH_EDITOR
 		Sources->Modify();
-		for (UTakeRecorderSource* Source : Sources->GetSourcesCopy())
-		{
-			Sources->RemoveSource(Source);
-		}
+		Sources->ClearSources();
 	}
 }
 

@@ -97,6 +97,22 @@ void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 	OnSourceRemoved().Broadcast(InSource);
 }
 
+void UTakeRecorderSources::ClearSources()
+{
+	if (Sources.IsEmpty())
+	{
+		return;
+	}
+
+	OnPreClearSources().Broadcast(this);
+	// Instead of simply clearing the array, loop over a copy and call remove to ensure all correct cleanup occurs.
+	for (UTakeRecorderSource* SourceToRemove : GetSourcesCopy())
+	{
+		RemoveSource(SourceToRemove);
+	}
+	OnPostClearSources().Broadcast(this);
+}
+
 FDelegateHandle UTakeRecorderSources::BindSourcesChanged(const FSimpleDelegate& Handler)
 {
 	return OnSourcesChangedEvent.Add(Handler);
@@ -123,6 +139,18 @@ UTakeRecorderSources::FOnSourceModified& UTakeRecorderSources::OnSourceModified(
 {
 	static FOnSourceModified OnSourceModifiedEvent;
 	return OnSourceModifiedEvent;
+}
+
+UTakeRecorderSources::FOnClearSources& UTakeRecorderSources::OnPreClearSources()
+{
+	static FOnClearSources OnPreSourcesCleared;
+	return OnPreSourcesCleared;
+}
+
+UTakeRecorderSources::FOnClearSources& UTakeRecorderSources::OnPostClearSources()
+{
+	static FOnClearSources OnPostSourcesCleared;
+	return OnPostSourcesCleared;
 }
 
 UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::OnAddSourceForActorBinding()

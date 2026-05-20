@@ -87,6 +87,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
 	UE_API void RemoveSource(UTakeRecorderSource* InSource);
 
+	/**
+	 * Clear all sources currently in this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
+	UE_API void ClearSources();
 
 	/**
 	 * Access all the sources stored in this list
@@ -143,6 +148,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceModified, UTakeRecorderSource* Source);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClearSources, UTakeRecorderSources* Sources);
 	
 	/** Multicast delegate for when any source is added. */
 	static UE_API FOnSourceAdded& OnSourceAdded();
@@ -152,6 +158,12 @@ public:
 	
 	/** Multicast delegate for when any source is modified. */
 	static UE_API FOnSourceModified& OnSourceModified();
+
+	/** Multicast delegate for when sources are about to be cleared. */
+	static UE_API FOnClearSources& OnPreClearSources();
+
+	/** Multicast delegate for when sources have been cleared. */
+	static UE_API FOnClearSources& OnPostClearSources();
 	
 private:
 	friend class UE::TakeRecorderSources::FTakeRecorderSourcesModule;
