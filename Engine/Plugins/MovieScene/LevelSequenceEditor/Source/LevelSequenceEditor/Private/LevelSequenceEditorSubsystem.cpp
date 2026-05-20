@@ -2551,7 +2551,13 @@ void ULevelSequenceEditorSubsystem::AddChangeBindingTypeMenu(FMenuBuilder& MenuB
 					FText::Format(LOCTEXT("ConvertToDirectorBlueprintBinding", "{0}..."), CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->GetBindingTypePrettyName()),
 					bConvert ? FText::Format(LOCTEXT("ConvertToCustomBindingTooltip", "Convert selected binding to {0}"), CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->GetBindingTypePrettyName())
 					: FText::Format(LOCTEXT("ChangeToCustomBindingTooltip", "Reset selected binding to a new {0}"), CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->GetBindingTypePrettyName()),
-					FNewMenuDelegate::CreateLambda([this, Sequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType](FMenuBuilder& SubMenuBuilder) { FillDirectorBlueprintBindingSubMenu(SubMenuBuilder, Sequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType); }),
+					FNewMenuDelegate::CreateLambda([this, WeakSequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType](FMenuBuilder& SubMenuBuilder)
+					{
+						if (TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin())
+						{
+							FillDirectorBlueprintBindingSubMenu(SubMenuBuilder, PinnedSequencer.ToSharedRef(), BindingsToChange, bConvert, OnBindingChanged, CustomBindingType);
+						}
+					}),
 					false,
 					CustomBindingType->GetDefaultObject<UMovieSceneCustomBinding>()->GetBindingTrackCustomIconOverlay()
 				);
@@ -2599,7 +2605,13 @@ void ULevelSequenceEditorSubsystem::AddChangeBindingTypeMenu(FMenuBuilder& MenuB
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("CustomBindings", "Custom Bindings..."),
 		LOCTEXT("CustomBindingsTooltip", "Choose or create a custom binding type"),
-		FNewMenuDelegate::CreateLambda([this, Sequencer, BindingsToChange, bConvert, OnBindingChanged, UserClasses](FMenuBuilder& SubMenuBuilder) { FillBindingClassSubMenu(SubMenuBuilder, Sequencer, BindingsToChange, bConvert, OnBindingChanged, UserClasses); }),
+		FNewMenuDelegate::CreateLambda([this, WeakSequencer, BindingsToChange, bConvert, OnBindingChanged, UserClasses](FMenuBuilder& SubMenuBuilder)
+		{
+			if (TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin())
+			{
+				FillBindingClassSubMenu(SubMenuBuilder, PinnedSequencer.ToSharedRef(), BindingsToChange, bConvert, OnBindingChanged, UserClasses);
+			}
+		}),
 		false
 	);
 
@@ -2676,7 +2688,13 @@ void ULevelSequenceEditorSubsystem::FillDirectorBlueprintBindingSubMenu(FMenuBui
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("CreateQuickBinding_Text", "Quick Bind"),
 			LOCTEXT("CreateQuickBinding_Tooltip", "Shows a list of functions in this sequence's blueprint that can be used for bindings."),
-			FNewMenuDelegate::CreateLambda([this, Sequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType](FMenuBuilder& SubMenuBuilder) { PopulateQuickBindSubMenu(SubMenuBuilder, Sequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType); }),
+			FNewMenuDelegate::CreateLambda([this, WeakSequencer, BindingsToChange, bConvert, OnBindingChanged, CustomBindingType](FMenuBuilder& SubMenuBuilder)
+			{
+				if (TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin())
+				{
+					PopulateQuickBindSubMenu(SubMenuBuilder, PinnedSequencer.ToSharedRef(), BindingsToChange, bConvert, OnBindingChanged, CustomBindingType);
+				}
+			}),
 			false /* bInOpenSubMenuOnClick */,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.CreateQuickBinding"),
 			false /* bInShouldWindowAfterMenuSelection */
