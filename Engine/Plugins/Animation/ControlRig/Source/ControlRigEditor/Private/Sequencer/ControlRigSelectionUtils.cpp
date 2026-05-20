@@ -4,16 +4,18 @@
 
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSelection.h"
+#include "ControlRig.h"
 #include "EditMode/ControlRigEditMode.h"
-#include "Internationalization/Text.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
+#include "Internationalization/Text.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 
 namespace UE::ControlRig
@@ -39,8 +41,10 @@ static void AppendGroups(const Sequencer::FViewModelPtr& InViewModel, TArray<FSt
 	{
 		for (TSharedPtr<IKeyArea> KeyArea : ChannelModel->GetAllKeyAreas())
 		{
-			const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
-			OutGroups.AddUnique(MetaData->Group.ToString());
+			if (const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData())
+			{
+				OutGroups.AddUnique(MetaData->Group.ToString());
+			}
 		}
 	}
 }
@@ -133,8 +137,78 @@ void EnumerateParentControlChildren(const ISequencer& InSequencer, TFunctionRef<
 	const TMap<FViewModelPtr, TArray<FString>> ControlRigToSelectedGroups = ParentControlDetail::FindSelectedGroups(SequencerSelection);
 	
 	// For every ControlRig FViewModel, iterate all children an include those that are in the same group as the selected groups.
-	// Example: User selects "root_ctrl.Location.X". "Location.X" has group root_ctrl. 
+	// Example: User selects "root_ctrl.Location.X". "Location.X" has group root_ctrl.
 	// "Location.Y" would get included even though it's not explicitly selected because it also has group "root_ctrl".
 	ParentControlDetail::EnumerateViewModelsWithMatchingGroups(ControlRigToSelectedGroups, InCallback);
+}
+
+namespace SelectionDetail
+{
+class FControlSelectionCache
+{
+	/** Value: Caches result of UControlRig::CurrentControlSelection. */
+	TMap<const UControlRig*, TArray<FName>> RigToSelectedControlNames;
+	
+public:
+	
+	/** @return Names of the controls selected in the given control rig. */
+	const TArray<FName>& FindOrAdd(const UControlRig& InControlRig)
+	{
+		const TArray<FName>* SelectedControls = RigToSelectedControlNames.Find(&InControlRig);
+		if (SelectedControls)
+		{
+			return *SelectedControls;
+		}
+		
+		TArray<FName>& ControlNames = RigToSelectedControlNames.Add(&InControlRig);
+		for (const FName ControlName : InControlRig.CurrentControlSelection())
+		{
+			ControlNames.AddUnique(ControlName);
+		}
+		return ControlNames;
+	}
+};
+}
+
+void EnumerateOutlinerExtensionsForCurrentControlSelection(
+	const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::TViewModelPtr<Sequencer::IOutlinerExtension>&)> InCallback
+	)
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	const TViewModelPtr<FViewModel> RootModel = ViewModel ? ViewModel->GetRootModel() : nullptr;
+	if (!RootModel)
+	{
+		return;
+	}
+
+	SelectionDetail::FControlSelectionCache RigToSelectedControlNames;
+	for (const TViewModelPtr<FChannelGroupOutlinerModel>& ChannelModel : RootModel->GetDescendantsOfType<FChannelGroupOutlinerModel>())
+	{
+		for (const TSharedRef<IKeyArea>& KeyArea : ChannelModel->GetAllKeyAreas())
+		{
+			const UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(KeyArea->GetOwningSection());
+			if (!ControlRigSection)
+			{
+				continue;
+			}
+			
+			const UControlRig* const ControlRig = ControlRigSection->GetControlRig();
+			const MovieScene::FControlRigChannelMetaData ChannelMetaData = ControlRig 
+				? ControlRigSection->GetChannelMetaData(KeyArea->GetChannel().Get()) 
+				: MovieScene::FControlRigChannelMetaData{};
+			if (!ChannelMetaData)
+			{
+				continue;
+			}
+
+			const TArray<FName>& SelectedControls = RigToSelectedControlNames.FindOrAdd(*ControlRig);
+			if (SelectedControls.Contains(ChannelMetaData.GetControlName()) && !InCallback(ChannelModel))
+			{
+				return;
+			}
+		}
+	}
 }
 } // namespace UE::ControlRig

@@ -10,9 +10,12 @@ void UControlRigSelectionFilterExtension::EnumerateViewModelsConsideredAsSelecte
 	TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 )
 {
-	// Preserve the original selected-filter behavior for existing Sequencer filter paths
-	UE::ControlRig::EnumerateParentControlChildren(InSequencer
-		, [&InCallback](const UE::Sequencer::FViewModelPtr& ViewModel)
+	// Drive the "Selected" filter from the viewport / rig hierarchy selection rather than the sequencer outliner
+	// selection. Channels whose owning control is currently selected on the rig (and their ancestors, via
+	// FSequencerFilterData::FilterInNodeWithAncestors) are considered selected for filtering purposes.
+	UE::ControlRig::EnumerateOutlinerExtensionsForCurrentControlSelection(
+		InSequencer, 
+		[&InCallback](const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& ViewModel)
 		{
 			return InCallback(ViewModel) == EBreakBehavior::Continue;
 		});
