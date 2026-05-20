@@ -5788,8 +5788,7 @@ void FIKRetargetProximityIKOp::Run(
 			const auto& C = CachedPairBones[PairIdx];
 
 			// Primary weapon pin: TwoHanded always; DualWield if bPinAttachBone
-			const bool bPinA = (Pair.WeaponMode != EWeaponMode::DualWield) ? Pair.bPinAttachBone
-				: Pair.bPinAttachBone;
+			const bool bPinA = Pair.bPinAttachBone;
 			if (bPinA)
 			{
 				PinAttachBone(C.SrcAttachIdx, C.TgtAttachIdx, C.SrcParentIdx, C.TgtParentIdx);
@@ -9191,8 +9190,7 @@ void FIKRetargetProximityIKOp::RunAfterParent(
 			const auto& C = CachedPairBones[PairIdx];
 
 			// Primary weapon re-pin
-			const bool bPinA = (Pair.WeaponMode != EWeaponMode::DualWield) ? Pair.bPinAttachBone
-				: Pair.bPinAttachBone;
+			const bool bPinA = Pair.bPinAttachBone;
 			if (bPinA)
 			{
 				RePinAttachBone(C.SrcAttachIdx, C.TgtAttachIdx, C.SrcParentIdx, C.TgtParentIdx);
