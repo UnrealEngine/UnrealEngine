@@ -471,7 +471,7 @@ namespace FileDialogHelpers
 */
 static bool UseAlternateCheckoutWorkflow()
 {
-	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 	{
 		if (const UEditorLoadingSavingSettings* Settings = GetDefault<UEditorLoadingSavingSettings>())
 		{

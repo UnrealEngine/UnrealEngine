@@ -12,8 +12,8 @@ namespace SourceControlProviders
 		return TEXT("None");
 	}
 
-	/** Returns the URC SourceControl provider name */
-	static const TCHAR* GetUrcProviderName()
+	/** Returns the old URC SourceControl provider name */
+	static const TCHAR* GetLegacyUrcProviderName()
 	{
 		return TEXT("Unreal Revision Control");
 	}	
@@ -28,5 +28,11 @@ namespace SourceControlProviders
 	static const TCHAR* GetPerforceProviderName()
 	{
 		return TEXT("Perforce");
+	}
+
+	/** Returns the Lore SourceControl provider name */
+	static const TCHAR* GetLoreProviderName()
+	{
+		return TEXT("Lore");
 	}
 }

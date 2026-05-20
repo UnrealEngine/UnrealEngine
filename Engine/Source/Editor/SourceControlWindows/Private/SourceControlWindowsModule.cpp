@@ -150,7 +150,7 @@ bool FSourceControlWindowsModule::CanShowSnapshotHistoryTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName());
 }
 
 void FSourceControlWindowsModule::ShowConflictResolutionTab()
@@ -165,7 +165,7 @@ bool FSourceControlWindowsModule::CanShowConflictResolutionTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName());
 }
 
 void FSourceControlWindowsModule::ShowBranchExplorerTab()
@@ -180,7 +180,7 @@ bool FSourceControlWindowsModule::CanShowBranchExplorerTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName());
 }
 
 bool FSourceControlWindowsModule::IsVisibleBranchExplorerTab() const
@@ -192,7 +192,7 @@ bool FSourceControlWindowsModule::IsVisibleBranchExplorerTab() const
 	
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName());
 }
 
 void FSourceControlWindowsModule::SelectFiles(const TArray<FString>& Filenames)

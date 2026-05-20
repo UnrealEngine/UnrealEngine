@@ -39,7 +39,7 @@ static bool DisplaySyncStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			return true;
 		}
@@ -57,7 +57,7 @@ static bool DisplayCheckInStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			return true;
 		}

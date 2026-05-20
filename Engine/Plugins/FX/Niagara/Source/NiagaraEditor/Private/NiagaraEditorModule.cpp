@@ -1060,7 +1060,7 @@ void ExecuteInvalidateNiagaraCachedScripts(const TArray< FString >& Args)
 		}
 		else if (SourceControlState->IsCheckedOutOther())
 		{
-			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Unreal revision control needs to be fixed to allow multiple checkout.)");
+			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Lore needs to be fixed to allow multiple checkout.)");
 			return;
 		}
 		else if (SourceControlState->IsDeleted())

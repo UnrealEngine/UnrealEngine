@@ -641,7 +641,7 @@ void FMainMenu::RegisterToolsMenu()
 
 		// Access to the legacy 'Submit Files' dialog. Git / Subversion require this.
 		if (SourceControlModule.IsEnabled() && !SourceControlModule.GetProvider().UsesChangelists() &&
-			SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetUrcProviderName())
+			SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().SubmitContent,
@@ -671,7 +671,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ViewSnapshotHistory,
@@ -686,7 +686,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ViewBranchExplorer,

@@ -159,7 +159,7 @@ bool FSourceControlCommands::SubmitContent_IsVisible()
 		return false;
 	}
 
-	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 	{
 		return false;
 	}
@@ -174,7 +174,7 @@ bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
 
 bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 {
-	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 }
 
 bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
@@ -189,7 +189,7 @@ bool FSourceControlCommands::ViewBranchExplorer_IsVisible()
 		return false;
 	}
 
-	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 }
 
 void FSourceControlCommands::ViewChangelists_Clicked()

@@ -133,7 +133,7 @@ FSourceControlAssetDataEntry* FSourceControlAssetDataCache::AddAssetInformationE
 	{
 		check(!AssetDataEntry->bInitialized);
 
-		const bool bPrefersDownloadFile = ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+		const bool bPrefersDownloadFile = ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 		if (bPrefersDownloadFile)
 		{
 			FilesToDownload.Add(Filename);
