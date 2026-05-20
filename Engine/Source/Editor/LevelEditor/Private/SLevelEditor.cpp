@@ -2184,8 +2184,12 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 				FEditingVerseScope Scope;
 				if (UWorld* EditorWorld = GetWorld())
 				{
-					UE::Core::FVersePath VersePath = EditorWorld->GetVersePath();
-					Scope.EditingScopeVersePath = VersePath.ToString();
+					// The level itself is not a registered Verse path, so the leaf segment
+					// of GetVersePath() is meaningless. Drop it so the editing scope is the
+					// enclosing module instead.
+					FString PathString = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
+
+					Scope.EditingScopeVersePath = MoveTemp(PathString);
 				}
 				Storage->SetScopeData<FEditingVerseScope>(LevelEditorScopeRow, MoveTemp(Scope));
 			}
@@ -2248,6 +2252,12 @@ void SLevelEditor::OnIsmInstanceRemoving(const FSMInstanceElementId& SMInstanceE
 
 void SLevelEditor::OnElementSelectionChanged(const UTypedElementSelectionSet* SelectionSet, bool bForceRefresh)
 {
+	// FIXME: Technically we should be having the SActorDetails itself keep track of their own
+	// scope row - doable but requires deprecation.  This workaround is also not quite right
+	// as each SActorDetails have their own individual scope row. However, given usage patterns this will
+	// work in a pinch. 
+	UE::Editor::DataStorage::Scope::FPushScopeGuard EditorScope(LevelEditorScopeRow);
+	
 	for (TSharedRef<SActorDetails> ActorDetails : GetAllActorDetails())
 	{
 		if (ActorDetails->IsObservingSelectionSet(SelectionSet))
