@@ -411,7 +411,7 @@ namespace Audio
 			float NormSample = NormalizeSample(InSample);
 
 			float Diff = Value - NormSample;
-			if (Diff <= 0.f)
+			if (Value <= NormSample)
 			{
 				Value = (GetAttackTimeSamples() * Diff) + NormSample;
 			}
@@ -433,7 +433,7 @@ namespace Audio
 			{
 				float NormSample = OutSamples[SampleIndex];
 				float Diff = Value - NormSample;
-				if (Diff <= 0.f)
+				if (Value <= NormSample)
 				{
 					Value = (GetAttackTimeSamples() * Diff) + NormSample;
 				}
