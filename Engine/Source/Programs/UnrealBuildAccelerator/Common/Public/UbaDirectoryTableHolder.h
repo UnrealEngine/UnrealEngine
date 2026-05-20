@@ -66,7 +66,8 @@ namespace uba
 		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath);
 		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath); // Will not register parent dirs recursively
 
-		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
+		using GetOverlayFileInformation = Function<bool(FileInformation& out, StringKey, StringView)>;
+		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation = {});
 
 		bool AddOverlayFile(DirTableOffset& outOffset, OverlayEditScope& scope, StringView filePath);
 		bool WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);

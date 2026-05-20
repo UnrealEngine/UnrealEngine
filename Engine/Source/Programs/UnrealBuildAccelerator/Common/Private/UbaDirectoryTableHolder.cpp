@@ -338,7 +338,7 @@ namespace uba
 		return WriteOverlayEntry(scope, dirPath, fileInfo); // Add non rooted dir
 	}
 
-	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
+	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation)
 	{
 		StringKey dirKey;
 		StringView fileName;
@@ -346,8 +346,16 @@ namespace uba
 		StringKeyHasher hasher;
 		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
 		FileInformation fileInfo;
-		if (!getFileInformation(fileInfo, filePathKey))
-			return false;
+		if (getFileInformation)
+		{
+			if (!getFileInformation(fileInfo, filePathKey, filePath))
+				return false;
+		}
+		else
+		{
+			if (!GetFileInformation(fileInfo, m_logger, filePath))
+				return false;
+		}
 		OverlayEditScope scope(overlay);
 		return WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote);
 	}

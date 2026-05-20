@@ -1905,7 +1905,8 @@ namespace uba
 				DirectoryTableOverlay overlay;
 				overlay.committed = u32(data.size());
 				overlay.memory = data.data();
-				PopulateOverlayFiles(overlay, startInfo.overlayFilesStr);
+				if (!PopulateOverlayFiles(overlay, startInfo.overlayFilesStr))
+					m_logger.Error(TC("Failed to populate overlay for process %u (%s) — overlay files: %s"), process->m_processId, startInfo.application, startInfo.overlayFilesStr.c_str());
 				writer.Write7BitEncoded(overlay.size);
 				writer.WriteBytes(data.data(), overlay.size);
 			}

@@ -1022,7 +1022,8 @@ namespace uba
 
 	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
 	{
-		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey)
+		#if PLATFORM_WINDOWS
+		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey, StringView)
 			{
 				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
 				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
@@ -1037,6 +1038,10 @@ namespace uba
 				out.index = ++m_fileIndexCounter;
 				return true;
 			};
+		#else
+		// TODO: For now we don't support virtual files.... just use regular file system
+		GetOverlayFileInformation getFileInformation = {};
+		#endif
 
 		tchar* it = const_cast<tchar*>(overlayFiles.data);
 		tchar* end = it + overlayFiles.count;
@@ -1047,8 +1052,9 @@ namespace uba
 				*fileEnd = 0;
 			else
 				fileEnd = end;
-			if (!PopulateOverlayFile(overlay, StringView(it, u32(fileEnd - it)), getFileInformation))
-				return false;
+			StringView filePath(it, u32(fileEnd - it));
+			if (!PopulateOverlayFile(overlay, filePath, getFileInformation))
+				return m_logger.Error(TC("PopulateOverlayFiles: file %.*s is not in the file mapping table - caller must RegisterVirtualFile/CreateVirtualFile before populating the overlay"), filePath.count, filePath.data);
 			if (fileEnd == end)
 				break;
 			*fileEnd = ';';

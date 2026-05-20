@@ -1937,7 +1937,8 @@ namespace uba
 				DirectoryTableOverlay overlay;
 				overlay.committed = u32(outNextProcess.overlayFiles.size());
 				overlay.memory = outNextProcess.overlayFiles.data();
-				m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr);
+				if (!m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr))
+					m_session.GetLogger().Error(TC("Failed to populate overlay for next process (%s) — overlay files: %s"), si.GetDescription(), si.overlayFilesStr.c_str());
 				outNextProcess.overlayFiles.resize(overlay.size);
 			}
 
