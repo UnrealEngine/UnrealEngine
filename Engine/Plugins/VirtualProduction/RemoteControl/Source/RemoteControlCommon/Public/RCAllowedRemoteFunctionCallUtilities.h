@@ -19,7 +19,7 @@ namespace UE::RemoteControl
 struct FRCRemoteFunctionCallParams
 {
 	/** Required: Path to the object class containing the function prospect to call */
-	const UClass* ObjectClass;
+	const UClass* ObjectClass = nullptr;
 	/** Required: Name of the function prospect to call */
 	FString FunctionName;
 };
