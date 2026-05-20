@@ -2351,13 +2351,9 @@ bool FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(const TWeakPtr<ISequenc
 {
 	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
 	{
-		//for ECS when we come back from isolated we need to make sure it's mark as changed so the ECS system get's reset up.
-		if (bIsolate == false)
+		if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(InSequencer, BindingID))
 		{
-			if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(InSequencer, BindingID))
-			{
-				Track->MarkAsChanged();
-			}
+			Track->MarkAsChanged();
 		}
 		return Provider->IsolateLinkedAnimTrack(InSequencer, BindingID, bIsolate);
 	}
@@ -2462,6 +2458,12 @@ bool FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(const TWeakPtr<ISequen
 			bAnyChanged = true;
 		}
 	}
+
+	if (bAnyChanged)
+	{
+		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+
 	return bAnyChanged;
 }
 
