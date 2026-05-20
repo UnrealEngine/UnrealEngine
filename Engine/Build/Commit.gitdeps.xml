@@ -91835,7 +91835,6 @@
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/InputsProcessing/InputsProcessing_ForceSurface.uasset" Hash="fd3e490873d805d4e42aca3875dfc086b2a05a07" />
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/InputsProcessing/InputsProcessing_KeepOnlySplines.uasset" Hash="a35b7ff3256a593584e87fe94cb784860a6bbac1" />
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/InputsProcessing/InputsProcessing_SplineToPolygon.uasset" Hash="88251cfdb7c5ca318aba10a510b446ee1fd409a6" />
-    <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/Loop_Spline_Reset_Tangents.uasset" Hash="5bc1590e2a0feee4a04cc414d3c93b2fcd27abfd" />
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/MeasureAreas.uasset" Hash="187c50cdf01bd14913991dd544ddca7a3d18698c" />
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/PCGBP_SplitString.uasset" Hash="b078eefa77b9fab7b590d77a240e5ecd271dcf78" />
     <File Name="Engine/Plugins/Experimental/PCGPrimitives/Content/Primitives/Shared/PrepareOutputs/LoopToAddUniqueTagPerData.uasset" Hash="a4e368078c03a102cc9083ba41088298d323aa40" />
@@ -166144,7 +166143,6 @@
     <Blob Hash="5bc0e6ad690a36f10df3774851a351319c90437b" Size="148" PackHash="c418e768f197a31e508d8529333616290420f4ae" PackOffset="1570208" />
     <Blob Hash="5bc10be662bb683ebf4f6a88df34d94c4043c014" Size="3149" PackHash="711b0d45426da128fad48cf208a368fc824785b6" PackOffset="468782" />
     <Blob Hash="5bc1428bac1a4c9898938facea45790d566cbfb4" Size="93668" PackHash="3b31a87e49f807cb28b14de83f0fb3bf5acd0bda" PackOffset="8" />
-    <Blob Hash="5bc1590e2a0feee4a04cc414d3c93b2fcd27abfd" Size="79402" PackHash="af9d15c0ca3426ae3c2c7c0469b8d242a69dc639" PackOffset="1854178" />
     <Blob Hash="5bc168da445fe1561a9cda1a81f238fad337fa11" Size="145621" PackHash="68e92ac519dc7badc8590825a1a8fef05a8a3e09" PackOffset="1221643" />
     <Blob Hash="5bc182f895abdc8d27f51babb5b24b2a57eca850" Size="16241" PackHash="4dbbcf4a9915d59a71d452356e8f5559c6cd3f71" PackOffset="1126705" />
     <Blob Hash="5bc1a3d22d21e28d9552a97734de1bcb4db264e0" Size="4665" PackHash="4e1e0d46f715c2223d75cdb0a974f410b72e862b" PackOffset="2089469" />
