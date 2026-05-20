@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 
+class IPythonAdditionalPaths;
+
 class IPythonScriptPlugin : public IModuleInterface
 {
 public:
@@ -108,6 +110,11 @@ public:
 			OnPythonInitialized().Add(MoveTemp(Callback));
 		}
 	}
+
+	/**
+	 * Get the interface for managing additional paths added to the Python sys.path.
+	 */
+	virtual IPythonAdditionalPaths& GetAdditionalPathsInterface() = 0;
 
 	/**
 	* Add allowed paths for startup script filtering in restrictive mode.

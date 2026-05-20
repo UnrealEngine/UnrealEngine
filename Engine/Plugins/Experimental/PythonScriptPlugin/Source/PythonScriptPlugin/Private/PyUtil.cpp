@@ -6,6 +6,7 @@
 #include "PyCore.h"
 #include "PyConversion.h"
 #include "PyGIL.h"
+#include "PythonAdditionalPaths.h"
 
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
@@ -1245,11 +1246,11 @@ void AddSitePackagesPath(const FString& InPath)
 #endif
 }
 
-void AddSystemPath(const FString& InPath)
+bool AddSystemPath(const FString& InPath)
 {
 	if (!IFileManager::Get().DirectoryExists(*InPath))
 	{
-		return;
+		return false;
 	}
 
 	if (PyObject* PyPathList = PySys_GetObject(PyCStrCast("path")))
@@ -1259,14 +1260,15 @@ void AddSystemPath(const FString& InPath)
 		{
 			if (PySequence_Contains(PyPathList, PyPath) != 1)
 			{
-				PyList_Append(PyPathList, PyPath);
+				return PyList_Append(PyPathList, PyPath) == 0;
 			}
 		}
-
 	}
+
+	return false;
 }
 
-void RemoveSystemPath(const FString& InPath)
+bool RemoveSystemPath(const FString& InPath)
 {
 	if (PyObject* PyPathList = PySys_GetObject(PyCStrCast("path")))
 	{
@@ -1275,10 +1277,12 @@ void RemoveSystemPath(const FString& InPath)
 		{
 			if (PySequence_Contains(PyPathList, PyPath) == 1)
 			{
-				PySequence_DelItem(PyPathList, PySequence_Index(PyPathList, PyPath));
+				return PySequence_DelItem(PyPathList, PySequence_Index(PyPathList, PyPath)) == 0;
 			}
 		}
 	}
+
+	return false;
 }
 
 TArray<FString> GetSystemPaths()
@@ -1468,6 +1472,10 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 			{
 				FPaths::MakePathRelativeTo(TypeFilename, *FPaths::ProjectDir());
 				TypePackageName = FPaths::Combine(TEXTVIEW("/Game"), TypeFilename);
+			}
+			else
+			{
+				FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName);
 			}
 		}
 			

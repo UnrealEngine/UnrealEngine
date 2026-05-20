@@ -556,13 +556,15 @@ namespace PyUtil
 
 	/**
 	 * Ensure that the given path is on the sys.path list.
+	 * @return True if the path was added, or false if it was invalid or already existed in sys.path.
 	 */
-	void AddSystemPath(const FString& InPath);
+	bool AddSystemPath(const FString& InPath);
 
 	/**
 	 * Remove the given path from the sys.path list.
+	 * @return True if the path was removed, or false if it didn't exist in sys.path.
 	 */
-	void RemoveSystemPath(const FString& InPath);
+	bool RemoveSystemPath(const FString& InPath);
 
 	/**
 	 * Get the current sys.path list.

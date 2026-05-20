@@ -4,6 +4,7 @@
 #include "PythonScriptPluginSettings.h"
 #include "PythonScriptPluginStyle.h"
 #include "PythonScriptRemoteExecution.h"
+#include "PythonAdditionalPaths.h"
 #include "PyGIL.h"
 #include "PyCore.h"
 #include "PySlate.h"
@@ -1084,14 +1085,23 @@ void FPythonScriptPlugin::PostChange(const UUserDefinedEnum* Enum, FEnumEditorUt
 #endif //WITH_PYTHON
 }
 
+IPythonAdditionalPaths& FPythonScriptPlugin::GetAdditionalPathsInterface()
+{
+	return FPythonAdditionalPaths::Get();
+}
+
 void FPythonScriptPlugin::AddStartupScriptAllowPath(const FName Owner, const FString& Path)
 {
+#if WITH_PYTHON
 	StartupScriptAllowedPaths.AddAllowListItem(Owner, Path);
+#endif	// WITH_PYTHON
 }
 
 void FPythonScriptPlugin::RemoveStartupScriptAllowPath(const FName Owner)
 {
+#if WITH_PYTHON
 	StartupScriptAllowedPaths.UnregisterOwner(Owner);
+#endif	// WITH_PYTHON
 }
 
 #if WITH_PYTHON

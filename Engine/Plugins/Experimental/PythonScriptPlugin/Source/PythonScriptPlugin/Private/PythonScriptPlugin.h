@@ -128,6 +128,8 @@ public:
 	virtual void PreChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 	virtual void PostChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 
+	virtual IPythonAdditionalPaths& GetAdditionalPathsInterface() override;
+
 	virtual void AddStartupScriptAllowPath(FName Owner, const FString& Path) override;
 	virtual void RemoveStartupScriptAllowPath(FName Owner) override;
 
@@ -241,11 +243,11 @@ private:
 	PyConfig ModulePyConfig;
 	static PyUtil::FPyApiBuffer Utf8String;
 #endif // 3.11 upgrade
+
+	FPathPermissionList StartupScriptAllowedPaths;
 #endif	// WITH_PYTHON
 
 	FSimpleMulticastDelegate OnPythonConfiguredDelegate;
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
-
-	FPathPermissionList StartupScriptAllowedPaths;
 };

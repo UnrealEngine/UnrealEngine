@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PythonScriptLibrary.h"
+
+#include "PythonAdditionalPaths.h"
 #include "PythonScriptPlugin.h"
 #include "PyGIL.h"
 #include "PyUtil.h"
-#include "PyGenUtil.h"
 #include "PyConversion.h"
 #include "PyWrapperTypeRegistry.h"
 #include "UObject/Script.h"
@@ -212,4 +213,34 @@ DEFINE_FUNCTION(UPythonScriptLibrary::execExecutePythonScript)
 		}
 	}
 #endif	// WITH_PYTHON
+}
+
+bool UPythonScriptLibrary::AddAdditionalPath(const FString& Path, const FName Owner, const FString& MountPointRoot)
+{
+	return FPythonAdditionalPaths::Get().AddAdditionalPath(Path, Owner, MountPointRoot);
+}
+
+bool UPythonScriptLibrary::RemoveAdditionalPath(const FString& Path, const FName Owner)
+{
+	return FPythonAdditionalPaths::Get().RemoveAdditionalPath(Path, Owner);
+}
+
+bool UPythonScriptLibrary::RemoveAdditionalPaths(const FName Owner)
+{
+	return FPythonAdditionalPaths::Get().RemoveAdditionalPaths(Owner);
+}
+
+void UPythonScriptLibrary::GetAllAdditionalPaths(TArray<FString>& OutPaths)
+{
+	FPythonAdditionalPaths::Get().GetAdditionalPaths(OutPaths);
+}
+
+bool UPythonScriptLibrary::GetAdditionalPaths(const FName Owner, TArray<FString>& OutPaths)
+{
+	return FPythonAdditionalPaths::Get().GetAdditionalPaths(Owner, OutPaths);
+}
+
+bool UPythonScriptLibrary::TryConvertFilenameToAdditionalPathMountPoint(const FString& Filename, FString& OutMountPoint)
+{
+	return FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(Filename, OutMountPoint);
 }
