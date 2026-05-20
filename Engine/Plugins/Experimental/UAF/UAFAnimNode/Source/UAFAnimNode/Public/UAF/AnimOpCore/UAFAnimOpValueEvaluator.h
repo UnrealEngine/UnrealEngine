@@ -6,13 +6,16 @@
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
 #include "UAF/Attributes/AttributeBindingData.h"
 #include "UAF/UAFCoWRef.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 
 #define UE_API UAFANIMNODE_API
 
 class UAbstractSkeletonSetBinding;
+class UAbstractSkeletonLabelBinding;
 class USkeleton;
+struct FUAFLabelBinding;
 
 namespace UE::UAF
 {
@@ -31,13 +34,16 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FUAFAnimOpValueEvaluationContext();
-		UE_API FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
+		UE_API FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
 
 		// Returns whether or not this context is valid
 		[[nodiscard]] bool IsValid() const;
 
 		// Returns the abstract skeleton set binding asset we are evaluating with (or nullptr if we aren't valid)
 		[[nodiscard]] const UAbstractSkeletonSetBinding* GetSetBinding() const;
+		
+		// Returns the abstract skeleton label binding asset we are evaluating with
+        [[nodiscard]] const UAbstractSkeletonLabelBinding* GetLabelBinding() const;
 
 		// Returns the concrete skeleton we are evaluating with (or nullptr if we aren't valid)
 		[[nodiscard]] const USkeleton* GetSkeleton() const;
@@ -54,10 +60,18 @@ namespace UE::UAF
 
 		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
 		[[nodiscard]] const FPoseValueBundlePtr& GetDefaultAttributeValues() const;
+		
+		// Resolves an abstract label into a concrete attribute index for the binding data we're evaluating with
+		// Returns invalid index if could not resolve label
+		// This index should be cached where possible to avoid expensive lookup
+		[[nodiscard]] FAttributeBindingIndex ResolveLabel(const FUAFLabelBinding& LabelBinding) const;
 
 	private:
 		// The set binding we are evaluating with
 		const UAbstractSkeletonSetBinding* SetBinding = nullptr;
+		
+		// The label binding we are evaluating with
+		const UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
 
 		// The target skeletal mesh with are evaluating with, may be nullptr
 		const USkeletalMesh* SkeletalMesh = nullptr;
@@ -83,7 +97,7 @@ namespace UE::UAF
 	class FUAFAnimOpValueEvaluator : public FUAFAnimOpEvaluator
 	{
 	public:
-		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
+		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
 
 		// Returns the evaluation stack for value bundles
 		[[nodiscard]] TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack();
@@ -97,7 +111,7 @@ namespace UE::UAF
 
 		// Pushes a new binding and named set to evaluate with
 		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
-		[[nodiscard]] UE_API bool PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
+		[[nodiscard]] UE_API bool PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
 
 		// Pushes a new named set to evaluate with
 		// Returns true if we succeeded and the set exists in the currently active binding, false otherwise
@@ -133,6 +147,11 @@ namespace UE::UAF
 	inline const UAbstractSkeletonSetBinding* FUAFAnimOpValueEvaluationContext::GetSetBinding() const
 	{
 		return SetBinding;
+	}
+	
+	inline const UAbstractSkeletonLabelBinding* FUAFAnimOpValueEvaluationContext::GetLabelBinding() const
+	{
+		return LabelBinding;
 	}
 
 	inline const USkeleton* FUAFAnimOpValueEvaluationContext::GetSkeleton() const

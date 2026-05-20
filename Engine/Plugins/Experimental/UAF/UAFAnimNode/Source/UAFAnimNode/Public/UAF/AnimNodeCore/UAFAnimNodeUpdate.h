@@ -16,6 +16,7 @@ struct FAnimNotifyEventReference;
 struct FRigUnit_RunAnimNode;
 struct FUAFAssetInstance;
 class UAbstractSkeletonSetBinding;
+class UAbstractSkeletonLabelBinding;
 
 #if UE_ENABLE_DEBUG_DRAWING
 struct FRigVMDrawInterface;
@@ -199,7 +200,8 @@ namespace UE::UAF
 
 		UE_API FUAFEvaluateValuesArgs(
 			UObject* HostObject,
-			UAbstractSkeletonSetBinding& SkeletonSetBinding, FName SkeletonSetName, USkeletalMesh* SkeletalMesh, int32 LOD,
+			TNonNullPtr<UAbstractSkeletonSetBinding> SkeletonSetBinding, FName SkeletonSetName, USkeletalMesh* SkeletalMesh, int32 LOD,
+			TNonNullPtr<UAbstractSkeletonLabelBinding> SkeletonLabelBinding,
 			const TArray<FUAFAnimOp*>& AnimOps, const FReferencePose& ReferencePose);
 
 		// Returns the object that hosts the current graph
@@ -215,7 +217,10 @@ namespace UE::UAF
 		[[nodiscard]] int32 GetLOD() const;
 
 		// Returns the abstract skeleton set binding asset used to produce our output values
-		[[nodiscard]] UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const;
+		[[nodiscard]] TNonNullPtr<UAbstractSkeletonSetBinding> GetSkeletonSetBinding() const;
+
+		// Returns the abstract skeleton label binding asset used to produce our output values
+		[[nodiscard]] TNonNullPtr<UAbstractSkeletonLabelBinding> GetSkeletonLabelBinding() const;
 
 		// Returns the abstract skeleton set name used to produce our output values
 		[[nodiscard]] FName GetSkeletonSetName() const;
@@ -238,6 +243,7 @@ namespace UE::UAF
 		const TArray<FUAFAnimOp*>& AnimOps;
 
 		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
+		UAbstractSkeletonLabelBinding* SkeletonLabelBinding = nullptr;
 		USkeletalMesh* SkeletalMesh = nullptr;
 		FName SkeletonSetName;
 
@@ -337,9 +343,14 @@ namespace UE::UAF
 		return LOD;
 	}
 
-	inline UAbstractSkeletonSetBinding* FUAFEvaluateValuesArgs::GetSkeletonSetBinding() const
+	inline TNonNullPtr<UAbstractSkeletonSetBinding> FUAFEvaluateValuesArgs::GetSkeletonSetBinding() const
 	{
 		return SkeletonSetBinding;
+	}
+
+	inline TNonNullPtr<UAbstractSkeletonLabelBinding> FUAFEvaluateValuesArgs::GetSkeletonLabelBinding() const
+	{
+		return SkeletonLabelBinding;
 	}
 
 	inline FName FUAFEvaluateValuesArgs::GetSkeletonSetName() const

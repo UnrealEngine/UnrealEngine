@@ -27,6 +27,7 @@
 #include "RigLogic.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/AttributeNamedSet.h"
@@ -393,7 +394,9 @@ namespace UE::UAF::Tests
 			}
 			SetCollection.Reset(const_cast<UAbstractSkeletonSetCollection*>(Binding->GetSetCollection().Get()));
 
-			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), Binding.Get(), Mesh.Get(), NAME_None, 0);
+			const UAbstractSkeletonLabelBinding* LabelBinding = NewObject<UAbstractSkeletonLabelBinding>();
+
+			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), Binding.Get(), LabelBinding, Mesh.Get(), NAME_None, 0);
 			if (!Evaluator->GetActiveEvaluationContext().IsValid())
 			{
 				Test.AddError(TEXT("Evaluator context is invalid -- check binding/mesh/named-set wiring"));

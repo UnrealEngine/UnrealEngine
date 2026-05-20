@@ -990,12 +990,14 @@ namespace UE::UAF
 
 	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(
 		UObject* InHostObject,
-		UAbstractSkeletonSetBinding& InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD,
+		TNonNullPtr<UAbstractSkeletonSetBinding> InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD,
+		TNonNullPtr<UAbstractSkeletonLabelBinding> InSkeletonLabelBinding,
 		const TArray<FUAFAnimOp*>& InAnimOps, const FReferencePose& InReferencePose)
 		: HostObject(InHostObject)
 		, ReferencePose(InReferencePose)
 		, AnimOps(InAnimOps)
-		, SkeletonSetBinding(&InSkeletonSetBinding)
+		, SkeletonSetBinding(InSkeletonSetBinding)
+		, SkeletonLabelBinding(InSkeletonLabelBinding)
 		, SkeletalMesh(InSkeletalMesh)
 		, SkeletonSetName(InSkeletonSetName)
 		, LOD(InLOD)
@@ -1010,11 +1012,12 @@ namespace UE::UAF
 		const UE::UAF::FReferencePose& RefPose = Args.GetReferencePose();
 		const TArray<FUAFAnimOp*>& AnimOps = Args.GetAnimOps();
 		const int32 LOD = Args.GetLOD();
-		UAbstractSkeletonSetBinding* Binding = Args.GetSkeletonSetBinding();
+		UAbstractSkeletonSetBinding* SetBinding = Args.GetSkeletonSetBinding();
+		UAbstractSkeletonLabelBinding* LabelBinding = Args.GetSkeletonLabelBinding();
 		FName SetName = Args.GetSkeletonSetName();
 		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
-		FUAFAnimOpValueEvaluator Evaluator(HostObject, Binding, SkeletalMesh, SetName, LOD);
+		FUAFAnimOpValueEvaluator Evaluator(HostObject, SetBinding, LabelBinding, SkeletalMesh, SetName, LOD);
 
 #if UE_ENABLE_DEBUG_DRAWING
 		Evaluator.SetDebugDrawInterface(Args.GetDebugDrawInterface());

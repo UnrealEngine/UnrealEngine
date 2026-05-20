@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::UAF::Private
@@ -162,11 +163,11 @@ UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(TNonNullPtr<USkeleton> 
 {
 	using namespace UE::UAF::Private;
 
-	UUAFSkeletonUserData* UserData = Cast<UUAFSkeletonUserData>(Skeleton->GetAssetUserDataOfClass(UUAFSkeletonUserData::StaticClass()));
-	if (UserData != nullptr && UserData->GetSetBinding() != nullptr)
+	UUAFSkeletonUserData* SkeletonUserData = Cast<UUAFSkeletonUserData>(Skeleton->GetAssetUserDataOfClass(UUAFSkeletonUserData::StaticClass()));
+	if (SkeletonUserData != nullptr && SkeletonUserData->GetSetBinding() != nullptr && SkeletonUserData->GetLabelBinding() != nullptr)
 	{
 		// We found our user specified data and its valid
-		return UserData;
+		return SkeletonUserData;
 	}
 
 	const TObjectKey<USkeleton> SkeletonKey(Skeleton);
@@ -200,23 +201,40 @@ UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(TNonNullPtr<USkeleton> 
 
 		FCachedUAFSkeletonUserData& CachedData = OnDemandUserDataCache.AddByHash(SkeletonKeyHash, SkeletonKey);
 
+		FGCScopeGuard GCGuard;
+
+		UUAFSkeletonUserData* NewUserData = NewObject<UUAFSkeletonUserData>();
+		(void)NewUserData->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
+		if (SkeletonUserData && SkeletonUserData->GetSetBinding())
 		{
-			FGCScopeGuard GCGuard;
+			NewUserData->SetBinding = SkeletonUserData->GetSetBinding();
+		}
+		else
+		{
+			NewUserData->SetBinding = NewObject<UAbstractSkeletonSetBinding>();
+			(void)NewUserData->SetBinding->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
-			UserData = NewObject<UUAFSkeletonUserData>();
-			(void)UserData->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-
-			UserData->SetBinding = NewObject<UAbstractSkeletonSetBinding>();
-			(void)UserData->SetBinding->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-
-			UserData->SetBinding->SetSkeleton(Skeleton);
-			UserData->SetBinding->AddDefaultAttributes();
-
-			CachedData.Skeleton = Skeleton;
-			CachedData.UserData = TStrongObjectPtr<UUAFSkeletonUserData>(UserData);
+			NewUserData->SetBinding->SetSkeleton(Skeleton);
+			NewUserData->SetBinding->AddDefaultAttributes();
 		}
 
-		return UserData;
+		if (SkeletonUserData && SkeletonUserData->GetLabelBinding())
+		{
+			NewUserData->LabelBinding = SkeletonUserData->GetLabelBinding();
+		}
+		else
+		{
+			NewUserData->LabelBinding = NewObject<UAbstractSkeletonLabelBinding>();
+			(void)NewUserData->LabelBinding->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
+			NewUserData->LabelBinding->SetSkeleton(Skeleton);
+		}
+
+		CachedData.Skeleton = Skeleton;
+		CachedData.UserData = TStrongObjectPtr<UUAFSkeletonUserData>(NewUserData);
+
+		return NewUserData;
 	}
 }
 

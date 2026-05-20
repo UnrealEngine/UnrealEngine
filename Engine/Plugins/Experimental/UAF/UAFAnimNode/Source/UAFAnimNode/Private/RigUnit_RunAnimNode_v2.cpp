@@ -134,9 +134,10 @@ FRigUnit_RunAnimNode_v2_Execute()
 			if (Skeleton != nullptr)
 			{
 				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
+				UAbstractSkeletonSetBinding* SetBinding = UserData->GetSetBinding();
+				UAbstractSkeletonLabelBinding* LabelBinding = UserData->GetLabelBinding();
 
-				FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), *Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
+				FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), SetBinding, AttributeSet, SkeletalMesh, DesiredLOD, LabelBinding, AnimOpList, RefPose);
 
 #if UE_ENABLE_DEBUG_DRAWING
 				EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
