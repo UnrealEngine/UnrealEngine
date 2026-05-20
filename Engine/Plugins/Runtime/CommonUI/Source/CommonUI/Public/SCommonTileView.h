@@ -28,14 +28,23 @@ public:
 				}
 				else
 				{
-					if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
+					// Non-proximate path: byte-exact pre-proximate behavior. Sets selection and navigates
+					// directly without going through Private_FindNextSelectableOrNavigable. Leaves
+					// ItemNavigatedTo null so the shared downstream below is skipped.
+					if (this->GetNumItemsSelected() == 0)
 					{
-						ItemNavigatedTo = this->SelectorItem;
+						ItemType FirstItem = this->GetItems()[0];
+						this->SetSelection(FirstItem, ESelectInfo::OnNavigation);
+						this->RequestNavigateToItem(FirstItem, InFocusEvent.GetUser());
 					}
-					// Fallback: always land on item 0 so focus is never stranded on the container.
-					if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
+					else
 					{
-						ItemNavigatedTo = this->GetItems()[0];
+						TArray<ItemType> ItemArray;
+						this->GetSelectedItems(ItemArray);
+
+						ItemType FirstSelected = ItemArray[0];
+						this->SetSelection(FirstSelected, ESelectInfo::OnNavigation);
+						this->RequestNavigateToItem(FirstSelected, InFocusEvent.GetUser());
 					}
 				}
 

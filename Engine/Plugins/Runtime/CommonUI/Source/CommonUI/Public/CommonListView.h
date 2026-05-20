@@ -38,14 +38,15 @@ public:
 				}
 				else
 				{
-					if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-					{
-						ItemNavigatedTo = this->SelectorItem;
-					}
-					// Fallback: always land on item 0 so focus is never stranded on the container.
-					if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
+					// Set selection to the first item in a list if no items are selected.
+					// If bReturnFocusToSelection is true find the last selected object and focus on that.
+					if (this->GetNumItemsSelected() == 0)
 					{
 						ItemNavigatedTo = this->GetItems()[0];
+					}
+					else if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
+					{
+						ItemNavigatedTo = this->SelectorItem;
 					}
 				}
 
@@ -69,7 +70,7 @@ public:
 						// and the target row is already fully visible, push focus immediately so the
 						// analog cursor cannot hittest the centered tile during the deferred scroll path.
 						bool bFocusedImmediately = false;
-						if (InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+						if (this->bEnableProximateEntryNavigation && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
 						{
 							if (TSharedPtr<ITableRow> Row = this->WidgetFromItem(FirstValidItem.GetValue()))
 							{
