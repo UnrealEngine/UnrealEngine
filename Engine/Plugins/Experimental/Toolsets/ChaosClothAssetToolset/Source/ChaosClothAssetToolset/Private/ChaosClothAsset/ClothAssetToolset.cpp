@@ -5,7 +5,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
-#include "ChaosClothAsset/LegacyConverter.h"
+#include "ChaosClothAsset/LegacyClothingConverter.h"
 #include "ClothingAsset.h"
 #include "ClothingAssetBase.h"
 #include "ClothingAssetFactoryInterface.h"
@@ -235,8 +235,8 @@ FString UChaosClothAssetToolset::ConvertClothingAssetCommonToChaosClothAsset(
 		return FString();
 	}
 
-	const UE::Chaos::ClothAsset::FChaosClothAssetLegacyConverterResult Result =
-		UE::Chaos::ClothAsset::FChaosClothAssetLegacyConverter::Convert(SourceAsset, OutputPackagePath, AssetName);
+	const UE::Chaos::ClothAsset::FLegacyClothingConverterResult Result =
+		UE::Chaos::ClothAsset::FLegacyClothingConverter::Convert(SourceAsset, OutputPackagePath, AssetName);
 
 	if (!Result.CreatedAsset)
 	{

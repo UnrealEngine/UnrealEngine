@@ -8,7 +8,9 @@ class FClothTetherDataPrivate
 {
 public:
 	static constexpr int32 MaxNumAttachments = 4;  // Max recommended number of tethers per point, could eventually been specified by config
-	static constexpr float KinematicDistanceThreshold = 0.1f;  // Particles which are barely allowed to move around should be considered kinematic
+	// Re-export the public threshold so the existing FClothTetherDataPrivate::KinematicDistanceThreshold
+	// usages below stay valid without forcing the local consumers to qualify with FClothTetherData::.
+	static constexpr float KinematicDistanceThreshold = FClothTetherData::KinematicDistanceThreshold;
 
 	typedef TTuple<int32, int32, float> FTether;
 
