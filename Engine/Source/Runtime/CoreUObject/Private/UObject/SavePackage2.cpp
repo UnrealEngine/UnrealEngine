@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "Tasks/TickingPipe.h"
 #include "UObject/SavePackage.h"
 #include "UObject/LinkerLoad.h"
 
@@ -4185,6 +4186,12 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 	UE_SCOPED_COOK_STAT(Package->GetFName(), EPackageEventStatType::SavePackage); \
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
 
+UE::Tasks::FTickingPipe& UPackage::GetAsyncSavePipe()
+{
+	static UE::Tasks::FTickingPipe Pipe(TEXT("Package.AsyncSave"));
+	return Pipe;
+}
+
 UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
 	const FSavePackageArgs& SaveArgs)
 {
@@ -4198,8 +4205,12 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 	// just look for errors in the context because if BeginSave didn't error out,
 	// we need to execute both InnerSave and EndSave even if InnerSave fails.
 	auto AbortFlag = MakeShared<bool>(false);
+
+	// We use a pipe for game thread tasks so we can control where they run. 
+	// The pipe is auto-drained by the core ticker. Otherwise callers that need synchronous completion (e.g. the cooker)
+	// force-drain via GetAsyncSavePipe().PumpUntilIdle().
 	auto BeginTask =
-		UE::Tasks::Launch(
+		GetAsyncSavePipe().Launch(
 			TEXT("BeginSave"),
 			[SaveContext, AbortFlag]()
 			{
@@ -4211,11 +4222,10 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 
 				*AbortFlag = (SaveContext->Result != ESavePackageResult::Success);
 			},
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
-	// Can run on any thread
+	// Can run on any thread - stays on workers via the regular UE::Tasks::Launch.
 	auto InnerTask =
 		UE::Tasks::Launch(
 			TEXT("InnerSave"),
@@ -4232,9 +4242,9 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 			},
 			BeginTask
 		);
-	
+
 	auto EndTask =
-		UE::Tasks::Launch(
+		GetAsyncSavePipe().Launch(
 			TEXT("EndSave"),
 			[SaveContext, AbortFlag]()
 			{
@@ -4250,8 +4260,7 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 				return SaveContext->GetFinalResult();
 			},
 			InnerTask,
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	return EndTask;

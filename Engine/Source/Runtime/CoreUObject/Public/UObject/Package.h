@@ -66,6 +66,7 @@ struct FSavePackageArgs;
 
 #if WITH_EDITOR
 namespace UE::Cook { class FCookDependency; }
+namespace UE::Tasks { class FTickingPipe; }
 #endif
 
 /**
@@ -75,7 +76,7 @@ enum class ESavePackageResult
 {
 	/** Package was saved successfully */
 	Success,
-	/** Unknown error occured when saving package */
+	/** Unknown error occurred when saving package */
 	Error,
 	/** Canceled by user */
 	Canceled,
@@ -1161,10 +1162,27 @@ public:
 	* @return	A task containing a FSavePackageResultStruct enum value with the result of saving a package as well as extra data
 	*
 	* @note         Some tasks might need to execute on the gamethread. If the engine isn't ticking, it might be required
-        *               to pump the gamethread task queue manually. (i.e. FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread) or similar).
+        *               to pump GetAsyncSavePipe() manually (PumpUntilIdle()) to drive these tasks to completion.
 	*/
 	COREUOBJECT_API static UE::Tasks::TTask<FSavePackageResultStruct> SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
 		const FSavePackageArgs& SaveArgs);
+
+	/**
+	 * Engine-wide pipe for game-thread orchestration tasks emitted by async package saves
+	 * (UPackage::SaveAsync, UEditorEngine::SaveAsync, etc).
+	 *
+	 * Why a pipe rather than using EExtendedTaskPriority::GameThread...:
+	 *   - Pump isolation: reentrant ProcessThreadUntilIdle calls in unrelated engine code
+	 *     (LandscapeSubsystem::FinishAllNaniteBuildsInFlightNow, FFrameEndSync, SlowTask modal
+	 *     pumps, etc.) cannot accidentally pick up save orchestration tasks at unsafe times.
+	 *   - Pumping channel: an FTickingPipe is auto-drained by the core ticker (interactive
+	 *     editor flows) and can be explicitly force-drained by callers that need synchronous
+	 *     completion (the cooker's PumpRuntimeSaves wait loop).
+	 *
+	 * Hazards: Task::Wait() on a save-orchestration task might never finish
+	 * if this pipe is never pumped or pumped on the same thread the wait is called from.
+	 */
+	COREUOBJECT_API static UE::Tasks::FTickingPipe& GetAsyncSavePipe();
 
 	/**
 	* Save one specific object (along with any objects it references contained within the same Outer) into an Unreal package.

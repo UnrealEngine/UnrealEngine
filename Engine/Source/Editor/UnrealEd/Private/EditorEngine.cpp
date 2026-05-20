@@ -2,6 +2,7 @@
 
 #include "Editor/EditorEngine.h"
 
+#include "Tasks/TickingPipe.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -4855,8 +4856,12 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 	auto Context = MakeShared<FEditorSaveContext>(MoveTemp(LocalContext));
 
 	UE::Tasks::FTaskEvent TaskEvent(TEXT("EditorSaveEvent"));
+
+	// Begin/EndEditorSave must run on the game thread. Route them through the engine-wide
+	// async-save pipe (UPackage::GetAsyncSavePipe) so they share the same isolation channel as
+	// UPackage::SaveAsync's Begin/End. See Package.h for the rationale (pump isolation + ticker fallback).
 	auto BeginEditorSaveTask =
-		UE::Tasks::Launch(
+		UPackage::GetAsyncSavePipe().Launch(
 			TEXT("BeginEditorSave"),
 			[this, Context, TaskEvent]() mutable
 			{
@@ -4870,12 +4875,11 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 				TaskEvent.AddPrerequisites(Context->InnerTask);
 				TaskEvent.Trigger();
 			},
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	auto EndEditorSaveTask =
-		UE::Tasks::Launch(
+		UPackage::GetAsyncSavePipe().Launch(
 			TEXT("EndEditorSave"),
 			[this, Context]()
 			{
@@ -4885,8 +4889,7 @@ UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* In
 				return MoveTemp(Context->SavePackageResult);
 			},
 			UE::Tasks::Prerequisites(BeginEditorSaveTask, TaskEvent),
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+			LowLevelTasks::ETaskPriority::Normal
 		);
 
 	return EndEditorSaveTask;
