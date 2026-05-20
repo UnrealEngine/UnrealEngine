@@ -29,6 +29,8 @@ public:
 		SLATE_EVENT(FOnMediaSourceSelected, OnMediaSourceSelected)
 		/** Optional extra widget appended after the media profile button in the custom content slot. */
 		SLATE_NAMED_SLOT(FArguments, AdditionalContent)
+		/** Indicates that the additional content should be placed before the media button instead of after */
+		SLATE_ARGUMENT(bool, AdditionalContentBeforeMediaButton)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */

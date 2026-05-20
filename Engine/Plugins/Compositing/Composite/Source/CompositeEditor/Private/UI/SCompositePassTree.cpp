@@ -19,6 +19,7 @@
 #include "Layers/CompositeLayerPlate.h"
 #include "Misc/StringOutputDevice.h"
 #include "Passes/CompositePassDistortion.h"
+#include "Passes/CompositePassMasking.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -370,6 +371,25 @@ private:
 					InClass->GetName().StartsWith(TEXT("REINST_"));
 			};
 		
+		// Sort name overrides to allow some control over how passes are sorted
+		static TMap<UClass*, FText> SortNameOverrides =
+		{
+			// Ultimatte masking pass should display just below regular masking pass in sort order, so override its sort name to "Masking|Ultimatte Masking"
+			{
+				UCompositePassUltimatteMasking::StaticClass(),
+				FText::Format(FText::FromString(TEXT("{0}|{1}")), UCompositePassMasking::StaticClass()->GetDisplayNameText(), UCompositePassUltimatteMasking::StaticClass()->GetDisplayNameText())
+			}
+		};
+		
+		// Sort the types alphabetically based on their display name
+		BasePassTypes.Sort([](const UClass& InClassA, const UClass& InClassB)
+		{
+			FText ADisplayName = SortNameOverrides.Contains(&InClassA) ? SortNameOverrides[&InClassA] : InClassA.GetDisplayNameText();
+			FText BDisplayName = SortNameOverrides.Contains(&InClassB) ? SortNameOverrides[&InClassB] : InClassB.GetDisplayNameText();
+
+			return ADisplayName.CompareToCaseIgnored(BDisplayName) < 0;
+		});
+
 		// Add the native child classes of UCompositePassBase to the menu first
 		for (const UClass* BasePassType : BasePassTypes)
 		{
