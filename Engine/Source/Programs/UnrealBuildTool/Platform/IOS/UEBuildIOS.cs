@@ -373,6 +373,8 @@ namespace UnrealBuildTool
 						return "17.0";
 					case "IOS_18":
 						return "18.0";
+					case "IOS_26":
+						return "26.0";
 					case "IOS_Minimum":
 					default:
 						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_", StringComparison.Ordinal))

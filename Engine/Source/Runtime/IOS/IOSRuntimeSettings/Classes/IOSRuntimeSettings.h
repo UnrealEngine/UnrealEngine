@@ -34,6 +34,8 @@ UENUM()
     IOS_15 = 15 UMETA(DisplayName = "15.0"),
     IOS_16 = 16 UMETA(DisplayName = "16.0"),
     IOS_17 = 17 UMETA(DisplayName = "17.0"),
+    IOS_18 = 18 UMETA(DisplayName = "18.0"),
+    IOS_26 = 26 UMETA(DisplayName = "26.0"),
 };
 
 // https://support.apple.com/en-ca/HT205073
