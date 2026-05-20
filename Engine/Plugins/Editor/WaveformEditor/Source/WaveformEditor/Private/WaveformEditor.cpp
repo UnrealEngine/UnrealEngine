@@ -10,6 +10,7 @@
 #include "EditorReimportHandler.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Containers/Ticker.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyEditorModule.h"
 #include "Sound/SoundWave.h"
@@ -200,6 +201,11 @@ bool FWaveformEditor::CloseWindow(EAssetEditorCloseReason InCloseReason)
 
 FWaveformEditor::~FWaveformEditor()
 {
+	// Cancel any in-flight deferred render tick — its lambda holds a weak ptr to this editor so it would otherwise still fire and operate on an object that's mid-destruction.
+	bDeferredRenderUpdatePending = false;
+	FTSTicker::GetCoreTicker().RemoveTicker(DeferredRenderTickerHandle);
+	DeferredRenderTickerHandle.Reset();
+
 	if (ChangeCuePointOriginNotificationItem.IsValid())
 	{
 		ChangeCuePointOriginNotificationItem->Fadeout();
@@ -816,6 +822,7 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	//Update the content browser asset state to dirty
 	const EPropertyChangeType::Type ChangeType = bMarkDirty ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive;
 	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), ChangeType);
+
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
@@ -851,8 +858,37 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 void FWaveformEditor::UpdateRenderElements()
 {
 	check(SoundWave);
-	WaveformView.DataProvider->UpdateRenderElements();
-	TransformationChainConfig = SoundWave->UpdateTransformations();
+
+	// During interactive drag, coalesce heavy PCM regens onto a deferred ticker so GenerateSequenceDataInternal doesn't block every mouse-move event.
+	// The ticker reads the latest property values when it fires, so visual feedback remains correct.
+	if (!bDeferredRenderUpdatePending)
+	{
+		bDeferredRenderUpdatePending = true;
+		TWeakPtr<FWaveformEditor> WeakSelf = SharedThis(this);
+		constexpr float DeferredUpdateDelaySeconds = 0.f; // Wait a single tick, then execute
+
+		DeferredRenderTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakSelf](float /*DeltaTime*/) -> bool
+			{
+				if (TSharedPtr<FWaveformEditor> PinnedSelf = WeakSelf.Pin())
+				{
+					PinnedSelf->DeferredRenderTickerHandle = FTSTicker::FDelegateHandle();
+
+					// Bail out if the editor is tearing down its SoundWave (asset-delete path) or the view has gone away, the asset-teardown window can fire between schedule and tick.
+					if (!PinnedSelf->bDeferredRenderUpdatePending || PinnedSelf->bSoundWaveBeingDeleted || !IsValid(PinnedSelf->SoundWave) || !PinnedSelf->WaveformView.DataProvider.IsValid())
+					{
+						PinnedSelf->bDeferredRenderUpdatePending = false;
+						
+						return false;
+					}
+
+					PinnedSelf->WaveformView.DataProvider->UpdateRenderElements();
+					PinnedSelf->TransformationChainConfig = PinnedSelf->SoundWave->UpdateTransformations();
+					PinnedSelf->bDeferredRenderUpdatePending = false;
+				}
+
+				return false; // one-shot
+			}), DeferredUpdateDelaySeconds);
+	}
 }
 
 void FWaveformEditor::NotifySoundWavePostEditChangeProperty(const FName& PropertyName, const EPropertyChangeType::Type PropertyChangeType)
@@ -1800,17 +1836,17 @@ void FWaveformEditor::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)
 }
 
 void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged)
-{	
+{
 	TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* PropertyNode = PropertyThatChanged->GetActiveMemberNode();
 
 	if (!PropertyNode)
 	{
 		return;
 	}
-	
+
 	bool bIsTransformation = false;
 
-	do 
+	do
 	{
 		bIsTransformation |= PropertyNode->GetValue()->GetName() == TEXT("Transformations");
 		PropertyNode = PropertyNode->GetPrevNode();
@@ -1820,8 +1856,10 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	{
 		return;
 	}
-	
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+
+	const bool bIsInteractive = (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive);
+
+	if (bIsInteractive)
 	{
 		bIsInteractingWithTransformations = true;
 
@@ -1840,7 +1878,21 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	{
 		WaveformView.DataProvider->GenerateLayersChain();
 	}
-	WaveformView.DataProvider->UpdateRenderElements();
+
+	// Non-interactive changes (mouse-release ValueSet, programmatic edits) run immediately and supersede any pending deferred update.
+	if (bIsInteractive)
+	{
+		UpdateRenderElements();
+	}
+	else
+	{
+		// Immediate update supersedes any pending deferred regen, cancel the in-flight ticker so it doesn't fire a stale no-op next frame.
+		bDeferredRenderUpdatePending = false;
+		FTSTicker::GetCoreTicker().RemoveTicker(DeferredRenderTickerHandle);
+		DeferredRenderTickerHandle = FTSTicker::FDelegateHandle();
+		WaveformView.DataProvider->UpdateRenderElements();
+	}
+	
 	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
 
 	TWeakPtr<FWaveformEditor> WeakWaveformEditor = SharedThis(this);
@@ -1890,7 +1942,6 @@ void FWaveformEditor::UpdateTransportState()
 		{
 			PlaybackTimeBeforeTransformInteraction = 0;
 			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
-			UE_LOGF(LogTemp, Warning, "StartTime Reset");
 		}
 		const float StartTimeDifference = StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime;
 		const float AdjustedPlaybackTime = PlaybackTimeBeforeTransformInteraction + StartTimeDifference;
