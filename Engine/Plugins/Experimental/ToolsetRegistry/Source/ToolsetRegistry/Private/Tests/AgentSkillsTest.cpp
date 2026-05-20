@@ -20,7 +20,6 @@
 
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/AgentSkill.h"
-#include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 
@@ -47,9 +46,6 @@ void FAgentSkillSpec::Define()
 
 		FAgentSkillDetails Details;
 		Details.Instructions = DefaultInstructions;
-		Details.Toolsets.Add(
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(
-				UAgentSkillToolset::StaticClass()));
 		SkillPath = UAgentSkillToolset::CreateSkill(
 			MountPoint, FString(TEXT("Test")), DefaultDescription, Details);
 
@@ -79,9 +75,6 @@ void FAgentSkillSpec::Define()
 			"Created", AgentSkill->Description, DefaultDescription);
 		TestEqual(
 			"Created", AgentSkill->Instructions, DefaultInstructions);
-		TestEqual(
-			"Created", AgentSkill->Toolsets,
-			TArray<TSoftClassPtr<UToolsetDefinition>>({ UAgentSkillToolset::StaticClass() }));
 	});
 
 	It("Won't create when given bad folder paths", [this]()
@@ -114,9 +107,6 @@ void FAgentSkillSpec::Define()
 			"Created", AgentSkill->Description, FString(TEXT("Bish bosh")));
 		TestEqual(
 			"Created", AgentSkill->Instructions, FString(TEXT("Foo bar")));
-		TestEqual(
-			"Created", AgentSkill->Toolsets,
-			TArray<TSoftClassPtr<UToolsetDefinition>>({}));
 	});
 
 	It("Won't update when class does not exist", [this]()
@@ -171,21 +161,6 @@ void FAgentSkillSpec::Define()
 		TestEqual("Instructions unchanged", TransientSkill->Instructions, OriginalInstructions);
 	});
 
-	It("Won't update when given bad tools", [this]()
-	{
-		FAgentSkillDetails Details;
-		Details.Toolsets.Add(FString(TEXT("Does/Not/Exist_C")));
-		TestFalse("BadPath", UAgentSkillToolset::UpdateSkill(
-			SkillPath, FString(), Details));
-		TestEqual(
-			"Created", AgentSkill->Description, DefaultDescription);
-		TestEqual(
-			"Created", AgentSkill->Instructions, DefaultInstructions);
-		TestEqual(
-			"Created", AgentSkill->Toolsets,
-			TArray<TSoftClassPtr<UToolsetDefinition>>({ UAgentSkillToolset::StaticClass() }));
-	});
-
 	It("List skill summaries", [this]()
 	{
 		TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
@@ -220,10 +195,6 @@ void FAgentSkillSpec::Define()
 		if (Details)
 		{
 			TestEqual("Details", Details->Instructions, AgentSkill->Instructions);
-			TestEqual("Details", Details->Toolsets.Num(), AgentSkill->Toolsets.Num());
-			TestEqual("Details", Details->Toolsets[0],
-				UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(
-					AgentSkill->Toolsets[0].Get()));
 		}
 	});
 

@@ -17,7 +17,6 @@ public:
 	UDataflowGraphEditingSkill()
 	{
 		Description = TEXT("Skill for generating and editing Dataflow graphs (simulation / deformation nodes)");
-		Toolsets.Add(UDataflowAgentToolset::StaticClass());
 	}
 
 protected:
