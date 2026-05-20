@@ -50,6 +50,7 @@ namespace UE::MovieScene
 	{
 		FSkeletalMeshRestoreState SkeletalMeshRestoreState;
 		EAnimationMode::Type AnimationMode;
+		bool bAnimMixerPoseProducer = false;
 		void SetSkelMesh(USkeletalMeshComponent* InComponent)
 		{
 			SkeletalMeshRestoreState.SaveState(InComponent);
@@ -139,7 +140,7 @@ namespace UE::MovieScene
 
 	/** Preanimated storage that manages unbinding the rig from the target component */
 	struct FPreAnimatedControlRigStorage
-		: public TPreAnimatedStateStorage<FPreAnimatedControlRigTraits>
+		: public TPreAnimatedStateStorage_ObjectTraits<FPreAnimatedControlRigTraits>
 	{
 		static CONTROLRIG_API TAutoRegisterPreAnimatedStorageID<FPreAnimatedControlRigStorage> StorageID;
 	};

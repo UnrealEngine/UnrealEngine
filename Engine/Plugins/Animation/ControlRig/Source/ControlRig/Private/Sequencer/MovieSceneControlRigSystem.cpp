@@ -793,35 +793,40 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 {
 	if (UControlRig* ControlRig = Cast<UControlRig>(InObject.ResolveObjectPtr()))
 	{
-		ControlRig->Evaluate_AnyThread();
-
-		//unbind instances and reset animbp
-		FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
-
-		//do a tick and restore skel mesh
-		if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+		// When the anim mixer is the pose producer it owns the anim instance and skel-mesh restore,
+		// so skip the evaluate / sequencer-instance unbind / skel-mesh tick path.
+		if (!State.bAnimMixerPoseProducer)
 		{
-			// If the skel mesh comp owner has been removed from the world, no need to restore anything
-			if (SkeletalMeshComponent->IsRegistered())
-			{
-				// Restore pose after unbinding to force the restored pose
-				SkeletalMeshComponent->SetUpdateAnimationInEditor(true);
-				SkeletalMeshComponent->SetUpdateClothInEditor(true);
-				if (!SkeletalMeshComponent->IsPostEvaluatingAnimation())
-				{
-					SkeletalMeshComponent->TickAnimation(0.f, false);
-					SkeletalMeshComponent->RefreshBoneTransforms();
-					SkeletalMeshComponent->RefreshFollowerComponents();
-					SkeletalMeshComponent->UpdateComponentToWorld();
-					SkeletalMeshComponent->FinalizeBoneTransform();
-					SkeletalMeshComponent->MarkRenderTransformDirty();
-					SkeletalMeshComponent->MarkRenderDynamicDataDirty();
-				}
-				State.SkeletalMeshRestoreState.RestoreState();
+			ControlRig->Evaluate_AnyThread();
 
-				if (SkeletalMeshComponent->GetAnimationMode() != State.AnimationMode)
+			//unbind instances and reset animbp
+			FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
+
+			//do a tick and restore skel mesh
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			{
+				// If the skel mesh comp owner has been removed from the world, no need to restore anything
+				if (SkeletalMeshComponent->IsRegistered())
 				{
-					SkeletalMeshComponent->SetAnimationMode(State.AnimationMode);
+					// Restore pose after unbinding to force the restored pose
+					SkeletalMeshComponent->SetUpdateAnimationInEditor(true);
+					SkeletalMeshComponent->SetUpdateClothInEditor(true);
+					if (!SkeletalMeshComponent->IsPostEvaluatingAnimation())
+					{
+						SkeletalMeshComponent->TickAnimation(0.f, false);
+						SkeletalMeshComponent->RefreshBoneTransforms();
+						SkeletalMeshComponent->RefreshFollowerComponents();
+						SkeletalMeshComponent->UpdateComponentToWorld();
+						SkeletalMeshComponent->FinalizeBoneTransform();
+						SkeletalMeshComponent->MarkRenderTransformDirty();
+						SkeletalMeshComponent->MarkRenderDynamicDataDirty();
+					}
+					State.SkeletalMeshRestoreState.RestoreState();
+
+					if (SkeletalMeshComponent->GetAnimationMode() != State.AnimationMode)
+					{
+						SkeletalMeshComponent->SetAnimationMode(State.AnimationMode);
+					}
 				}
 			}
 		}
@@ -2183,16 +2188,13 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		return;
 	}
 
-	// The anim mixer handles restore state for binding to the skeletal mesh component
-	if (!bAnimMixerPoseProducer)
-	{
-		// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object
-		this->ControlRigStorage->BeginTrackingEntity(
-			EntityID,
-			bWantsRestoreState,
-			RootInstanceHandle,
-			ControlRig);
-	}
+	// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object.
+	// The anim-mixer case is differentiated inside RestorePreAnimatedValue via FPreAnimatedControlRigState::bAnimMixerPoseProducer.
+	this->ControlRigStorage->BeginTrackingEntity(
+		EntityID,
+		bWantsRestoreState,
+		RootInstanceHandle,
+		ControlRig);
 
 	if (!ControlRig->GetObjectBinding())
 	{
@@ -2238,12 +2240,16 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 
 	OutBaseData.WeakControlRig = ControlRig;
 
-	// The anim mixer handles restore state for binding to the skeletal mesh component
-	if (!bAnimMixerPoseProducer)
-	{
-		// Cache pre-animated value now that the control rig is bound to the correct object
-		this->ControlRigStorage->CachePreAnimatedValue(ControlRig);
-	}
+	// Cache pre-animated value now that the control rig is bound to the correct object.
+	// Stamp bAnimMixerPoseProducer onto the state so the restore path can branch the same way the init path did.
+	this->ControlRigStorage->CachePreAnimatedValue(
+		FCachePreAnimatedValueParams(), ControlRig,
+		[bAnimMixerPoseProducer](const FObjectKey& InObject)
+		{
+			FPreAnimatedControlRigState State = FPreAnimatedControlRigTraits::CachePreAnimatedValue(InObject);
+			State.bAnimMixerPoseProducer = bAnimMixerPoseProducer;
+			return State;
+		});
 
 	FBaseControlRigEvalData** ExistingData = OutBaseComponentTracker.Find(ControlRig);
 	if (ExistingData)
