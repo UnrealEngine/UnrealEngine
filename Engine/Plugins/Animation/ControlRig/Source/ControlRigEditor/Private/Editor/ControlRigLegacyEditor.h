@@ -89,6 +89,10 @@ public:
 	// BlueprintEditor interface
 	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return FControlRigBaseEditor::OnSpawnGraphNodeByShortcutImpl(InChord, InPosition, InGraph); }
 	virtual FReply OnSpawnGraphNodeByShortcutSuper(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return IControlRigLegacyEditor::OnSpawnGraphNodeByShortcut(InChord, InPosition, InGraph); }
+
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override { if (PreviewViewport.IsValid()) { PreviewViewport->AddOverlayWidget(InViewportOverlayWidget, ZOrder); } }
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override { if (PreviewViewport.IsValid()) { PreviewViewport->RemoveOverlayWidget(InViewportOverlayWidget); } }
 #if WITH_RIGVMLEGACYEDITOR
 	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
 	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
