@@ -1976,9 +1976,7 @@ void FHttpDispatcher::Stop()
 
 void FHttpDispatcher::Exit()
 {
-	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-	DBManager.UnbindToCVarSubscription(BandwidthManagerDelayedSetHandle);
+
 }
 
 void FHttpDispatcher::Tick()

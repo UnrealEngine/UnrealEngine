@@ -305,6 +305,7 @@ void FDownlinkBandwidthManager::UnbindToCVarSubscription(FDelegateHandle& Handle
 	if (Handle.IsValid())
 	{
 		CVarSubscriptionDelegate.Remove(Handle);
+		Handle.Reset();
 	}
 }
 
