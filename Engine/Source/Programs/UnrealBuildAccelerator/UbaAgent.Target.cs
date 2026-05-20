@@ -54,6 +54,7 @@ public class UbaAgentTarget : TargetRules
 		var BinariesFolder = Path.Combine("Binaries", Target.Platform.ToString(), "UnrealBuildAccelerator");
 
 		string BinaryName = null;
+		bool usingSanitizer = false;
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
@@ -70,6 +71,7 @@ public class UbaAgentTarget : TargetRules
 				"UBA_DETOURS_LIBRARY_ANSI=\"UbaDetours.dll\"",
 				"UBA_DETOURS_LIBRARY_LINUX=\"libUbaDetours.so\"",
 			});
+			usingSanitizer = Rules.WindowsPlatform.bEnableAddressSanitizer;
 		}
 		else
 		{
@@ -95,6 +97,7 @@ public class UbaAgentTarget : TargetRules
 				// Reason is because we don't want to leak operator new/delete to loaded dlls that link them weak
 				Rules.AdditionalLinkerArguments += " -Wl,--no-export-dynamic";
 			}
+			usingSanitizer = Rules.LinuxPlatform.bEnableAddressSanitizer || Rules.LinuxPlatform.bEnableThreadSanitizer;
 		}
 		else
 		{
@@ -139,7 +142,7 @@ public class UbaAgentTarget : TargetRules
 		int useMiMalloc = 0;
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || (!Rules.bShouldCompileAsDLL && Target.Platform.IsInGroup(UnrealPlatformGroup.Linux)))
 		{
-			if (Rules.bUsePCHFiles && !Rules.LinuxPlatform.bEnableThreadSanitizer && !Rules.LinuxPlatform.bEnableAddressSanitizer)
+			if (Rules.bUsePCHFiles && !usingSanitizer)
 			{
 				useMiMalloc = 1;
 			}
