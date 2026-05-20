@@ -126,7 +126,7 @@ namespace uba
 
 		StringBuffer<128> m_name;
 		StringBuffer<MaxPath> m_processWorkingDir;
-		u32 m_sessionId = 0;
+		u32 m_sessionId = ~0u;
 		u32 m_uiLanguage = 0;
 		u32 m_defaultPriorityClass;
 		Atomic<u32> m_maxIdleSeconds = ~0u;

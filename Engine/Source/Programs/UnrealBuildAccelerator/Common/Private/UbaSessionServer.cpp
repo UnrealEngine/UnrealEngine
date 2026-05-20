@@ -1044,7 +1044,7 @@ namespace uba
 		}
 		else if (clientVersion != SessionNetworkVersion)
 		{
-			m_logger.Warning(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting %s"), SessionNetworkVersion, clientVersion, name.data);
+			m_logger.Warning(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting %s (connection %u)"), SessionNetworkVersion, clientVersion, name.data, connectionInfo.GetId());
 			disconnectResponse.Appendf(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting..."), SessionNetworkVersion, clientVersion);
 		}
 
@@ -2213,7 +2213,7 @@ namespace uba
 		u32 sessionIndex = sessionId - 1;
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
 		if (sessionIndex >= m_clientSessions.size())
-			return m_logger.Error(TC("Got Pingmessage from connection using bad sessionid (%u/%llu)"), sessionIndex, m_clientSessions.size());
+			return m_logger.Warning(TC("Got PingMessage from connection %u using bad sessionid (%u/%llu)"), connectionInfo.GetId(), sessionIndex, m_clientSessions.size());
 		auto& session = *m_clientSessions[sessionIndex];
 		session.pingTime = pingTime;
 		session.lastPing = lastPing;
