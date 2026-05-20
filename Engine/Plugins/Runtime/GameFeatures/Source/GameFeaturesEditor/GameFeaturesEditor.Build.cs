@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"PropertyEditor",
 					"SharedSettingsWidgets",
+					"SourceControl",
 					"Json"
 				}
 			);

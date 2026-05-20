@@ -405,7 +405,12 @@ FString UPluginToolset::CreatePlugin(
 		return FString();
 	}
 
-	Template->OnPluginCreated(NewPlugin);
+	FText TemplateError;
+	Template->OnPluginCreated(NewPlugin, TemplateError);
+	if (!TemplateError.IsEmpty())
+	{
+		UE::PluginToolset::Private::RaiseError(TemplateError.ToString());
+	}
 	return NewPlugin->GetDescriptorFileName();
 }
 

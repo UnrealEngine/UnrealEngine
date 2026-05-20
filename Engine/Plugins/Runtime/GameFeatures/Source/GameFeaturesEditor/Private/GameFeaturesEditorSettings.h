@@ -58,6 +58,24 @@ struct FPluginTemplateData
 	UPROPERTY(config, EditAnywhere, Category = Plugins)
 	FString PostCreatePythonScriptArguments;
 
+	/** Names of existing plugins that should gain a reference to the newly created plugin.
+	 *  Each listed plugin's .uplugin is rewritten (via IPlugin::UpdateDescriptor) to add a
+	 *  reference (bEnabled / bOptional controlled by the two flags below) to the new plugin.
+	 *  The .uplugin is checked out via source control first when SCC is enabled. */
+	UPROPERTY(config, EditAnywhere, Category = PluginTemplate)
+	TArray<FString> DefaultParentPlugins;
+
+	/** When DefaultParentPlugins adds a reference, bEnabled value to write on the reference.
+	 *  Defaults to true (the common case). */
+	UPROPERTY(config, EditAnywhere, Category = PluginTemplate)
+	bool bDefaultParentReferenceEnabled = true;
+
+	/** When DefaultParentPlugins adds a reference, bOptional value to write on the reference.
+	 *  Defaults to false. Set to true for "root-style" parent plugins that are intentionally a
+	 *  loose container of members — matches the pattern used by the existing Root GFP setup. */
+	UPROPERTY(config, EditAnywhere, Category = PluginTemplate)
+	bool bDefaultParentReferenceOptional = false;
+
 };
 
 
@@ -70,4 +88,9 @@ public:
 	// Array of Plugin templates. Allows projects to specify reusable plugin templates for the plugin creation wizard.
 	UPROPERTY(config, EditAnywhere, Category = Plugins)
 	TArray<FPluginTemplateData> PluginTemplates;
+
+	/** When a plugin is added via DefaultParentPlugins, also alpha-sort the parent's Plugins[]
+	 *  array by name. Off by default to preserve hand-authored ordering of plugin references. */
+	UPROPERTY(config, EditAnywhere, Category = Plugins)
+	bool bSortParentPluginReferencesOnAdd = false;
 };

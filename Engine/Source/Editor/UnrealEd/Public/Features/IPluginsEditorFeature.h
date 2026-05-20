@@ -54,7 +54,16 @@ struct FPluginTemplateDescription
 	/** Called just before the plugin is created */
 	virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) {}
 
-	/** Called after the plugin has been created */
+	/** Called after the plugin has been created. Templates may report a non-fatal failure via
+	 *  OutError; the caller chooses how to surface it. */
+	virtual void OnPluginCreated(TSharedPtr<IPlugin> NewPlugin, FText& OutError) 
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnPluginCreated(NewPlugin);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.8, "Override the OnPluginCreated(TSharedPtr<IPlugin>, FText&) overload instead.")
 	virtual void OnPluginCreated(TSharedPtr<IPlugin> NewPlugin) {}
 
 	/** Called to perform *additional* path validation when the path is modified (the bCanBePlacedInEngine validation will have already occurred and passed by this point) */

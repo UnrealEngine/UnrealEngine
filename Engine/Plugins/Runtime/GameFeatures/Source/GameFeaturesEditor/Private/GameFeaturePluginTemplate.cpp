@@ -2,21 +2,31 @@
 
 #include "GameFeaturePluginTemplate.h"
 
+#include "Algo/Sort.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
+#include "GameFeaturesEditorSettings.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "HAL/FileManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlOperation.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "Interfaces/IPluginManager.h"
+#include "Internationalization/Text.h"
 #include "Misc/Paths.h"
+#include "PluginDescriptor.h"
+#include "PluginReferenceDescriptor.h"
+#include "SourceControlOperations.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "GameFeatures"
 
-FGameFeaturePluginTemplateDescription::FGameFeaturePluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, FString InDefaultSubfolder, FString InDefaultPluginName, TSubclassOf<UGameFeatureData> GameFeatureDataClassOverride, FString GameFeatureDataNameOverride, EPluginEnabledByDefault InEnabledByDefault, FString InPostCreatePythonScriptPath, FString InPostCreatePythonScriptArguments)
+FGameFeaturePluginTemplateDescription::FGameFeaturePluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, FString InDefaultSubfolder, FString InDefaultPluginName, TSubclassOf<UGameFeatureData> GameFeatureDataClassOverride, FString GameFeatureDataNameOverride, EPluginEnabledByDefault InEnabledByDefault, FString InPostCreatePythonScriptPath, FString InPostCreatePythonScriptArguments, TArray<FString> InDefaultParentPlugins, bool bInDefaultParentReferenceEnabled, bool bInDefaultParentReferenceOptional)
 	: FPluginTemplateDescription(InName, InDescription, InOnDiskPath, /*bCanContainContent=*/ true, EHostType::Runtime, ELoadingPhase::Default, /*InSupportsContentOnlyProjects=*/ true, InPostCreatePythonScriptPath, InPostCreatePythonScriptArguments)
 {
 	SortPriority = 10;
@@ -26,6 +36,108 @@ FGameFeaturePluginTemplateDescription::FGameFeaturePluginTemplateDescription(FTe
 	GameFeatureDataName = !GameFeatureDataNameOverride.IsEmpty() ? GameFeatureDataNameOverride : FString();
 	GameFeatureDataClass = GameFeatureDataClassOverride != nullptr ? GameFeatureDataClassOverride : TSubclassOf<UGameFeatureData>(UGameFeatureData::StaticClass());
 	PluginEnabledByDefault = InEnabledByDefault;
+	DefaultParentPlugins = MoveTemp(InDefaultParentPlugins);
+	bDefaultParentReferenceEnabled = bInDefaultParentReferenceEnabled;
+	bDefaultParentReferenceOptional = bInDefaultParentReferenceOptional;
+}
+
+namespace UE::GameFeatures::Private
+{
+	// Adds NewPlugin as a Plugins[] reference to each of ParentPluginNames. Idempotent: a parent
+	// already referencing NewPlugin is skipped. Self-references and empty entries are skipped with
+	// a warning log (template config is bad). Per-parent failures are accumulated into OutFailures.
+	static void AddPluginToParentDescriptors(
+		const TSharedRef<IPlugin>& NewPlugin,
+		const TArray<FString>& ParentPluginNames,
+		bool bReferenceEnabled,
+		bool bReferenceOptional,
+		bool bSortReferencesOnAdd,
+		TArray<FText>& OutFailures)
+	{
+		const FString& NewPluginName = NewPlugin->GetName();
+
+		ISourceControlModule& SCCModule = ISourceControlModule::Get();
+		const bool bSourceControlEnabled = SCCModule.IsEnabled();
+
+		for (const FString& ParentName : ParentPluginNames)
+		{
+			// Plugin names are case-insensitive throughout UE (IPluginManager::FindPlugin,
+			// .uplugin filename matching), so this guard must match that semantics — otherwise
+			// a different-cased entry would slip past and resolve back to the new plugin.
+			if (ParentName.IsEmpty())
+			{
+				UE_LOG(LogGameFeatures, Warning,
+					TEXT("DefaultParentPlugins for plugin '%s' contains an empty entry — skipping. Check the template config."),
+					*NewPluginName);
+				continue;
+			}
+			if (ParentName.Equals(NewPluginName, ESearchCase::IgnoreCase))
+			{
+				UE_LOG(LogGameFeatures, Warning,
+					TEXT("DefaultParentPlugins for plugin '%s' contains a self-reference — skipping. Check the template config."),
+					*NewPluginName);
+				continue;
+			}
+
+			TSharedPtr<IPlugin> ParentPlugin = IPluginManager::Get().FindPlugin(ParentName);
+			if (!ParentPlugin.IsValid())
+			{
+				OutFailures.Add(FText::Format(
+					LOCTEXT("ParentPluginNotFound", "Parent plugin '{0}' was not found."),
+					FText::FromString(ParentName)));
+				continue;
+			}
+
+			FPluginDescriptor NewDescriptor = ParentPlugin->GetDescriptor();
+
+			// Idempotency: skip if the parent already references the new plugin (case-insensitive
+			// to match how plugin names are looked up elsewhere).
+			const bool bAlreadyReferenced = NewDescriptor.Plugins.ContainsByPredicate(
+				[&NewPluginName](const FPluginReferenceDescriptor& Reference)
+				{
+					return Reference.Name.Equals(NewPluginName, ESearchCase::IgnoreCase);
+				});
+			if (bAlreadyReferenced)
+			{
+				continue;
+			}
+
+			FPluginReferenceDescriptor NewReference(NewPluginName);
+			NewReference.bEnabled = bReferenceEnabled;
+			NewReference.bOptional = bReferenceOptional;
+			NewDescriptor.Plugins.Add(MoveTemp(NewReference));
+
+			if (bSortReferencesOnAdd)
+			{
+				Algo::Sort(NewDescriptor.Plugins,
+					[](const FPluginReferenceDescriptor& A, const FPluginReferenceDescriptor& B)
+					{
+						return A.Name < B.Name;
+					});
+			}
+
+			if (bSourceControlEnabled)
+			{
+				ISourceControlProvider& Provider = SCCModule.GetProvider();
+				const FString& DescriptorFileName = ParentPlugin->GetDescriptorFileName();
+				TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> State =
+					Provider.GetState(DescriptorFileName, EStateCacheUsage::ForceUpdate);
+				if (State.IsValid() && State->CanCheckout())
+				{
+					Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), DescriptorFileName);
+				}
+			}
+
+			FText FailReason;
+			if (!ParentPlugin->UpdateDescriptor(NewDescriptor, FailReason))
+			{
+				OutFailures.Add(FText::Format(
+					LOCTEXT("ParentPluginUpdateFailed", "Failed to update parent plugin '{0}': {1}"),
+					FText::FromString(ParentName),
+					FailReason));
+			}
+		}
+	}
 }
 
 bool FGameFeaturePluginTemplateDescription::ValidatePathForPlugin(const FString& ProposedAbsolutePluginPath, FText& OutErrorMessage)
@@ -79,8 +191,33 @@ void FGameFeaturePluginTemplateDescription::CustomizeDescriptorBeforeCreation(FP
 	}
 }
 
-void FGameFeaturePluginTemplateDescription::OnPluginCreated(TSharedPtr<IPlugin> NewPlugin)
+void FGameFeaturePluginTemplateDescription::OnPluginCreated(TSharedPtr<IPlugin> NewPlugin, FText& OutError)
 {
+	// Add the new plugin as a reference on each configured parent plugin first, while the work
+	// is still synchronous — so OutError reflects any parent-update failures. The subsequent
+	// LoadBuiltInGameFeaturePlugin call kicks off async work and its result is not surfaced here.
+	if (NewPlugin.IsValid() && !DefaultParentPlugins.IsEmpty())
+	{
+		const bool bSortOnAdd = GetDefault<UGameFeaturesEditorSettings>()->bSortParentPluginReferencesOnAdd;
+
+		TArray<FText> Failures;
+		UE::GameFeatures::Private::AddPluginToParentDescriptors(
+			NewPlugin.ToSharedRef(),
+			DefaultParentPlugins,
+			bDefaultParentReferenceEnabled,
+			bDefaultParentReferenceOptional,
+			bSortOnAdd,
+			Failures);
+
+		if (!Failures.IsEmpty())
+		{
+			OutError = FText::Format(
+				LOCTEXT("DefaultParentPluginsFailed", "Failed to add '{0}' to one or more parent plugins:\n{1}"),
+				FText::FromString(NewPlugin->GetName()),
+				FText::Join(FText::FromString(TEXT("\n")), Failures));
+		}
+	}
+
 	// If the template includes an existing game feature data, do not create a new one.
 	TArray<FAssetData> ObjectList;
 	FARFilter AssetFilter;

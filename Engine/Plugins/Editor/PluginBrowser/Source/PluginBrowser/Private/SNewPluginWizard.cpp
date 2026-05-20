@@ -737,8 +737,14 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 
 	if (bSucceeded)
 	{
-		// Let the template create additional assets / modify state after creation
-		Template->OnPluginCreated(NewPlugin);
+		// Let the template create additional assets / modify state after creation.
+		// Non-fatal failures (e.g. parent-plugin updates) surface via the FText overload.
+		FText TemplateError;
+		Template->OnPluginCreated(NewPlugin, TemplateError);
+		if (!TemplateError.IsEmpty())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, TemplateError);
+		}
 
 		// Notify that a new plugin has been created
 		FPluginBrowserModule& PluginBrowserModule = FPluginBrowserModule::Get();
