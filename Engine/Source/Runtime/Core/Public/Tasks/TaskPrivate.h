@@ -199,11 +199,7 @@ namespace UE::Tasks
 				CaptureInheritedContext();
 			}
 
-			virtual ~FTaskBase()
-			{
-				check(IsCompleted());
-				TaskTrace::Destroyed(GetTraceId());
-			}
+			CORE_API virtual ~FTaskBase();
 
 			virtual void ExecuteTask() = 0;
 
