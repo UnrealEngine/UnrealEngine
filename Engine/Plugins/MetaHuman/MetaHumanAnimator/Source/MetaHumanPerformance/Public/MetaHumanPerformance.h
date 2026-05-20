@@ -346,6 +346,11 @@ public:
 					  EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float BodyTrackingConfidence = 0.5f;
 
+	/* Flag indicating if foot-locking should be enabled for the body solver */
+	UPROPERTY(EditAnywhere, DisplayName = "Enable Foot-Locking", Category = "Processing Parameters",
+		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	bool bEnableFootLocking = true;
+
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
 	UPROPERTY(EditAnywhere, DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters", 
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))

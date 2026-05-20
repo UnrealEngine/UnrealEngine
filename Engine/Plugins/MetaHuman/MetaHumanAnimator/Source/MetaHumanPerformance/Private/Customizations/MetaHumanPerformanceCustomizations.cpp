@@ -524,6 +524,9 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			BodyHeightRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return !Performance->bAutoBodyHeight; }), {});
 			BodyHeightRow.EditConditionHides(false);
 
+			BodyTrackingGroup.AddPropertyRow(
+				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking)));
+
 			IDetailGroup& BodyAdvancedGroup = BodyTrackingGroup.AddGroup(
 				TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
 
@@ -532,6 +535,8 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 			BodyAdvancedGroup.AddPropertyRow(
 				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence)));
+
+
 		}
 	}
 	else
