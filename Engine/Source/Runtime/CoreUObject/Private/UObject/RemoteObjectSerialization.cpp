@@ -1270,14 +1270,14 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	int32 Version = 0;
-	int64 HeaderOffset = 0;
+	int32 HeaderOffset = 0;
 
-	int64 OffsetOfHeaderOffset = 0;
+	int32 OffsetOfHeaderOffset = 0;
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("Header"));
 		Ar << Version;
 		Ar << RequestedObjectId;
-		OffsetOfHeaderOffset = Ar.Tell();
+		OffsetOfHeaderOffset = IntCastChecked<int32>(Ar.Tell());
 		Ar << HeaderOffset;
 	}
 
@@ -1297,7 +1297,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 			FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
 			OutObjects.Add(ObjectToSerialize);
 
-			SerializedHeader.StartOffset = Ar.Tell();
+			SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
 
 			Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
 		}
@@ -1311,7 +1311,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
 
-	HeaderOffset = Ar.Tell();
+	HeaderOffset = IntCastChecked<int32>(Ar.Tell());
 	Ar.Seek(OffsetOfHeaderOffset);
 	Ar << HeaderOffset;
 	Ar.Seek(HeaderOffset);
@@ -1420,7 +1420,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 
 	int32 Version = 0;
 	FRemoteObjectId RequestedObjectId;
-	int64 HeaderOffset = 0;
+	int32 HeaderOffset = 0;
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<UObject*> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
@@ -1438,7 +1438,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		Ar << HeaderOffset;
 	}
 
-	const int64 ObjectDataOffset = Ar.Tell();
+	const int32 ObjectDataOffset = IntCastChecked<int32>(Ar.Tell());
 
 	Ar.Seek(HeaderOffset);
 	{

@@ -32,7 +32,7 @@ namespace UE::RemoteObject::Serialization
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
 		int32 InternalFlags = 0;
-		int64 StartOffset = 0;
+		int32 StartOffset = 0;
 
 		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
 		int32 SerialNumber = 0;
