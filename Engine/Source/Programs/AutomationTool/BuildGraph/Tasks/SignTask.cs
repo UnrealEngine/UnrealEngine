@@ -37,6 +37,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Parallel { get; set; }
+
+		/// <summary>
+		/// If false, the new signature will be appended to any existing signatures already on the file.
+		/// If true, any existing signatures will be removed and replaced by the new signature.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool ReplaceExistingSignatures { get; set; }
 	}
 
 	/// <summary>
@@ -71,7 +78,7 @@ namespace AutomationTool.Tasks
 			FileReference[] files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet).OrderBy(x => x.FullName).ToArray();
 
 			// Sign all the files
-			CodeSign.SignMultipleIfEXEOrDLL(job.OwnerCommand, (files.Select(x => x.FullName).ToList()), Description: _parameters.Description, _parameters.Parallel);
+			CodeSign.SignMultipleIfEXEOrDLL(job.OwnerCommand, (files.Select(x => x.FullName).ToList()), Description: _parameters.Description, _parameters.Parallel, _parameters.ReplaceExistingSignatures);
 
 			// Apply the optional tag to the build products
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))

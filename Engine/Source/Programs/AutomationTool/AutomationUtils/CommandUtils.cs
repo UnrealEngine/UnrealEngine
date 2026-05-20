@@ -3095,7 +3095,7 @@ namespace AutomationTool
 				}
 				else if (SignatureType == SignatureType.SHA256)
 				{
-					CommandLine.Append($"sign{SpecificStoreArg} /a /fd sha256 /td sha256 /as /n \"{SigningIdentity}\" {DescriptionArg}");
+					CommandLine.Append($"sign{SpecificStoreArg} /a /fd sha256 /td sha256 /n \"{SigningIdentity}\" {MultipleSignatureArg} {DescriptionArg}");
 				}
 				else
 				{
@@ -3453,8 +3453,9 @@ namespace AutomationTool
 		/// <param name="Command"></param>
 		/// <param name="Files">List of files to sign</param>
 		/// <param name="Description"></param>
-		/// <param name="bRunInParallel">Run the sign operation in paralle, Windows only</param>
-		public static void SignMultipleIfEXEOrDLL(BuildCommand Command, IEnumerable<string> Files, string Description = null, bool bRunInParallel = false)
+		/// <param name="bRunInParallel">Run the sign operation in parallel, Windows only</param>
+		/// <param name="bReplaceExistingSignatures">Replace any existing signatures instead of appending to them, Windows only</param>
+		public static void SignMultipleIfEXEOrDLL(BuildCommand Command, IEnumerable<string> Files, string Description = null, bool bRunInParallel = false, bool bReplaceExistingSignatures = false)
 		{
 			if (!Command.ParseParam("NoSign"))
 			{
@@ -3474,7 +3475,7 @@ namespace AutomationTool
 					{
 						FilesToSign.Add(new FileReference(File));
 					}
-					SignMultipleFilesIfEXEOrDLL(FilesToSign, Description: Description, bRunInParallel: bRunInParallel);
+					SignMultipleFilesIfEXEOrDLL(FilesToSign, Description: Description, bRunInParallel: bRunInParallel, bReplaceExistingSignatures: bReplaceExistingSignatures);
 				}
 			}
 			else
@@ -3483,7 +3484,7 @@ namespace AutomationTool
 			}
 		}
 
-		public static void SignMultipleFilesIfEXEOrDLL(List<FileReference> Files, bool bIgnoreExtension = false, string Description = null, bool bRunInParallel = false)
+		public static void SignMultipleFilesIfEXEOrDLL(List<FileReference> Files, bool bIgnoreExtension = false, string Description = null, bool bRunInParallel = false, bool bReplaceExistingSignatures = false)
 		{
 			if (!OperatingSystem.IsWindows())
 			{
@@ -3529,7 +3530,7 @@ namespace AutomationTool
 			}
 			else
 			{
-				CodeSignWindows.Sign(FinalFiles, CodeSignWindows.SignatureType.SHA256, Description: Description, RunInParallel: bRunInParallel);
+				CodeSignWindows.Sign(FinalFiles, CodeSignWindows.SignatureType.SHA256, AllowMultipleSignatures: !bReplaceExistingSignatures, Description: Description, RunInParallel: bRunInParallel);
 			}
 
 		}
