@@ -300,7 +300,7 @@ ReturnType FSubcommand_AssetRegistry::Execute1(FSQLitePreparedStatement& Stateme
 
 	ReturnType ReturnValue = {};
 	bool bExecuted = false;
-	const bool bSuccess = Statement.Execute([&](const FSQLitePreparedStatement& Stmt)
+	const bool bSuccess = 0 != Statement.Execute([&](const FSQLitePreparedStatement& Stmt)
 	{
 		bExecuted = true;
 		Stmt.GetColumnValueByIndex(0, ReturnValue);
