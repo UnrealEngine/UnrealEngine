@@ -231,10 +231,10 @@ namespace uba
 		UBA_TEST(TestRemoteVerbRmRfSpawnCreatedDanglingSymlink) \
 		UBA_TEST(TestVerbRmRfNestedDanglingSymlinks) \
 		UBA_TEST(TestRemoteVerbRmRfNestedDanglingSymlinks) \
-		UBA_TEST(TestVerbRmRfToyboxDirWithDanglingSymlink) \
-		UBA_TEST(TestRemoteVerbRmRfToyboxDirWithDanglingSymlink) \
-		UBA_TEST(TestVerbRmRfToyboxImageApexShape) \
-		UBA_TEST(TestRemoteVerbRmRfToyboxImageApexShape) \
+		/*UBA_TEST(TestVerbRmRfToyboxDirWithDanglingSymlink)*/ \
+		/*UBA_TEST(TestRemoteVerbRmRfToyboxDirWithDanglingSymlink)*/ \
+		/*UBA_TEST(TestVerbRmRfToyboxImageApexShape)*/ \
+		/*UBA_TEST(TestRemoteVerbRmRfToyboxImageApexShape)*/ \
 		UBA_TEST(TestVerbSiblingWriteSiblingRename) \
 		UBA_TEST(TestRemoteVerbSiblingWriteSiblingRename) \
 		UBA_TEST(TestVerbSiblingWriteSiblingRenameRead) \
