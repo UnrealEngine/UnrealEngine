@@ -65,9 +65,9 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
 
     useEffect(() => {
         // query phase data
-        if (!handler.queryLoading) {
+        if (!handler.queryLoading && !!phase.testSession) {
             setLoadingPhaseSession(true);
-            handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
+            handler.queryPhaseSessions([phase], phase.testSession.streamId).then(() => {
                 if (!comparisonContext.isEnable) {
                     // if no phase session associated with this phase in history, it should be a preflight.
                     // we are going to prefill the commitId in the comparison context with the preflight base commit id.
