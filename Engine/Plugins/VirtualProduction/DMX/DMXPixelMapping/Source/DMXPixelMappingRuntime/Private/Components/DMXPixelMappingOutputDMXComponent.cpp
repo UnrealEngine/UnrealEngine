@@ -10,8 +10,10 @@ FLinearColor UDMXPixelMappingOutputDMXComponent::GetEditorColor() const
 {
 	if (bUsePatchColor)
 	{
-		const UDMXEntityFixturePatch* FixturePatch = FixturePatchRef.GetFixturePatch();
-		return FixturePatch->EditorColor;
+		if (const UDMXEntityFixturePatch* FixturePatch = FixturePatchRef.GetFixturePatch())
+		{
+			return FixturePatch->EditorColor;
+		}
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
