@@ -144,10 +144,18 @@ namespace UE::MediaProfile::Private
 
 	void CreateNewMediaProfile()
 	{
-		// When configured for transient profiles (e.g. in Live Link Hub), create a transient
-		// in-memory profile directly instead of prompting to save a .uasset.
+		// When configured for transient profiles (e.g. in Live Link Hub), use the existing
+		// transient profile if one is active, otherwise create a new one. This avoids
+		// duplicating transient objects when the user clicks "Create Media Profile" repeatedly.
 		if (ShouldUseTransientProfile())
 		{
+			UMediaProfile* ExistingProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+			if (ExistingProfile && ExistingProfile->GetPackage() == GetTransientPackage())
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ExistingProfile);
+				return;
+			}
+
 			UMediaProfile* TransientProfile = NewObject<UMediaProfile>(GetTransientPackage());
 			IMediaProfileManager::Get().SetCurrentMediaProfile(TransientProfile);
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TransientProfile);
@@ -265,11 +273,14 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu()
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, IMediaProfileEditorModule::Get().GetMediaProfileMenuExtender());
 
+	const bool bTransientMode = Private::ShouldUseTransientProfile();
+
 	MenuBuilder.BeginSection("NewMediaProfile", LOCTEXT("NewMediaProfileSection", "New"));
 	{
+		// In transient mode the button opens the existing profile; in normal mode it creates a new .uasset.
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CreateMenuLabel", "Create Media Profile"),
-			LOCTEXT("CreateMenuTooltip", "Create a new Media Profile asset."),
+			bTransientMode ? LOCTEXT("OpenMediaProfileLabel", "Open Media Profile") : LOCTEXT("CreateMenuLabel", "Create Media Profile"),
+			bTransientMode ? LOCTEXT("OpenMediaProfileTooltip", "Open the Media Profile editor.") : LOCTEXT("CreateMenuTooltip", "Create a new Media Profile asset."),
 			FSlateIcon(FMediaProfileEditorStyle::Get().GetStyleSetName(), TEXT("ClassIcon.MediaProfile")),
 			FUIAction(
 				FExecuteAction::CreateStatic(&Private::CreateNewMediaProfile)
@@ -278,35 +289,39 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu()
 	}
 	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection("MediaProfile", LOCTEXT("MediaProfileSection", "Media Profile"));
+	// The asset browser section is only useful when profiles are saved to disk.
+	if (!bTransientMode)
 	{
-		UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	
-		MenuBuilder.AddSubMenu(
-			TAttribute<FText>::CreateLambda([]
-			{
-				if (UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+		MenuBuilder.BeginSection("MediaProfile", LOCTEXT("MediaProfileSection", "Media Profile"));
+		{
+			UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		
+			MenuBuilder.AddSubMenu(
+				TAttribute<FText>::CreateLambda([]
 				{
-					return FText::FromName(Profile->GetFName());
-				}
-				
-				return LOCTEXT("SelectMenuLabel", "Select a Media Profile");
-			}),
-			LOCTEXT("SelectMenuTooltip", "Select the current profile for this editor."),
-			FNewMenuDelegate::CreateStatic(&Private::GenerateExistingMediaProfilesSubMenu),
-			FUIAction(
-				FExecuteAction(),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([]
-				{
-					return IMediaProfileManager::Get().GetCurrentMediaProfile() != nullptr;
-				})
-			),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
+					if (UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+					{
+						return FText::FromName(Profile->GetFName());
+					}
+					
+					return LOCTEXT("SelectMenuLabel", "Select a Media Profile");
+				}),
+				LOCTEXT("SelectMenuTooltip", "Select the current profile for this editor."),
+				FNewMenuDelegate::CreateStatic(&Private::GenerateExistingMediaProfilesSubMenu),
+				FUIAction(
+					FExecuteAction(),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([]
+					{
+						return IMediaProfileManager::Get().GetCurrentMediaProfile() != nullptr;
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton
+			);
+		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }

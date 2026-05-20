@@ -27,6 +27,14 @@ FLiveLinkHubMediaProfileHandler::FLiveLinkHubMediaProfileHandler()
 	// (e.g. MediaProfileMenus) and ensure they have default timing instances.
 	MediaProfileChangedHandle = IMediaProfileManager::Get().OnMediaProfileChanged().AddRaw(
 		this, &FLiveLinkHubMediaProfileHandler::OnMediaProfileChanged);
+
+	// Create and apply a default transient profile immediately so that TC/genlock
+	// are registered with GEngine even if the user never opens the Media Profile tab.
+	// OnExtraDataSessionLoaded will replace this with saved state when a config is loaded.
+	UMediaProfile* DefaultProfile = CreateTransientMediaProfile();
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(DefaultProfile->NumMediaSources(), false);
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(DefaultProfile->NumMediaOutputs(), false);
+	IMediaProfileManager::Get().SetCurrentMediaProfile(DefaultProfile);
 }
 
 FLiveLinkHubMediaProfileHandler::~FLiveLinkHubMediaProfileHandler()
@@ -148,8 +156,8 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 
 	if (!InExtraData)
 	{
-		// New/empty session - no media profile to restore.
-		bEditorWasOpenBeforeClear = false;
+		// Recreate a default profile to maintain the invariant that one always exists.
+		RestoreDefaultProfile();
 		return;
 	}
 
@@ -158,7 +166,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 
 	if (!MediaProfileData)
 	{
-		bEditorWasOpenBeforeClear = false;
+		RestoreDefaultProfile();
 		return;
 	}
 
@@ -166,9 +174,10 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 
 	// Only restore if the preset has any meaningful content.
 	if (Preset.MediaSources.Num() == 0 && Preset.MediaOutputs.Num() == 0
-		&& !Preset.TimecodeProvider && !Preset.CustomTimeStep)
+		&& !Preset.TimecodeProvider && !Preset.CustomTimeStep
+		&& !Preset.bOverrideTimecodeProvider && !Preset.bOverrideCustomTimeStep)
 	{
-		bEditorWasOpenBeforeClear = false;
+		RestoreDefaultProfile();
 		return;
 	}
 
@@ -258,6 +267,16 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 	}
 }
 
+void FLiveLinkHubMediaProfileHandler::RestoreDefaultProfile()
+{
+	// No saved profile to restore. Recreate a fresh default so that a transient profile
+	// always exists and TC/genlock settings remain applied.
+	UMediaProfile* DefaultProfile = CreateTransientMediaProfile();
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(DefaultProfile->NumMediaSources(), false);
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(DefaultProfile->NumMediaOutputs(), false);
+	IMediaProfileManager::Get().SetCurrentMediaProfile(DefaultProfile);
+}
+
 void FLiveLinkHubMediaProfileHandler::OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile)
 {
 	if (!NewProfile)
@@ -281,17 +300,19 @@ void FLiveLinkHubMediaProfileHandler::EnsureDefaultTimingInstances(UMediaProfile
 		return;
 	}
 
-	// Populate default timecode provider and custom time step so the editor shows
-	// editable instances immediately. USystemTimeTimecodeProvider is always valid
-	// (no LiveLink subject required).
+	// Populate default timecode provider and custom time step with overrides enabled
+	// so that Apply() registers them with GEngine. This ensures TC/genlock are active
+	// on startup without requiring the user to open the Media Profile editor first.
 	if (!Profile->TimecodeProvider)
 	{
 		Profile->TimecodeProvider = NewObject<USystemTimeTimecodeProvider>(Profile);
+		Profile->bOverrideTimecodeProvider = true;
 	}
 
 	if (!Profile->CustomTimeStep)
 	{
 		Profile->CustomTimeStep = NewObject<UTimecodeCustomTimeStep>(Profile);
+		Profile->bOverrideCustomTimeStep = true;
 	}
 }
 

@@ -44,6 +44,9 @@ private:
 	/** Populates default timecode provider and custom time step on a profile if they are null. */
 	void EnsureDefaultTimingInstances(UMediaProfile* Profile);
 
+	/** Recreate a fresh default transient profile when no saved state is available. */
+	void RestoreDefaultProfile();
+
 	/** Called when the active MediaProfile changes. Adopts externally-created transient profiles. */
 	void OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile);
 

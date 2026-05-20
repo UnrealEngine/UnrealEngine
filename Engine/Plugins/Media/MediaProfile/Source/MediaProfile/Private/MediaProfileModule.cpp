@@ -243,7 +243,13 @@ void FMediaProfileModule::ApplyStartupMediaProfile()
 			GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(MediaProfile->NumMediaOutputs(), false);
 		}
 #endif
-		MediaProfileManager.SetCurrentMediaProfile(MediaProfile);
+		// Only override the current profile if we found a startup profile to load.
+		// If no startup profile is configured, leave whatever is already set (e.g. a
+		// transient profile created by another system) alone.
+		if (MediaProfile)
+		{
+			MediaProfileManager.SetCurrentMediaProfile(MediaProfile);
+		}
 	};
 
 	if (FApp::CanEverRender() || GetDefault<UMediaProfileSettings>()->bApplyInCommandlet)
