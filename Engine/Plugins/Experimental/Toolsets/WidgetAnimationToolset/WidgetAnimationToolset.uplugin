@@ -19,7 +19,7 @@
 	"Modules": [
 		{
 			"Name": "WidgetAnimationToolset",
-			"Type": "EditorNoCommandlet",
+			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}
