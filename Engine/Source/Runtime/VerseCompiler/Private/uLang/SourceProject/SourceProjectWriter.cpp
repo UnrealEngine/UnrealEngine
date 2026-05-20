@@ -131,6 +131,7 @@ bool ToJSON(const SPackageDesc& Value, JSONValue* JSON, JSONMemoryPoolAllocator&
     JSON->SetObject();
 
     return ToJSON(Value._Name, "name", JSON, Allocator)
+        && ToJSON(Value._PublicName, "publicName", JSON, Allocator)
         && ToJSON(Value._DirPath, "dirPath", JSON, Allocator)
         && ToJSON(Value._FilePaths, "filePaths", JSON, Allocator)
         && ToJSON(Value._Settings, "settings", JSON, Allocator);
@@ -373,7 +374,7 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         }
         else
         {
-            PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
+            PackageRef._Desc = SPackageDesc{ ._Name = Package._Package->GetName(), ._PublicName = Package._Package->GetPublicName(), ._DirPath = Package._Package->GetDirPath(), ._FilePaths = {}, ._Settings = Package._Package->GetSettings() };
         }
         PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);

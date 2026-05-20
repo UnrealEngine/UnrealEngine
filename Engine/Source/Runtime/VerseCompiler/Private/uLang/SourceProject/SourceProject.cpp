@@ -348,7 +348,7 @@ const VRIToAmalgamate* GetVRIsToAmalgamate()
 
 const int NumVRIsToAmalgamate = 3; //  sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
 
-uLang::TOptional<uLang::CUTF8String> GetBuiltInBaseName(const uLang::CUTF8StringView VersePath)
+TOptional<CUTF8String> GetBuiltInBaseName(const CUTF8StringView VersePath)
 {
     const VRIToAmalgamate* VRIsToAmalgamate = GetVRIsToAmalgamate();
     for (int Index = 0; Index < NumVRIsToAmalgamate; ++Index)

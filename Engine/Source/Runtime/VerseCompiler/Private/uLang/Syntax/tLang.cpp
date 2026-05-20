@@ -2942,7 +2942,7 @@ namespace Verse
         static_assert(sizeof(CAtom) == 160);
         static_assert(sizeof(Snippet) == 176);
         static_assert(sizeof(Module) == 176);
-        static_assert(sizeof(Package) == 280);
+        static_assert(sizeof(Package) == 296);
         static_assert(sizeof(Project) == 176);
         static_assert(sizeof(Definition) == 144);
         static_assert(sizeof(Assignment) == 144);

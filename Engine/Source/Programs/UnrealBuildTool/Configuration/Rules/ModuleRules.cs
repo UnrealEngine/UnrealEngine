@@ -1465,6 +1465,13 @@ namespace UnrealBuildTool
 		/// Visibility of Verse code in this module's Source/Verse folder
 		/// </summary>
 		public VerseScope VerseScope { get; private set; } = VerseScope.PublicUser;
+		
+		/// <summary>
+		/// An alternative unique-to-build name to be used for any user-visible purpose for the Verse package(s)
+		/// associated with this Unreal module.  This name does not affect any actual Verse semantics and is purely an
+		/// implementation detail. This will be required to be set in a future release.
+		/// </summary>
+		public string? VerseModulePublicName { get; private set; }
 
 		/// <summary>
 		/// Whether this module qualifies included headers from other modules relative to the root of their 'Public' folder. This reduces the number
@@ -1643,10 +1650,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup this module for Verse
 		/// </summary>
-		public void SetupVerse(string versePath, VerseScope verseScope)
+		public void SetupVerse(string versePath, VerseScope verseScope, string? publicName = null)
 		{
 			VersePath = versePath;
 			VerseScope = verseScope;
+			VerseModulePublicName = publicName;
 
 			SetupVerse();
 		}

@@ -1109,8 +1109,14 @@ namespace Vst
         Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name), _DependencyPackages()
         {}
 
-        // The name of this package
+        Package(const CUTF8StringView Name, const CUTF8StringView PublicName) : Node(StaticType), _Name(Name), _PublicName(PublicName), _DependencyPackages()
+        {}
+
+        // The unique name of this package.
         CUTF8String _Name;
+
+        // An optional unique name for this package that will be visible to end-users.
+        CUTF8String _PublicName;
 
         // Directory path where the source files are located
         CUTF8String _DirPath;

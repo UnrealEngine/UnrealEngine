@@ -220,6 +220,7 @@ namespace EpicGames.Core
 			[JsonPropertyName("UHTGeneratedCodeVersion")]
 			public EGeneratedCodeVersion GeneratedCodeVersion { get; set; } = EGeneratedCodeVersion.None;
 			public string VersePath { get; set; } = "";
+			public string VerseModulePublicName { get; set; } = "";
 			[JsonConverter(typeof(JsonStringEnumConverter))]
 			public UHTVerseScope VerseScope { get; set; } = UHTVerseScope.PublicAPI;
 			public bool HasVerse { get; set; } = false;
