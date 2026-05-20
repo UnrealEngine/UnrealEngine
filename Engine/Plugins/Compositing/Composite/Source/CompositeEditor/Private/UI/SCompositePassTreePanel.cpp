@@ -11,6 +11,7 @@
 #include "Customizations/CompositePassBaseCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Modules/ModuleManager.h"
+#include "Sequencer/CompositeDetailKeyframeHandler.h"
 
 void SCompositePassTreePanel::Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner)
 {
@@ -24,6 +25,7 @@ void SCompositePassTreePanel::Construct(const FArguments& InArgs, const TSharedP
 	DetailsViewArgs.bAllowSearch = false;
 	
 	DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+	DetailsView->SetKeyframeHandler(MakeShared<FCompositeDetailKeyframeHandler>());
 
 	DetailsView->RegisterInstancedCustomPropertyLayout(
 		UCompositePassBase::StaticClass(),

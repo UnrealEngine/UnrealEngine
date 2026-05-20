@@ -142,7 +142,7 @@ public:
 	 * instead of independent per-channel ratios. This can help minimize noise from divisions by values near zero,
 	 * or avoid incorrect chromaticity in Lumen reflections.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	bool bLuminanceOnly = false;
 
 private:
