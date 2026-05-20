@@ -94,7 +94,7 @@ namespace UE::SwitchboardListenerHelper
 		FCoreDelegates::GetApplicationWillTerminateDelegate().AddStatic(&HandleApplicationWillTerminate);
 
 		double LastTime = FPlatformTime::Seconds();
-		const float MinFrameTimeSeconds = 0.1;
+		const float MinFrameTimeSeconds = 0.1f;
 
 		// Start the service
 		FSBLHelperService Service;
