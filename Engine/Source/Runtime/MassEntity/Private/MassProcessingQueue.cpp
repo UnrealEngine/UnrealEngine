@@ -124,7 +124,7 @@ namespace UE::Mass
 					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Async Runner Task");
 					Run(ExecutionContext);
 				},
-				LowLevelTasks::ETaskPriority::BackgroundHigh));
+				LowLevelTasks::ETaskPriority::Normal));
 
 			if (MainThreadProcessorCount > 0)
 			{
@@ -134,7 +134,7 @@ namespace UE::Mass
 						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Main-Thread Runner Task");
 						RunMainThread(ExecutionContext);
 					},
-					UE::Tasks::ETaskPriority::High,
+					UE::Tasks::ETaskPriority::Normal,
 					UE::Tasks::EExtendedTaskPriority::Inline);
 
 				MainThreadRunner.Wait();
@@ -451,7 +451,8 @@ namespace UE::Mass
 
 	void FProcessingQueue::RunMainThread(FMassExecutionContext& ExecutionContext)
 	{
-		int32 CountRemaining;
+		int32 CountRemaining = 0;
+		FChangeListener ChangeListener(QueueChangeTracker);
 		do
 		{
 			FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices);
@@ -459,9 +460,19 @@ namespace UE::Mass
 			{
 				MakeProcessorWorker(ExecutionContext, QueuedProcessor, true);
 			}
+#if MASS_DO_PARALLEL
+			CountRemaining = PendingMainThreadProcessorCount.load();
 
+			if (QueuedProcessor == nullptr && CountRemaining > 0)
+			{
+				// There's still game-thread work remaining, but it's blocked on async processors
+				// Wait for queue changes to avoid hogging resources
+				ChangeListener.WaitForChange();
+			}
+#else
 			// In non-parallel builds all processors run on the main thread, so count everything
-			CountRemaining = MASS_DO_PARALLEL ? PendingMainThreadProcessorCount.load() : PendingProcessorCount.load();
+			CountRemaining = PendingProcessorCount.load();
+#endif
 		} while (CountRemaining > 0);
 	}
 
