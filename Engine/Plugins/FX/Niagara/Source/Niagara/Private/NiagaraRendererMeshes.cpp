@@ -1628,24 +1628,24 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
 	const uint32 VisibilityMap = Collector.GetVisibilityMap();
 
-	// RT geometry will be generated based on first active view and then reused for all other views
-	// TODO: Expose a way for developers to control whether to reuse RT geometry or create one per-view
-	const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
-	checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
+	const FSceneViewFamily* ViewFamily = nullptr;
+	{
+		const int32 FirstActiveViewIndex = FMath::CountTrailingZeros(VisibilityMap);
+		checkf(Views.IsValidIndex(FirstActiveViewIndex), TEXT("There should be at least one active view when calling GetDynamicRayTracingInstances(...)."));
 
-	const FSceneView* FirstActiveView = Views[FirstActiveViewIndex]; // TODO: should use view-specific instances?
+		const FSceneView* FirstActiveView = Views[FirstActiveViewIndex];
 
-	const bool bIsInstancedStereo = FirstActiveView->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*FirstActiveView);
+		ViewFamily = FirstActiveView->Family;
+	}
+	check(ViewFamily);
 
 	FRHICommandListBase& RHICmdList = Collector.GetRHICommandList();
-
-	check(FirstActiveView->Family);
 
 	// Prepare our particle render data
 	// This will also determine if we have anything to render
 	// ENiagaraGpuComputeTickStage::PostInitViews is used as we need the data one InitViews is complete as the HWRT BVH will be generated before other sims have run
 	FParticleMeshRenderData ParticleMeshRenderData;
-	PrepareParticleMeshRenderData(RHICmdList, ParticleMeshRenderData, *FirstActiveView->Family, Collector, DynamicDataRender, SceneProxy, true, ENiagaraGpuComputeTickStage::PostInitViews);
+	PrepareParticleMeshRenderData(RHICmdList, ParticleMeshRenderData, *ViewFamily, Collector, DynamicDataRender, SceneProxy, true, ENiagaraGpuComputeTickStage::PostInitViews);
 
 	if (ParticleMeshRenderData.SourceParticleData == nullptr || Meshes.Num() == 0)
 	{
@@ -1659,13 +1659,7 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 
 	PrepareParticleRenderBuffers(RHICmdList, ParticleMeshRenderData, Collector.GetDynamicReadBuffer());
 
-
-	// Initialize sort parameters that are mesh/section invariant
-	FNiagaraGPUSortInfo SortInfo;
-	if (ParticleMeshRenderData.bNeedsSort || ParticleMeshRenderData.bNeedsCull)
-	{
-		InitializeSortInfo(ParticleMeshRenderData, *SceneProxy, *FirstActiveView, FirstActiveViewIndex, bIsInstancedStereo, SortInfo);
-	}
+	FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = SceneProxy->GetComputeDispatchInterface();
 
 	for (int32 MeshIndex = 0; MeshIndex < Meshes.Num(); ++MeshIndex)
 	{
@@ -1684,185 +1678,8 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 			continue;
 		}
 
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = LODModel.RayTracingGeometry;
-
-		FMeshCollectorResources* CollectorResources = &Collector.AllocateOneFrameResource<FMeshCollectorResources>();
-
-		// Get the next vertex factory to use
-		// TODO: Find a way to safely pool these such that they won't be concurrently accessed by multiple views
-		FNiagaraMeshVertexFactory& VertexFactory = CollectorResources->VertexFactory;
-		if (FirstActiveView->Family->Scene != nullptr)
-		{
-			VertexFactory.SetNiagaraMeshFeatureLevel(FirstActiveView->Family->Scene->GetFeatureLevel());
-		}
-		VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
-		VertexFactory.InitResource(RHICmdList);
-		MeshData.RenderableMesh->SetupRayTraceVertexFactory(RHICmdList, VertexFactory, LODModel);
-
-		PreparePerMeshData(ParticleMeshRenderData, VertexFactory, *SceneProxy, MeshData);
-
-		// Sort/Cull particles if needed.
-		FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = SceneProxy->GetComputeDispatchInterface();
-		const uint32 NumInstances = PerformSortAndCull(RHICmdList, ParticleMeshRenderData, Collector.GetDynamicReadBuffer(), SortInfo, ComputeDispatchInterface, *FirstActiveView, MeshData);
-		if ( NumInstances == 0 )
-		{
-			continue;
-		}
-
-		FNiagaraMeshCommonParameters CommonParameters = CreateCommonShaderParams(ParticleMeshRenderData, *FirstActiveView, MeshData, *SceneProxy);
-		FNiagaraMeshUniformBufferRef VFUniformBuffer = CreateVFUniformBuffer(ParticleMeshRenderData, CommonParameters);
-		VertexFactory.SetUniformBuffer(VFUniformBuffer);
-		CollectorResources->UniformBuffer = VFUniformBuffer;
-
-		RayTracingInstance.Materials.Reserve(LODModel.Sections.Num());
-
-		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
-		{
-			const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
-			if (Section.NumTriangles == 0)
-			{
-				continue;
-			}
-
-			const uint32 RemappedMaterialIndex = MeshData.MaterialRemapTable.IsValidIndex(Section.MaterialIndex) ? MeshData.MaterialRemapTable[Section.MaterialIndex] : INDEX_NONE;
-			if (!ParticleMeshRenderData.DynamicDataMesh->Materials.IsValidIndex(RemappedMaterialIndex))
-			{
-				// This should never occur. Otherwise, the section data changed since initialization
-				continue;
-			}
-
-			FMaterialRenderProxy* MaterialProxy = ParticleMeshRenderData.DynamicDataMesh->Materials[RemappedMaterialIndex];
-			if (MaterialProxy == nullptr)
-			{
-				continue;
-			}
-
-			const FMaterialRenderProxy* ConstMaterialProxy = ParticleMeshRenderData.DynamicDataMesh->Materials[RemappedMaterialIndex];
-			const FMaterial& Material = ConstMaterialProxy->GetMaterialWithFallback(FeatureLevel, ConstMaterialProxy);
-
-			FMeshBatch MeshBatch;
-			CreateMeshBatchForSection(
-				RHICmdList,
-				ParticleMeshRenderData,
-				CommonParameters,
-				MeshBatch,
-				VertexFactory,
-				*MaterialProxy,
-				*SceneProxy,
-				MeshData,
-				LODModel,
-				Section,
-				*FirstActiveView,
-				FirstActiveViewIndex,
-				NumInstances,
-				INDEX_NONE,
-				false, // bIsWireframe
-				bIsInstancedStereo,
-				false // bNeedsPrevTransform
-			);
-			MeshBatch.SegmentIndex = SectionIndex;
-			MeshBatch.LODIndex = uint8(LODModel.LODIndex);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			MeshBatch.VisualizeLODIndex = uint8(LODModel.LODIndex);
-#endif
-
-			MeshBatch.bCanApplyViewModeOverrides = false;
-
-			MeshBatch.Elements[0].VertexFactoryUserData = LODModel.VertexFactoryUserData;
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			MeshBatch.Elements[0].VisualizeElementIndex = SectionIndex;
-#endif
-
-			RayTracingInstance.Materials.Add(MoveTemp(MeshBatch));
-		}
-
-		if (RayTracingInstance.Materials.Num() == 0 || LODModel.Sections.Num() != RayTracingInstance.Materials.Num())
-		{
-			continue;
-		}
-
-		// Emitter source mode?
-		const FMatrix LocalTransform(SceneProxy->GetLocalToWorld());
-		const bool bUseLocalSpace = UseLocalSpace(SceneProxy);
-		if (SourceMode == ENiagaraRendererSourceDataMode::Emitter)
-		{
-			// TODO: Get instance transform from GPU Scene when using ENiagaraRendererSourceDataMode::Emitter instead of using the logic below
-
-			FVector Pos = bUseLocalSpace ? FVector::ZeroVector : LocalTransform.GetOrigin();
-			FVector3f Scale{ 1.0f, 1.0f, 1.0f };
-			FQuat Rot = FQuat::Identity;
-
-			if (bSetAnyBoundVars)
-			{
-				const uint8* ParameterBoundData = ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.GetData();
-				if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position] != INDEX_NONE
-					&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position]))
-				{
-					FVector3f TempPos;
-					FMemory::Memcpy(&TempPos, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position], sizeof(FVector3f));
-					Pos = (FVector)TempPos;
-					if (!bUseLocalSpace)
-					{
-						// Handle LWC
-						Pos += FVector(SceneProxy->GetLWCRenderTile()) * FLargeWorldRenderScalar::GetTileSize();
-					}
-				}
-				if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale] != INDEX_NONE
-					&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale]))
-				{
-					FMemory::Memcpy(&Scale, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale], sizeof(FVector3f));
-				}
-				if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation] != INDEX_NONE
-					&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation]))
-				{
-					FMemory::Memcpy(&Rot, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation], sizeof(FVector4f));
-				}
-			}
-
-			FVector4 Transform1 = FVector4(1.0f, 0.0f, 0.0f, Pos.X);
-			FVector4 Transform2 = FVector4(0.0f, 1.0f, 0.0f, Pos.Y);
-			FVector4 Transform3 = FVector4(0.0f, 0.0f, 1.0f, Pos.Z);
-
-			FTransform RotationTransform(Rot.GetNormalized());
-			FMatrix RotationMatrix = RotationTransform.ToMatrixWithScale();
-
-			Transform1.X = RotationMatrix.M[0][0];
-			Transform1.Y = RotationMatrix.M[0][1];
-			Transform1.Z = RotationMatrix.M[0][2];
-
-			Transform2.X = RotationMatrix.M[1][0];
-			Transform2.Y = RotationMatrix.M[1][1];
-			Transform2.Z = RotationMatrix.M[1][2];
-
-			Transform3.X = RotationMatrix.M[2][0];
-			Transform3.Y = RotationMatrix.M[2][1];
-			Transform3.Z = RotationMatrix.M[2][2];
-
-			FMatrix ScaleMatrix(FMatrix::Identity);
-			ScaleMatrix.M[0][0] *= Scale.X;
-			ScaleMatrix.M[1][1] *= Scale.Y;
-			ScaleMatrix.M[2][2] *= Scale.Z;
-
-			FMatrix InstanceTransform = FMatrix(FPlane(Transform1), FPlane(Transform2), FPlane(Transform3), FPlane(0.0, 0.0, 0.0, 1.0));
-			InstanceTransform = InstanceTransform * ScaleMatrix;
-			InstanceTransform = InstanceTransform.GetTransposed();
-
-			if (bUseLocalSpace)
-			{
-				InstanceTransform = InstanceTransform * LocalTransform;
-			}
-
-			RayTracingInstance.InstanceTransforms.Add(InstanceTransform);
-			RayTracingInstance.NumTransforms = 1;
-		}
-		else
-		{
-			// only set number of transforms so actual transform data is copied from GPU Scene
-			RayTracingInstance.NumTransforms = NumInstances;
-		}
-
+		// Build per-view FRayTracingInstances.
+		// The static mesh RayTracingGeometry can be shared across views, but each view MUST have its own FMeshBatches and per-section FGPUSceneUpdateResource.
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			if ((VisibilityMap & (1 << ViewIndex)) == 0)
@@ -1870,19 +1687,198 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 				continue;
 			}
 
+			const FSceneView* View = Views[ViewIndex];
+			const bool bIsInstancedStereo = View->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*View);
+
+			FRayTracingInstance RayTracingInstance;
+			RayTracingInstance.Geometry = LODModel.RayTracingGeometry;
+
+			FMeshCollectorResources* CollectorResources = &Collector.AllocateOneFrameResource<FMeshCollectorResources>();
+
+			// Get the next vertex factory to use
+			// TODO: Find a way to safely pool these such that they won't be concurrently accessed by multiple views
+			FNiagaraMeshVertexFactory& VertexFactory = CollectorResources->VertexFactory;
+			if (View->Family->Scene != nullptr)
+			{
+				VertexFactory.SetNiagaraMeshFeatureLevel(View->Family->Scene->GetFeatureLevel());
+			}
+			VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
+			VertexFactory.InitResource(RHICmdList);
+			MeshData.RenderableMesh->SetupRayTraceVertexFactory(RHICmdList, VertexFactory, LODModel);
+
+			PreparePerMeshData(ParticleMeshRenderData, VertexFactory, *SceneProxy, MeshData);
+
+			// Sort/Cull particles if needed. Sort & cull are forced off above so don't need to call InitializeSortInfo and this just sets the null sorted-indices SRV and returns NumInstances.
+			FNiagaraGPUSortInfo SortInfo;
+			const uint32 NumInstances = PerformSortAndCull(RHICmdList, ParticleMeshRenderData, Collector.GetDynamicReadBuffer(), SortInfo, ComputeDispatchInterface, *View, MeshData);
+			if ( NumInstances == 0 )
+			{
+				continue;
+			}
+
+			FNiagaraMeshCommonParameters CommonParameters = CreateCommonShaderParams(ParticleMeshRenderData, *View, MeshData, *SceneProxy);
+			FNiagaraMeshUniformBufferRef VFUniformBuffer = CreateVFUniformBuffer(ParticleMeshRenderData, CommonParameters);
+			VertexFactory.SetUniformBuffer(VFUniformBuffer);
+			CollectorResources->UniformBuffer = VFUniformBuffer;
+
+			RayTracingInstance.Materials.Reserve(LODModel.Sections.Num());
+
+			for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+			{
+				const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
+				if (Section.NumTriangles == 0)
+				{
+					continue;
+				}
+
+				const uint32 RemappedMaterialIndex = MeshData.MaterialRemapTable.IsValidIndex(Section.MaterialIndex) ? MeshData.MaterialRemapTable[Section.MaterialIndex] : INDEX_NONE;
+				if (!ParticleMeshRenderData.DynamicDataMesh->Materials.IsValidIndex(RemappedMaterialIndex))
+				{
+					// This should never occur. Otherwise, the section data changed since initialization
+					continue;
+				}
+
+				FMaterialRenderProxy* MaterialProxy = ParticleMeshRenderData.DynamicDataMesh->Materials[RemappedMaterialIndex];
+				if (MaterialProxy == nullptr)
+				{
+					continue;
+				}
+
+				const FMaterialRenderProxy* ConstMaterialProxy = ParticleMeshRenderData.DynamicDataMesh->Materials[RemappedMaterialIndex];
+				const FMaterial& Material = ConstMaterialProxy->GetMaterialWithFallback(FeatureLevel, ConstMaterialProxy);
+
+				FMeshBatch MeshBatch;
+				CreateMeshBatchForSection(
+					RHICmdList,
+					ParticleMeshRenderData,
+					CommonParameters,
+					MeshBatch,
+					VertexFactory,
+					*MaterialProxy,
+					*SceneProxy,
+					MeshData,
+					LODModel,
+					Section,
+					*View,
+					ViewIndex,
+					NumInstances,
+					INDEX_NONE,
+					false, // bIsWireframe
+					bIsInstancedStereo,
+					false // bNeedsPrevTransform
+				);
+				MeshBatch.SegmentIndex = SectionIndex;
+				MeshBatch.LODIndex = uint8(LODModel.LODIndex);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				MeshBatch.VisualizeLODIndex = uint8(LODModel.LODIndex);
+#endif
+
+				MeshBatch.bCanApplyViewModeOverrides = false;
+
+				MeshBatch.Elements[0].VertexFactoryUserData = LODModel.VertexFactoryUserData;
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				MeshBatch.Elements[0].VisualizeElementIndex = SectionIndex;
+#endif
+
+				RayTracingInstance.Materials.Add(MoveTemp(MeshBatch));
+			}
+
+			if (RayTracingInstance.Materials.Num() == 0 || LODModel.Sections.Num() != RayTracingInstance.Materials.Num())
+			{
+				// Material/section mismatch is data-driven and view-independent; subsequent views would fail the same check.
+				continue;
+			}
+
+			// Emitter source mode? (View-independent, but kept inside the per-view loop for locality - the work is cheap.)
+			const FMatrix LocalTransform(SceneProxy->GetLocalToWorld());
+			const bool bUseLocalSpace = UseLocalSpace(SceneProxy);
+			if (SourceMode == ENiagaraRendererSourceDataMode::Emitter)
+			{
+				// TODO: Get instance transform from GPU Scene when using ENiagaraRendererSourceDataMode::Emitter instead of using the logic below
+
+				FVector Pos = bUseLocalSpace ? FVector::ZeroVector : LocalTransform.GetOrigin();
+				FVector3f Scale{ 1.0f, 1.0f, 1.0f };
+				FQuat Rot = FQuat::Identity;
+
+				if (bSetAnyBoundVars)
+				{
+					const uint8* ParameterBoundData = ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.GetData();
+					if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position] != INDEX_NONE
+						&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position]))
+					{
+						FVector3f TempPos;
+						FMemory::Memcpy(&TempPos, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Position], sizeof(FVector3f));
+						Pos = (FVector)TempPos;
+						if (!bUseLocalSpace)
+						{
+							// Handle LWC
+							Pos += FVector(SceneProxy->GetLWCRenderTile()) * FLargeWorldRenderScalar::GetTileSize();
+						}
+					}
+					if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale] != INDEX_NONE
+						&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale]))
+					{
+						FMemory::Memcpy(&Scale, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Scale], sizeof(FVector3f));
+					}
+					if (VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation] != INDEX_NONE
+						&& ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.IsValidIndex(VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation]))
+					{
+						FMemory::Memcpy(&Rot, ParameterBoundData + VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Rotation], sizeof(FVector4f));
+					}
+				}
+
+				FVector4 Transform1 = FVector4(1.0f, 0.0f, 0.0f, Pos.X);
+				FVector4 Transform2 = FVector4(0.0f, 1.0f, 0.0f, Pos.Y);
+				FVector4 Transform3 = FVector4(0.0f, 0.0f, 1.0f, Pos.Z);
+
+				FTransform RotationTransform(Rot.GetNormalized());
+				FMatrix RotationMatrix = RotationTransform.ToMatrixWithScale();
+
+				Transform1.X = RotationMatrix.M[0][0];
+				Transform1.Y = RotationMatrix.M[0][1];
+				Transform1.Z = RotationMatrix.M[0][2];
+
+				Transform2.X = RotationMatrix.M[1][0];
+				Transform2.Y = RotationMatrix.M[1][1];
+				Transform2.Z = RotationMatrix.M[1][2];
+
+				Transform3.X = RotationMatrix.M[2][0];
+				Transform3.Y = RotationMatrix.M[2][1];
+				Transform3.Z = RotationMatrix.M[2][2];
+
+				FMatrix ScaleMatrix(FMatrix::Identity);
+				ScaleMatrix.M[0][0] *= Scale.X;
+				ScaleMatrix.M[1][1] *= Scale.Y;
+				ScaleMatrix.M[2][2] *= Scale.Z;
+
+				FMatrix InstanceTransform = FMatrix(FPlane(Transform1), FPlane(Transform2), FPlane(Transform3), FPlane(0.0, 0.0, 0.0, 1.0));
+				InstanceTransform = InstanceTransform * ScaleMatrix;
+				InstanceTransform = InstanceTransform.GetTransposed();
+
+				if (bUseLocalSpace)
+				{
+					InstanceTransform = InstanceTransform * LocalTransform;
+				}
+
+				RayTracingInstance.InstanceTransforms.Add(InstanceTransform);
+				RayTracingInstance.NumTransforms = 1;
+			}
+			else
+			{
+				// only set number of transforms so actual transform data is copied from GPU Scene
+				RayTracingInstance.NumTransforms = NumInstances;
+			}
+
 			// Add MeshBatches to FMeshElementCollector so they're added to GPUScene if necessary
 			// TODO: should probably do it automatically in Collector.AddRayTracingInstance(...)
-
-			// Need to duplicate instance for each view since AddMesh(...) will cache pointers to entries in RayTracingInstance.Materials
-			FRayTracingInstance ViewRayTracingInstance = RayTracingInstance;
-
-			for (FMeshBatch& MeshBatch : ViewRayTracingInstance.Materials)
+			for (FMeshBatch& MeshBatch : RayTracingInstance.Materials)
 			{
 				Collector.AddMesh(ViewIndex, MeshBatch);
 			}
 
-			// Need to use MoveTemp(...) to avoid reallocs that would invalidate mesh batch pointers cached above
-			Collector.AddRayTracingInstance(ViewIndex, MoveTemp(ViewRayTracingInstance));
+			// Need to use MoveTemp(...) to avoid reallocs that would invalidate the mesh batch pointers cached above by AddMesh
+			Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
 		}
 	}
 }
