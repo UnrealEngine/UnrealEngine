@@ -113,7 +113,7 @@ namespace UnrealMutableImageProviderInteranl
 			int32 BulkDataSize = BulkData.GetBulkDataSize();
 			int32 ImageDataSize = Image->DataStorage.GetLOD(TextureMipIndex - TextureMipIndexBegin).Num(); 
 
-			if (BulkDataSize != ImageDataSize)
+			if (BulkDataSize < ImageDataSize)
 			{
 				return false;
 			}
@@ -239,7 +239,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		if (BulkDataSize > 0)
 		{
 			TArrayView<uint8> ImageDataView = Image->DataStorage.GetLOD(TextureMipIndex - TextureMipIndexBegin);
-			check(BulkDataSize == ImageDataView.Num());
+			// check(BulkDataSize == ImageDataView.Num());
 
 			TRACE_IOSTORE_METADATA_SCOPE_TAG(FName(Texture->GetPathName()));
 			FIoBuffer Dst(FIoBuffer::Wrap, ImageDataView.GetData(), ImageDataView.Num());

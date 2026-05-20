@@ -1500,8 +1500,8 @@ void GetLayoutBlockSizeInPixels(const FMutableGraphGenerationContext& Generation
 	{
 		const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 
-		int32 TextureSizeX = FMath::Max(ReferenceTexture->GetSizeX() >> LODBias, 1);
-		int32 TextureSizeY = FMath::Max(ReferenceTexture->GetSizeY() >> LODBias, 1);
+		int32 TextureSizeX = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
+		int32 TextureSizeY = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
 
 		BlockSizeX = FMath::DivideAndRoundUp(TextureSizeX, NumBlocksX);
 		BlockSizeY = FMath::DivideAndRoundUp(TextureSizeY, NumBlocksY);
