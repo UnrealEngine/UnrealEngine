@@ -3245,12 +3245,19 @@ static float SpecularPowerToRoughness(float SpecularPower)
 
 static float CompositeNormalLengthToRoughness(const float LengthN, float Roughness, float CompositePower)
 {
-	float Variance = ( 1.0f - LengthN ) / LengthN;
-	Variance = Variance - 0.00004f;
-	if ( Variance <= 0.f )
+	// the Normals input here were normalized at mip 0, then gaussian blurred, then mipped down
+	//	(see processing of IntermediateAssociatedNormalSourceMipChain)
+	// so it's very unlikely for them to have length near zero or over 1
+	if ( LengthN < UE_KINDA_SMALL_NUMBER )
+	{
+		return 1.f;
+	}
+	if ( LengthN > (1.f - UE_KINDA_SMALL_NUMBER) )
 	{
 		return Roughness;
 	}
+
+	float Variance = ( 1.0f / LengthN ) - 1.f;
 
 	Variance *= CompositePower;
 		
@@ -3259,12 +3266,12 @@ static float CompositeNormalLengthToRoughness(const float LengthN, float Roughne
 	Power = Power / ( 1.0f + Variance * Power );
 	Roughness = SpecularPowerToRoughness( Power );
 #else
-	// Refactored above to avoid divide by zero
-	float a = Roughness * Roughness;
-	float a2 = a * a;
-	float B = 2.0f * Variance * (a2 - 1.0f);
-	a2 = ( B - a2 ) / ( B - 1.0f );
-	Roughness = FMath::Pow( a2, 0.25f );
+	// simplify the algebra, equivalent to the above :
+	float R2 = Roughness * Roughness;
+	float R4 = R2 * R2;
+	float B = 2.0f * Variance * (1.f - R4);
+	float BR4 = ( R4 + B ) / ( 1.f + B );
+	Roughness = sqrtf( sqrtf( BR4 ) );
 #endif
 
 	return Roughness;
@@ -3275,7 +3282,7 @@ static float CompositeNormalToRoughness(const FLinearColor & NormalColor, float 
 	FVector3f Normal = FVector3f(NormalColor.R * 2.0f - 1.0f, NormalColor.G * 2.0f - 1.0f, NormalColor.B * 2.0f - 1.0f);
 				
 	// Toksvig estimation of variance
-	float LengthN = FMath::Min( Normal.Size(), 1.0f );
+	float LengthN = Normal.Length();
 
 	return CompositeNormalLengthToRoughness(LengthN,Roughness,CompositePower);
 }
@@ -3286,8 +3293,12 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Texture.ApplyCompositeTexture);
 
+	// note : this is not Parallel, unlike most of the other functions here
+	//	-> TODO : ParallelFor on rows internally here
+
+	// make a raw float pointer at the color channel we will write
+	//	step it by 4 floats
 	FLinearColor* FirstColor = (&DestRoughness.AsRGBA32F()[0]);
-		
 	float* TargetValuePtr;
 
 	switch((ECompositeTextureMode)CompositeTextureMode)
@@ -3309,10 +3320,14 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 			return false;
 	}
 	
+	// source and dest are exactly the same :
 	if ( DestRoughness.SizeX == SourceNormals.SizeX && DestRoughness.SizeY == SourceNormals.SizeY &&
 		DestRoughness.NumSlices == SourceNormals.NumSlices )
 	{
 		int64 Count = (int64) DestRoughness.SizeX * DestRoughness.SizeY * DestRoughness.NumSlices;
+
+		check( SourceNormals.GetNumPixels() == Count );
+		check( DestRoughness.GetNumPixels() == Count );
 
 		const FLinearColor* NormalColors = (&SourceNormals.AsRGBA32F()[0]);
 
@@ -3338,9 +3353,12 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 
 		TArray64<float> SourceNormalLengths;
 
+		// process source normals to lengths first to convert to single channel
 		{
 			int64 SourceNormalCount = (int64) SourceNormals.SizeX * SourceNormals.SizeY;
 			SourceNormalLengths.SetNum(SourceNormalCount);
+
+			check( SourceNormals.GetNumPixels() == SourceNormalCount );
 
 			const FLinearColor* NormalColors = (&SourceNormals.AsRGBA32F()[0]);
 
@@ -3350,13 +3368,10 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 				
 				FVector3f Normal = FVector3f(NormalColor.R * 2.0f - 1.0f, NormalColor.G * 2.0f - 1.0f, NormalColor.B * 2.0f - 1.0f);
 				
-				float LengthN = FMath::Min( Normal.Size(), 1.0f );
-
-				SourceNormalLengths[i] = LengthN;
+				SourceNormalLengths[i] = Normal.Length();
 			}
 		}
 
-		//const FImageView2D NormalColors(const_cast<FImage &>(SourceNormals),0);
 		const float * SourceNormalLengthsPlane = &SourceNormalLengths[0];
 
 		float InvDestW = 1.f/(float)DestRoughness.SizeX;
@@ -3369,7 +3384,6 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 			{
 				float U = ((float)DestX + 0.5f) * InvDestW;
 				
-				//const FLinearColor NormalColor = LookupSourceMipBilinearUV(NormalColors,U,V);
 				const float NormalLength = LookupFloatBilinearUV(SourceNormalLengthsPlane,SourceNormals.SizeX,SourceNormals.SizeY,U,V);
 
 				float Roughness = *TargetValuePtr;
@@ -3653,7 +3667,7 @@ bool FTextureBuildSettings::GetOutputMipInfo(
 	int32 InMip0SizeX, int32 InMip0SizeY, int32 InMip0NumSlices, int32 InExistingMipCount,
 	int32& OutMip0SizeX, int32& OutMip0SizeY, int32& OutMip0NumSlices, int32& OutMipCount) const
 {
-	// NOTE: This gets called for the seperate blocks in a VT build and bVirtualStreaming is true for those
+	// NOTE: This gets called for the separate blocks in a VT build and bVirtualStreaming is true for those
 	// even though it's not a massive VT texture we're referring to.
 
 	if (this->bCPUAccessible)
