@@ -169,8 +169,12 @@ export class Dashboard {
         return user[0].value?.length ? user[0].value : undefined;
     }
 
-    get hordeAdmin():boolean {        
+    get hordeAdmin(): boolean {
         return !!this.claims?.find(c => c.type === "groups" && c.value === "app-horde-admins");
+    }
+
+    get hordeGenericAdmin(): boolean {
+        return this.hordeAdmin || !!this.claims?.find(c => c.type === "http://epicgames.com/ue/horde/role" && c.value === "admin");
     }
 
     get preview(): boolean {
@@ -648,7 +652,7 @@ export class Dashboard {
 
                     }
 
-                    // @todo: detect changed                
+                    // @todo: detect changed
                     this.setUpdated();
 
                 }

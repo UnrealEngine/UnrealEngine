@@ -78,7 +78,9 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
 
     const [state, setState] = useState<{ filterName: string, filterDescription?: string }>(buildHealthFilter !== null && (buildHealthFilter.filterName !== undefined || buildHealthFilter.filterDescription !== undefined) ? { filterName: buildHealthFilter.filterName, filterDescription: buildHealthFilter.filterDescription } : { filterName: "", filterDescription: undefined });
     const isNewFilter: boolean = buildHealthFilter.filterId === null;
-    const isEditorOwner: boolean = (buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id == dashboard.userId) || dashboard.hordeAdmin;
+    const isAdmin: boolean = dashboard.hordeGenericAdmin;
+    const isOwner: boolean = buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id == dashboard.userId;
+    const isEditorOwner: boolean = isOwner || isAdmin;
     const isOldAndNewDiff: boolean = buildHealthFilter.oldHumanReadableQuery !== buildHealthFilter.newHumanReadableQuery || buildHealthFilter.filterName !== state.filterName || buildHealthFilter.filterDescription !== state.filterDescription;
     const hasHumanReadanbleOldQuery: boolean = buildHealthFilter.oldHumanReadableQuery !== null;
 
@@ -253,7 +255,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             {(isNewFilter || isEditorOwner) && <PrimaryButton disabled={(!isNewFilter && !isOldAndNewDiff)} onClick={() => { handleSaveClick(); }} text="Save" />}
             {!isNewFilter && <PrimaryButton onClick={() => { handleSaveAsCopyClick(); }} text="Save As Copy" />}
             {!isNewFilter && isOldAndNewDiff && <PrimaryButton onClick={() => { handleRevertClick(); }} text="Revert" />}
-            {!isNewFilter && <PrimaryButton disabled={buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id !== dashboard.userId} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
+            {!isNewFilter && <PrimaryButton disabled={!isOwner && !isAdmin} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
         </Dialog >
     );
 };
