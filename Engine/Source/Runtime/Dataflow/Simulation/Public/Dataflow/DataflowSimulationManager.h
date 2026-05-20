@@ -112,7 +112,10 @@ public:
 	bool GetSimulationEnabled() const { return bIsSimulationEnabled; }
 
 	/** Set the simulation flag to enable/disable the simulation */
-	void SetSimulationEnabled(const bool bSimulationEnabled) {bIsSimulationEnabled = bSimulationEnabled;}
+	UE_API void SetSimulationEnabled(const bool bSimulationEnabled);
+
+	/** Forward the current simulation enabled state to a freshly spawned preview actor */
+	UE_API void NotifyActorOfCurrentSimulationEnabled(class AActor* PreviewActor) const;
 
 	/** Set the simulation scene stepping bool */
 	void SetSimulationStepping(const bool bSimulationStepping) {bStepSimulationScene = bSimulationStepping;}
@@ -172,6 +175,10 @@ public:
 	/** Post simulation callback function that can be implemented in C++ or Blueprint. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Dataflow")
 	void PostDataflowSimulationTick(const float SimulationTime, const float DeltaTime);
+
+	/** Called on the preview actor when the Dataflow Editor's simulation enabled state changes. */
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Dataflow")
+	void OnDataflowSimulationEnabledChanged(const bool bSimulationEnabled);
 };
 
 #undef UE_API
