@@ -208,6 +208,12 @@ namespace UnrealBuildTool
 				case "IOS_17":
 					MinVersionToReturn = "17.0";
 					break;
+				case "IOS_18":
+					MinVersionToReturn = "18.0";
+					break;
+				case "IOS_26":
+					MinVersionToReturn = "26.0";
+					break;
 				default:
 					MinVersionToReturn = "15.0";
 					Logger.LogInformation("MinimumiOSVersion {MinVersion} specified in ini file is no longer supported, defaulting to {MinVersionToReturn}", MinVersion, MinVersionToReturn);
