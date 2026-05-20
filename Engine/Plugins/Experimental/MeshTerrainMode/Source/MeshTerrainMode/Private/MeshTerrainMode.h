@@ -58,6 +58,7 @@ public:
 	virtual bool ShouldDrawWidget() const override;
 	virtual bool ProcessEditDelete() override;
 	virtual bool ProcessEditCut() override;
+	virtual EEditAction::Type GetActionEditDuplicate() override;
 
 	virtual bool CanAutoSave() const override;
 
@@ -203,6 +204,9 @@ protected:
 
 private:
 	bool bIsToolActive = false;
+
+	// Actors that the active tool was launched against, captured at OnToolPostBuild and cleared at OnToolEnded.
+	TSet<TWeakObjectPtr<AActor>> ActiveToolTargetActors;
 
 	void OnEditorModeIDChanged(const FEditorModeID& InID, bool bIsActive);
 	void OnActivate();

@@ -280,6 +280,30 @@ bool UMeshTerrainMode::ProcessEditCut()
 }
 
 
+EEditAction::Type UMeshTerrainMode::GetActionEditDuplicate()
+{
+	// Block duplication of the tool's target actors while a tool is active
+	if (!GetToolManager()->HasAnyActiveTool() || ActiveToolTargetActors.IsEmpty())
+	{
+		return EEditAction::Skip;
+	}
+
+	if (USelection* const SelectedActors = GEditor->GetSelectedActors())
+	{
+		TArray<AActor*> Selected;
+		SelectedActors->GetSelectedObjects<AActor>(Selected);
+		for (AActor* const Actor : Selected)
+		{
+			if (ActiveToolTargetActors.Contains(Actor))
+			{
+				return EEditAction::Halt;
+			}
+		}
+	}
+	return EEditAction::Skip;
+}
+
+
 void UMeshTerrainMode::ActorSelectionChangeNotify()
 {
 	// would like to clear selection here, but this is called multiple times, including after a transaction when
@@ -2297,6 +2321,16 @@ void UMeshTerrainMode::OnToolPostBuild(
 	UInteractiveToolManager* InToolManager, EToolSide InSide, 
 	UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState)
 {
+	// Snapshot the actors the tool was launched against
+	ActiveToolTargetActors.Reset();
+	for (AActor* const Actor : ToolState.SelectedActors)
+	{
+		if (Actor)
+		{
+			ActiveToolTargetActors.Add(Actor);
+		}
+	}
+
 	// Want to clear active selection when a Tool starts, but we have to wait until after it has been
 	// built, so that the Tool has a chance to see the Selection
 	if (GetSelectionManager() && GetSelectionManager()->HasSelection())
@@ -2405,6 +2439,8 @@ void UMeshTerrainMode::OnToolStarted(UInteractiveToolManager* Manager, UInteract
 void UMeshTerrainMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
 	using namespace MeshTerrainModeLocals;
+
+	ActiveToolTargetActors.Reset();
 
 	// re-enable slate throttling (see OnToolStarted)
 	FSlateThrottleManager::Get().DisableThrottle(false);
