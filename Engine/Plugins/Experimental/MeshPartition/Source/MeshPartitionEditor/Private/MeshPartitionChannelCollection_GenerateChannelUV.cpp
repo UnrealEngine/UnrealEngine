@@ -894,7 +894,10 @@ namespace MegaMeshChannelCollectionLocals
 		OutSectionDomainMapping.SizeUV = 1.0;
 	}
 
-	void CreateUVLayout_EvaluateUVDomainDimensions(FSectionDomainMapping& InOutSectionDomainMapping, const FMeshData& InSectionMesh)
+	// When bUVsAreNormalized is true the UVs are assumed to be in their final packed [0,1] space, so Section_AreaUV represents actual packing density and is used
+	// to size the texture (keeping RasterResolution and TexcoordMetrics consistent so world-texel-size matches the target). When false the UVs are in whatever
+	// arbitrary scale the UV layout method picked pre-pack, so only Section_Area3D is used (the downstream packer renormalises to [0,1]).
+	void CreateUVLayout_EvaluateUVDomainDimensions(FSectionDomainMapping& InOutSectionDomainMapping, const FMeshData& InSectionMesh, bool bUVsAreNormalized)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_EvaluateUVDomainDimensions);
 
@@ -931,16 +934,14 @@ namespace MegaMeshChannelCollectionLocals
 			Section_AreaUV += TriangleAreaUV;
 		}
 
-		// NaturalImageResolution is a ratio of the section's 3D area and the user's texel-size target,
-		// (not from the pre-pack UV areas, which each UV layout method picks at an arbitrary scale,
-		// and which the downstream packer renormalises to [0,1] regardless).
 		const double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
-		const double NaturalImageResolution = FMath::Sqrt(Section_Area3D) / TexelSize_Unit;
 
-		// Size3D / SizeUV reports the 3D-vs-UV size ratio derived from the current UV space,
-		// for downstream consumers like TexcoordMetrics. (Not used for ImageResolution.)
-		const double ProjectedSectionDomainArea3D = (Section_AreaUV <= 0 ? 0.0 : Section_Area3D / Section_AreaUV);
-		const double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
+		// SectionSize is the world-space side length of a unit UV square (also fed to TexcoordMetrics as Size3D).
+		// Post-pack with valid AreaUV: sqrt(Area3D / AreaUV) accounts for actual packing density, so RasterResolution and TexcoordMetrics stay consistent.
+		// Otherwise (pre-pack with arbitrary AreaUV, or degenerate AreaUV == 0): fall back to sqrt(Area3D), treating the section as if UVs filled [0,1]. The downstream packer renormalises in the pre-pack case; Size3D is not consumed there.
+		const double SectionSize = (bUVsAreNormalized && Section_AreaUV > 0) ? FMath::Sqrt(Section_Area3D / Section_AreaUV) : FMath::Sqrt(Section_Area3D);
+
+		const double NaturalImageResolution = SectionSize / TexelSize_Unit;
 
 		// Ensure the lower image resolution is at least 1 so that downstream texture allocation
 		// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
@@ -954,8 +955,8 @@ namespace MegaMeshChannelCollectionLocals
 			(double)EffectiveMinImageResolution,
 			(double)InOutSectionDomainMapping.MaxImageResolution);
 
-		// True image resolution needs to be a power of 2, pick the nearest size up
-		int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
+		// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
+		int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
 		ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, ImageResolution);
 
 
@@ -972,8 +973,9 @@ namespace MegaMeshChannelCollectionLocals
 	void CreateUVLayout_PackIslandsNormalizeUVDomain(FSectionDomainMapping& OutSectionDomainMapping,  FMeshData& InOutSectionMesh, const TArray<TArray<int32>>& InIslandTriangles)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_PackIslandsNormalizeUVDomain);
-	
-		MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutSectionDomainMapping, InOutSectionMesh);
+
+		// UVs are in whatever scale the UV layout method picked; the packer renormalises to [0,1] just after this. AreaUV is not yet meaningful for sizing.
+		MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(OutSectionDomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ false);
 
 
 
@@ -1284,7 +1286,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (bVEUVSucceeded)
 		{
-			MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh);
+			// VEUV packed charts into the [0,1] atlas, so the UVs are normalized at this point.
+			MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ true);
 			break;
 		}
 		// On failure, deliberately fall through to ReferenceBoxProject.
@@ -1415,7 +1418,8 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 		.TexelSize3D = InTexelSize,
 		.MaxImageResolution = DefaultMaxImageResolution
 	};
-	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(InOutDomainMapping, InSectionMesh);
+	// UVs in the mesh are the final packed [0,1] layout produced by the processing step, so account for actual packing density when sizing the texture.
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(InOutDomainMapping, InSectionMesh, /*bUVsAreNormalized*/ true);
 
 	FBox2f UVDomain({ 0,0 }, { 1,1 });
 	InSection.Islands_Bases = { {0} };
@@ -1611,8 +1615,8 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 		(double)EffectiveMinImageResolution,
 		(double)DomainMapping.MaxImageResolution);
 
-	// True image resolution needs to be a power of 2, pick the nearest size up
-	int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
+	// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
+	int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
 	ImageResolution = FMath::Min(DomainMapping.MaxImageResolution, ImageResolution);
 
 	DomainMapping.Size3D = SectionSize;
