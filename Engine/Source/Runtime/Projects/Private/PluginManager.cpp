@@ -2390,7 +2390,29 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 	// Set of plugin names we've added to the queue for processing, and the plugin that referenced
 	// them, so we can display the chain of references if necessary for diagnostics
-	TMap<FString, const FPluginReferenceDescriptor*> SeenPlugins;
+
+	/**
+	 * Item for use in SeenPlugins. The objective is to keep track of the highest requirement of a plugin,
+	 * and revisit if it just upgraded from optional to non-optional. This avoids incorrectly skipping a
+	 * plugin if it is first seen as an optional dependency but later appears as a non-optional.
+	 */
+	struct FSeenPluginItem
+	{
+		/** Pointer to the referencer plugin */
+		const FPluginReferenceDescriptor* Reference;
+
+		/** Whether this plugin dependency is optional or not. We keep track of it to detect upgrade from optional to non-optional */
+		bool bOptionalSoFar;
+
+		FSeenPluginItem() = delete;
+
+		FSeenPluginItem(const FPluginReferenceDescriptor* InReference, bool bInOptional)
+			: Reference(InReference)
+			, bOptionalSoFar(bInOptional)
+		{}
+	};
+
+	TMap<FString, FSeenPluginItem> SeenPlugins;
 
 	// Queue of plugin references to consider
 	TArray<const FPluginReferenceDescriptor*> NewPluginQueue;
@@ -2400,13 +2422,13 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		{
 			while (Reference)
 			{
-				const FPluginReferenceDescriptor** Next = SeenPlugins.Find(Reference->Name);
-				// SeenPlugins[FIrstReference] == FirstReference, so stop when we reach that cycle. No other cycles are possible.
-				if (!Next || Reference == *Next)
+				const FSeenPluginItem* Next = SeenPlugins.Find(Reference->Name);
+				// SeenPlugins[FirstReference] == FirstReference, so stop when we reach that cycle. No other cycles are possible.
+				if (!Next || Reference == Next->Reference) 
 				{
 					break;
 				}
-				Reference = *Next;
+				Reference = Next->Reference;
 				// The reference chain should not include the input Reference, so add at the end of loop rather than the beginning
 				OutResultInfo.ReferenceChain.Add(Reference);
 			}
@@ -2416,7 +2438,8 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 	// Loop through the queue of plugin references that need to be enabled, queuing more items as we go
 	NewPluginQueue.Add(&FirstReference);
-	SeenPlugins.Add(FirstReference.Name, &FirstReference);
+	SeenPlugins.Add(FirstReference.Name, FSeenPluginItem(&FirstReference, FirstReference.bOptional));
+
 	for (int32 Idx = 0; Idx < NewPluginQueue.Num(); Idx++)
 	{
 		const FPluginReferenceDescriptor& Reference = *NewPluginQueue[Idx];
@@ -2553,12 +2576,25 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		{
 			const TSharedRef<FPlugin>* NextPluginPtr = DiscoveredPluginMapUtils::FindPluginInMap(AllPlugins, NextReference.Name);
 			bool bIsNewlySeen = false;
-			const FPluginReferenceDescriptor*& SeenReferencer = SeenPlugins.FindOrAdd(NextReference.Name, nullptr);
-			if (!SeenReferencer)
+			FSeenPluginItem& SeenReferencer = SeenPlugins.FindOrAdd(NextReference.Name, FSeenPluginItem(nullptr, NextReference.bOptional));
+
+			if (!SeenReferencer.Reference)
 			{
 				bIsNewlySeen = true;
-				SeenReferencer = &Reference;
+				SeenReferencer.Reference = &Reference;
 			}
+
+			// If it was optional, replace the optional flag with the new one. Otherwise never downgrade from non-optional.
+
+			const bool bWasOptional = SeenReferencer.bOptionalSoFar;
+
+			if (bWasOptional)
+			{
+				SeenReferencer.bOptionalSoFar = NextReference.bOptional;
+			}
+
+			const bool bUpgradedFromOptional = bWasOptional && !SeenReferencer.bOptionalSoFar;
+
 
 			if (NextPluginPtr != nullptr && NextPluginPtr->Get().Descriptor.bIsSealed)
 			{
@@ -2572,8 +2608,8 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			{
 				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::DisallowedDependency, &NextReference);
 				// If the dependency was previously referenced by another plugin, overwrite that other plugin with the current Plugin,
-				// so that the caller will see the reference chain that has the DisallowedDependencye
-				SeenReferencer = &Reference;
+				// so that the caller will see the reference chain that has the DisallowedDependency
+				SeenReferencer.Reference = &Reference;
 				SetReferenceChain(&NextReference);
 				return false;
 			}
@@ -2587,7 +2623,9 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			}
 #endif
 
-			if (!EnabledPlugins.Contains(NextReference.Name) && bIsNewlySeen)
+			// If it is either newly seen or already seen but just upgraded from optional to non-optional, and not already enabled, 
+			// add it to the breadth first search (BFS) queue.
+			if ((bIsNewlySeen || bUpgradedFromOptional) && !EnabledPlugins.Contains(NextReference.Name))
 			{
 				NewPluginQueue.Add(&NextReference);
 			}
