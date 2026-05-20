@@ -12,6 +12,7 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
 #include "MoviePipeline.h"
+#include "MoviePipelineTelemetry.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "Rundown/AvaRundown.h"
 
@@ -140,4 +141,9 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	}
 
 	RemoteControlValues.ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
+}
+
+void UAvaMRQRundownPageSetting::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesMotionDesignRundown = true;
 }

@@ -73,6 +73,7 @@ struct FMoviePipelineShotRenderTelemetry
 	bool bUsesMultiEXR = false;
 	bool bUsesTmvMovie = false;
 	bool bUsesTmvImageSequence = false;
+	bool bUsesMotionDesignRundown = false;
 	int32 ResolutionX = 0;
 	int32 ResolutionY = 0;
 	int32 HandleFrameCount = 0;

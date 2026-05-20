@@ -139,6 +139,7 @@ void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(const FMoviePipelineB
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMultiEXR"), ShotRenderTelemetry.bUsesMultiEXR));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesTmvMovie"), ShotRenderTelemetry.bUsesTmvMovie));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesTmvImageSequence"), ShotRenderTelemetry.bUsesTmvImageSequence));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesMotionDesignRundown"), ShotRenderTelemetry.bUsesMotionDesignRundown));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionX"), ShotRenderTelemetry.ResolutionX));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionY"), ShotRenderTelemetry.ResolutionY));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HandleFrameCount"), ShotRenderTelemetry.HandleFrameCount));
