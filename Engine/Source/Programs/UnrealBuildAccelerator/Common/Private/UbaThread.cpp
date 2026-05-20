@@ -157,9 +157,14 @@ namespace uba
 
 	void Thread::Start(Function<u32()>&& f, const tchar* description)
 	{
+		// Most threads use 260-300kb stack space (mostly network messages)
+		// And biggest seen use 560kb (two network messages or so)
+		// So let's set stack size to 1mb
+		u64 stackSize = 1024*1024;
+
 		m_func = std::move(f);
 #if PLATFORM_WINDOWS
-		m_handle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { return ((Thread*)p)->m_func(); }, this, 0, NULL);
+		m_handle = CreateThread(NULL, stackSize, [](LPVOID p) -> DWORD { return ((Thread*)p)->m_func(); }, this, 0, NULL);
 		UBA_ASSERT(m_handle);
 		if (!m_handle)
 			return;
@@ -174,21 +179,14 @@ namespace uba
 		auto& pth = *(pthread_t*)&m_handle;
 
 		pthread_attr_t tattr;
-		// initialized with default attributes
 		err = pthread_attr_init(&tattr);
 
-		// TODO: Need to figure out a better value, or decrease stack usage.
-		// Intel Macs need ~4 MB or worker threads crash with bus errors. arm64's
-		// pthread default is 512 KB, which is smaller than every other platform we
-		// run on (Windows ships ~1 MB and works in production) and the most likely
-		// cause of stack-overflow-shaped SIGSEGVs seen on arm64 farm boxes — give
-		// arm64 the same 1 MB Windows uses.
-		#if defined(__arm__) || defined(__arm64__)
-		size_t size = 1024 * 1024;
-		#else
-		size_t size = PTHREAD_STACK_MIN * 500;
+		// Have no idea if this is needed but play safe for now (intel macs are becoming very uncommon)
+		#if PLATFORM_MAC && !defined(__arm__) && !defined(__arm64__)
+		stackSize = 4 * 1024 * 1024;
 		#endif
-		err = pthread_attr_setstacksize(&tattr, size);
+
+		err = pthread_attr_setstacksize(&tattr, stackSize);
 
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
