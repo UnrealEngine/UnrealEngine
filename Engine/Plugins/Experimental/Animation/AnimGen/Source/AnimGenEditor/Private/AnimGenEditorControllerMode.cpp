@@ -883,7 +883,7 @@ namespace UE::AnimGen::Editor
 						PoseState.PoseGlobalBoneData->BoneLocations[CharacterIdx],
 						PoseState.PoseGlobalBoneData->BoneRotations[CharacterIdx],
 						BoneIndices,
-						ToolKit->Controller->AutoEncoder->GetBoneParents(),
+						TrainingAutoEncoder->GetBoneParents(),
 						BoneColor,
 						false,
 						SkeletonSettings);
@@ -1033,7 +1033,7 @@ namespace UE::AnimGen::Editor
 
 			// Debug Draw Controls
 
-			if (ToolKit->Controller->ViewportSettings->bDrawDebugTraining && TrainingBehavior)
+			if (ToolKit->Controller->ViewportSettings->bDrawDebugTraining)
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
@@ -1052,8 +1052,8 @@ namespace UE::AnimGen::Editor
 						ToolKit->Controller->TrainingSettings->ControlObject,
 						ToolKit->Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->Controls[FlatIndex],
 						PoseState,
-						ToolKit->Controller->TrainingSettings->Database.Get(),
-						ToolKit->Controller->TrainingSettings->AutoEncoder.Get(),
+						TrainingDatabase,
+						TrainingAutoEncoder,
 						CharacterIdx,
 						CharacterSequenceIndices[CharacterIdx],
 						CharacterRangeTimes[CharacterIdx],
@@ -1065,7 +1065,7 @@ namespace UE::AnimGen::Editor
 
 			// Debug Draw
 
-			if (ToolKit->Controller->TrainingSettings->DebugDrawer && ToolKit->Controller->TrainingSettings->Database.Get())
+			if (ToolKit->Controller->TrainingSettings->DebugDrawer)
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
@@ -1080,7 +1080,7 @@ namespace UE::AnimGen::Editor
 						ToolKit->Controller->ViewportSettings->bOffsetRangesInGrid);
 
 					FTransform RangeStartRootTransform = FTransform::Identity;
-					ToolKit->Controller->TrainingSettings->Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
+					TrainingDatabase->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
 						CharacterSequenceIndices[CharacterIdx],
 						CharacterRangeStarts[CharacterIdx]);
 
@@ -1093,7 +1093,7 @@ namespace UE::AnimGen::Editor
 						FDebugDrawer::MakeDebugDrawer(PDI),
 						FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
 						PoseState,
-						ToolKit->Controller->TrainingSettings->Database.Get(),
+						TrainingDatabase,
 						UAnimDatabaseFrameRangesLibrary::FrameRangesRangeAtIndex(ToolKit->Controller->TrainingSettings->QueryRanges, ActiveRanges[CharacterIdx]),
 						RangeViewportTransform,
 						CharacterIdx,
