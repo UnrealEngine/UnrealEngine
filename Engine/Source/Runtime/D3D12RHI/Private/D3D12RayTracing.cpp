@@ -3454,7 +3454,13 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 
 		ComputedPrimitiveCountForValidation += Segment.NumPrimitives;
 	}
-	check(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount);
+
+	checkf(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount,
+		TEXT("FRayTracingGeometryInitializer.TotalPrimitiveCount for '%s' (owner '%s') is different than the sum of Segment.NumPrimitives (%u vs %u)."),
+		Initializer.DebugName.IsNone() ? TEXT("UNKNOWN") : *Initializer.DebugName.ToString(),
+		Initializer.OwnerName.IsNone() ? TEXT("UNKNOWN") : *Initializer.OwnerName.ToString(),
+		Initializer.TotalPrimitiveCount,
+		ComputedPrimitiveCountForValidation);
 }
 #if WITH_NVAPI
 static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output)
@@ -3511,7 +3517,12 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 		ComputedPrimitiveCountForValidation += Segment.NumPrimitives;
 	}
 
-	check(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount);
+	checkf(ComputedPrimitiveCountForValidation == Initializer.TotalPrimitiveCount,
+		TEXT("FRayTracingGeometryInitializer.TotalPrimitiveCount for '%s' (owner '%s') is different than the sum of Segment.NumPrimitives (%u vs %u)."),
+		Initializer.DebugName.IsNone() ? TEXT("UNKNOWN") : *Initializer.DebugName.ToString(),
+		Initializer.OwnerName.IsNone() ? TEXT("UNKNOWN") : *Initializer.OwnerName.ToString(),
+		Initializer.TotalPrimitiveCount,
+		ComputedPrimitiveCountForValidation);
 }
 #endif // WITH_NVAPI
 
