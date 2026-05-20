@@ -226,6 +226,11 @@ namespace UE::EditorToolset::Testing
 		virtual bool UsesCheckout() const override                                                       { return true; }
 		virtual bool UsesFileRevisions() const override                                                  { return true; }
 		virtual bool UsesSnapshots() const override                                                      { return false; }
+		// No `override` keyword: this is pure-virtual on some streams (e.g. FNR+Main+Inc)
+		// but absent on others (e.g. Bulldog-Lyra). Omitting `override` lets the same
+		// declaration satisfy the pure-virtual where it exists and be a harmless extra
+		// member where it doesn't.
+		virtual bool UsesSoftRevertOnDelete() const                                                      { return false; }
 		virtual bool AllowsDiffAgainstDepot() const override                                             { return true; }
 		virtual TOptional<bool> HasChangesToSync() const override                                        { return {}; }
 		virtual TOptional<bool> HasChangesToCheckIn() const override                                     { return {}; }
