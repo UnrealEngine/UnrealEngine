@@ -150,10 +150,17 @@ const TCHAR* DelegatePropertyTools::ImportDelegateFromText( FScriptDelegate& Del
 	const TCHAR* DelegatePathEnd = FAsciiSet::FindFirstOrEnd(Buffer, ",)");
 	const TCHAR* NameEnd = FAsciiSet::FindLastOrEnd(Buffer, ".");
 
-	if (NameEnd > DelegatePathEnd || *NameEnd != TEXT('.'))
+	if (*NameEnd != TEXT('.'))
 	{
 		// Didn't find the separator before the end - probably malformed text
 		return nullptr;
+	}
+
+	// If a period comes after the path separator, it means the name doesn't contain
+	// a period (e.g. "(null)"), so clamp the name to the end of the path.
+	if (NameEnd > DelegatePathEnd)
+	{
+		NameEnd = DelegatePathEnd;
 	}
 
 	FStringView ObjNameView(Buffer, UE_PTRDIFF_TO_INT32(NameEnd - Buffer));
