@@ -281,6 +281,7 @@ private:
 	TWeakPtr<FSkeletalMeshModelingToolsEditorModeToolkit> TypedToolkit = nullptr;
 	
 	bool bDeactivateOnPIEStartStateToRestore;
+	bool bDeactivateOnSaveWorldStateToRestore;
 
 	void RegisterExtensions();
 	// Support extension tools having their own hotkey classes

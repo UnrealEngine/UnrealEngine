@@ -323,6 +323,11 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	bDeactivateOnPIEStartStateToRestore = EditorInteractiveToolsContext->GetDeactivateToolsOnPIEStart();
 	EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(false);
 
+	// Opt out of the global PreSaveWorldWithContext-driven tool deactivation: this fires for any
+	// dirty level (e.g. autosave) 
+	bDeactivateOnSaveWorldStateToRestore = EditorInteractiveToolsContext->GetDeactivateToolsOnSaveWorld();
+	EditorInteractiveToolsContext->SetDeactivateToolsOnSaveWorld(false);
+
 	UEditorInteractiveToolsContext* InteractiveToolsContext = GetInteractiveToolsContext();
 
 	if (TObjectPtr<UToolTargetManager> ToolTargetManager = InteractiveToolsContext->TargetManager)
@@ -837,6 +842,7 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 	
 	UEditorInteractiveToolsContext* EditorInteractiveToolsContext = GetInteractiveToolsContext(EToolsContextScope::Editor);
 	EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(bDeactivateOnPIEStartStateToRestore);
+	EditorInteractiveToolsContext->SetDeactivateToolsOnSaveWorld(bDeactivateOnSaveWorldStateToRestore);
 
 	// restore previous tool switching behavior
 	GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(ToolSwitchModeToRestoreOnExit);
