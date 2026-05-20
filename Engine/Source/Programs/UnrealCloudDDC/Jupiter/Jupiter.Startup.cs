@@ -551,7 +551,31 @@ namespace Jupiter
 			{
 				localSession.Execute(new SimpleStatement("CREATE TYPE IF NOT EXISTS blob_identifier (hash blob)"));
 			}
-			localSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
+
+			Exception? invalidTypeException = null;
+			TimeSpan[] delayTimes = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(0)];
+			for (int i = 0; i < 4; i++)
+			{
+				try
+				{
+					invalidTypeException = null;
+					localSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
+					break;
+				}
+				catch (InvalidTypeException e)
+				{
+					// give scylla more time to finish its initialization
+					Thread.Sleep(delayTimes[i]);
+					invalidTypeException = e;
+				}
+			}
+
+			if (invalidTypeException != null)
+			{
+				// retry throw the exception if our retries failed
+				throw invalidTypeException;
+			}
+
 
 			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
 			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
