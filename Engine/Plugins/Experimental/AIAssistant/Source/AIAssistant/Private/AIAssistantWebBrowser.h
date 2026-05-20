@@ -137,6 +137,14 @@ public:
 	void AddUserMessageToConversation(
 		const FString& VisiblePrompt, const FString& HiddenContext = FString());
 
+	// Get a reference to the current web application, if it's valid.
+	// If the reference is not valid and the editor is not shutting down,
+	// assert / check on if bCheckUsingWebApplicationIsCalled is true.
+	// When the editor is shutting down UsingWebApplication will not be called.
+	void WithWebApplication(
+		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
+		bool bCheckUsingWebApplicationIsCalled = true) const;
+
 protected:
 	// Create the WebApplication for this browser. Override to provide a custom
 	// WebApplication subclass (e.g. for testing).
@@ -158,14 +166,6 @@ private:
 
 	// Initialize the web application if it's not already initialized.
 	void EnsureWebApplication();
-
-	// Get a reference to the current web application, if it's valid.
-	// If the reference is not valid and the editor is not shutting down,
-	// assert / check on if bCheckUsingWebApplicationIsCalled is true.
-	// When the editor is shutting down UsingWebApplication will not be called.
-	void WithWebApplication(
-		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
-		bool bCheckUsingWebApplicationIsCalled = true) const;
 
 	// Start / restart the page load timer.
 	void StartPageLoadTimer();
