@@ -1,0 +1,266 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CoreMinimal.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlRevision.h"
+#include "ISourceControlState.h"
+
+#if SOURCE_CONTROL_WITH_SLATE
+#include "Textures/SlateIcon.h"
+#include "Widgets/SNullWidget.h"
+#endif
+
+namespace UE::EditorToolset::Testing
+{
+	/// Local alias for the spelling ISourceControlRevision uses everywhere it's
+	/// passed around (the upstream SourceControl module defines the equivalent
+	/// FSourceControlStatePtr for ISourceControlState but never added one for
+	/// revisions). Test-only.
+	using FSourceControlRevisionPtr = TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe>;
+
+	/// One entry in a fake file's revision history. The fake provider hands these
+	/// out wrapped in FFakeSourceControlRevision when GetHistoryItem is called.
+	struct FFakeAssetRevisionData
+	{
+		FString Filename;
+		FString Revision = TEXT("1");
+		int32 RevisionNumber = 1;
+		int32 Changelist = -1;
+		FString UserName;
+		FString ClientSpec;
+		FString Action;
+		FDateTime Date;
+		FString Description;
+		int32 FileSize = 0;
+		/// Path returned from FFakeSourceControlRevision::Get(InOutFilename). Empty
+		/// means Get() returns false (the default — a fake can't produce real
+		/// revision bytes). Set this to the local path of an existing package to
+		/// exercise paths that load the revision as a UPackage (e.g.
+		/// USourceControlToolset::LoadAssetRevision's success branch).
+		FString MockGetFilePath;
+	};
+
+	/// State that FFakeSourceControlProvider returns from GetState() for a given file.
+	/// Defaults describe a clean tracked file ("controlled, current, not checked out");
+	/// set only the fields a test needs to flip.
+	struct FFakeSourceControlStateData
+	{
+		FString Filename;
+		bool bIsCheckedOut = false;
+		bool bIsCheckedOutOther = false;
+		/// Revision history in newest-first order, matching how
+		/// ISourceControlState::GetHistoryItem(0) returns the newest revision.
+		TArray<FFakeAssetRevisionData> History;
+	};
+
+	/// ISourceControlRevision that exposes a FFakeAssetRevisionData. Only the fields
+	/// USourceControlToolset reads are wired to caller-controlled data; Get/GetAnnotated
+	/// return false (a fake can't materialize real revision bytes).
+	class FFakeSourceControlRevision : public ISourceControlRevision
+	{
+	public:
+		explicit FFakeSourceControlRevision(FFakeAssetRevisionData InData) : Data(MoveTemp(InData)) {}
+
+		// Fields that matter to USourceControlToolset.
+		virtual const FString& GetRevision() const override                                              { return Data.Revision; }
+		virtual int32 GetRevisionNumber() const override                                                 { return Data.RevisionNumber; }
+		virtual int32 GetCheckInIdentifier() const override                                              { return Data.Changelist; }
+		virtual const FString& GetUserName() const override                                              { return Data.UserName; }
+		virtual const FDateTime& GetDate() const override                                                { return Data.Date; }
+		virtual const FString& GetDescription() const override                                           { return Data.Description; }
+		virtual const FString& GetAction() const override                                                { return Data.Action; }
+		virtual const FString& GetFilename() const override                                              { return Data.Filename; }
+		virtual const FString& GetClientSpec() const override                                            { return Data.ClientSpec; }
+		virtual int32 GetFileSize() const override                                                       { return Data.FileSize; }
+
+		// If MockGetFilePath is set, point Get() at it so DiffUtils::LoadPackageForDiff
+		// can load that file as a package; otherwise Get() returns false (a fake can't
+		// produce real revision bytes on its own).
+		virtual bool Get(FString& InOutFilename, EConcurrency::Type InConcurrency = EConcurrency::Synchronous) const override;
+		virtual bool GetAnnotated(TArray<FAnnotationLine>&) const override                               { return false; }
+		virtual bool GetAnnotated(FString&) const override                                               { return false; }
+		virtual FSourceControlRevisionPtr GetBranchSource() const override { return nullptr; }
+
+	private:
+		FFakeAssetRevisionData Data;
+	};
+
+	/// ISourceControlState that exposes a FFakeSourceControlStateData. Most accessors
+	/// are no-op stubs — only the fields USourceControlToolset reads (Filename,
+	/// IsCheckedOut, IsCheckedOutOther, history) are wired up to caller-controlled data.
+	class FFakeSourceControlState : public ISourceControlState
+	{
+	public:
+		explicit FFakeSourceControlState(FFakeSourceControlStateData InData) : Data(MoveTemp(InData)), TimeStamp(FDateTime::UtcNow()) {}
+
+		// Fields that matter to USourceControlToolset.
+		virtual bool IsCheckedOut() const override                                                       { return Data.bIsCheckedOut; }
+		virtual bool IsCheckedOutOther(FString* /*Who*/ = nullptr) const override                        { return Data.bIsCheckedOutOther; }
+		virtual const FString& GetFilename() const override                                              { return Data.Filename; }
+		virtual const FDateTime& GetTimeStamp() const override                                           { return TimeStamp; }
+		virtual int32 GetHistorySize() const override                                                    { return Data.History.Num(); }
+
+		virtual FSourceControlRevisionPtr GetHistoryItem(int32 Index) const override;
+		virtual FSourceControlRevisionPtr FindHistoryRevision(int32 InRevisionNumber) const override;
+		virtual FSourceControlRevisionPtr FindHistoryRevision(const FString& InRevision) const override;
+		virtual FSourceControlRevisionPtr GetCurrentRevision() const override;
+
+		// Stubs for the rest of the ISourceControlState surface.
+#if SOURCE_CONTROL_WITH_SLATE
+		virtual FSlateIcon GetIcon() const override                                                      { return FSlateIcon(); }
+#endif
+		virtual FText GetDisplayName() const override                                                    { return FText::GetEmpty(); }
+		virtual FText GetDisplayTooltip() const override                                                 { return FText::GetEmpty(); }
+		virtual bool CanCheckIn() const override                                                         { return false; }
+		virtual bool CanCheckout() const override                                                        { return !Data.bIsCheckedOut && !Data.bIsCheckedOutOther; }
+		virtual bool IsCheckedOutInOtherBranch(const FString& /*CurrentBranch*/ = FString()) const override                   { return false; }
+		virtual bool IsModifiedInOtherBranch(const FString& /*CurrentBranch*/ = FString()) const override                     { return false; }
+		virtual bool IsCheckedOutOrModifiedInOtherBranch(const FString& /*CurrentBranch*/ = FString()) const override         { return false; }
+		virtual TArray<FString> GetCheckedOutBranches() const override                                   { return {}; }
+		virtual FString GetOtherUserBranchCheckedOuts() const override                                   { return {}; }
+		virtual bool GetOtherBranchHeadModification(FString&, FString&, int32&) const override           { return false; }
+		virtual bool IsCurrent() const override                                                          { return true; }
+		virtual bool IsSourceControlled() const override                                                 { return true; }
+		virtual bool IsAdded() const override                                                            { return false; }
+		virtual bool IsDeleted() const override                                                          { return false; }
+		virtual bool IsIgnored() const override                                                          { return false; }
+		virtual bool CanEdit() const override                                                            { return !Data.bIsCheckedOutOther; }
+		virtual bool CanDelete() const override                                                          { return false; }
+		virtual bool IsUnknown() const override                                                          { return false; }
+		virtual bool IsModified() const override                                                         { return false; }
+		virtual bool CanAdd() const override                                                             { return false; }
+		virtual bool CanRevert() const override                                                          { return Data.bIsCheckedOut; }
+
+	private:
+		FFakeSourceControlStateData Data;
+		FDateTime TimeStamp;
+	};
+
+	/// Minimal ISourceControlProvider for tests. By default reports Enabled+Available,
+	/// returns caller-supplied state from GetState(), and succeeds synchronously on
+	/// Execute() for both sync and async dispatch (async fires the completion delegate
+	/// immediately; production providers fire from Tick after the request completes,
+	/// which is invisible to OnComplete consumers). Use the bIsEnabled / bAsyncDispatchFails
+	/// / bAsyncOperationFails / bSyncOperationFails flags to exercise failure paths.
+	class FFakeSourceControlProvider : public ISourceControlProvider
+	{
+	public:
+		FFakeSourceControlProvider();
+
+		/// Configures the state returned for a given local file path. Pass the value
+		/// returned by USourceControlHelpers::PackageFilename(AssetPath) so it matches
+		/// the lookup key used by USourceControlToolset.
+		void SetStateFor(const FString& LocalFilePath, FFakeSourceControlStateData InState);
+
+		/// When true, Execute() returns Failed for async dispatch without firing the
+		/// completion delegate. Mirrors a provider rejecting the request synchronously
+		/// (e.g. workspace not mapped, command not supported).
+		bool bAsyncDispatchFails = false;
+
+		/// When true, Execute() returns Succeeded for async dispatch but fires the
+		/// completion delegate with ECommandResult::Failed. Mirrors a request that
+		/// dispatches successfully and then fails server-side.
+		bool bAsyncOperationFails = false;
+
+		/// When true, Execute() returns Failed for synchronous dispatch. Mirrors a
+		/// provider rejecting or failing a synchronous request (e.g. status refresh
+		/// during FetchAssetState).
+		bool bSyncOperationFails = false;
+
+		/// Whether the provider reports IsEnabled/IsAvailable. Flip to false to
+		/// exercise the "source control not available" branches in callers.
+		bool bIsEnabled = true;
+
+		// Lifecycle / identity / availability.
+		virtual void Init(bool /*bForceConnection*/ = true) override                                     {}
+		virtual void Close() override                                                                    {}
+		virtual const FName& GetName() const override                                                    { return InstanceName; }
+		virtual FText GetStatusText() const override                                                     { return FText::GetEmpty(); }
+		virtual TMap<EStatus, FString> GetStatus() const override;
+		virtual bool IsEnabled() const override                                                          { return bIsEnabled; }
+		virtual bool IsAvailable() const override                                                        { return bIsEnabled; }
+
+		// State queries.
+		virtual ECommandResult::Type GetState(
+			const TArray<FString>& InFiles,
+			TArray<FSourceControlStateRef>& OutState,
+			EStateCacheUsage::Type InStateCacheUsage) override;
+		virtual ECommandResult::Type GetState(
+			const TArray<FSourceControlChangelistRef>&,
+			TArray<FSourceControlChangelistStateRef>&,
+			EStateCacheUsage::Type) override                                                             { return ECommandResult::Failed; }
+		virtual TArray<FSourceControlStateRef> GetCachedStateByPredicate(
+			TFunctionRef<bool(const FSourceControlStateRef&)>) const override                            { return {}; }
+
+		// Operations.
+		virtual ECommandResult::Type Execute(
+			const FSourceControlOperationRef& InOperation,
+			FSourceControlChangelistPtr InChangelist,
+			const TArray<FString>& InFiles,
+			EConcurrency::Type InConcurrency = EConcurrency::Synchronous,
+			const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete()) override;
+		virtual bool CanExecuteOperation(const FSourceControlOperationRef&) const override               { return true; }
+		virtual bool CanCancelOperation(const FSourceControlOperationRef&) const override                { return false; }
+		virtual void CancelOperation(const FSourceControlOperationRef&) override                         {}
+
+		// Delegates.
+		virtual FDelegateHandle RegisterSourceControlStateChanged_Handle(
+			const FSourceControlStateChanged::FDelegate&) override                                       { return {}; }
+		virtual void UnregisterSourceControlStateChanged_Handle(FDelegateHandle) override                {}
+
+		// Branch / changelist stubs.
+		virtual bool QueryStateBranchConfig(const FString&, const FString&) override                     { return false; }
+		virtual void RegisterStateBranches(const TArray<FString>&, const FString&) override              {}
+		virtual int32 GetStateBranchIndex(const FString&) const override                                 { return INDEX_NONE; }
+		virtual bool GetStateBranchAtIndex(int32, FString&) const override                               { return false; }
+		virtual TArray<FSourceControlChangelistRef> GetChangelists(EStateCacheUsage::Type) override      { return {}; }
+
+		// Capability flags.
+		virtual bool UsesLocalReadOnlyState() const override                                             { return false; }
+		virtual bool UsesChangelists() const override                                                    { return false; }
+		virtual bool UsesUncontrolledChangelists() const override                                        { return false; }
+		virtual bool UsesCheckout() const override                                                       { return true; }
+		virtual bool UsesFileRevisions() const override                                                  { return true; }
+		virtual bool UsesSnapshots() const override                                                      { return false; }
+		virtual bool AllowsDiffAgainstDepot() const override                                             { return true; }
+		virtual TOptional<bool> HasChangesToSync() const override                                        { return {}; }
+		virtual TOptional<bool> HasChangesToCheckIn() const override                                     { return {}; }
+
+		virtual void Tick() override                                                                     {}
+		virtual TArray<TSharedRef<class ISourceControlLabel>> GetLabels(const FString&) const override   { return {}; }
+#if SOURCE_CONTROL_WITH_SLATE
+		virtual TSharedRef<SWidget> MakeSettingsWidget() const override                                  { return SNullWidget::NullWidget; }
+#endif
+
+	private:
+		// Per-instance unique provider name so multiple fakes can be registered with
+		// IModularFeatures without colliding when SetProvider() picks by name.
+		FName InstanceName;
+		TMap<FString, FFakeSourceControlStateData> StateByFile;
+	};
+
+	/// RAII helper that registers a FFakeSourceControlProvider as a modular feature,
+	/// makes it the active source-control provider for the test, and restores the
+	/// original provider on destruction. One per test that needs SC state.
+	class FScopedFakeSourceControl
+	{
+	public:
+		FScopedFakeSourceControl();
+		~FScopedFakeSourceControl();
+
+		FScopedFakeSourceControl(const FScopedFakeSourceControl&) = delete;
+		FScopedFakeSourceControl& operator=(const FScopedFakeSourceControl&) = delete;
+
+		FFakeSourceControlProvider& GetFake() { return *Fake; }
+
+	private:
+		TUniquePtr<FFakeSourceControlProvider> Fake;
+		FName PreviousProviderName;
+	};
+}
+
+#endif  // WITH_DEV_AUTOMATION_TESTS

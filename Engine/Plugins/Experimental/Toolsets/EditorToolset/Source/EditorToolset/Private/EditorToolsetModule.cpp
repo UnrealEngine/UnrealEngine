@@ -5,6 +5,7 @@
 
 #include "EditorAppToolset.h"
 #include "LogsToolset.h"
+#include "SourceControlToolset.h"
 
 #define LOCTEXT_NAMESPACE "FEditorToolsetModule"
 
@@ -14,10 +15,12 @@ class FEditorToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(USourceControlToolset::StaticClass());
 	}
 
 	void ShutdownModule()
 	{
+		UToolsetRegistry::UnregisterToolsetClass(USourceControlToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
 	}

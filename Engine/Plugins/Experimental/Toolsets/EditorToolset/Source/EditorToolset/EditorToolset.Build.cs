@@ -34,6 +34,7 @@ public class EditorToolset : ModuleRules
 				"RHI",
 				"Slate",
 				"SlateCore",
+				"SourceControl",
 				"StatusBar",
 				"ToolsetRegistry",
 				"UnrealEd",
