@@ -573,19 +573,6 @@ public:
 	 */
 	virtual bool Update() = 0;
 
-	/**
-	 * If true, ExecuteLatentCommands will continue processing commands at higher indices in the
-	 * queue rather than stalling on this command. This allows latent commands enqueued from
-	 * within this command's lambda (e.g. via ADD_LATENT_AUTOMATION_COMMAND inside a
-	 * LatentBeforeEach body) to run and ultimately fire the DoneDelegate, unblocking this command.
-	 *
-	 * Only FUntilDoneLatentCommand overrides this — its predicate runs on the game thread, so
-	 * it is safe for that predicate to enqueue further latent commands. FAsyncUntilDoneLatentCommand
-	 * does NOT override this: its predicate runs on a background thread and cannot safely enqueue
-	 * game-thread latent commands, so it blocks normally.
-	 */
-	virtual bool IsYielding() const { return false; }
-
 private:
 	/**
 	 * Private update that allows for use of "StartTime"
@@ -3129,8 +3116,6 @@ private:
 		{ }
 
 		virtual ~FUntilDoneLatentCommand() = default;
-
-		virtual bool IsYielding() const override { return bIsRunning && !bDone; }
 
 		virtual bool Update() override
 		{

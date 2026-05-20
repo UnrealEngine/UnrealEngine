@@ -690,12 +690,11 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 	// Nested commands save and restore the cursor so depth-N commands run before the
 	// remaining depth-(N-1) commands.
 	bool bHadAnyLatentCommands = !LatentCommands.IsEmpty();
-	int32 CommandIndex = 0;
-	while (CommandIndex < LatentCommands.Num())
+	while (!LatentCommands.IsEmpty())
 	{
-		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[CommandIndex];
+		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[0];
 		const int32 SavedInsertionIndex = PrependInsertionIndex;
-		PrependInsertionIndex = CommandIndex + 1; // new commands go immediately after the current command
+		PrependInsertionIndex = 1; // new commands go immediately after index 0 (the current command)
 		bool bComplete = NextCommand->InternalUpdate();
 		PrependInsertionIndex = SavedInsertionIndex;
 		if (bComplete)
@@ -706,27 +705,12 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			// fires a check() in Debug builds.
 			if (!LatentCommands.IsEmpty())
 			{
-				LatentCommands.RemoveAt(CommandIndex, EAllowShrinking::No);
+				LatentCommands.RemoveAt(0, EAllowShrinking::No);
 			}
-			else
-			{
-				break;
-			}
-			// Restart from the front of the queue so that any yielding command that was
-			// waiting for this completion (e.g. FUntilDoneLatentCommand whose DoneDelegate
-			// was just fired) gets a chance to complete before commands behind it run.
-			CommandIndex = 0;
-		}
-		else if (NextCommand->IsYielding())
-		{
-			// This command is waiting for work enqueued after it (e.g. FUntilDoneLatentCommand
-			// waiting for its DoneDelegate, which will be fired by a command at a higher index).
-			// Skip past it and let the subsequent commands run.
-			++CommandIndex;
 		}
 		else
 		{
-			break; // non-yielding command is not done — stop processing for this tick
+			break; // keep waiting
 		}
 	}
 	//need more processing on the next frame
