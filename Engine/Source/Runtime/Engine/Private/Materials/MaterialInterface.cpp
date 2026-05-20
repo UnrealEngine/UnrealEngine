@@ -977,7 +977,10 @@ void UMaterialInterface::SubmitRemainingJobsForWorld(UWorld* World, EMaterialSha
 bool UMaterialInterface::IsReadyForFinishDestroy()
 {
 	bool bIsReady = Super::IsReadyForFinishDestroy();
-	bIsReady = bIsReady && ParentRefFence.IsFenceComplete(); 
+	bIsReady = bIsReady && ParentRefFence.IsFenceComplete();
+#if WITH_EDITOR
+	bIsReady &= GameThread_ActiveCompilingResourceCount == 0;
+#endif
 	return bIsReady;
 }
 
