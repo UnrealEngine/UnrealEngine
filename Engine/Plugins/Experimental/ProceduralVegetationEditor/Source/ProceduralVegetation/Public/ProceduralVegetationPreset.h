@@ -24,57 +24,38 @@ struct FPVPresetVariationInfo
 
 	UPROPERTY(VisibleAnywhere, Category = "Variations")
 	TArray<FString> PlantProfiles;
-
-	void Fill(FName InName,FManagedArrayCollection Collection);
 };
 
-UCLASS(BlueprintType, hidecategories="Internal")
+UCLASS(BlueprintType, meta=(DisplayName="[DEPRECATED] Procedural Vegetation Preset"))
 class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UProceduralVegetationPreset();
-
-	virtual void PostLoad() override;
-
-	UPROPERTY(EditAnywhere, Category="Internal", meta = (DevelopmentOnly))
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	FDirectoryPath JsonDirectoryPath;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	bool bOverrideFolderPaths = false;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	FDirectoryPath FoliageFolder;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	FDirectoryPath MaterialsFolder;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	FString TrunkMaterialName;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	bool bCreateProfileDataAsset = false;
-	
-	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly, EditCondition = "bCreateProfileDataAsset"))
+
+	UPROPERTY(VisibleAnywhere, Category="Preset Data")
 	FString PlantProfileName;
-	
+
 	UPROPERTY()
 	TMap<FString, FManagedArrayCollection> Variants;
 
 	UPROPERTY(VisibleAnywhere, Category = "Preset Data")
 	TArray<FPVPresetVariationInfo> PresetVariations;
-
-public:
-	void LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles);
-
-	UFUNCTION(CallInEditor, Category="Internal", meta = (DevelopmentOnly))
-	void UpdateDataAsset();
-
-	void FillVariationInfo();
-
-	static void ShowHideInternalProperties(bool bDebugEnable);
-private:
-	void CreateProfileDataAsset();
-	void UpdateFoliageAndMaterialPath();
 };

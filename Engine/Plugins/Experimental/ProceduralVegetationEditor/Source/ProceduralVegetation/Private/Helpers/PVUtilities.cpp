@@ -3,13 +3,11 @@
 #include "Helpers/PVUtilities.h"
 #include "Helpers/PVAttributesHelper.h"
 #include "ProceduralVegetationModule.h"
-#include "ProceduralVegetationPreset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "UObject/Package.h"
 #include "Components/MeshComponent.h"
-#include "Nodes/PVImporterSettings.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
 #include "Facades/PVBranchFacade.h"
@@ -42,8 +40,6 @@ namespace PV::Utilities
 						BaseSettings->bExposeToLibrary = bNewValue;
 					}
 				}
-			
-				UProceduralVegetationPreset::ShowHideInternalProperties(bNewValue);
 			})
 	);
 #endif

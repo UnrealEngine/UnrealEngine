@@ -7,7 +7,7 @@
 
 #include "PVImporterSettings.generated.h"
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(DeprecatedNode, DeprecationMessage="PVImporterSettings is deprecated and produces no output. Remove this node from your graph."))
 class UPVImporterSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
@@ -17,21 +17,20 @@ public:
 
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationImporter")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVImporterSettings", "NodeTitle", "Procedural Vegetation Importer"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVImporterSettings", "NodeTooltip", "Create Procedural Vegetation Skeleton"); }
-	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
+	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 	virtual FText GetCategoryOverride() const override;
-
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
 #endif
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Skeleton", meta=(RelativeToGameDir))
+	UPROPERTY(VisibleAnywhere, Category="Skeleton")
 	FFilePath SkeletonFile;
 };
 

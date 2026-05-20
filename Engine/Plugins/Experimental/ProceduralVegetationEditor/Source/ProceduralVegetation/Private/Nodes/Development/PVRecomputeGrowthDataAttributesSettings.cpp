@@ -42,6 +42,7 @@ UPVRecomputeGrowthDataAttributesSettings::UPVRecomputeGrowthDataAttributesSettin
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
 		bOnlyExposeInDebugMode = true;
+		bExposeToLibrary = false;
 	}
 #endif
 }
