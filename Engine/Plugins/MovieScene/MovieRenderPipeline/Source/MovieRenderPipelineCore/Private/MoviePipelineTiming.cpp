@@ -722,6 +722,14 @@ void UMoviePipeline::TickProducingFrames()
 		// camera cut. If it does, we don't want to produce this frame as that would produce an extra frame at the end!
 		if (CurrentCameraCut->ShotInfo.CurrentTickInRoot >= CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue())
 		{
+			// If this output frame started but cannot reach its final temporal sample, don't let it consume an output frame number.
+			if (CachedOutputState.TemporalSampleIndex > 0 && CachedOutputState.ShotOutputFrameNumber >= 0)
+			{
+				CurrentCameraCut->ShotInfo.WorkMetrics.OutputFrameIndex--;
+				CachedOutputState.OutputFrameNumber--;
+				CachedOutputState.ShotOutputFrameNumber--;
+			}
+
 			// If this isn't the last shot, we'll immediately call this function again to just
 			// determine a new setup/seek/etc. on the same engine tick. Otherwise we would have
 			// used a random delta time that didn't actually correlate to anything.
@@ -731,10 +739,8 @@ void UMoviePipeline::TickProducingFrames()
 				CachedOutputState.TemporalSampleIndex = -1;
 				TickProducingFrames();
 			}
-			else
-			{
-				return;
-			}
+
+			return;
 		}
 
 		// If we've made it this far, we're going to produce a frame so we can check to see if we want to increment the output
