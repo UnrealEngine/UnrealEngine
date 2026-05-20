@@ -421,10 +421,13 @@ void FBatchProcessCoordinator::LaunchNewWorkers()
 		// The worker identifies itself during handshake by its index in ActiveWorkers,
 		// so capture the index before appending the new entry.
 		const int32 NewWorkerIndex = ActiveWorkers.Num();
+		// Workers must run as multiprocess subordinates so AssetRegistry (and other
+		// multi-process-aware subsystems) disable cache writes that would otherwise
+		// collide across worker processes sharing the same project directory.
 		FString ScratchLaunchString = FString::Printf(
-			TEXT("%s -run=BatchWorkerCommandlet %s:%d %d -coordinatorpid=%u -unattended -nopause -nosplash -NoExceptionHandler -nullrhi -nosound -notexturestreaming"),
+			TEXT("%s -run=BatchWorkerCommandlet %s:%d %d -coordinatorpid=%u -multiprocess -MultiprocessId=%d -unattended -nopause -nosplash -NoExceptionHandler -nullrhi -nosound -notexturestreaming"),
 			*ProjectPath, UE::Private::CoordinatorIPStr, UE::Private::BatchProcessSocketHelpers::DefaultPortNumber, NewWorkerIndex,
-			FPlatformProcess::GetCurrentProcessId());
+			FPlatformProcess::GetCurrentProcessId(), NewWorkerIndex + 1);
 		ActiveWorkers.Add(
 			{
 				EWorkerState::Starting,
