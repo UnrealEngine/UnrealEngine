@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EvaluationVM/EvaluationProgram.h"
 #include "Templates/RefCounting.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeClusterHandle.h"
@@ -144,6 +143,9 @@ namespace UE::UAF
 		// Tests the debug update counters to determine if Pre/PostUpdate has been called or not yet
 		[[nodiscard]] bool HasPreUpdated() const;
 		[[nodiscard]] bool HasPostUpdated() const;
+
+		// Tests the debug update counters to determine if we updated at least once
+		[[nodiscard]] bool HasUpdatedOnce() const;
 #endif
 
 	protected:
@@ -232,6 +234,9 @@ namespace UE::UAF
 		
 		// Sets this node's parent (should only be called by SetChild/AddChild functions)
 		void SetParent(FUAFAnimNode* Parent);
+
+		// Sets whether or not we are newly relevant
+		void SetIsNewlyRelevant(bool bIsNewlyRelevant);
 
 		// Internal implementation of FindInterface call
 		UE_API void* FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMove);
@@ -388,6 +393,11 @@ namespace UE::UAF
 		// The counter is updated to match after PostUpdate is called
 		return PostUpdateCounter == FUAFAnimGraphUpdateContext::GetCurrentFromTLS()->GetUpdateCounter();
 	}
+
+	inline bool FUAFAnimNode::HasUpdatedOnce() const
+	{
+		return PreUpdateCounter != 0;
+	}
 #endif
 
 #if UAF_TRACE_ENABLED
@@ -461,6 +471,11 @@ namespace UE::UAF
 		bIsNewlyRelevant |= bInIsNewlyRelevant;
 	}
 
+	inline void FUAFAnimNode::SetIsNewlyRelevant(bool bInIsNewlyRelevant)
+	{
+		bIsNewlyRelevant = bInIsNewlyRelevant;
+	}
+
 	inline bool FUAFAnimNode::IsModifier() const
 	{
 		return bIsModifier;
@@ -521,7 +536,7 @@ namespace UE::UAF
 	inline void FUAFAnimNode::SetIsModifier(bool bInIsModifier)
 	{
 #if DO_CHECK
-		checkf(PreUpdateCounter == 0, TEXT("SetIsModifier(..) can only be called during node construction."));
+		checkf(!HasUpdatedOnce(), TEXT("SetIsModifier(..) can only be called during node construction."));
 #endif
 
 		bIsModifier = bInIsModifier;

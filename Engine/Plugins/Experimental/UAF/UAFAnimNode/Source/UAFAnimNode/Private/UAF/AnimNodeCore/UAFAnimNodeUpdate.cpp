@@ -314,8 +314,9 @@ namespace UE::UAF
 						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 					}
 
-					// Always inherit whether we are blending out
+					// Always inherit whether we are blending out or newly relevant
 					Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+					Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 
 					NodesPendingUpdateStackTop = ChildEntry;
 				}
@@ -556,15 +557,9 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// Most nodes have a single child
-				if (NumChildren == 1) [[likely]]
-				{
-					// If we had a single child, it inherits our blend weight
-					Child->SetTotalWeight(CurrentNode->GetTotalWeight());
-				}
-
-				// Always inherit whether we are blending out
+				// Always inherit whether we are blending out or newly relevant
 				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+				Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 			}
 		}
 
@@ -668,10 +663,11 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// TODO: How to inherit our blending out flag?
+				// TODO: How to inherit our blending out and newly relevant flags?
 #if 0
-				// Always inherit whether we are blending out
-				Child->SetIsBlendingOut(AnimNode->IsBlendingOut());
+				// Always inherit whether we are blending out or newly relevant
+				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+				Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 #endif
 			}
 		}

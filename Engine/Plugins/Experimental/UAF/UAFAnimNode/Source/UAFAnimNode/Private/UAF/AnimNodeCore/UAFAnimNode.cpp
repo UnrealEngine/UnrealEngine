@@ -313,7 +313,7 @@ namespace UE::UAF
 		checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed."));
 
 #if DO_CHECK
-		checkf(!HasPreUpdated(), TEXT("Attempted to destroy an anim node after PreUpdate has been called. It has already updated and queued its work."));
+		checkf(!HasPreUpdated() || !HasUpdatedOnce(), TEXT("Attempted to destroy an anim node after PreUpdate has been called. It has already updated and queued its work."));
 		bIsPendingDestroy = true;
 #endif
 
@@ -423,7 +423,7 @@ namespace UE::UAF
 	void FUAFAnimNode::RegisterInterfaceCache(FUAFAnimNodeInterfaceCache& Cache)
 	{
 #if DO_CHECK
-		checkf(PreUpdateCounter == 0, TEXT("Register(..) can only be called during node construction."));
+		checkf(!HasUpdatedOnce(), TEXT("Register(..) can only be called during node construction."));
 		checkf(!Cache.bIsRegistered, TEXT("Interface cache is already registered."));
 #endif
 
