@@ -160,10 +160,9 @@
 		Engine/Plugins/Runtime/GameplayAbilities/README.md
 		Engine/Plugins/Experimental/RazerChromaDevices/README.txt
 
-		<!-- Add Directory.* files -->
+		<!-- Add Directory.Build files -->
 		Directory.Build.targets
 		Directory.Build.props
-		Directory.Packages.props
 </Property>
 	
 	<!-- Files which can exist under any engine or engine-platform directory -->

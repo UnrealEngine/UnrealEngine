@@ -21,6 +21,6 @@
     <ProjectReference Include="..\Localization\Localization.Automation.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.ServiceModel.Http" PrivateAssets="all" />
+    <PackageReference Include="System.ServiceModel.Http" Version="4.10.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>

@@ -23,56 +23,56 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Blake3" />
+    <PackageReference Include="Blake3" Version="2.2.1" />
 
-    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" />
-    <PackageReference Include="AWSSDK.SecretsManager" />
-    <PackageReference Include="AWSSDK.SecurityToken" VersionOverride="3.7.300.34" />
-    <PackageReference Include="Azure.Identity" VersionOverride="1.11.4" />
-    <PackageReference Include="Azure.Security.KeyVault.Secrets" VersionOverride="4.5.0" />
-    <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="OpenTelemetry" />
-    <PackageReference Include="OpenTelemetry.Exporter.Console" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
-    <PackageReference Include="IdentityServer4.AccessTokenValidation" />
+    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="3.7.300" />
+    <PackageReference Include="AWSSDK.SecretsManager" Version="3.7.302.8" />
+    <PackageReference Include="AWSSDK.SecurityToken" Version="3.7.300.34" />
+    <PackageReference Include="Azure.Identity" Version="1.11.4" />
+    <PackageReference Include="Azure.Security.KeyVault.Secrets" Version="4.5.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="OpenTelemetry" Version="1.15.3" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.15.3" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.15.1" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+    <PackageReference Include="IdentityServer4.AccessTokenValidation" Version="3.0.1" />
 
-    <PackageReference Include="Microsoft.AspNet.WebApi.Client" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" VersionOverride="10.0.6" />
+    <PackageReference Include="Microsoft.AspNet.WebApi.Client" Version="6.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.6" />
 
-    <PackageReference Include="Okta.AspNetCore" />
+    <PackageReference Include="Okta.AspNetCore" Version="4.6.1" />
     <!-- Adding explicit version of identity model to workaround deletion of a internal symbol used by Okta.AspNetCore -->
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" />
-    <PackageReference Include="Microsoft.IdentityModel.Logging" />
-    <PackageReference Include="Microsoft.IdentityModel.Protocols" />
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.17.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Logging" Version="8.17.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols" Version="8.17.0" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.17.0" />
 
     <!--Support reading yaml config files -->
-    <PackageReference Include="NetEscapades.Configuration.Yaml" />
-    <PackageReference Include="Serilog.Enrichers.ClientInfo" />
-    <PackageReference Include="Serilog.Extensions.Hosting" />
-    <PackageReference Include="SharpYaml" />
+    <PackageReference Include="NetEscapades.Configuration.Yaml" Version="3.1.0" />
+    <PackageReference Include="Serilog.Enrichers.ClientInfo" Version="2.1.1" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
+    <PackageReference Include="SharpYaml" Version="2.1.0" />
 
     <!--Serilog logging -->
-    <PackageReference Include="Serilog" VersionOverride="3.1.1" />
-    <PackageReference Include="Serilog.AspNetCore" VersionOverride="8.0.0" />
-    <PackageReference Include="Serilog.Formatting.Compact" />
-    <PackageReference Include="Serilog.Settings.Configuration" VersionOverride="8.0.0" />
-    <PackageReference Include="Serilog.Sinks.File" VersionOverride="5.0.0" />
-    <PackageReference Include="SerilogAnalyzer" />
+    <PackageReference Include="Serilog" Version="3.1.1" />
+    <PackageReference Include="Serilog.AspNetCore" Version="8.0.0" />
+    <PackageReference Include="Serilog.Formatting.Compact" Version="2.0.0" />
+    <PackageReference Include="Serilog.Settings.Configuration" Version="8.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <PackageReference Include="SerilogAnalyzer" Version="0.15.0" />
 
     <!-- Redis -->
-    <PackageReference Include="StackExchange.Redis" VersionOverride="2.12.14" />
+    <PackageReference Include="StackExchange.Redis" Version="2.12.14" />
 
     <!-- Swagger generation -->
-    <PackageReference Include="Swashbuckle.AspNetCore" />
-    <PackageReference Include="Swashbuckle.AspNetCore.ReDoc" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore.ReDoc" Version="6.5.0" />
 
-    <PackageReference Include="WebApiContrib.Core.Formatter.Bson" />
-    <PackageReference Include="WebApiContrib.Core.Formatter.Yaml" />
+    <PackageReference Include="WebApiContrib.Core.Formatter.Bson" Version="2.1.0" />
+    <PackageReference Include="WebApiContrib.Core.Formatter.Yaml" Version="2.1.0" />
   </ItemGroup>
 
   <ItemGroup>

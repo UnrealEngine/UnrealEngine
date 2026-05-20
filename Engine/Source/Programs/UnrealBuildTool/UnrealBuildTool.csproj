@@ -65,17 +65,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
-    <PackageReference Include="Microsoft.VisualStudio.Setup.Configuration.Interop" />
-    <PackageReference Include="Microsoft.VisualStudio.SolutionPersistence" />
-    <PackageReference Include="OpenTracing" />
-    <PackageReference Include="System.CodeDom" />
-    <PackageReference Include="System.Management" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.6" />
+    <PackageReference Include="Microsoft.VisualStudio.Setup.Configuration.Interop" Version="3.14.2075" />
+    <PackageReference Include="Microsoft.VisualStudio.SolutionPersistence" Version="1.0.52" />
+    <PackageReference Include="OpenTracing" Version="0.12.1" />
+    <PackageReference Include="System.CodeDom" Version="10.0.6" />
+    <PackageReference Include="System.Management" Version="10.0.6" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.6" />
 
     <!-- Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" />
+    <PackageReference Include="System.Security.Permissions" Version="10.0.6" />
   </ItemGroup>
 
 </Project>

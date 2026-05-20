@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="OpenTelemetry.Api" />
+    <PackageReference Include="OpenTelemetry.Api" Version="$(OpenTelemetryVersion)" />
   </ItemGroup>
 
   <ItemGroup>

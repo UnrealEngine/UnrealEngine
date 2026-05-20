@@ -14,8 +14,8 @@
     <ProjectReference Include="..\CsvToSvgLib\CsvToSvgLib.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Drawing.Common" VersionOverride="8.0.24" />
-    <PackageReference Include="System.Data.DataSetExtensions" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.24" />
+    <PackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
   </ItemGroup>
   <ItemGroup>
     <None Update="LLMReportGraphs.xml">

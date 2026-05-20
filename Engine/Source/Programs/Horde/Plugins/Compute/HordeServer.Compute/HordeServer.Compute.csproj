@@ -32,20 +32,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AWSSDK.AutoScaling" />
-    <PackageReference Include="AWSSDK.CloudWatch" />
-    <PackageReference Include="AWSSDK.EC2" VersionOverride="3.7.306.6" />
-    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" />
-    <PackageReference Include="AWSSDK.S3" VersionOverride="3.7.304.1" />
-    <PackageReference Include="AWSSDK.SimpleSystemsManagement" />
-    <PackageReference Include="AWSSDK.SQS" />
-    <PackageReference Include="AWSSDK.SecurityToken" VersionOverride="3.7.300.13" />
-    <PackageReference Include="Azure.Storage.Blobs" />
-    <PackageReference Include="MongoDB.Driver" VersionOverride="2.22.0" />
-    <PackageReference Include="Grpc.AspNetCore" />
-    <PackageReference Include="Grpc.AspNetCore.Server.Reflection" />
-    <PackageReference Include="Grpc.Net.Client" />
-    <PackageReference Include="Grpc.Tools">
+    <PackageReference Include="AWSSDK.AutoScaling" Version="3.7.301.9" />
+    <PackageReference Include="AWSSDK.CloudWatch" Version="3.7.300.12" />
+    <PackageReference Include="AWSSDK.EC2" Version="3.7.306.6" />
+    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="3.7.300" />
+    <PackageReference Include="AWSSDK.S3" Version="3.7.304.1" />
+    <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="3.7.304.24" />
+    <PackageReference Include="AWSSDK.SQS" Version="3.7.300.12" />
+    <PackageReference Include="AWSSDK.SecurityToken" Version="3.7.300.13" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.19.1" />
+    <PackageReference Include="MongoDB.Driver" Version="2.22.0" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.59.0" />
+    <PackageReference Include="Grpc.AspNetCore.Server.Reflection" Version="2.59.0" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.59.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.59.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
