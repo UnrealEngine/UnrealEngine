@@ -966,24 +966,6 @@ private:
 		return ConstSharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
 	}
 
-	/** 
-	 * Creates UE::Mass::FSparseElementIterator instance that can be used to iterate over all instances of a given sparse element fragment
-	 * Note: works only for sparse fragments, as tags contain no data. 
-	 */
-	UE::Mass::FSparseElementIterator CreateSparseElementsIterator(TNotNull<const UScriptStruct*> ElementType)
-	{
-		return UE::Mass::IsA<FMassSparseFragment>(ElementType)
-			? SparseElementsStorage.CreateElementIterator(ElementType)
-			: UE::Mass::FSparseElementIterator();
-	}
-
-	template<UE::Mass::CSparse T>
-	requires UE::Mass::CFragment<T>
-	UE::Mass::FSparseElementIterator CreateSparseElementsIterator()
-	{
-		return SparseElementsStorage.CreateElementIterator(T::StaticStruct());
-	}
-
 	/**
 	 * Creates fully built entity ready to be used by the subsystem
 	 * Does not check for synchronous execution and should only be used by processors through the execution context
@@ -1307,6 +1289,24 @@ public:
 
 	template<UE::Mass::CConstSharedFragment T>
 	void ForEachConstSharedFragmentConditional(TFunctionRef< bool(const T& /*ConstSharedFragment*/) > ConditionFunction, TFunctionRef< void(const T& /*ConstSharedFragment*/) > ExecuteFunction);
+
+	/**
+	 * Creates UE::Mass::FSparseElementIterator instance that can be used to iterate over all instances of a given sparse element fragment
+	 * Note: works only for sparse fragments, as tags contain no data.
+	 */
+	UE::Mass::FSparseElementIterator CreateSparseElementsIterator(TNotNull<const UScriptStruct*> ElementType)
+	{
+		return UE::Mass::IsA<FMassSparseFragment>(ElementType)
+			? SparseElementsStorage.CreateElementIterator(ElementType)
+			: UE::Mass::FSparseElementIterator();
+	}
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	UE::Mass::FSparseElementIterator CreateSparseElementsIterator()
+	{
+		return SparseElementsStorage.CreateElementIterator(T::StaticStruct());
+	}
 
 	//-----------------------------------------------------------------------------
 	// Relations

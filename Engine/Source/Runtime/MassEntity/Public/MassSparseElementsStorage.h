@@ -460,7 +460,7 @@ public:
 		return ChunkIndex * Pool.Config.GetElementsPerChunk() + ElementIndex;
 	}
 
-	FMassEntityHandle GetEntityHandle(const FMassEntityManager& EntityManager) const;
+	UE_API FMassEntityHandle GetEntityHandle(const FMassEntityManager& EntityManager) const;
 
 private:
 	const FSparseElementsStorage::FTypePool& Pool;
