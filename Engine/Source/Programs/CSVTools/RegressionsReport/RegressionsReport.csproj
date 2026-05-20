@@ -11,7 +11,7 @@
     <ProjectReference Include="..\CsvStats\CsvStats.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Drawing.Common" VersionOverride="8.0.24" />
+    <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="System.Data.DataSetExtensions" />
   </ItemGroup>
 </Project>

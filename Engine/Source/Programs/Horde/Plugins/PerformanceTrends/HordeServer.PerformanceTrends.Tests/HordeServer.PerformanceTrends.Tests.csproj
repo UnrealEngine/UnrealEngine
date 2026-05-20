@@ -4,7 +4,7 @@
     <RootNamespace>HordeServer.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" VersionOverride="10.0.3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Moq" />
   </ItemGroup>
   <ItemGroup>
