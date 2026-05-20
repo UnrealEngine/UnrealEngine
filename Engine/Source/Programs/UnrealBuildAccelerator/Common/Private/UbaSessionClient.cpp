@@ -901,9 +901,23 @@ namespace uba
 
 		SCOPED_READ_LOCK(overlay.lock, lock);
 
-		for (auto& removedDir : shared.removedDirectories)
+		for (auto& deletedFile : shared.deletedFiles)
 		{
-			if (!ShouldSend(process, removedDir))
+			if (!ShouldSend(process, deletedFile))
+				continue;
+			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer.Reset());
+			writer.WriteU32(process.m_id);
+			writer.WriteString(deletedFile);
+			if (!networkMsg.Send(reader.Reset(), Stats().deleteFileMsg))
+				return false;
+			if (!reader.ReadBool())
+				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
+		}
+		shared.deletedFiles.clear();
+
+		for (auto i=shared.removedDirectories.rbegin(), e=shared.removedDirectories.rend(); i!=e; ++i)
+		{
+			if (!ShouldSend(process, *i))
 				continue;
 			//UBA_ASSERTF(false, TC("Removing directories from remote not implemented. (%s)"), removedDir.c_str());
 		}
@@ -922,20 +936,6 @@ namespace uba
 				return m_logger.Warning(TC("Failed to create directory %s on server side"), createdDir.c_str());
 		}
 		shared.createdDirectories.clear();
-
-		for (auto& deletedFile : shared.deletedFiles)
-		{
-			if (!ShouldSend(process, deletedFile))
-				continue;
-			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer.Reset());
-			writer.WriteU32(process.m_id);
-			writer.WriteString(deletedFile);
-			if (!networkMsg.Send(reader.Reset(), Stats().deleteFileMsg))
-				return false;
-			if (!reader.ReadBool())
-				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
-		}
-		shared.deletedFiles.clear();
 
 		#if !PLATFORM_WINDOWS
 		for (auto& symlink : shared.symlinks)
