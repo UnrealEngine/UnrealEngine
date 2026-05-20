@@ -6,6 +6,7 @@ import { useState } from "react";
 import { observer } from "mobx-react-lite";
 import { BuildHealthFilterModal, BuildHealthFilterModalProps } from "./BuildHealthFilterModal";
 import { parseBuildHealthQueryParams, upgradeBuildHealthQueryParams, loadBuildHealthOptionsFromParams, toNavigationQuery } from "./BuildHealthOptions";
+import { FILTER_ID_URL_PARAM } from "./BuildHealthDataTypes";
 import { getHordeStyling } from "horde/styles/Styles";
 import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
 import { SearchableDropdown } from "./SearchableDropdownComponent";
@@ -129,6 +130,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     let selectedFilter: GetBuildHealthFilterResponse | null = null;
     let selectedProject: string | null = buildHealthOptions.getCurrentProject();
     const [filterText, setFilterText] = useState("");
+    const [linkCopied, setLinkCopied] = useState(false);
 
     let generateToolTip = (castedOption: IDropdownOption<BuildHealthFilterOptionData>): JSX.Element | undefined => {
         if (!castedOption.data || castedOption.data.underylingObject === undefined) {
@@ -291,6 +293,40 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                                 onClick={() => {
                                     // get build filter from data structs
                                     onUploadBuildFilter(selectedFilter);
+                                }}
+                            />
+                        </TooltipHost>
+                    )
+                }
+                {/* Share Filter Link — copies a URL that, when opened, will apply this saved filter. */}
+                {
+                    selectedFilterId !== null
+                    && (
+                        <TooltipHost
+                            content={linkCopied ? "Link copied!" : "Copy a shareable link to this filter"}
+                            directionalHint={DirectionalHint.rightTopEdge}
+                        >
+                            <IconButton
+                                iconProps={{ iconName: linkCopied ? "CheckMark" : "Link" }}
+                                styles={{
+                                    root: {
+                                        width: 30,
+                                        height: 30,
+                                        minWidth: 0,
+                                        padding: 0,
+                                    },
+                                }}
+                                onClick={() => {
+                                    if (!selectedFilterId) return;
+                                    const shareParams = new URLSearchParams();
+                                    shareParams.set(FILTER_ID_URL_PARAM, selectedFilterId);
+                                    const shareUrl = `${window.location.origin}/buildhealth?${shareParams.toString()}`;
+                                    navigator.clipboard.writeText(shareUrl).then(() => {
+                                        setLinkCopied(true);
+                                        window.setTimeout(() => setLinkCopied(false), 1500);
+                                    }).catch(err => {
+                                        console.warn("Failed to copy filter link to clipboard:", err);
+                                    });
                                 }}
                             />
                         </TooltipHost>

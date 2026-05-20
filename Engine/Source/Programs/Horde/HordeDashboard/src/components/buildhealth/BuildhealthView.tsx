@@ -943,9 +943,39 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
     useEffect(() => {
         const initializeFromUrl = async () => {
             let searchParams: URLSearchParams = new URLSearchParams(location.search)
-            const params = parseBuildHealthQueryParams(searchParams);
-            const upgradedParams = upgradeBuildHealthQueryParams(params.buildHealthQueryParams, buildHealthController.querySchemaVersion);
-            await loadBuildHealthOptionsFromParams(upgradedParams, params.buildHealthUIParams, buildHealthController, handler);
+            const parsed = parseBuildHealthQueryParams(searchParams);
+
+            let appliedQueryParams = parsed.buildHealthQueryParams;
+            let appliedUIParams = parsed.buildHealthUIParams;
+            let resolvedFilterId: string | null = appliedQueryParams.filterId;
+
+            // If a filterId is in the URL, look up the saved filter and load its stored query
+            // so every control is populated from the saved configuration.
+            if (resolvedFilterId) {
+                // Ensure project filter data is loaded before lookup.
+                await handler.requestHierarchicalRefresh();
+
+                let foundFilter: GetBuildHealthFilterResponse | undefined;
+                for (const filters of handler.projectFilterData.values()) {
+                    const match = filters.find(f => f.id === resolvedFilterId);
+                    if (match) { foundFilter = match; break; }
+                }
+
+                if (foundFilter) {
+                    const filterParsed = parseBuildHealthQueryParams(new URLSearchParams(foundFilter.filterQuery));
+                    appliedQueryParams = filterParsed.buildHealthQueryParams;
+                    appliedUIParams = filterParsed.buildHealthUIParams;
+                } else {
+                    console.warn(`Build Health filter id '${resolvedFilterId}' from URL was not found; falling back to remaining URL parameters.`);
+                    resolvedFilterId = null;
+                }
+            }
+
+            const upgradedParams = upgradeBuildHealthQueryParams(appliedQueryParams, buildHealthController.querySchemaVersion);
+            await loadBuildHealthOptionsFromParams(upgradedParams, appliedUIParams, buildHealthController, handler);
+
+            // Set after load so the URL push effect rewrites the URL with the resolved filter id (or clears it).
+            buildHealthController.setBuildHealthFilterId(resolvedFilterId);
         };
 
         initializeFromUrl();
