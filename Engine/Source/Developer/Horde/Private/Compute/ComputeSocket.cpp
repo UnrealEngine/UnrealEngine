@@ -408,6 +408,15 @@ public:
 
 		FComputeBufferWriter& Writer = Iter->second;
 
+		// Validate up front: WaitToWrite() asserts if Size > the local chunk length. Since Size
+		// comes off the wire from the remote, a mismatch in chunk sizing between endpoints would
+		// otherwise crash the process here. Drop the connection instead.
+		if ((size_t)Size > Writer.GetChunkMaxLength())
+		{
+			UE_LOGF(LogHorde, Warning, "Oversized frame on channel %d: %d bytes exceeds local chunk size %zu. Dropping connection.", Channel, Size, Writer.GetChunkMaxLength());
+			return false;
+		}
+
 		unsigned char* Data = Writer.WaitToWrite(Size);
 		if (!Transport->RecvMessage(Data, Size))
 		{

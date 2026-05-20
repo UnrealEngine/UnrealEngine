@@ -41,10 +41,33 @@ FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
 	// Create the compute socket and initialize a compute channel with the recv/send buffers.
 	// This will allow us to create the agent channel object which will allow us to communicate
 	// with the agent directly.
-	bool Anonymous = true; // There is no point wasting resources creating named events and file mappings if we use sockets for transport
 	HordeComputeSocket = CreateComputeSocket(MoveTemp(ComputeTransport), EComputeSocketEndpoint::Remote);
-	TSharedPtr<FComputeChannel> ComputeChannel = HordeComputeSocket->CreateChannel(0, Anonymous);
-	TSharedPtr<FComputeChannel> SecondComputeChannel = HordeComputeSocket->CreateChannel(100, Anonymous);
+
+	// Chunk sizing must match what the Horde agent allocates for the corresponding channel
+	// (RunAsync on channel 0 and Fork() on channel 100 both pass 4 MB to PooledBuffer,
+	// which splits into 2 chunks). If the local chunks are smaller, an inbound frame from the
+	// agent can exceed the local ChunkLength and trip the assertion in ComputeBuffer::WaitToWrite.
+	// Keep this in sync with the Fork() call in BeginCommunication().
+	const int AgentBufferSize = 4 * 1024 * 1024;
+
+	auto MakeChannelBuffer = [AgentBufferSize](FComputeBuffer& OutBuffer) -> bool
+		{
+			FComputeBuffer::FParams Params;
+			Params.Anonymous = true; // There is no point wasting resources creating named events and file mappings if we use sockets for transport
+			Params.NumChunks = 2;
+			Params.ChunkLength = AgentBufferSize / Params.NumChunks;
+			return OutBuffer.CreateNew(Params);
+		};
+
+	FComputeBuffer RecvBuffer0, SendBuffer0, RecvBuffer1, SendBuffer1;
+	if (!MakeChannelBuffer(RecvBuffer0) || !MakeChannelBuffer(SendBuffer0) ||
+		!MakeChannelBuffer(RecvBuffer1) || !MakeChannelBuffer(SendBuffer1))
+	{
+		return;
+	}
+
+	TSharedPtr<FComputeChannel> ComputeChannel = HordeComputeSocket->CreateChannel(0, MoveTemp(RecvBuffer0), MoveTemp(SendBuffer0));
+	TSharedPtr<FComputeChannel> SecondComputeChannel = HordeComputeSocket->CreateChannel(100, MoveTemp(RecvBuffer1), MoveTemp(SendBuffer1));
 
 	if (!ComputeChannel.IsValid() || !SecondComputeChannel.IsValid())
 	{
@@ -84,7 +107,7 @@ bool FUbaHordeAgent::BeginCommunication()
 	}
 
 	/* Fork communication channel to split communication between a main and child channels. */
-	AgentChannel->Fork(100, 4*1024*1024);
+	AgentChannel->Fork(100, 4 * 1024 * 1024); // Keep in sync with AgentBufferSize in the ctor.
 
 	Type = ChildChannel->ReadResponse(5000);
 
