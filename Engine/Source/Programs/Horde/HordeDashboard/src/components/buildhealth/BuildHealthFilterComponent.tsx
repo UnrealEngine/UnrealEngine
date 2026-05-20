@@ -128,6 +128,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     let selectedFilterId = buildHealthOptions.getBuildHealthFilterId();
     let selectedFilter: GetBuildHealthFilterResponse | null = null;
     let selectedProject: string | null = buildHealthOptions.getCurrentProject();
+    const [filterText, setFilterText] = useState("");
 
     let generateToolTip = (castedOption: IDropdownOption<BuildHealthFilterOptionData>): JSX.Element | undefined => {
         if (!castedOption.data || castedOption.data.underylingObject === undefined) {
@@ -196,6 +197,11 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     let iconName: string = selectedFilterId === null ? "Upload" : "Edit";
     let computedSelectedKey: string = selectedFilterId === null ? "empty" : selectedFilterId;
 
+    const lowerFilter = filterText.toLowerCase();
+    const filteredOptions = filterText
+        ? doptions.filter(o => o.text.toLowerCase().includes(lowerFilter))
+        : doptions;
+
     return (
         <Stack>
             <TooltipHost
@@ -205,13 +211,25 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
             </TooltipHost>
             <Stack horizontal tokens={{ childrenGap: 8 }}>
                 <SearchableDropdown
-                    options={doptions}
+                    options={filteredOptions}
                     styles={{ dropdown: { width: 300 } }}
                     selectedKey={computedSelectedKey}
                     placeholder={defaultSelectLabel}
                     calloutProps={{
                         directionalHint: DirectionalHint.rightTopEdge,
                         alignTargetEdge: true,
+                    }}
+                    onSearchValueChanged={(newValue) => {
+                        // Mirror BuildHealthView: on deletion, blank then re-set on the next frame so the
+                        // underlying Fluent Dropdown re-indexes options and onChange picks the right row.
+                        if (newValue.length < filterText.length) {
+                            setFilterText("");
+                            requestAnimationFrame(() => {
+                                setFilterText(newValue);
+                            });
+                        } else {
+                            setFilterText(newValue);
+                        }
                     }}
                     onRenderOption={(option?: ISelectableOption) => {
                         if (!option) {
