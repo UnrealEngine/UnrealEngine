@@ -10,7 +10,7 @@ namespace UE::Cook
 // Engine configuration is in cpp: change the value of CookIncrementalVersion to a new guid when all packages in all
 // platforms in all projects need to be invalidated in the next incremental cook.
 
-FGuid CookIncrementalVersion(0x2C76BC74, 0x3F4C4203, 0xBDDB20FF, 0xA017E846);
+FGuid CookIncrementalVersion(0x2C75BC74, 0x1F4C4203, 0xBDAB20FF, 0xA0172846);
 
 // Project configuration is in ini: change the value of ProjectCookIncrementalVersion in
 // Editor.ini:[CookSettings]:ProjectCookIncrementalVersion to a new guid when all packages in all platforms in a
