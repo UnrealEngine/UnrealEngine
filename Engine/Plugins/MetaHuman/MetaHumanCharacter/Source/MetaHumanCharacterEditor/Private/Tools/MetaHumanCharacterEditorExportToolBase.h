@@ -44,13 +44,14 @@ class UMetaHumanCharacterEditorExportToolBase : public USingleSelectionTool
 
 public:
 
-	//~Begin USingleSelectionTool interface
+	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
-	//~End USingleSelectionTool interface
+	//~End UInteractiveTool interface
 
 	/** Returns the active export property set. */
 	UInteractiveToolPropertySet* GetExportProperties() const { return ExportProperties; }

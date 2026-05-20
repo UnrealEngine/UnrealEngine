@@ -50,8 +50,18 @@ void UMetaHumanCharacterEditorExportToolBase::Setup()
 
 	// ExportProperties is expected to have been assigned by the builder. If it's missing the
 	// tool can still run, but its UI will be empty and undo will not function for it.
-	check(ExportProperties);
+	check(IsValid(ExportProperties));
 	AddToolPropertySource(ExportProperties);
+}
+
+void UMetaHumanCharacterEditorExportToolBase::Shutdown(EToolShutdownType ShutdownType)
+{
+	if (IsValid(ExportProperties))
+	{
+		RemoveToolPropertySource(ExportProperties);
+	}
+
+	Super::Shutdown(ShutdownType);
 }
 
 bool UMetaHumanCharacterEditorExportToolBase::CanExport(FText& OutErrorMsg) const
