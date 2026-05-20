@@ -19,7 +19,7 @@ class UChaosPathedMovementPatternBase;
 /**
  * Base for any movement mode that proceeds along a defined path within a specified amount of time
  */
-UCLASS(Within = MoverComponent)
+UCLASS(MinimalAPI, Within = MoverComponent)
 class UChaosPathedMovementMode
 	: public UChaosMovementMode
 	, public IChaosMovementActuationInterface

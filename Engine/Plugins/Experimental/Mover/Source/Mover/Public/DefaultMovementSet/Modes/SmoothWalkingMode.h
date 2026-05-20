@@ -12,7 +12,7 @@
 /**
  * A walking mode that provides a simplified version of the default walking mode model with additional options for smoothing.
  */
-UCLASS(BlueprintType, Experimental)
+UCLASS(MinimalAPI, BlueprintType, Experimental)
 class USmoothWalkingMode : public USimpleWalkingMode
 {
 	GENERATED_BODY()
