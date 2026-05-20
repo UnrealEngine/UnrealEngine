@@ -136,6 +136,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		}
 	}
 
+	// Nested-key coverage carve-out: ImportPropertyWithNotify only surfaces unmatched JSON keys
+	// when it recurses into a struct via ImportStructFieldsWithNotify. Paths that fall through
+	// to EmitValueSet - FObjectProperty (instanced subobjects), FInstancedStruct,
+	// IJsonObjectStructConverter implementors, and structs whose JSON object has no FProperty
+	// matches - go straight through FJsonObjectConverter, which silently ignores unknown fields.
+	// Misspelled fields under those paths are therefore NOT surfaced as InaccessibleProperties.
 	const bool bObjectIsTemplate = PropertyAccessUtil::IsObjectTemplate(Object);
 	TArray<UE::FSharedString> InaccessibleProperties;
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
@@ -182,17 +188,37 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
 
+		TArray<FString> NestedUnmatchedKeys;
 		FPropertyImportContext Ctx;
 		Ctx.Object = Object;
 		Ctx.Chain.Add(Property);
+		// PropertyPath must be kept parallel to Chain so the path builder includes the
+		// top-level property name. Without this seed, nested unmatched-key paths would
+		// start one level too shallow (e.g. "doesNotExist" instead of "StructProp.doesNotExist").
+		Ctx.PropertyPath = Property->GetName();
 		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
+		Ctx.OutUnmatchedKeys = &NestedUnmatchedKeys;
 
 		const bool bWriteSucceeded =
 			ImportPropertyWithNotify(PropertyData->TryGetField(Key), Property, SettingsPropPtr, Ctx);
 
+		for (const FString& UnmatchedPath : NestedUnmatchedKeys)
+		{
+			InaccessibleProperties.Add(UE::FSharedString(UnmatchedPath));
+		}
+
 		if (!bWriteSucceeded)
 		{
+			// Only add the top-level key itself if nothing more specific has already been recorded.
+			if (NestedUnmatchedKeys.IsEmpty())
+			{
 			InaccessibleProperties.Add(Key);
+		}
+			// Note: when bWriteSucceeded is false but NestedUnmatchedKeys is non-empty, sibling
+			// fields inside the same struct may have been partially applied. We deliberately
+			// DO NOT add such keys to OutSetPropertyNames - the function returns false from the
+			// error path below, and callers should treat OutSetPropertyNames as authoritative
+			// only on overall success. Under-report is the safer side of this contract.
 		}
 		else
 		{

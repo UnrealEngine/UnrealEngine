@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "ToolsetRegistry/JsonSchema.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "Tests/ToolCallTestHelpers.h"
 
@@ -164,7 +165,7 @@ void FToolsetReferenceConverterSpec::Define()
 		UE::ToolsetRegistry::FJsonValueOrError Result =
 			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 				TestObject, TEXT("TestObjectParam"),
-				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"));
+				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist.DoesNotExist"}})"));
 		if (!TestTrue("Should have error", Result.HasError()))
 		{
 			return;
@@ -195,7 +196,7 @@ void FToolsetReferenceConverterSpec::Define()
 		UE::ToolsetRegistry::FJsonValueOrError Result =
 			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 				TestObject, TEXT("TestClassParam"),
-				TEXT(R"({"testClass": {"refPath": "/Invalid/Class/Path"}})"));
+				TEXT(R"({"testClass": {"refPath": "/Invalid/Class/Path.Path"}})"));
 		if (!TestTrue("Should have error", Result.HasError()))
 		{
 			return;
@@ -594,8 +595,19 @@ void FToolsetReferenceConverterSpec::Define()
 
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), TEXT("/Invalid/Path/DoesNotExist"));
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
+		// CaptureErrorsIn sets up a stack frame so RaiseScriptError is observable; without it
+		// JsonDataToProperty's RaiseScriptError calls are silent.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool ImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", ImportResult);
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+		TestTrue("Raises a validation error",
+			Handler.GetException().Contains(TEXT("is not a valid object path"))
+			|| Handler.GetException().Contains(TEXT("is not a valid subclass of")));
 	});
 
 	It("Does not create instance for wrong class type", [this]()
@@ -607,8 +619,16 @@ void FToolsetReferenceConverterSpec::Define()
 		// UObject is not a subclass of UReferenceConverterTestObject
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), UObject::StaticClass()->GetPathName());
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool ImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", ImportResult);
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+		TestTrue("Raises subclass validation error",
+			Handler.GetException().Contains(TEXT("is not a valid subclass of")));
 	});
 
 	It("Rejects foreign object for instanced property", [this]()
@@ -622,8 +642,16 @@ void FToolsetReferenceConverterSpec::Define()
 
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), Foreign->GetPathName());
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool ImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", ImportResult);
 		TestNull("Foreign object not assigned", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+		TestTrue("Raises subobject validation error",
+			Handler.GetException().Contains(TEXT("is not a subobject of the property owner")));
 	});
 
 	It("Round-trips instanced sub-object via subobject path", [this]()

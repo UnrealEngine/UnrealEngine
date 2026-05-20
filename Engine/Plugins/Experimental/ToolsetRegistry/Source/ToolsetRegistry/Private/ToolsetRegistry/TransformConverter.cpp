@@ -65,8 +65,11 @@ namespace UE::ToolsetRegistry
 		}
 		FTransform& OutTransform = *static_cast<FTransform*>(OutValue);
 		FToolsetTransform ToolsetTransform;
-		ToolsetJsonDataToStruct(
-			JsonObject.ToSharedRef(), FToolsetTransform::StaticStruct(), &ToolsetTransform);
+		if (!ToolsetJsonDataToStruct(
+				JsonObject.ToSharedRef(), FToolsetTransform::StaticStruct(), &ToolsetTransform))
+		{
+			return false;
+		}
 		OutTransform = ToUE(ToolsetTransform, OutTransform);
 		return true;
 	}
