@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -22,7 +22,8 @@ public:
 
 	// UCustomizableObjectNode interface
 	virtual bool IsLoaded() const override;
-	
+	virtual bool IsAffectedByLOD() const override;
+
 	// UCustomizableObjectNodeParameter interface
 	virtual FName GetCategory() const override;
 	virtual FText GetCategoryFriendlyName() const override;

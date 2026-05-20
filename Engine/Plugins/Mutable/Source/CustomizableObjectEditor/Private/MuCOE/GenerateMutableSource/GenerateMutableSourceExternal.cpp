@@ -40,6 +40,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 	FGeneratedSourceExternalKey Key;
 	Key.Pin = Pin;
 	Key.Options = Options;
+
+	// TODO: limit to external mesh operations.
+	Key.Options.CurrentLOD = Node->IsAffectedByLOD() ? GenerationContext.CurrentLOD : 0;
 	
 	if (const FGeneratedSourceExternalData* Generated = GenerationContext.GeneratedSourceExternals.Find(Key))
 	{
