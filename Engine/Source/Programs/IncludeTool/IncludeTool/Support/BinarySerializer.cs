@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Serialization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -180,7 +180,7 @@ namespace IncludeTool.Support
 			}
 			else
 			{
-				object ThisObject = FormatterServices.GetUninitializedObject(ThisType);
+				object ThisObject = RuntimeHelpers.GetUninitializedObject(ThisType);
 				Instances.Add(ThisObject);
 				DeserializeObjectFields(ThisObject, FindAllFields(ThisType), Types, Instances, Reader);
 				return ThisObject;
@@ -323,7 +323,7 @@ namespace IncludeTool.Support
 				FieldInfo[] Fields = FindAllFields(ElementType);
 				if (Fields.Length > 0)
 				{
-					object BoxedStruct = FormatterServices.GetUninitializedObject(ElementType);
+					object BoxedStruct = RuntimeHelpers.GetUninitializedObject(ElementType);
 					DeserializeObjectFields(BoxedStruct, Fields, Types, Instances, Reader);
 					return BoxedStruct;
 				}
@@ -387,7 +387,7 @@ namespace IncludeTool.Support
 				FieldInfo[] Fields = CurrentType.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
 				foreach (FieldInfo Field in Fields)
 				{
-					if (!Field.Attributes.HasFlag(FieldAttributes.NotSerialized))
+					if (!Field.IsDefined(typeof(NonSerializedAttribute), inherit: false))
 					{
 						FieldMap[Field.FieldHandle] = Field;
 					}
