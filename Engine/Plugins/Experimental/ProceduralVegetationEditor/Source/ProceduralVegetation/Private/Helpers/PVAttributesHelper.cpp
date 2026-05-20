@@ -161,7 +161,10 @@ TArray<int32> PV::AttributesHelper::GetBudDevelopment(
 
 	if (bBranchFusedPoint)
 	{
-		if (ensure(BranchPoints.IsValidIndex(1)))
+		// Some operations can leave behind branches with only 1 point.
+		// This is technically not a valid state and should be resolved,
+		// but for now we make sure the [1] index is valid.
+		if (BranchPoints.IsValidIndex(1))
 		{
 			const int32 FirstOwnedPointIndex = BranchPoints[1];
 			
@@ -298,58 +301,6 @@ void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAtt
 		{
 			InAttributes.PointLengthFromRoot[FirstPointIndex] = 0.f; // No parent, length to root is 0
 			InAttributes.PointLengthFromSeed[FirstPointIndex] = 0.f;
-		}
-		else
-		{
-			const TArray<int32>& ParentBranchPoints = InAttributes.BranchPoints[ParentBranchIndex];
-			if (!ensure(ParentBranchPoints.Num() > 0))
-			{
-				return EForEachResult::Continue;
-			}
-
-			const FVector3f& FirstPoint = InAttributes.PointPosition[FirstPointIndex];
-
-			int32 ClosestParentPointIndex = ParentBranchPoints[0];
-			float ClosestParentPointDistSquared = (InAttributes.PointPosition[ClosestParentPointIndex] - FirstPoint).SizeSquared();
-
-			for (int32 i = 1; i < ParentBranchPoints.Num(); ++i)
-			{
-				const int32 PointIndex = ParentBranchPoints[i];
-				const FVector3f ParentPoint = InAttributes.PointPosition[PointIndex];
-
-				const float DistSquared = (ParentPoint - FirstPoint).SizeSquared();
-				if (DistSquared > ClosestParentPointDistSquared)
-				{
-					continue;
-				}
-
-				const FVector3f ParentBranchDirection = [&]()
-				{
-					if (i < ParentBranchPoints.Num() - 1)
-					{
-						const int32 NextPointIndex = ParentBranchPoints[i + 1];
-						return (InAttributes.PointPosition[NextPointIndex] - InAttributes.PointPosition[PointIndex]).GetSafeNormal();
-					}
-
-					if (i > 0)
-					{
-						const int32 PrevPointIndex = ParentBranchPoints[i - 1];
-						return (InAttributes.PointPosition[PointIndex] - InAttributes.PointPosition[PrevPointIndex]).GetSafeNormal();
-					}
-
-					return FVector3f::UpVector;
-				}();
-
-				const FVector3f ParentPointToFirstPointDirection = (FirstPoint - ParentPoint).GetSafeNormal();
-				if (ParentPointToFirstPointDirection.Dot(ParentBranchDirection) > 0)
-				{
-					ClosestParentPointIndex = PointIndex;
-					ClosestParentPointDistSquared = DistSquared;
-				}
-			}
-
-			InAttributes.PointLengthFromRoot[FirstPointIndex] = InAttributes.PointLengthFromRoot[ClosestParentPointIndex] + (ClosestParentPointDistSquared > 0 ? FMath::Sqrt(ClosestParentPointDistSquared) : 0) * 0.01 /*cm->m*/;
-			InAttributes.PointLengthFromSeed[FirstPointIndex] = InAttributes.PointLengthFromRoot[FirstPointIndex];
 		}
 
 		for (int32 i = 1; i < CurrentBranchPoints.Num(); ++i)
