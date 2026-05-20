@@ -177,12 +177,18 @@ namespace uba
 		// initialized with default attributes
 		err = pthread_attr_init(&tattr);
 
-		// TODO: Need to figure out a better value, or decrease stack usage
-		// without this though we get a bus error on Intel Macs
-		#if !defined(__arm__) && !defined(__arm64__)
+		// TODO: Need to figure out a better value, or decrease stack usage.
+		// Intel Macs need ~4 MB or worker threads crash with bus errors. arm64's
+		// pthread default is 512 KB, which is smaller than every other platform we
+		// run on (Windows ships ~1 MB and works in production) and the most likely
+		// cause of stack-overflow-shaped SIGSEGVs seen on arm64 farm boxes — give
+		// arm64 the same 1 MB Windows uses.
+		#if defined(__arm__) || defined(__arm64__)
+		size_t size = 1024 * 1024;
+		#else
 		size_t size = PTHREAD_STACK_MIN * 500;
-		err = pthread_attr_setstacksize(&tattr, size);
 		#endif
+		err = pthread_attr_setstacksize(&tattr, size);
 
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
