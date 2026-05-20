@@ -70,7 +70,7 @@ namespace UE::RenderCore::DumpGPU
 class FDumpScope
 {
 public:
-	FDumpScope(bool bCondition = true) {}
+	FDumpScope(bool bCondition = true, const TCHAR* Cmd = TEXT(""), const TCHAR* Context = TEXT("")) {}
 };
 
 } // namespace  UE::RenderCore::DumpGPU
