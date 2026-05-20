@@ -727,7 +727,7 @@ void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
 		.Replace(*NewAssetPath, *OldAssetPath)
 		.Replace(*GetFName().ToString(), *OldName.ToString());
-	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
 void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)

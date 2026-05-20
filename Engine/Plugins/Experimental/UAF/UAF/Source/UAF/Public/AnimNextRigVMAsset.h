@@ -89,6 +89,7 @@ protected:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 
 public:
 	// Get variable defaults property bag

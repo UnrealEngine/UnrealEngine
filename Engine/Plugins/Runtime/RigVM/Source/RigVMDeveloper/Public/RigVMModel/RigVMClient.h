@@ -90,6 +90,15 @@ public:
 	// or nullptr if the client host has no knowledge of such a type.
 	UE_API virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
+	/**
+	 * Remap cached function identifier paths after this client host's asset has been renamed
+	 * or moved. Call from the asset's PostRename so function reference nodes resolve on the
+	 * next compile. No-op when the new paths equal the old.
+	 */
+	UE_API virtual void RemapFunctionIdentifiers(
+		const FString& OldFunctionHostPath, const FString& NewFunctionHostPath,
+		const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath);
+
 	// Recompiles the VM if not already being compiled
 	virtual void RecompileVM() = 0;
 

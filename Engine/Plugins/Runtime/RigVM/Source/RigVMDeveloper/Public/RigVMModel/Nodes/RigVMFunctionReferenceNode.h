@@ -96,6 +96,7 @@ private:
 	friend class URigVMController;
 	friend class FRigVMParserAST;
 	friend class URigVMBlueprint;
+	friend class IRigVMClientHost;
 	friend class IRigVMEditorAssetInterface;
 	friend struct FRigVMClient;
 	friend struct EngineTestRigVMFramework;

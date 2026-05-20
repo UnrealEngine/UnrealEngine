@@ -3023,61 +3023,14 @@ void IRigVMEditorAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupP
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void IRigVMEditorAssetInterface::ReplaceFunctionIdentifiers(const FString& OldFunctionHostPath, const FString& NewFunctionHostPath, const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath)
 {
-	if (!OldFunctionHostPath.Equals(NewFunctionHostPath))
-	{
-		const FString OldLibraryPath = OldFunctionLibraryPath + TEXT(".");
-		const FString NewLibraryPath = NewFunctionLibraryPath + TEXT(".");
-		
-		auto ReplaceIdentifier = [OldLibraryPath, NewLibraryPath, OldFunctionHostPath, NewFunctionHostPath](FRigVMGraphFunctionIdentifier& Identifier)
-		{
-			FString& LibraryNodePath = Identifier.GetLibraryNodePath();
-			FSoftObjectPath& HostPath = Identifier.HostObject;
-			FString HostPathStr = HostPath.ToString();
-			if(LibraryNodePath.StartsWith(OldLibraryPath, ESearchCase::CaseSensitive))
-			{
-				LibraryNodePath = NewLibraryPath + LibraryNodePath.Mid(OldLibraryPath.Len());
-			}
-			if(HostPathStr.StartsWith(OldFunctionHostPath, ESearchCase::CaseSensitive))
-			{
-				HostPathStr = NewFunctionHostPath + HostPathStr.Mid(OldFunctionHostPath.Len());
-				HostPath = HostPathStr;
-			}
-		};
-
-		// Replace identifiers in store
-		if(TScriptInterface<IRigVMGraphFunctionHost> CRGeneratedClass = GetRigVMClientHost()->GetRigVMGraphFunctionHost())
-		{
-			FRigVMGraphFunctionStore* Store = CRGeneratedClass->GetRigVMGraphFunctionStore();
-			for (int32 i=0; i<2; ++i)
-			{
-				TArray<FRigVMGraphFunctionData>& Functions = (i == 0) ? Store->PublicFunctions : Store->PrivateFunctions;
-				for (FRigVMGraphFunctionData& Data : Functions)
-				{
-					ReplaceIdentifier(Data.Header.LibraryPointer);
-					for (TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data.Header.Dependencies)
-					{
-						ReplaceIdentifier(Pair.Key);
-					}
-				}
-			}
-		}
-
-		// Replace identifiers in function references
-		TArray<URigVMGraph*> AllModels = GetRigVMClient()->GetAllModels(true, true);
-		for(URigVMGraph* Model : AllModels)
-		{
-			for (URigVMNode* Node : Model->GetNodes())
-			{
-				if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
-				{
-					ReplaceIdentifier(FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer);
-				}
-			}
-		}
-	}
+	GetRigVMClientHost()->RemapFunctionIdentifiers(
+		OldFunctionHostPath, NewFunctionHostPath,
+		OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void IRigVMEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 {
@@ -3099,8 +3052,8 @@ void IRigVMEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject()).ToString();
 	const FString OldFunctionLibraryPath = PreDuplicateFunctionLibraryPath.ToString();
 	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
-	
-	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+
+	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 
 	PreDuplicateHostPath.Reset();
 	PreDuplicateFunctionLibraryPath.Reset();
@@ -4886,7 +4839,8 @@ void URigVMEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
 		.Replace(*NewAssetPath, *OldAssetPath)
 		.Replace(*GetFName().ToString(), *OldName.ToString());
-	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+
+	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
 void URigVMEditorAsset::BeginDestroy()

@@ -13,6 +13,8 @@
 
 #if WITH_EDITOR
 #include "IAnimNextUncookedOnlyModule.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMFunctionLibrary.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextRigVMAsset)
@@ -115,6 +117,46 @@ void UUAFRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
 	{
 		EditorData->PreDuplicate(DupParams);
 	}
+#endif
+}
+
+void UUAFRigVMAsset::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+#if WITH_EDITOR
+	if (!EditorData || !OldOuter)
+	{
+		return;
+	}
+
+	IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(EditorData);
+	if (!ClientHost)
+	{
+		return;
+	}
+
+	URigVMFunctionLibrary* FunctionLibrary = ClientHost->GetRigVMClient()->GetFunctionLibrary();
+	if (!FunctionLibrary)
+	{
+		return;
+	}
+
+	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
+	const FString NewAssetPath = GetPathName();
+	if (OldAssetPath == NewAssetPath)
+	{
+		return;
+	}
+
+	const FString NewFunctionHostPath = FSoftObjectPath(ClientHost->GetRigVMGraphFunctionHost().GetObject()).ToString();
+	const FString NewFunctionLibraryPath = FSoftObjectPath(FunctionLibrary).ToString();
+	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
+	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
+		.Replace(*NewAssetPath, *OldAssetPath)
+		.Replace(*GetFName().ToString(), *OldName.ToString());
+
+	ClientHost->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 #endif
 }
 

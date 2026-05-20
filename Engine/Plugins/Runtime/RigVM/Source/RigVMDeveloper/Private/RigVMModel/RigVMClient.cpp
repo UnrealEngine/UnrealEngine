@@ -10,6 +10,8 @@
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMModel/RigVMControllerActions.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMCore/RigVMObjectArchive.h"
 #include "EdGraph/RigVMEdGraph.h"
 
@@ -22,6 +24,73 @@
 UObject* IRigVMClientHost::ResolveUserDefinedTypeById(const FString& InTypeName) const
 {
 	return nullptr;
+}
+
+void IRigVMClientHost::RemapFunctionIdentifiers(
+	const FString& OldFunctionHostPath, const FString& NewFunctionHostPath,
+	const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath)
+{
+	if (OldFunctionHostPath.Equals(NewFunctionHostPath))
+	{
+		return;
+	}
+
+	const FString OldLibraryPath = OldFunctionLibraryPath + TEXT(".");
+	const FString NewLibraryPath = NewFunctionLibraryPath + TEXT(".");
+
+	auto RemapIdentifier = [&OldLibraryPath, &NewLibraryPath, &OldFunctionHostPath, &NewFunctionHostPath](FRigVMGraphFunctionIdentifier& Identifier)
+	{
+		FString& LibraryNodePath = Identifier.GetLibraryNodePath();
+		FSoftObjectPath& HostPath = Identifier.HostObject;
+		FString HostPathStr = HostPath.ToString();
+		if (LibraryNodePath.StartsWith(OldLibraryPath, ESearchCase::CaseSensitive))
+		{
+			LibraryNodePath = NewLibraryPath + LibraryNodePath.Mid(OldLibraryPath.Len());
+		}
+		if (HostPathStr.StartsWith(OldFunctionHostPath, ESearchCase::CaseSensitive))
+		{
+			HostPathStr = NewFunctionHostPath + HostPathStr.Mid(OldFunctionHostPath.Len());
+			HostPath = HostPathStr;
+		}
+	};
+
+	if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = GetRigVMGraphFunctionHost())
+	{
+		if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
+		{
+			for (int32 i = 0; i < 2; ++i)
+			{
+				TArray<FRigVMGraphFunctionData>& Functions = (i == 0) ? Store->PublicFunctions : Store->PrivateFunctions;
+				for (FRigVMGraphFunctionData& Data : Functions)
+				{
+					RemapIdentifier(Data.Header.LibraryPointer);
+					for (TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data.Header.Dependencies)
+					{
+						RemapIdentifier(Pair.Key);
+					}
+				}
+			}
+		}
+	}
+
+	if (FRigVMClient* Client = GetRigVMClient())
+	{
+		const TArray<URigVMGraph*> AllModels = Client->GetAllModels(true, true);
+		for (URigVMGraph* Model : AllModels)
+		{
+			if (!Model)
+			{
+				continue;
+			}
+			for (URigVMNode* Node : Model->GetNodes())
+			{
+				if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					RemapIdentifier(FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer);
+				}
+			}
+		}
+	}
 }
 
 void FRigVMClient::SetDefaultSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass)

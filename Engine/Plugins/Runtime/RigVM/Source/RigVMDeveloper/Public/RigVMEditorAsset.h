@@ -618,6 +618,7 @@ protected:
 	FOnRigVMSetObjectBeingDebugged SetObjectBeingDebuggedEvent;
 	
 	
+	UE_DEPRECATED(5.9, "Use IRigVMClientHost::RemapFunctionIdentifiers via GetRigVMClientHost() instead.")
 	UE_API void ReplaceFunctionIdentifiers(const FString& OldFunctionHostPath, const FString& NewFunctionHostPath, const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath);
 
 	FOnRigVMRefreshEditorEvent RefreshEditorEvent;
