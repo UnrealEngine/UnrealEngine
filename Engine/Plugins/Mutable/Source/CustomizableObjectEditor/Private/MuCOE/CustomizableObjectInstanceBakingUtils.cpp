@@ -7,6 +7,7 @@
 
 #include "Misc/MessageDialog.h"
 #include "FileHelpers.h"
+#include "ObjectTools.h"
 #include "UnrealBakeHelpers.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
@@ -48,7 +49,12 @@ FString FResourceBakingData::GetResourceComposedName()
 	
 	// const FString ObjectBaseName = UserGivenNameSection.IsEmpty() ? ComponentNameSection : UserGivenNameSection + ComponentNameSection;
 	CachedComposedResourceName = PrefixSection + UserGivenNameSection + ComponentNameSection + ResourceNameSection + UniqueAssetNameSuffixSection;
-	
+
+	if (bReplaceRestrictedChars)
+	{
+		CachedComposedResourceName = ObjectTools::SanitizeObjectName(CachedComposedResourceName);
+	}
+
 	return CachedComposedResourceName;
 }
 
@@ -629,7 +635,7 @@ bool BakeCustomizableObjectInstance(
 							}
 							
 							// Update the name adding to it the name of the component alongside other data
-							FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath};
+							FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 							if (TryRemovePrefix(TextureData.ResourceName, {FBakingConfiguration::BakedResourcePrefix}))
 							{
 								MakeAssetNameNotUnique(TextureData.ResourceName);
@@ -724,7 +730,7 @@ bool BakeCustomizableObjectInstance(
 						continue;
 					}
 
-					FResourceBakingData MaterialData {MaterialInstanceAssetPrefix, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath};
+					FResourceBakingData MaterialData {MaterialInstanceAssetPrefix, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath, Configuration.bReplaceRestrictedCharacters};
 				 	// If this is a material marked with the BAKE prefix then it should include a mark to make it unique. Remove it for the baking
 				 	// operation
 				 	if (TryRemovePrefix(MaterialData.ResourceName,{FBakingConfiguration::BakedResourcePrefix}))
@@ -782,7 +788,7 @@ bool BakeCustomizableObjectInstance(
 				}
 				
 				// Use the name of the interface as it is unique because of the hash it contains
-				FResourceBakingData MaterialData {FString{}, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath};
+				FResourceBakingData MaterialData {FString{}, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath, Configuration.bReplaceRestrictedCharacters};
 				{
 					if (TryRemovePrefix(MaterialData.ResourceName, {FBakingConfiguration::BakedResourcePrefix}))
 					{
@@ -870,7 +876,7 @@ bool BakeCustomizableObjectInstance(
 										
 										// The source texture has not yet been processed so duplicate it
 										
-										FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath};
+										FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 										if (TryRemovePrefix(TextureData.ResourceName ,{FBakingConfiguration::BakedResourcePrefix}))
 										{
 											MakeAssetNameNotUnique(TextureData.ResourceName);
@@ -922,26 +928,12 @@ bool BakeCustomizableObjectInstance(
 			}
 		}
 		
-
-		FResourceBakingData SkeletalMeshData {SkeletalMeshAssetPrefix, UserGivenFilename, Mesh->GetName(), ComponentName.ToString(), AssetPath};
+		FResourceBakingData SkeletalMeshData {SkeletalMeshAssetPrefix, UserGivenFilename, Mesh->GetName(), FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 		if (Mesh->HasAnyFlags(RF_Transient))
 		{
-			// Remove the CO name from the name of the resource
-			const FString CustomizableObjectName = InInstance.GetCustomizableObject()->GetName();
-			ensureMsgf(SkeletalMeshData.ResourceName.Contains(CustomizableObjectName), TEXT("It is expected for the mutable generated meshes for baking to contain the name of the CO in their name. Has this changed?"));
-			const FString CustomizableObjectNameSection = CustomizableObjectName + TEXT("_");
-			SkeletalMeshData.ResourceName = SkeletalMeshData.ResourceName.Replace(*CustomizableObjectNameSection,TEXT(""));
-
-			// Remove the Component name from the name of the resource
-			ensureMsgf(SkeletalMeshData.ResourceName.Contains(ComponentName.ToString()), TEXT("It is expected for the mutable generated meshes for baking to contain the name of the component in their name. Has this changed?"));
-			const FString ComponentNameSection = ComponentName.ToString() + TEXT("_");
-			SkeletalMeshData.ResourceName = SkeletalMeshData.ResourceName.Replace( *ComponentNameSection,TEXT(""));
-
-			if (TryRemovePrefix(SkeletalMeshData.ResourceName, {FBakingConfiguration::BakedResourcePrefix}))
-			{
-				MakeAssetNameNotUnique(SkeletalMeshData.ResourceName);
-			}
+			MakeAssetNameNotUnique(SkeletalMeshData.ResourceName);
 		}
+		
 		TryRemovePrefix(SkeletalMeshData.ResourceName,{SkeletalMeshAssetPrefix});
 		SkeletalMeshData.MakeComposedResourceNameUnique(DuplicatedObjects);			// This ensures we get only one SKM per component
 
@@ -954,7 +946,7 @@ bool BakeCustomizableObjectInstance(
 			if (bTransient || Configuration.bExportAllResourcesOnBake)
 			{
 				// Use the ResourceName already curated for the Skeletal Mesh
-				FResourceBakingData SkeletonData {SkeletonAssetPrefix ,UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath};
+				FResourceBakingData SkeletonData {SkeletonAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 
 				// If the skeleton was already duplicated use the already duplicated one
 				if (HandledSourceObjects.Contains(Skeleton))
@@ -995,7 +987,7 @@ bool BakeCustomizableObjectInstance(
 			if (bTransient || Configuration.bExportAllResourcesOnBake)
 			{
 				// Use the ResourceName already curated for the Skeletal Mesh
-				FResourceBakingData PhysicsAssetData {PhysicsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath};
+				FResourceBakingData PhysicsAssetData {PhysicsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 
 				// If the PhysicsAsset was already duplicated use the already duplicated one
 				if (HandledSourceObjects.Contains(PhysicsAsset))

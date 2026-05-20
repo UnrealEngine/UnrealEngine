@@ -1634,6 +1634,7 @@ protected:
 	
 	void OnExportAllResourcesValueChanged(ECheckBoxState InCheckboxState);
 	void OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState);
+	void OnRemoveRestrictedCharactersValueChanged(ECheckBoxState InCheckboxState);
 
 	void OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
@@ -2745,6 +2746,35 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged)
 						]
 					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("RemoveRestrictedCharacters", "Remove Restricted Characters  "))
+							.ToolTipText(LOCTEXT("RemoveRestrictedCharacters_Tooltip", "Replaces invalid characters in the final composed resource names with '_'."))
+						]
+
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("RemoveRestrictedCharacters_Checkbox", "Remove Restricted Characters"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bReplaceRestrictedCharacters ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnRemoveRestrictedCharactersValueChanged)
+						]
+					]
 				]
 			]
 
@@ -2809,6 +2839,12 @@ void SMutableSelectFolderDlg::OnExportAllResourcesValueChanged(ECheckBoxState In
 void SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState)
 {
 	BakeConfiguration.bGenerateConstantMaterialInstancesOnBake = InCheckboxState == ECheckBoxState::Checked;
+}
+
+
+void SMutableSelectFolderDlg::OnRemoveRestrictedCharactersValueChanged(ECheckBoxState InCheckboxState)
+{
+	BakeConfiguration.bReplaceRestrictedCharacters = InCheckboxState == ECheckBoxState::Checked;
 }
 
 
