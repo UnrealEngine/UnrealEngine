@@ -6,6 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Base64.h"
 #include "PlatformHttp.h"
+#include "RCAllowedRemoteFunctionCallUtilities.h"
 #include "RemoteControlSettings.h"
 #include "Serialization/JsonReader.h"
 #include "UObject/StructOnScope.h"
@@ -537,6 +538,8 @@ bool WebRemoteControlInternalUtils::ValidateContentType(const FHttpServerRequest
 
 bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall, FString* OutErrorText)
 {
+	using namespace UE::RemoteControl;
+
 	if (!InRCCall.IsValid())
 	{
 		return false;
@@ -545,13 +548,23 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 	const URemoteControlSettings* const Settings = GetDefault<URemoteControlSettings>();
 	check(Settings);
 
-	if (!Settings->bAllowRemoteFunctionCalls)
+	if (!Settings->bAllowAnyRemoteFunctionCall)
 	{
-		if (OutErrorText)
+		const FRCRemoteFunctionCallParams RCCallParameters = MakeRemoteFunctionCallParams(InRCCall.CallRef.Object.Get(), InRCCall.CallRef.Function.Get());
+
+		const bool bIsAllowed = IsRemoteFunctionCallAllowed(RCCallParameters, Settings->AllowedRemoteFunctionCalls)
+			|| IsRemoteFunctionCallAllowed(RCCallParameters, Settings->CustomAllowedRemoteFunctionCalls);
+
+		if (!bIsAllowed)
 		{
-			*OutErrorText = TEXT("Executing functions remotely is not enabled in the remote control settings.");
+			if (OutErrorText)
+			{
+				*OutErrorText = FString::Printf(TEXT("Executing function '%s %s' is not allowed by remote control settings. (see 'Custom Allowed Remote Function Calls' or 'Allow Any Remote Function Call')")
+					, *GetNameSafe(RCCallParameters.ObjectClass)
+					, *RCCallParameters.FunctionName);
+			}
+			return false;
 		}
-		return false;
 	}
 
 	UFunction* ExecuteControlCommandMethod = UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, ExecuteConsoleCommand));
