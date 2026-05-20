@@ -128,6 +128,14 @@ namespace uba
 
 	bool DirectoryTableHolder::RefreshDirectory(const tchar* dirPath, bool forceRegister)
 	{
+		#if UBA_SUPPORT_SYMLINKS
+		char real[512];
+		char* r = realpath(dirPath, real);
+		if (!r)
+			return false;
+		dirPath = r;
+		#endif
+		
 		UBA_ASSERT(!m_runningRemote);
 
 		StringBuffer<> fixedDirPath;
@@ -170,6 +178,14 @@ namespace uba
 
 	bool DirectoryTableHolder::RegisterNewFile(const tchar* filePath)
 	{
+		#if UBA_SUPPORT_SYMLINKS
+		char real[512];
+		char* r = realpath(filePath, real);
+		if (!r)
+			return false;
+		filePath = r;
+		#endif
+
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
@@ -178,6 +194,14 @@ namespace uba
 
 	void DirectoryTableHolder::RegisterDeleteFile(const tchar* filePath)
 	{
+		#if UBA_SUPPORT_SYMLINKS
+		char real[512];
+		char* r = realpath(filePath, real);
+		if (!r)
+			return;
+		filePath = r;
+		#endif
+
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
@@ -186,6 +210,14 @@ namespace uba
 
 	bool DirectoryTableHolder::RegisterNewDirectory(const tchar* directoryPath)
 	{
+		#if UBA_SUPPORT_SYMLINKS
+		char real[512];
+		char* r = realpath(directoryPath, real);
+		if (!r)
+			return false;
+		directoryPath = r;
+		#endif
+
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
