@@ -7878,11 +7878,7 @@ namespace UE::Mutable::Private
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
 				if (SkeletalMesh)
 				{
-					FName MaterialSlotName;
-					if (Program.ConstantStrings.IsValidIndex(Args.MaterialSlotName))
-					{
-						MaterialSlotName = FName(Program.ConstantStrings[Args.MaterialSlotName]);
-					}
+					FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
 					
 					FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
 					[MaterialSlotName](const FName& Name)

@@ -1495,7 +1495,7 @@ namespace UE::Mutable::Private
 
 		struct FSkeletalMeshMaterialModifyArgs
 		{
-			CONSTANT_STRING MaterialSlotName;
+			CONSTANT_NAME MaterialSlotName;
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
 		};

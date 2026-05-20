@@ -1342,6 +1342,8 @@ enum class ECustomizableObjectVersions : int32
 	SK_RESHAPE,
 	
 	SkinWeightProfilesCore,
+	
+	MaterialModifyIssues,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
