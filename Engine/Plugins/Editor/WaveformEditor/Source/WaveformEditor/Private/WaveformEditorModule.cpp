@@ -146,7 +146,9 @@ void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
 
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	// Skip the unregister during engine exit: the UObject system tears down before editor modules
+	// are unloaded, so StaticClass() would dereference a freed UClass.
+	if (!IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyEditorModule.UnregisterCustomClassLayout(UWaveformEditorTransformationsSettings::StaticClass()->GetFName());
