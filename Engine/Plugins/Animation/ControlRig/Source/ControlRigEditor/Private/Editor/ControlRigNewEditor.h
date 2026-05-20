@@ -90,6 +90,10 @@ public:
 	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return FControlRigBaseEditor::OnSpawnGraphNodeByShortcutImpl(InChord, InPosition, InGraph); }
 	virtual FReply OnSpawnGraphNodeByShortcutSuper(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return IControlRigNewEditor::OnSpawnGraphNodeByShortcut(InChord, InPosition, InGraph); }
 
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override { if (PreviewViewport.IsValid()) { PreviewViewport->AddOverlayWidget(InViewportOverlayWidget, ZOrder); } }
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override { if (PreviewViewport.IsValid()) { PreviewViewport->RemoveOverlayWidget(InViewportOverlayWidget); } }
+
 	virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const override;
 	virtual bool NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedDocumentType GraphType) const override;
 
