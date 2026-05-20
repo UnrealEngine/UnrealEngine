@@ -726,23 +726,42 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 	}
 }
 
+TSharedPtr<SPVEditorViewport> GetViewportFromViewportToolbarContext(const UUnrealEdViewportToolbarContext* Context)
+{
+	if (const TSharedPtr<SEditorViewport> Viewport = Context ? Context->Viewport.Pin() : nullptr)
+	{
+		return StaticCastSharedPtr<SPVEditorViewport>(Viewport);
+	}
+	return nullptr;
+}
+
 FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
 		"VisualizationMode",
-		FNewToolMenuSectionDelegate::CreateSPLambda(this, [this](FToolMenuSection& InnerSection) -> void
+		FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InnerSection) -> void
 			{
+				TWeakObjectPtr ToolbarContext(InnerSection.FindContext<UUnrealEdViewportToolbarContext>());
+
 				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
 
-				LabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]
+				LabelAttribute = TAttribute<FText>::CreateLambda([ToolbarContext]
 					{
-						if (SkeletonVisualizerComponent && SkeletonVisualizerComponent->GetVisualizationMode() != ESkeletonVisualizationModes::None)
+						if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 						{
-							const UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>();
-							return EnumPtr->GetDisplayNameTextByIndex(static_cast<int32>(SkeletonVisualizerComponent->GetVisualizationMode()));
+							if (
+								Viewport->SkeletonVisualizerComponent &&
+								Viewport->SkeletonVisualizerComponent->GetVisualizationMode() != ESkeletonVisualizationModes::None
+							)
+							{
+								const UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>();
+								return EnumPtr->GetDisplayNameTextByIndex(
+									static_cast<int32>(Viewport->SkeletonVisualizerComponent->GetVisualizationMode()));
+							}
+							const UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
+							return EnumPtr->GetDisplayNameTextByIndex(static_cast<int>(Viewport->CurrentVisualizationMode));
 						}
-						const UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
-						return EnumPtr->GetDisplayNameTextByIndex(static_cast<int>(CurrentVisualizationMode));
+						return FText::GetEmpty();
 					}
 				);
 
@@ -750,7 +769,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 					"VisualizationModes",
 					LabelAttribute,
 					FText::GetEmpty(),
-					FNewToolMenuDelegate::CreateSPLambda(this, [this](UToolMenu* Submenu) -> void
+					FNewToolMenuDelegate::CreateLambda([ToolbarContext](UToolMenu* Submenu) -> void
 						{
 							FToolMenuSection& RenderModeSelectionSection = Submenu->FindOrAddSection(
 								"VisualizationModeSection",
@@ -769,30 +788,41 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 									}
 
 									const FUIAction Action = FUIAction(
-										FExecuteAction::CreateSPLambda(this, [this, Mode]
+										FExecuteAction::CreateLambda([ToolbarContext, Mode]
 											{
-												OnVisualizationModeChanged(Mode);
+												if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+												{
+													Viewport->OnVisualizationModeChanged(Mode);
+												}
 											}
 										),
-										FCanExecuteAction::CreateSPLambda(this, [this, Mode]
+										FCanExecuteAction::CreateLambda([ToolbarContext, Mode]
 											{
-												if (Mode != EPVVisualizationMode::Default)
+												if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 												{
-													TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(Mode);
-													for (EPVRenderType RenderType : RenderTypes)
+													if (Mode != EPVVisualizationMode::Default)
 													{
-														if (!SupportedRenderTypes.Contains(RenderType))
+														TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(Mode);
+														for (EPVRenderType RenderType : RenderTypes)
 														{
-															return false;
+															if (!Viewport->SupportedRenderTypes.Contains(RenderType))
+															{
+																return false;
+															}
 														}
 													}
-												}
 
-												return true;
+													return true;
+												}
+												return false;
 											}),
-										FIsActionChecked::CreateSPLambda(this, [this, Mode]
+										FIsActionChecked::CreateLambda([ToolbarContext, Mode]
 											{
-												return CurrentVisualizationMode == Mode;
+												if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+												{
+													return Viewport->CurrentVisualizationMode == Mode;
+												}
+												return false;
 											}
 										)
 									);
@@ -803,7 +833,13 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 											NAME_None,
 											ModeName,
 											FText::GetEmpty(),
-											FNewToolMenuDelegate::CreateSP(this, &SPVEditorViewport::CreatePointDataSettingsMenu),
+											FNewToolMenuDelegate::CreateLambda([ToolbarContext](UToolMenu* SubMenu)
+												{
+													if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+													{
+														Viewport->CreatePointDataSettingsMenu(SubMenu);
+													}
+												}),
 											Action,
 											EUserInterfaceActionType::RadioButton
 										);
@@ -826,8 +862,8 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 								TEXT("DebugModeSection"),
 								LOCTEXT("DebugModeSelectionSubSectionLabel", "Debug Visualizations"),
 								LOCTEXT("DebugModeSelectionSubSectionLabelToolTip", "Toggle Debug Visualizations"),
-								FNewToolMenuDelegate::CreateSPLambda(this,
-									[this](UToolMenu* SubMenu)
+								FNewToolMenuDelegate::CreateLambda(
+									[ToolbarContext](UToolMenu* SubMenu)
 										{
 											if (const UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>())
 											{
@@ -835,11 +871,12 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 												{
 													const FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
 													const FString Category = EnumPtr->GetMetaData(TEXT("Category"), i);
-													const ESkeletonVisualizationModes Mode = static_cast<ESkeletonVisualizationModes>(EnumPtr->
-														GetValueByIndex(i));
+													const ESkeletonVisualizationModes Mode = static_cast<ESkeletonVisualizationModes>(EnumPtr->GetValueByIndex(i));
 
-													FToolMenuSection& DebugModeSelectionSection = SubMenu->FindOrAddSection(*Category,
-														FText::FromString(Category));
+													FToolMenuSection& DebugModeSelectionSection = SubMenu->FindOrAddSection(
+														*Category,
+														FText::FromString(Category)
+													);
 
 													DebugModeSelectionSection.AddMenuEntry(
 														NAME_None,
@@ -847,27 +884,42 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 														FText(),
 														FSlateIcon(),
 														FUIAction(
-															FExecuteAction::CreateSPLambda(
-																this, [this, Mode]
+															FExecuteAction::CreateLambda(
+																[ToolbarContext, Mode]
 																	{
-																		DebugVisualizationMode = Mode;
-																		if (SkeletonVisualizerComponent)
+																		if (const TSharedPtr<SPVEditorViewport> Viewport =
+																			GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 																		{
-																			SkeletonVisualizerComponent->SetVisualizationMode(Mode);
+																			Viewport->DebugVisualizationMode = Mode;
+																			if (Viewport->SkeletonVisualizerComponent)
+																			{
+																				Viewport->SkeletonVisualizerComponent->SetVisualizationMode(Mode);
+																			}
 																		}
 																	}
 															),
-															FCanExecuteAction::CreateSPLambda(
-																this, [this, Mode]
+															FCanExecuteAction::CreateLambda(
+																[ToolbarContext, Mode]
 																	{
-																		return SkeletonVisualizerComponent != nullptr;
+																		if (const TSharedPtr<SPVEditorViewport> Viewport =
+																			GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+																		{
+																			return Viewport->SkeletonVisualizerComponent != nullptr;
+																		}
+																		return false;
 																	}
 															),
-															FIsActionChecked::CreateSPLambda(
-																this, [this, Mode]
+															FIsActionChecked::CreateLambda(
+																[ToolbarContext, Mode]
 																	{
-																		return SkeletonVisualizerComponent && SkeletonVisualizerComponent->
-																			GetVisualizationMode() == Mode;
+																		if (const TSharedPtr<SPVEditorViewport> Viewport =
+																			GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+																		{
+																			return Viewport->SkeletonVisualizerComponent && Viewport->
+																				SkeletonVisualizerComponent->
+																				GetVisualizationMode() == Mode;
+																		}
+																		return false;
 																	}
 															)
 														),
@@ -891,6 +943,8 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 
 void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMenu)
 {
+	TWeakObjectPtr ToolbarContext(InPointDataSubMenu->FindContext<UUnrealEdViewportToolbarContext>());
+
 	FToolMenuSection& PointDataSettingsSection = InPointDataSubMenu->FindOrAddSection(
 		"PointDataSettingsSection",
 		LOCTEXT("PointDataSettingsSectionLabel", "Point Data Settings")
@@ -901,18 +955,21 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 		LOCTEXT("UseMeshSkeletonPreviewTooltip", "Show skeleton as mesh geometry (spheres + cylinders) instead of lines"),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSPLambda(this, [this]
+			FExecuteAction::CreateLambda([ToolbarContext]
 				{
 					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
 					Settings->bUseMeshSkeletonPreview = !Settings->bUseMeshSkeletonPreview;
 					Settings->SaveConfig();
-					if (SkeletonVisualizerComponent)
+					if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 					{
-						SkeletonVisualizerComponent->SetUseMeshPreview(Settings->bUseMeshSkeletonPreview);
+						if (Viewport->SkeletonVisualizerComponent)
+						{
+							Viewport->SkeletonVisualizerComponent->SetUseMeshPreview(Settings->bUseMeshSkeletonPreview);
+						}
 					}
 				}),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateSPLambda(this, [this]
+			FIsActionChecked::CreateLambda([]
 				{
 					return GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview;
 				})
@@ -921,7 +978,7 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 	);
 	FSinglePropertyParams Params;
 	Params.NamePlacement = EPropertyNamePlacement::Hidden;
-	
+
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	const TSharedPtr<ISinglePropertyView> ColorView = PropertyEditorModule.CreateSingleProperty(
 		GetMutableDefault<UPVEditorSettings>(),
@@ -930,15 +987,17 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 	);
 	if (ColorView.IsValid())
 	{
-		ColorView->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(
-			this,
-			[this]()
+		ColorView->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(
+			[ToolbarContext]()
 				{
 					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
 					Settings->SaveConfig();
-					if (SkeletonVisualizerComponent)
+					if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 					{
-						SkeletonVisualizerComponent->RebuildSkeleton();
+						if (Viewport->SkeletonVisualizerComponent)
+						{
+							Viewport->SkeletonVisualizerComponent->RebuildSkeleton();
+						}
 					}
 				}
 		));
@@ -956,15 +1015,17 @@ void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMen
 	);
 	if (PointScaleView.IsValid())
 	{
-		PointScaleView->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(
-			this,
-			[this]()
+		PointScaleView->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(
+			[ToolbarContext]()
 				{
 					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
 					Settings->SaveConfig();
-					if (SkeletonVisualizerComponent)
+					if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
 					{
-						SkeletonVisualizerComponent->RebuildSkeleton();
+						if (Viewport->SkeletonVisualizerComponent)
+						{
+							Viewport->SkeletonVisualizerComponent->RebuildSkeleton();
+						}
 					}
 				}
 		));
@@ -986,6 +1047,10 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 			InspectedNodeSettings->GetDefaultRenderType());
 
 		InspectedNodeSettings->SetCurrentRenderType(RenderTypes);
+		if (UObject* Object = Cast<UObject>(InspectedNodeSettings))
+		{
+			Object->PostEditChange();
+		}
 
 		Invalidate();
 
