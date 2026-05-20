@@ -51,6 +51,10 @@ void FNiagaraGaussianSplatRenderer::OnComponentRegistered(UGaussianSplatComponen
 	AActor* Owner = Component->GetOwner();
 	UObject* Outer = Owner ? static_cast<UObject*>(Owner) : static_cast<UObject*>(Component);
 	UNiagaraComponent* NiagaraComponent = NewObject<UNiagaraComponent>(Outer, NAME_None, RF_Transient);
+	NiagaraComponent->bVisibleInRayTracing = 0;
+	NiagaraComponent->CastShadow = 0;
+	NiagaraComponent->bCastDynamicShadow = 0;
+
 	NiagaraComponent->SetAsset(ViewerSystem);
 	NiagaraComponent->SetupAttachment(Component);
 	NiagaraComponent->RegisterComponentWithWorld(World);
