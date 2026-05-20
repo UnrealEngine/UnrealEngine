@@ -499,7 +499,7 @@ private:
 			FCachePutValueRequest Request;
 			Request.Name = DebugContext;
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
-			Request.Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(Data)));
+			Request.Value = FValue::Compress(FSharedBuffer::Clone(Data.GetData(), Data.Num()));
 			FRequestOwner AsyncOwner(EPriority::Normal);
 			Backend->GetRoot().PutValue({Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
