@@ -1041,6 +1041,10 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 			}
 			else
 			{
+				// Channel proxy may have been rebuilt by Snapper.GetControlRigControlTransforms,
+				// Section->Modify, or Channel->DeleteKeys above — refetch the view so the
+				// FMovieSceneFloatChannel* pointers reference the current proxy storage.
+				Channels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlKey.Name, Section);
 				FMovieSceneConstraintChannelHelper::DeleteTransformTimes(Channels, StartFrame, EndFrame);
 			}
 			
