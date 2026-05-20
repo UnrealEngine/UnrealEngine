@@ -4300,7 +4300,12 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
 {
 	MIR::ETypeKind Kind = Texture->Type.GetKind();
-	if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::TextureCubeArray || Kind == MIR::ETypeKind::Texture3D)
+	if (Kind == MIR::ETypeKind::TextureCubeArray)
+	{
+		// TextureCubeArray sampling takes float4(direction.xyz, arraySlice).
+		TexCoord = Em.CastToFloat(TexCoord, 4);
+	}
+	else if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::Texture3D)
 	{
 		TexCoord = Em.CastToFloat(TexCoord, 3);
 	}
