@@ -248,13 +248,15 @@ namespace UE::RHICore::Nvidia::Aftermath
 		Flags |= (FParse::Param(FCommandLine::Get(), TEXT("nvAftermathShaderErrorReporting"))  || (CVarAftermath_ShaderErrorReporting->GetInt())) ? GFSDK_Aftermath_FeatureFlags_EnableShaderErrorReporting : 0;
 		Flags |= (FParse::Param(FCommandLine::Get(), TEXT("nvaftermathall"                 ))  || (CVarAftermath_TrackAll            ->GetInt())) ? AllFlags                                                : 0;
 
+		GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags WatchedAPIFlags = GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_DX;
+		if (GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Vulkan)
+		{
+			WatchedAPIFlags = GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan;
+		}
+
 		GFSDK_Aftermath_Result Result = GFSDK_Aftermath_EnableGpuCrashDumps(
 			GFSDK_Aftermath_Version_API,
-#if PLATFORM_WINDOWS
-			GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_DX | GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan,
-#else
-			GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan
-#endif
+			WatchedAPIFlags,
 			GFSDK_Aftermath_GpuCrashDumpFeatureFlags_DeferDebugInfoCallbacks,
 			&Callback_GpuCrashDump,
 			(Flags & GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo) ? &Callback_ShaderDebugInfo : nullptr,
