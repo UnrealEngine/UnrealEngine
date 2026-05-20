@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Localization\Localization.Automation.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="6.0.5" />
     <PackageReference Include="System.ServiceModel.Http" Version="4.10.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>
