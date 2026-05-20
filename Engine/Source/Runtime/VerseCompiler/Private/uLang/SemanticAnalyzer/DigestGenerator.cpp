@@ -2634,6 +2634,7 @@ private:
             const CUTF8String Path = GetQualifiedNameString(Definition);
             Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
             Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
+            Result |= Path == "(/Verse.org/Simulation:)MakeLocalizableValue";
             Result |= Path == "(/Verse.org/Verse:)LocalizeValue";
             // TODO: (yiliang.siew) This is a HACK since `MakeLocalizableValue` references `llm_string`, which is
             // `<epic_internal>` and thus needs to be exposed in the digests.
