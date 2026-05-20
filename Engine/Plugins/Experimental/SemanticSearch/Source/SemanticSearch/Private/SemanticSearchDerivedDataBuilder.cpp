@@ -84,6 +84,20 @@ FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAsse
 {
 }
 
+ESlowPathMode GetEffectiveSlowPathMode(const TSharedRef<IAssetProcessor>& Processor)
+{
+	if (!Processor->SupportsSlowPath())
+	{
+		return ESlowPathMode::Disabled;
+	}
+	return FAssetProcessorManager::Get().GetSlowPathMode();
+}
+
+bool FSemanticSearchBuildCacheTask::SupportsSlowPath() const
+{
+	return AssetProcessor->SupportsSlowPath();
+}
+
 void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable, bool bBuildOnMiss)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetEmbeddingData");
@@ -455,9 +469,17 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 		bIsBuildingDerivedData = true;
 	}
 
-	DerivedData::FRequestBarrier Barrier(*this);
-	AssetProcessor->GenerateCaptionRequest(Asset, false, *this, [this, SelfKeepAlive = AsShared()](bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage, EAssetIndexFailureReason ProcessorReason)
+	DispatchBuildAttempt(GetEffectiveSlowPathMode(AssetProcessor));
+}
 
+void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
+{
+	const bool bSlowPath = (Mode == ESlowPathMode::Force);
+
+	DerivedData::FRequestBarrier Barrier(*this);
+	AssetProcessor->GenerateCaptionRequest(Asset, bSlowPath, *this,
+		[this, Mode, SelfKeepAlive = AsShared()]
+		(bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage, EAssetIndexFailureReason ProcessorReason)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionRequestReady");
 			if (bHasGeneratedRequest)
@@ -552,7 +574,13 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 			}
 			else
 			{
-				// Pre-processor failure — processor couldn't prepare the caption request.
+				// Pre-processor failure. If this was the fast attempt under Fallback mode, retry as Force.
+				if (Mode == ESlowPathMode::Fallback && AssetProcessor->SupportsSlowPath())
+				{
+					UE_LOGF(LogSemanticSearch, Verbose, "Fast preprocessor failed for %ls; falling back to slow path", *Asset->GetObjectPathString());
+					DispatchBuildAttempt(ESlowPathMode::Force);
+					return;
+				}
 				BroadcastQueuedRequests({}, {}, MoveTemp(ErrorMessage), ProcessorReason);
 			}
 		});

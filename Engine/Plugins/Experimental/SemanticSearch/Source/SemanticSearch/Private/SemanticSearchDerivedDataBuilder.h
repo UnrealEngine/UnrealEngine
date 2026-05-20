@@ -21,6 +21,7 @@ namespace UE::SemanticSearch
 {
 
 class IAssetProcessor;
+enum class ESlowPathMode : uint8;
 
 namespace Private
 {
@@ -92,6 +93,9 @@ public:
 	const DerivedData::FCacheKey& GetAssetKey() const { return AssetKey; }
 	const FSharedString& GetDDCRequestName() const { return DDCRequestName; }
 
+	/** Whether this task's processor supports slow-path rendering. Forwards to the processor. */
+	bool SupportsSlowPath() const;
+
 	static DerivedData::FCacheKey GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
 	static DerivedData::FCacheKey GenerateQuantizedCacheKey(const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash);
 	static DerivedData::FCacheBucket GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor);
@@ -112,6 +116,9 @@ public:
 private:
 
 	void BuildDerivedData();
+
+	void DispatchBuildAttempt(ESlowPathMode Mode);
+
 	void BuildQuantizedDerivedData(const FIoHash& CodebookHash, bool bBuildOnMiss);
 
 	/** Like GetCaptionData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */

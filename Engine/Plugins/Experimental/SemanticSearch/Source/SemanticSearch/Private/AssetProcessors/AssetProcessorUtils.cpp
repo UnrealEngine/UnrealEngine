@@ -73,8 +73,8 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
 	Manager.RegisterAssetProcessor<FTextureProcessor>();
 	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
-	// Manager.RegisterAssetProcessor<FDataAssetProcessor>();
-	// Manager.RegisterAssetProcessor<FPCGGraphProcessor>();
+	Manager.RegisterAssetProcessor<FDataAssetProcessor>();
+	Manager.RegisterAssetProcessor<FPCGGraphProcessor>();
 
 	// Optional: MetaHuman wardrobe item support (only if MetaHumanCharacter plugin is available)
 	UClass* WardrobeItemClass = FindObject<UClass>(nullptr, TEXT("/Script/MetaHumanCharacterPalette.MetaHumanWardrobeItem"));

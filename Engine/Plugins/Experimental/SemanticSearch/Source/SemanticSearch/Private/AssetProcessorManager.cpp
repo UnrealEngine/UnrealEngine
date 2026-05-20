@@ -6,6 +6,7 @@
 #include "ISemanticSearchModule.h"
 #include "Misc/ScopeRWLock.h"
 #include "SemanticSearchDerivedDataBuilder.h"
+#include "SemanticSearchModule.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
@@ -96,6 +97,16 @@ namespace UE::SemanticSearch
 	void FAssetProcessorManager::ClearBuildCache()
 	{
 		BuildsJobs.Empty();
+	}
+
+	void FAssetProcessorManager::SetSlowPathMode(ESlowPathMode InMode)
+	{
+		SlowPathMode = InMode;
+	}
+
+	ESlowPathMode FAssetProcessorManager::GetSlowPathMode() const
+	{
+		return SlowPathMode;
 	}
 
 	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const
@@ -463,23 +474,25 @@ namespace UE::SemanticSearch
 
 	void FAssetProcessorManager::PopulateChildClassesCache(UClass& Class, TSharedPtr<IAssetProcessor> Processor)
 	{
-		constexpr bool bRecursive = true;
-		TArray<UClass*> DerivedClasses;
-		GetDerivedClasses(&Class, DerivedClasses, bRecursive);
+		IAssetRegistry& AR = IAssetRegistry::GetChecked();
+		const FTopLevelAssetPath RootClassPath = Class.GetClassPathName();
+		TSet<FTopLevelAssetPath> DerivedClassPaths;
+		AR.GetDerivedClassNames({ RootClassPath }, {}, DerivedClassPaths);
 
 		FWriteScopeLock WriteLock(AssetTypeToProcessorLock);
-		for (UClass* ChildClass : DerivedClasses)
+		for (const FTopLevelAssetPath& ChildClassPath : DerivedClassPaths)
 		{
-			if (ChildClass && ChildClass->HasAnyClassFlags(CLASS_Native))
+			if (ChildClassPath == RootClassPath)
 			{
-				if (Processor && Processor->SupportDerivedClasses())
-				{
-					AssetTypeToProcessor.Add(ChildClass->GetClassPathName(), Processor);
-				}
-				else
-				{
-					AssetTypeToProcessor.Remove(ChildClass->GetClassPathName());
-				}
+				continue;
+			}
+			if (Processor && Processor->SupportDerivedClasses())
+			{
+				AssetTypeToProcessor.Add(ChildClassPath, Processor);
+			}
+			else
+			{
+				AssetTypeToProcessor.Remove(ChildClassPath);
 			}
 		}
 	}

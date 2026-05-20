@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Engine/Blueprint.h"
+#include "Kismet2/KismetEditorUtilities.h"
 
 namespace UE::SemanticSearch::Private
 {
@@ -37,6 +38,40 @@ TSharedPtr<FJsonObject> FBlueprintProcessor::GetMetadata(const TSharedRef<const 
 	SetMetadata(Metadata, InAsset, FBlueprintTags::ImplementedInterfaces, TEXTVIEW("Implemented Interfaces"));
 
 	return Metadata;
+}
+
+void FBlueprintProcessor::PrepareAssetForSlowPathRender(UObject* Asset) const
+{
+	// FAssetCompilingManager does not drive Blueprint compilation; without this an uncompiled BP
+	// renders as a generic placeholder when we ask the thumbnail tool to draw it.
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	{
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	}
+}
+
+bool FBlueprintProcessor::CanLoadAsset(const FAssetData& InAsset, FString& OutError) const
+{
+	if (!IAssetProcessor::CanLoadAsset(InAsset, OutError))
+	{
+		return false;
+	}
+
+	UClass* ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(InAsset);
+	if (!ParentClass)
+	{
+		FString ParentClassName;
+		if (!InAsset.GetTagValue(FBlueprintTags::NativeParentClassPath, ParentClassName))
+		{
+			InAsset.GetTagValue(FBlueprintTags::ParentClassPath, ParentClassName);
+		}
+		OutError = FString::Printf(
+			TEXT("Slow path: Blueprint %s rejected — parent class %s could not be resolved (plugin module likely not loaded)"),
+			*InAsset.GetObjectPathString(),
+			ParentClassName.IsEmpty() ? TEXT("(unknown)") : *ParentClassName);
+		return false;
+	}
+	return true;
 }
 
 }

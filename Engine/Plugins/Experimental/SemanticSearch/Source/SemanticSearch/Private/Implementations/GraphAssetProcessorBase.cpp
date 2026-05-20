@@ -8,20 +8,16 @@
 #include "Dom/JsonObject.h"
 #include "HybridSearchIndex.h"
 #include "Misc/Guid.h"
+#include "SemanticSearchModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
 namespace UE::SemanticSearch
 {
 
-FGuid FGraphAssetProcessorBase::GetProcessorGuid() const
-{
-	return FGuid(0xA1F2C3D4, 0x5E6B7C8D, 0x9F0E1A2B, 0x3C4D5E6F);
-}
-
 void FGraphAssetProcessorBase::GenerateCaptionRequest(
 	const TSharedRef<const FAssetData>& InAsset,
-	bool bCanDisruptUser,
+	bool bUseSlowPath,
 	DerivedData::FRequestOwner& RequestOwner,
 	FOnRequestComplete OnRequestComplete) const
 {
@@ -31,7 +27,18 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 		return;
 	}
 
-	auto BuildOnWorker = [InAsset, &RequestOwner, OnRequestComplete = MoveTemp(OnRequestComplete), Metadata = GetMetadata(InAsset)](TSharedPtr<FJsonObject> GraphJson) mutable
+	// No fast path: asset loading required.
+	if (!bUseSlowPath)
+	{
+		OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Graph asset processor requires slow path")), EAssetIndexFailureReason::PreProcessor);
+		return;
+	}
+
+	// CanLoadAsset performs AR enumeration which is game-thread-only — wrap the completion in a
+	// shared ref so both the GT pre-load gate and the worker continuation can invoke it.
+	TSharedRef<FOnRequestComplete> SharedOnComplete = MakeShared<FOnRequestComplete>(MoveTemp(OnRequestComplete));
+
+	auto BuildOnWorker = [InAsset, &RequestOwner, SharedOnComplete, Metadata = GetMetadata(InAsset)](TSharedPtr<FJsonObject> GraphJson) mutable
 	{
 		// Re-enter a barrier on this thread: scheduling further work on RequestOwner
 		// from inside OnRequestComplete asserts unless a barrier is in scope, and the
@@ -40,7 +47,8 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 
 		if (!GraphJson.IsValid() || GraphJson->Values.Num() == 0)
 		{
-			OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Graph produced no structural JSON")), EAssetIndexFailureReason::PreProcessor);
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Slow path: Graph asset processor failed to produce graph JSON for asset %s"), *InAsset->GetObjectPathString());
+			(*SharedOnComplete)(false, FCaptionRequest(), FString(TEXT("Graph produced no structural JSON")), EAssetIndexFailureReason::PreProcessor);
 			return;
 		}
 
@@ -48,7 +56,8 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 		TSharedRef<TJsonWriter<TCHAR>> Writer = TJsonWriterFactory<TCHAR>::Create(&JsonString);
 		if (!FJsonSerializer::Serialize(GraphJson.ToSharedRef(), Writer))
 		{
-			OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Failed to serialize graph JSON")), EAssetIndexFailureReason::PreProcessor);
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Slow path:Graph asset processor failed to serialize graph JSON for asset %s"), *InAsset->GetObjectPathString());
+			(*SharedOnComplete)(false, FCaptionRequest(), FString(TEXT("Failed to serialize graph JSON")), EAssetIndexFailureReason::PreProcessor);
 			return;
 		}
 
@@ -63,11 +72,22 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 		CaptionRequest.Metadata = MoveTemp(Metadata);
 		CaptionRequest.AssetMedia.Add(MoveTemp(Media));
 
-		OnRequestComplete(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
+		(*SharedOnComplete)(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
 	};
 
-	auto SnapshotOnGameThread = [this, InAsset, Continuation = MoveTemp(BuildOnWorker)]() mutable
+	auto SnapshotOnGameThread = [this, InAsset, SharedOnComplete, Continuation = MoveTemp(BuildOnWorker)]() mutable
 	{
+		FString PreLoadError;
+		if (!CanLoadAsset(*InAsset, PreLoadError))
+		{
+			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (Graph asset): skipping %s — %s"),
+				*InAsset->GetObjectPathString(), *PreLoadError);
+			(*SharedOnComplete)(false, FCaptionRequest(),
+				PreLoadError.IsEmpty() ? FString(TEXT("Slow path: Graph asset rejected by pre-load check")) : MoveTemp(PreLoadError),
+				EAssetIndexFailureReason::PreProcessor);
+			return;
+		}
+
 		TSharedPtr<FJsonObject> GraphJson = GetGraphJson(InAsset);
 
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,

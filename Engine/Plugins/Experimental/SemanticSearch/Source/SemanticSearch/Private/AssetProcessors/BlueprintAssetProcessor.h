@@ -20,6 +20,10 @@ public:
 	virtual bool SupportDerivedClasses() const override;
 
 	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const override;
+	virtual bool CanLoadAsset(const FAssetData& InAsset, FString& OutError) const override;
+
+protected:
+	virtual void PrepareAssetForSlowPathRender(UObject* Asset) const override;
 };
 
 }

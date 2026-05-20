@@ -161,7 +161,6 @@ void FSemanticSearchModule::StartupModule()
 {
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module starting up");
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
-	RegisterDefaultAssetProcessors();
 
 	if (!GSemanticSearchDelayInitialization)
 	{
@@ -864,6 +863,7 @@ void FSemanticSearchModule::OnFilesLoaded()
 		return;
 	}
 	bFilesLoaded = true;
+	RegisterDefaultAssetProcessors();
 
 	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
 	// if (!LoadedPackageHashes.IsEmpty())

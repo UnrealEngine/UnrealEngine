@@ -5,6 +5,7 @@
 #include "Containers/StringFwd.h"
 #include "HybridSearchIndex.h"
 #include "Interfaces/IEmbeddingProvider.h"
+#include "Misc/Guid.h"
 #include "Serialization/MemoryHasher.h"
 #include "Templates/Function.h"
 
@@ -47,12 +48,26 @@ public:
 
 	/** Bump this to invalidate previously cached derived data. */
 	virtual int32 GetRevision() const { return 1; }
-	
-	/** Per-processor GUID. Bump this to invalidate all cached derived data for this processor. */                                                                                                                                                                                                            
-	virtual FGuid GetProcessorGuid() const = 0;
 
 	virtual bool GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const;
-	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const = 0;
+
+	/**
+	 * Whether this processor supports load based slow-path
+	 */
+	virtual bool SupportsSlowPath() const { return false; }
+
+	/**
+	 * Pre-load validation hook. Called on the game thread BEFORE the slow path's LoadObject. If this
+	 * returns false, the slow path skips the load and reports a PreProcessor failure, with OutError
+	 * populated for logging.
+	 *
+	 * Default implementation: reject assets whose class can't be resolved in memory (FindObject on
+	 * AssetClassPath returns null). This catches native subclasses defined in unloaded modules and
+	 * BP-generated `_C` classes whose owning BP isn't loaded — loading either would either return
+	 * null or fatally assert inside FLinkerLoad::Preload. Override to add type-specific checks.
+	 */
+	virtual bool CanLoadAsset(const FAssetData& InAsset, FString& OutError) const;
+	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bUseSlowPath, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const = 0;
 
 	virtual ~IAssetProcessor() = default;
 };

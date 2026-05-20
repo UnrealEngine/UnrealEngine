@@ -2,14 +2,16 @@
 
 #include "AssetProcessors/DataAssetProcessor.h"
 
-#include "JsonObjectConverter.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "DerivedDataRequestOwner.h"
 #include "Dom/JsonObject.h"
 #include "Engine/DataAsset.h"
+#include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "SemanticSearchModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/GarbageCollection.h"
@@ -18,10 +20,6 @@
 
 namespace UE::SemanticSearch::Private
 {
-FGuid FDataAssetProcessor::GetProcessorGuid() const
-{
-	return FGuid(0x2E8AF741, 0x3C0B49D8, 0x9F156E27, 0xA4D21B83);
-}
 
 UClass& FDataAssetProcessor::GetSupportedClass() const
 {
@@ -61,39 +59,44 @@ TSharedPtr<FJsonObject> FDataAssetProcessor::GetMetadata(const TSharedRef<const 
 	
 void FDataAssetProcessor::GenerateCaptionRequest(
 	const TSharedRef<const FAssetData>& InAsset,
-	bool bCanDisruptUser,
+	bool bUseSlowPath,
 	DerivedData::FRequestOwner& RequestOwner,
 	FOnRequestComplete OnRequestComplete) const
 {
-	// Snapshot on the game thread, convert on a worker.
-	//   - GetAsset() may synchronously load the package, which is game-thread-only.
-	//   - DuplicateObject into the transient package gives us a copy that nothing
-	//     else references, so the worker walks stable memory.
-	//   - TStrongObjectPtr keeps the duplicate alive across the thread hop.
-	//   - FGCScopeGuard blocks GC during the property walk because UStructToJsonObject
-	//     can resolve sibling/child UObjects that the strong-ref alone doesn't cover.
-	//   - FRequestBarrier is constructed on the worker thread around OnRequestComplete:
-	//     the framework's callback re-enters the owner to schedule downstream work, and
-	//     that re-entry asserts unless a barrier is in scope. The barrier must be created
-	//     and destroyed on the same thread (per-thread LIFO ordering), which rules out
-	//     moving it across the AsyncTask hop. Capturing &RequestOwner is safe: the
-	//     framework's OnRequestComplete lambda holds a SelfKeepAlive that keeps the
-	//     owner alive until we invoke it.
+	if (IsEngineExitRequested())
+	{
+		OnRequestComplete(false, FCaptionRequest(), FString(), EAssetIndexFailureReason::PreProcessor);
+		return;
+	}
 
-	auto BuildOnWorker = [InAsset, &RequestOwner, OnRequestComplete = MoveTemp(OnRequestComplete), Metadata = GetMetadata(InAsset)](TStrongObjectPtr<UDataAsset> Snapshot) mutable
+	// No fast path: asset loading required.
+	if (!bUseSlowPath)
+	{
+		OnRequestComplete(false, FCaptionRequest(), FString(TEXT("DataAsset processor requires slow path")), EAssetIndexFailureReason::PreProcessor);
+		return;
+	}
+
+	// CanLoadAsset performs AR enumeration which is game-thread-only — wrap the completion in a
+	// shared ref so both the GT pre-load gate and the worker continuation can invoke it.
+	TSharedRef<FOnRequestComplete> SharedOnComplete = MakeShared<FOnRequestComplete>(MoveTemp(OnRequestComplete));
+
+	auto BuildOnWorker = [InAsset, &RequestOwner, SharedOnComplete, Metadata = GetMetadata(InAsset)](TStrongObjectPtr<UDataAsset> Snapshot) mutable
 	{
 		DerivedData::FRequestBarrier WorkerBarrier(RequestOwner);
 
 		if (!Snapshot)
 		{
-			OnRequestComplete(false, FCaptionRequest(), TEXT("Failed to load DataAsset"), EAssetIndexFailureReason::PreProcessor);
+			UE_LOG(LogSemanticSearch, Warning, TEXT("SlowPath (DataAsset): no live UObject for %s, aborting"),
+				*InAsset->GetObjectPathString());
+			(*SharedOnComplete)(false, FCaptionRequest(), TEXT("Failed to load DataAsset"), EAssetIndexFailureReason::PreProcessor);
 			return;
 		}
 
+		constexpr uint64 ReflectionSkipFlags = CPF_Transient | CPF_DuplicateTransient | CPF_Deprecated | CPF_AssetRegistrySearchable;
 		TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 		{
 			FGCScopeGuard GCGuard;
-			FJsonObjectConverter::UStructToJsonObject(Snapshot->GetClass(), Snapshot.Get(), JsonObject, /*CheckFlags=*/0, /*SkipFlags=*/CPF_Transient);
+			FJsonObjectConverter::UStructToJsonObject(Snapshot->GetClass(), Snapshot.Get(), JsonObject, /*CheckFlags=*/0, /*SkipFlags=*/ReflectionSkipFlags);
 		}
 
 		FString JsonString;
@@ -105,20 +108,42 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		FTCHARToUTF8 Utf8(*JsonString);
 		Media.Data.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
 
+		const int32 JsonBytes = Media.Data.Num();
+
 		FCaptionRequest CaptionRequest;
 		CaptionRequest.AssetPath  = InAsset->GetObjectPathString();
 		CaptionRequest.AssetType  = InAsset->AssetClassPath.ToString();
 		CaptionRequest.Metadata   = MoveTemp(Metadata);
 		CaptionRequest.AssetMedia.Add(MoveTemp(Media));
-		OnRequestComplete(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
+
+		UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (DataAsset): serialized %s (%d JSON bytes)"),
+			*CaptionRequest.AssetPath, JsonBytes);
+
+		(*SharedOnComplete)(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
 	};
 
-	auto SnapshotOnGameThread = [InAsset, Continuation = MoveTemp(BuildOnWorker)]() mutable
+	auto SnapshotOnGameThread = [this, InAsset, SharedOnComplete, Continuation = MoveTemp(BuildOnWorker)]() mutable
 	{
+		FString PreLoadError;
+		if (!CanLoadAsset(*InAsset, PreLoadError))
+		{
+			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (DataAsset): skipping %s — %s"),
+				*InAsset->GetObjectPathString(), *PreLoadError);
+			(*SharedOnComplete)(false, FCaptionRequest(),
+				PreLoadError.IsEmpty() ? FString(TEXT("Slow path: DataAsset rejected by pre-load check")) : MoveTemp(PreLoadError),
+				EAssetIndexFailureReason::PreProcessor);
+			return;
+		}
+
 		TStrongObjectPtr<UDataAsset> Pinned;
 		if (UDataAsset* Original = Cast<UDataAsset>(InAsset->GetAsset()))
 		{
-			Pinned = TStrongObjectPtr<UDataAsset>(DuplicateObject<UDataAsset>(Original, GetTransientPackage()));
+			Pinned = TStrongObjectPtr<UDataAsset>(Original);
+		}
+		else
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("SlowPath (DataAsset): GetAsset failed or non-UDataAsset for %s"),
+				*InAsset->GetObjectPathString());
 		}
 
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
