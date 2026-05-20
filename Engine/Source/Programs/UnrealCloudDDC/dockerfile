@@ -30,7 +30,7 @@ RUN dotnet publish -c Release -o out Programs/UnrealCloudDDC/Jupiter/Jupiter.csp
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS unreal-cloud-ddc-base
 WORKDIR /app
 COPY --from=build /app/out ./
-COPY Programs/UnrealCloudDDC/ThirdParty/license.txt license.txt
+COPY Engine/Source/Programs/UnrealCloudDDC/ThirdParty/license.txt license.txt
 LABEL org.opencontainers.image.documentation https://github.com/EpicGames/UnrealEngine/blob/ue5-main/Engine/Source/Programs/UnrealCloudDDC/README.md
 LABEL org.opencontainers.image.licenses "MIT"
 
