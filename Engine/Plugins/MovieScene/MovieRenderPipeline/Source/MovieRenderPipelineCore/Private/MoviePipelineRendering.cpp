@@ -330,8 +330,15 @@ void UMoviePipeline::RenderFrame()
 		RenderPass->OnFrameStart();
 	}
 	
-	// If this is the first sample for a new frame, we want to notify the output builder that it should expect data to accumulate for this frame.
+	// If this is the first sample for a new frame, update per-output-frame bookkeeping.
 	if (CachedOutputState.IsFirstTemporalSample())
+	{
+		FRenderTimeStatistics& TimeStats = RenderTimeFrameStatistics.FindOrAdd(CachedOutputState.OutputFrameNumber);
+		TimeStats.StartTime = FDateTime::UtcNow();
+	}
+
+	// Only register expected output once the frame can submit completed data.
+	if (CachedOutputState.IsLastTemporalSample())
 	{
 		CurrentShotRenderedFrameCount++;
 
@@ -343,9 +350,6 @@ void UMoviePipeline::RenderFrame()
 		{
 			RenderPass->GatherOutputPasses(OutputFrame.ExpectedRenderPasses);
 		}
-
-		FRenderTimeStatistics& TimeStats = RenderTimeFrameStatistics.FindOrAdd(CachedOutputState.OutputFrameNumber);
-		TimeStats.StartTime = FDateTime::UtcNow();
 	}
 
 	// Support for RenderDoc captures of just the MRQ work
