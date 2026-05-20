@@ -1120,7 +1120,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     // Show blocking spinner while initializing
     if (handler.isInitializing) {
         return (
-            <Stack style={{ minWidth: 415, maxWidth: 500, paddingRight: 18 }}>
+            <Stack style={{ minWidth: 415, maxWidth: 500, paddingRight: 18, flexShrink: 0 }}>
                 <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
                     <Stack
                         styles={{
@@ -1151,7 +1151,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     }
 
     return (
-        <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
+        <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18, flexShrink: 0 }}>
             <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
                 <Stack
                     styles={{
@@ -1170,6 +1170,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             border: `1px solid ${modeColors.content}`,
                             borderRadius: 4,
                             padding: 8,
+                            overflow: "hidden",
                         },
                     }}>
                         <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
