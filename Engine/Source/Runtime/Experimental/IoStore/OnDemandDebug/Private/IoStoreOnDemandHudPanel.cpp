@@ -22,14 +22,14 @@ static FAutoConsoleVariableRef CVar_IaxHud(
 	TEXT("Show the IAX on-screen statistics panel."),
 	ECVF_Default);
 
-static int32 GIaxHudPos = 1;
+static int32 GIaxHudPos = 2;
 static FAutoConsoleVariableRef CVar_IaxHudPos(
 	TEXT("iax.HudPos"),
 	GIaxHudPos,
 	TEXT("Position of the IAX statistics panel. 0=centre, 1=top-left, 2=top-right, 3=bottom-left, 4=bottom-right."),
 	ECVF_Default);
 
-static int32 GIaxHudOpacity = 60;
+static int32 GIaxHudOpacity = 75;
 static FAutoConsoleVariableRef CVar_IaxHudOpacity(
 	TEXT("iax.HudOpacity"),
 	GIaxHudOpacity,
@@ -43,7 +43,7 @@ static FAutoConsoleVariableRef CVar_IaxHudThroughput(
 	TEXT("Show the throughput graph in the IAX statistics panel."),
 	ECVF_Default);
 
-static int32 GIaxHudScale = 100;
+static int32 GIaxHudScale = 80;
 static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("iax.HudScale"),
 	GIaxHudScale,
@@ -72,11 +72,11 @@ static void DrawGraphLine(
 	FVector2D Size,
 	const FGraphData& GraphData)
 {
+	const double RightEdge = Origin.X + Size.X;
 	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
 
-	constexpr int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
 	const double SlotWidth = Size.X / (NumSamples - 1);
-	const double RightEdge = Origin.X + Size.X;
 	const double Bottom = Origin.Y + Size.Y;
 
 	// Phase shifts all points left continuously within each 1-second window for smooth scrolling.
@@ -185,11 +185,11 @@ static void DrawGraphBars(
 	FVector2D Size,
 	const FGraphData& GraphData)
 {
-	constexpr int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
 	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
 
 	const double BarSlotWidth = Size.X / NumSamples;
-	constexpr double BarFillRatio = 0.85;
+	const double BarFillRatio = 0.85;
 	const double BarWidth = BarSlotWidth * BarFillRatio;
 	const double BarGap = BarSlotWidth - BarWidth;
 	const double Bottom = Origin.Y + Size.Y;
@@ -238,10 +238,11 @@ static void DrawGraph(
 		Canvas->DrawItem(GraphBorder);
 	}
 
-	// Horizontal grid: 3 evenly-spaced lines at 25%, 50%, 75% of the graph height.
-	for (int32 GridIndex = 1; GridIndex <= 3; GridIndex++)
+	// Horizontal grid: evenly-spaced lines dividing the graph into equal vertical bands.
+	const int32 NumHorizontalGridLines = 3;
+	for (int32 GridIndex = 1; GridIndex <= NumHorizontalGridLines; GridIndex++)
 	{
-		const double GridY = Origin.Y + Size.Y * (GridIndex / 4.0);
+		const double GridY = Origin.Y + Size.Y * (GridIndex / double(NumHorizontalGridLines + 1));
 		FCanvasLineItem HLine(FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY));
 		HLine.LineThickness = 1.0f;
 		HLine.SetColor(GridColor);
@@ -361,15 +362,15 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
 
-	UFont* Font = GEngine->GetSmallFont();
-	const float LineHeight = 14.0f * ScaleFactor;
-	const float LineSpacing = 3.0f * ScaleFactor;
+	const UFont* Font = GEngine->GetSmallFont();
+	const float LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
+	const float LineSpacing = 1.0f * ScaleFactor;
 	const float Padding = 6.0f * ScaleFactor;
 	const float GraphGap = 6.0f * ScaleFactor;
-	const float LabelHeight = 14.0f * ScaleFactor;
+	const float LabelHeight = LineHeight;
 	const float LabelGap = 4.0f * ScaleFactor;
 	const float GraphHeight = 120.0f * ScaleFactor;
-	const float Margin = 30.0f * ScaleFactor;
+	const float Margin = 30.0f;
 
 	// Canvas->TextSize returns natural (unscaled) dimensions; text renders at ScaleFactor size via TextItem.Scale.
 	float MaxTextWidth = 0.0f;
@@ -413,8 +414,8 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 			break;
 	}
 
-	constexpr float DefaultPanelAlpha = 0.82f;
-	constexpr float DefaultGraphBackgroundAlpha = 0.9f;
+	const float DefaultPanelAlpha = 0.82f;
+	const float DefaultGraphBackgroundAlpha = 0.9f;
 	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacity, 0, 100)) / 100.0f;
 
 	// Semi-transparent background enclosing text + label + graph
