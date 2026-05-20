@@ -216,19 +216,44 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	int32 NumTargetMeshKeys = BodyTargetPoseStateBulkData.Num();
 	if (InAr.IsSaving())
 	{
-		TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
-		BodyTargetPoseStateBulkData.GetKeys(TargetMeshKeys);
-		TargetMeshKeys.Sort();
-		
-		InAr << NumTargetMeshKeys;
-		
-		for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+		if (InAr.IsObjectReferenceCollector())
 		{
-			InAr << TargetMeshKey;
-			
-			if (TUniquePtr<UE::Serialization::FEditorBulkData>& BulkDataPtr = BodyTargetPoseStateBulkData.FindChecked(TargetMeshKey))
+			// MH-18823: Reference-rewriting archives mutate keys in place, rehash the map if anything changed. 
+			bool bNeedsRehash = false;
+			for (TPair<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>>& Pair : BodyTargetPoseStateBulkData)
 			{
-				BulkDataPtr->Serialize(InAr, this);
+				const FMetaHumanCharacterTargetMeshKey BeforeSerialization = Pair.Key;
+				InAr << Pair.Key;
+				bNeedsRehash |= !(Pair.Key == BeforeSerialization);
+			}
+
+			if (bNeedsRehash)
+			{
+				TMap<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>> Rehashed;
+				Rehashed.Reserve(BodyTargetPoseStateBulkData.Num());
+				for (TPair<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>>& Pair : BodyTargetPoseStateBulkData)
+				{
+					Rehashed.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
+				}
+				BodyTargetPoseStateBulkData = MoveTemp(Rehashed);
+			}
+		}
+		else
+		{
+			TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+			BodyTargetPoseStateBulkData.GetKeys(TargetMeshKeys);
+			TargetMeshKeys.Sort();
+
+			InAr << NumTargetMeshKeys;
+
+			for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+			{
+				InAr << TargetMeshKey;
+
+				if (TUniquePtr<UE::Serialization::FEditorBulkData>& BulkDataPtr = BodyTargetPoseStateBulkData.FindChecked(TargetMeshKey))
+				{
+					BulkDataPtr->Serialize(InAr, this);
+				}
 			}
 		}
 	}
@@ -263,17 +288,42 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 
 	if (InAr.IsSaving())
 	{
-		TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
-		FaceModelCoefficientsAtTargetPoseMap.GetKeys(TargetMeshKeys);
-		TargetMeshKeys.Sort();
-
-		int32 NumKeys = TargetMeshKeys.Num();
-		InAr << NumKeys;
-
-		for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+		if (InAr.IsObjectReferenceCollector())
 		{
-			InAr << TargetMeshKey;
-			InAr << FaceModelCoefficientsAtTargetPoseMap[TargetMeshKey];
+			// See note above on BodyTargetPoseStateBulkData (MH-18823).
+			bool bNeedsRehash = false;
+			for (TPair<FMetaHumanCharacterTargetMeshKey, TArray<float>>& Pair : FaceModelCoefficientsAtTargetPoseMap)
+			{
+				const FMetaHumanCharacterTargetMeshKey BeforeSerialization = Pair.Key;
+				InAr << Pair.Key;
+				bNeedsRehash |= !(Pair.Key == BeforeSerialization);
+			}
+
+			if (bNeedsRehash)
+			{
+				TMap<FMetaHumanCharacterTargetMeshKey, TArray<float>> Rehashed;
+				Rehashed.Reserve(FaceModelCoefficientsAtTargetPoseMap.Num());
+				for (TPair<FMetaHumanCharacterTargetMeshKey, TArray<float>>& Pair : FaceModelCoefficientsAtTargetPoseMap)
+				{
+					Rehashed.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
+				}
+				FaceModelCoefficientsAtTargetPoseMap = MoveTemp(Rehashed);
+			}
+		}
+		else
+		{
+			TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+			FaceModelCoefficientsAtTargetPoseMap.GetKeys(TargetMeshKeys);
+			TargetMeshKeys.Sort();
+
+			int32 NumKeys = TargetMeshKeys.Num();
+			InAr << NumKeys;
+
+			for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+			{
+				InAr << TargetMeshKey;
+				InAr << FaceModelCoefficientsAtTargetPoseMap[TargetMeshKey];
+			}
 		}
 	}
 	else if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) >= FMetaHumanCharacterCustomVersion::FaceModelCoefficientsAtTargetPoseSerialized)
