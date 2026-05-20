@@ -20,18 +20,19 @@ struct FThreadInfoNode
 	uint32						ThreadId;
 	uint32						SystemId;
 	int32						SortHint;
-	ANSICHAR					Name [MaxNameLength];
+	uint32						_Padding; // ensures Name is 8-bytes aligned
+	ANSICHAR					Name[MaxNameLength];
 };
 
-////////////////////////////////////////////////////////////////////////////////	
+////////////////////////////////////////////////////////////////////////////////
 struct FThreadGroupNode
 {
 	volatile FThreadGroupNode*	Next;
 	volatile FThreadInfoNode*	ThreadInfoHead;
-	ANSICHAR					GroupName [MaxNameLength];
+	ANSICHAR					GroupName[MaxNameLength];
 };
 
-////////////////////////////////////////////////////////////////////////////////	
+////////////////////////////////////////////////////////////////////////////////
 struct FThreadRegistryBlock
 {
 	uint32							Size;
@@ -66,13 +67,13 @@ void Writer_AddThreadGroupEnd();
 const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name);
 /**
  * Enumerates over the linked list of thread groups.
- * 
+ *
  * @param Callback Pointer to the thread group node.
  */
 void Writer_EnumerateThreadGroups(FThreadGroupCallback Callback);
 /**
  * Enumerates over the linked list of ungrouped threads.
- * 
+ *
  * @param Callback Pointer to the thread node.
  */
 void Writer_EnumerateUngroupedThreads(FThreadInfoCallback Callback);

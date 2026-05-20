@@ -41,6 +41,8 @@ template <typename T>
 static T* RegistryAllocate()
 {
 	constexpr uint32 Size = sizeof(T);
+	static_assert(Size % 8 == 0);
+
 	FThreadRegistryBlock* Block;
 	while (true)
 	{
@@ -67,7 +69,7 @@ static T* RegistryAllocate()
 			ThreadSleep(0);
 			continue;
 		}
-		
+
 		// If the block is still the same, we are safe to allocate
 		if (AtomicLoadAcquire(&GRegistryBlockHead) == Block)
 		{
@@ -78,7 +80,7 @@ static T* RegistryAllocate()
 		AtomicStoreRelease(&GRegistryAllocLock, uint8(0u));
 	}
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 static FThreadGroupNode* CreateThreadGroup(const ANSICHAR* Name)
 {
@@ -98,7 +100,7 @@ static FThreadGroupNode* CreateThreadGroup(const ANSICHAR* Name)
 	return Group;
 }
 
-////////////////////////////////////////////////////////////////////////////////	
+////////////////////////////////////////////////////////////////////////////////
 static FThreadInfoNode* CreateThreadInfo(const ANSICHAR* Name, uint32 ThreadId, uint32 SystemId, int32 SortHint)
 {
 	FThreadInfoNode* Thread = RegistryAllocate<FThreadInfoNode>();
@@ -197,7 +199,7 @@ const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 Sor
 	while (!AtomicCompareExchangeRelease(&CurrentGroup->ThreadInfoHead, NewThread, CurrentThread));
 	return (const ANSICHAR*)CurrentGroup->GroupName;
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_EnumerateThreadGroups(FThreadGroupCallback Callback)
 {
@@ -207,7 +209,7 @@ void Writer_EnumerateThreadGroups(FThreadGroupCallback Callback)
 	}
 }
 
-////////////////////////////////////////////////////////////////////////////////	
+////////////////////////////////////////////////////////////////////////////////
 void Writer_EnumerateUngroupedThreads(FThreadInfoCallback Callback)
 {
 	for (volatile FThreadInfoNode* UngroupedThread = AtomicLoadAcquire(&GUngroupedThreadsHead); UngroupedThread != nullptr; UngroupedThread = AtomicLoadRelaxed(&UngroupedThread->Next))
@@ -223,5 +225,5 @@ FThreadGroupNode* Writer_GetCurrentGroup()
 }
 
 } // namespace UE::Trace::Private
-	
+
 #endif // TRACE_PRIVATE_MINIMAL_ENABLED
