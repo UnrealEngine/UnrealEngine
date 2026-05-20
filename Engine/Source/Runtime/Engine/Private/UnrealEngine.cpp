@@ -18872,6 +18872,18 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 
 	UE::Engine::Private::DuplicateEditInlineSubObjects(OldObject, NewObject, ReferenceReplacementMap, ComponentsOnNewObject, Params.OptionalReplacementMappings);
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Serialize in VCells referenced by the new CDO and its components.
+	{
+		const TMap<UObject*, UObject*>* ObjectMap = Params.OptionalReplacementMappings ?
+			Params.OptionalReplacementMappings : &ReferenceReplacementMap;
+		const TMap<UClass*, UClass*>* ClassMap = Params.OptionalOldToNewClassMappings;
+
+		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells, ObjectMap, ClassMap);
+		DuplicatedCells.ReadSerializedCells(Context, Reader);
+	}
+#endif
+
 	// Replace anything with an outer of the old object with NULL, unless it already has a replacement or is marked pending kill
 	// Also, if requested, leave pointers to instances of renewed classes intact, assuming we are in the midst of reinstancing, and those will be reinstanced
 	ForEachObjectWithOuter(OldObject, [&ReferenceReplacementMap, &Params](UObject* ObjectInOuter)
@@ -18954,18 +18966,6 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 #endif
 	}
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	// Serialize in VCells referenced by the new CDO and its components.
-	{
-		const TMap<UObject*, UObject*>* ObjectMap = Params.OptionalReplacementMappings ?
-			Params.OptionalReplacementMappings : &ReferenceReplacementMap;
-		const TMap<UClass*, UClass*>* ClassMap = Params.OptionalOldToNewClassMappings;
-
-		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells, ObjectMap, ClassMap);
-		DuplicatedCells.ReadSerializedCells(Context, Reader);
-	}
-#endif
 
 	bool bDumpProperties = CVarDumpCopyPropertiesForUnrelatedObjects.GetValueOnAnyThread() != 0;
 	// Uncomment the next line to debug CPFUO for a specific object:

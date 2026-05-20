@@ -342,6 +342,17 @@ void FArchiveReplaceObjectRefBase::SerializeObject(UObject* ObjectToSerialize)
 				Ar << InObject;
 			}
 		}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		virtual void HandleVCellReference(Verse::VCell* InCell, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override
+		{
+			if (bAllowReferenceElimination)
+			{
+				FProperty* NewSerializedProperty = const_cast<FProperty*>(InReferencingProperty);
+				FSerializedPropertyScope SerializedPropertyScope(Ar, NewSerializedProperty ? NewSerializedProperty : Ar.GetSerializedProperty());
+				Ar << InCell;
+			}
+		}
+#endif
 	} ReplaceRefCollector(*this);
 
 	// serialization for class default objects must be deterministic (since class 
@@ -367,4 +378,14 @@ void FArchiveReplaceObjectRefBase::SerializeObject(UObject* ObjectToSerialize)
 		ObjectToSerialize->Serialize(*this);
 	}
 	ObjectClass->CallAddReferencedObjects(ObjectToSerialize, ReplaceRefCollector);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	for (int32 CellIter = 0; CellIter < PendingSerializationCells.Num(); CellIter++)
+	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+		PendingSerializationCells[CellIter]->Serialize(Context, *this);
+	}
+	PendingSerializationCells.Reset();
+#endif
 }

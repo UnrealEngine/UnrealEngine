@@ -6,6 +6,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "VerseVM/Inline/VVMCellInline.h"
 
 /** Base class for object replacement archives */ 
 class FArchiveReplaceObjectRefBase : public FArchiveUObject
@@ -110,6 +111,14 @@ protected:
 
 	/** Object that will be serialized */
 	TArray<UObject*> PendingSerializationObjects;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	/** List of VCells that have already been serialized */
+	TSet<Verse::VCell*> SerializedCells;
+
+	/** VCells that will be serialized */
+	TArray<Verse::VCell*> PendingSerializationCells;
+#endif
 
 	/** Map of referencing objects to referencing properties */
 	TMap<UObject*, TArray<FProperty*>> ReplacedReferences;
@@ -293,6 +302,22 @@ public:
 		}
 		return *this;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
+	{
+		if (Cell && Cell->GetCppClassInfo()->InstancedCell)
+		{
+			bool bIsAlreadyInSet = false;
+			SerializedCells.Add(Cell, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				PendingSerializationCells.Add(Cell);
+			}
+		}
+		return *this;
+	}
+#endif
 
 protected:
 	/** Map of objects to find references to -> object to replace references with */
