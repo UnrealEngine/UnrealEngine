@@ -100,8 +100,7 @@ void UIOSRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	}
 
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)
-		&& (MinimumiOSVersion == EIOSVersion::IOS_Minimum
-			|| MinimumiOSVersion == EIOSVersion::IOS_15
+		&& (MinimumiOSVersion == EIOSVersion::IOS_15 
 			|| MinimumiOSVersion == EIOSVersion::IOS_16))
 	{
 		FMessageDialog::Open(
