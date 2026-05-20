@@ -178,6 +178,11 @@ void FAndroidApplication::SetCurrentlyTouchedWindow(TSharedPtr<FGenericWindow> I
 	CurrentlyTouchedWindow = MoveTemp(InWindow);
 }
 
+TSharedPtr<FAndroidWindow> FAndroidApplication::GetPrimaryWindow() const
+{
+	return Windows.Num() > 0 ? TSharedPtr<FAndroidWindow>(Windows[0]) : TSharedPtr<FAndroidWindow>();
+}
+
 void FDisplayMetrics::RebuildDisplayMetrics( FDisplayMetrics& OutDisplayMetrics )
 {
 	// Get screen rect

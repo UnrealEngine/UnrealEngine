@@ -1239,6 +1239,11 @@ void FAndroidInputInterface::SendControllerEvents()
 			{
 				TouchWindow = WindowWeak->Pin();
 			}
+			else if (FAndroidApplication* AndroidApp = FAndroidApplication::Get())
+			{
+				// Fall back to the primary window
+				TouchWindow = AndroidApp->GetPrimaryWindow();
+			}
 		}
 		else if (Touch.DeviceId > 0)
 		{
@@ -1288,6 +1293,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
 
 		// send input to handler
+		FAndroidApplication* AndroidApp = FAndroidApplication::Get();
+		TSharedPtr<FGenericWindow> PreviousTouchedWindow;
+		if (AndroidApp)
+		{
+			PreviousTouchedWindow = AndroidApp->GetWindowUnderCursor();
+			AndroidApp->SetCurrentlyTouchedWindow(TouchWindow);
+		}
+
 		switch ( Touch.Type )
 		{
 		case TouchBegan:
@@ -1299,6 +1312,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case TouchMoved:
 			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
 			break;
+		}
+
+		if (AndroidApp)
+		{
+			AndroidApp->SetCurrentlyTouchedWindow(MoveTemp(PreviousTouchedWindow));
 		}
 	}
 
