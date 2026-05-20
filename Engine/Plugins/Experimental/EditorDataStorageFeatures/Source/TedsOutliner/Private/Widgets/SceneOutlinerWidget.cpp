@@ -1384,7 +1384,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
 				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
 				{
-					if (!DataStorage)
+					if (!DataStorage || DataStorage->HasColumns<FLevelInstanceTag>(InRow))
 					{
 						return true;
 					}
