@@ -47,7 +47,7 @@ void FAvaRCExtension::ExtendToolbarMenu(UToolMenu& InMenu)
 {
 	FToolMenuSection& Section = InMenu.FindOrAddSection(DefaultSectionName);
 
-	const FSlateIcon RemoteControlIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
+	const FSlateIcon RemoteControlIcon(TEXT("RemoteControlPanelStyle"), "Icons.RemoteControlPanel");
 
 	FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(TEXT("RemoteControlButton")
 		,  FExecuteAction::CreateSP(this, &FAvaRCExtension::OpenRemoteControlTab, /*bCreateIfNotFound*/true)

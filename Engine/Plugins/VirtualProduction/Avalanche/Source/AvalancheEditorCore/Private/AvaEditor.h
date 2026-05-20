@@ -73,6 +73,9 @@ protected:
 	virtual bool EditPaste() override;
 	virtual bool EditDuplicate() override;
 	virtual bool EditDelete() override;
+	virtual const TSharedPtr<FWorkspaceItem>& GetRootCategory() const override;
+	virtual const TSharedPtr<FWorkspaceItem>& GetOutlinerCategory() const override;
+	virtual const TSharedPtr<FWorkspaceItem>& GetToolsCategory() const override;
 	//~ End IAvaEditor
 
 	void DeactivateExtensions();
@@ -102,7 +105,10 @@ private:
 	/** Cached Scene Object to avoid having to call OnGetSceneObject everytime */
 	TWeakObjectPtr<UObject> SceneObjectWeak;
 
-	TSharedPtr<FWorkspaceItem> WorkspaceMenuCategory;
+	/** Tab Categories */
+	TSharedPtr<FWorkspaceItem> RootCategory;
+	TSharedPtr<FWorkspaceItem> OutlinerCategory;
+	TSharedPtr<FWorkspaceItem> ToolsCategory;
 
 	FDelegateHandle OnSelectionChangedHandle;
 

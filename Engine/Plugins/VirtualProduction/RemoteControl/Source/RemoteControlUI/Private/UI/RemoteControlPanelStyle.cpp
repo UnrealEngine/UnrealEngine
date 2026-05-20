@@ -14,6 +14,7 @@
 #include "Styling/SlateStyleMacros.h"
 
 #define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush(FRemoteControlPanelStyle::InContent(RelativePath, ".png" ), __VA_ARGS__)
+#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FRemoteControlPanelStyle::InContent(RelativePath, ".svg" ), __VA_ARGS__)
 #define BOX_PLUGIN_BRUSH( RelativePath, ... ) FSlateBoxBrush(FRemoteControlPanelStyle::InContent( RelativePath, ".png" ), __VA_ARGS__)
 #define RootToContentDir StyleSet->RootToContentDir
 
@@ -38,6 +39,7 @@ void FRemoteControlPanelStyle::Initialize()
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	StyleSet->Set("ClassThumbnail.RemoteControlPreset", new IMAGE_PLUGIN_BRUSH("Icons/RemoteControlAPI_64x", Icon64x64));
+	StyleSet->Set("Icons.RemoteControlPanel", new IMAGE_PLUGIN_BRUSH_SVG("Icons/RemoteControlPanel_16", Icon16x16));
 
 	const ISlateStyle& AppStyle = FAppStyle::Get();
 
@@ -247,5 +249,6 @@ void FRemoteControlPanelStyle::SetupPanelStyles(TSharedRef<FSlateStyleSet> InSty
 }
 
 #undef IMAGE_PLUGIN_BRUSH
+#undef IMAGE_PLUGIN_BRUSH_SVG
 #undef BOX_PLUGIN_BRUSH
 #undef RootToContentDir
