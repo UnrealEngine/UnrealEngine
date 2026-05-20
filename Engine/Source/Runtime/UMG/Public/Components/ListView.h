@@ -187,7 +187,7 @@ protected:
 	UMG_API virtual void HandleListEntryDragLeave(const FDragDropEvent& DropEvent, UUserWidget& EntryWidget) override;
 	UMG_API virtual void HandleListEntryDragCancelled(const FDragDropEvent& DropEvent) override;
 	//End Drag Drop
-	
+
 #if WITH_EDITOR
 	UMG_API virtual void OnRefreshDesignerItems() override;
 #endif

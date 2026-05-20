@@ -285,6 +285,17 @@ public:
 		return Point.X >= Left && Point.X <= Right && Point.Y >= Top && Point.Y <= Bottom;
 	}
 
+	/**
+	 * Returns whether or not the given rectangle is fully contained within this rectangle.
+	 *
+	 * @param Other	The rectangle to check
+	 * @return True if Other is entirely inside this rectangle
+	 */
+	inline bool ContainsRect( const FSlateRect& Other ) const
+	{
+		return Other.Left >= Left && Other.Top >= Top && Other.Right <= Right && Other.Bottom <= Bottom;
+	}
+
 	bool operator==( const FSlateRect& Other ) const
 	{
 		return

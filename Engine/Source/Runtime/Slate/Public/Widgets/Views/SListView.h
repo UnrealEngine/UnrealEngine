@@ -2977,11 +2977,12 @@ protected:
 	/**
 	 * Resolves ItemNavigatedTo from the pending navigation context when bEnableProximateEntryNavigation is set.
 	 * If ItemNavigatedTo is already valid (e.g. a higher-priority rule already set it), the nav context
-	 * is skipped. Falls back to item 0 when nothing is selected and no context was found.
+	 * is skipped. Falls back to the previously selected item, then to item 0, when no proximate
+	 * candidate is found.
 	 * @param ItemNavigatedTo  In/out - may be pre-set by the caller; only written if still null.
 	 * @param UserIndex        Slate user index used to look up and clear the pending context.
 	 */
-	void TryResolveProximateFocusEntry(NullableItemType& ItemNavigatedTo, uint32 UserIndex) const
+	void TryResolveProximateFocusEntry(NullableItemType& ItemNavigatedTo, const FFocusEvent& InFocusEvent) const
 	{
 		if (!bEnableProximateEntryNavigation)
 		{
@@ -2991,7 +2992,7 @@ protected:
 		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
 		{
 			if (const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext =
-				FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(UserIndex))
+				FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InFocusEvent.GetUser()))
 			{
 				const TArrayView<const ItemType> Items     = this->GetItems();
 				const int32                      NumItems   = Items.Num();
@@ -3005,8 +3006,14 @@ protected:
 						ItemNavigatedTo = Items[ProximateIdx];
 					}
 				}
-				FSlateApplication::Get().ClearPendingNavigationContext(UserIndex);
+				FSlateApplication::Get().ClearPendingNavigationContext(InFocusEvent.GetUser());
 			}
+		}
+
+		// Proximate did not resolve: fall back to the last selected item, then to item 0.
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+		{
+			ItemNavigatedTo = SelectorItem;
 		}
 
 		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && this->GetItems().Num() > 0)
