@@ -4830,14 +4830,25 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			const bool bUseIndirectDispatch = GRHISupportsRayTracingDispatchIndirect && CVarPathTracingIndirectDispatch.GetValueOnRenderThread();
 			const int FlushRenderingCommands = CVarPathTracingFlushDispatch.GetValueOnRenderThread();
 
+            const int TotalPixels = DispatchResX * DispatchResY;
+            const int DispatchPixels = DispatchSize * DispatchSize;
+
+            // How many tiles do we need to stay under DispatchPixels per tile?
+            const int NumTiles = FMath::DivideAndRoundUp(TotalPixels, DispatchPixels);
+            // compute Y tile count first, to prefer horizontal aspect ratio
+            const int NumTilesY = FMath::FloorToInt(FMath::Sqrt(float(NumTiles)));
+            // compute X tile count by estimating how far above the DispatchPixels total we are with the current number of Y tiles
+			const int NumTilesX = FMath::DivideAndRoundUp(FMath::DivideAndRoundUp(DispatchResY, NumTilesY) * DispatchResX, DispatchPixels);
+            check(NumTilesX * NumTilesY >= NumTiles);
+            const int NumXPixels = FMath::DivideAndRoundUp(DispatchResX, NumTilesX);
+            const int NumYPixels = FMath::DivideAndRoundUp(DispatchResY, NumTilesY);
+            check(NumXPixels * NumYPixels <= DispatchPixels);
+            const int32 NumPaths = FMath::DivideAndRoundUp(NumXPixels * NumYPixels, NumGPUs);
+
 			FRDGBuffer* ActivePaths[2] = {};
 			FRDGBuffer* NumPathStates = nullptr;
 			FRDGBuffer* PathStateData = nullptr;
 			{
-				const int32 NumPaths = FMath::Min(
-					DispatchSize * FMath::DivideAndRoundUp(DispatchSize, NumGPUs),
-					DispatchResX * FMath::DivideAndRoundUp(DispatchResY, NumGPUs)
-				);
 				ActivePaths[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths0"));
 				ActivePaths[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths1"));
 				NumPathStates = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(CompactionDepth + 1), TEXT("PathTracer.NumPathStates"));
@@ -4853,19 +4864,22 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			{
 				RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(GPUIndex));
 				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, NumGPUs >  1, "Path Tracing GPU%d", GPUIndex);
-				for (int32 TileY = 0; TileY < DispatchResY; TileY += DispatchSize)
-				{
-					for (int32 TileX = 0; TileX < DispatchResX; TileX += DispatchSize)
-					{
-						const int32 DispatchSizeX = FMath::Min(DispatchSize, DispatchResX - TileX);
-						const int32 DispatchSizeY = FMath::Min(DispatchSize, DispatchResY - TileY);
-
+                for (int32 TileYId = 0; TileYId < NumTilesY; TileYId++)
+                {
+                    for (int32 TileXId = 0; TileXId < NumTilesX; TileXId++)
+                    {
+                        const int32 TileX = DispatchResX * (TileXId + 0) / NumTilesX;
+                        const int32 TileY = DispatchResY * (TileYId + 0) / NumTilesY;
+                        const int32 DispatchSizeX = DispatchResX * (TileXId + 1) / NumTilesX - TileX;
+                        const int32 DispatchSizeY = DispatchResY * (TileYId + 1) / NumTilesY - TileY;
 						const int32 DispatchSizeYSplit = FMath::DivideAndRoundUp(DispatchSizeY, NumGPUs);
 
 						// Compute the dispatch size for just this set of scanlines
 						const int32 DispatchSizeYLocal = FMath::Min(DispatchSizeYSplit, DispatchSizeY - CurrentGPU * DispatchSizeYSplit);
 
-						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, DispatchResX > DispatchSize || DispatchResY > DispatchSize, "Tile=(%d,%d - %dx%d)", TileX, TileY, DispatchSizeX, DispatchSizeYLocal);
+                        check(DispatchSizeX * DispatchSizeYLocal <= NumPaths);
+
+						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, NumTiles > 1, "Tile=(%d,%d - %dx%d)", TileX, TileY, DispatchSizeX, DispatchSizeYLocal);
 
 						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT), 0);
 						if (Config.UseAdaptiveSampling && Config.PathTracingData.Iteration > 0)
