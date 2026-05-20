@@ -199,7 +199,11 @@ namespace UE::Tasks
 				CaptureInheritedContext();
 			}
 
-			CORE_API virtual ~FTaskBase();
+			virtual ~FTaskBase()
+			{
+				check(IsCompleted());
+				TaskTrace::Destroyed(GetTraceId());
+			}
 
 			virtual void ExecuteTask() = 0;
 
@@ -660,7 +664,11 @@ public:
 			// FPipe-routed tasks have the pipe holding a ref after the pipe lock is released; non-piped
 			// tasks have no concurrent destroyer until Schedule returns. After Schedule, this is
 			// use-after-free territory; do not touch any of the task's properties.
-			CORE_API virtual void Schedule(bool& bWakeUpWorker);
+			//
+			// Inline so FTaskBase has no key function — otherwise RTTI-enabled consumers like
+			// USDUtilities emit an external typeinfo reference that Core's -fno-rtti TU can't satisfy.
+			virtual void Schedule(bool& bWakeUpWorker) { ScheduleImpl(bWakeUpWorker); }
+			CORE_API void ScheduleImpl(bool& bWakeUpWorker);
 
 			// is called when the task has no pending prerequisites. Returns the previous piped task if any
 			CORE_API FTaskBase* TryPushIntoPipe();

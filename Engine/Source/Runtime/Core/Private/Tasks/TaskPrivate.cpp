@@ -24,13 +24,7 @@ namespace UE::Tasks
 		FExecutableTaskAllocator SmallTaskAllocator;
 		FTaskEventBaseAllocator TaskEventBaseAllocator;
 
-		FTaskBase::~FTaskBase()
-		{
-			check(IsCompleted());
-			TaskTrace::Destroyed(GetTraceId());
-		}
-
-		void FTaskBase::Schedule(bool& bWakeUpWorker)
+		void FTaskBase::ScheduleImpl(bool& bWakeUpWorker)
 		{
 			TaskTrace::Scheduled(GetTraceId());
 
