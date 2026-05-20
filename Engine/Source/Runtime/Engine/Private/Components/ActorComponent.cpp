@@ -2467,18 +2467,19 @@ void UActorComponent::DestroyPhysicsState()
 	{
 		check(!IsAsyncDestroyPhysicsStateRunning());
 		check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
+
+		// RemoveAsyncPhysicsStateJobs invokes OnPostExecute_GameThread on the cancelled Create job,
+		// which routes to OnAsyncCreatePhysicsStateEnd_GameThread and performs the full state cleanup:
+		// it clears the PhysicsStateAsyncCreation* members, transitions the component to PreRegistered
+		// via OnPreRegistered (which removes it from ULevel::PreRegisteringActorComponents), and sets
+		// bCallAsyncPhysicsStateCreatedDelegate to request a deferred Create delegate broadcast.
 		PhysicsStateAsyncCreationScene->RemoveAsyncPhysicsStateJobs(this);
-		
-		// Reset members used by asynchronous physics state creation
+
+		// Suppress the deferred Create broadcast: the bPhysicsStateCreated branch below is about
+		// to tear the body down, so listeners would just see a paired Create/Destroy with no
+		// observable lifetime in between. Clearing the flag also prevents a later sync
+		// CreatePhysicsState from firing a spurious broadcast via its bCallAsyncPhysicsStateCreatedDelegate branch.
 		bCallAsyncPhysicsStateCreatedDelegate = false;
-		PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::None;
-		PhysicsStateAsyncCreationScene = nullptr;
-		
-		AActor* MyOwner = GetOwner();
-		if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
-		{
-			FLevelRegistrationAccessor::OnRemovedPreRegisteringComponent(Level, this);
-		}
 	}
 
 	if (bPhysicsStateCreated)
