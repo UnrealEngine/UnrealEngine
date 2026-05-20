@@ -58,7 +58,8 @@ void SMediaProfileSourceTexturePicker::Construct(const FArguments& InArgs)
 
 	if (TSharedPtr<SWidget> AdditionalWidget = InArgs._AdditionalContent.Widget)
 	{
-		ButtonsBox->AddSlot()
+		int32 SlotIndex = InArgs._AdditionalContentBeforeMediaButton ? 0 : INDEX_NONE;
+		ButtonsBox->InsertSlot(SlotIndex)
 		.AutoWidth()
 		[
 			AdditionalWidget.ToSharedRef()

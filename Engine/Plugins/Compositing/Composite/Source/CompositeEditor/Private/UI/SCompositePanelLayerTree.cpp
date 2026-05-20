@@ -22,6 +22,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "CompositeAnalytics.h"
+#include "CompositeEditorStyle.h"
 #include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
 #include "SLevelViewport.h"
@@ -153,6 +154,7 @@ public:
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 				[
 					SNew(SPositiveActionButton)
@@ -199,7 +201,7 @@ public:
 						"The default plugin composite-mesh materials sample this parameter to overlay a debug UV grid. "
 						"Custom materials can opt in by sampling the same parameter on MPC_Composite and using the "
 						"MF_CompositeMeshVizGrid material function to generate the grid mask."))
-					.IconBrush(FAppStyle::GetBrush("WorldPartition.ShowGrid"))
+					.IconBrush(FCompositeEditorStyle::Get().GetBrush("CompositeEditor.CompositeMeshVisualization"))
 					.IconColor_Lambda([this]() -> FSlateColor
 					{
 						return MeshVisualizationMode.Get(ECompositeMeshVisualizationMode::Disabled) != ECompositeMeshVisualizationMode::Disabled
@@ -399,17 +401,17 @@ private:
 
 			MakeEntry(
 				ECompositeMeshVisualizationMode::Disabled,
-				LOCTEXT("MeshVisualizationDisabled", "Disabled"),
+				LOCTEXT("MeshVisualizationDisabled", "Disable Visualization"),
 				LOCTEXT("MeshVisualizationDisabledToolTip", "Composite mesh visualization is off."));
 
 			MakeEntry(
 				ECompositeMeshVisualizationMode::EnabledWhenNotPiloting,
-				LOCTEXT("MeshVisualizationEnabledWhenNotPiloting", "Enabled when not piloting"),
+				LOCTEXT("MeshVisualizationEnabledWhenNotPiloting", "Visualize When Not Piloting"),
 				LOCTEXT("MeshVisualizationEnabledWhenNotPilotingToolTip", "Show the composite mesh debug grid only when the active composite actor's camera is not being piloted."));
 
 			MakeEntry(
 				ECompositeMeshVisualizationMode::Enabled,
-				LOCTEXT("MeshVisualizationEnabled", "Enabled"),
+				LOCTEXT("MeshVisualizationEnabled", "Always Visualize"),
 				LOCTEXT("MeshVisualizationEnabledToolTip", "Always show the composite mesh debug grid."));
 		}
 		MenuBuilder.EndSection();

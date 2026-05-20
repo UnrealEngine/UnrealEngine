@@ -195,6 +195,7 @@ void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TShare
 		{
 			return CompositeCustomizationHelpers::ShouldFilterAssetByAllowedClasses(AssetData, Handle);
 		})
+		.AdditionalContentBeforeMediaButton(true)
 		.AdditionalContent()
 		[
 			SNew(SComboButton)
