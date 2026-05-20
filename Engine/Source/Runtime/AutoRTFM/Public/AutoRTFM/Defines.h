@@ -208,3 +208,19 @@
 #define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS \
 	UE_AUTORTFM_FORCEINLINE_ALWAYS  // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
 #endif
+
+// Marks a C++ wrapper function whose body is a thin shell around exactly one
+// AutoRTFM C-API query (e.g. autortfm_is_closed, autortfm_get_context_status,
+// autortfm_is_context_status). The AutoRTFM Clang frontend treats a call to an
+// annotated function as if it were the C-API call inside the wrapper, with the
+// wrapper's arguments forwarded. Two body shapes are recognised:
+//   * A single C-API call returned (or cast through) by the wrapper.
+//   * An `if (C-API-call) { unreachable-or-trap }` pattern that makes code
+//     following the wrapper's call site reachable only on the C-API call's
+//     false branch.
+// The attribute is silently dropped by compilers that do not recognise it.
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::autortfm_inlined_query)
+#define UE_AUTORTFM_INLINED_QUERY [[clang::autortfm_inlined_query]]
+#else
+#define UE_AUTORTFM_INLINED_QUERY
+#endif

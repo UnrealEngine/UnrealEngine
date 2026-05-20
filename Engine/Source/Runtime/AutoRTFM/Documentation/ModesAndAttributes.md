@@ -149,6 +149,10 @@ class AUTORTFM_DISABLE MyDisabledClass {};
 static_assert(AUTORTFM_MODE_OF(MyDisabledClass) == autortfm_mode_disable);
 ```
 
+`AUTORTFM_MODE_OF` of an [AutoRTFM-inferred](#autortfm-inferred) function returns the
+resolved mode (`autortfm_mode_enable` or `autortfm_mode_disable`), never
+`autortfm_mode_infer`.
+
 Note: Currently the [AutoRTFM mode](#autortfm-modes) is not a property of a function pointer type, so `AUTORTFM_MODE_OF` may give incorrect results if passed an indirect function pointer (say via a variable).
 
 ### `AUTORTFM_MODE_OF_CALL(CALL_EXPR)`
@@ -210,10 +214,24 @@ static_assert(AutoRTFM::ConstructorMode<OverloadedConstructors, int> == autortfm
 
 The mode used is determined by the following rules, starting with the highest precedence:
 
-1. A lambda, function, class or struct directly annotated with any of the
+1. A lambda's compiler-synthesized special members (copy / move constructor,
+   copy / move assignment, destructor, conversion-to-function-pointer) default
+   to [AutoRTFM-inferred](#autortfm-inferred), regardless of any AutoRTFM
+   attribute on the lambda or its enclosing scope. Only the lambda's
+   `operator()` is affected by enclosing attributes (rules 2 onward). \
+   This default exists because the synthesized members have no source location
+   where the user could attach an AutoRTFM attribute; letting them inherit the
+   enclosing class/function mode would, for example, mark a lambda's destructor
+   as `AUTORTFM_DISABLE` purely because the lambda happens to live inside an
+   `AUTORTFM_DISABLE` outer function — which would then make it a compile error
+   to move or destroy that lambda from an [enabled](#autortfm-enabled) scope
+   (e.g. when passing it to `AutoRTFM::Transact`). Inferring instead lets the
+   synthesized body's mode follow what its captures' corresponding members
+   actually need.
+2. A lambda, function, class or struct directly annotated with any of the
    unconditional or conditionally-true [AutoRTFM mode attributes](#mode-attributes)
    will use that attribute's mode.
-2. A "naked" (passed directly, not via a variable) lambda, with no explicit
+3. A "naked" (passed directly, not via a variable) lambda, with no explicit
    AutoRTFM mode attribute, passed to a function parameter annotated with the
    `AUTORTFM_IMPLICIT_ENABLE` or `AUTORTFM_IMPLICIT_DISABLE` attributes will be
    [enabled](#autortfm-enabled) or [disabled](#autortfm-disabled), respectively. \
@@ -221,13 +239,13 @@ The mode used is determined by the following rules, starting with the highest pr
    not explicitly annotated, and the single `AutoRTFM::Transact()` parameter
    is annotated with `AUTORTFM_IMPLICIT_ENABLE`, so the lambda will be [enabled](#autortfm-enabled),
    regardless of the outer function or class attributes.
-3. A function scoped lambda, or function scoped class will use the AutoRTFM mode
+4. A function scoped lambda, or function scoped class will use the AutoRTFM mode
    of the parent function.
-4. An unannotated (or annotated with an conditionally-false [AutoRTFM mode attribute](#mode-attributes))
-   `class` or `struct` method will use the mode of the parent `class` or `struct`.
 5. An unannotated (or annotated with an conditionally-false [AutoRTFM mode attribute](#mode-attributes))
+   `class` or `struct` method will use the mode of the parent `class` or `struct`.
+6. An unannotated (or annotated with an conditionally-false [AutoRTFM mode attribute](#mode-attributes))
    nested `class` or `struct` will use the mode of the parent `class` or `struct`.
-6. An unannotated function in a **template context** — i.e. a function template
+7. An unannotated function in a **template context** — i.e. a function template
    specialization, a member of a class template specialization, a function in
    the `std::` namespace, or a local function/struct defined inside any of these
    — will default to [AutoRTFM-inferred](#autortfm-inferred) if the function has
@@ -235,13 +253,13 @@ The mode used is determined by the following rules, starting with the highest pr
    types they are instantiated with. For example, `std::vector<DisabledType>::push_back()`
    will infer to [AutoRTFM-disabled](#autortfm-disabled) because it calls the
    disabled copy/move constructor. \
-   Note: Functions with explicit AutoRTFM attributes (rule 1) are never
+   Note: Functions with explicit AutoRTFM attributes (rule 2) are never
    affected by this heuristic. AutoRTFM runtime functions that intentionally
    accept disabled functors (e.g. `AutoRTFM::Open`, `AutoRTFM::OnCommit`) must
    be explicitly annotated with `AUTORTFM_ENABLE` to prevent inference. \
    Note: `extern template` declarations and `dllimport` functions are excluded
    from this heuristic because their bodies are not available for analysis.
-7. An unnested `class` or `struct` will be [AutoRTFM-enabled](#autortfm-enabled)
+8. An unnested `class` or `struct` will be [AutoRTFM-enabled](#autortfm-enabled)
    unless the module has instrumentation disabled.
 
 Perhaps a simpler way to describe these rules is:
@@ -250,6 +268,8 @@ parameter attributes, **the AutoRTFM mode used by a function is the mode taken
 from the closest enclosing scope with an unconditional or conditionally-true
 AutoRTFM attribute**. If no such attribute exists and the function is in a
 template context, it defaults to [AutoRTFM-inferred](#autortfm-inferred).
+A lambda's synthesized non-`operator()` members always default to
+[AutoRTFM-inferred](#autortfm-inferred) regardless of enclosing scope.
 
 ### Examples
 
