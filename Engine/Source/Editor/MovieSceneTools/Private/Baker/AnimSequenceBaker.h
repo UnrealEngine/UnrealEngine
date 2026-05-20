@@ -61,6 +61,12 @@ private:
 	//may want to turn it off
 	bool bRecordingEnabled = true;
 
+	// True when a linked-anim track provider performed the bake itself
+	// (e.g. the animation mixer composites root motion onto the root bone via its
+	// dedicated bake helper). When true the recorder skips its per-frame skeletal
+	// mesh sampling path so we don't overwrite the provider's output.
+	bool bProviderHandledBake = false;
+
 	TWeakPtr<FSequencerBaker> WeakBaker;
 	//id in sequencer of skelmeshcomp we are baking
 	FGuid BindingID; 
