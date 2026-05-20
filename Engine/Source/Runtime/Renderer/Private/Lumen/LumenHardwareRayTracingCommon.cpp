@@ -333,10 +333,10 @@ bool Lumen::IsHardwareRayTracedHitLightingSupported()
 	return LumenHardwareRayTracing::IsRayGenSupported() && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
 }
 
-bool LumenHardwareRayTracing::UseShaderExecutionReordering()
+bool LumenHardwareRayTracing::UseShaderExecutionReordering(EShaderPlatform InPlatform)
 {
 	// If current hardware suports it and user asked for it to be enabled
-	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread();
+	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(InPlatform);
 }
 
 float LumenHardwareRayTracing::GetFarFieldBias()
