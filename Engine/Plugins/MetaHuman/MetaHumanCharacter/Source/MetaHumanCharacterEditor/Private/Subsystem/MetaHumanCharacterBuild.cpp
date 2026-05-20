@@ -541,21 +541,39 @@ namespace UE::MetaHuman::Build
 		return Result == EAppReturnType::Ok;
 	}
 
+	static bool ConfirmUpdateCommonAssets(const FString& InCommonAssetsPath)
+	{
+		const FText Message = FText::Format(
+			LOCTEXT("MetaHumanCommonFolderOverwriteWarning",
+				"The assembly is about to write over assets in the MetaHuman Common folder.\n"
+				"This may affect MetaHumans that depend on these assets:\n\n{0}\n\nDo you want to continue?"),
+			FText::FromString(InCommonAssetsPath));
+
+		const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+		return Result == EAppReturnType::Ok;
+	}
+
 	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets in the given 
 	static bool ShouldWriteInTargetFolders(const FString& InRootPath, const FString& InCommonAssetsPath)
 	{
-		FString PathToMHCommonSkeleton = TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel");
+		const FString DefaultCommonDirectory = TEXT("/Game/MetaHumans/Common");
+		const FString PathToMHCommonSkeleton = InCommonAssetsPath / TEXT("Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel");
 		const UObject* CommonSkeletonAsset = LoadObject<UObject>(nullptr, *PathToMHCommonSkeleton, nullptr, LOAD_NoWarn);
 		if (!CommonSkeletonAsset)
 		{
 			return true;
 		}
-		
+
 		if (FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*>(CommonSkeletonAsset)))
 		{
 			return true;
 		}
-		
+		// If MHAssetVersion is not compatible and InCommonAssetsPath is not default as well, prompt user before updating non-default common assets
+		else if (InCommonAssetsPath != DefaultCommonDirectory)
+		{
+			return ConfirmUpdateCommonAssets(InCommonAssetsPath);
+		}
+
 		// Get all MetaHumans installed in the target folders
 		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
 		if (!DefaultInstalledMetaHumans.IsEmpty())
