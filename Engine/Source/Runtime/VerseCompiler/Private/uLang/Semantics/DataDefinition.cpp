@@ -145,6 +145,11 @@ bool CDataDefinition::HasPredictsAttribute() const
     return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
 }
 
+bool CDataDefinition::HasPredictsExternAttribute() const
+{
+    return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsExternClass, _EnclosingScope.GetProgram());
+}
+
 bool CDataDefinition::CanBeAccessedFromPredicts() const
 {
     return HasPredictsAttribute();

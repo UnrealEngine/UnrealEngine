@@ -1144,6 +1144,10 @@ void CSemanticProgram::PopulateCoreAPI()
         _predictsClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
 
+    _predictsExternClass = CreateAttributeClass(VerseModuleBuiltInPart, "predicts_extern", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _predictsExternClass->_Definition->AddAttributeClass(_attributeScopeData);
+    }
 
     // TODO-Verse: Likely future attributes:
     // - [deprecated] - gives warning when used
@@ -1755,10 +1759,10 @@ void CSemanticProgram::PopulateCoreAPI()
         _Setter = CreateFunction(
           _Symbols->AddChecked("setter"), {{_Symbols->AddChecked("_"), &_anyType}}, *_setterClass, ComputesEffectSet
         );
-        _Setter->SetAccessLevel({SAccessLevel::EKind::EpicInternal});        
+        _Setter->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
     }
 
-    {
+{
         // UnsafeCast(X:any, t:type):t = intrinsic{}
         _UnsafeCast = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("UnsafeCast"));
         auto [ExplicitType, ResultType, NegativeResultType] = CreateExplicitTypeParam(

@@ -103,6 +103,18 @@ struct FVerseClassVarAccessors
 	TMap<int, FVerseClassVarAccessor> Setters;
 };
 
+USTRUCT()
+struct FPredictsVarInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName PropertyName;
+
+	UPROPERTY()
+	bool bExtern{false};
+};
+
 struct FVerseFunctionDescriptor
 {
 	UFunction* Function = nullptr; // May be nullptr even when valid
@@ -173,7 +185,7 @@ public:
 		, PropertiesWrittenByInitCDO(ConstEval)
 		, FunctionMangledNames(ConstEval)
 		, PredictsFunctionNames(ConstEval)
-		, PredictsVarNames(ConstEval)
+		, PredictsVars(ConstEval)
 		, PredictsCoercedFunctions(ConstEval)
 		, PropertyMetadata(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
@@ -304,7 +316,7 @@ public:
 	TArray<FName> PredictsFunctionNames;
 
 	UPROPERTY()
-	TMap<FAnsiString, FName> PredictsVarNames;
+	TMap<FAnsiString, FPredictsVarInfo> PredictsVars;
 
 	UPROPERTY()
 	TMap<FName, FName> PredictsCoercedFunctions;
@@ -453,11 +465,11 @@ public:
 		return true;
 	}
 
-	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName) const
+	const FPredictsVarInfo* FindPredictsVar(const FAnsiString& VarName) const
 	{
-		const FName* Result = nullptr;
+		const FPredictsVarInfo* Result = nullptr;
 		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
-			Result = Class->PredictsVarNames.Find(VarName);
+			Result = Class->PredictsVars.Find(VarName);
 			return Result == nullptr;
 		});
 		return Result;

@@ -389,7 +389,8 @@ public:
     CClass* _vmNoEffectToken{nullptr};   // @vm_no_effect_token - this native function can run without a concrete effect token
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
-    CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _predictsClass{nullptr};      // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _predictsExternClass{nullptr};  // @predicts_extern - marks a <predicts> field whose value is replicated by another system
     CClass* _uhtComparableClass{nullptr}; // <uht_comparable> - native UHT structure that supports equality
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax

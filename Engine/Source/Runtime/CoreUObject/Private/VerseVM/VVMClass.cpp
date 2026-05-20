@@ -1135,7 +1135,10 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 			if (Entry.IsPredicts())
 			{
-				VerseClass->PredictsVarNames.Add(FAnsiString{PropName}, FieldProperty->GetFName());
+				FPredictsVarInfo VarInfo;
+				VarInfo.PropertyName = FieldProperty->GetFName();
+				VarInfo.bExtern = Entry.IsPredictsExtern();
+				VerseClass->PredictsVars.Add(FAnsiString{PropName}, VarInfo);
 			}
 
 			return FieldProperty;

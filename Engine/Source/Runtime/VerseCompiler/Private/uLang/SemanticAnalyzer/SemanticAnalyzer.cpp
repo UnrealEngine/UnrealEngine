@@ -19226,6 +19226,13 @@ private:
                 }
             }
 
+            if (DataDefAst->_DataMember->HasPredictsExternAttribute()
+                && !DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+            {
+                AppendGlitch(*DataDefAst,
+                    EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                    CUTF8String("@predicts_extern requires <predicts> on the same data member."));
+            }
 
             // Fetch @editable class, if it's available
             const CClass* EditableAttrClass = _Program->_editable.Get();

@@ -63,6 +63,8 @@ enum class EArchetypeEntryFlags : uint8
 	Var = 1 << 5,
 	/// If the field is accessible from engine gameplay systems
 	AccessibleFromEngineGameplay = 1 << 6,
+	/// If the field has the @predicts_extern attribute
+	PredictsExtern = 1 << 7,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -86,6 +88,7 @@ struct VArchetype : VCell
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
 		bool IsPredicts() const;
+		bool IsPredictsExtern() const;
 		bool IsVar() const;
 
 		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).

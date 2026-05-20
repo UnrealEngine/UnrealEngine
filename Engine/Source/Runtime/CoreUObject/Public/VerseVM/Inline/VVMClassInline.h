@@ -141,6 +141,11 @@ inline bool VArchetype::VEntry::IsPredicts() const
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Predicts);
 }
 
+inline bool VArchetype::VEntry::IsPredictsExtern() const
+{
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::PredictsExtern);
+}
+
 inline bool VArchetype::VEntry::IsVar() const
 {
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Var);
