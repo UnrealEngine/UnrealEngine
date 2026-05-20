@@ -18,7 +18,7 @@ namespace UE::Mutable::Private
 	public:
 		FName ParentSkeletalMeshName;
 
-		Ptr<NodeSkeletalMeshNew> ToAddSkeletalMesh;
+		Ptr<NodeSkeletalMesh> ToAddSkeletalMesh;
 
 		// Node interface
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }

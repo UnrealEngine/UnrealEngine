@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpConditional.h"
+#include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpSkeletalMeshObjectConvert.h"
 #include "CodeGenerator.h"
 
@@ -65,21 +67,58 @@ namespace UE::Mutable::Private
     {
     	Ptr<ASTOpSkeletalMeshObjectConvert> Op = new ASTOpSkeletalMeshObjectConvert();
     	
-    	FSkeletalMeshGenerationResult SkeletalMeshResult;
-    	
     	FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options);
     	SkeletalMeshOptions.FirstLODAvailable = Node->FirstLODAvailable;
     	SkeletalMeshOptions.NumLODs = Node->NumLODs;
+
+    	Ptr<ASTOp> LastSkeletalMeshOp;
+
+    	{
+    		FSkeletalMeshGenerationResult SkeletalMeshResult;
+    		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMesh);
+    		
+    		LastSkeletalMeshOp = SkeletalMeshResult.SkeletalMeshOp;
+    	}
     	
     	for (const FirstPassGenerator::FSkeletalMeshData& SkeletalMesh : FirstPass.SkeletalMeshes)
     	{
+    		if (SkeletalMesh.SkeletalMeshNode == Node->SkeletalMesh.get())
+    		{
+    			continue;
+    		}
+    		
     		if (SkeletalMesh.ParentSkeletalMeshName == Node->Name && SkeletalMesh.bIsEntryPoint)
     		{
+    			const Ptr<ASTOp> BaseSkeletalMesh = LastSkeletalMeshOp;
+
+    			FSkeletalMeshGenerationResult SkeletalMeshResult;
     			GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, SkeletalMesh.SkeletalMeshNode);
+    			
+    			if (SkeletalMeshResult.SkeletalMeshOp)
+    			{
+    				Ptr<ASTOpSkeletalMeshMerge> MergeOp = new ASTOpSkeletalMeshMerge();
+    				MergeOp->BaseMesh = BaseSkeletalMesh;
+    				MergeOp->AddedMesh = SkeletalMeshResult.SkeletalMeshOp;
+    				
+    				if (SkeletalMesh.ObjectCondition)
+    				{
+    					Ptr<ASTOpConditional> Conditional = new ASTOpConditional();
+    					Conditional->type = EOpType::SK_CONDITIONAL;
+    					Conditional->condition = SkeletalMesh.ObjectCondition;
+    					Conditional->no = BaseSkeletalMesh;
+    					Conditional->yes = MergeOp;
+    					
+    					LastSkeletalMeshOp = Conditional;
+    				}
+    				else
+    				{
+    					LastSkeletalMeshOp = MergeOp;
+    				}
+    			}
     		}
     	}
-	
-    	Op->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+    	
+    	Op->SkeletalMesh = LastSkeletalMeshOp;
     	
     	Op->Name = Node->Name;
     	Op->NumLODs = Node->NumLODs;

@@ -149,8 +149,6 @@ namespace UE::Mutable::Private
     		}
     	}
 
-		Ptr<ASTOp> LastSkeletalMeshOp;
-
 		Ptr<ASTOpSkeletalMeshNew> SkeletalMeshNewOp = new ASTOpSkeletalMeshNew();
     	
     	for (int32 LODIndex = 0; LODIndex < Options.FirstLODAvailable; ++LODIndex)
@@ -195,29 +193,7 @@ namespace UE::Mutable::Private
     		}
     	}
 
-		LastSkeletalMeshOp = SkeletalMeshNewOp;
-
-		// SK_MERGE
-		if (Result.SkeletalMeshOp)
-		{
-			Ptr<ASTOpSkeletalMeshMerge> MergeOp = new ASTOpSkeletalMeshMerge();
-			MergeOp->BaseMesh = Result.SkeletalMeshOp;
-			MergeOp->AddedMesh = LastSkeletalMeshOp;
-			LastSkeletalMeshOp = MergeOp;
-		}
-
-		// SK_COND
-		if (SkeletalMeshData->ObjectCondition)
-		{
-			Ptr<ASTOpConditional> Conditional = new ASTOpConditional();
-			Conditional->type = EOpType::SK_CONDITIONAL;
-			Conditional->condition = SkeletalMeshData->ObjectCondition;
-			Conditional->no = Result.SkeletalMeshOp;
-			Conditional->yes = LastSkeletalMeshOp;
-			LastSkeletalMeshOp = Conditional;
-		}
-
-		Result.SkeletalMeshOp = LastSkeletalMeshOp;
+		Result.SkeletalMeshOp = SkeletalMeshNewOp;
     }
 
 
