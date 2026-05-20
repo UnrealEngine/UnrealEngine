@@ -23,24 +23,24 @@ namespace SSE
 {
 	FORCEINLINE float InvSqrt(float InValue)
 	{
+		//check( InValue > 0.f );
+
 		const __m128 One = _mm_set_ss(1.0f);
 		const __m128 Y0 = _mm_set_ss(InValue);
 		const __m128 X0 = _mm_sqrt_ss(Y0);
 		const __m128 R0 = _mm_div_ss(One, X0);
-		float temp;
-		_mm_store_ss(&temp, R0);
-		return temp;
+		return _mm_cvtss_f32(R0);
 	}
 
 	FORCEINLINE double InvSqrt(double InValue)
 	{
+		//check( InValue > 0.0 );
+
 		const __m128d One = _mm_set_sd(1.0);
 		const __m128d Y0 = _mm_set_sd(InValue);
 		const __m128d X0 = _mm_sqrt_sd(One, Y0);
 		const __m128d R0 = _mm_div_sd(One, X0);
-		double temp;
-		_mm_store_sd(&temp, R0);
-		return temp;
+		return _mm_cvtsd_f64(R0);
 	}
 
 	FORCEINLINE int32 TruncToInt32(float F)
