@@ -11,6 +11,8 @@
 
 #include "Implementations/PVCarve.h"
 
+#include "Helpers/PVAttributesHelper.h"
+
 #include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVManualEditSettings"
@@ -159,6 +161,8 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 						}
 					}
 				}
+
+				PV::AttributesHelper::ComputeLengthFromRoot(OutCollection);
 			}
 
 			TArray<bool> RemovedPoints = InputSettings->ManualEditSettings.RemovedPoints;
