@@ -25,25 +25,32 @@ public class RedisCloudEventSource : ICloudEventSource
 		_logger = logger;
 		_tracer = tracer;
 
-		RegisterEventCallback<DataStoreNewSegmentMessage>(data =>
+		RegisterEventCallback<DataStoreNewSegmentMessage>((channelName, data) =>
 		{
-			Tracer.CurrentSpan.SetAttribute("keyspace", data.KeyspaceId.ToString());
-			Tracer.CurrentSpan.SetAttribute("prefix", data.Prefix);
-			Tracer.CurrentSpan.SetAttribute("type", data.Type.ToString());
+			using TelemetrySpan span = CreateEventSpan(channelName);
+			span.SetAttribute("keyspace", data.KeyspaceId.ToString());
+			span.SetAttribute("prefix", data.Prefix);
+			span.SetAttribute("type", data.Type.ToString());
 
 			OnNewDataStoreSegment?.Invoke(data);
 		});
-		RegisterEventCallback<DataStoreNewSegmentIdMessage>(data =>
+		RegisterEventCallback<DataStoreNewSegmentIdMessage>((channelName, data) =>
 		{
-			Tracer.CurrentSpan.SetAttribute("keyspace", data.KeyspaceId.ToString());
-			Tracer.CurrentSpan.SetAttribute("prefix", data.Prefix);
-			Tracer.CurrentSpan.SetAttribute("type", data.Type.ToString());
+			using TelemetrySpan span = CreateEventSpan(channelName);
+			span.SetAttribute("keyspace", data.KeyspaceId.ToString());
+			span.SetAttribute("prefix", data.Prefix);
+			span.SetAttribute("type", data.Type.ToString());
 
 			OnNewDataStoreSegmentId?.Invoke(data);
 		});
 	}
 
-	private void RegisterEventCallback<T>(Action<T>? action)
+	private TelemetrySpan CreateEventSpan(string channelName)
+	{
+		return _tracer.StartRootSpan("event.callback").SetAttribute("operation.name", "event.callback").SetAttribute("resource.name", channelName);
+	}
+
+	private void RegisterEventCallback<T>(Action<string, T>? action)
 	{
 		CloudEventMessageChannelAttribute? messageAttribute = typeof(T).GetCustomAttribute<CloudEventMessageChannelAttribute>();
 
@@ -58,8 +65,6 @@ public class RedisCloudEventSource : ICloudEventSource
 		
 		_redisConnection.GetSubscriber().Subscribe(RedisChannel.Literal(channelName), (_, value) =>
 		{
-			using TelemetrySpan scope = _tracer.StartRootSpan("event.callback").SetAttribute("operation.name", "event.callback").SetAttribute("resource.name", channelName);
-
 			byte[]? b = value;
 			if (b == null)
 			{
@@ -80,7 +85,7 @@ public class RedisCloudEventSource : ICloudEventSource
 				{
 					_logger.LogDebug("Event {EventName} on {Channel} received with data {@Data}", action.Method.ToString(), channelName, data);
 				}
-				action?.Invoke(data);
+				action?.Invoke(channelName, data);
 			}
 		});
 	}
