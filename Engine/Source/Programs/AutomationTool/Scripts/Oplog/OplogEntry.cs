@@ -170,6 +170,12 @@ namespace AutomationScripts.Oplog
 	[OplogEntry("PackageOplogEntry")]
 	public sealed class PackageOplogEntry : OplogEntry
 	{
+		/// <summary>
+		/// When true the package oplog entry will attempt to read an perform the additional download of  meta.cook.artifacts
+		/// This will slow the reading of the entries as it adds an additional download per package entry.
+		/// </summary>
+		public static bool ReadRuntimeDependencies { get; set; } = false;
+
 		public string PackageName { get; private set; } = string.Empty;
 
 		/// <summary> FPackageId value — 64-bit hash of the package name.</summary>
@@ -278,26 +284,29 @@ namespace AutomationScripts.Oplog
 			BulkDataPayloadMetaData = bulkDataPayloadMetaData;
 
 			// Runtime Deps
-			CbField cookArtifactsField = entryField["meta.cook.artifacts"];
-			if (cookArtifactsField.HasValue())
+			if (ReadRuntimeDependencies)
 			{
-				CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
-				if (cookArtifacts != CbObject.Empty)
+				CbField cookArtifactsField = entryField["meta.cook.artifacts"];
+				if (cookArtifactsField.HasValue())
 				{
-					RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
-					foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
+					CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
+					if (cookArtifacts != CbObject.Empty)
 					{
-						string pkgName = pkg.AsString();
-						if (!string.IsNullOrEmpty(pkgName))
+						RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
+						foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
 						{
-							RuntimeDependencies.Add(pkgName);
+							string pkgName = pkg.AsString();
+							if (!string.IsNullOrEmpty(pkgName))
+							{
+								RuntimeDependencies.Add(pkgName);
+							}
 						}
-					}
-					// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
-					if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
-					{
-						byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
-						PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+						// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
+						if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
+						{
+							byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
+							PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+						}
 					}
 				}
 			}

@@ -90,7 +90,7 @@ namespace AutomationScripts.Oplog
 		/// "EndCook" sentinel) are silently skipped.
 		/// </summary>
 		/// <exception cref="AutomationTool.AutomationException">Thrown if the Zen server is unreachable or returns an error.</exception>
-		public IReadOnlyList<OplogEntry> ReadEntries()
+		public IReadOnlyList<OplogEntry> ReadEntries(bool ReadRuntimeDependencies = false)
 		{
 			if (!ZenUtils.IsZenServerRunning(_socketHostNameAndPort))
 			{
@@ -99,8 +99,11 @@ namespace AutomationScripts.Oplog
 					"Ensure a cook has been completed and the Zen server is started.");
 			}
 
+			PackageOplogEntry.ReadRuntimeDependencies = ReadRuntimeDependencies;
 			byte[] oplogData = FetchRawOplog();
-			return ParseEntries(oplogData);
+			IReadOnlyList<OplogEntry> Entries = ParseEntries(oplogData);
+			PackageOplogEntry.ReadRuntimeDependencies = false;
+			return Entries;
 		}
 
 		// ---- Private helpers ----
@@ -193,7 +196,8 @@ namespace AutomationScripts.Oplog
 				}
 				else
 				{
-					Log.Logger.LogDebug("Encountered an op not intended to be parsed based upon /Script/UnrealEd.ProjectPackagingSettings. Skipping parsing of this op.");
+					// uncomment for more info.
+					// Log.Logger.LogDebug($"Encountered an op not intended to be parsed based upon /Script/UnrealEd.ProjectPackagingSettings. Skipping parsing of this op {entryKey}.");
 					return;
 				}
 			});

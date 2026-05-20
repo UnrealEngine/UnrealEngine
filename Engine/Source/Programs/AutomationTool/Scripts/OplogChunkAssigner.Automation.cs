@@ -174,7 +174,8 @@ namespace AutomationScripts.Oplog
 
 			// ---- Read oplog entries from Zen server ----
 			var reader = new OplogReader(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, gameIni);
-			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
+			bool ReadRuntimeDependencies = true;
+			IReadOnlyList<OplogEntry> entries = reader.ReadEntries(ReadRuntimeDependencies);
 
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
