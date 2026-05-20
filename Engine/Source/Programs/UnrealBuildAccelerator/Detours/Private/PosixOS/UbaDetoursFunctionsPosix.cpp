@@ -4826,10 +4826,11 @@ namespace uba
 
 		if (isForkedChild)
 		{
+			int fd = 1; // Unfortunately unit tests on farm reports fail (even though test exists) if output on stderr. and tests always run in shipping
 			const char prefix[] = "[UBA-FORK-CHILD-CRASH] ";
-			(void)!write(2, prefix, sizeof(prefix) - 1);
-			(void)!write(2, sb.data, (size_t)sb.count);
-			(void)!write(2, "\n", 1);
+			write(fd, prefix, sizeof(prefix) - 1);
+			write(fd, sb.data, (size_t)sb.count);
+			write(fd, "\n", 1);
 		}
 
 		if (g_isInitialized && !isForkedChild)
