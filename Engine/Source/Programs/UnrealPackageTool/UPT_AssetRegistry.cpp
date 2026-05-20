@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/StructuredArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
@@ -20,43 +21,6 @@ THIRD_PARTY_INCLUDES_END
 
 namespace UE::PackageTool
 {
-struct FOutput
-{
-	TUniquePtr<FArchive> Archive;
-
-	FArchive* operator->()
-	{
-		return Archive.Get();
-	}
-
-	FArchive& operator*()
-	{
-		return *Archive.Get();
-	}
-};
-
-struct FStructuredOutput
-{
-	FOutput UnstructuredOutput;
-	TUniquePtr<FStructuredArchiveFormatter> Formatter;
-	FStructuredArchive Writer;
-
-	FStructuredArchive* operator->()
-	{
-		return &Writer;
-	}
-
-	FStructuredArchive& operator*()
-	{
-		return Writer;
-	}
-};
-
-void WriteString(FStringView S, FArchive& Ar)
-{
-	auto Converted = StringCast<UTF8CHAR>(S.GetData(), S.Len());
-	Ar.Serialize((void*)GetData(Converted), GetNum(Converted) * sizeof(UTF8CHAR));
-}
 
 enum class EOutputType
 {
@@ -70,7 +34,13 @@ class FSubcommand_AssetRegistry : public FSubcommand
 	FSharedParameters* Shared = nullptr;
 
 	// Path to input asset registry state as a .bin file
-	FString BinInput;
+	// Some subcommands alllow multiple inputs 
+	TArray<FString> BinInput;
+
+	// Path to .ucookmeta input file
+	// Some subcommands alllow multiple inputs 
+	// TODO: Determine if this is useful for SQLite mode
+	// TArray<FString> CookMetaInput;
 
 	EOutputType OutputType = EOutputType::Stdout;
 	// Path to output file or directory
@@ -86,6 +56,7 @@ class FSubcommand_AssetRegistry : public FSubcommand
 
 	struct FSQLiteOptions
 	{
+		bool bUpdate = false;
 	} SQLiteOptions;
 
 	struct FDumpOptions
@@ -110,12 +81,27 @@ class FSubcommand_AssetRegistry : public FSubcommand
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 	void Main_Dump();
 #endif // ASSET_REGISTRY_STATE_DUMPING_ENABLED
+
+	// Main_SQLite pieces
+	void ApplyDatabasePragmas(FSQLiteDatabase& DB);
+	void EnsureSchema(FSQLiteDatabase& DB);
+	void ImportAssetRegistryBin(FSQLiteDatabase& DB, const FString& BinInputPath);
+
+	// SQLite helpers
+	FSQLitePreparedStatement PrepareStatement(FSQLiteDatabase& DB, const TCHAR* Statement);
 	
+	// Execute a prepared statement and fetch no results
+	template<typename... ParameterTypes>
+	void Execute0(FSQLitePreparedStatement& Statement, ParameterTypes&&... ParameterValues);
+	// Execute a prepared statement and fetch a single result
+	template<typename ReturnType, typename... ParameterTypes>
+	ReturnType Execute1(FSQLitePreparedStatement& Statement, ParameterTypes&&... ParameterValues);
+
 	// Helper to create output files. Filename will be used when the output type is directory
 	FOutput CreateOutput(FStringView Filename);
 	FStructuredOutput CreateStructuredOutput(FStringView Filename);
 	
-	FAssetRegistryState LoadAssetRegistryState();
+	static FAssetRegistryState LoadAssetRegistryState(const TCHAR* Path);
 };
 
 void FSubcommand_AssetRegistry::RegisterSubcommand(FSharedParameters* InShared, CLI::App* App)
@@ -129,7 +115,11 @@ void FSubcommand_AssetRegistry::RegisterSubcommand(FSharedParameters* InShared, 
 		InputGroup->require_option(1, 1);
 		InputGroup->add_option("--bin",
 			"Path to a .bin file containing a saved asset registry, e.g. the output DevelopmentAssetRegistry.bin file from the cooker")
-			->each([this](const std::string& s) { BinInput = ConvertPathParameter(s); });
+			->each([this](const std::string& s) 
+			{
+				BinInput.Reset();
+				BinInput.Emplace(ConvertPathParameter(s));
+			});
 	};
 
 	auto AddOutputGroup = [this](CLI::App* To)
@@ -149,10 +139,6 @@ void FSubcommand_AssetRegistry::RegisterSubcommand(FSharedParameters* InShared, 
 				OutputType = EOutputType::Directory;
 				OutputPath = ConvertPathParameter(s); 
 			});
-		OutputGroup->add_flag("--stdout", "Write all output to standard output")->each([this](const std::string& s) 
-		{
-			OutputType = EOutputType::Stdout; 
-		});
 	};
 
 	CLI::App* Sub_Print = Sub->add_subcommand("Print", "Print out some data from the asset registry")
@@ -163,19 +149,32 @@ void FSubcommand_AssetRegistry::RegisterSubcommand(FSharedParameters* InShared, 
 	AddInputGroup(Sub_Print);
 	AddOutputGroup(Sub_Print);
 
+	{ 
+		CLI::App* Sub_SQLite = Sub->add_subcommand("SQLite", "Create or update an sqlite database with asset registry data")
+			->final_callback([this]() { Main_SQLite(); })
+			->footer("Note that this is an experimental feature and the table structure of the database is subject to change.");
 
-	CLI::App* Sub_SQLite = Sub->add_subcommand("SQLite", "Create or update an sqlite database with asset registry data")
-		->final_callback([this]() { Main_SQLite(); })
-		->footer("Note that this is an experimental feature and the table structure of the database is subject to change.");
-	AddInputGroup(Sub_SQLite);
-	
-	Sub_SQLite->add_option("--out-file,-o", "Output file for the database")
-	 	->required()
-		->each([this](const std::string& s) 
-		{
-			 OutputType = EOutputType::File;
-			 OutputPath = ConvertPathParameter(s); 
-		});
+		CLI::Option_group* InputGroup = Sub_SQLite->add_option_group("Input", "Where to get asset registry data data from");
+		InputGroup->require_option();
+		InputGroup->add_option("--bin,-b",
+			"Path to a .bin file containing a saved asset registry, e.g. the output DevelopmentAssetRegistry.bin file from the cooker")
+			->multi_option_policy(CLI::MultiOptionPolicy::TakeAll)
+			->each([this](const std::string& s) { BinInput.Emplace(ConvertPathParameter(s)); });
+		// InputGroup->add_option("--cookmeta,-c", "Path to a .ucookmeta file containing additional information about assets (e.g. compressed sizes)")
+		// 	->each([this](const std::string& s) 
+		// 	{
+		// 		CookMetaInput.Emplace(ConvertPathParameter(s)); 
+		// 	});
+		
+		Sub_SQLite->add_option("--out-file,-o", "Output file for the database")
+			->required()
+			->each([this](const std::string& s) 
+			{
+				OutputType = EOutputType::File;
+				OutputPath = ConvertPathParameter(s); 
+			});
+		Sub_SQLite->add_flag("--update,-u", SQLiteOptions.bUpdate, "Update the database rather than overwriting it");
+	}
 
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 	CLI::App* Sub_Dump = Sub->add_subcommand("Dump", "Dump the complete asset registry")
@@ -239,30 +238,18 @@ FOutput FSubcommand_AssetRegistry::CreateOutput(FStringView Filename)
 
 FStructuredOutput FSubcommand_AssetRegistry::CreateStructuredOutput(FStringView Filename)
 {
-	FOutput Output = CreateOutput(Filename);
-	TUniquePtr<FStructuredArchiveFormatter> Formatter;
-	if (Shared->bJSON)
-	{
-		Formatter.Reset(new FJsonArchiveOutputFormatter(*Output));	
-	}
-	else
-	{
-		Formatter.Reset(new FTextOutputFormatter(*Output));	
-	}
-
-	FStructuredArchiveFormatter* FormatterPtr = Formatter.Get();
-	return FStructuredOutput{ MoveTemp(Output), MoveTemp(Formatter), FStructuredArchive(*FormatterPtr) };
+	return FStructuredOutput{CreateOutput(Filename)};
 }
 
-FAssetRegistryState FSubcommand_AssetRegistry::LoadAssetRegistryState()
+FAssetRegistryState FSubcommand_AssetRegistry::LoadAssetRegistryState(const TCHAR* Path)
 {
 	FAssetRegistryState State;
 	FAssetRegistryLoadOptions LoadOptions;
 	LoadOptions.ParallelWorkers = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 	FAssetRegistryVersion::Type Version = FAssetRegistryVersion::PreVersioning;
-	if (!BinInput.IsEmpty())
+	if (Path && *Path != '\0')
 	{
-		if (!FAssetRegistryState::LoadFromDisk(*BinInput, LoadOptions, State, &Version))
+		if (!FAssetRegistryState::LoadFromDisk(Path, LoadOptions, State, &Version))
 		{
 			throw CLI::Error("FailedToLoadAssetRegistry", "Failed to load asset registry state", 1);
 		}
@@ -271,13 +258,69 @@ FAssetRegistryState FSubcommand_AssetRegistry::LoadAssetRegistryState()
 	return MoveTemp(State);
 }
 
+FSQLitePreparedStatement FSubcommand_AssetRegistry::PrepareStatement(FSQLiteDatabase& DB, const TCHAR* Statement)
+{
+	FSQLitePreparedStatement Prepared;
+	if (!Prepared.Create(DB, Statement))
+	{
+		throw CLI::Error("FailedToCreatePreparedStatement", "Failed to create prepared statement", 1);
+	}
+	return Prepared;
+}
+
+template<typename... ParameterTypes>
+void FSubcommand_AssetRegistry::Execute0(FSQLitePreparedStatement& Statement, ParameterTypes&&... ParameterValues)
+{
+	Statement.Reset();
+	Statement.ClearBindings();
+
+	int32 i = 1;
+	VisitTupleElements([&](auto&& Param)
+	{
+		Statement.SetBindingValueByIndex(i++, Forward<decltype(Param)>(Param));
+	}, MakeTuple(Forward<ParameterTypes>(ParameterValues)...));
+
+	const bool bSuccess = Statement.Execute();
+	if (!bSuccess)
+	{
+		throw CLI::Error("FailedToExecuteStatement", "Failed to execute prepared statement", 1);
+	}
+}
+template<typename ReturnType, typename... ParameterTypes>
+ReturnType FSubcommand_AssetRegistry::Execute1(FSQLitePreparedStatement& Statement, ParameterTypes&&... ParameterValues)
+{
+	Statement.Reset();
+	Statement.ClearBindings();
+
+	int32 i = 1;
+	VisitTupleElements([&](auto&& Param)
+	{
+		Statement.SetBindingValueByIndex(i++, Forward<decltype(Param)>(Param));
+	}, MakeTuple(Forward<ParameterTypes>(ParameterValues)...));
+
+	ReturnType ReturnValue = {};
+	bool bExecuted = false;
+	const bool bSuccess = Statement.Execute([&](const FSQLitePreparedStatement& Stmt)
+	{
+		bExecuted = true;
+		Stmt.GetColumnValueByIndex(0, ReturnValue);
+		return ESQLitePreparedStatementExecuteRowResult::Stop;
+	});
+	if (!bSuccess)
+	{
+		throw CLI::Error("FailedToExecuteStatement", "Failed to execute prepared statement", 1);
+	}
+	checkf(bExecuted, TEXT("Expected a result from SQLite statement"));
+	return ReturnValue;
+}
+
 void FSubcommand_AssetRegistry::Main_SQLite()
 {
 	// Re-enable some logging since we aren't using stdout
 	FSelfRegisteringExec::StaticExec(nullptr, TEXT("log reset"), *GLog);
 
 	IFileManager& FM = IFileManager::Get();
-	if (FM.FileExists(*OutputPath))
+	if (!SQLiteOptions.bUpdate && FM.FileExists(*OutputPath))
 	{
 		FM.Delete(*OutputPath);
 	}
@@ -295,208 +338,303 @@ void FSubcommand_AssetRegistry::Main_SQLite()
 		DB.Close();
 	};
 
+	ApplyDatabasePragmas(DB);
+	EnsureSchema(DB);
+
+	for (const FString& BinInputPath : BinInput)
+	{
+		ImportAssetRegistryBin(DB, BinInputPath);
+	}
+}
+
+void FSubcommand_AssetRegistry::ApplyDatabasePragmas(FSQLiteDatabase& DB)
+{
+	int64 CacheSize = 0;
+	{ 
+		FSQLitePreparedStatement Cache = DB.PrepareStatement(TEXT("PRAGMA page_size;"));
+		Cache.Step();
+		Cache.GetColumnValueByIndex(0, CacheSize);
+	}
+	UE_LOGFMT(LogUnrealPackageTool, Display, "Existing page size: {Result}", CacheSize);
+	if (CacheSize != 65536) 
+	{
+		DB.Execute(TEXT("PRAGMA page_size=65536; VACUUM;"));
+		FSQLitePreparedStatement Cache = DB.PrepareStatement(TEXT("PRAGMA page_size;"));
+		Cache.Step();
+		Cache.GetColumnValueByIndex(0, CacheSize);
+		UE_LOGFMT(LogUnrealPackageTool, Display, "New page size: {Result}", CacheSize);
+	}
+
 	// don't bother waiting for disk to flush (let the OS handle it)
 	DB.Execute(TEXT("PRAGMA synchronous=OFF;"));
 	// 1000 page cache
 	DB.Execute(TEXT("PRAGMA cache_size=1000;"));
-	// large-ish page sizes for modern disks
-	DB.Execute(TEXT("PRAGMA page_size=65535;"));
 	// hold the file lock the whole time.
 	DB.Execute(TEXT("PRAGMA locking_mode=EXCLUSIVE;"));
-	// Hold things in memory unti commit(?)
+	// Temporary tables are in memory only
 	DB.Execute(TEXT("PRAGMA temp_store=MEMORY;"));
+	// WAL is faster in most scenarios according to documentation
+	DB.Execute(TEXT("PRAGMA journal_mode=WAL;"));
+}
+
+void FSubcommand_AssetRegistry::EnsureSchema(FSQLiteDatabase& DB)
+{
+	// Each upsert below targets one of these UNIQUE constraints. Re-imports against a database
+	// produced by an older build of this tool may need to be rebuilt from scratch.
 
 	DB.Execute(
-		TEXT("CREATE TABLE AssetClasses (")
-		TEXT("PackageName TEXT, ")
-		TEXT("ClassName TEXT, ")
-		TEXT("UNIQUE (PackageName, ClassName) ")
+		TEXT("CREATE TABLE IF NOT EXISTS AssetClasses (")
+			TEXT("PackageName TEXT COLLATE NOCASE, ")
+			TEXT("ClassName TEXT COLLATE NOCASE, ")
+			TEXT("UNIQUE (PackageName, ClassName)")
 		TEXT(");")
 	);
 
 	DB.Execute(
-		TEXT("CREATE TABLE Assets (")
-		TEXT("PackageName TEXT, ")
-		TEXT("AssetName TEXT, ")
-		TEXT("AssetClassID INTEGER, ")
-		TEXT("OptionalOuterPath TEXT, ")
-		TEXT("PackageFlags INTEGER, ") // TODO: Move to a separate table? 
-		TEXT("FOREIGN KEY(AssetClassID) REFERENCES AssetClasses(ROWID), ")
-		TEXT("UNIQUE (PackageName, AssetName) ")
+		TEXT("CREATE TABLE IF NOT EXISTS Packages (")
+			TEXT("PackageName TEXT COLLATE NOCASE, ")
+			TEXT("UNIQUE (PackageName)")
 		TEXT(");")
 	);
 
 	DB.Execute(
-		TEXT("CREATE TABLE Tags (")
-		TEXT("TagName TEXT, ")
-		TEXT("UNIQUE (TagName) ")
+		TEXT("CREATE TABLE IF NOT EXISTS PackageDependencies_Game (")
+			TEXT("FromPackageId INTEGER, ")
+			TEXT("ToPackageId INTEGER, ")
+			TEXT("UNIQUE (FromPackageId, ToPackageId), ")
+			TEXT("FOREIGN KEY (FromPackageId) REFERENCES Packages(ROWID), ")
+			TEXT("FOREIGN KEY (ToPackageId) REFERENCES Packages(ROWID)")
+		TEXT(");")
+	);
+	DB.Execute(
+		TEXT("CREATE TABLE IF NOT EXISTS PackageDependencies_Build (")
+			TEXT("FromPackageId INTEGER, ")
+			TEXT("ToPackageId INTEGER, ")
+			TEXT("UNIQUE (FromPackageId, ToPackageId), ")
+			TEXT("FOREIGN KEY (FromPackageId) REFERENCES Packages(ROWID), ")
+			TEXT("FOREIGN KEY (ToPackageId) REFERENCES Packages(ROWID)")
+		TEXT(");")
+	);
+	DB.Execute(
+		TEXT("CREATE TABLE IF NOT EXISTS PackageDependencies_Hard (")
+			TEXT("FromPackageId INTEGER, ")
+			TEXT("ToPackageId INTEGER, ")
+			TEXT("UNIQUE (FromPackageId, ToPackageId), ")
+			TEXT("FOREIGN KEY (FromPackageId) REFERENCES Packages(ROWID), ")
+			TEXT("FOREIGN KEY (ToPackageId) REFERENCES Packages(ROWID)")
 		TEXT(");")
 	);
 
 	DB.Execute(
-		TEXT("CREATE TABLE AssetTags (")
-		TEXT("AssetID INTEGER, ")
-		TEXT("TagID INTEGER, ")
-		TEXT("TagValue TEXT, ")
-		TEXT("FOREIGN KEY(AssetID) REFERENCES Assets(ROWID), ")
-		TEXT("FOREIGN KEY(TagID) REFERENCES Tags(ROWID), ")
-		TEXT("UNIQUE(AssetID, TagID) ")
+		TEXT("CREATE TABLE IF NOT EXISTS Assets (")
+			TEXT("PackageId INTEGER, ")
+			TEXT("AssetName TEXT COLLATE NOCASE, ")
+			TEXT("AssetClassId INTEGER, ")
+			TEXT("OptionalOuterPath TEXT COLLATE NOCASE, ")
+			TEXT("PackageFlags INTEGER, ") // TODO: Move to a separate table?
+			TEXT("UNIQUE (PackageId, AssetName), ")
+			TEXT("FOREIGN KEY (PackageId) REFERENCES Packages(ROWID), ")
+			TEXT("FOREIGN KEY (AssetClassId) REFERENCES AssetClasses(ROWID)")
 		TEXT(");")
 	);
 
 	DB.Execute(
-		TEXT("CREATE TEMPORARY TABLE AssetsImport( ")
-		TEXT("PackageName, AssetName, ClassPackageName, ClassName, OptionalOuterPath, PackageFlags, ")
-		TEXT("UNIQUE(PackageName, AssetName) ")
+		TEXT("CREATE TABLE IF NOT EXISTS Tags (")
+			TEXT("TagName TEXT COLLATE NOCASE, ")
+			TEXT("UNIQUE (TagName)")
 		TEXT(");")
 	);
 
 	DB.Execute(
-		TEXT("CREATE TEMPORARY TABLE TagsImport( ")
-		TEXT("PackageName, AssetName, TagName, TagValue, ")
-		TEXT("UNIQUE(PackageName, AssetName, TagName) ")
+		TEXT("CREATE TABLE IF NOT EXISTS AssetTags (")
+			TEXT("AssetId INTEGER, ")
+			TEXT("TagId INTEGER, ")
+			TEXT("TagValue TEXT COLLATE NOCASE, ")
+			TEXT("UNIQUE (AssetId, TagId), ")
+			TEXT("FOREIGN KEY (AssetId) REFERENCES Assets(ROWID), ")
+			TEXT("FOREIGN KEY (TagId) REFERENCES Tags(ROWID)")
 		TEXT(");")
 	);
+}
 
-	FSQLitePreparedStatement InsertClass;
-	const TCHAR* InsertClassText = TEXT("INSERT INTO AssetClasses (PackageName, ClassName) VALUES (?1, ?2);");
-	if (!InsertClass.Create(DB, InsertClassText))
+void FSubcommand_AssetRegistry::ImportAssetRegistryBin(FSQLiteDatabase& DB, const FString& BinInputPath)
+{
+	double StartTime = FPlatformTime::Seconds();
+	UE_LOGFMT(LogUnrealPackageTool, Display, "Trying to load asset registry state from {Path}", BinInputPath);
+	FAssetRegistryState State = LoadAssetRegistryState(*BinInputPath);
+	UE_LOGFMT(LogUnrealPackageTool, Display, "Loaded in {Duration}s", FPlatformTime::Seconds() - StartTime);
+	StartTime = FPlatformTime::Seconds();
+
+	DB.Execute(TEXT("BEGIN IMMEDIATE TRANSACTION;"));
+	bool bCommitted = false;
+
+	ON_SCOPE_EXIT
 	{
-		throw CLI::Error("FailedToCreatePreparedStatement", "Failed to create prepared statement", 1);
-	}
+		if (!bCommitted)
+		{
+			DB.Execute(TEXT("ROLLBACK;"));
+		}
+	};
 
-	FSQLitePreparedStatement InsertAsset;
-	const TCHAR* InsertAssetText = 
-		TEXT("INSERT INTO AssetsImport (PackageName, AssetName, ClassPackageName, ClassName, OptionalOuterPath, PackageFlags) ")
-		TEXT("VALUES (?1, ?2, ?3, ?4, ?5, ?6);");
-	if (!InsertAsset.Create(DB, InsertAssetText))
+	// ON CONFLICT DO UPDATE SET X=Excluded.X is a no-op write whose only purpose is to make
+	// RETURNING fire on the conflict branch. Plain INSERT OR IGNORE ... RETURNING doesn't
+	// return the existing rowid, which would force a follow-up SELECT.
+	FSQLitePreparedStatement InsertPackage = PrepareStatement(DB,
+		TEXT("INSERT INTO Packages (PackageName) VALUES (?1) ")
+		TEXT("ON CONFLICT DO UPDATE SET PackageName=Excluded.PackageName RETURNING ROWID;"));
+	FSQLitePreparedStatement InsertClass = PrepareStatement(DB,
+		TEXT("INSERT INTO AssetClasses (PackageName, ClassName) VALUES (?1, ?2) ")
+		TEXT("ON CONFLICT DO UPDATE SET PackageName=Excluded.PackageName RETURNING ROWID;"));
+	FSQLitePreparedStatement InsertTag = PrepareStatement(DB,
+		TEXT("INSERT INTO Tags (TagName) VALUES (?1) ")
+		TEXT("ON CONFLICT DO UPDATE SET TagName=Excluded.TagName RETURNING ROWID;"));
+	// Asset upsert: the new bin is authoritative for any (package, name) it touches, so the
+	// non-key columns get overwritten on conflict.
+	FSQLitePreparedStatement InsertAsset = PrepareStatement(DB,
+		TEXT("INSERT INTO Assets (PackageId, AssetName, AssetClassId, OptionalOuterPath, PackageFlags) ")
+		TEXT("VALUES (?1, ?2, ?3, ?4, ?5) ")
+		TEXT("ON CONFLICT (PackageId, AssetName) DO UPDATE SET ")
+			TEXT("AssetClassId=Excluded.AssetClassId, ")
+			TEXT("OptionalOuterPath=Excluded.OptionalOuterPath, ")
+			TEXT("PackageFlags=Excluded.PackageFlags ")
+		TEXT("RETURNING ROWID;"));
+	FSQLitePreparedStatement DeleteAssetTags = PrepareStatement(DB,
+		TEXT("DELETE FROM AssetTags WHERE AssetId=?1;"));
+	FSQLitePreparedStatement InsertAssetTag = PrepareStatement(DB,
+		TEXT("INSERT INTO AssetTags (AssetId, TagId, TagValue) VALUES (?1, ?2, ?3);"));
+	FSQLitePreparedStatement DeleteGameDependencies = PrepareStatement(DB,
+		TEXT("DELETE FROM PackageDependencies_Game WHERE FromPackageId=?1; "));
+	FSQLitePreparedStatement InsertGameDependency = PrepareStatement(DB,
+		TEXT("INSERT INTO PackageDependencies_Game (FromPackageId, ToPackageId) VALUES (?1, ?2) ")
+		TEXT("ON CONFLICT DO NOTHING;"));
+	FSQLitePreparedStatement DeleteBuildDependencies = PrepareStatement(DB,
+		TEXT("DELETE FROM PackageDependencies_Build WHERE FromPackageId=?1; "));
+	FSQLitePreparedStatement InsertBuildDependency = PrepareStatement(DB,
+		TEXT("INSERT INTO PackageDependencies_Build (FromPackageId, ToPackageId) VALUES (?1, ?2) ")
+		TEXT("ON CONFLICT DO NOTHING;"));
+	FSQLitePreparedStatement DeleteHardDependencies = PrepareStatement(DB,
+		TEXT("DELETE FROM PackageDependencies_Hard WHERE FromPackageId=?1; "));
+	FSQLitePreparedStatement InsertHardDependency = PrepareStatement(DB,
+		TEXT("INSERT INTO PackageDependencies_Hard (FromPackageId, ToPackageId) VALUES (?1, ?2) ")
+		TEXT("ON CONFLICT DO NOTHING;"));
+
+	// TODO: FPackageData, keeping package id stable and/or removing other tables that use it
+	TMap<FName, int64> PackageRowIds;
+	TMap<FTopLevelAssetPath, int64> AssetClassRowIds;
+	TMap<FName, int64> TagRowIds;
+
+	auto GetPackageRowId = [&](FName PackageName) -> int64
 	{
-		throw CLI::Error("FailedToCreatePreparedStatement", "Failed to create prepared statement", 1);
-	}
-
-	FSQLitePreparedStatement InsertTag;
-	const TCHAR* InsertTagText = TEXT("INSERT INTO TagsImport (PackageName, AssetName, TagName, TagValue) VALUES (?1, ?2, ?3, ?4);");
-	if (!InsertTag.Create(DB, InsertTagText))
+		if (const int64* Existing = PackageRowIds.Find(PackageName))
+		{
+			return *Existing;
+		}
+		const int64 RowId = Execute1<int64>(InsertPackage, PackageName);
+		PackageRowIds.Add(PackageName, RowId);
+		return RowId;
+	};
+	auto GetAssetClassRowId = [&](const FTopLevelAssetPath& ClassPath) -> int64
 	{
-		throw CLI::Error("FailedToCreatePreparedStatement", "Failed to create prepared statement", 1);
-	}
-
-
-	const TCHAR* FinalizeAssets = 
-	 	// Populate Assets table referencing AssetClasses
-		TEXT("INSERT INTO Assets (PackageName, AssetName, AssetClassID, OptionalOuterPath, PackageFlags) ")
-		TEXT("SELECT AssetsImport.PackageName, AssetsImport.AssetName, AssetClasses.ROWID, AssetsImport.OptionalOuterPath, AssetsImport.PackageFlags ")
-		TEXT("FROM AssetsImport ")
-		TEXT("INNER JOIN AssetClasses ON AssetClasses.PackageName == AssetsImport.ClassPackageName AND AssetClasses.ClassName == AssetsImport.ClassName; ");
-	const TCHAR* FinalizeTags = 
-		// Populate Tags
-		TEXT("INSERT INTO Tags (TagName) SELECT DISTINCT TagName FROM TagsImport; ");
-	const TCHAR* FinalizeAssetTags =
-		// Populate AssetTags referencing Assets and Tags
-		TEXT("INSERT INTO AssetTags (AssetID, TagID, TagValue) ")	
-		TEXT("SELECT Assets.ROWID, Tags.RowID, TagsImport.TagValue ")
-		TEXT("FROM TagsImport ")
-		TEXT("INNER JOIN Assets ON Assets.PackageName == TagsImport.PackageName AND Assets.AssetName == TagsImport.AssetName ")
-		TEXT("INNER JOIN Tags ON Tags.TagName == TagsImport.TagName; ");
-
-	FAssetRegistryState State = LoadAssetRegistryState();
-
-	TSet<FTopLevelAssetPath> AssetClasses;
-	State.EnumerateAllAssets([&](const FAssetData& AssetData) 
+		if (const int64* Existing = AssetClassRowIds.Find(ClassPath))
+		{
+			return *Existing;
+		}
+		const int64 RowId = Execute1<int64>(InsertClass, ClassPath.GetPackageName(), ClassPath.GetAssetName());
+		AssetClassRowIds.Add(ClassPath, RowId);
+		return RowId;
+	};
+	auto GetTagRowId = [&](FName TagName) -> int64
 	{
-		AssetClasses.Add(AssetData.AssetClassPath);
+		if (const int64* Existing = TagRowIds.Find(TagName))
+		{
+			return *Existing;
+		}
+		const int64 RowId = Execute1<int64>(InsertTag, TagName);
+		TagRowIds.Add(TagName, RowId);
+		return RowId;
+	};
+
+	int32 NumAssets = 0;
+	int32 NumTagValues = 0;
+	State.EnumerateAllAssets([&](const FAssetData& AssetData)
+	{
+		const int64 PackageRowId = GetPackageRowId(AssetData.PackageName);
+		const int64 AssetClassRowId = GetAssetClassRowId(AssetData.AssetClassPath);
+
+		const int64 AssetRowId = Execute1<int64>(InsertAsset,
+			PackageRowId,
+			AssetData.AssetName,
+			AssetClassRowId,
+			AssetData.GetOptionalOuterPathName(),
+			AssetData.PackageFlags);
+
+		// The new bin owns its assets' tag sets; wipe any prior tag rows before inserting fresh ones.
+		Execute0(DeleteAssetTags, AssetRowId);
+		// Likewise for dependencies, but only deleting the FROM dependencies for this asset - may leave us out of sync but not handling that for now
+		Execute0(DeleteGameDependencies, AssetRowId);
+		Execute0(DeleteBuildDependencies, AssetRowId);
+		Execute0(DeleteHardDependencies, AssetRowId);
+		for (const TPair<FName, FAssetTagValueRef>& Tag : AssetData.TagsAndValues)
+		{
+			const int64 TagRowId = GetTagRowId(Tag.Key);
+			Execute0(InsertAssetTag, AssetRowId, TagRowId, Tag.Value.AsString());
+			++NumTagValues;
+		}
+		++NumAssets;
+		return true;
 	});
+	UE_LOGFMT(LogUnrealPackageTool, Display,
+		"Imported {AssetCount} assets, {TagValueCount} tag values, {ClassCount} classes, {TagNameCount} tag names, {PackageCount} packages in {Duration}s",
+		NumAssets, NumTagValues, AssetClassRowIds.Num(), TagRowIds.Num(), PackageRowIds.Num(),
+		FPlatformTime::Seconds() - StartTime);
+	StartTime = FPlatformTime::Seconds();
 
-
-	DB.Execute(TEXT("BEGIN TRANSACTION;"));
-	int32 i = 0;
-	constexpr int32 BatchSize = 10000;
-	for (FTopLevelAssetPath Class : AssetClasses)
+	// Handle dependencies separately after all packages are added so we don't need to upsert packages during the loop
+	int32 NumDependencyEdges = 0;
+	TArray<FAssetDependency> OutDependencies;
+	for (const TPair<FName, int64>& Pair : PackageRowIds)
 	{
-		InsertClass.Reset();
-		InsertClass.ClearBindings();
-		InsertClass.SetBindingValueByIndex(1, Class.GetPackageName().ToString());
-		InsertClass.SetBindingValueByIndex(2, Class.GetAssetName().ToString());
-
-		if (!InsertClass.Execute())
+		OutDependencies.Reset();
+		State.GetDependencies(FAssetIdentifier(Pair.Key), OutDependencies, UE::AssetRegistry::EDependencyCategory::Package);
+		for (const FAssetDependency& Dependency : OutDependencies)
 		{
-			throw CLI::Error("FailedToInsertAssetClass", "Failed to insert asset class", 1);
-		}
-
-		if (++i == BatchSize)
-		{
-			i = 0;
-			DB.Execute(TEXT("END TRANSACTION;"));
-			DB.Execute(TEXT("BEGIN TRANSACTION;"));
-		}
-
-	}
-	DB.Execute(TEXT("END TRANSACTION;"));
-
-
-	i = 0;
-	DB.Execute(TEXT("BEGIN TRANSACTION;"));
-	State.EnumerateAllAssets([&](const FAssetData& AssetData) 
-	{
-		InsertAsset.Reset();
-		InsertAsset.ClearBindings();
-		InsertAsset.SetBindingValueByIndex(1, AssetData.PackageName.ToString());
-		InsertAsset.SetBindingValueByIndex(2, AssetData.AssetName.ToString());
-		InsertAsset.SetBindingValueByIndex(3, AssetData.AssetClassPath.GetPackageName().ToString());
-		InsertAsset.SetBindingValueByIndex(4, AssetData.AssetClassPath.GetAssetName().ToString());
-		InsertAsset.SetBindingValueByIndex(5, AssetData.GetOptionalOuterPathName().ToString());
-		InsertAsset.SetBindingValueByIndex(6, AssetData.PackageFlags);
-
-		if (!InsertAsset.Execute())
-		{
-			throw CLI::Error("FailedToInsertAsset", "Failed to insert asset", 1);
-		}
-
-		if (++i == BatchSize)
-		{
-			i = 0;
-			DB.Execute(TEXT("END TRANSACTION;"));
-			DB.Execute(TEXT("BEGIN TRANSACTION;"));
-		}
-	});
-	DB.Execute(TEXT("END TRANSACTION;"));
-
-	i = 0;
-	DB.Execute(TEXT("BEGIN TRANSACTION;"));
-	State.EnumerateAllAssets([&](const FAssetData& AssetData) 
-	{
-		for (TPair<FName, FAssetTagValueRef> Tag : AssetData.TagsAndValues)
-		{
-			InsertTag.Reset();
-			InsertTag.ClearBindings();
-			InsertTag.SetBindingValueByIndex(1, AssetData.PackageName.ToString());
-			InsertTag.SetBindingValueByIndex(2, AssetData.AssetName.ToString());
-			InsertTag.SetBindingValueByIndex(3, Tag.Key.ToString());
-			InsertTag.SetBindingValueByIndex(4, Tag.Value.AsString());
-
-			if (!InsertTag.Execute())
+			const int64* DependencyRowId = PackageRowIds.Find(Dependency.AssetId.PackageName);
+			if (!DependencyRowId)
 			{
-				throw CLI::Error("FailedToInsertTag", "Failed to insert tag", 1);
+				// This should only be the case for packages which are never part of the asset registry, such as /Script/ModuleName or /Engine/Transient.
+				// We do not expect to drop real package dependencies here because every .bin should be internally consistent, 
+				// i.e. covering an overlapping set of assets but including all necessary info for those objects
+				// So EnumerateAllAssets above should have inserted all package that matter. 
+				// If this changes, the fix would be to enforce an import ordering for "dependent" asset registry shards, i.e. match runtime chunk dependency order.
+				continue;
 			}
-
-			if (++i == BatchSize)
+			if (EnumHasAllFlags(Dependency.Properties, UE::AssetRegistry::EDependencyProperty::Game))
 			{
-				i = 0;
-				DB.Execute(TEXT("END TRANSACTION;"));
-				DB.Execute(TEXT("BEGIN TRANSACTION;"));
+				Execute0(InsertGameDependency, Pair.Value, *DependencyRowId);
 			}
+			if (EnumHasAllFlags(Dependency.Properties, UE::AssetRegistry::EDependencyProperty::Build))
+			{
+				Execute0(InsertBuildDependency, Pair.Value, *DependencyRowId);
+			}
+			if (EnumHasAllFlags(Dependency.Properties, UE::AssetRegistry::EDependencyProperty::Hard))
+			{
+				Execute0(InsertHardDependency, Pair.Value, *DependencyRowId);
+			}
+			++NumDependencyEdges;
 		}
-	});
-	DB.Execute(TEXT("END TRANSACTION;"));
+	}
+	UE_LOGFMT(LogUnrealPackageTool, Display, "Imported {Count} package dependency edges in {Duration}s", NumDependencyEdges, FPlatformTime::Seconds() - StartTime);
 
-	DB.Execute(FinalizeAssets);
-	DB.Execute(FinalizeTags);
-	DB.Execute(FinalizeAssetTags);
+	// TODO: Non-package (searchable name) dependencies
+	// TODO: Other types of dependency, can we query which asset identifiers exist without knowing?
+
+	bCommitted = true;
+	DB.Execute(TEXT("END TRANSACTION;"));
 }
 
 void FSubcommand_AssetRegistry::Main_Print()
 {
-	FAssetRegistryState State = LoadAssetRegistryState();
+	FAssetRegistryState State = LoadAssetRegistryState(BinInput.Num() ? *BinInput[0] : nullptr);
 
 	FStructuredOutput Output = CreateStructuredOutput(TEXTVIEW("AssetRegistryData.txt"));
 	FStructuredArchive::FRecord Root = Output->Open().EnterRecord();
@@ -525,7 +663,7 @@ void FSubcommand_AssetRegistry::Main_Print()
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 void FSubcommand_AssetRegistry::Main_Dump()
 {
-	FAssetRegistryState State = LoadAssetRegistryState();
+	FAssetRegistryState State = LoadAssetRegistryState(BinInput.Num() ? *BinInput[0] : nullptr);
 
 	TArray<FString> Pages;
 	

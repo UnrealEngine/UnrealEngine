@@ -14,7 +14,8 @@ public class UnrealPackageTool : ModuleRules
 				"CoreUObject",
 				"Projects",
 				"SQLiteCore",
-				"AssetRegistry"
+				"AssetRegistry",
+				"CookMetadata"
 			}
 		);
 

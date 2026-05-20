@@ -25,6 +25,7 @@
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
 #include "String/ParseTokens.h"
 #include "UObject/PackageFileSummary.h"
+#include "UObject/PackageTrailer.h"
 
 #if PLATFORM_WINDOWS
 #include <io.h>
@@ -38,7 +39,7 @@ THIRD_PARTY_INCLUDES_START
 #include "CLI/CLI.hpp"
 THIRD_PARTY_INCLUDES_END
 
-DEFINE_LOG_CATEGORY_STATIC(LogUnrealPackageTool, Log, All);
+DEFINE_LOG_CATEGORY(LogUnrealPackageTool);
 
 
 // These macros are not properly defined by UBT in the case of an engine program with bTreatAsEngineModule=true
@@ -50,6 +51,7 @@ IMPLEMENT_APPLICATION(UnrealPackageTool, "UnrealPackageTool");
 namespace UE::PackageTool
 {
 
+FSharedParameters* GShared = nullptr;
 FSubcommand* SubcommandList = nullptr;
 
 FSubcommand::FSubcommand()
@@ -237,7 +239,7 @@ struct FSubcommand_LicenseeVersionIsError
 	}
 };
 
-int32 FTextOutputFormatter::GetIndent()
+int32 FTextOutputFormatter::GetIndent() const
 {
 	if (Stack.Num() == 0)
 	{
@@ -246,16 +248,38 @@ int32 FTextOutputFormatter::GetIndent()
 	return Stack.Top().Indent;
 }
 
-FTextOutputFormatter::FBuffer& FTextOutputFormatter::GetValueBuffer()
+int32 FTextOutputFormatter::GetAlignment() const
 {
-	checkf(Stack.Num() && Stack.Top().ValueBuffer.Get(), TEXT("FTextOutputFormatter: Accessing Value buffer without a scope to output to"));
-	return *Stack.Top().ValueBuffer;
+	if (Stack.Num() == 0)
+	{
+		return 0; 
+	}
+	return Stack.Top().Alignment;
 }
 
-void FTextOutputFormatter::FlushBuffer(FBuffer& Buffer)
+void FTextOutputFormatter::SetAlignment(uint32 InAlignment)
 {
-	Ar.Serialize((void*)Buffer.GetData(), Buffer.Len() * sizeof(FBuffer::ElementType));
-	Buffer.Reset();
+	if (Stack.Num() != 0)
+	{
+		Stack.Top().Alignment = (int32)InAlignment;
+	}
+}
+
+void FTextOutputFormatter::MaybeFlushBuffer()
+{
+	if (Buffer.Len() >= 2048)
+	{
+		FlushBuffer();
+	}
+}
+
+void FTextOutputFormatter::FlushBuffer()
+{
+	if (Buffer.Len() > 0)
+	{
+		Ar.Serialize((void*)Buffer.GetData(), Buffer.Len() * sizeof(decltype(Buffer)::ElementType));
+		Buffer.Reset();
+	}
 }
 
 bool FTextOutputFormatter::LooksLikeBinary(FStringView View)
@@ -303,7 +327,7 @@ bool FTextOutputFormatter::NeedsEscaping(FStringView View)
 	}
 	return false;
 }
-void FTextOutputFormatter::WriteEscaped(FBuffer& Buffer, FStringView View)
+void FTextOutputFormatter::WriteEscaped(FStringView View)
 {
 	while(!View.IsEmpty())
 	{
@@ -356,6 +380,7 @@ FTextOutputFormatter::FTextOutputFormatter(FArchive& InAr)
 
 FTextOutputFormatter::~FTextOutputFormatter()
 {
+	FlushBuffer();
 }
 
 FArchive& FTextOutputFormatter::GetUnderlyingArchive()
@@ -373,59 +398,39 @@ void FTextOutputFormatter::EnterRecord()
 {
 	if (Stack.Num() == 0)
 	{
-		Stack.Push(FStackEntry{ GetIndent() });				
+		// Two levels below the root are effectively not indented
+		// The first level is printed as a large header
+		// The second level is not indented 
+		// TODO: Allow other top-level types like streams
+		Stack.Emplace(FStackEntry{ .Indent = -1 });				
 	}
 	else
 	{
-		Stack.Push(FStackEntry{ GetIndent()+1 });				
+		Stack.Emplace(FStackEntry{ .Indent = GetIndent() + 1 });				
 	}
 }
 void FTextOutputFormatter::LeaveRecord()
 {
 	FStackEntry Record = Stack.Pop(EAllowShrinking::No);
-	if (Record.MapEntries.Num() == 0)
-	{
-		return;
-	}
 
-	if (Stack.Num() == 0)
+	if (Stack.Num() == 1)
 	{
-		// Nothing
+		Buffer << LINE_TERMINATOR_ANSI << LINE_TERMINATOR_ANSI;
+		FlushBuffer();
 	}
-	else 
+	else
 	{
-		FBuffer& Buffer = GetValueBuffer();
-		TTuple<FString, FString>* Longest = Algo::MaxElementBy(Record.MapEntries, [](const TTuple<FString, FString>& Entry) { return Entry.Key.Len(); });
-		int32 LongestKeyLen = Longest->Key.Len();
-		int32 ColumnSize = LongestKeyLen + 4; 
-		for (const TTuple<FString, FString>& KV : Record.MapEntries)
-		{
-			Buffer.Appendf(LINE_TERMINATOR_ANSI "%*s",
-				Record.Indent * IndentWidth, "");
-			Buffer << KV.Key;
-			Buffer.Appendf("%-*s",
-				ColumnSize - KV.Key.Len(), ":");
-			Buffer << KV.Value;
-			if (Stack.Num() == 1)
-			{
-				FlushBuffer(GetValueBuffer());
-			}
-		}	
-		if (Stack.Num() == 1)
-		{
-			GetValueBuffer() << LINE_TERMINATOR_ANSI << LINE_TERMINATOR_ANSI;
-			FlushBuffer(GetValueBuffer());
-		}
+		FlushBuffer();
 	}
 }
+
 void FTextOutputFormatter::EnterField(FArchiveFieldName Name)
 {
 	if (Stack.Num() == 1 )
 	{
 		// Top level fields should be written as major headings 
 		// Then the contents of them are _not_ indented
-		Stack.Top().ValueBuffer = MakeUnique<FBuffer>();
-		GetValueBuffer() << UTF8TEXTVIEW("# ") << Name.Name << LINE_TERMINATOR_ANSI "---";
+		Buffer << UTF8TEXTVIEW("# ") << Name.Name << LINE_TERMINATOR_ANSI "---";
 	}
 	else
 	{
@@ -450,7 +455,7 @@ void FTextOutputFormatter::EnterArray(int32& NumElements)
 {
 	if (NumElements == 0)
 	{	
-		GetValueBuffer() << UTF8TEXTVIEW("Empty");
+		Buffer << UTF8TEXTVIEW("Empty");
 	}
 	EnterStream();
 }
@@ -473,49 +478,38 @@ void FTextOutputFormatter::EnterStream()
 	{
 		checkf(false, TEXT("Top level streams are unsupported"));
 	}
-	Stack.Push(FStackEntry{ GetIndent() + 1 });	
+	Stack.Emplace(FStackEntry{ .Indent = GetIndent() + 1 });	
 }
 void FTextOutputFormatter::LeaveStream()
 {
-	if (Stack.Top().ValueBuffer)
-	{
-		LeaveStreamElement();
-	}
+	// if (Stack.Top().ValueBuffer)
+	// {
+	// 	LeaveStreamElement();
+	// }
 	FStackEntry Record = Stack.Pop(EAllowShrinking::No);
 	if (Stack.Num() == 1)
 	{
-		GetValueBuffer() << LINE_TERMINATOR << LINE_TERMINATOR;
-		FlushBuffer(GetValueBuffer());
+		Buffer << LINE_TERMINATOR << LINE_TERMINATOR;
+		FlushBuffer();
 	}
 }
 void FTextOutputFormatter::EnterStreamElement()
 {
 	// Array elements written prefixed with '-' at current indendation level, no other alignment 
-	Stack.Top().ValueBuffer = MakeUnique<FBuffer>();	
-	GetValueBuffer().Appendf(LINE_TERMINATOR_ANSI "%*s- ", Stack.Top().Indent * IndentWidth, "");
+	Buffer.Appendf(LINE_TERMINATOR_ANSI "%*s- ", Stack.Top().Indent * IndentWidth, "");
 }
 void FTextOutputFormatter::LeaveStreamElement()
 {
-	// Write value to parent scope so parent scope can do the alignment it wants 
-	FStackEntry& Parent = Stack[Stack.Num()-2];
-	FStackEntry& This = Stack.Top();
-	(*Parent.ValueBuffer) << This.ValueBuffer->ToView();
-	This.ValueBuffer.Reset();
-
-	// If parent scope is top level, flush
-	if (Stack.Num() == 2)
-	{
-		FlushBuffer(*Parent.ValueBuffer);
-	}
+	MaybeFlushBuffer();
 }
 
 void FTextOutputFormatter::EnterMap(int32& NumElements)
 {
+	EnterRecord();
 	if (NumElements == 0)
 	{
-		GetValueBuffer() << UTF8TEXTVIEW("Empty");
+		Buffer << UTF8TEXTVIEW("Empty");
 	}
-	EnterRecord();
 }
 void FTextOutputFormatter::LeaveMap()
 {
@@ -523,16 +517,23 @@ void FTextOutputFormatter::LeaveMap()
 }
 void FTextOutputFormatter::EnterMapElement(FString& Name)
 {
-	// Map keys should be aligned like records
-	FStackEntry& Top = Stack.Top();	
-	TTuple<FString, FString>& Entry = Top.MapEntries.AddDefaulted_GetRef();
-	Entry.Key = Name;
-	Top.ValueBuffer = MakeUnique<FBuffer>();
+	// Map keys and record field names should be aligned 
+	const int32 Indent = FMath::Max(0, GetIndent());
+	Buffer.Appendf(LINE_TERMINATOR_ANSI "%*s", Indent * IndentWidth, "");
+	Buffer << Name;
+	const int32 Alignment = GetAlignment();
+	if (Alignment > Name.Len())
+	{
+		Buffer.Appendf("%-*s", GetAlignment() - Name.Len(), ": ");
+	}
+	else
+	{
+		Buffer << ": ";
+	}
 }
 void FTextOutputFormatter::LeaveMapElement()
 {
-	TUniquePtr<FBuffer> Value = MoveTemp(Stack.Top().ValueBuffer);
-	Stack.Top().MapEntries.Last().Value = Value->ToString();
+	MaybeFlushBuffer();
 }
 
 void FTextOutputFormatter::EnterAttributedValue()
@@ -564,51 +565,51 @@ bool FTextOutputFormatter::TryEnterAttributedValueValue()
 
 void FTextOutputFormatter::Serialize(uint8& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(uint16& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(uint32& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(uint64& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(int8& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(int16& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(int32& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(int64& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(float& Value)
 {
-	GetValueBuffer().Appendf("%f", Value);
+	Buffer.Appendf("%f", Value);
 }
 void FTextOutputFormatter::Serialize(double& Value)
 {
-	GetValueBuffer().Appendf("%f", Value);
+	Buffer.Appendf("%f", Value);
 }
 void FTextOutputFormatter::Serialize(bool& Value)
 {
-	GetValueBuffer() << (Value ? UTF8TEXTVIEW("true") : UTF8TEXTVIEW("false"));
+	Buffer << (Value ? UTF8TEXTVIEW("true") : UTF8TEXTVIEW("false"));
 }
 void FTextOutputFormatter::Serialize(UTF32CHAR& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(FString& Value)
 {
@@ -618,12 +619,11 @@ void FTextOutputFormatter::Serialize(FString& Value)
 		return;
 	}
 
-	FBuffer& Buffer = GetValueBuffer();
 	FStringView View = FStringView(Value).Left(MaxStringLength);
 	Buffer << "\"";
 	if (NeedsEscaping(View))
 	{
-		WriteEscaped(Buffer, View);
+		WriteEscaped(View);
 	}	
 	else
 	{
@@ -637,7 +637,7 @@ void FTextOutputFormatter::Serialize(FString& Value)
 }
 void FTextOutputFormatter::Serialize(FName& Value)
 {
-	GetValueBuffer() << Value;
+	Buffer << Value;
 }
 void FTextOutputFormatter::Serialize(UObject*& Value)
 {
@@ -646,7 +646,7 @@ void FTextOutputFormatter::Serialize(UObject*& Value)
 }
 void FTextOutputFormatter::Serialize(FText& Value)
 {
-	GetValueBuffer() << UTF8TEXTVIEW("\"") << Value.ToString() << UTF8TEXTVIEW("\"");
+	Buffer << UTF8TEXTVIEW("\"") << Value.ToString() << UTF8TEXTVIEW("\"");
 }
 void FTextOutputFormatter::Serialize(FWeakObjectPtr& Value)
 {
@@ -664,7 +664,7 @@ void FTextOutputFormatter::Serialize(FSoftObjectPtr& Value)
 }
 void FTextOutputFormatter::Serialize(FSoftObjectPath& Value)
 {
-	GetValueBuffer() << WriteToString<FName::StringBufferSize>(Value);
+	Buffer << WriteToString<FName::StringBufferSize>(Value);
 }
 void FTextOutputFormatter::Serialize(FLazyObjectPtr& Value)
 {
@@ -684,8 +684,8 @@ void FTextOutputFormatter::Serialize(void* Data, uint64 DataSize)
 {
 	FSHAHash Hash;
 	FSHA1::HashBuffer(Data, DataSize, Hash.Hash);
-	GetValueBuffer() << UTF8TEXTVIEW("BINARY ") << DataSize << UTF8TEXTVIEW(" bytes. SHA1 Hash: ");
-	UE::String::BytesToHex(Hash.Hash, GetValueBuffer());
+	Buffer << UTF8TEXTVIEW("BINARY ") << DataSize << UTF8TEXTVIEW(" bytes. SHA1 Hash: ");
+	UE::String::BytesToHex(Hash.Hash, Buffer);
 }
 
 struct FSubcommand_PackageInfo
@@ -714,6 +714,14 @@ struct FSubcommand_PackageInfo
 	bool bThumbnails = false;
 	bool bLazy = false;
 	bool bAssetRegistry = false;
+	bool bMetaData = false;
+	bool bCellImports = false;
+	bool bCellExports = false;
+	bool bSearchableNames = false;
+	bool bImportTypeHierarchies = false;
+	bool bWorldTileInfo = false;
+	bool bPackageTrailer = false;
+	bool bDataResources = false;
 	
 	FSubcommand_PackageInfo(FSharedParameters& InShared, CLI::App* InApp)
 		: Shared(InShared)
@@ -754,6 +762,8 @@ struct FSubcommand_PackageInfo
 				Filter = UTF8_TO_TCHAR(s.c_str());
 			});
 		
+		Sub->add_flag("--simple", bSimple, "Write a reduced set of information where possible");
+
 		CLI::Option_group* OutputGroup = Sub->add_option_group("Sections", "Which parts of the package to output information about");
 		OutputGroup->add_flag("--all", bAll, "Write out all package data tables");
 		OutputGroup->add_flag("--summary", bSummary, "Write out the contents of the package file header");
@@ -762,11 +772,20 @@ struct FSubcommand_PackageInfo
 		OutputGroup->add_flag("--softpackagerefs", bSoftPackageReferences, "Write out the contents of the soft package reference table");
 		OutputGroup->add_flag("--imports", bImports, "Write out the objects imported from other packages by this package");
 		OutputGroup->add_flag("--exports", bExports, "Write out the objects contained within this package");
+		OutputGroup->add_flag("--cell-imports", bCellImports, "Write out VCell imports for this package");
+		OutputGroup->add_flag("--cell-exports", bCellExports, "Write out VCell exports for this package");
 		OutputGroup->add_flag("--depends", bDepends, "Write out the contents of the export dependency map");
 		OutputGroup->add_flag("--text", bText, "Write out the contents of the gatherable text (localization) table");
-		OutputGroup->add_flag("--simple", bSimple, "Write a reduced set of information where possible");
 		OutputGroup->add_flag("--thumbnails", bThumbnails, "Write out the contents of the thumbnail table");
-		OutputGroup->add_flag("--assetregistry", bAssetRegistry, "Write out the contenst of the asset registry data (tags etc) in the package.");
+		OutputGroup->add_flag("--assetregistry", bAssetRegistry, "Write out the contents of the asset registry data (tags etc) in the package.");
+#if WITH_METADATA
+		OutputGroup->add_flag("--metadata", bMetaData, "Write out the contents of the metadata section of the package.");
+#endif // WITH_METADATA
+		OutputGroup->add_flag("--searchable-names,--searchablenames", bSearchableNames, "Write out searchable names (i.e. gameplay tags) in the package.");
+		OutputGroup->add_flag("--import-type-hierarchies", bImportTypeHierarchies, "Write out import type hierarchies stored in the package.");
+		OutputGroup->add_flag("--world-tile-info", bWorldTileInfo, "Write out FWorldTileInfo from the package (this is not used in World Partition).");
+		OutputGroup->add_flag("--package-trailer,--payload-toc", bPackageTrailer, "Write out package trailer containing virtualized source asset info.");
+		OutputGroup->add_flag("--data-resources", bDataResources, "Write out information about FObjectDataResource in the package (e.g. bulk data)");
 		OutputGroup->required(1);
 	}
 	
@@ -1016,6 +1035,16 @@ struct FSubcommand_PackageInfo
 					}
 				}	
 			}
+
+			if (TArray<FCellImport> CellImports; (bAll || bCellImports) && Reader.ReadCellImports(CellImports))
+			{
+				int32 Num = CellImports.Num();
+				FStructuredArchiveArray Array = Root.EnterField(TEXT("CellImports")).EnterArray(Num);
+				for (FCellImport& Import : CellImports)
+				{
+					Array.EnterElement() << Import;
+				}
+			}
 			
 			FString RootPackageName = Reader.GetLongPackageName();
 			auto PackageIndexToObjectPath = [&Tables, &RootPackageName](FPackageIndex Index) -> FSoftObjectPath
@@ -1088,6 +1117,16 @@ struct FSubcommand_PackageInfo
 						uint8 bGeneratePublicHash = Export.bGeneratePublicHash;
 						R << SA_VALUE(TEXT("bGeneratePublicHash"), bGeneratePublicHash);
 					}
+				}
+			}
+
+			if (TArray<FCellExport> CellExports; (bAll || bCellExports) && Reader.ReadCellExports(CellExports))
+			{
+				int32 Num = CellExports.Num();
+				FStructuredArchiveArray Array = Root.EnterField(TEXT("CellExports")).EnterArray(Num);
+				for (FCellExport& Export : CellExports)
+				{
+					Array.EnterElement() << Export;
 				}
 			}
 			
@@ -1234,9 +1273,176 @@ struct FSubcommand_PackageInfo
 					UE_LOGF(LogUnrealPackageTool, Error, "Error reading asset registry data from package file %ls", *PackagePath);
 				}
 			}
+
+			if (TMap<FTopLevelAssetPath, TArray<FName>> SearchableNamesMap; (bAll || bSearchableNames) && Reader.ReadSearchableNames(SearchableNamesMap))
+			{
+				int32 Num = SearchableNamesMap.Num();
+				FStructuredArchiveMap Map = Root.EnterMap(TEXT("SearchableNames"), Num);
+				for (TPair<FTopLevelAssetPath, TArray<FName>>& Pair : SearchableNamesMap)
+				{
+					FString Name = Pair.Key.ToString();
+					Map.EnterElement(Name) << Pair.Value;
+				}
+			}
+
+#if WITH_METADATA
+			if (FMetaData PackageMetaData; (bAll || bMetaData) && Reader.ReadMetaData(PackageMetaData))
+			{
+				FStructuredArchiveRecord Record = Root.EnterRecord(TEXT("PackageMetaData"));
+				int32 Num = PackageMetaData.ObjectMetaDataMap.Num();
+				FStructuredArchiveMap ObjectMap = Record.EnterMap(TEXT("ObjectMetaDataMap"), Num);
+				for (TPair<FSoftObjectPath, TMap<FName, FString>>& Pair : PackageMetaData.ObjectMetaDataMap)
+				{
+					FString Key = Pair.Key.ToString();
+					int32 InnerNum = Pair.Value.Num();
+					FStructuredArchiveMap InnerMap = ObjectMap.EnterElement(Key).EnterMap(InnerNum);
+					for (TPair<FName, FString>& InnerPair : Pair.Value)
+					{
+						FString InnerKey = InnerPair.Key.ToString();
+						InnerMap.EnterElement(InnerKey) << InnerPair.Value;
+					}
+				}
+
+				Num = PackageMetaData.RootMetaDataMap.Num();
+				FStructuredArchiveMap RootMap = Record.EnterMap(TEXT("RootMetaDataMap"), Num);
+				for (TPair<FName, FString>& Pair : PackageMetaData.RootMetaDataMap)
+				{
+					FString Key = Pair.Key.ToString();
+					RootMap.EnterElement(Key) << Pair.Value;
+				}
+			}
+#endif // WITH_METADATA
+  
+			if (TMap<FSoftObjectPath, UE::Serialization::Private::FImportTypeHierarchy> Types;
+				(bAll || bImportTypeHierarchies) && Reader.ReadImportTypeHierarchies(Types)) 
+			{
+				int32 Num = Types.Num();
+				FStructuredArchiveMap Map = Root.EnterMap(TEXT("ImportTypeHierarchies"), Num);
+				for (TPair<FSoftObjectPath, UE::Serialization::Private::FImportTypeHierarchy>& Pair : Types)
+				{
+					FString Name = Pair.Key.ToString();
+					Map.EnterElement(Name) << Pair.Value;
+				}
+			}
+
+			if (FWorldTileInfo WorldTileInfo; (bAll || bWorldTileInfo) && Reader.ReadWorldTileInfo(WorldTileInfo))
+			{
+				Root << SA_VALUE(TEXT("WorldTileInfo"), WorldTileInfo);
+			}
+
+			if (UE::FPackageTrailer Trailer; (bAll || bPackageTrailer) && Reader.ReadPackageTrailer(Trailer))
+			{
+				FStructuredArchiveRecord Record = Root.EnterRecord(TEXT("PackageTrailer"));
+				Trailer.ForEachPayload([&](const FIoHash& IoHash, uint64 CompressedSize, uint64 RawSize, EPayloadAccessMode AccessMode, UE::Virtualization::EPayloadFilterReason FilterFlags)
+				{
+					FString IoHashString = LexToString(IoHash);
+					Record << SA_VALUE(TEXT("IoHash"), IoHashString);
+					Record << SA_VALUE(TEXT("CompressedSize"), CompressedSize);
+					Record << SA_VALUE(TEXT("RawSize"), RawSize);
+					Record << SA_VALUE(TEXT("AccessMode"), AccessMode);
+					Record << SA_VALUE(TEXT("FilterFlags"), FilterFlags);
+				});
+			}
+
+			if (TArray<TTuple<FSoftObjectPath, FObjectDataResource>> DataResourceMap;
+				(bAll || bDataResources) && Reader.ReadDataResourceMap(DataResourceMap))
+			{
+				int32 Num = DataResourceMap.Num();
+				FStructuredArchiveArray Array = Root.EnterArray(TEXT("DataResourceMap"), Num);
+				for (TTuple<FSoftObjectPath, FObjectDataResource>& Pair : DataResourceMap)
+				{
+					FStructuredArchiveRecord Elem = Array.EnterElement().EnterRecord();
+					Elem << SA_VALUE(TEXT("Flags"), Pair.Value.Flags);
+					uint8 CookedIndex = Pair.Value.CookedIndex.GetValue();
+					Elem << SA_VALUE(TEXT("CookedIndex"), CookedIndex);
+					Elem << SA_VALUE(TEXT("SerialOffset"), Pair.Value.SerialOffset);
+					Elem << SA_VALUE(TEXT("DuplicateSerialOffset"), Pair.Value.DuplicateSerialOffset);
+					Elem << SA_VALUE(TEXT("SerialSize"), Pair.Value.SerialSize);
+					Elem << SA_VALUE(TEXT("RawSize"), Pair.Value.RawSize);
+					Elem << SA_VALUE(TEXT("ObjectPath"), Pair.Key);
+					Elem << SA_VALUE(TEXT("LegacyBulkDataFlags"), Pair.Value.LegacyBulkDataFlags);
+				}
+			}
 		}
 	}
 };
+
+FOutput CreateUnstructuredOutput()
+{
+	return FOutput{ TUniquePtr<FArchive>( new FArchiveStdOut ) };
+}
+
+FOutput CreateUnstructuredOutputFile(const TCHAR* OutputFilename)
+{
+	TUniquePtr<FArchive> Output(IFileManager::Get().CreateFileWriter(OutputFilename));
+	if (!Output.Get())
+	{
+		throw CLI::Error("FailedToOpenOutFile", "Failed to open output file", 1);
+	}
+	return FOutput{ MoveTemp(Output) };
+}
+
+FOutput CreateUnstructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
+{
+	IFileManager& FM = IFileManager::Get();
+	FString FilePath = FPaths::Combine(OutputDirectory, Filename);
+	if (!FM.MakeDirectory(*FPaths::GetPath(FilePath), true))
+	{
+		throw CLI::Error("FailedToCreateOutDirectory", "Failed to create output directory", 1);
+	}
+	TUniquePtr<FArchive> Output(FM.CreateFileWriter(*FilePath));
+	if (!Output.Get())
+	{
+		throw CLI::Error("FailedToOpenOutFile", "Failed to open output file", 1);
+	}
+	return FOutput{ MoveTemp(Output) };
+}
+
+FStructuredOutput::FStructuredOutput(FOutput InUnstructured)
+	: UnstructuredOutput(MoveTemp(InUnstructured))
+	, Formatter(MakeFormatter(GShared->bJSON, *UnstructuredOutput))
+	, Writer(GetFormatter())
+{
+}
+
+TUniquePtr<FStructuredOutput::FFormatter> FStructuredOutput::MakeFormatter(bool bJSON, FArchive& UnstructuredOutput)
+{
+	if (bJSON)
+	{
+		return MakeUnique<FFormatter>(TInPlaceType<FJsonArchiveOutputFormatter>{}, UnstructuredOutput);
+	}
+	return MakeUnique<FFormatter>(TInPlaceType<FTextOutputFormatter>{}, UnstructuredOutput);
+}
+
+FStructuredArchiveFormatter& FStructuredOutput::GetFormatter()
+{
+	return Visit([](auto& Inner) -> FStructuredArchiveFormatter&
+	{
+		return static_cast<FStructuredArchiveFormatter&>(Inner);
+	}, *Formatter);
+}
+
+void FStructuredOutput::SetAlignment(uint32 InAlignment)
+{
+	if (FTextOutputFormatter* Text = Formatter->TryGet<FTextOutputFormatter>())
+	{
+		Text->SetAlignment(InAlignment);
+	}
+}
+
+FStructuredOutput CreateStructuredOutput()
+{
+	return FStructuredOutput(CreateUnstructuredOutput());
+}
+FStructuredOutput CreateStructuredOutputFile(const TCHAR* OutputFilename)
+{
+	return FStructuredOutput(CreateUnstructuredOutputFile(OutputFilename));
+}
+
+FStructuredOutput CreateStructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
+{
+	return FStructuredOutput(CreateUnstructuredOutputInDirectory(OutputDirectory, Filename));
+}
 
 } // UE::PackageTool
 
@@ -1264,6 +1470,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		App.set_help_all_flag("--help,-h", "Expand all help");	
 
 		FSharedParameters Params(&App);
+		GShared = &Params;
 		FSubcommand_LicenseeVersionIsError LicenseeVersionIsError(Params, &App);
 		FSubcommand_PackageInfo PackageInfo(Params, &App);
 		for (FSubcommand* Sub = SubcommandList; Sub != nullptr; Sub = Sub->Next)
