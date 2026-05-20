@@ -146,63 +146,22 @@ static const uint EnabledIndirectLightingContributions = 15u;
 struct FPathState
 {                                   	// packed size
 	FRandomSequence RandSequence;   	//  8 bytes
-	float3 Radiance;                	// 12 bytes
-	float Alpha;                   		//  4 bytes
-	uint3 PackedDiffSpecColor;			// 12 bytes
-	uint2 PackedNormalRoughness;		//  8 bytes
 	FRayDesc Ray;                   	// 12+12 = 24 bytes (TMin/TMax do not need to be stored)
 	float3 PathThroughput;          	// 12 bytes
 	uint2 PackedRoughnessSigma;     	// 2 bytes // half precision (PathRoughness)
 	// 6 bytes // half precision  (SigmaT)
 	// 3 bits - packed in sign bits of SigmaT (FirstScatterType)
-	uint2 PackedScatterPhase;       	// 6 bytes // half precision (SigmaS)
-										// 2 bytes // phase g (could be quantized further)
 
 	// Temporary parameters not stored
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	float DepthZ;                   // Camera ray depth (don't need it otherwise)
+	float Alpha;
+    float3 DenoiserDiffuse;
+    float3 DenoiserSpecular;
+    float3 DenoiserNormal;
+    float DenoiserRoughness;
 	#endif
-
-	float3 GetDiffuseColor()
-	{
-		return float3(UnpackFloat2FromUInt(PackedDiffSpecColor.x),
-					  UnpackFloat2FromUInt(PackedDiffSpecColor.y).x);
-	}
-
-	float3 GetSpecularColor()
-	{
-		return float3(UnpackFloat2FromUInt(PackedDiffSpecColor.y).y,
-					  UnpackFloat2FromUInt(PackedDiffSpecColor.z));
-	}
-
-	float3 GetNormal()
-	{
-		return float3(UnpackFloat2FromUInt(PackedNormalRoughness.x),
-		              UnpackFloat2FromUInt(PackedNormalRoughness.y).x);
-	}
-
-	float GetRoughness()
-	{
-		return UnpackFloat2FromUInt(PackedNormalRoughness.y).y;
-	}
-
-	void SetDiffuseSpecularColor(float3 Diffuse, float3 Specular)
-	{
-		PackedDiffSpecColor.x = PackFloat2ToUInt(Diffuse.xy);
-		PackedDiffSpecColor.y = PackFloat2ToUInt(float2(Diffuse.z, Specular.x));
-		PackedDiffSpecColor.z = PackFloat2ToUInt(Specular.yz);
-	}
-
-	void SetNormal(float3 Normal)
-	{
-		PackedNormalRoughness.x = PackFloat2ToUInt(Normal.xy);
-		PackedNormalRoughness.y = PackFloat2ToUInt(float2(Normal.z, GetRoughness()));
-	}
-
-	void SetRoughness(float Roughness)
-	{
-		PackedNormalRoughness.y = PackFloat2ToUInt(float2(GetNormal().z, Roughness));
-	}
+	float3 Radiance;
 
 	uint GetFirstScatterType()
 	{
@@ -255,17 +214,6 @@ struct FPathState
 		PackedRoughnessSigma.x |= f32tof16(SigmaT.x) << 16;
 		PackedRoughnessSigma.y |= f32tof16(SigmaT.y);
 		PackedRoughnessSigma.y |= f32tof16(SigmaT.z) << 16;
-	}
-
-	float4 GetSigmaSAndPhase()
-	{
-		return float4(UnpackFloat2FromUInt(PackedScatterPhase.x), UnpackFloat2FromUInt(PackedScatterPhase.y));
-	}
-
-	void SetSigmaSAndPhase(float3 SigmaS, float PhaseG)
-	{
-		PackedScatterPhase.x = PackFloat2ToUInt(SigmaS.xy);
-		PackedScatterPhase.y = PackFloat2ToUInt(float2(SigmaS.z, PhaseG));
 	}
 
 	bool HasMadeContributionScatter()
@@ -381,31 +329,25 @@ struct FPathState
 		return Result;
 	}
 
-	void WritePixel(uint2 TextureIndex)
+	void AccumulatePixel(uint2 TextureIndex)
 	{
-		// Avoid reading the old pixel on the first sample on the off-chance there is a NaN/Inf pixel ...
-		float4 OldPixel    = SampleIndex > 0 ? RWSceneColor[TextureIndex] : 0;
-		float4 OldDiffuse  = SampleIndex > 0 ? RWSceneDiffuseColor[TextureIndex]   : 0;
-		float4 OldSpecular = SampleIndex > 0 ? RWSceneSpecularColor[TextureIndex]   : 0;
-		float4 OldNormal   = SampleIndex > 0 ? RWSceneNormal[TextureIndex]   : 0;
-		float OldRoughness = SampleIndex > 0 ? RWSceneRoughness[TextureIndex] : 0;
-#if CLAMP_PATH_INTENSITY
-        // Clamping is done with PreExposure folded in so that clamping is relative to current exposure level
+#if CLAMP_PATH_INTENSITY == 0
+        // when clamping is off, apply the PreExposure only once just before accumulation
+		Radiance *= View.PreExposure;
+#endif
+        // Only camera rays contribute to the alpha channel
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 		const float4 PixelValue = float4(Radiance, Alpha);
 #else
-        const float4 PixelValue = float4(Radiance * View.PreExposure, Alpha);
+        const float4 PixelValue = float4(Radiance, 0);
 #endif
-
-		const float3 Diffuse = GetDiffuseColor();
-		const float3 Specular = GetSpecularColor();
-		const float3 Normal = GetNormal();
-		const float Roughness = GetRoughness();
-
-		RWSceneColor[TextureIndex] = lerp(OldPixel, PixelValue, SampleBlendFactor);
-		RWSceneDiffuseColor[TextureIndex].xyz = lerp(OldDiffuse.xyz, Diffuse, SampleBlendFactor);
-		RWSceneSpecularColor[TextureIndex].xyz = lerp(OldSpecular.xyz, Specular, SampleBlendFactor);
-		RWSceneNormal[TextureIndex] = float4(lerp(OldNormal, float4(Normal.xyz, Roughness), SampleBlendFactor));
-		RWSceneRoughness[TextureIndex] = lerp(OldRoughness, Roughness, SampleBlendFactor);
+        RWSceneColor[TextureIndex]             += SampleBlendFactor * PixelValue;
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+        RWSceneDiffuseColor[TextureIndex]      += SampleBlendFactor * float4(DenoiserDiffuse, 0);
+        RWSceneSpecularColor[TextureIndex]     += SampleBlendFactor * float4(DenoiserSpecular, 0);
+        RWSceneNormal[TextureIndex]            += SampleBlendFactor * float4(DenoiserNormal, DenoiserRoughness);
+        RWSceneRoughness[TextureIndex]         += SampleBlendFactor * DenoiserRoughness;
+#endif
 	}
 
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
@@ -421,6 +363,7 @@ struct FPathState
     void AccumulateRadiance(float3 PathRadiance)
     {
 #if CLAMP_PATH_INTENSITY
+        // when clamping is on - fold in the PreExposure factor so that clamping can be performed relative to the current exposure level
         PathRadiance *= View.PreExposure;
     #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
         // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
@@ -662,7 +605,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
 			const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
 			PathState.DepthZ = dot(TranslatedWorldPos, ViewZ);
-			PathState.SetNormal(PackedPayload.UnpackWorldNormal());
+            PathState.DenoiserNormal += PackedPayload.UnpackWorldNormal();
 		}
 	#endif
 
@@ -678,7 +621,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			float DenoiserContrib = 1 - saturate((PathState.GetPathRoughness() - DenoiserMinRoughness) / (DenoiserMaxRoughness - DenoiserMinRoughness));
 			DenoiserContrib *= HitPayload.BSDFOpacity;
 			// TODO: track denoiser signal through reflections/refractions
-			if (DenoiserContrib > 0 && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA)
+    #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+			if (DenoiserContrib > 0)
 			{
 				float3 DenoiserThroughput = PathState.PathThroughput * DenoiserContrib;
 
@@ -712,16 +656,11 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 #endif
 
 				// Accumulate contributions to denoiser channels
-				float3 AccumDiffColor = PathState.GetDiffuseColor();
-				float3 AccumSpecColor = PathState.GetSpecularColor();
-				float AccumRoughness = PathState.GetRoughness();
-				AccumDiffColor += DenoiserThroughput * HitPayload.DiffuseColor;
-				AccumSpecColor += DenoiserThroughput * F * DenoiserRoughnessWeight;
-				AccumRoughness += NormThroughput * Roughness;
-				
-				PathState.SetDiffuseSpecularColor(AccumDiffColor, AccumSpecColor);
-				PathState.SetRoughness(AccumRoughness);
+				PathState.DenoiserDiffuse   += DenoiserThroughput * HitPayload.DiffuseColor;
+				PathState.DenoiserSpecular  += DenoiserThroughput * F * DenoiserRoughnessWeight;
+				PathState.DenoiserRoughness += NormThroughput * Roughness;
 			}
+    #endif // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 
 			float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
 			if (HitSample.Accept(SelectionWeight))
@@ -1637,17 +1576,12 @@ FPathState LoadPathStateData(uint Index)
 	FPathState Output = (FPathState)0;
 	Output.RandSequence.SampleIndex = Data.RandSeqSampleIndex;
 	Output.RandSequence.SampleSeed  = Data.RandSeqSampleSeed;
-	Output.Radiance = Data.Radiance;
-	Output.Alpha = Data.Alpha;
-	Output.PackedDiffSpecColor = Data.PackedDiffSpecColor;
-	Output.PackedNormalRoughness = Data.PackedNormalRoughness;
 	Output.Ray.Origin = Data.RayOrigin;
 	Output.Ray.Direction = Data.RayDirection;
 	Output.Ray.TMin = 0;
 	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
 	Output.PathThroughput = Data.PathThroughput;
 	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
-	Output.PackedScatterPhase = Data.PackedScatterPhase;
 	return Output;
 }
 #endif
@@ -1655,18 +1589,13 @@ FPathState LoadPathStateData(uint Index)
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 void StorePathStateData(FPathState PathState, uint Index)
 {
-	FPathTracingDebugPackedPathState Data;
+    FPathTracingDebugPackedPathState Data;
 	Data.RandSeqSampleIndex = PathState.RandSequence.SampleIndex;
 	Data.RandSeqSampleSeed  = PathState.RandSequence.SampleSeed;
-	Data.Radiance = PathState.Radiance;
-	Data.Alpha = PathState.Alpha;
-	Data.PackedDiffSpecColor = PathState.PackedDiffSpecColor;
-	Data.PackedNormalRoughness = PathState.PackedNormalRoughness;
 	Data.RayOrigin = PathState.Ray.Origin;
 	Data.RayDirection = PathState.Ray.Direction;
 	Data.PathThroughput = PathState.PathThroughput;
 	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
-	Data.PackedScatterPhase = PathState.PackedScatterPhase;
 	PathStateData[Index] = Data;
 }
 #endif
@@ -1691,6 +1620,27 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 #if PATH_TRACER_PRIMARY_RAYS
 
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+    if (SampleIndex == 0)
+    {
+        // first sample: clear pixels to 0
+        RWSceneColor[DispatchIdx] = 0;
+        RWSceneNormal[DispatchIdx] = 0;
+        RWSceneDiffuseColor[DispatchIdx] = 0;
+        RWSceneSpecularColor[DispatchIdx] = 0;
+        RWSceneRoughness[DispatchIdx] = 0;
+    }
+    else
+    {
+        // >1spp: scale down by sample blend factor to prepare for new samples
+        // Buffer *= (1 - SampleBlendFactor) (1 sub, 1 mul)
+        // Buffer -= Buffer * SampleBlendFactor (1 FMA)
+        RWSceneColor[DispatchIdx]         = mad(-SampleBlendFactor, RWSceneColor[DispatchIdx]        , RWSceneColor[DispatchIdx]        );
+        RWSceneNormal[DispatchIdx]        = mad(-SampleBlendFactor, RWSceneNormal[DispatchIdx]       , RWSceneNormal[DispatchIdx]       );
+        RWSceneDiffuseColor[DispatchIdx]  = mad(-SampleBlendFactor, RWSceneDiffuseColor[DispatchIdx] , RWSceneDiffuseColor[DispatchIdx] );
+        RWSceneSpecularColor[DispatchIdx] = mad(-SampleBlendFactor, RWSceneSpecularColor[DispatchIdx], RWSceneSpecularColor[DispatchIdx]);
+        RWSceneRoughness[DispatchIdx]     = mad(-SampleBlendFactor, RWSceneRoughness[DispatchIdx]    , RWSceneRoughness[DispatchIdx]    );
+    }
+    
 	const int FirstBounce = 0;
 	FPathState PathState = (FPathState) 0;
 	PathState.RandSequence = RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), SampleIndex, SamplesPerPixel);
@@ -1735,12 +1685,6 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 		NextActivePaths[PathStateIndex] = PathIndex;
 		StorePathStateData(PathState, (PathIndex & 65535) + DispatchDim.x * (PathIndex >> 16));
 	}
-	else
-	{
-		// nothing left to do
-		// Accumulate radiance and update pixel variance
-		PathState.WritePixel(TextureIndex);
-	}
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_TAIL
 	for (int Bounce = FirstBounce; Bounce <= MaxBounces; Bounce++)
 	{
@@ -1750,11 +1694,10 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 			break;
 		}
 	}
-	// Accumulate radiance and update pixel variance
 	const uint2 TextureIndex = uint2(PathIndex & 65535, PathIndex >> 16);
-	PathState.WritePixel(TextureIndex);
 #endif
-
+    // Accumulate radiance and denoiser contributions
+    PathState.AccumulatePixel(TextureIndex);
 #else
 	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 	// Write to output textures

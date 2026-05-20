@@ -70,32 +70,24 @@ struct FPathTracingPackedPathState
 {
 	uint      RandSeqSampleIndex;
 	uint      RandSeqSampleSeed;
-	float3    Radiance;
-	float     Alpha;
-	uint3     PackedAlbedoNormal;
 	float3    RayOrigin;
 	float3    RayDirection;
 	float3    PathThroughput;
 	uint2     PackedRoughnessSigma;
 	uint2     PackedScatterPhase;
 };
-HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 88, "Packed Path State size should be minimized");
+HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 60, "Packed Path State size should be minimized");
 
 struct FPathTracingDebugPackedPathState
 {
 	uint      RandSeqSampleIndex;
 	uint      RandSeqSampleSeed;
-	float3    Radiance;
-	float     Alpha;
-	uint3     PackedDiffSpecColor;
-	uint2     PackedNormalRoughness;
 	float3    RayOrigin;
 	float3    RayDirection;
 	float3    PathThroughput;
 	uint2     PackedRoughnessSigma;
-	uint2     PackedScatterPhase;
 };
-HLSL_STATIC_ASSERT(sizeof(FPathTracingDebugPackedPathState) == 96, "Packed Path State size should be minimized");
+HLSL_STATIC_ASSERT(sizeof(FPathTracingDebugPackedPathState) == 52, "Packed Path State size should be minimized");
 
 
 struct FRayTracingDecal

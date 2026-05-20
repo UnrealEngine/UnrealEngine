@@ -55,9 +55,6 @@ FPathState LoadPathStateData(uint Index)
 	FPathState Output = (FPathState)0;
 	Output.RandSequence.SampleIndex = Data.RandSeqSampleIndex;
 	Output.RandSequence.SampleSeed  = Data.RandSeqSampleSeed;
-	Output.Radiance = Data.Radiance;
-	Output.Alpha = Data.Alpha;
-	Output.PackedAlbedoNormal = Data.PackedAlbedoNormal;
 	Output.Ray.Origin = Data.RayOrigin;
 	Output.Ray.Direction = Data.RayDirection;
 	Output.Ray.TMin = 0;
@@ -75,9 +72,6 @@ void StorePathStateData(FPathState PathState, uint Index)
 	FPathTracingPackedPathState Data;
 	Data.RandSeqSampleIndex = PathState.RandSequence.SampleIndex;
 	Data.RandSeqSampleSeed  = PathState.RandSequence.SampleSeed;
-	Data.Radiance = PathState.Radiance;
-	Data.Alpha = PathState.Alpha;
-	Data.PackedAlbedoNormal = PathState.PackedAlbedoNormal;
 	Data.RayOrigin = PathState.Ray.Origin;
 	Data.RayDirection = PathState.Ray.Direction;
 	Data.PathThroughput = PathState.PathThroughput;
@@ -109,7 +103,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	uint PathIndex = DispatchIdx.x + 65536 * DispatchIdx.y;
-#if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+    #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
 	if (Iteration > 0)
 	{
 		if (LinearPixelIndex >= NumPathStates[0])
@@ -120,8 +114,35 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 		DispatchIdx = uint2(PathIndex & 65535, PathIndex >> 16);
 		LinearPixelIndex = DispatchIdx.x + ScanlineWidth * DispatchIdx.y;
 	}
-#endif
-	FPathState PathState = CreatePathState(ComputePixelIndex(DispatchIdx),  ComputeTextureIndex(DispatchIdx));
+    #endif
+    {
+        // We are starting a new sample - prepare the pixel
+        const uint2 TextureIndex = ComputeTextureIndex(DispatchIdx);
+        if (Iteration == 0)
+        {
+            // reset pixels to 0 (to avoid problems if a pixel was previously Inf or NaN)
+            RadianceTexture[TextureIndex] = 0;
+            AlbedoTexture[TextureIndex]   = 0;
+            NormalTexture[TextureIndex]   = 0;
+    #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+            VarianceTexture[TextureIndex] = 0;
+    #endif
+        }
+        else
+        {
+    #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+            float BlendFactor = 1.0 / (VarianceTexture[TextureIndex].z + 1);
+    #endif
+            // >1spp: scale down by sample blend factor to prepare for new samples
+            // Buffer *= (1 - SampleBlendFactor) (1 sub, 1 mul)
+            // Buffer -= Buffer * SampleBlendFactor (1 FMA)
+            RadianceTexture[TextureIndex] = mad(-BlendFactor, RadianceTexture[TextureIndex], RadianceTexture[TextureIndex]);
+            AlbedoTexture[TextureIndex]   = mad(-BlendFactor, AlbedoTexture[TextureIndex]  , AlbedoTexture[TextureIndex]  );
+            NormalTexture[TextureIndex]   = mad(-BlendFactor, NormalTexture[TextureIndex]  , NormalTexture[TextureIndex]  );
+        }
+
+    }
+	FPathState PathState = CreatePathState(ComputePixelIndex(DispatchIdx), ComputeTextureIndex(DispatchIdx));
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_INNER
 	// compare to number of active paths from the previous bounce
 	if (LinearPixelIndex >= NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * FirstBounce + 0])
@@ -135,6 +156,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 	const bool KeepGoing = PathTracingKernel(PathState, FirstBounce);
 	const uint2 TextureIndex = ComputeTextureIndex(uint2(PathIndex & 65535, PathIndex >> 16));
+    PathState.AccumulatePixel(TextureIndex);
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	{
 		// Camera ray must write depth right away because we don't want to have to carry DepthZ in the PackedPathState
@@ -152,8 +174,8 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	else
 	{
 		// nothing left to do
-		// Accumulate radiance and update pixel variance
-		PathState.WritePixel(TextureIndex);
+		// Make final adjustements to the pixel now that we know we have accumulated all the radiance for this pixel
+		PathState.FinalizePixel(TextureIndex);
 	}
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_TAIL
 	for (int Bounce = FirstBounce; Bounce <= MaxBounces; Bounce++)
@@ -167,6 +189,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 
 	// Accumulate radiance and update pixel variance
 	const uint2 TextureIndex = ComputeTextureIndex(uint2(PathIndex & 65535, PathIndex >> 16));
-	PathState.WritePixel(TextureIndex);
+	PathState.AccumulatePixel(TextureIndex);
+    PathState.FinalizePixel(TextureIndex);
 #endif
 }

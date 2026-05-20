@@ -41,7 +41,9 @@
 #endif
 
 
+#if PATH_TRACER_USE_ADAPTIVE_SAMPLING == 0
 float BlendFactor;
+#endif
 float BaseExposure;
 uint Iteration;
 uint TemporalSeed;
@@ -91,10 +93,6 @@ Buffer<float> StartingMediumData;
 struct FPathState
 {                                   // packed size
 	FRandomSequence RandSequence;   //  8 bytes
-	float3 Radiance;                // 12 bytes
-	float Alpha;                   //  4 bytes
-	uint3 PackedAlbedoNormal;       //  6 bytes // half precision (Albedo)
-	//  6 bytes // half precision (Normal)
 	FRayDesc Ray;                   // 12+12 = 24 bytes (TMin/TMax do not need to be stored)
 	float3 PathThroughput;          // 12 bytes
 	uint2 PackedRoughnessSigma;     // 2 bytes // half precision (PathRoughness)
@@ -107,29 +105,14 @@ struct FPathState
 	// Temporary parameters not stored
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	float DepthZ;                   // Camera ray depth (don't need it otherwise)
+	float Alpha;                   //  alpha channel (only accumulated for camera rays)
 #endif
 #if DEBUG_ENABLE && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	uint2 PixelCoord;               // Pixel index/coord
 #endif
-
-	float3 GetAlbedo()
-	{
-		return float3(UnpackFloat2FromUInt(PackedAlbedoNormal.x),
-		              UnpackFloat2FromUInt(PackedAlbedoNormal.y).x);
-	}
-
-	float3 GetNormal()
-	{
-		return float3(UnpackFloat2FromUInt(PackedAlbedoNormal.y).y,
-		              UnpackFloat2FromUInt(PackedAlbedoNormal.z));
-	}
-
-	void SetAlbedoNormal(float3 Albedo, float3 Normal)
-	{
-		PackedAlbedoNormal.x = PackFloat2ToUInt(Albedo.xy);
-		PackedAlbedoNormal.y = PackFloat2ToUInt(float2(Albedo.z, Normal.x));
-		PackedAlbedoNormal.z = PackFloat2ToUInt(Normal.yz);
-	}
+	float3 Radiance;
+    float3 DenoiserAlbedo;
+    float3 DenoiserNormal;
 
 	uint GetFirstScatterType()
 	{
@@ -308,33 +291,39 @@ struct FPathState
 		return Result;
 	}
 
-	void WritePixel(uint2 TextureIndex)
+	void AccumulatePixel(uint2 TextureIndex)
 	{
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+        // Adaptive sampling requires a variable BlendFactor based on the current sampling count for this pixels
 		float4 OldVariance = Iteration > 0 ? VarianceTexture[TextureIndex] : 0;
-		const float Blend = 1.0 / (OldVariance.z + 1);
-		const float PixelLum = Luminance(Radiance);
-		const float2 VarianceValue = float2(PixelLum, PixelLum * PixelLum);
-		VarianceTexture[TextureIndex] = float4(lerp(OldVariance.xy, VarianceValue, Blend), OldVariance.z + 1.0, 0.0);
-#else
-		// non-adaptive sampling, blend factor is constant for all pixels
-		const float Blend = BlendFactor;
+		const float BlendFactor = 1.0 / (OldVariance.z + 1);
+#endif
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+        const float Alpha = 0; // no contribution to alpha for non-camera rays
 #endif
 
-		// Avoid reading the old pixel on the first sample on the off-chance there is a NaN/Inf pixel ...
-		float4 OldPixel  = Iteration > 0 ? RadianceTexture[TextureIndex] : 0;
-		float4 OldAlbedo = Iteration > 0 ? AlbedoTexture[TextureIndex]   : 0;
-		float4 OldNormal = Iteration > 0 ? NormalTexture[TextureIndex]   : 0;
-
-		const float4 PixelValue = float4(Radiance, Alpha);
-
-		const float3 Albedo = GetAlbedo();
-		const float3 Normal = GetNormal();
-
-		RadianceTexture[TextureIndex] = lerp(OldPixel, PixelValue, Blend);
-		AlbedoTexture[TextureIndex].xyz = lerp(OldAlbedo.xyz, Albedo, Blend);
-		NormalTexture[TextureIndex].xyz = lerp(OldNormal.xyz,Normal.xyz, Blend);
+        RadianceTexture[TextureIndex] += BlendFactor * float4(Radiance, Alpha);
+		AlbedoTexture[TextureIndex]   += BlendFactor * float4(DenoiserAlbedo, 0);
+		NormalTexture[TextureIndex]   += BlendFactor * float4(DenoiserNormal, 0);
 	}
+
+    void FinalizePixel(uint2 TextureIndex)
+    {
+#if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+		float4 OldVariance = Iteration > 0 ? VarianceTexture[TextureIndex] : 0;
+		const float BlendFactor = 1.0 / (OldVariance.z + 1);
+        const float OldLum = OldVariance.x;
+        const float NewLum = Luminance(RadianceTexture[TextureIndex].xyz);
+
+        // figure out luminance^2 by working out how much was added between OldLum and NewLum
+        OldVariance.y *= (1 - BlendFactor); // Scale down old amount
+        // add Blend * Lum^2
+        OldVariance.y += Pow2(NewLum - (1 - BlendFactor) * OldLum) * (OldVariance.z + 1);
+		VarianceTexture[TextureIndex] = float4(NewLum, OldVariance.y, OldVariance.z + 1.0, 0.0);
+#else
+#endif
+
+    }
 
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	void WriteDepth(uint2 TextureIndex)
@@ -567,9 +556,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				float3 Contrib = PathThroughput * ScatterData.xyz;
 
 				// accumulate what the denoiser wants into albedo/normal (as long as the current path is rough enough)
-				float3 Albedo = PathState.GetAlbedo();
-				AccumulateAlbedo(ScatterData.xyz, PathThroughput, PathState.GetPathRoughness(), Albedo);
-				PathState.SetAlbedoNormal(Albedo, PathState.GetNormal());
+                AccumulateAlbedo(ScatterData.xyz, PathThroughput, PathState.GetPathRoughness(), PathState.DenoiserAlbedo);
 
 				float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
 				if (HitSample.Accept(SelectionWeight))
@@ -654,10 +641,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				CallShader(CloudCallableShaderId, CloudPayload);
 				PathState.RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
 				PathState.PathThroughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
-				PathState.SetAlbedoNormal(
-					PathState.GetAlbedo() + CloudPayload.GetVolumetricCallableShaderOutputAlbedo() * DenoiserAOVWeight(PathState.GetPathRoughness()),
-					PathState.GetNormal()
-				);
+                PathState.DenoiserAlbedo += CloudPayload.GetVolumetricCallableShaderOutputAlbedo() * DenoiserAOVWeight(PathState.GetPathRoughness());
 				HitSample = CloudPayload.GetVolumetricCallableShaderRISContext();
 				PathState.AccumulateRadiance(CloudPayload.GetVolumetricCallableShaderOutputRadiance());
 			#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
@@ -742,9 +726,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							{
 								float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, SigmaT);
 								// accumulate a signal for the denoiser
-								float3 Albedo = PathState.GetAlbedo();
-								AccumulateAlbedo(SigmaS, PathThroughput, PathState.GetPathRoughness(), Albedo);
-								PathState.SetAlbedoNormal(Albedo, PathState.GetNormal());
+								AccumulateAlbedo(SigmaS, PathThroughput, PathState.GetPathRoughness(), PathState.DenoiserAlbedo);
 								float3 Contrib = PathThroughput * SigmaS;
 								float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
 								if (HitSample.Accept(SelectionWeight))
@@ -846,10 +828,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			float3 Contrib = PathState.PathThroughput * EstimateMaterialAlbedo(HitPayload);
 
 			// accumulate what the denoiser wants into albedo/normal (as long as the current path is rough enough)
-			float3 Albedo = PathState.GetAlbedo();
-			float3 Normal = PathState.GetNormal();
-			AccumulateAlbedoNormal(HitPayload, PathState.PathThroughput, PathState.GetPathRoughness(), Albedo, Normal);
-			PathState.SetAlbedoNormal(Albedo, Normal);
+			AccumulateAlbedoNormal(HitPayload, PathState.PathThroughput, PathState.GetPathRoughness(), PathState.DenoiserAlbedo, PathState.DenoiserNormal);
 
 			float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
 			if (HitSample.Accept(SelectionWeight))
@@ -1399,7 +1378,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 			float Fresnel = FresnelReflectance(CosTheta, 1.0 / 1.4);
 			if (RandSample.x < Fresnel)
 			{
-				// internal reflection occured -- reflect and keep tracing
+				// internal reflection occurred -- reflect and keep tracing
 				// NOTE: weight and probability cancel out, so no throughput adjustment is needed
 				Ray.Origin += ProbeResult.HitT * Ray.Direction;
 				Ray.Direction = reflect(Ray.Direction, WorldNormal);
