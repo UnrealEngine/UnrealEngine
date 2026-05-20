@@ -646,16 +646,37 @@ void FEditorModeTools::ExitAllModesPendingDeactivate()
 {
 	bIsExitingModesDuringTick = true;
 
-	// Make a copy so we can modify the pending deactivate modes map during ExitMode
-	TMap<FEditorModeID, UEdMode*> PendingDeactivateModesCopy(ObjectPtrDecay(PendingDeactivateModes));
-	for (auto& Pair : PendingDeactivateModesCopy)
+	// Loop so that exiting one mode can queue the exit of another and have that be processed in the same frame.
+	constexpr int32 MaxCycles = 32; 
+	int32 RemainingCycles = MaxCycles;
+	while (PendingDeactivateModes.Num() && RemainingCycles > 0)
 	{
-		ExitMode(Pair.Value);
+		// Make a copy so we can modify the pending deactivate modes map during ExitMode
+		TMap<FEditorModeID, UEdMode*> PendingDeactivateModesCopy(ObjectPtrDecay(PendingDeactivateModes));
+		for (auto& Pair : PendingDeactivateModesCopy)
+		{
+			ExitMode(Pair.Value);
+			PendingDeactivateModes.Remove(Pair.Key);
+		}
+		
+		--RemainingCycles;
 	}
 
 	bIsExitingModesDuringTick = false;
 
-	check(PendingDeactivateModes.Num() == 0);
+	if (PendingDeactivateModes.Num() > 0)
+	{
+		UE_LOGF(LogEditorModes, Error, "Flushing PendingDeactivateModes had %i items in the list after %i cycles. There may be a loop where modes remove each other.", PendingDeactivateModes.Num(), MaxCycles);
+		for (const auto& Pair : PendingDeactivateModes)
+		{
+			FString ObjectName;
+			if (Pair.Value)
+			{
+				Pair.Value->GetName(ObjectName);
+			}
+			UE_LOGF(LogEditorModes, Log, "  Mode Id: %ls; Mode: %ls", *Pair.Key.ToString(), *ObjectName);
+		}
+	}
 }
 
 void FEditorModeTools::SetPivotLocation( const FVector& Location, const bool bIncGridBase )
