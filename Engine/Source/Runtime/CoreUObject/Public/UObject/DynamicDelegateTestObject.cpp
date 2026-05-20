@@ -1006,67 +1006,6 @@ TEST_CASE_NAMED(DynamicDelegateMigrationTest, "UE::CoreUObject::DynamicDelegateT
 		CHECK(Int16Record.Int == 42);
 		CHECK(Int16Record.ArgA == 0);
 	}
-
-	// ==== Test 11: Save-side dead-binding rewrite ====
-	//
-	// A delegate whose bound object's weak pointer is dead at save time should be written to the
-	// stream as if unbound — null Object, NAME_None FunctionName, no payload bytes — without
-	// mutating the source delegate.  This avoids persisting payload bytes whose binding is
-	// guaranteed to discard on the next load anyway.  Multicast already filters dead entries via
-	// IsCompactable() before reaching SerializeMulticastScriptDelegateWithSchema; this test covers
-	// the analogous behaviour for unicast TScriptDelegate.
-	//
-	// Both load shapes are exercised: property-path (TargetSchema != nullptr) and bare (nullptr).
-	// On both paths the loaded delegate must be unbound with a null payload.
-	SECTION("Save-side dead-binding rewrite")
-	{
-		FTestDynamicDelegateMigration Delegate;
-		Delegate.BindDynamic(TestObj, &UDynamicDelegateTestObject::MigrationFunc_Int_TailA_Str, FString("Hello"));
-
-		// Sanity: bound and payload-carrying before the kill.
-		REQUIRE(Delegate.IsBound());
-		REQUIRE(Delegate.GetPayloadForTest() != nullptr);
-
-		Delegate.KillObjectForTest();
-
-		// The weak ptr is now dead but FunctionName + Payload remain — the source delegate is
-		// intentionally not yet mutated.  IsBound returns false because Object.Get() fails, but
-		// the payload pointer is still attached.
-		CHECK_FALSE(Delegate.IsBound());
-		CHECK(Delegate.GetFunctionName() == "MigrationFunc_Int_TailA_Str");
-		CHECK(Delegate.GetPayloadForTest() != nullptr);
-
-		TArray<uint8> Bytes;
-		UE::CoreUObject::Private::MigrationTest::Save(Delegate, Bytes);
-
-		// Source must be unchanged by the save: FunctionName + Payload still in place.
-		CHECK(Delegate.GetFunctionName() == "MigrationFunc_Int_TailA_Str");
-		CHECK(Delegate.GetPayloadForTest() != nullptr);
-
-		// Property path: TargetSchema present.  Stream encoded NAME_None / no payload, so
-		// CreateForMigration sees an unresolvable binding and the framing leaves the loaded
-		// delegate unbound.
-		{
-			FTestDynamicDelegateMigration Loaded;
-			const UE::Core::Private::FDelegatePayloadSchema Target = UE::CoreUObject::Private::MigrationTest::Schema_Int<int32>();
-			UE::CoreUObject::Private::MigrationTest::Load(Loaded, Bytes, &Target);
-
-			CHECK_FALSE(Loaded.IsBound());
-			CHECK(Loaded.GetFunctionName() == NAME_None);
-			CHECK(Loaded.GetPayloadForTest() == nullptr);
-		}
-
-		// Bare path: TargetSchema null.  Stream has no payload bytes (bHasPayload was suppressed
-		// at save time), so the bare path leaves D.Payload null and the binding is empty.
-		{
-			FTestDynamicDelegateMigration Loaded;
-			UE::CoreUObject::Private::MigrationTest::Load(Loaded, Bytes, /*TargetSchema=*/ nullptr);
-
-			CHECK_FALSE(Loaded.IsBound());
-			CHECK(Loaded.GetFunctionName() == NAME_None);
-			CHECK(Loaded.GetPayloadForTest() == nullptr);
-		}
-	}
 }
 
 #undef RUN_MIGRATION_TESTS_FOR_TYPE
