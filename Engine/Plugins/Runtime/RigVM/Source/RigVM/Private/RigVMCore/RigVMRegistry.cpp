@@ -904,6 +904,20 @@ void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData,
 		const TRigVMTypeIndexTriple TypeIndices = *TypeIndicesPtr;
 		SoftObjectPathToTypeIndex.Remove(OldPath);
 		SoftObjectPathToTypeIndex.Add(InAssetData.ToSoftObjectPath()) = TypeIndices;
+
+		for (auto Iter = StaleTypeStringToSoftObjectPath.CreateIterator(); Iter; ++Iter)
+		{
+			if (Iter->Value == OldPath)
+			{
+				Iter.RemoveCurrent();
+			}
+		}
+
+		const TRigVMTypeIndex BaseTypeIndex = TypeIndices.Get<0>();
+		if (Types.IsValidIndex(BaseTypeIndex))
+		{
+			StaleTypeStringToSoftObjectPath.Add(Types[BaseTypeIndex].Type.CPPType) = InAssetData.ToSoftObjectPath();
+		}
 	}
 }
 
@@ -1895,6 +1909,35 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 					}
 				}
 			}
+			if (Result == INDEX_NONE) // When UserDefined enums are renamed our types only save a stale string, search that
+			{
+				FRigVMPropertyDescription CPPTypeDesc;
+				CPPTypeDesc.CPPType = InCPPType;
+				{
+					FString PeelView = InCPPType;
+					while (RigVMTypeUtils::IsArrayType(PeelView))
+					{
+						// Don't add unique, intended to support nested TArrays
+						CPPTypeDesc.Containers.Add(EPinContainerType::Array);
+						PeelView = RigVMTypeUtils::BaseTypeFromArrayType(PeelView);
+					}
+				}
+				
+				// Note: TailCPP means no TArray<T> in type name
+				if (const FSoftObjectPath* OldObjectTypePath = StaleTypeStringToSoftObjectPath.Find(FName(*CPPTypeDesc.GetTailCPPType())))
+				{
+					if (const TRigVMTypeIndexTriple* SoftPathIndex = SoftObjectPathToTypeIndex.Find(*OldObjectTypePath))
+					{
+						switch (CPPTypeDesc.Containers.Num())
+						{
+							case 0: Result = SoftPathIndex->Get<0>(); break;
+							case 1: Result = SoftPathIndex->Get<1>(); break;
+							case 2: Result = SoftPathIndex->Get<2>(); break;
+							default: break; // unsupported array depth
+						}
+					}
+				}
+			}
 			if (Result == INDEX_NONE) // else a full scan
 			{
 				// we may need to update the types again to registry potentially
@@ -2398,6 +2441,8 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 						bWasMerged = true;
 					}
 				}
+
+				check(Functions[Function.Index].PermutationIndex != INDEX_NONE);
 
 				if (!bWasMerged)
 				{

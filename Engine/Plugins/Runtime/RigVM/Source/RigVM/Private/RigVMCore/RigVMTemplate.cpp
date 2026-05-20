@@ -1825,6 +1825,8 @@ const FRigVMFunction* FRigVMTemplate::GetOrCreatePermutation_NoLock(int32 InInde
 			InRegistry->Functions[FunctionIndex].OwnerRegistry = InRegistry.GetRegistry();
 			InRegistry->FunctionNameToIndex.Add(*PermutationName, FunctionIndex);
 
+			check(InRegistry->Functions[FunctionIndex].PermutationIndex != INDEX_NONE);
+
 			TArray<FRigVMFunction> Predicates = Factory->CreateDispatchPredicates_NoLock(Types, InRegistry);
 			InRegistry->StructNameToPredicates.Add(*PermutationName, MoveTemp(Predicates));
 
@@ -2564,19 +2566,26 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 			}
 			ValidFunctionIndices.Add(FunctionIndex);
 
+			// Use func get args as it lazily updates arg names & we need precise results for type / permutation index
+			const FRigVMFunction& Function = OwnerRegistry->Functions[FunctionIndex];
+			TArray<TRigVMTypeIndex> FunctionTypeIndices;
+			Function.GetArgumentTypeIndices_NoLock(InRegistry, FunctionTypeIndices);
+
 			FRigVMTemplateTypeMap Types;
-			Types.Reserve(OwnerRegistry->Functions[FunctionIndex].Arguments.Num());
-			for(const FRigVMFunctionArgument& Argument : OwnerRegistry->Functions[FunctionIndex].Arguments)
+			Types.Reserve(FunctionTypeIndices.Num());
+			for(int32 ArgumentIndex = 0; ArgumentIndex < FunctionTypeIndices.Num(); ArgumentIndex++)
 			{
-				const TRigVMTypeIndex TypeIndex = OwnerRegistry->GetTypeIndexFromCPPType_NoLock(Argument.Type);
+				const TRigVMTypeIndex TypeIndex = FunctionTypeIndices[ArgumentIndex];
 				check(TypeIndex != INDEX_NONE);
-				Types.Add(Argument.Name, TypeIndex);
+				Types.Add(Function.Arguments[ArgumentIndex].Name, TypeIndex);
 			}
 			
 			const int32 NewPermutationIndex = FindPermutation_NoLock(Types, InRegistry);
 			if(NewPermutationIndex != PermutationIndex)
 			{
 				OwnerRegistry->Functions[FunctionIndex].PermutationIndex = NewPermutationIndex;
+				check(OwnerRegistry->Functions[FunctionIndex].PermutationIndex != INDEX_NONE);
+
 				bHasChangedPermutations = true;
 			}
 		}

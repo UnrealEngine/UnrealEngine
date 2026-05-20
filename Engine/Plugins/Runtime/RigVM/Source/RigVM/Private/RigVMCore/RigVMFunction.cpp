@@ -177,10 +177,11 @@ void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegis
 	{
 		const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
 			
+		// Populated in RigVMRegistry.cpp, updates in RigVMTemplate.cpp
 		check(PermutationIndex != INDEX_NONE);
 		check(PermutationIndex == Template->FindPermutation_NoLock(this, InRegistry));
 
-		for(const FRigVMFunctionArgument& FunctionArgument : Arguments)
+		for(FRigVMFunctionArgument& FunctionArgument : Arguments)
 		{
 			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FunctionArgument.Type);
 			
@@ -192,13 +193,26 @@ void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegis
 					TypeIndex = TemplateArgument->GetTypeIndex_NoLock(PermutationIndex, InRegistry);
 				}
 			}
+
 #if WITH_EDITOR
 			if(TypeIndex != INDEX_NONE)
 			{
-				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypeIndex); 
-				check(FunctionArgument.Type == Type.CPPType.ToString());
+				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypeIndex);
+
+				// Lazily update function arg types on get to match the registry (UserDefinedEnums / similar types can change strings).
+				if(!Type.CPPType.IsNone())
+				{
+					const FString CurrentCPPType = Type.CPPType.ToString();
+					if(FunctionArgument.Type == nullptr || CurrentCPPType != FunctionArgument.Type)
+					{
+						FunctionArgument.TypeString = MakeShared<FString>(CurrentCPPType);
+						FunctionArgument.Type = **FunctionArgument.TypeString;
+					}
+
+					check(FunctionArgument.Type == CurrentCPPType);
+				}
 			}
-#endif 
+#endif
 			OutTypeIndices.Add(TypeIndex);
 		}
 	}

@@ -492,6 +492,10 @@ protected:
 	// When that happens, it won't be safe to reload deleted assets so only type names are reliable
 	TMap<FSoftObjectPath, TRigVMTypeIndexTriple> SoftObjectPathToTypeIndex;
 	
+	// Reverse map to associate a stale RigVM type string to a soft object path.
+	// We can't just store the index that would be stale at lookup. IE: Population -> rename (stale) -> lookup.
+	TMap<FName, FSoftObjectPath> StaleTypeStringToSoftObjectPath;
+
 	// All allowed classes
 	TSet<TObjectPtr<const UClass>> AllowedClasses;
 

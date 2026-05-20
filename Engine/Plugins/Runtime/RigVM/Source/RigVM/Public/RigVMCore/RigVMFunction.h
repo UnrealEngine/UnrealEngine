@@ -151,7 +151,7 @@ struct FRigVMFunction
 	int32 Index;
 	int32 TemplateIndex;
 	int32 PermutationIndex;
-	TArray<FRigVMFunctionArgument> Arguments;
+	mutable TArray<FRigVMFunctionArgument> Arguments;
 	mutable TArray<TRigVMTypeIndex> ArgumentTypeIndices;
 	mutable TArray<FName> ArgumentNames;
 
