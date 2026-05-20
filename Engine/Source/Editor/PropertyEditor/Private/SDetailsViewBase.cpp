@@ -24,6 +24,9 @@
 #include "PropertyPermissionList.h"
 #include "ScopedTransaction.h"
 #include "SDetailNameArea.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 
 static FString DetailPropertyExpansion = TEXT("DetailPropertyExpansion");
@@ -68,6 +71,14 @@ SDetailsViewBase::SDetailsViewBase() :
 	, bPendingCleanupTimerSet(false)
 	, bRunningDeferredActions(false)
 {
+
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		ScopeRow = Storage->AddScopeRow(TEXT("DetailsViewBase"));
+		Storage->SetParentScope(ScopeRow, Scope::GetCurrentScope());
+	}
+	
 	UDetailsConfig::Initialize();
 	UDetailsConfig::Get()->LoadEditorConfig();
 
@@ -1309,6 +1320,8 @@ void SDetailsViewBase::HandlePendingRefreshTimer()
 void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsViewBase::Tick);
+	
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScope(ScopeRow);
 
 	HandlePendingCleanup();
 

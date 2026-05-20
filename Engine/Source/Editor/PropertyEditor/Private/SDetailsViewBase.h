@@ -20,6 +20,7 @@
 #include "PropertyPath.h"
 #include "PropertyRowGenerator.h"
 #include "StringPrefixTree.h"
+#include "DataStorage/Handles.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
@@ -627,4 +628,6 @@ protected:
 	
 	/** Internal details commands */
 	TSharedPtr<FUICommandList> InternalCommands;
+	
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 };
