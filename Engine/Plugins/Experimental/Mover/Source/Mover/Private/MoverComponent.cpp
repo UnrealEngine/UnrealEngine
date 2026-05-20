@@ -511,6 +511,12 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 	{
 		Modifier->OnEnd(MoverComp, TimeStep, SyncState, AuxState);
 	}
+
+	// Emit events when movement mode changes
+	if (CachedSyncState.MovementMode != SyncState.MovementMode)
+	{
+		OnMovementModeChanged.Broadcast(CachedSyncState.MovementMode, SyncState.MovementMode);
+	}
 }
 
 
