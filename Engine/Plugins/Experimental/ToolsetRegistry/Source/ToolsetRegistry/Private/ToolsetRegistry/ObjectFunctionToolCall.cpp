@@ -381,10 +381,24 @@ namespace UE::ToolsetRegistry
 		FFrame StackFrame(LiveInstance, LiveFunction, FrameMemory, nullptr,
 			LiveFunction->ChildProperties);
 
-		// Copy the function input params memory into the function's frame memory.
-		if (FrameMemory &&
-			!ToolsetJson::JsonDataToStruct(
-				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory))
+		// Convert JSON params into the function's frame memory. FrameMemory is null for
+		// zero-parameter functions; with nothing to convert we shortcut to success.
+		const bool bJsonConversionOk = !FrameMemory ||
+			ToolsetJson::JsonDataToStruct(
+				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory);
+
+		// Prefer the converter-raised script error (specific, e.g. "X is not a valid Y for
+		// property 'Z'") over the generic conversion-failure path below. Param converters
+		// raise via RaiseScriptError before returning false, so the exception handler holds
+		// the actionable message whenever bJsonConversionOk is false.
+		if (ExceptionHandler && !ExceptionHandler->GetException().IsEmpty())
+		{
+			FString ErrorMessage = ExceptionHandler->GetException();
+			return FJsonValueOrErrorFuture::MakeError(
+					FString::Printf(TEXT("Parameter error: %s."), *ErrorMessage));
+		}
+
+		if (!bJsonConversionOk)
 		{
 			// Caller error. Ill-formed incoming function input params JSON.
 			return FJsonValueOrErrorFuture::MakeError(FString::Printf(TEXT(
@@ -396,15 +410,6 @@ namespace UE::ToolsetRegistry
 				"%s"),
 				*FunctionName,
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
-		}
-
-		// If there were errors raised in converting JSON params, return with error without invoking the
-		// function.
-		if (ExceptionHandler && !ExceptionHandler->GetException().IsEmpty())
-		{
-			FString ErrorMessage = ExceptionHandler->GetException();
-			return FJsonValueOrErrorFuture::MakeError(
-					FString::Printf(TEXT("Parameter error: %s."), *ErrorMessage));
 		}
 
 		// In case this is a Blueprint function that has a world context object parameter,

@@ -60,13 +60,25 @@ public:
 
 	/*
 	 * Sets the values of specific properties in an Object.
+	 *
+	 * Partial-write semantics: writes are NOT transactional. Sibling properties whose JSON
+	 * resolves cleanly are committed even when other properties (or other JSON keys within
+	 * a nested struct) fail. A false return value means at least one property could not be
+	 * set; it does not mean the object is unchanged. Callers that need all-or-nothing
+	 * semantics should wrap the call in a transaction and roll back on failure.
+	 *
+	 * Example: passing {"name": "ok", "doesNotExist": 0} into a struct returns false, raises
+	 * a script error naming "doesNotExist", AND leaves "name" set to "ok". Same applies to
+	 * unknown keys inside nested structs, which surface via the same error path.
+	 *
 	 * @param Object The object to modify.
 	 * @param PropertiesJson The property names and values in a JSON formatted string.
 	 * @param BypassContainerCheck When Yes, container-size change detection is skipped and
 	 *        every property emits a plain ValueSet. Only use this when you know your object
 	 *        can handle top-level ValueSet changes instead of expecting individual
 	 *        ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
-	 * @return True if all properties could be set.
+	 * @return True if every property was set successfully. False indicates at least one
+	 *         failure; the object may already contain partial writes from sibling properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,

@@ -171,8 +171,11 @@ void FToolsetLibrarySpec::Define()
 			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
 			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 			JsonObject->SetStringField(TEXT("structProperty"), TEXT("not-a-vector"));
-			AddExpectedError(TEXT("Unable to import JSON string into Vector property StructProperty"),
-				EAutomationExpectedErrorFlags::Contains, 1);
+			// ToolsetJson now wraps the FJsonObjectConverter calls in a LogJson verbosity
+			// override, so the generic "Unable to import" log no longer fires when a
+			// converter fails. The only user-visible signal for this case is now the
+			// top-level "could not be set" script error and the false return value -
+			// both are asserted below.
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn(
 				[&]()
@@ -182,6 +185,8 @@ void FToolsetLibrarySpec::Define()
 				});
 			TestEqual("Property not modified", TestObject->StructProperty, FVector::ZeroVector);
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+			TestTrue(TEXT("Error mentions the failing property"),
+				ExceptionHandler.GetException().Contains(TEXT("structProperty")));
 		});
 
 		It(TEXT("returns false when setting instance-only properties on templates."), [this]()
@@ -192,6 +197,260 @@ void FToolsetLibrarySpec::Define()
 			JsonObject->SetBoolField(TEXT("instanceOnlyProperty"), true);
 			TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, JsonToString(JsonObject.ToSharedRef())));
 			TestFalse("Property not modified", TestObject->InstanceOnlyProperty);
+		});
+
+		// ---------------------------------------------------------------------
+		// Nested struct key validation: ImportStructFieldsWithNotify previously
+		// `continue`d past unknown JSON keys, causing typos like "shake_class" vs
+		// "ShakeClass" to silently succeed. The fix accumulates unmatched keys
+		// in FPropertyImportContext::OutUnmatchedKeys and surfaces them through
+		// the same InaccessibleProperties error path as top-level mismatches.
+		// ---------------------------------------------------------------------
+
+		It(TEXT("returns false and reports nested unknown keys when struct contains a misspelled field."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("original");
+
+			// "name" matches FToolsetLibraryTestStruct::Name; "doesNotExist" is bogus.
+			// At least one matching field is required for ImportStructFieldsWithNotify to
+			// descend (otherwise the struct falls through to ValueSet as a custom-format opt-in).
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("name"), TEXT("updated"));
+			Inner->SetStringField(TEXT("doesNotExist"), TEXT("ignored"));
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			AddExpectedErrorPlain(TEXT("structProp.doesNotExist"),
+				EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Raised error mentions nested key"),
+				ExceptionHandler.GetException().Contains(TEXT("structProp.doesNotExist")));
+			// Matching field still applied — partial-update semantics, with the
+			// failure reported via the bool return so callers can react.
+			TestEqual(TEXT("Matching field applied"), Obj->StructProp.Name, FString(TEXT("updated")));
+		});
+
+		It(TEXT("returns true when struct contains only known fields."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("name"), TEXT("new name"));
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			TestTrue(TEXT("Set succeeded"),
+				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			TestEqual(TEXT("Name set"), Obj->StructProp.Name, FString(TEXT("new name")));
+		});
+
+		It(TEXT("reports multiple unknown keys within the same nested struct."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			// "name" matches; "bogusOne" and "bogusTwo" do not.
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("name"), TEXT("ok"));
+			Inner->SetStringField(TEXT("bogusOne"), TEXT("nope"));
+			Inner->SetStringField(TEXT("bogusTwo"), TEXT("nope"));
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			AddExpectedErrorPlain(TEXT("StructProp.bogusOne"),
+				EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Error mentions first unknown key"),
+				ExceptionHandler.GetException().Contains(TEXT("StructProp.bogusOne")));
+			TestTrue(TEXT("Error mentions second unknown key"),
+				ExceptionHandler.GetException().Contains(TEXT("StructProp.bogusTwo")));
+			TestEqual(TEXT("Matching field still applied"),
+				Obj->StructProp.Name, FString(TEXT("ok")));
+		});
+
+		It(TEXT("reports unknown keys with array element index in the dotted path."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->OuterArray.AddDefaulted();
+			Obj->OuterArray[0].InnerItems = {1, 2, 3};
+
+			// Same array length so element-recursion path runs (no size change); element [0]
+			// is a struct whose JSON contains both a matching key and an unknown key.
+			TSharedPtr<FJsonObject> ElemJson = MakeShared<FJsonObject>();
+			ElemJson->SetArrayField(TEXT("innerItems"), TArray<TSharedPtr<FJsonValue>>{
+				MakeShared<FJsonValueNumber>(1), MakeShared<FJsonValueNumber>(2),
+				MakeShared<FJsonValueNumber>(3) });
+			ElemJson->SetStringField(TEXT("notARealField"), TEXT("ignored"));
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("outerArray"),
+				TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueObject>(ElemJson) });
+
+			AddExpectedErrorPlain(TEXT("OuterArray[0].notARealField"),
+				EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Dotted path includes container index"),
+				ExceptionHandler.GetException().Contains(TEXT("OuterArray[0].notARealField")));
+		});
+
+		It(TEXT("reports unknown keys inside map value structs."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FToolsetLibraryInnerStruct Existing;
+			Existing.InnerItems = {1, 2, 3};
+			Obj->StructMap.Add(TEXT("A"), Existing);
+
+			// Keep key "A" with unchanged InnerItems so we go through the element-recursion
+			// path rather than triggering an ambiguous mixed-change rejection.
+			TSharedPtr<FJsonObject> ValueJson = MakeShared<FJsonObject>();
+			ValueJson->SetArrayField(TEXT("innerItems"), TArray<TSharedPtr<FJsonValue>>{
+				MakeShared<FJsonValueNumber>(1), MakeShared<FJsonValueNumber>(2),
+				MakeShared<FJsonValueNumber>(3) });
+			ValueJson->SetStringField(TEXT("misspelled"), TEXT("ignored"));
+
+			TSharedPtr<FJsonObject> MapJson = MakeShared<FJsonObject>();
+			MapJson->SetObjectField(TEXT("A"), ValueJson);
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structMap"), MapJson);
+
+			// Tightened assertion: verify the full dotted path "StructMap[A].misspelled"
+			// — not just that StructMap and misspelled appear somewhere. The map key "A"
+			// must surface between brackets (M1 fix); a bare logical iteration index would
+			// have been meaningless to the caller.
+			AddExpectedErrorPlain(TEXT("StructMap[A].misspelled"),
+				EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Dotted path includes map key in brackets and the unmatched key"),
+				ExceptionHandler.GetException().Contains(TEXT("StructMap[A].misspelled")));
+		});
+
+		It(TEXT("reports unknown keys two levels deep with full dotted path."), [this]()
+		{
+			// Verify the path builder accumulates correctly across two struct descents:
+			// path should be "NestedStruct.Inner.bogusKey", not "Inner.bogusKey" or
+			// "NestedStruct.bogusKey". Also verifies that field names appearing at multiple
+			// levels ("name" exists on both outer and inner) don't collide in the path.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TSharedPtr<FJsonObject> InnerJson = MakeShared<FJsonObject>();
+			InnerJson->SetStringField(TEXT("name"), TEXT("inner name"));
+			InnerJson->SetStringField(TEXT("bogusKey"), TEXT("nope"));
+
+			TSharedPtr<FJsonObject> OuterJson = MakeShared<FJsonObject>();
+			OuterJson->SetStringField(TEXT("name"), TEXT("outer name"));
+			OuterJson->SetObjectField(TEXT("inner"), InnerJson);
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("nestedStruct"), OuterJson);
+
+			AddExpectedErrorPlain(TEXT("NestedStruct.Inner.bogusKey"),
+				EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Full dotted path"),
+				ExceptionHandler.GetException().Contains(TEXT("NestedStruct.Inner.bogusKey")));
+			TestEqual(TEXT("Outer name applied"),
+				Obj->NestedStruct.Name, FString(TEXT("outer name")));
+			TestEqual(TEXT("Inner name applied"),
+				Obj->NestedStruct.Inner.Name, FString(TEXT("inner name")));
+		});
+
+		It(TEXT("does not leak the GConverterRejectedInput thread-local across calls."), [this]()
+		{
+			// Direct exercise of the FRejectionScope RAII guard: a call that triggers our
+			// ReferenceConverter to reject (sets GConverterRejectedInput=true mid-call, which
+			// the outer wrapper reads, then the RAII dtor must restore the saved prior value
+			// — otherwise the next call's wrapper would observe a stale true and incorrectly
+			// fail valid input). Sequence: reject → accept → reject.
+			UToolsetContainerTestObject* ObjA = NewObject<UToolsetContainerTestObject>();
+			UToolsetContainerTestObject* ObjB = NewObject<UToolsetContainerTestObject>();
+
+			// Bad: a bare UObject reference path that doesn't resolve to anything. Goes through
+			// ReferenceConverter's "Object is not valid" rejection branch, which raises a script
+			// error and returns false — translating into GConverterRejectedInput = true inside
+			// our CustomImport callback.
+			TSharedPtr<FJsonObject> BadRef = MakeShared<FJsonObject>();
+			BadRef->SetStringField(TEXT("refPath"), TEXT("/Game/NotAValid.Class"));
+			TSharedPtr<FJsonObject> BadRoot = MakeShared<FJsonObject>();
+			BadRoot->SetObjectField(TEXT("refObj"), BadRef);
+
+			// Good: a path that resolves to an actual UObject (any loaded UClass works since
+			// UClass IS-A UObject and the property has no specific subclass constraint).
+			TSharedPtr<FJsonObject> GoodRef = MakeShared<FJsonObject>();
+			GoodRef->SetStringField(TEXT("refPath"),
+				UToolsetContainerTestObject::StaticClass()->GetPathName());
+			TSharedPtr<FJsonObject> GoodRoot = MakeShared<FJsonObject>();
+			GoodRoot->SetObjectField(TEXT("refObj"), GoodRef);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("First rejecting call returns false"),
+					UToolsetLibrary::SetObjectProperties(ObjA, JsonToString(BadRoot.ToSharedRef())));
+				TestTrue(TEXT("Subsequent valid call is not poisoned by prior rejection"),
+					UToolsetLibrary::SetObjectProperties(ObjB, JsonToString(GoodRoot.ToSharedRef())));
+				TestNotNull(TEXT("Valid call set the property"), ObjB->RefObj.Get());
+				TestFalse(TEXT("Second rejecting call still rejects"),
+					UToolsetLibrary::SetObjectProperties(ObjA, JsonToString(BadRoot.ToSharedRef())));
+			});
+		});
+
+		It(TEXT("falls through to ValueSet for struct JSON with no matching field properties."),
+			[this]()
+		{
+			// Safety guard in ImportPropertyWithNotify: when a struct's JSON contains zero keys
+			// that resolve to FProperty fields, we treat it as a custom-format opt-in and emit a
+			// single ValueSet for the whole struct (letting FJsonObjectConverter handle it). This
+			// covers IJsonObjectStructConverter-style structs and types like FInstancedStruct
+			// without us having to enumerate them. The all-unknown JSON here exercises that path:
+			// no FProperty matches, so no per-field events are emitted and no unmatched-key
+			// errors are surfaced.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("original");
+			Obj->StructProp.Items = {1, 2, 3};
+
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("nothing"), TEXT("matches"));
+			Inner->SetStringField(TEXT("anywhere"), TEXT("either"));
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			// JsonObjectConverter will discard this since none of the keys map to a UPROPERTY,
+			// but the call should succeed (no rejection, no unmatched-key errors).
+			TestTrue(TEXT("Set succeeded (struct fell through to ValueSet)"),
+				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			TestEqual(TEXT("Name unchanged (no field matched)"),
+				Obj->StructProp.Name, FString(TEXT("original")));
+			TestEqual(TEXT("Items unchanged (no field matched)"),
+				Obj->StructProp.Items, TArray<int32>{1, 2, 3});
 		});
 
 		// ---------------------------------------------------------------------

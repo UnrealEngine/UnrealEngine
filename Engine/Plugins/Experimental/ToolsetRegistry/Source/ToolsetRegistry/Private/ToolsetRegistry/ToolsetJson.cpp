@@ -3,9 +3,11 @@
 #include "ToolsetJson.h"
 
 #include "Editor.h"
+#include "JsonGlobals.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
 
@@ -88,9 +90,18 @@ bool CustomJsonSchema(
 	return false;
 }
 
-// This method customizes the default JSON data import logic to match the custom schema and
-// data export logic in this file.
-bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value, UObject* Outer)
+// Customizes the default JSON data import logic to match the custom schema and data export
+// logic in this file. When one of our registered converters explicitly rejects the JSON input
+// (raises a script error and returns false), CustomImport sets bRejected = true but still
+// returns true — because the FJsonObjectConverter CustomImportCallback contract is
+// "return true = I handled it; false = fall through to default behavior". Returning false on
+// validation failure would cause JsonObjectConverter to silently create a new default instance
+// (for instanced FObjectProperty), defeating the validation. The bRejected flag lets the outer
+// wrapper detect this and report failure. Each call to JsonDataToProperty / JsonDataToStruct
+// has its own bRejected local, so nested invocations don't poison each other.
+bool CustomImport(
+	const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value,
+	UObject* Outer, bool& bRejected)
 {
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
@@ -101,7 +112,11 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
 		if (Converter)
 		{
-			return Converter->JsonDataToProperty(JsonValue, Property, Value, Outer);
+			if (!Converter->JsonDataToProperty(JsonValue, Property, Value, Outer))
+			{
+				bRejected = true;
+			}
+			return true;
 		}
 	}
 	return false;
@@ -156,18 +171,24 @@ bool JsonDataToProperty(
 	UObject* Outer)
 {
 	RequiredModules::EnsureLoaded();
+	bool bRejected = false;
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
-	// TODO: this will always pass our Outer as the Outer for the CustomImport, even when technically 
+	// TODO: this will always pass our Outer as the Outer for the CustomImport, even when technically
     // this should switch to an instanced subobject when recursing inside objects.
-    // This would require updating the actual FJsonObjectConverter::CustomImportCallback to have the 
+    // This would require updating the actual FJsonObjectConverter::CustomImportCallback to have the
     // current Outer as a parameter, which it could populate as it recurses.
 	CustomImportCallback.BindLambda(
-		[Outer](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[Outer, &bRejected](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, Outer);
+			return CustomImport(JsonValue, Property, Value, Outer, bRejected);
 		});
-	return FJsonObjectConverter::JsonValueToUProperty(
+	// FJsonObjectConverter logs a generic "Unable to import" error on LogJson when any property
+	// fails to convert. Our converters already raise specific, actionable script errors via
+	// RaiseScriptError before signalling rejection; the generic log noise just clutters output.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
+	const bool bOk = FJsonObjectConverter::JsonValueToUProperty(
 		JsonValue, Property, OutValue, 0, 0, false, nullptr, &CustomImportCallback);
+	return bOk && !bRejected;
 }
 
 TSharedPtr<FJsonObject> StructToJsonSchema(
@@ -204,14 +225,18 @@ bool JsonDataToStruct(
 	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct)
 {
 	RequiredModules::EnsureLoaded();
+	bool bRejected = false;
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
 	CustomImportCallback.BindLambda(
-		[](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[&bRejected](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, nullptr);
+			return CustomImport(JsonValue, Property, Value, nullptr, bRejected);
 		});
-	return FJsonObjectConverter::JsonObjectToUStruct(
+	// See note in JsonDataToProperty.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
+	const bool bOk = FJsonObjectConverter::JsonObjectToUStruct(
 		JsonObject, StructDefinition, OutStruct, 0, 0, false, nullptr, &CustomImportCallback);
+	return bOk && !bRejected;
 }
 
 }  // namespace UE::ToolsetRegistry::Internal::ToolsetJson

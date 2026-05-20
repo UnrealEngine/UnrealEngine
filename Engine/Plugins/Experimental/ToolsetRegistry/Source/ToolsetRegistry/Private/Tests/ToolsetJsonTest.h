@@ -75,6 +75,23 @@ public:
 	TArray<int32> Items;
 };
 
+/**
+ * Two-level nested struct used for verifying that the unmatched-key path builder reports
+ * the full chain (Outer.Inner.unmatchedKey) and that the per-chain-depth path is collision-free
+ * when the same field name appears at multiple struct levels.
+ */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryNestedStruct
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FString Name;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FToolsetLibraryTestStruct Inner;
+};
+
 /** One captured PostEditChangeChainProperty event. */
 struct FRecordedChangeEvent
 {
@@ -110,6 +127,18 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TArray<FToolsetLibraryInnerStruct> OuterArray;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FToolsetLibraryNestedStruct NestedStruct;
+
+	/**
+	 * Bare object reference used to exercise the ReferenceConverter rejection path through
+	 * SetObjectProperties (i.e. to verify the GConverterRejectedInput RAII guard via the
+	 * end-to-end API). The property must be BlueprintReadWrite so PropertyAccessUtil grants
+	 * write access; the converter's class-resolution branch then runs and can reject.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TObjectPtr<UObject> RefObj;
 
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 

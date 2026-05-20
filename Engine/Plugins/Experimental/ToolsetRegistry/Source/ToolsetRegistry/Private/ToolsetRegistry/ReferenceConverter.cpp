@@ -39,6 +39,17 @@ namespace
 		return Property->GetName();
 	}
 
+	// Raises a script error with the given message and returns false, so each rejection site
+	// in JsonDataToProperty collapses to `return RejectWith(FString::Printf(...));` instead of
+	// a three-line RaiseScriptError + return pair. Takes a pre-built FString because
+	// FString::Printf's format-string parameter must be a literal — forwarding it through a
+	// template won't compile.
+	bool RejectWith(const FString& Message)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return false;
+	}
+
 	// Helper to validate soft reference type without loading the asset
 	bool ValidateSoftReferenceType(
 		const FString& RefPath,
@@ -268,10 +279,8 @@ namespace UE::ToolsetRegistry
 
 					if (!HasNullDefault)
 					{
-						UKismetSystemLibrary::RaiseScriptError(
-							FString::Printf(TEXT("%s is not valid value for property '%s'"),
-											*RefPath, *GetPropertyDisplayName(Property)));
-						return true;
+						return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
+							*RefPath, *GetPropertyDisplayName(Property)));
 					}
 				}
 			}
@@ -283,10 +292,8 @@ namespace UE::ToolsetRegistry
 			// type-specific branches below which perform their own validation.
 			if (FPackageName::ObjectPathToPathWithinPackage(RefPath).IsEmpty())
 			{
-				UKismetSystemLibrary::RaiseScriptError(
-					FString::Printf(TEXT("%s is not a valid object path for property '%s'"),
-									*RefPath, *GetPropertyDisplayName(Property)));
-				return true;
+				return RejectWith(FString::Printf(TEXT("%s is not a valid object path for property '%s'"),
+					*RefPath, *GetPropertyDisplayName(Property)));
 			}
 
 			FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
@@ -305,17 +312,13 @@ namespace UE::ToolsetRegistry
 				}
 				if (!Object || !Object->IsA(UClass::StaticClass()))
 				{
-					UKismetSystemLibrary::RaiseScriptError(
-						FString::Printf(TEXT("%s is not valid %s for property '%s'"),
-										*RefPath, *UClass::StaticClass()->GetName(), *GetPropertyDisplayName(Property)));
-					return true;
+					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+						*RefPath, *UClass::StaticClass()->GetName(), *GetPropertyDisplayName(Property)));
 				}
 				else if (MetaClass && !Cast<UClass>(Object)->IsChildOf(MetaClass))
 				{
-					UKismetSystemLibrary::RaiseScriptError(
-						FString::Printf(TEXT("%s is not valid %s for property '%s'"),
-										*RefPath, *MetaClass->GetName(), *GetPropertyDisplayName(Property)));
-					return true;
+					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+						*RefPath, *MetaClass->GetName(), *GetPropertyDisplayName(Property)));
 				}
 
 				// Set property value directly via FSoftObjectPath resolution.
@@ -336,7 +339,7 @@ namespace UE::ToolsetRegistry
 					Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 					if (!ImportError.IsEmpty())
 					{
-						UKismetSystemLibrary::RaiseScriptError(ImportError);
+						return RejectWith(ImportError);
 					}
 				}
 				return true;
@@ -359,10 +362,9 @@ namespace UE::ToolsetRegistry
 					}
 					if (!SubClass || !SubClass->IsChildOf(ObjectProperty->PropertyClass))
 					{
-						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-							TEXT("%s is not a valid subclass of %s for property '%s'"),
-							*RefPath, *ObjectProperty->PropertyClass->GetName(), *GetPropertyDisplayName(Property)));
-						return true;
+						return RejectWith(FString::Printf(TEXT("%s is not a valid subclass of %s for property '%s'"),
+							*RefPath, *ObjectProperty->PropertyClass->GetName(),
+							*GetPropertyDisplayName(Property)));
 					}
 					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
 					// (the offset is relative to the struct, not a UObject), so we never do it.
@@ -374,10 +376,9 @@ namespace UE::ToolsetRegistry
 						// transitively-owned subobjects (e.g. sub-sub-objects) are also accepted.
 						if (!ImportOuter || !ResolvedObj->IsIn(ImportOuter))
 						{
-							UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+							return RejectWith(FString::Printf(
 								TEXT("%s is not a subobject of the property owner for instanced property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));
-							return true;
 						}
 						ObjectProperty->SetObjectPropertyValue(OutValue, ResolvedObj);
 						return true;
@@ -385,10 +386,9 @@ namespace UE::ToolsetRegistry
 					// Class path -- create a new instance with the correct outer.
 					if (!ImportOuter)
 					{
-						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+						return RejectWith(FString::Printf(
 							TEXT("no outer provided for instanced property '%s' — cannot create new object"),
 							*GetPropertyDisplayName(Property)));
-						return true;
 					}
 					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
 					if (!Existing || Existing->GetClass() != SubClass)
@@ -407,11 +407,9 @@ namespace UE::ToolsetRegistry
 					}
 					if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
 					{
-						UKismetSystemLibrary::RaiseScriptError(
-							FString::Printf(
-								TEXT("%s is not valid %s for property '%s'"),
-								*RefPath, *ObjectProperty->PropertyClass->GetName(), *GetPropertyDisplayName(Property)));
-						return true;
+						return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+							*RefPath, *ObjectProperty->PropertyClass->GetName(),
+							*GetPropertyDisplayName(Property)));
 					}
 
 					// Set property value directly — bypasses ImportText_Direct's broken
@@ -426,9 +424,8 @@ namespace UE::ToolsetRegistry
 				FString ErrorMessage;
 				if (!ValidateSoftReferenceType(RefPath, SoftObjectProperty->PropertyClass, ErrorMessage))
 				{
-					UKismetSystemLibrary::RaiseScriptError(
-						FString::Printf(TEXT("%s '%s'"), *ErrorMessage, *GetPropertyDisplayName(Property)));
-					return true;
+					return RejectWith(FString::Printf(TEXT("%s '%s'"),
+						*ErrorMessage, *GetPropertyDisplayName(Property)));
 				}
 			}
 			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
@@ -438,9 +435,8 @@ namespace UE::ToolsetRegistry
 				FString ErrorMessage;
 				if (!ValidateSoftReferenceType(RefPath, WeakObjectProperty->PropertyClass, ErrorMessage))
 				{
-					UKismetSystemLibrary::RaiseScriptError(
-						FString::Printf(TEXT("%s '%s'"), *ErrorMessage, *GetPropertyDisplayName(Property)));
-					return true;
+					return RejectWith(FString::Printf(TEXT("%s '%s'"),
+						*ErrorMessage, *GetPropertyDisplayName(Property)));
 				}
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -477,10 +473,8 @@ namespace UE::ToolsetRegistry
 							!AssetClass->IsChildOf(UClass::StaticClass()) &&
 							!AssetClass->IsChildOf(UBlueprint::StaticClass()))
 						{
-							UKismetSystemLibrary::RaiseScriptError(
-								FString::Printf(TEXT("%s is not a valid class for property '%s'"),
-												*RefPath, *GetPropertyDisplayName(Property)));
-							return true;
+							return RejectWith(FString::Printf(TEXT("%s is not a valid class for property '%s'"),
+								*RefPath, *GetPropertyDisplayName(Property)));
 						}
 					}
 				}
@@ -492,7 +486,7 @@ namespace UE::ToolsetRegistry
 		Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 		if (!ImportError.IsEmpty())
 		{
-			UKismetSystemLibrary::RaiseScriptError(ImportError);
+			return RejectWith(ImportError);
 		}
 		return true;
 	}

@@ -265,6 +265,10 @@ bool EmitValueSet(
 // Emits the appropriate per-element notification for a single container element at
 // LogicalIndex. Skips when Old == New. Recurses into struct fields when the element is a
 // struct whose JSON is an object; otherwise emits ValueSet for the element in place.
+//
+// MapKeyString is the JSON key when ContainerProp is a map (empty otherwise). Used to
+// stamp "[KeyString]" into the path for error reporting; ElementIndices still receives the
+// logical iteration index so the change-notification framework gets the form it expects.
 bool HandleContainerElement(
 	const TSharedPtr<FJsonValue>& NewElem,
 	const TSharedPtr<FJsonValue>& OldElem,
@@ -272,6 +276,7 @@ bool HandleContainerElement(
 	FProperty* ElemProp,
 	void* ElemMem,
 	int32 LogicalIndex,
+	const FString& MapKeyString,
 	const FPropertyImportContext& Ctx)
 {
 	if (OldElem.IsValid() && NewElem.IsValid() && FJsonValue::CompareEqual(*OldElem, *NewElem))
@@ -286,6 +291,9 @@ bool HandleContainerElement(
 		{
 			FPropertyImportContext ElemCtx = Ctx;
 			ElemCtx.ElementIndices.Add(ContainerProp->GetName(), LogicalIndex);
+			ElemCtx.PropertyPath += MapKeyString.IsEmpty()
+				? FString::Printf(TEXT("[%d]"), LogicalIndex)
+				: FString::Printf(TEXT("[%s]"), *MapKeyString);
 			return ImportStructFieldsWithNotify(*ElemJsonObj, ElemStructProp->Struct, ElemMem, ElemCtx);
 		}
 		// Struct element whose JSON is not an object: fall through to ValueSet below.
@@ -315,7 +323,8 @@ bool HandleArrayElementRecursion(
 	for (int32 i = 0; i < OldArray.Num(); ++i)
 	{
 		void* ElemMem = GetContainerElementPtr(ContainerProp, ContainerMemory, i);
-		if (!HandleContainerElement(NewArray[i], OldArray[i], ContainerProp, ElemProp, ElemMem, i, Ctx))
+		if (!HandleContainerElement(NewArray[i], OldArray[i], ContainerProp, ElemProp, ElemMem,
+				i, FString(), Ctx))
 		{
 			bAllOk = false;
 		}
@@ -456,7 +465,7 @@ bool HandleMapElementRecursion(
 		}
 
 		if (!HandleContainerElement(NewValue, OldValue, MapProp, ValueProp,
-			Helper.GetValuePtr(It), It.GetLogicalIndex(), Ctx))
+			Helper.GetValuePtr(It), It.GetLogicalIndex(), ThisKey, Ctx))
 		{
 			bAllOk = false;
 		}
@@ -614,6 +623,20 @@ bool HandleMapChange(
 	return HandleMapRemoves(NewJsonObj, OldJsonObj, Diff.Keys, MapProp, PropertyMemory, Ctx);
 }
 
+// Builds the dotted path for an unmatched JSON key encountered inside a nested struct.
+// Uses Ctx.PropertyPath which has been grown at each Chain.Add() and container descent -
+// so the returned path correctly distinguishes map keys from indices and is immune to
+// property-name collisions across chain depths (the same field name appearing at
+// multiple struct levels is no longer ambiguous).
+FString BuildUnmatchedKeyPath(const FPropertyImportContext& Ctx, FStringView LeafKey)
+{
+	if (Ctx.PropertyPath.IsEmpty())
+	{
+		return FString(LeafKey);
+	}
+	return Ctx.PropertyPath + TEXT(".") + FString(LeafKey);
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -632,12 +655,24 @@ bool ImportStructFieldsWithNotify(
 		FProperty* FieldProp = FindFProperty<FProperty>(Struct, FName(*Pair.Key));
 		if (!FieldProp)
 		{
+			if (Ctx.OutUnmatchedKeys)
+			{
+				Ctx.OutUnmatchedKeys->Add(BuildUnmatchedKeyPath(Ctx, Pair.Key.ToView()));
+			}
+			bAllOk = false;
 			continue;
 		}
 
 		void* FieldMem = FieldProp->ContainerPtrToValuePtr<void>(StructMemory);
 		FPropertyImportContext FieldCtx = Ctx;
 		FieldCtx.Chain.Add(FieldProp);
+		// Grow the dotted path as we descend a level. Container-element descents
+		// in HandleContainerElement extend this further with "[Index]" / "[KeyString]".
+		if (!FieldCtx.PropertyPath.IsEmpty())
+		{
+			FieldCtx.PropertyPath += TEXT(".");
+		}
+		FieldCtx.PropertyPath += FieldProp->GetName();
 
 		if (!ImportPropertyWithNotify(Pair.Value, FieldProp, FieldMem, FieldCtx))
 		{
