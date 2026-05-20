@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialX/MaterialExpressions/MaterialExpressionTextureSampleParameterBlur.h"
+
+#include "Engine/Texture.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "MaterialCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionTextureSampleParameterBlur)
@@ -182,6 +186,92 @@ int32 UMaterialExpressionMaterialXTextureSampleParameterBlur::Compile(FMaterialC
 	}
 
 	return IndexResult;
+}
+
+void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter& Em)
+{
+	if (KernelSize == EMAterialXTextureSampleBlurKernel::Kernel1)
+	{
+		// No blur. Use the standard texture sample parameter path.
+		Super::Build(Em);
+		return;
+	}
+
+	if (FString ErrorMessage; !TextureIsValid(Texture, ErrorMessage))
+	{
+		Em.Error(ErrorMessage);
+		return;
+	}
+
+	if (FString SamplerTypeError; !MaterialExpressionUtils::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	{
+		Em.Errorf(TEXT("%s"), *SamplerTypeError);
+		return;
+	}
+
+	// Resolve the texture parameter (honoring any material instance override).
+	FMaterialParameterMetadata ParameterMetadata;
+	if (!GetParameterValue(ParameterMetadata))
+	{
+		Em.Errorf(TEXT("Could not get parameter value from expression '%s'."), *GetName());
+		return;
+	}
+	UTexture* SafeTexture = ParameterMetadata.Value.Texture ? ParameterMetadata.Value.Texture : Texture.Get();
+	const FName ParamName = GetParameterName();
+	MIR::FValueRef TextureValue = (SafeTexture && SafeTexture->GetMaterialType() == MCT_TextureVirtual)
+		? Em.VirtualTextureUniform(ParamName, SafeTexture, SamplerType)
+		: Em.TextureUniform(ParamName, SafeTexture, SamplerType);
+	UE_MIR_CHECKPOINT(Em);
+
+	MIR::FValueRef Coords = Coordinates.GetTracedInput().Expression
+		? Em.Input(&Coordinates)
+		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+
+	// Compute per-axis filter-aware sample size from screen-space derivatives.
+	MIR::FValueRef Half = Em.ConstantFloat(0.5f);
+	MIR::FValueRef DerivUVx = Em.Multiply(Em.PartialDerivative(Coords, MIR::EDerivativeAxis::X), Half);
+	MIR::FValueRef DerivUVy = Em.Multiply(Em.PartialDerivative(Coords, MIR::EDerivativeAxis::Y), Half);
+
+	MIR::FValueRef DerivX = Em.Add(
+		Em.Abs(Em.Swizzle(DerivUVx, MIR::FSwizzleMask(MIR::EVectorComponent::X))),
+		Em.Abs(Em.Swizzle(DerivUVy, MIR::FSwizzleMask(MIR::EVectorComponent::X))));
+	MIR::FValueRef DerivY = Em.Add(
+		Em.Abs(Em.Swizzle(DerivUVx, MIR::FSwizzleMask(MIR::EVectorComponent::Y))),
+		Em.Abs(Em.Swizzle(DerivUVy, MIR::FSwizzleMask(MIR::EVectorComponent::Y))));
+
+	MIR::FValueRef Epsilon = Em.ConstantFloat(UE_SMALL_NUMBER);
+	MIR::FValueRef Two = Em.ConstantFloat(2.0f);
+	MIR::FValueRef FilterSizeValue = Em.ConstantFloat(FilterSize);
+	MIR::FValueRef FilterOffsetValue = Em.ConstantFloat(FilterOffset);
+	MIR::FValueRef TwoFilterSize = Em.Multiply(Two, FilterSizeValue);
+	MIR::FValueRef SampleSizeU = Em.Max(Em.Add(Em.Multiply(TwoFilterSize, DerivX), FilterOffsetValue), Epsilon);
+	MIR::FValueRef SampleSizeV = Em.Max(Em.Add(Em.Multiply(TwoFilterSize, DerivY), FilterOffsetValue), Epsilon);
+	MIR::FValueRef SampleSize = Em.Vector(SampleSizeU, SampleSizeV);
+
+	// Accumulate weighted texture taps across the kernel.
+	int32 FilterWidth = 0;
+	const float* Kernel = GetKernel(FilterWidth);
+	int32 KernelIndex = 0;
+	MIR::FValueRef Result = Em.ConstantFloat4(FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
+
+	const MIR::FTextureSampleAttributes SampleAttributes
+	{
+		.SamplerSourceMode = SamplerSource,
+		.SamplerType = SamplerType,
+	};
+
+	for (int32 Row = -FilterWidth; Row <= FilterWidth; ++Row)
+	{
+		for (int32 Col = -FilterWidth; Col <= FilterWidth; ++Col)
+		{
+			MIR::FValueRef Offset = Em.Multiply(SampleSize, Em.ConstantFloat2({ float(Col), float(Row) }));
+			MIR::FValueRef SampleUV = Em.Add(Offset, Coords);
+			MIR::FValueRef Sample = Em.TextureSample(TextureValue, SampleUV, AutomaticViewMipBias != 0, SampleAttributes);
+			Result = Em.Add(Result, Em.Multiply(Em.ConstantFloat(Kernel[KernelIndex++]), Sample));
+		}
+	}
+
+	Em.OutputsWithComponentMask(Result);
 }
 
 void UMaterialExpressionMaterialXTextureSampleParameterBlur::GetCaption(TArray<FString>& OutCaptions) const

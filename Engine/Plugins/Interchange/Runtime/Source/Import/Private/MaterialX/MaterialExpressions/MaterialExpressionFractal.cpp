@@ -3,6 +3,8 @@
 #include "MaterialExpressionFractal.h"
 #include "MaterialCompiler.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionFractal)
 
@@ -114,6 +116,121 @@ TEXT(R"(
 	int32 IndexAmplitude = Amplitude.GetTracedInput().Expression ? Amplitude.Compile(Compiler) : Compiler->Constant(ConstAmplitude);
 	
 	return Compiler->Mul(IndexFractal, IndexAmplitude);
+}
+
+namespace
+{
+	// Builds the HLSL body for a fractal-noise function that accumulates exactly Dim channels per octave.
+	// For Dim > 1 the Y/Z component of each decorrelation offset is 0 in the 2D variant (so noise stays planar) and non-zero in the 3D variant.
+	FString MakeFractalHlsl(int32 Dim, bool b2D)
+	{
+		const TCHAR* OffsetY = b2D ? TEXT("0") : TEXT("17");
+		const TCHAR* OffsetZ = b2D ? TEXT("0") : TEXT("101");
+		const TCHAR* OffsetW = b2D ? TEXT("0") : TEXT("7");
+
+		FString Code = TEXT(
+			"const bool bTiling = false;\n"
+			"const float RepeatSize = 512;\n");
+		switch (Dim)
+		{
+			case 1: Code += TEXT("float result = 0.0;\n"); break;
+			case 2: Code += TEXT("float2 result = float2(0.0, 0.0);\n"); break;
+			case 3: Code += TEXT("float3 result = float3(0.0, 0.0, 0.0);\n"); break;
+			case 4: Code += TEXT("float4 result = float4(0.0, 0.0, 0.0, 0.0);\n"); break;
+		}
+		Code += TEXT(
+			"float amplitude = 1.0;\n"
+			"for (int i = 0; i < Octaves; ++i)\n"
+			"{\n");
+		// The X channel uses the bare Position; only emit the .x suffix when there's actually a vector.
+		Code += FString::Printf(TEXT("\tresult%s += amplitude * GradientNoise3D_TEX(Position, bTiling, RepeatSize);\n"), Dim > 1 ? TEXT(".x") : TEXT(""));
+		if (Dim >= 2)
+		{
+			Code += FString::Printf(TEXT("\tresult.y += amplitude * GradientNoise3D_TEX(Position + float3(19,193,%s), bTiling, RepeatSize);\n"), OffsetY);
+		}
+		if (Dim >= 3)
+		{
+			Code += FString::Printf(TEXT("\tresult.z += amplitude * GradientNoise3D_TEX(Position + float3(73,27,%s), bTiling, RepeatSize);\n"), OffsetZ);
+		}
+		if (Dim >= 4)
+		{
+			Code += FString::Printf(TEXT("\tresult.w += amplitude * GradientNoise3D_TEX(Position + float3(151,89,%s), bTiling, RepeatSize);\n"), OffsetW);
+		}
+		Code += TEXT(
+			"\tamplitude *= Diminish;\n"
+			"\tPosition *= Lacunarity;\n"
+			"}\n"
+			"return result;\n");
+		return Code;
+	}
+}
+
+void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef PositionValue;
+	if (Position.GetTracedInput().Expression)
+	{
+		PositionValue = Em.Input(&Position);
+	}
+	else
+	{
+		PositionValue = MaterialToMIR::EmitLocalPosition(Em, ELocalPositionOrigin::Instance, EPositionIncludedOffsets::IncludeOffsets);
+	}
+	UE_MIR_CHECKPOINT(Em);
+
+	// Pick the 2D HLSL variant only for a genuine float2 input (so the decorrelation offsets stay planar).
+	// Any other dimensionality is coerced to a float3 via the standard primitive cast.
+	// Scalars broadcast, float3 passes through, float4 truncates.
+	bFractal2dType = PositionValue->Type.IsVector(2);
+	if (bFractal2dType)
+	{
+		PositionValue = Em.Vector(PositionValue, Em.ConstantFloat(0.0f));
+	}
+	else
+	{
+		PositionValue = Em.CastToFloat(PositionValue, 3);
+	}
+
+	MIR::FValueRef OctavesValue = Em.InputDefaultInt(&Octaves, ConstOctaves);
+	MIR::FValueRef LacunarityValue = Em.InputDefaultFloat(&Lacunarity, ConstLacunarity);
+	MIR::FValueRef DiminishValue = Em.InputDefaultFloat(&Diminish, ConstDiminish);
+	MIR::FValueRef AmplitudeValue = Em.InputDefaultFloat(&Amplitude, ConstAmplitude);
+
+	// Emit one HLSL function per output pin (1/2/3/4 channels). 
+	static const TCHAR* const FunctionNames[4] = {
+		TEXT("MaterialXFractal1"),
+		TEXT("MaterialXFractal2"),
+		TEXT("MaterialXFractal3"),
+		TEXT("MaterialXFractal4"),
+	};
+
+	for (int32 Dim = 1; Dim <= 4; ++Dim)
+	{
+		FString Code = MakeFractalHlsl(Dim, bFractal2dType);
+
+		MIR::FFunctionHLSLDesc FuncDesc;
+		FuncDesc.Name = FunctionNames[Dim - 1];
+		FuncDesc.ReturnType = (Dim == 1) ? MIR::FType::MakeFloatScalar() : MIR::FType::MakeFloatVector(Dim);
+		FuncDesc.Code = Code;
+		const bool bPushedAll =
+			FuncDesc.PushInputOnlyParameter(TEXT("Position"), PositionValue->Type)
+			&& FuncDesc.PushInputOnlyParameter(TEXT("Octaves"), OctavesValue->Type)
+			&& FuncDesc.PushInputOnlyParameter(TEXT("Lacunarity"), LacunarityValue->Type)
+			&& FuncDesc.PushInputOnlyParameter(TEXT("Diminish"), DiminishValue->Type);
+		if (!bPushedAll)
+		{
+			Em.Errorf(TEXT("Internal error pushing Fractal HLSL parameters for dim %d."), Dim);
+			return;
+		}
+
+		UE_MIR_CHECKPOINT(Em);
+		MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
+		UE_MIR_CHECKPOINT(Em);
+
+		const MIR::FValueRef CallArgs[] = { PositionValue, OctavesValue, LacunarityValue, DiminishValue };
+		MIR::FValueRef CallResult = Em.Call(Func, CallArgs);
+		Em.Output(Dim - 1, Em.Multiply(CallResult, AmplitudeValue));
+	}
 }
 
 void UMaterialExpressionMaterialXFractal::GetCaption(TArray<FString>& OutCaptions) const

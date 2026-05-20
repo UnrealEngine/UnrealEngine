@@ -11,10 +11,11 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionOneMinus.h"
+#include "Materials/MaterialExpressionRotator.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
-
-#include "Materials/MaterialExpressionRotator.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPlace2D)
 
@@ -135,6 +136,56 @@ int32 UMaterialExpressionMaterialXPlace2D::Compile(FMaterialCompiler* Compiler, 
 	FExpressionInput AppendVectorAddPivot = NewExpression<UMaterialExpressionAppendVector>(AddPivotX, NegateAddPivotY);
 
 	return AppendVectorAddPivot.Compile(Compiler);
+}
+
+void UMaterialExpressionMaterialXPlace2D::Build(MIR::FEmitter& Em)
+{
+	// Note: this Build does NOT match the legacy Compile, which has a latent bug:
+	// FExpressionInput ApplyRot is declared but never wired up, so the legacy code drops the coordinates/scale/rotation
+	// chain on the floor and returns roughly (Pivot - Offset) regardless of the input UVs.
+	// UMaterialExpressionMaterialXPlace2D is deprecated and the importer now produces MX_Place2D material function calls instead.
+	// This Build mirrors the MX_Place2D function: flip Y at entry to put the UV in MaterialX (Y-up) space,
+	// run -pivot, /scale, rotate, -offset, +pivot all in that space, then flip Y back at exit.
+	MIR::FValueRef UV = Coordinates.GetTracedInput().Expression
+		? Em.Input(&Coordinates)
+		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+	MIR::FValueRef PivotValue = Em.InputDefaultFloat2(&Pivot, { 0.0f, 0.0f });
+	MIR::FValueRef ScaleValue = Em.InputDefaultFloat2(&Scale, { 1.0f, 1.0f });
+	MIR::FValueRef OffsetValue = Em.InputDefaultFloat2(&Offset, { 0.0f, 0.0f });
+	MIR::FValueRef AngleValue = Em.InputDefaultFloat(&RotationAngle, ConstRotationAngle);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.0f);
+
+	// Flip Y at entry: UE (Y-down) UV → MaterialX (Y-up) UV.
+	MIR::FValueRef UVX = Em.Swizzle(UV, MIR::FSwizzleMask(MIR::EVectorComponent::X));
+	MIR::FValueRef UVY = Em.Swizzle(UV, MIR::FSwizzleMask(MIR::EVectorComponent::Y));
+	MIR::FValueRef FlippedUV = Em.Vector(UVX, Em.Subtract(One, UVY));
+
+	// -Pivot, /Scale (both in MaterialX UV space).
+	MIR::FValueRef Translated = Em.Subtract(FlippedUV, PivotValue);
+	MIR::FValueRef Scaled = Em.Divide(Translated, ScaleValue);
+
+	// Rotate by the standard 2D math-CCW matrix. Because we're in Y-up space and re-flip at the end.
+	// A positive value rotates UV coords counter-clockwise, and the image clockwise.
+	MIR::FValueRef Radians = Em.Multiply(AngleValue, Em.ConstantFloat(float(UE_PI) / 180.0f));
+	MIR::FValueRef SA = Em.Sin(Radians);
+	MIR::FValueRef CA = Em.Cos(Radians);
+	MIR::FValueRef ScaledX = Em.Swizzle(Scaled, MIR::FSwizzleMask(MIR::EVectorComponent::X));
+	MIR::FValueRef ScaledY = Em.Swizzle(Scaled, MIR::FSwizzleMask(MIR::EVectorComponent::Y));
+	MIR::FValueRef RotatedX = Em.Subtract(Em.Multiply(CA, ScaledX), Em.Multiply(SA, ScaledY));
+	MIR::FValueRef RotatedY = Em.Add(Em.Multiply(SA, ScaledX), Em.Multiply(CA, ScaledY));
+	MIR::FValueRef Rotated = Em.Vector(RotatedX, RotatedY);
+
+	// -Offset, +Pivot (still in MaterialX UV space).
+	MIR::FValueRef OffsetApplied = Em.Subtract(Rotated, OffsetValue);
+	MIR::FValueRef FinalUV = Em.Add(OffsetApplied, PivotValue);
+
+	// Flip Y back to UE UV space.
+	MIR::FValueRef FinalX = Em.Swizzle(FinalUV, MIR::FSwizzleMask(MIR::EVectorComponent::X));
+	MIR::FValueRef FinalY = Em.Swizzle(FinalUV, MIR::FSwizzleMask(MIR::EVectorComponent::Y));
+	MIR::FValueRef FlippedY = Em.Subtract(One, FinalY);
+
+	Em.Output(0, Em.Vector(FinalX, FlippedY));
 }
 
 void UMaterialExpressionMaterialXPlace2D::GetCaption(TArray<FString>& OutCaptions) const
