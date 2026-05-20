@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "RCAllowedRemoteFunctionCall.h"
 
 #include "RemoteControlSettings.generated.h"
 
@@ -182,6 +183,8 @@ class REMOTECONTROLCOMMON_API URemoteControlSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	URemoteControlSettings();
+
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const
 	{
@@ -339,9 +342,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control Preset")
 	bool bIgnoreWarnings = false;
 
-	/** Enable remote function execution, enabling this could open you up to vulnerabilities if an outside actor has access to your server. */
+	/** 
+	 * Enables any remote function execution, enabling this could open you up to vulnerabilities if an outside actor has access to your server. 
+	 * If true, any remote function call will be allowed.
+	 * If false, only the built-in allowed functions and those specified in 'CustomAllowedRemoteFunctionCalls' will be considered.
+	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
-	bool bAllowRemoteFunctionCalls = false;
+	bool bAllowAnyRemoteFunctionCall = false;
 
 	/** Whether to restrict access to a list of hostname/IPs in the AllowedOrigins setting. */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
@@ -354,6 +361,20 @@ public:
 	/** Enable calling 'ExecuteConsoleCommand' through the web api. Enabling this could open you up to vulnerabilities if an outside actor has access to your server. */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (editCondition = bRestrictServerAccess))
 	bool bAllowConsoleCommandRemoteExecution = false;
+
+	/**
+	 * Specifies built-in function calls that are allowed to be called remotely. This is only considered if `bAllowAnyRemoteFunctionCall` is false 
+	 * NOTE: For console command and python execution, 'bAllowConsoleCommandRemoteExecution' and 'bEnableRemotePythonExecution' are still required to be enabled respectively.
+	 */
+	UPROPERTY()
+	TArray<FRCAllowedRemoteFunctionCall> AllowedRemoteFunctionCalls;
+
+	/**
+	 * Specifies custom function calls that are allowed to be called remotely. This is only considered if `bAllowAnyRemoteFunctionCall` is false 
+	 * NOTE: For console command and python execution, 'bAllowConsoleCommandRemoteExecution' and 'bEnableRemotePythonExecution' are still required to be enabled respectively.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (EditCondition="!bAllowAnyRemoteFunctionCall", DisplayAfter="bAllowAnyRemoteFunctionCall"))
+	TArray<FRCAllowedRemoteFunctionCall> CustomAllowedRemoteFunctionCalls;
 
 	/** List of IP Addresses that are allowed to access the Web API without authentication. */
 	UPROPERTY(config, EditAnywhere, Category = "Remote Control | Security", DisplayName = "Range of Allowlisted Clients", Meta = (EditCondition = bRestrictServerAccess, EditConditionHides))
