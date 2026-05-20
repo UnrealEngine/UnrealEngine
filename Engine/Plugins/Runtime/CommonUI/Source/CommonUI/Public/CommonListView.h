@@ -32,16 +32,14 @@ public:
 
 				if (this->bEnableProximateEntryNavigation)
 				{
-					// bReturnFocusToSelection takes priority; TryResolveProximateFocusEntry handles the rest.
-					if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-					{
-						ItemNavigatedTo = this->SelectorItem;
-					}
-					this->TryResolveProximateFocusEntry(ItemNavigatedTo, InFocusEvent.GetUser());
+					// Resolve spatially via proximate entry. If proximate fails, this falls back
+					// to the previously selected item, then to item 0.
+					this->TryResolveProximateFocusEntry(ItemNavigatedTo, InFocusEvent);
 				}
 				else
 				{
-					// Original behavior unchanged.
+					// Set selection to the first item in a list if no items are selected.
+					// If bReturnFocusToSelection is true find the last selected object and focus on that.
 					if (this->GetNumItemsSelected() == 0)
 					{
 						ItemNavigatedTo = this->GetItems()[0];
@@ -49,13 +47,6 @@ public:
 					else if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
 					{
 						ItemNavigatedTo = this->SelectorItem;
-					}
-					// Fallback: always land on item 0 so focus is never stranded on the container.
-					// This intentionally covers the case where bReturnFocusToSelection was true
-					// but SelectorItem was invalid (e.g. the selected entry was removed).
-					if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
-					{
-						ItemNavigatedTo = this->GetItems()[0];
 					}
 				}
 
@@ -74,7 +65,28 @@ public:
 						{
 							this->SelectorItem = FirstValidItem.GetValue();
 						}
-						this->RequestNavigateToItem(FirstValidItem.GetValue(), InFocusEvent.GetUser());
+
+						// One-frame focus flash fix: when focus is set programmatically (SetDirectly)
+						// and the target row is already fully visible, push focus immediately so the
+						// analog cursor cannot hittest the centered tile during the deferred scroll path.
+						bool bFocusedImmediately = false;
+						if (this->bEnableProximateEntryNavigation && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+						{
+							if (TSharedPtr<ITableRow> Row = this->WidgetFromItem(FirstValidItem.GetValue()))
+							{
+								const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
+								const FSlateRect ItemRect = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
+								if (ListRect.ContainsRect(ItemRect))
+								{
+									FSlateApplication::Get().SetUserFocus(InFocusEvent.GetUser(), Row->AsWidget(), EFocusCause::SetDirectly);
+									bFocusedImmediately = true;
+								}
+							}
+						}
+						if (!bFocusedImmediately)
+						{
+							this->RequestNavigateToItem(FirstValidItem.GetValue(), InFocusEvent.GetUser());
+						}
 					}
 				}
 			}
