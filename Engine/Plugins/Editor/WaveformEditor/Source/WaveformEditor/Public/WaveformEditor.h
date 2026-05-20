@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "EditorUndoClient.h"
 #include "IWaveformTransformation.h"
 #include "Misc/NotifyHook.h"
@@ -191,6 +192,10 @@ private:
 	bool bWasPlayingBeforeScrubbing = false;
 	bool bIsInteractingWithTransformations = false;
 	bool bWasPlayingBeforeChange = false;
+	// Defer UpdateRenderElements onto a single ticker fire so heavy regen doesn't run every mouse-move.
+	bool bDeferredRenderUpdatePending = false;
+	// Handle to the in-flight one-shot ticker, kept so a non-interactive supersede or the destructor can cancel the pending fire.
+	FTSTicker::FDelegateHandle DeferredRenderTickerHandle;
 	float LastReceivedPlaybackPercent = 0.f;
 	EAudioComponentPlayState TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
 	float PlaybackTimeBeforeTransformInteraction = 0.f;

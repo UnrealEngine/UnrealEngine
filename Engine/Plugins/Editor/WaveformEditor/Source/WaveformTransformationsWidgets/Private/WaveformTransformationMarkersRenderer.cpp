@@ -916,7 +916,9 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 							if (StrongMarkersTransformation != nullptr)
 							{
 								SetActiveLoopRegion(LockedMarkers->Markers->SelectedCue);
-								StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+
+								constexpr bool bMarkDirty = true;
+								StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bMarkDirty);
 							}
 						}
 
@@ -958,7 +960,8 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 
 						MarkersArray->SelectedCue = INDEX_NONE;
 
-						StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+						constexpr bool bMarkDirty = true;
+						StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bMarkDirty);
 
 						EndTransaction();
 
