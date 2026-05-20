@@ -87,6 +87,7 @@ void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRoo
 	{
 		if (It->Key == InRootPath || It->Key.StartsWith(RootPathWithSlash))
 		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed path '%ls' when removing source path '%ls'", *It->Key, *InRootPath);
 			It.RemoveCurrent();
 			continue;
 		}
@@ -101,6 +102,7 @@ void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRoo
 
 		if (SourcePackageName.ToView().StartsWith(RootPathWithSlash))
 		{
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' when removing source path '%ls'", *SourcePackageName, *InRootPath);
 			It.RemoveCurrent();
 			continue;
 		}
@@ -249,6 +251,8 @@ FPackageLocalizationCache::~FPackageLocalizationCache()
 
 void FPackageLocalizationCache::InvalidateRootSourcePath(const FString& InRootPath)
 {
+	UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Invalidating root source path '%ls'", *InRootPath);
+
 	FScopeLock Lock(&LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
