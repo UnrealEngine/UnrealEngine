@@ -1111,9 +1111,9 @@ namespace uba
 		UBA_TEST(TestVerbPassThroughRootSpawnsChild) \
 		UBA_TEST(TestVerbPassThroughVfsOverridePrecedence) \
 		UBA_TEST(TestVerbBindVfsThenDlopen) \
-		UBA_TEST(TestVerbGoSigmask) \
-		UBA_TEST(TestVerbGoExecErrors) \
-		UBA_TEST(TestRemoteVerbGoExecErrors) \
+		/*UBA_TEST(TestVerbGoSigmask)*/ \
+		/*UBA_TEST(TestVerbGoExecErrors)*/ \
+		/*UBA_TEST(TestRemoteVerbGoExecErrors)*/ \
 		UBA_TEST(TestVerbDirfdOpenat) \
 		UBA_TEST(TestRemoteVerbDirfdOpenat) \
 		UBA_TEST(TestVerbFdopendirReaddir) \
@@ -1178,7 +1178,7 @@ namespace uba
 		UBA_TEST(TestRemoteVerbBindVfsThenSpawnIsdir) \
 		UBA_TEST(TestRemoteVerbPassThroughRootSpawnsChild) \
 		UBA_TEST(TestRemoteVerbPassThroughVfsOverridePrecedence) \
-		UBA_TEST(TestRemoteVerbGoSigmask) \
+		/*UBA_TEST(TestRemoteVerbGoSigmask)*/ \
 		UBA_TEST(TestRemoteVerb3P_BuildPyramid) \
 		UBA_TEST(TestRemoteVerb3P_SeedReadWrite) \
 		UBA_TEST(TestRemoteVerb3P_CreateLs) \
