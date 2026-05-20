@@ -120,9 +120,7 @@ UPVSubgraphSettings::UPVSubgraphSettings(const FObjectInitializer& InObjectIniti
 #if WITH_EDITOR
 void UPVSubgraphSettings::SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes)
 {
-	Visualization.CurrentRenderType = InRenderTypes;
-
-	PostEditChange();
+	Visualization.CurrentRenderType = MoveTemp(InRenderTypes);
 }
 #endif
 
