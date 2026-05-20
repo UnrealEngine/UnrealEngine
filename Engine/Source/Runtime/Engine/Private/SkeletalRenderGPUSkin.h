@@ -342,9 +342,17 @@ public:
 	uint32 GetUpdatedFrameNumber() const			{ return UpdatedFrameNumber; }
 	void SetCurrentRevisionNumber(uint32 RevisionNumber);
 	const FMorphVertexBuffer& GetMorphVertexBufferForReading(bool bPrevious) const;
+	/**
+	 * Non-asserting variant of GetMorphVertexBufferForReading. Returns nullptr if the underlying
+	 * VertexBufferRHI isn't valid yet
+	 */
+	const FMorphVertexBuffer* TryGetMorphVertexBufferForReading(bool bPrevious) const;
 	FMorphVertexBuffer& GetMorphVertexBufferForWriting();
 
 private:
+	/** Resolves which MorphVertexBuffers[] slot a reader should observe */
+	uint32 GetReadingIndex(bool bPrevious) const;
+
 	/** Vertex buffer that stores the morph target vertex deltas. */
 	FMorphVertexBuffer MorphVertexBuffers[2];
 	/** If data is preserved when recreating render state, resources will already be initialized, so we need a flag to track that. */

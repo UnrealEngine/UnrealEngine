@@ -44,12 +44,13 @@ FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForRea
 	}
 
 	const FSkeletalMeshObjectGPUSkin* MeshObjectGPU = static_cast<const FSkeletalMeshObjectGPUSkin *>(InMeshObject);
-	if (!MeshObjectGPU->LODs[InLodIndex].MorphVertexBufferPool->IsInitialized())
+
+	const FMorphVertexBuffer* MorphVertexBuffer = MeshObjectGPU->LODs[InLodIndex].MorphVertexBufferPool->TryGetMorphVertexBufferForReading(bInPreviousFrame);
+	if (!MorphVertexBuffer)
 	{
 		return nullptr;
 	}
-	const FMorphVertexBuffer& MorphVertexBuffer = MeshObjectGPU->LODs[InLodIndex].MorphVertexBufferPool->GetMorphVertexBufferForReading(bInPreviousFrame);
-	return MorphVertexBuffer.GetSRV();
+	return MorphVertexBuffer->GetSRV();
 }
 
 FSkeletalMeshDeformerHelpers::FClothBuffers FSkeletalMeshDeformerHelpers::GetClothBuffersForReading(

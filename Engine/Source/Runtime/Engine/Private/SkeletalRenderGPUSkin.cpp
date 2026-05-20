@@ -316,7 +316,7 @@ void FMorphVertexBufferPool::SetCurrentRevisionNumber(uint32 RevisionNumber)
 	}
 }
 
-const FMorphVertexBuffer& FMorphVertexBufferPool::GetMorphVertexBufferForReading(bool bPrevious) const
+uint32 FMorphVertexBufferPool::GetReadingIndex(bool bPrevious) const
 {
 	uint32 Index = 0;
 	if (bDoubleBuffer)
@@ -337,9 +337,24 @@ const FMorphVertexBuffer& FMorphVertexBufferPool::GetMorphVertexBufferForReading
 			Index = 0;
 		}
 	}
+	return Index;
+}
 
+const FMorphVertexBuffer& FMorphVertexBufferPool::GetMorphVertexBufferForReading(bool bPrevious) const
+{
+	const uint32 Index = GetReadingIndex(bPrevious);
 	checkf(MorphVertexBuffers[Index].VertexBufferRHI.IsValid(), TEXT("Index: %i Buffer0: %s Buffer1: %s"), Index, MorphVertexBuffers[0].VertexBufferRHI.IsValid() ? TEXT("true") : TEXT("false"), MorphVertexBuffers[1].VertexBufferRHI.IsValid() ? TEXT("true") : TEXT("false"));
 	return MorphVertexBuffers[Index];
+}
+
+const FMorphVertexBuffer* FMorphVertexBufferPool::TryGetMorphVertexBufferForReading(bool bPrevious) const
+{
+	const uint32 Index = GetReadingIndex(bPrevious);
+	if (!MorphVertexBuffers[Index].VertexBufferRHI.IsValid())
+	{
+		return nullptr;
+	}
+	return &MorphVertexBuffers[Index];
 }
 
 FMorphVertexBuffer& FMorphVertexBufferPool::GetMorphVertexBufferForWriting()
