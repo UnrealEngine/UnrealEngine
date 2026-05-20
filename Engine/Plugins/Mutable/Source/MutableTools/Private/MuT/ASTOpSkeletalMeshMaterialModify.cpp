@@ -94,7 +94,7 @@ namespace UE::Mutable::Private
 			FOperation::FSkeletalMeshMaterialModifyArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify.ToString()); 
+			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify); 
 
 			if (SkeletalMesh)
 			{

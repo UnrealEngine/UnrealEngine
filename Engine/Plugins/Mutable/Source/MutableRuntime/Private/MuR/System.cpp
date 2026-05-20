@@ -1606,7 +1606,7 @@ namespace UE::Mutable::Private
 			UE_LOGF(LogMutableCore, Verbose, "%ls", *Message);
 			break;
 		case ELogVerbosity::Display:
-			UE_LOGF(LogMutableCore, Verbose, "%ls", *Message);
+			UE_LOGF(LogMutableCore, Display, "%ls", *Message);
 			break;
 		case ELogVerbosity::Log:
 		default:

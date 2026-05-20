@@ -136,7 +136,6 @@ namespace UE::Mutable::Private
 			return Result;
 		}
 		
-		// Now iterate over the slot pins to set up the CoreNode Material overrides
 		for (const UEdGraphPin* NodePin : Node.GetAllNonOrphanPins())
 		{
 			check(NodePin);
@@ -145,24 +144,27 @@ namespace UE::Mutable::Private
 			{
 				continue;
 			}
-						
-			// Generate the material to be sued for the target slot
+			
+			const FName TargetSlotName = Node.GetTargetSlotName(*NodePin);
+		
+			if (Result->SlotMaterials.Contains(TargetSlotName))
+			{
+				const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined","Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(TargetSlotName));
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			}
+			
+			Ptr<NodeMaterial> MaterialNode;
+			
 			if (const UEdGraphPin* MaterialPin = FollowInputPin(*NodePin))
 			{
-				// Get the name of the slot we want to set the material onto
-				const FName TargetSlotName = Node.GetTargetSlotName(*NodePin);
-			
-				if (Result->SlotMaterials.Contains(TargetSlotName))
-				{
-					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined","Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(TargetSlotName));
-					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
-				}
-				
-				// Generate the provided material
-				Ptr<NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
-				
-				Result->SlotMaterials.Add(TargetSlotName, MaterialNode);
+				MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
+			else
+			{
+				MaterialNode = new NodeMaterialConstant();
+			}
+			
+			Result->SlotMaterials.Add(TargetSlotName, MaterialNode);
 		}
 		
 		return Result;
