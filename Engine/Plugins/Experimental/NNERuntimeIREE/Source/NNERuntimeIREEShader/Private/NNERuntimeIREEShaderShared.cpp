@@ -206,17 +206,6 @@ bool FNNERuntimeIREEResource::CacheShaders(const FNNERuntimeIREEShaderMapId& InS
 		GameThreadShaderMap = nullptr;
 	}
 
-	if (bApplyCompletedShaderMapForRendering)
-	{
-		FNNERuntimeIREEResource* Kernel = this;
-		FNNERuntimeIREEShaderMap* LoadedShaderMap = GameThreadShaderMap;
-		ENQUEUE_RENDER_COMMAND(FSetShaderMapOnComputeKernel)(
-			[Kernel, LoadedShaderMap](FRHICommandListImmediate& RHICmdList)
-			{
-				Kernel->SetRenderingThreadShaderMap(LoadedShaderMap);
-			});
-	}
-
 	return bSucceeded;
 }
 

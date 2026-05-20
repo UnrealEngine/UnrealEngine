@@ -380,12 +380,6 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledNNERuntimeIREEShade
 
 			Kernel->SetGameThreadShaderMap(It.Value());
 
-			ENQUEUE_RENDER_COMMAND(FSetShaderMapOnNNERuntimeIREE)(
-				[Kernel, ShaderMap](FRHICommandListImmediate& RHICmdList)
-				{
-					Kernel->SetRenderingThreadShaderMap(ShaderMap);
-				});
-
 			if (ShaderMap && ShaderMap->CompiledSuccessfully())
 			{
 				const FString ShaderFormatName = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderMap->GetShaderPlatform()).ToString();
