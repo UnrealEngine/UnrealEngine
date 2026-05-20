@@ -3100,9 +3100,6 @@ private:
 	uint32 GameThreadCompilingShaderMapId = 0;
 	uint32 RenderingThreadCompilingShaderMapId = 0;
 
-	/** Captured at SetCompilingShaderMap time so ReleaseGameThreadCompilingShaderMap decrements the same UObject we incremented, even if AddReferencedObjects has since swapped Material/MaterialInstance via FArchiveReplaceObjectRef. */
-	TWeakObjectPtr<class UMaterialInterface> CompileLifetimeOwner;
-
 	TRefCountPtr<FSharedShaderCompilerEnvironment> GameThreadPendingCompilerEnvironment;
 	TRefCountPtr<FSharedShaderCompilerEnvironment> RenderingThreadPendingCompilerEnvironment;
 
