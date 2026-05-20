@@ -754,7 +754,7 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
-		#if PLATFORM_LINUX
+		#if !PLATFORM_WINDOWS
 		SetupOrphanReaper();
 		#endif
 
@@ -1216,7 +1216,7 @@ namespace uba
 				{
 					NetworkServerCreateInfo nsci(g_consoleLogWriter);
 					nsci.workerCount = 192;
-					nsci.receiveTimeoutSeconds = 60;
+					nsci.receiveTimeoutSeconds = 5*60; // 5min timeout
 
 					proxyNetworkServerPrefix = StringBuffer<256>().Append(TCV("UbaProxyServer (")).Append(GuidToString(client->GetUid()).str).Append(')').data;
 					bool ctorSuccess = true;

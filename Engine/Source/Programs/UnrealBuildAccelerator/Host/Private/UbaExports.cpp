@@ -172,6 +172,10 @@ extern "C"
 		LoggerWithWriter logger(*writer, TC(""));
 		SetMemoryWorkingSet(logger, DefaultMemoryWorkingSet);
 
+		#if !PLATFORM_WINDOWS
+		SetupOrphanReaper();
+		#endif
+
 		return writer;
 	}
 

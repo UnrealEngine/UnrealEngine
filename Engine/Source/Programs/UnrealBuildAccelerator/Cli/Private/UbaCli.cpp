@@ -293,7 +293,7 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
-		#if PLATFORM_LINUX
+		#if !PLATFORM_WINDOWS
 		SetupOrphanReaper();
 		#endif
 
@@ -1392,7 +1392,8 @@ namespace uba
 			info.allowCustomAllocator = !disableCustomAllocator;
 			//info.shouldWriteToDisk = shouldWriteToDisk;
 			info.rootDir = g_rootDir.data;
-			//info.traceName.Append(TCV("TESTTRACE"));
+			//info.traceName = TC("UbaCli.uba");
+			//info.traceOutputFile = TC("~/UbaCli.uba");
 			//info.storeIntermediateFilesCompressed = false;
 			info.readIntermediateFilesCompressed = true;
 			//info.treatTempDirAsEmpty = false;
