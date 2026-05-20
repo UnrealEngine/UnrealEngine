@@ -363,6 +363,9 @@ void UMetaHumanDefaultEditorPipelineUEFN::SaveObjectForUEFNProject(TNotNull<UObj
 	}
 	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TargetObject))
 	{
+		// AnimBPs are not supported in UEFN
+		SkeletalMesh->SetPostProcessAnimBlueprint(nullptr);
+
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
 	}
 	else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(TargetObject))
