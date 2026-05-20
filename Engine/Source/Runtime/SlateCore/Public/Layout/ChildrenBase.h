@@ -219,12 +219,15 @@ protected:
 
 #endif // !WITH_SLATE_DEBUGGING
 
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+	mutable bool Debug_bIsIteratingChildren = false;
+#endif
+
 private:
 	SWidget* Owner;
 	FName Name;
 
 #if UE_WITH_SLATE_CHILDREN_DEBUGGING
-	mutable bool Debug_bIsIteratingChildren = false;
 	mutable uint8 Debug_DestroyedTag = 0xDC;
 #endif // WITH_SLATE_DEBUGGING
 };
