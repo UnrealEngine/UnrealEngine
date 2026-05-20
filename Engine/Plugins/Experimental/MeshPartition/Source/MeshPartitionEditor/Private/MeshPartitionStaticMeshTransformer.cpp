@@ -12,16 +12,8 @@
 #include "MeshPartitionMeshData.h"
 #include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionPreviewSection.h"
+#include "MeshPartitionSimplifyUtils.h"
 #include "MeshPartitionStaticMeshDescriptor.h"
-#include "DynamicMesh/DynamicMeshAttributeSet.h"
-#include "DynamicMesh/MeshNormals.h"
-#include "DynamicMesh/MeshTangents.h"
-#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
-#include "MeshSimplification.h"
-#include "MeshSimplificationQuadrics.h"
-#include "MeshConstraintsUtil.h"
-#include "MeshQueries.h"
-#include "ProjectionTargets.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "SceneManagement.h"
 
@@ -40,215 +32,6 @@ namespace Constants
 	constexpr float AutoScreenSizeReferenceWidth    = 1920.0f;
 	constexpr float AutoScreenSizeReferenceHeight   = 1080.0f;
 	constexpr float AutoScreenSizeReferenceHalfFOV  = UE_PI * 0.25f;
-}
-
-using FAttributeAwareSimplification = Geometry::TMeshSimplification<Geometry::FAttrBasedQuadricErrorV2d>;
-
-// struct to organize additional QEM simplifier configuration that is not currently exposed to the user
-struct FQEMSimplifyMeshOptions
-{
-	const bool bAllowSeamCollapse = true;
-	const bool bAllowSeamSmoothing = true;
-	const bool bAllowSeamSplits = true;
-	const bool bPreserveVertexPositions = false;
-	const bool bRetainQuadricMemory = false;
-	const bool bAutoCompact = true;
-	const bool bUseTriangleQuadric = false;
-};
-
-// Returns {SymmetricMaxDeviation, OneSidedMaxDeviation}:
-//   - Get<0>(): symmetric Hausdorff distance (max of the two one-sided vertex-to-surface maxima).
-//   - Get<1>(): simplified->original direction only. 
-//
-TPair<double, double> SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShouldRecomputeNormals, const bool bShouldRecomputeTangents, const FMeshPartitionTransformerSimplificationSettings& SimplifySettings)
-{
-	using namespace UE::Geometry;
-
-	const bool bUsingGeometricTolerance = SimplifySettings.ErrorTolerance > 0.f;
-	const bool bUsingEdgeLength = SimplifySettings.EdgeLength > 0.f;
-	const bool bUsingMaxTrianglesCap = SimplifySettings.MaxTrianglesFraction < 1.f;
-
-	if (!bUsingEdgeLength && !bUsingGeometricTolerance && !bUsingMaxTrianglesCap)
-	{
-		// no simplification requested
-		UE_LOGF(LogMegaMeshEditor, Warning, "Static mesh transformer: not applying mesh reduction. EdgeLength, ErrorTolerance, or MaxTrianglesFraction<1 must be set." );
-		return { 0.0, 0.0 };
-	}
-
-	FQEMSimplifyMeshOptions QEMOptions;
-
-	// undo splitting done by uv layout
-	FMergeCoincidentMeshEdges Welder(&EditMesh);
-	Welder.Apply();
-
-	// Refresh the per-corner normal overlay when the caller asked for fresh normals - this is what
-	// the FAttrBasedQuadricErrorV2d quadric reads, and what flows out to the MeshDescription.
-	// No-op when the mesh has no normal overlay.
-	if (bShouldRecomputeNormals)
-	{
-		FMeshNormals::QuickRecomputeOverlayNormals(EditMesh);
-	}
-
-	if (bShouldRecomputeTangents)
-	{
-		FMeshTangentsf::ComputeDefaultOverlayTangents(EditMesh);
-	}
-	
-	using SimplificationType = FAttributeAwareSimplification;
-
-	// Standard simplifier setup
-	FAttributeAwareSimplification Simplifier(&EditMesh);
-
-	// PlaneQuadric corresponds to what classic QEM does
-	Simplifier.QuadricOptions.QuadricVariant =
-		QEMOptions.bUseTriangleQuadric ?
-		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::TriangleQuadric :
-		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::PlaneQuadric;
-
-	Simplifier.QuadricOptions.NormalAttributeWeight   = SimplifySettings.NormalAttributeWeight;
-	Simplifier.QuadricOptions.TangentAttributeWeight  = SimplifySettings.TangentAttributeWeight;
-	Simplifier.QuadricOptions.ColorAttributeWeight    = SimplifySettings.ColorAttributeWeight;
-	Simplifier.QuadricOptions.TexCoordAttributeWeight = SimplifySettings.TexCoordAttributeWeight;
-	Simplifier.QuadricOptions.WeightLayerWeight       = SimplifySettings.WeightLayerWeight;
-
-	// setting this to X will make the simplifier aware that the scale of the object is X times larger
-	// than that for which the attribute weights were chosen.
-	//
-	Simplifier.QuadricOptions.ScaleCorrection = SimplifySettings.ScaleCorrection;
-	
-	if (QEMOptions.bUseTriangleQuadric)
-	{
-		// on triangle quadrics, the sigma has a different meaning and scaling (vertex variance).
-		Simplifier.RegularizeWeight = SimplifySettings.MeshRegularization;
-	}
-	else
-	{
-		Simplifier.QuadricOptions.SigmaN = SimplifySettings.MeshRegularization;
-	}
-
-	// projection mesh only used to calculate distances for termination
-	Simplifier.ProjectionMode = FAttributeAwareSimplification::ETargetProjectionMode::NoProjection;
-
-	// Always retain a copy of the pre-simplification surface so the caller can measure the
-	// achieved deviation regardless of which criterion drives termination. Only feed it back
-	// into the simplifier as a projection target when ErrorTolerance is the active criterion.
-	TUniquePtr<FDynamicMesh3> ProjectionMesh = MakeUnique<FDynamicMesh3>(EditMesh);
-	TUniquePtr<FDynamicMeshAABBTree3> Spatial = MakeUnique<FDynamicMeshAABBTree3>(ProjectionMesh.Get(), true);
-	FMeshProjectionTarget ProjectionTarget;
-	if (bUsingGeometricTolerance)
-	{
-		ProjectionTarget.Mesh = ProjectionMesh.Get();
-		ProjectionTarget.Spatial = Spatial.Get();
-		Simplifier.SetProjectionTarget(&ProjectionTarget);
-	}
-	
-	Simplifier.DEBUG_CHECK_LEVEL = 0;
-	Simplifier.bRetainQuadricMemory = QEMOptions.bRetainQuadricMemory;
-	Simplifier.bAllowSeamCollapse = QEMOptions.bAllowSeamCollapse;
-	
-	if (QEMOptions.bAllowSeamCollapse)
-	{
-		Simplifier.SetEdgeFlipTolerance(1.e-5);
-		if (EditMesh.HasAttributes())
-		{
-			EditMesh.Attributes()->SplitAllBowties();	// eliminate any bowties that might have formed on attribute seams.
-		}
-	}
-
-	EEdgeRefineFlags MeshBoundaryConstraints   = (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
-	EEdgeRefineFlags GroupBorderConstraints    = EEdgeRefineFlags::NoConstraint;
-	EEdgeRefineFlags MaterialBorderConstraints = (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
-
-	FMeshConstraints Constraints;
-	FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
-		MeshBoundaryConstraints, GroupBorderConstraints, MaterialBorderConstraints,
-		QEMOptions.bAllowSeamSplits, QEMOptions.bAllowSeamSmoothing, QEMOptions.bAllowSeamCollapse);
-
-	constexpr double MeshBoundaryCornerAngleThresholdDegrees = 45.;
-	FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(Constraints, FMeshConstraintsUtil::EBoundaryType::Mesh, EditMesh, MeshBoundaryCornerAngleThresholdDegrees);
-	Simplifier.SetExternalConstraints(MoveTemp(Constraints));
-
-	if (QEMOptions.bPreserveVertexPositions)
-	{
-		Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
-	}
-
-	const float MinTrianglesFraction = FMath::Clamp(SimplifySettings.MinTrianglesFraction, 0.f, 1.f);
-	float MaxTrianglesFraction = FMath::Clamp(SimplifySettings.MaxTrianglesFraction, 0.f, 1.f);
-	if (MaxTrianglesFraction < MinTrianglesFraction)
-	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "Simplification MaxTrianglesFraction (%.3f) is less than MinTrianglesFraction (%.3f); using MinTrianglesFraction as the upper bound.", MaxTrianglesFraction, MinTrianglesFraction);
-		MaxTrianglesFraction = MinTrianglesFraction;
-	}
-
-	if (bUsingGeometricTolerance)
-	{
-		Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
-		Simplifier.GeometricErrorTolerance = SimplifySettings.ErrorTolerance;
-
-		// MaxTrianglesFraction enforces an upper bound on the result triangle count regardless of
-		// error tolerance: while the mesh is still above this count, collapses are allowed even
-		// when they would normally exceed the tolerance.
-		if (MaxTrianglesFraction < 1.f)
-		{
-			Simplifier.MaxResultTriangleCount = FMath::CeilToInt(EditMesh.TriangleCount() * MaxTrianglesFraction);
-		}
-	}
-
-	if (bUsingEdgeLength)
-	{
-		Simplifier.SimplifyToEdgeLength(SimplifySettings.EdgeLength);
-	}
-	else if (bUsingGeometricTolerance)
-	{
-		// MinTrianglesFraction is the floor when ErrorTolerance drives termination; the geometric
-		// constraint stops collapses earlier when the tolerance is reached.
-		const int TargetTri = EditMesh.TriangleCount() * MinTrianglesFraction;
-		Simplifier.SimplifyToTriangleCount(FMath::Max(TargetTri, 1));
-	}
-	else
-	{
-		// Pure triangle-count target driven by MaxTrianglesFraction (ErrorTolerance == 0).
-		const int TargetTri = FMath::Max(1, FMath::FloorToInt(EditMesh.TriangleCount() * MaxTrianglesFraction));
-		Simplifier.SimplifyToTriangleCount(TargetTri);
-	}
-
-	// Measure the actual deviation against the retained original surface as a symmetric
-	// Hausdorff distance (max of the two one-sided maxima). With ErrorTolerance the achieved
-	// value can exceed the authored tolerance (MaxTrianglesFraction may force extra collapses
-	// past it), so this is the value callers should use to drive auto ScreenSize, not the
-	// authored ErrorTolerance.
-	double OneSidedMaxDeviation = 0.0;
-	double SymmetricMaxDeviation = 0.0;
-	if (ProjectionMesh.IsValid() && Spatial.IsValid())
-	{
-		double MinDistance = 0.0;
-		double AvgDistance = 0.0;
-		double RMSDeviation = 0.0;
-
-		// Forward pass: simplified vertices -> original surface.
-		TMeshQueries<FDynamicMesh3>::MeshDistanceStatistics(
-			EditMesh, *Spatial,
-			(const FDynamicMesh3*)nullptr,
-			(const FDynamicMeshAABBTree3*)nullptr,
-			/*bSymmetric*/ false,
-			OneSidedMaxDeviation, MinDistance, AvgDistance, RMSDeviation);
-
-		// Reverse pass: original vertices -> simplified surface. Needs a fresh AABB tree
-		// on the post-simplification mesh.
-		FDynamicMeshAABBTree3 EditMeshSpatial(&EditMesh, true);
-		double ReverseMaxDistance = 0.0;
-		TMeshQueries<FDynamicMesh3>::MeshDistanceStatistics(
-			*ProjectionMesh, EditMeshSpatial,
-			(const FDynamicMesh3*)nullptr,
-			(const FDynamicMeshAABBTree3*)nullptr,
-			/*bSymmetric*/ false,
-			ReverseMaxDistance, MinDistance, AvgDistance, RMSDeviation);
-
-		SymmetricMaxDeviation = FMath::Max(OneSidedMaxDeviation, ReverseMaxDistance);
-	}
-
-	return { SymmetricMaxDeviation, OneSidedMaxDeviation };
 }
 
 float ComputeAutoScreenSize(double InMaxDeviation, double InBoundsSphereRadius, float InPixelError)
@@ -610,9 +393,12 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 
 			// Normals were already recomputed before the skirt was added (see ModifiedMeshData above),
 			// so don't let the simplifier overwrite them post-weld.
-			const TPair<double, double> Deviations = MeshPartitionStaticMeshTransformerLocals::SimplifyDynamicMesh(DynamicMesh, /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents, ResolvedSettings);
-			AchievedMaxDeviation = Deviations.Get<0>();
-			const double OneSidedDeviation = Deviations.Get<1>();
+			MeshPartition::FSimplifyMeasuredDeviation Deviations;
+			MeshPartition::SimplifyDynamicMesh(DynamicMesh, ResolvedSettings.ToCoreParams(), /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents,
+				/*bFullyConstrainOpenBoundary*/ false, /*InFullyConstrainedVerts*/ nullptr,
+				/*InDensityWeightLayer*/ nullptr, /*InRelativeDensity*/ 0.f, &Deviations);
+			AchievedMaxDeviation = Deviations.SymmetricMaxDeviation;
+			const double OneSidedDeviation = Deviations.OneSidedMaxDeviation;
 
 			const int32 AfterTriangleCount = DynamicMesh.TriangleCount();
 			const float RetainedFraction = BeforeTriangleCount > 0 ? (float)AfterTriangleCount / (float)BeforeTriangleCount : 0.f;

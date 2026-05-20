@@ -7,6 +7,7 @@
 #include "MeshPartitionModule.h" // FCustomVersion
 #include "MeshConstraintsUtil.h"
 #include "Ops/MeshPartitionRemeshOp.h"
+#include "Ops/MeshPartitionSimplifyOp.h"
 #include "Ops/MeshPartitionTessellateOp.h"
 
 namespace UE::MeshPartition
@@ -250,6 +251,8 @@ void URemeshModifierBase::GatherDependencies(MeshPartition::IDependencyInterface
 	Dependencies += bResampleUVs;
 	Dependencies += bEdgeFlips;
 	Dependencies += TessellateSmoothingStrength;
+
+	Dependencies.AddUStructDependencyViaReflection(SimplifyCoreParams);
 }
 
 
@@ -362,6 +365,22 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> URemeshModifier::CreateBa
 		OutOp = Op;
 	}
 	break;
+	case MeshPartition::ERemeshModifierOperation::Simplify:
+	{
+		TSharedPtr<FMegaMeshSimplifyBackgroundOp> Op = MakeShared<FMegaMeshSimplifyBackgroundOp>(GetFName());
+		Op->GlobalBounds = ComputeCombinedBounds();
+		Op->LocalCoverage = GetLocalCoverage();
+		Op->ModifierToWorld = GetComponentTransform();
+		Op->CoreParams = SimplifyCoreParams;
+		Op->bUseDensityWeightChannel = bUseDensityWeightChannel;
+		Op->DensityWeightChannelName = DensityWeightChannelName;
+		Op->RelativeDensity = RelativeDensity;
+		Op->bUseWeightThreshold = bUseWeightThreshold;
+		Op->MinWeightThreshold = MinWeightThreshold;
+
+		OutOp = Op;
+	}
+	break;
 	};
 
 	return OutOp;
@@ -405,6 +424,8 @@ void URemeshModifier::DrawVisualization(const FSceneView* View, FPrimitiveDrawIn
 
 FGuid URemeshModifier::GetCodeVersionKey() const
 {
-	return FGuid::Combine(FMegaMeshRemeshBackgroundOp::GetCodeVersionKey(), FMegaMeshTessellateBackgroundOp::GetCodeVersionKey());
+	return FGuid::Combine(
+		FGuid::Combine(FMegaMeshRemeshBackgroundOp::GetCodeVersionKey(), FMegaMeshTessellateBackgroundOp::GetCodeVersionKey()),
+		FMegaMeshSimplifyBackgroundOp::GetCodeVersionKey());
 }
 } // namespace UE::MeshPartition

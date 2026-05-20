@@ -612,7 +612,8 @@ namespace UE::MeshPartition::Collision
 			FDynamicMesh3 DMesh = ConvertCollisionMeshToDynamicMesh(MeshCollisionData);
 			
 			FQEMSimplifyMeshOptions Options;
-			SimplifyDynamicMesh<FQEMSimplification>(DMesh, Settings.SimplificationSettings);
+			// Fully qualified to disambiguate from UE::MeshPartition::SimplifyDynamicMesh, also visible here.
+			UE::MeshPartitionCollisionGenerationLocals::SimplifyDynamicMesh<FQEMSimplification>(DMesh, Settings.SimplificationSettings);
 			DynamicMeshToCollisionMeshData(DMesh, MeshCollisionData, true);
 
 			Timer.Stop();

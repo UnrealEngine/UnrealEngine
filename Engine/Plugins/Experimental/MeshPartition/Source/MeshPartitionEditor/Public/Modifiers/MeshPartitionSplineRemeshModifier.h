@@ -15,9 +15,9 @@ namespace UE::MeshPartition
 struct FSplineCachedSurfaceData;
 	
 /**
-* A modifier that will remesh or tessellate all triangles within some distance to a spline
+* A modifier that will remesh, tessellate, or simplify all triangles within some distance to a spline.
 */
-UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Coverage", "Spline", "RemeshOperation", "Remesh", "Tessellate", "DensityWeightChannel"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "-1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Coverage", "Spline", "RemeshOperation", "Remesh", "Tessellate", "Simplification", "DensityWeightChannel"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "-1"))
 class USplineRemeshModifier : public MeshPartition::URemeshModifierBase
 {
 	GENERATED_BODY()

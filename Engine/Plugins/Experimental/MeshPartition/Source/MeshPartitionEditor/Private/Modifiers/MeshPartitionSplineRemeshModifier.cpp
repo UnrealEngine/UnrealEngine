@@ -9,8 +9,10 @@
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "SubRegionRemesher.h"
 #include "MeshConstraintsUtil.h"
+#include "MeshPartitionSimplifyUtils.h"
 #include "Ops/MeshPartitionRemeshOp.h"
 #include "Ops/MeshPartitionTessellateOp.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -133,7 +135,9 @@ namespace MegaMeshSplineRemeshModifierLocals
 			CachedData.bInitializationCompleted.store(true, std::memory_order_release);
 		}
 
-		void GetTrianglesInSplineROI(const FDynamicMesh3& Mesh, TSet<int32>& OutTriangles) const
+		// Invoke OnVertexInROI(VertexID) for every mesh vertex that falls inside the spline ROI
+		template <typename OnVertexInROIFuncType>
+		void ForEachVertexInSplineROI(const FDynamicMesh3& Mesh, OnVertexInROIFuncType&& OnVertexInROI) const
 		{
 			if (SplineCurves.Position.Points.Num() < (SplineCurves.Position.bIsLooped ? 3 : 1))
 			{
@@ -176,10 +180,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 					int TriangleID;
 					if (CachedDataToUse->MeshedLoopSpatial->IsWithinDistanceSquared(SplineSpaceVertex, SplineRadiusSq, TriangleID))
 					{
-						for (const int32 TriIndex : Mesh.VtxTrianglesItr(VertexID))
-						{
-							OutTriangles.Add(TriIndex);
-						}
+						OnVertexInROI(VertexID);
 					}
 				}
 			}
@@ -195,13 +196,29 @@ namespace MegaMeshSplineRemeshModifierLocals
 
 					if (DistanceSq < SplineRadiusSq)
 					{
-						for (const int32 TriIndex : Mesh.VtxTrianglesItr(VertexID))
-						{
-							OutTriangles.Add(TriIndex);
-						}
+						OnVertexInROI(VertexID);
 					}
 				}
 			}
+		}
+
+		void GetTrianglesInSplineROI(const FDynamicMesh3& Mesh, TSet<int32>& OutTriangles) const
+		{
+			ForEachVertexInSplineROI(Mesh, [&Mesh, &OutTriangles](int32 VertexID)
+			{
+				for (const int32 TriIndex : Mesh.VtxTrianglesItr(VertexID))
+				{
+					OutTriangles.Add(TriIndex);
+				}
+			});
+		}
+
+		void GetVerticesInSplineROI(const FDynamicMesh3& Mesh, TSet<int32>& OutVerts) const
+		{
+			ForEachVertexInSplineROI(Mesh, [&OutVerts](int32 VertexID)
+			{
+				OutVerts.Add(VertexID);
+			});
 		}
 	};
 
@@ -333,6 +350,136 @@ namespace MegaMeshSplineRemeshModifierLocals
 		SplineROI.GetTrianglesInSplineROI(SubMesh, InsideTriangles);
 
 		TessellateROI(SubMesh, InTransform, InsideTriangles);
+	}
+
+	//
+	// Simplify Op (spline-bounded)
+	//
+
+	class FMegaMeshSplineSimplifyOp : public MeshPartition::IModifierBackgroundOp
+	{
+	public:
+		FMegaMeshSplineSimplifyOp(const FName& InOperationName);
+		~FMegaMeshSplineSimplifyOp() = default;
+
+		// Generate a new random guid before submitting any code changes to the op
+		static FGuid GetCodeVersionKey()
+		{
+			static FGuid VersionKey(TEXT("a2c1f048-8e9b-4d3a-bf1e-19f5cb73d61b"));
+			return VersionKey;
+		}
+
+		FBox GlobalBounds;
+		FSplineROI SplineROI;
+
+		FMeshPartitionSimplifyCoreParams CoreParams;
+
+		bool bUseDensityWeightChannel = false;
+		MeshPartition::FChannelName DensityWeightChannelName;
+		float RelativeDensity = 0.f;
+		bool bUseWeightThreshold = false;
+		float MinWeightThreshold = 0.f;
+
+	private:
+		virtual void GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const override;
+		virtual void ApplyModifications(MeshPartition::FMeshView& InMeshView, const FTransform3d& InTransform,
+			const FInstanceInfo& InInstanceDesc) const override;
+
+		// Set to true whenever iterating on code changes to prevent any builds including this modifier being picked up by ddc
+		// and poisoning the cache/generating lots of unused intermediate data.
+		virtual bool DisableDDCWrite() const override
+		{
+			return false;
+		}
+	};
+
+
+	FMegaMeshSplineSimplifyOp::FMegaMeshSplineSimplifyOp(const FName& InOperationName)
+		: MeshPartition::IModifierBackgroundOp(InOperationName)
+	{
+	}
+
+	void FMegaMeshSplineSimplifyOp::GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const
+	{
+		FInstanceInfo InstanceInfo;
+		InstanceInfo.InstanceID = 0;
+		InstanceInfo.Bounds = GlobalBounds;
+		InstanceInfo.ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
+		InstanceInfo.WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+
+		if (InstanceInfo.Bounds.Intersect(InBounds))
+		{
+			OutInstanceInfos.Add(InstanceInfo);
+		}
+	}
+
+	void FMegaMeshSplineSimplifyOp::ApplyModifications(MeshPartition::FMeshView& InMeshView, const FTransform3d& InTransform, const FInstanceInfo& InInstanceDesc) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::USplineRemeshModifier::Simplify::ApplyModifications);
+
+		using namespace Geometry;
+
+		FDynamicMesh3& SubMesh = InMeshView.GetSubmeshMutable();
+
+		TSet<int32> VertsInROI;
+		SplineROI.GetVerticesInSplineROI(SubMesh, VertsInROI);
+
+		const FDynamicMeshWeightAttribute* DensityWeightLayer = nullptr;
+		if (bUseDensityWeightChannel)
+		{
+			if (const FDynamicMeshAttributeSet* const Attribs = SubMesh.Attributes())
+			{
+				for (int32 Idx = 0; Idx < Attribs->NumWeightLayers(); ++Idx)
+				{
+					if (Attribs->GetWeightLayer(Idx)->GetName() == DensityWeightChannelName)
+					{
+						DensityWeightLayer = Attribs->GetWeightLayer(Idx);
+					}
+				}
+			}
+		}
+
+		// Lock every vert outside the spline ROI (or masked out by the weight threshold) so
+		// the simplifier preserves that geometry pointwise.
+		TSet<int32> LockedVerts;
+		int32 NumEligible = 0;
+		for (int32 Vid : SubMesh.VertexIndicesItr())
+		{
+			bool bEligible = VertsInROI.Contains(Vid);
+			if (bEligible && bUseWeightThreshold && DensityWeightLayer)
+			{
+				float Value = 0.f;
+				DensityWeightLayer->GetValue(Vid, &Value);
+				if (Value <= MinWeightThreshold)
+				{
+					bEligible = false;
+				}
+			}
+
+			if (bEligible)
+			{
+				++NumEligible;
+			}
+			else
+			{
+				LockedVerts.Add(Vid);
+			}
+		}
+
+		if (NumEligible == 0)
+		{
+			return;
+		}
+
+		MeshPartition::SimplifyDynamicMesh(
+			SubMesh,
+			CoreParams,
+			/*bShouldRecomputeNormals*/ false,
+			/*bShouldRecomputeTangents*/ false,
+			/*bFullyConstrainOpenBoundary*/ true,
+			&LockedVerts,
+			DensityWeightLayer,
+			RelativeDensity);
 	}
 
 }
@@ -505,6 +652,25 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USplineRemeshModifier::Cr
 		OutOp = Op;
 	}
 	break;
+	case MeshPartition::ERemeshModifierOperation::Simplify:
+	{
+		const TSharedPtr<FMegaMeshSplineSimplifyOp> Op = MakeShared<FMegaMeshSplineSimplifyOp>(GetFName());
+
+		Op->GlobalBounds = ComputeCombinedBounds();
+		Op->CoreParams = SimplifyCoreParams;
+		Op->bUseDensityWeightChannel = bUseDensityWeightChannel;
+		Op->DensityWeightChannelName = DensityWeightChannelName;
+		Op->RelativeDensity = RelativeDensity;
+		Op->bUseWeightThreshold = bUseWeightThreshold;
+		Op->MinWeightThreshold = MinWeightThreshold;
+
+		SplineComponent->ConvertSplineToPolyLine(ESplineCoordinateSpace::World, ROIVolumePolygonErrorTolerance * ROIVolumePolygonErrorTolerance, Op->SplineROI.WorldSampledLoopPoints);
+
+		InitSplineROI(Op->SplineROI);
+
+		OutOp = Op;
+	}
+	break;
 	};
 
 	return OutOp;
@@ -656,6 +822,8 @@ void USplineRemeshModifier::DrawVisualization(const FSceneView* View, FPrimitive
 
 FGuid USplineRemeshModifier::GetCodeVersionKey() const
 {
-	return FGuid::Combine(MegaMeshSplineRemeshModifierLocals::FMegaMeshSplineRemeshOp::GetCodeVersionKey(), MegaMeshSplineRemeshModifierLocals::FMegaMeshSplineTessellateOp::GetCodeVersionKey());
+	return FGuid::Combine(
+		FGuid::Combine(MegaMeshSplineRemeshModifierLocals::FMegaMeshSplineRemeshOp::GetCodeVersionKey(), MegaMeshSplineRemeshModifierLocals::FMegaMeshSplineTessellateOp::GetCodeVersionKey()),
+		MegaMeshSplineRemeshModifierLocals::FMegaMeshSplineSimplifyOp::GetCodeVersionKey());
 }
 } // namespace UE::MeshPartition

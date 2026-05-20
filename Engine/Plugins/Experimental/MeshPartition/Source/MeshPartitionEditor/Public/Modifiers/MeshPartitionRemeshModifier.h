@@ -4,10 +4,11 @@
 
 #include "BoxTypes.h"
 #include "CleaningOps/RemeshMeshOp.h" // ERemeshSmoothingType
-#include "MeshPartitionModifierComponent.h"
-#include "VectorTypes.h"
-#include "Modifiers/MeshPartitionRemeshModifierTypes.h"
 #include "MeshPartitionChannel.h"
+#include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionSimplifyUtils.h" // FMeshPartitionSimplifyCoreParams
+#include "Modifiers/MeshPartitionRemeshModifierTypes.h"
+#include "VectorTypes.h"
 
 #include "MeshPartitionRemeshModifier.generated.h"
 
@@ -23,11 +24,12 @@ UENUM()
 enum class ERemeshModifierOperation : uint8
 {
 	Remesh,
-	Tessellate
+	Tessellate,
+	Simplify
 };
 
 /*
-* Base class for modifiers that do Remeshing/Tessellation
+* Base class for modifiers that do Remeshing, Tessellation, or Simplification.
 */
 UCLASS(MinimalAPI, Abstract)
 class URemeshModifierBase : public MeshPartition::UModifierComponent
@@ -235,31 +237,39 @@ protected:
 	bool bEdgeFlips = false;
 
 	//
+	// Simplification
+	//
+
+	UPROPERTY(EditAnywhere, Category = Simplification, meta = (ShowOnlyInnerProperties, EditCondition = "CurrentOperation == ERemeshModifierOperation::Simplify"))
+	FMeshPartitionSimplifyCoreParams SimplifyCoreParams;
+
+	//
 	// Common properties
 	//
 
-	/** If true, use the weights on the specified channel to modulate the relative mesh density.
-	* Where the density weight values are 0.0, the desired average edge length is TargetEdgeLength.
-	* Where density weight values are 1.0, the desired average edge length is MinTargetEdgeLength.
-	* For density weight values between 0 and 1, the desired average edge length is interpolated between TargetEdgeLength and MinTargetEdgeLength.
+	/** If true, use the weights on the specified channel together with RelativeDensity to modulate
+	* the operation per vertex. With positive RelativeDensity, high-weight regions are preserved
+	* (Remesh/Tessellate produce more triangles there; Simplify removes fewer when driven by
+	* EdgeLength or ErrorTolerance). Negative RelativeDensity inverts the effect; zero disables
+	* it. Weights are clamped to [0, 1].
 	*/
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
 	bool bUseDensityWeightChannel = false;
 
 	/** Name of the channel used to modulate the relative mesh density */
 	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (GetOptions = "GetMegaMeshDefinitionChannels", NoResetToDefault,
-		EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength"))
+		EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
 	MeshPartition::FChannelName DensityWeightChannelName;
 
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength", UIMin = "-2.0", UIMax = "2.0"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify", UIMin = "-2.0", UIMax = "2.0"))
 	float RelativeDensity = 0.f;
 
 	// Whether to only change the mesh where weight values are above the MinWeightThreshold
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
 	bool bUseWeightThreshold = false;
 
 	// Min weight threshold below which the mesh will not be changed
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "bUseWeightThreshold && (CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength)", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "bUseWeightThreshold && (CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify)", UIMin = "0.0", UIMax = "1.0"))
 	float MinWeightThreshold = 0.01f;
 
 	/** When true, draws a box showing affected volume in editor */
@@ -274,10 +284,10 @@ protected:
 
 
 /**
-* MegaMeshModifier that does local remeshing or tessellation. Note that currently only triangles whose vertices are
+* MegaMeshModifier that does local remeshing, tessellation, or simplification. Note that currently only triangles whose vertices are
 *  entirely inside the modifier's box of influence will be affected.
 */
-UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Coverage", "RemeshOperation", "Remesh", "Tessellate", "DensityWeightChannel"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "2"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Coverage", "RemeshOperation", "Remesh", "Tessellate", "Simplification", "DensityWeightChannel"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "3"))
 class URemeshModifier : public MeshPartition::URemeshModifierBase
 {
 	GENERATED_BODY()

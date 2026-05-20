@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMeshSkirt.h"
+#include "MeshPartitionSimplifyUtils.h"
 #include "MeshPartitionTransformer.h"
 #include "Engine/CollisionProfile.h"
 
@@ -152,6 +153,24 @@ struct FMeshPartitionTransformerSimplificationSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Simplification|Advanced", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float WeightLayerWeight = 0.2f;
+
+	/** Copy mesh-simplification parameters to the SimplifyDynamicMesh parameter struct. */
+	FMeshPartitionSimplifyCoreParams ToCoreParams() const
+	{
+		FMeshPartitionSimplifyCoreParams Out;
+		Out.ErrorTolerance         = ErrorTolerance;
+		Out.EdgeLength             = EdgeLength;
+		Out.MinTrianglesFraction   = MinTrianglesFraction;
+		Out.MaxTrianglesFraction   = MaxTrianglesFraction;
+		Out.ScaleCorrection        = ScaleCorrection;
+		Out.MeshRegularization     = MeshRegularization;
+		Out.NormalAttributeWeight  = NormalAttributeWeight;
+		Out.TangentAttributeWeight = TangentAttributeWeight;
+		Out.ColorAttributeWeight   = ColorAttributeWeight;
+		Out.TexCoordAttributeWeight= TexCoordAttributeWeight;
+		Out.WeightLayerWeight      = WeightLayerWeight;
+		return Out;
+	}
 };
 
 USTRUCT()
