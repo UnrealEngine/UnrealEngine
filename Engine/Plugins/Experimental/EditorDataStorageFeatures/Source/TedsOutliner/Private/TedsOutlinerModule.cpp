@@ -53,7 +53,7 @@ namespace UE::Editor::Outliner
 		FName TabId = TedsOutlinerModule.GetTedsOutlinerTabName();
 
 		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		if(bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId))
+		if(LevelEditorTabManager.IsValid() && (bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId)))
 		{
 			LevelEditorTabManager->TryInvokeTab(TabId);
 		}

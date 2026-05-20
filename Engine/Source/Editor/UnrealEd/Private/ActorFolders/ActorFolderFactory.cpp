@@ -107,7 +107,7 @@ void UTedsActorFolderFactory::PostWorldInitialized(UWorld* World, const UWorld::
 	// implicitly loads them from disk into memory.
 	
 	// To work around this we explicitly load folders when the world is initialized when the TEDS integration is enabled
-	if (World)
+	if (GEditor && World)
 	{
 		FActorFolders::Get().InitializeForWorld(*World);
 	}
