@@ -149,6 +149,8 @@ void UMeshGroupPaintTool::Setup()
 	DynamicMeshComponent->SetExternalDecomposition(MoveTemp(Decomp));
 
 	// initialize brush radius range interval, brush properties
+	// Base class default is 0.01 which is too coarse for triangle painting at typical mesh scales.
+    MinimumBrushAdaptiveSizeRatio = 0.001;
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
 
 	FilterProperties = NewObject<UGroupPaintBrushFilterProperties>(this);
