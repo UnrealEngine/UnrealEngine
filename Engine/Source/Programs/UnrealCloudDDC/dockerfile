@@ -7,20 +7,21 @@ WORKDIR /app
 ARG UE_P4_CHANGELIST=0
 
 # Copy csprojs for nuget restore
-COPY Programs/Shared/* Programs/Shared/
-COPY Programs/Shared/EpicGames.Core/*.csproj ./Programs/Shared/EpicGames.Core/
-COPY Programs/Shared/EpicGames.AspNet/*.csproj ./Programs/Shared/EpicGames.AspNet/
-COPY Programs/Shared/EpicGames.IoHash/*.csproj ./Programs/Shared/EpicGames.IoHash/
-COPY Programs/Shared/EpicGames.Oodle/*.csproj ./Programs/Shared/EpicGames.Oodle/
-COPY Programs/Shared/EpicGames.Serialization/*.csproj ./Programs/Shared/EpicGames.Serialization/
-COPY Programs/UnrealCloudDDC/Jupiter.Common/*.csproj ./Programs/UnrealCloudDDC/Jupiter.Common/
-COPY Programs/UnrealCloudDDC/Jupiter/*.csproj ./Programs/UnrealCloudDDC/Jupiter/
+COPY Directory.Packages.props Directory.Packages.props
+COPY Engine/Source/Programs/Shared/* Programs/Shared/
+COPY Engine/Source/Programs/Shared/EpicGames.Core/*.csproj ./Programs/Shared/EpicGames.Core/
+COPY Engine/Source/Programs/Shared/EpicGames.AspNet/*.csproj ./Programs/Shared/EpicGames.AspNet/
+COPY Engine/Source/Programs/Shared/EpicGames.IoHash/*.csproj ./Programs/Shared/EpicGames.IoHash/
+COPY Engine/Source/Programs/Shared/EpicGames.Oodle/*.csproj ./Programs/Shared/EpicGames.Oodle/
+COPY Engine/Source/Programs/Shared/EpicGames.Serialization/*.csproj ./Programs/Shared/EpicGames.Serialization/
+COPY Engine/Source/Programs/UnrealCloudDDC/Jupiter.Common/*.csproj ./Programs/UnrealCloudDDC/Jupiter.Common/
+COPY Engine/Source/Programs/UnrealCloudDDC/Jupiter/*.csproj ./Programs/UnrealCloudDDC/Jupiter/
 RUN dotnet restore Programs/UnrealCloudDDC/Jupiter/Jupiter.csproj
 # all nuget prereqs are now done
 
 # copy the source we need
-COPY Programs/Shared/ Programs/Shared/
-COPY Programs/UnrealCloudDDC/ Programs/UnrealCloudDDC/
+COPY Engine/Source/Programs/Shared/ Programs/Shared/
+COPY Engine/Source/Programs/UnrealCloudDDC/ Programs/UnrealCloudDDC/
 
 # build and create the dll
 RUN dotnet publish -c Release -o out Programs/UnrealCloudDDC/Jupiter/Jupiter.csproj

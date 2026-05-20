@@ -22,15 +22,7 @@
 		</Node>
 
 		<Node Name="Build Jupiter" Requires="Test Jupiter">
-			<!-- Tag all the files that need to be staged to build -->
-			<Property Name="StagePaths">
-				Engine/Source/Programs/Shared/...
-				Engine/Source/Programs/UnrealCloudDDC/...
-			</Property>
-			<Tag Files="$(StagePaths)" Except=".../.vs/...;.../.git/...;.../bin/...;.../obj/..." With="#InputFiles"/>
-
-			<!-- Build the Docker image -->
-			<Docker-Build BaseDir="Engine/Source" Files="#InputFiles" Tag="unreal-cloud-ddc:$(InformationalVersion)" DockerFile="Engine/Source/Programs/UnrealCloudDDC/dockerfile" Environment="UE_P4_CHANGELIST=(Change)" UseBuildKit="true" Arguments="--target unreal-cloud-ddc-datadog"/>
+			<Docker-Build BaseDir="" Files="" Tag="unreal-cloud-ddc:$(InformationalVersion)" DockerFile="Engine/Source/Programs/UnrealCloudDDC/dockerfile" Environment="UE_P4_CHANGELIST=(Change)" UseBuildKit="true" Arguments="--target unreal-cloud-ddc-datadog"/>
 		</Node>
 	</Agent>
 </BuildGraph>

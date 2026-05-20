@@ -4,7 +4,7 @@
     <RootNamespace>HordeServer</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Polly" Version="8.2.1" />
+    <PackageReference Include="Polly" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" />
