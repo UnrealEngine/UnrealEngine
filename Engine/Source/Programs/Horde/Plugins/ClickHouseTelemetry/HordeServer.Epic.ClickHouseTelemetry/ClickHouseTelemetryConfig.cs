@@ -55,7 +55,7 @@ namespace HordeServer
 		/// are stored in a raw staging table for future schematization.
 		/// When false, such events are dropped.
 		/// </summary>
-		public bool EnableUnstructuredPath { get; set; } = true;
+		public bool EnableUnstructuredPath { get; set; } = false;
 
 		/// <summary>
 		/// When true, property names from incoming events and schema PropertyNames are both
