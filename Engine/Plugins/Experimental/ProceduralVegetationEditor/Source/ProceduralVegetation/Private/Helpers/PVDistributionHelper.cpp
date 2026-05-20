@@ -566,7 +566,8 @@ void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVDistributionRollPit
 {
 	for (const FPVRollPitchYawSettings& Entry : InSettings.RollPitchYaw)
 	{
-		FRandomStream Stream(InstanceIndex + 255 + Entry.RandomSeed);
+		const uint32 SeedHash = HashCombine(GetTypeHash(InstanceIndex), GetTypeHash(Entry.RandomSeed));
+		FRandomStream Stream(SeedHash);
 		const float Random01 = Stream.FRand();
 		
 		float RotationAngle = FMath::Lerp(Entry.MinStrength, Entry.MaxStrength, Random01) * UE_PI;
