@@ -1120,7 +1120,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     // Show blocking spinner while initializing
     if (handler.isInitializing) {
         return (
-            <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
+            <Stack style={{ minWidth: 415, maxWidth: 500, paddingRight: 18 }}>
                 <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
                     <Stack
                         styles={{
