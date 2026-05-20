@@ -48,6 +48,8 @@ static_assert(1 + NANITE_MAX_NODES_PER_PRIMITIVE_BITS + NANITE_MAX_VIEWS_PER_CUL
 static_assert(1 + NANITE_MAX_BVH_NODES_PER_GROUP <= 32, "FCandidateNode.z fields don't fit in 32bits");
 static_assert(NANITE_MAX_INSTANCES <= MAX_INSTANCE_ID, "Nanite must be able to represent the full scene instance ID range");
 
+static const FLinearColor NaniteRasterClearColor = FLinearColor::Transparent;
+
 static TAutoConsoleVariable<int32> CVarNaniteEnableAsyncRasterization(
 	TEXT("r.Nanite.AsyncRasterization"),
 	1,
@@ -192,7 +194,7 @@ static TAutoConsoleVariable<int32> CVarNaniteDepthBucketPixelProgrammable(
 static TAutoConsoleVariable<int32> CVarNaniteFastVisBufferClear(
 	TEXT("r.Nanite.FastVisBufferClear"),
 	1,
-	TEXT("Whether the fast clear optimization is enabled. Set to 2 for tile clear."),
+	TEXT("Whether the fast clear optimization is enabled. Set to 2 for tile clear. Set to 3 for metadata clear."),
 	ECVF_RenderThreadSafe
 );
 
@@ -6544,13 +6546,32 @@ void AddClearVisBufferPass(
 		return;
 	}
 
-	const bool bUseFastClear = CVarNaniteFastVisBufferClear.GetValueOnRenderThread() != 0 && (RectMinMaxBufferSRV == nullptr && NumRects == 0 && ExternalDepthBuffer == nullptr);
-	if (bUseFastClear)
+	const int32 FastClearMode = CVarNaniteFastVisBufferClear.GetValueOnRenderThread();
+	const bool bUseFastClear = FastClearMode != 0 && (RectMinMaxBufferSRV == nullptr && NumRects == 0 && ExternalDepthBuffer == nullptr);
+
+	FRDGTextureRef MetadataClearTarget = (RasterContext.RasterMode == EOutputBufferMode::DepthOnly) ? RasterContext.DepthBuffer : RasterContext.VisBuffer64;
+	const bool bUseMetadataClear =	bUseFastClear && FastClearMode == 3 && 
+									EnumHasAnyFlags(MetadataClearTarget->Desc.Flags, TexCreate_RenderTargetable) &&
+									MetadataClearTarget->Desc.ClearValue.ColorBinding == EClearBinding::EColorBound &&
+									MetadataClearTarget->Desc.ClearValue.GetClearColor() == NaniteRasterClearColor;
+
+	if (bUseMetadataClear)
+	{
+		AddClearRenderTargetPass(GraphBuilder, MetadataClearTarget, NaniteRasterClearColor);
+
+		if (RasterContext.RasterMode != EOutputBufferMode::DepthOnly && RasterContext.VisualizeActive)
+		{
+			const uint32 ClearValue[4] = { 0, 0, 0, 0 };
+			AddClearUAVPass(GraphBuilder, SharedContext.FeatureLevel, RasterContext.Parameters.OutDbgBuffer64, ClearValue, RectMinMaxBufferSRV, NumRects);
+			AddClearUAVPass(GraphBuilder, SharedContext.FeatureLevel, RasterContext.Parameters.OutDbgBuffer32, ClearValue, RectMinMaxBufferSRV, NumRects);
+		}
+	}
+	else if (bUseFastClear)
 	{
 		// TODO: Don't currently support offset views.
 		checkf(TextureRect.Min.X == 0 && TextureRect.Min.Y == 0, TEXT("Viewport offset support is not implemented."));
 
-		const bool bTiled = (CVarNaniteFastVisBufferClear.GetValueOnRenderThread() == 2);
+		const bool bTiled = (FastClearMode == 2);
 
 		FRasterClearCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterClearCS::FParameters>();
 		PassParameters->ClearRect = FUint32Vector4((uint32)TextureRect.Min.X, (uint32)TextureRect.Min.Y, (uint32)TextureRect.Max.X, (uint32)TextureRect.Max.Y);
@@ -6643,12 +6664,18 @@ FRasterContext InitRasterContext(
 
 	RasterContext.RasterMode = InitParams.RasterMode;
 
-	const EPixelFormat PixelFormat64 = GPixelFormats[PF_R64_UINT].Supported ? PF_R64_UINT : PF_R32G32_UINT;
+	const bool bRenderTargetableClear = CVarNaniteFastVisBufferClear.GetValueOnRenderThread() == 3;
+	const EPixelFormat PixelFormat64 = (bRenderTargetableClear || !GPixelFormats[PF_R64_UINT].Supported) ? PF_R32G32_UINT : PF_R64_UINT;
+
+	const ETextureCreateFlags DepthBufferFlags = TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible | (bRenderTargetableClear ? TexCreate_RenderTargetable : TexCreate_None);
+	const FClearValueBinding DepthBufferClearBinding = bRenderTargetableClear ? FClearValueBinding(NaniteRasterClearColor) : FClearValueBinding::None;
 
 	RasterContext.DepthBuffer	= InitParams.ExternalDepthBuffer ? InitParams.ExternalDepthBuffer :
-								  GraphBuilder.CreateTexture( FRDGTextureDesc::Create2D(RasterContext.TextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible), TEXT("Nanite.DepthBuffer32") );
+								  GraphBuilder.CreateTexture( FRDGTextureDesc::Create2D(RasterContext.TextureSize, PF_R32_UINT, DepthBufferClearBinding, DepthBufferFlags), TEXT("Nanite.DepthBuffer32") );
 	
-	FRDGTextureDesc NaniteVisBuffer64Desc = FRDGTextureDesc::Create2D(RasterContext.TextureSize, PixelFormat64, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | ETextureCreateFlags::Atomic64Compatible);
+	const ETextureCreateFlags VisBuffer64Flags = TexCreate_ShaderResource | TexCreate_UAV | ETextureCreateFlags::Atomic64Compatible | (bRenderTargetableClear ? TexCreate_RenderTargetable : TexCreate_None);
+	const FClearValueBinding VisBuffer64ClearBinding = bRenderTargetableClear ? FClearValueBinding(NaniteRasterClearColor) : FClearValueBinding::None;
+	FRDGTextureDesc NaniteVisBuffer64Desc = FRDGTextureDesc::Create2D(RasterContext.TextureSize, PixelFormat64, VisBuffer64ClearBinding, VisBuffer64Flags);
 	NaniteVisBuffer64Desc.AliasableFormats.Add(PF_R32G32_UINT);
 	
 	RasterContext.VisBuffer64	= GraphBuilder.CreateTexture(NaniteVisBuffer64Desc, TEXT("Nanite.VisBuffer64") );
