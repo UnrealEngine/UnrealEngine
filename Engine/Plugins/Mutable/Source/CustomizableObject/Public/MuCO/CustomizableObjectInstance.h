@@ -170,6 +170,12 @@ struct FBakingConfiguration
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = CustomizableObjectInstanceBaker)
 	bool bGenerateConstantMaterialInstancesOnBake = false;
 	
+	/**
+	 *  If true, invalid characters will be removed from exported resource names
+	 */
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = CustomizableObjectInstanceBaker)
+	bool bReplaceRestrictedCharacters = false;
+
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString SkeletalMeshAssetPrefix = TEXT("SK_");
 

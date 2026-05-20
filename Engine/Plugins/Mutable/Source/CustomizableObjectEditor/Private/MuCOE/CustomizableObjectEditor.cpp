@@ -1858,28 +1858,6 @@ UCustomizableObject* FCustomizableObjectEditor::GetAbsoluteCOParent(const UCusto
 }
 
 
-void RemoveRestrictedChars(FString& String)
-{
-	// Remove restricted chars, according to FPaths::ValidatePath, RestrictedChars = "/?:&\\*\"<>|%#@^ ";
-
-	String = String.Replace(TEXT("/"), TEXT(""));
-	String = String.Replace(TEXT("?"), TEXT(""));
-	String = String.Replace(TEXT(":"), TEXT(""));
-	String = String.Replace(TEXT("&"), TEXT(""));
-	String = String.Replace(TEXT("\\"), TEXT(""));
-	String = String.Replace(TEXT("*"), TEXT(""));
-	String = String.Replace(TEXT("\""), TEXT(""));
-	String = String.Replace(TEXT("<"), TEXT(""));
-	String = String.Replace(TEXT(">"), TEXT(""));
-	String = String.Replace(TEXT("|"), TEXT(""));
-	String = String.Replace(TEXT("%"), TEXT(""));
-	String = String.Replace(TEXT("#"), TEXT(""));
-	String = String.Replace(TEXT("@"), TEXT(""));
-	String = String.Replace(TEXT("^"), TEXT(""));
-	String = String.Replace(TEXT(" "), TEXT(""));
-}
-
-
 void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableObjectStatus::EState PreviousState, const FCustomizableObjectStatus::EState CurrentState)
 {
 	if (PreviousState == FCustomizableObjectStatusTypes::EState::Loading)

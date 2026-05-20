@@ -50,8 +50,6 @@ template <typename FuncType> class TFunction;
 
 DECLARE_DELEGATE(FCreatePreviewInstanceFlagDelegate);
 
-extern void RemoveRestrictedChars(FString& String);
-
 
 class FEditorLogger : public IMutableEditorLogger
 {

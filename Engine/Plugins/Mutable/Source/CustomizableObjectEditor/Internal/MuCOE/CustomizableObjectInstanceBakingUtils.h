@@ -25,12 +25,13 @@ class FResourceBakingData
 {
 
 public:
-	FResourceBakingData(const FString& InPrefix, const FString& inUserGivenName, const FString& InRawResourceName, const FString& InComponentName, const FString& InAssetPath):
+	FResourceBakingData(const FString& InPrefix, const FString& inUserGivenName, const FString& InRawResourceName, const FString& InComponentName, const FString& InAssetPath, bool bInRemoveRestrictedChars):
 		Prefix(InPrefix),
 		ResourceName(InRawResourceName),
 		ComponentName(InComponentName),
 		UserGivenName(inUserGivenName),
-		AssetPath(InAssetPath)
+		AssetPath(InAssetPath),
+		bReplaceRestrictedChars(bInRemoveRestrictedChars)
 	{
 		check(!AssetPath.IsEmpty());
 	}
@@ -167,7 +168,11 @@ private:
 	 * Cached version of the ComposedResourceName. Useful for the const consultation of the ComposedResourceName.
 	 */
 	FString CachedComposedResourceName;
-	
+
+	/**
+	 * If true, restricted characters are stripped from the final composed resource name.
+	 */
+	bool bReplaceRestrictedChars = false;
 
 	// String sections used to ease the removal of parts of the generated resource name once the baking has completed
 	
