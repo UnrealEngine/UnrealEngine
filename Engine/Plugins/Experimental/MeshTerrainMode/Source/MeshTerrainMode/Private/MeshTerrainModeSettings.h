@@ -324,9 +324,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
 	bool bAlwaysShowToolButtons = false;
 
-	/** If true, pressing Escape will Accept the active tool result instead of Cancelling it. Defaults to off. */
+	/** If true, pressing Escape will Accept the active tool result instead of Cancelling it. Defaults to on. */
 	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
-	bool bEscapeAcceptsToolResult = false;
+	bool bEscapeAcceptsToolResult = true;
 	
 	/** If true, exiting Mesh Terrain Mode will Accept the active tool result instead of Cancelling it. Defaults to on. */
 	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
