@@ -62,8 +62,10 @@ public class UEOgg : ModuleRules
         {
 			string LibName = (Target.Architecture == UnrealArch.IOSSimulator) ? "libogg.sim.a" : "libogg.a";
 			string PlatformDir = PlatformSubdirectoryName;
-			if (PlatformDir != '.')
+			if (PlatformDir != ".")
+			{
 				PlatformDir = "ios"; // Note, this need to have correct casing, hence can't use PlatformDir directly because it will show "IOS". If folder in p4 was uppercase this would not be needed
+			}
 			PublicAdditionalLibraries.Add(Path.Combine(OggLibPath, PlatformDir, LibName));
         }
     }
