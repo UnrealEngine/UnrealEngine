@@ -150,13 +150,22 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
 			}
 
-			if(!Result && (ObjectFlags & RF_ArchetypeObject))
+			if (!Result)
 			{
-				if(const UClass* OuterClass = Cast<UClass>(Outer))
+				// No archetype found yet - but the ICH mangles the DefaultSceneRoot name *and* 
+				// tries to cull unused templates so do a relaxed compare to find the real default 
+				// scene root - see UInheritableComponentHandler::SCSDefaultSceneRootOverrideNamePrefix:
+				static const FName DefaultSceneRootSCS("DefaultSceneRoot_GEN_VARIABLE");
+				static const FName ICHDefaultSceneRoot("ICH-DefaultSceneRoot_GEN_VARIABLE");
+
+				if (Name == DefaultSceneRootSCS || Name == ICHDefaultSceneRoot)
 				{
-					if(const UClass* SuperClass = OuterClass->GetSuperClass())
+					if (const UClass* OuterClass = Cast<UClass>(Outer))
 					{
-						Result = SuperClass->FindArchetype(Class, Name);
+						if (const UClass* SuperClass = OuterClass->GetSuperClass())
+						{
+							Result = SuperClass->FindArchetype(Class, Name);
+						}
 					}
 				}
 			}
