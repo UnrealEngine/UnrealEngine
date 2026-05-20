@@ -33,9 +33,7 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Mac",
-				"Linux",
-				"PS5",
-				"XSX"
+				"Linux"
 			]
 		},
 		{
