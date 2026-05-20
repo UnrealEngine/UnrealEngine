@@ -6,10 +6,13 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "EdGraphUtilities.h"
+#include "IContentBrowserSingleton.h"
+#include "IDetailsView.h"
 #include "IMaterialEditor.h"
 #include "IPythonScriptPlugin.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
+#include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/ObjectPtr.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -119,7 +122,7 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
 										{
 											if (UWidget* Template = Ref.GetTemplate())
 											{
-												AssetInfo.SelectedWidgets.Add(Template);
+												AssetInfo.SelectedObjects.Add(Template);
 											}
 										}
 									}
@@ -140,9 +143,42 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
 								{
 									if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Node))
 									{
-										AssetInfo.SelectedNodes.Add(GraphNode);
+										AssetInfo.SelectedObjects.Add(GraphNode);
 									}
 								}
+
+								TArray<TSharedRef<SWidget>> DetailsViewWidgets;
+								Utility::FindChildWidgetsOfType(DetailsViewWidgets, StandaloneAssetEditorHost, "SDetailsView");
+								for (const TSharedRef<SWidget>& DetailsWidget : DetailsViewWidgets)
+								{
+									TSharedRef<IDetailsView> DetailsView = StaticCastSharedRef<IDetailsView>(DetailsWidget);
+									for (const TWeakObjectPtr<UObject>& WeakObj : DetailsView->GetSelectedObjects())
+									{
+										if (UObject* Obj = WeakObj.Get())
+										{
+											AssetInfo.SelectedObjects.Add(Obj);
+										}
+									}
+								}
+
+								if (UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>())
+								{
+									for (AActor* Actor : EditorActorSubsystem->GetSelectedLevelActors())
+									{
+										AssetInfo.SelectedObjects.Add(Actor);
+									}
+								}
+
+								TArray<FAssetData> SelectedAssets;
+								IContentBrowserSingleton::Get().GetSelectedAssets(SelectedAssets);
+								for (const FAssetData& AssetData : SelectedAssets)
+								{
+									if (UObject* LoadedAsset = AssetData.FastGetAsset(/*bLoad=*/false))
+									{
+										AssetInfo.SelectedObjects.Add(LoadedAsset);
+									}
+								}
+
 								return AssetInfo;
 							}
 						}
