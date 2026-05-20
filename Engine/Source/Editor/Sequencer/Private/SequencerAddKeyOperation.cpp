@@ -127,7 +127,17 @@ void FAddKeyOperation::AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>
 	for (const TWeakPtr<FViewModel>& FilteredNode : FilteredNodes)
 	{
 		TSharedPtr<FViewModel> Node = FilteredNode.Pin();
-		TSharedPtr<FViewModel> ParentModel = Node->FindAncestorOfTypes(MakeArrayView(TypeIDs));
+		// A self-contained track owns its sections directly; an outer SectionOwner
+		// may belong to a different track with a different track editor.
+		TSharedPtr<FViewModel> ParentModel;
+		if (Node->IsA<ITrackExtension>() && Node->IsA<ISectionOwnerExtension>() && Node->IsA<IOutlinerExtension>())
+		{
+			ParentModel = Node;
+		}
+		else
+		{
+			ParentModel = Node->FindAncestorOfTypes(MakeArrayView(TypeIDs));
+		}
 		if (ParentModel)
 		{
 			ConsiderKeyableAreas(ParentModel->CastThisShared<ISectionOwnerExtension>(), Node);
