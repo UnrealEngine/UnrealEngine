@@ -129,7 +129,7 @@ public:
 	float DevignetteStrength;
 
 	/** When enabled, we undo devignetting before outputting the keyed plate. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bPreserveVignetteAfterKey;
 
 	/** Denoising method applied before the keyer. */
@@ -141,11 +141,11 @@ public:
 	ECompositeColorKeyerVisualization Visualization;
 
 	/** Only apply the despill algorithm controlled by DespillStrength, alpha is unmodified. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bDespillOnly;
 
 	/** Invert the alpha key. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bInvertAlpha;
 
 #if WITH_EDITOR
@@ -182,14 +182,14 @@ public:
 	ECompositeColorKeyerVisualization Visualization;
 
 	/** Invert the alpha key. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bInvertAlpha;
 
 	/**
 	 * When enabled, luminance is computed after converting the pixel to display space (sRGB encoding) rather than in linear light.
 	 * This matches the luma-key behavior of other tools, where LumaRange values correspond to what you see on screen.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bDisplaySpaceLuminance;
 
 	/** Denoising method applied before the keyer. */

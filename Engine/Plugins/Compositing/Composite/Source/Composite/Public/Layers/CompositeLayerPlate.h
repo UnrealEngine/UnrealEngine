@@ -223,7 +223,7 @@ public:
 	 * Note: With composite meshes acting as holdouts, Ultimatte Blend needs to be set on the main
 	 * render layer instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Ultimatte Blend"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Ultimatte Blend"))
 	bool bUltimatteBlend = false;
 
 	/**
@@ -231,7 +231,7 @@ public:
 	 * This inserts an implicit media pass that scales the footage to counteract the overscan expansion.
 	 * Has no effect when the camera overscan is zero.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bRemoveOverscan = true;
 
 private:

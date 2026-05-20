@@ -56,11 +56,11 @@ public:
 		| static_cast<int32>(ECompositeDilationChannel::Alpha);
 
 	/** When true, the operation only fires on pixels that are essentially off (at or below a small epsilon), thus only affecting matte edges. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "Composite")
 	bool bUseThreshold = false;
 
 	/** In standard opacity space (0 = transparent, 1 = opaque): a channel's value is treated as "off" at or below this threshold and "on" above it. Only used when Use Threshold is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseThreshold", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseThreshold", EditConditionHides))
 	float Threshold = 0.0001f;
 
 	/** When Alpha is selected, the alpha-winning neighbor's RGB is copied into any color channels that aren't explicitly in the Channels mask, so mattes grow/shrink visibly. Disable for strict "alpha only" semantics (RGB untouched). */

@@ -57,7 +57,7 @@ public:
 	 * The pass will unpremultiply before processing and re-premultiply after, so color
 	 * grading operates on straight-alpha values. Leave false for straight-alpha inputs.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	bool bInputIsPremultiplied;
 
 	/** Color temperature settings. */

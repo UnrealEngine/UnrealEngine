@@ -86,7 +86,7 @@ public:
 	* The desired width (in world units) of the shadow map view (ignored if light is not directional).
 	* Reduce size to only contain the shadow casting geometry in view of the light.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "!bAutomaticBounds", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "!bAutomaticBounds", EditConditionHides))
 	float OrthographicWidth;
 
 	/** Get the render target resolution for the scene depth capture. */
@@ -104,7 +104,7 @@ public:
 	int32 ShadowMapResolution;
 
 	/** Basic shadow strength multiplier, from 0 to 1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float ShadowStrength;
 
 #if WITH_EDITORONLY_DATA

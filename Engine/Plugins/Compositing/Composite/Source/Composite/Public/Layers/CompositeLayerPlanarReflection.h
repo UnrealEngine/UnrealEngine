@@ -108,7 +108,7 @@ private:
 	float ReflectionStrength = 0.5f;
 
 	/** World-space Z coordinate of the horizontal plane for planar reflection. Note that we currently do not clip against this plane. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	float PlaneHeight = 0.0f;
 
 	/** Convenience toggle to render the planar reflection as a fast/minimal Custom Render Pass, inlined in the main render & without support for lighting. */
