@@ -5,8 +5,6 @@
 #include "PCGGraph.h"
 #include "ProceduralVegetation.generated.h"
 
-class UProceduralVegetationPreset;
-
 UCLASS(MinimalAPI)
 class UProceduralVegetationGraph : public UPCGGraph
 {
@@ -73,10 +71,6 @@ public:
 
 	void SetGraph(UProceduralVegetationGraph* InGraph) { Graph = InGraph; };
 	void CreateGraph(const UProceduralVegetationGraph* InGraph = nullptr);
-
-#if WITH_EDITOR
-	void CreateGraphFromPreset(const TObjectPtr<UProceduralVegetationPreset> InPreset);
-#endif
 };
 
 UCLASS(MinimalAPI)

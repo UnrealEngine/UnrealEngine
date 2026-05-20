@@ -29,7 +29,7 @@ FText UPVPresetLoaderSettings::GetDefaultNodeTitle() const
 
 FText UPVPresetLoaderSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "DEPRECATED: This node no longer produces output. Use the Grower node to create new growth data, or reference existing subgraph assets directly.");
+	return LOCTEXT("NodeTooltip", "DEPRECATED: This node no longer produces output. Use the Grower or Extract from Mesh/Image nodes to create new growth data.");
 }
 #endif
 
@@ -50,6 +50,8 @@ FPCGElementPtr UPVPresetLoaderSettings::CreateElement() const
 
 bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 {
+	PCGLog::LogErrorOnGraph(FText::FromString(TEXT("This node doesn't produce any output. Use the Grower or Extract from Mesh/Image nodes to create new growth data.")));
+	
 	return true;
 }
 
