@@ -21,6 +21,9 @@ public:
 	/* Constructor */
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
 
+	/* Destructor - destroys the scene capture component so it doesn't outlive its world. */
+	virtual ~SMetaHumanCharacterEditorViewport();
+
 	/** Returns a reference to the viewport client that controls this viewport */
 	TSharedRef<class FMetaHumanCharacterViewportClient> GetMetaHumanCharacterEditorViewportClient() const;
 

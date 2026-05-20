@@ -300,13 +300,18 @@ FString SMetaHumanCharacterEditorViewport::GetReferencerName() const
 	return TEXT("SMetaHumanCharacterEditorViewport");
 }
 
+SMetaHumanCharacterEditorViewport::~SMetaHumanCharacterEditorViewport()
+{
+	// Without this, the component might outlive the world it was registered into
+	if (IsValid(SceneCaptureComponent))
+	{
+		SceneCaptureComponent->DestroyComponent();
+		SceneCaptureComponent = nullptr;
+	}
+}
+
 void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
 {
-	if (SceneCaptureComponent)
-	{
-		return;
-	}
-
 	UWorld* TargetWorld = nullptr;
 	if (UInteractiveToolManager* ToolManager = GetToolManager())
 	{
@@ -314,6 +319,21 @@ void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
 		{
 			TargetWorld = QueriesAPI->GetCurrentEditingWorld();
 		}
+	}
+
+	if (SceneCaptureComponent && (!IsValid(SceneCaptureComponent) || SceneCaptureComponent->GetWorld() != TargetWorld))
+	{
+		if (IsValid(SceneCaptureComponent))
+		{
+			SceneCaptureComponent->DestroyComponent();
+		}
+
+		SceneCaptureComponent = nullptr;
+	}
+
+	if (SceneCaptureComponent)
+	{
+		return;
 	}
 
 	if (TargetWorld)
