@@ -214,6 +214,18 @@ enum class EPCGChangeType : uint32
 };
 ENUM_CLASS_FLAGS(EPCGChangeType);
 
+enum class ERuntimeGenRefreshReason : uint8
+{
+	None = 0,
+	/** Explicit user/API request. */
+	UserRequested      = 1 << 0,
+	/** Render state was reset (viewport resize, component re-register, scene materials modified, etc). */
+	RenderStateRefresh = 1 << 1,
+	/** Engine scalability or PCG quality level changed. */
+	QualitySettings    = 1 << 2,
+};
+ENUM_CLASS_FLAGS(ERuntimeGenRefreshReason);
+
 // Bitmask containing the various data types supported in PCG. Note that this enum cannot be a blueprint type because
 // enums have to be uint8 for blueprint, and we already use more than 8 bits in the bitmask.
 // This is why we have a parallel enum just below that must match on a name basis 1:1 to allow the make/break functions to work properly

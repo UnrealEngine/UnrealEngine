@@ -383,10 +383,11 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 	// Refresh dirty runtime gen sources before ticking the graph executor (in IPCGBaseSubsystem::Tick()) so that we're not processing a bunch of graphs/execution sources that will be cancelled immediately.
 	if (bDirtyRuntimeGenExecutionSources)
 	{
-		RefreshAllRuntimeGenExecutionSources(DirtyRuntimeGenChangeType);
+		RefreshAllRuntimeGenExecutionSources(DirtyRuntimeGenChangeType, DirtyRuntimeGenReason);
 
 		bDirtyRuntimeGenExecutionSources = false;
 		DirtyRuntimeGenChangeType = EPCGChangeType::None;
+		DirtyRuntimeGenReason = ERuntimeGenRefreshReason::None;
 	}
 
 	Super::Tick(DeltaSeconds);
@@ -483,26 +484,26 @@ int32 UPCGSubsystem::GetPCGQualityLevel()
 
 void UPCGSubsystem::OnPCGQualityLevelChanged()
 {
-	// Trigger deep refresh of all runtime generated components.
-	TrackingManager->ForAllOriginalExecutionSources([this](IPCGGraphExecutionSource* InExecutionSource)
+#if WITH_EDITOR
+	// Notify every runtime-gen graph of the quality level change so its node-level state can update, regardless of whether the graph opts in to auto-refresh on system events.
+	TrackingManager->ForAllOriginalExecutionSources([](IPCGGraphExecutionSource* InExecutionSource)
 	{
 		if (InExecutionSource && InExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
 		{
-#if WITH_EDITOR
 			if (UPCGGraph* Graph = InExecutionSource->GetExecutionState().GetGraph())
 			{
 				Graph->OnPCGQualityLevelChanged();
 			}
-#endif
-
-			RefreshRuntimeGenExecutionSource(InExecutionSource, EPCGChangeType::GenerationGrid);
 		}
 	});
+#endif
+
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid, ERuntimeGenRefreshReason::QualitySettings);
 }
 
 void UPCGSubsystem::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& QualityLevels)
 {
-	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid, ERuntimeGenRefreshReason::QualitySettings);
 }
 
 #if WITH_EDITOR
@@ -1081,21 +1082,41 @@ void UPCGSubsystem::RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType)
 	RefreshAllRuntimeGenExecutionSources(ChangeType);
 }
 
-void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType)
+void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType, ERuntimeGenRefreshReason Reason)
 {
+	const bool bForceAll = EnumHasAnyFlags(Reason, ERuntimeGenRefreshReason::UserRequested);
+
 	for (IPCGGraphExecutionSource* ExecutionSource : GetAllRegisteredExecutionSources())
 	{
-		if (ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+		if (!ExecutionSource || !ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+		{
+			continue;
+		}
+
+		bool bShouldRefresh = bForceAll;
+		if (!bShouldRefresh)
+		{
+			const UPCGGraph* Graph = ExecutionSource->GetExecutionState().GetGraph();
+			if (Graph)
+			{
+				bShouldRefresh =
+					(EnumHasAnyFlags(Reason, ERuntimeGenRefreshReason::RenderStateRefresh) && Graph->bAutoRefreshOnRenderStateRefresh)
+					|| (EnumHasAnyFlags(Reason, ERuntimeGenRefreshReason::QualitySettings) && Graph->bAutoRefreshOnQualitySettingsChanged);
+			}
+		}
+
+		if (bShouldRefresh)
 		{
 			RefreshRuntimeGenExecutionSource(ExecutionSource, ChangeType);
 		}
 	}
 }
 
-void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType)
+void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType, ERuntimeGenRefreshReason Reason)
 {
 	bDirtyRuntimeGenExecutionSources = true;
 	DirtyRuntimeGenChangeType |= ChangeType;
+	DirtyRuntimeGenReason |= Reason;
 }
 
 #if WITH_EDITOR
@@ -1462,7 +1483,7 @@ FPCGGenSourceManager* UPCGSubsystem::GetGenSourceManager() const
 
 void UPCGSubsystem::OnViewportResized(FViewport* Viewport, uint32 val)
 {
-	DirtyRuntimeGenExecutionSources();
+	DirtyRuntimeGenExecutionSources(EPCGChangeType::None, ERuntimeGenRefreshReason::RenderStateRefresh);
 }
 
 void UPCGSubsystem::ResetCacheStats()
@@ -1982,7 +2003,7 @@ void UPCGSubsystem::OnPreviewPlatformChanged(EShaderPlatform /*NewShaderPlatform
 {
 	FlushCache();
 
-	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid, ERuntimeGenRefreshReason::RenderStateRefresh);
 }
 
 void UPCGSubsystem::CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes)
@@ -2117,7 +2138,7 @@ void UPCGSubsystem::ExecuteBeginTickActions()
 
 void UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
-	RefreshAllRuntimeGenExecutionSources();
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::None, ERuntimeGenRefreshReason::RenderStateRefresh);
 }
 
 void UPCGSubsystem::RegisterPartitionActor(APCGPartitionActor* InActor)

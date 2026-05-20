@@ -810,6 +810,15 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	TArray<FString> ConsoleVariablesTriggeringRefresh;
 
+	/** Auto-refresh on render-state events: viewport resize, component re-register, scene material change, preview platform change, fast-geo recreate.
+	 *  Disable for slow CPU-generated graphs that should survive incidental render-state churn. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	bool bAutoRefreshOnRenderStateRefresh = true;
+
+	/** Auto-refresh when engine scalability settings or the pcg.Quality CVar change. Disable for slow CPU-generated graphs that shouldn't tear down on quality toggles. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	bool bAutoRefreshOnQualitySettingsChanged = true;
+
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;
 
 	// Will call the callback function with a mutable property bag and will trigger the updates when it's done.
