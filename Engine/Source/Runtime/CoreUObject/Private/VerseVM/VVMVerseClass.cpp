@@ -19,6 +19,7 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseFunction.h"
@@ -196,19 +197,17 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #endif
 	}
 
+	// For BPVM, we need to set function pointers if not UHT verse native type or we are loading.
+	// For VVM, we only need to do this with UHT verse native types when loading.
 #if WITH_VERSE_BPVM
-	if (!IsUHTNative())
+	if (!IsUHTNative() || Ar.IsLoading())
 	{
-		// Connect native function thunks
-		for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
-		{
-			UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
-			if (ensureMsgf(Function, TEXT("The function: %s could not be found, even though it should have been available!"), *NativeFunctionLookup.Name.ToString()))
-			{
-				Function->SetNativeFunc(NativeFunctionLookup.Pointer);
-				Function->FunctionFlags |= FUNC_Native;
-			}
-		}
+		SetNativeFunctionPointers();
+	}
+#elif WITH_VERSE_VM
+	if (IsUHTNative() && Ar.IsLoading())
+	{
+		SetNativeFunctionPointers();
 	}
 #endif
 
@@ -282,6 +281,22 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 }
 
+void UVerseClass::Serialize(FArchive& Ar)
+{
+	using namespace UE::CoreUObject::Private;
+
+	if (IsUHTNativeLoad(this, Ar))
+	{
+		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
+		Super::Serialize(Ar);
+		ClassFlags |= CLASS_Native;
+	}
+	else
+	{
+		Super::Serialize(Ar);
+	}
+}
+
 void UVerseClass::PreloadChildren(FArchive& Ar)
 {
 #if WITH_VERSE_BPVM
@@ -296,6 +311,20 @@ void UVerseClass::PreloadChildren(FArchive& Ar)
 		}
 	}
 #endif
+}
+
+void UVerseClass::SetNativeFunctionPointers()
+{
+	// Connect native function thunks
+	for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
+	{
+		UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
+		if (ensureMsgf(Function, TEXT("The function: %s could not be found, even though it should have been available!"), *NativeFunctionLookup.Name.ToString()))
+		{
+			Function->SetNativeFunc(NativeFunctionLookup.Pointer);
+			Function->FunctionFlags |= FUNC_Native;
+		}
+	}
 }
 
 FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
@@ -1656,9 +1685,14 @@ FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(const FStri
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)
 {
-	V_DIE_UNLESS(Shape.CanDefQuickly());
 	if (GUObjectArray.IsDisregardForGC(this))
 	{
+		if (!Shape.CanDefQuickly())
+		{
+			V_DIE_UNLESS(IsUHTNative());
+			Verse::VShape& PriorShape = Shape.Get(Context).StaticCast<Verse::VShape>();
+			PriorShape.ReleaseRef();
+		}
 		InShape->AddRef(Context);
 	}
 	Shape.Set(Context, *InShape);

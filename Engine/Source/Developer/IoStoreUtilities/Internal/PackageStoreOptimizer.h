@@ -159,7 +159,6 @@ private:
 		FName FromPackageName;
 		int32 FromPackageNameLen = 0;
 		bool bIsScriptImport = false;
-		bool bIsVerseVNIImport = false;
 		bool bIsImportOfPackage = false;
 	};
 
@@ -290,7 +289,7 @@ private:
 	void CreateExportBundle(FPackageStorePackage* Package) const;
 	void FinalizePackageHeader(FPackageStorePackage* Package) const;
 	static void FindScriptObjectsRecursive(TMap<FPackageObjectIndex, FScriptObjectData>& OutScriptObjectsMap,
-		FPackageObjectIndex OuterIndex, bool bOuterIsVerseVNI, UObject* Object);
+		FPackageObjectIndex OuterIndex, UObject* Object);
 	void FindScriptObjects();
 
 	TMap<FPackageObjectIndex, FScriptObjectData> ScriptObjectsMap;

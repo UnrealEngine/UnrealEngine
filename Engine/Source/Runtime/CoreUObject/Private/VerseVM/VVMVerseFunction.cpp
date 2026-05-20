@@ -2,6 +2,8 @@
 
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/VVMUHTNativeLoader.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #if WITH_VERSE_BPVM
 #include "VerseVM/VVMPackageName.h"
@@ -19,6 +21,28 @@ UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer)
 UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags, SIZE_T ParamsSize)
 	: Super(ObjectInitializer, InSuperFunction, InFunctionFlags, ParamsSize)
 {
+}
+
+void UVerseFunction::Serialize(FArchive& Ar)
+{
+	using namespace UE::CoreUObject::Private;
+
+	Ar << VerseFunctionFlags;
+
+	if (IsUHTNativeLoad(this, Ar))
+	{
+		FirstPropertyToInit = nullptr;
+		ScriptAndPropertyObjectReferences.Empty();
+		Script.Empty();
+		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
+		Super::Serialize(Ar);
+	}
+	else
+	{
+		Super::Serialize(Ar);
+	}
+
+	Ar << AlternateName;
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

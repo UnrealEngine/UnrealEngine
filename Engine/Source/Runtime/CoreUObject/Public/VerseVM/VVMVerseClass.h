@@ -203,8 +203,8 @@ public:
 #endif
 #endif
 
-private:
 	//~ Begin UObject interface
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	virtual bool IsAsset() const override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -242,7 +242,6 @@ private:
 	COREUOBJECT_API virtual const TCHAR* GetPrefixCPP() const override;
 	// End of UField interface.
 
-public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	// CONSTINIT_UOBJECT_TODO: Size increase
 	const UTF8CHAR* CompiledInMangledPackageVersePath = nullptr;
@@ -563,6 +562,8 @@ public:
 			}
 		}
 	}
+
+	void SetNativeFunctionPointers();
 
 	/**
 	 * Returns a VerseFunction value given its display name

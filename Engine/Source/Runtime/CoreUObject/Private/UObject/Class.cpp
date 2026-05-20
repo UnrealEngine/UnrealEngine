@@ -2255,11 +2255,19 @@ void UStruct::SerializeProperties(FArchive& Ar)
 			Prop->Serialize(Ar);
 			LoadedProperties.Add(Prop);
 		}
-		for (int32 PropertyIndex = LoadedProperties.Num() - 1; PropertyIndex >= 0; --PropertyIndex)
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		if (SerializeContext && SerializeContext->LoadSerializedProperties.IsSet())
 		{
-			FField* Prop = LoadedProperties[PropertyIndex];
-			Prop->Next = ChildProperties;
-			ChildProperties = Prop;
+			SerializeContext->LoadSerializedProperties(LoadedProperties);
+		}
+		else
+		{
+			for (int32 PropertyIndex = LoadedProperties.Num() - 1; PropertyIndex >= 0; --PropertyIndex)
+			{
+				FField* Prop = LoadedProperties[PropertyIndex];
+				Prop->Next = ChildProperties;
+				ChildProperties = Prop;
+			}
 		}
 	}
 	else
@@ -2291,28 +2299,38 @@ void UStruct::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	if (!SerializeContext || SerializeContext->AllowSuperStructChange())
+	{
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-	UStruct* SuperStructBefore = GetSuperStruct();
+		UStruct* SuperStructBefore = GetSuperStruct();
 #endif
 
-	Ar << SuperStruct;
+		Ar << SuperStruct;
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-	if (Ar.IsLoading())
-	{
-		this->ReinitializeBaseChainArray();
-	}
-	// Handle that fact that FArchive takes UObject*s by reference, and archives can just blat
-	// over our SuperStruct with impunity.
-	else if (SuperStructBefore)
-	{
-		UStruct* SuperStructAfter = GetSuperStruct();
-		if (SuperStructBefore != SuperStructAfter)
+		if (Ar.IsLoading())
 		{
 			this->ReinitializeBaseChainArray();
 		}
-	}
+		// Handle that fact that FArchive takes UObject*s by reference, and archives can just blat
+		// over our SuperStruct with impunity.
+		else if (SuperStructBefore)
+		{
+			UStruct* SuperStructAfter = GetSuperStruct();
+			if (SuperStructBefore != SuperStructAfter)
+			{
+				this->ReinitializeBaseChainArray();
+			}
+		}
 #endif
+	}
+	else
+	{
+		UStruct* SuperStructAfter = GetSuperStruct();
+		Ar << SuperStructAfter;
+		checkf(SuperStructAfter == GetSuperStruct(), TEXT("Existing UStruct instances can not change their super struct"));
+	}
 
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
@@ -2392,7 +2410,7 @@ void UStruct::Serialize(FArchive& Ar)
 		if (!dynamic_cast<UClass*>(this) && !(Ar.GetPortFlags() & PPF_Duplicate)) // classes are linked in the UClass serializer, which just called me
 		{
 			// Link the properties.
-			Link(Ar, true);
+			Link(Ar, !SerializeContext || SerializeContext->RelinkExistingProperties());
 		}
 	}
 	else
@@ -3331,7 +3349,8 @@ void UScriptStruct::Serialize( FArchive& Ar )
 	uint32 SavedStructFlags = NonComputedStructFlags;
 	Ar << SavedStructFlags;
 
-	if (Ar.IsLoading())
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	if ((!SerializeContext || SerializeContext->AllowCppStructOpsChange()) && Ar.IsLoading())
 	{
 		StructFlags = EStructFlags(SavedStructFlags);
 
@@ -6112,7 +6131,8 @@ void UClass::Serialize( FArchive& Ar )
 
 	if (Ar.IsLoading() && !(Ar.GetPortFlags() & PPF_Duplicate))
 	{
-		Link(Ar, true);
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		Link(Ar, !SerializeContext || SerializeContext->RelinkExistingProperties());
 	}
 
 	if(Ar.IsLoading())

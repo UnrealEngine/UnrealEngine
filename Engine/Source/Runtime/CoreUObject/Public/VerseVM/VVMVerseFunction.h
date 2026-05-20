@@ -63,6 +63,8 @@ public:
 		FName AlternateName = {};
 	};
 
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 
 	bool IsUHTNative()

@@ -9,6 +9,7 @@
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -51,21 +52,17 @@ UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
 
 void UVerseStruct::Serialize(FArchive& Ar)
 {
-	// If this is a UHT VNI objects, we want to track the cooking state and don't perform any serialization.
-	//
-	// In the long term, we want UHT generated VNI types excluded from cooked builds.
-	bool bIsNativeCooked = IsUHTNative() && Ar.IsCooking();
-	Ar << bIsNativeCooked;
-	if (!bIsNativeCooked)
+	using namespace UE::CoreUObject::Private;
+
+	if (IsUHTNativeLoad(this, Ar))
 	{
+		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
 		Super::Serialize(Ar);
+		EnumAddFlags(StructFlags, EStructFlags(STRUCT_Native));
 	}
 	else
 	{
-		// This check is used to ensure that we aren't loading native classes from a cook.
-		// It has been verified that that it isn't triggering during a cook from a cooked UEFN
-		// build.  Leaving commented out just in case there are some unexpected edge cases.
-		// check(!Ar.IsLoading());
+		Super::Serialize(Ar);
 	}
 }
 

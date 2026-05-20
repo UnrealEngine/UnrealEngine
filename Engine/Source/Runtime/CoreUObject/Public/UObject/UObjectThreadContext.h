@@ -152,6 +152,8 @@ private:
 	TArray<UObject*> ObjectsLoaded;
 	/** List of linkers that we want to close the loaders for (to free file handles) - needs to be delayed until EndLoad is called with GObjBeginLoadCount of 0 */
 	TArray<FLinkerLoad*> DelayedLinkerClosePackages;
+	/** If set, an existing instance is being loaded.  This is only set by the UHT generated verse types and not set by the linker loader. */
+	bool bLoadingExistingInstance = false;
 
 public:
 
@@ -167,6 +169,14 @@ public:
 	int32 SerializedExportIndex;
 	/** Points to the most recently used Linker for serialization by CreateExport() */
 	FLinkerLoad* SerializedExportLinker;
+	/** If set, the function is invoked to load the serialized properties in UStruct::SerializeProperties instead of the default behavior. */
+	TFunction<void(const TArray<FField*>&)> LoadSerializedProperties{};
+	/** By default, when loading properties, we force them to be relinked.  This is disabled when loading an existing instance. */
+	bool RelinkExistingProperties() const { return !bLoadingExistingInstance; }
+	/** By default, when loading a UStruct, the super struct is reset.  This can cause issues with const init compiles and disabled by UHT generated verse types. */
+	bool AllowSuperStructChange() const { return !bLoadingExistingInstance; }
+	/** By default, when loading a UScriptStruct, the CppStructOps is reset.   This can cause issues with const init compiles and disabled by UHT generated verse types. */
+	bool AllowCppStructOpsChange() const { return !bLoadingExistingInstance; }
 #if WITH_EDITORONLY_DATA
 	/** The absolute offset of the start of the serialized script properties for the serialized object, or -1. */
 	UE_INTERNAL int64 SerializedObjectScriptStartOffset = -1;
@@ -277,6 +287,12 @@ public:
 		OutDelayedLinkerClosePackages = MoveTemp(DelayedLinkerClosePackages);
 	}
 
+	bool SetLoadingExistingInstance(bool bInLoadingExistingInstance)
+	{
+		bool bOldValue = bLoadingExistingInstance;
+		bLoadingExistingInstance = bInLoadingExistingInstance;
+		return bOldValue;
+	}
 
 	//~ TRefCountPtr interface
 	int32 AddRef()
