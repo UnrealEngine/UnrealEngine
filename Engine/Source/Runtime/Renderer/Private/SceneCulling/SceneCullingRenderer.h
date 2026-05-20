@@ -51,7 +51,7 @@ public:
 	/**
 	 * Getting the shader parameters forces a sync wrt the hierarchy update, since we need to resize the GPU buffers at this point.
 	 */
-	FInstanceHierarchyParameters& GetShaderParameters(FRDGBuilder& GraphBuilder);
+	RENDERER_API FInstanceHierarchyParameters& GetShaderParameters(FRDGBuilder& GraphBuilder);
 	
 	/**
 	 * Create and dispatch a culling query for a set of views that has a 1:1 mapping from culling volume to view index

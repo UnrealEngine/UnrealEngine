@@ -38,9 +38,7 @@ public:
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
-		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
-
-		void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
+		void PerformSkinning(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
 
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
@@ -223,7 +221,7 @@ private:
 		const FGameTime& CurrentTime
 	);
 
-	void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
+	void ResolveAttachments(FRDGBuilder& GraphBuilder);
 
 	bool ProcessBufferDefragmentation();
 	void ProcessPendingBatchAnimationCountResizes(TArray<int32, FSceneRenderingArrayAllocator>& InOutHeaderDataUpdateList);

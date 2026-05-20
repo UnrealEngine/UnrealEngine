@@ -45,6 +45,15 @@ void StoreInstancePayloadDataElement(uint PayloadDataOffset, uint ElementIndex, 
 #endif
 }
 
+void StoreInstancePayloadDataElementY(uint PayloadDataOffset, uint ElementIndex, float Data)
+{
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
+	GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].y = Data;
+#else
+	GPUSceneWriter.GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].y = Data;
+#endif
+}
+
 void StoreInstancePayloadDataElementZW(uint PayloadDataOffset, uint ElementIndex, float2 DataElement)
 {
 #if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND

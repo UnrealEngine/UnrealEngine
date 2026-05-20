@@ -1877,14 +1877,14 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
-void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
+void FSkinningSceneExtension::FUpdater::PerformSkinning(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
 {
 	if (!SceneData->IsEnabled())
 	{
 		return;
 	}
 
-	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PreGPUSceneUpdate, FColor::Silver);
+	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PerformSkinning, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
 	// Wait on dependent tasks before iterating UnbatchedInstancedHeaderDataIndices.
@@ -2019,16 +2019,8 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 	{
 		SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime);
 	}
-}
 
-void FSkinningSceneExtension::FUpdater::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
-{
-	if (!SceneData->IsEnabled())
-	{
-		return;
-	}
-
-	SceneData->ResolveAttachments(GraphBuilder, Params);
+	SceneData->ResolveAttachments(GraphBuilder);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2320,7 +2312,7 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FResolveAttachmentsCS, "/Engine/Private/Skinning/ResolveAttachments.usf", "ResolveAttachmentsCS", SF_Compute);
 
-void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ResolveAttachments);
 
@@ -2328,6 +2320,11 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, cons
 	{
 		return;
 	}
+
+	FGPUSceneWriteDelegateParams Params;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Params.GPUSceneWriterUB = Scene.GPUScene.GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Collect all attachments across all child instanced primitives.
 	uint32 NumTotalAttachments = 0;

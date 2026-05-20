@@ -2163,7 +2163,7 @@ public:
 
 	// Helper functions to retrieve the currently active scene renderer from the GraphBuilder instance.
 	static void SetActiveInstance(FRDGBuilder& GraphBuilder, FSceneRendererBase* SceneRenderer);
-	static FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
+	static RENDERER_API FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
 
 	// ISceneRenderer interface
 	FScene* GetScene() final override { return Scene; }

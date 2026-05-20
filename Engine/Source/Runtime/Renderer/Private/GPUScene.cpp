@@ -892,9 +892,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	// Update instance data using GPU compute.
-	auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>();
-
-	if (!UpdatesFromCompute.IsEmpty() || SkinningUpdater)
+	if (!UpdatesFromCompute.IsEmpty())
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
@@ -914,11 +912,6 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 			Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
 
 			Command.Payload.GPUSceneWriter.Execute(GraphBuilder, Params);
-		}
-
-		if (SkinningUpdater)
-		{
-			SkinningUpdater->ResolveAttachments(GraphBuilder, Params);
 		}
 	}
 }
