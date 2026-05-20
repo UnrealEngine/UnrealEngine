@@ -34,5 +34,6 @@ protected:
 	AVALANCHEMRQ_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
+	AVALANCHEMRQ_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	//~ End UMoviePipelineSetting
 };
