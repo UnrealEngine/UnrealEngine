@@ -319,7 +319,7 @@ bool FComputeKernelResource::CacheShaders(const FComputeKernelShaderMapId& InSha
 		// If we loaded this material with inline shaders, use what was loaded (GameThreadShaderMap) instead of looking in the DDC
 		if (bContainsInlineShaders)
 		{
-			FComputeKernelShaderMap* ExistingShaderMap = nullptr;
+			TRefCountPtr<FComputeKernelShaderMap> ExistingShaderMap;
 
 			if (GameThreadShaderMap)
 			{

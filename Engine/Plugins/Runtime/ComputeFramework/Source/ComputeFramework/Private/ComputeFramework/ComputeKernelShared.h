@@ -135,7 +135,7 @@ public:
 	 * @param Platform - The platform to lookup for
 	 * @return nullptr if no cached shader map was found.
 	 */
-	static FComputeKernelShaderMap* FindId(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform);
+	static TRefCountPtr<FComputeKernelShaderMap> FindId(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform);
 
 	// ShaderMap interface
 	template<typename ShaderType> TShaderRef<ShaderType> GetShader(int32 PermutationId) const { return TShaderRef<ShaderType>(GetContent()->GetShader<ShaderType>(PermutationId), *this); }
@@ -232,7 +232,12 @@ public:
 	uint32 GetCompilingId()  { return CompilingId; }
 
 #if WITH_EDITOR
-	static TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> > &GetInFlightShaderMaps() { return ComputeKernelShaderMapsBeingCompiled; }
+	static TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> > &GetInFlightShaderMaps()
+	{
+		// ComputeKernelShaderMapsBeingCompiled is game thread only.
+		check(IsInGameThread());
+		return ComputeKernelShaderMapsBeingCompiled;
+	}
 
 	void SetCompiledSuccessfully(bool bSuccess) { bCompiledSuccessfully = bSuccess; }
 #endif // WITH_EDITOR
@@ -246,14 +251,14 @@ private:
 	 */
 	static TMap<FComputeKernelShaderMapId, FComputeKernelShaderMap*> GIdToComputeKernelShaderMap[SP_NumPlatforms];
 
-	/**
-	 * All kernel shader maps in memory.
-	 * No ref counting needed as these are removed on destruction of the shader map.
-	 */
-	static TArray<FComputeKernelShaderMap*> AllComputeKernelShaderMaps;
+	// Protects GIdToComputeKernelShaderMap plus associated state. 
+	// These are mutated from any thread that constructs/destroys/registers/unregisters a FComputeKernelShaderMap
+	// including async-loading worker threads.
+	static FCriticalSection ShaderMapRegistryMutex;
 
 #if WITH_EDITOR
-	/** Tracks resources and their shader maps that need to be compiled but whose compilation is being deferred. */
+	// Tracks resources and their shader maps that are being compiled. 
+	// Game-thread only, asserted by check(IsInGameThread()) at every access point.
 	static TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> > ComputeKernelShaderMapsBeingCompiled;
 #endif
 
@@ -263,18 +268,18 @@ private:
 	mutable int32 NumRefs;
 
 	/** Used to catch errors where the shader map is deleted directly. */
-	bool bDeletedThroughDeferredCleanup;
+	std::atomic<bool> bDeletedThroughDeferredCleanup;
 
 	/** Indicates whether this shader map has been registered in GIdToComputeKernelShaderMap */
-	uint32 bRegistered : 1;
+	std::atomic<bool> bRegistered;
 
 	/**
 	 * Indicates whether this shader map has had ProcessCompilationResults called after Compile.
 	 * The shader map must not be used on the rendering thread unless bCompilationFinalized is true.
 	 */
-	uint32 bCompilationFinalized : 1;
+	std::atomic<bool> bCompilationFinalized;
 
-	uint32 bCompiledSuccessfully : 1;
+	std::atomic<bool> bCompiledSuccessfully;
 
 	/** Indicates whether the shader map should be stored in the shader cache. */
 	uint32 bIsPersistent : 1;

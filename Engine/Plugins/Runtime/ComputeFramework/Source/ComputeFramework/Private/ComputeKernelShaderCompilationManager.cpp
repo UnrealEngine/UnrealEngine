@@ -223,6 +223,9 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 	TMap<int32, FComputeKernelShaderMapFinalizeResults>& CompiledShaderMaps,
 	float TimeBudget)
 {
+	// GetInFlightShaderMaps() is game-thread-only.
+	check(IsInGameThread());
+
 	// Keeps shader maps alive as they are passed from the shader compiler and applied to the owning kernel
 	TArray<TRefCountPtr<FComputeKernelShaderMap> > LocalShaderMapReferences;
 	TMap<FComputeKernelResource*, FComputeKernelShaderMap*> KernelsToUpdate;
@@ -232,26 +235,25 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 	for (TMap<int32, FComputeKernelShaderMapFinalizeResults>::TIterator ProcessIt(CompiledShaderMaps); ProcessIt; ++ProcessIt)
 	{
 		TRefCountPtr<FComputeKernelShaderMap> ShaderMap = nullptr;
-		TArray<FComputeKernelResource*>* Kernels = nullptr;
+		TArray<FComputeKernelResource*> KernelsArray;
+		bool bFoundShaderMap = false;
 
 		for (TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> >::TIterator ShaderMapIt(FComputeKernelShaderMap::GetInFlightShaderMaps()); ShaderMapIt; ++ShaderMapIt)
 		{
 			if (ShaderMapIt.Key()->GetCompilingId() == ProcessIt.Key())
 			{
 				ShaderMap = ShaderMapIt.Key();
-				Kernels = &ShaderMapIt.Value();
+				KernelsArray = ShaderMapIt.Value();
+				bFoundShaderMap = true;
 				break;
 			}
 		}
 
-		if (ShaderMap && Kernels)
+		if (bFoundShaderMap && ShaderMap)
 		{
 			FComputeKernelShaderMapFinalizeResults& CompileResults = ProcessIt.Value();
 			TArray<FShaderCommonCompileJobPtr>& ResultArray = CompileResults.FinishedJobs;
 			FComputeKernelCompileResults ProcessedCompileResults;
-
-			// Make a copy of the array as this entry of FComputeKernelShaderMap::ShaderMapsBeingCompiled will be removed below
-			TArray<FComputeKernelResource*> KernelsArray = *Kernels;
 			bool bSuccess = true;
 
 			for (int32 JobIndex = 0; JobIndex < ResultArray.Num(); JobIndex++)
