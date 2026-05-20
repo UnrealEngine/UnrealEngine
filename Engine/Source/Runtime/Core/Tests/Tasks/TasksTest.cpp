@@ -4,8 +4,10 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/Benchmark.h"
 #include "Tasks/Task.h"
+#include "Tasks/ManualPipe.h"
 #include "Tasks/Pipe.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
+#include "Tasks/TickingPipe.h"
 #include "HAL/Thread.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "Async/ParallelFor.h"
@@ -2042,6 +2044,241 @@ namespace UE { namespace TasksTests
 		}
 	}
 #endif
+
+	TEST_CASE_NAMED(FTasksManualPipeBasic, "System::Core::Tasks::ManualPipe::Basic", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		{	// Launch + pump runs the task body exactly once on the calling thread.
+			FManualPipe Pipe{ UE_SOURCE_LOCATION };
+			std::atomic<int32> ExecutionCount{ 0 };
+			std::atomic<uint32> ExecutionThreadId{ 0 };
+
+			FTask Task = Pipe.Launch(UE_SOURCE_LOCATION,
+				[&ExecutionCount, &ExecutionThreadId]()
+				{
+					ExecutionCount.fetch_add(1, std::memory_order_relaxed);
+					ExecutionThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+				});
+
+			// Without prereqs the task is ready immediately, but FManualPipe holds it.
+			// Give workers a moment to confirm nothing on a worker thread runs it.
+			FPlatformProcess::Sleep(0.01f);
+			CHECK(ExecutionCount.load() == 0);
+			CHECK(!Task.IsCompleted());
+			CHECK(!Pipe.IsIdle()); // task should be waiting in the ready queue
+
+			const uint32 CallingThreadId = FPlatformTLS::GetCurrentThreadId();
+			const uint64 Drained = Pipe.PumpUntilIdle();
+			CHECK(Drained == 1);
+			CHECK(ExecutionCount.load() == 1);
+			CHECK(ExecutionThreadId.load() == CallingThreadId); // ran on the pumper's thread
+			CHECK(Pipe.IsIdle());
+
+			// Should already be marked at completed since we manually pumped until idle above.
+			CHECK(Task.IsCompleted());
+			Task.Wait();
+		}
+
+		{	// PumpUntilIdle on an empty pipe returns 0.
+			FManualPipe Pipe{ UE_SOURCE_LOCATION };
+			CHECK(Pipe.IsIdle());
+			CHECK(Pipe.PumpUntilIdle() == 0);
+		}
+	}
+
+	TEST_CASE_NAMED(FTasksManualPipeOrdering, "System::Core::Tasks::ManualPipe::FifoOrdering", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Launch several tasks back-to-back; verify the pump executes them in
+		// the order they became ready (= launch order, since none have prereqs).
+		FManualPipe Pipe{ UE_SOURCE_LOCATION };
+		constexpr int32 N = 16;
+		std::atomic<int32> NextExpected{ 0 };
+		std::atomic<int32> Failures{ 0 };
+		TArray<FTask> Tasks;
+		Tasks.Reserve(N);
+
+		for (int32 Index = 0; Index < N; ++Index)
+		{
+			Tasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION,
+				[Index, &NextExpected, &Failures]()
+				{
+					if (NextExpected.load(std::memory_order_relaxed) != Index)
+					{
+						Failures.fetch_add(1, std::memory_order_relaxed);
+					}
+					NextExpected.fetch_add(1, std::memory_order_relaxed);
+				}));
+		}
+
+		const uint64 Drained = Pipe.PumpUntilIdle();
+		CHECK(Drained == N);
+		CHECK(NextExpected.load() == N);
+		CHECK(Failures.load() == 0);
+
+		for (FTask& Task : Tasks)
+		{
+			Task.Wait();
+		}
+	}
+
+	TEST_CASE_NAMED(FTasksManualPipePrereqs, "System::Core::Tasks::ManualPipe::Prereqs", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// A task with an unfulfilled prereq does not appear in the pipe until the
+		// prereq completes. Pump-when-empty drains nothing; pump-after-prereq
+		// runs the body.
+		FManualPipe Pipe{ UE_SOURCE_LOCATION };
+		FTaskEvent Gate{ UE_SOURCE_LOCATION };
+		std::atomic<int32> Ran{ 0 };
+
+		FTask PipedTask = Pipe.Launch(UE_SOURCE_LOCATION,
+			[&Ran]() { Ran.fetch_add(1, std::memory_order_relaxed); },
+			Prerequisites(Gate));
+
+		// Prereq not yet satisfied: nothing to pump.
+		CHECK(Pipe.IsIdle());
+		CHECK(Pipe.PumpUntilIdle() == 0);
+		CHECK(Ran.load() == 0);
+
+		// Trigger the gate; the task fires its OnReady override which enqueues
+		// it into the pipe. Wait briefly for that to happen.
+		Gate.Trigger();
+
+		const double Deadline = FPlatformTime::Seconds() + 1.0;
+		while (Pipe.IsIdle() && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::Sleep(0.001f);
+		}
+		CHECK(!Pipe.IsIdle());
+
+		const uint64 Drained = Pipe.PumpUntilIdle();
+		CHECK(Drained == 1);
+		CHECK(Ran.load() == 1);
+		PipedTask.Wait();
+	}
+
+	TEST_CASE_NAMED(FTasksManualPipePartialPump, "System::Core::Tasks::ManualPipe::PartialPump", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Pump(N) drains at most N tasks; remaining tasks stay in the pipe and
+		// run on the next Pump.
+		FManualPipe Pipe{ UE_SOURCE_LOCATION };
+		std::atomic<int32> Ran{ 0 };
+		constexpr int32 Total = 10;
+		TArray<FTask> Tasks;
+		Tasks.Reserve(Total);
+
+		for (int32 Index = 0; Index < Total; ++Index)
+		{
+			Tasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION,
+				[&Ran]() { Ran.fetch_add(1, std::memory_order_relaxed); }));
+		}
+
+		const uint64 First = Pipe.Pump(3);
+		CHECK(First == 3);
+		CHECK(Ran.load() == 3);
+		CHECK(!Pipe.IsIdle());
+		CHECK(Pipe.HasWork());
+
+		const uint64 Rest = Pipe.PumpUntilIdle();
+		CHECK(Rest == Total - 3);
+		CHECK(Ran.load() == Total);
+		CHECK(Pipe.IsIdle());
+
+		for (FTask& Task : Tasks)
+		{
+			Task.Wait();
+		}
+		CHECK(!Pipe.HasWork());
+	}
+
+	TEST_CASE_NAMED(FTasksManualPipeReturnValue, "System::Core::Tasks::ManualPipe::ReturnValue", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Pipe-routed tasks expose results via the TTask handle just like normal tasks.
+		FManualPipe Pipe{ UE_SOURCE_LOCATION };
+		TTask<int32> Task = Pipe.Launch(UE_SOURCE_LOCATION, []() { return 42; });
+
+		CHECK(!Task.IsCompleted());
+		Pipe.PumpUntilIdle();
+		Task.Wait();
+		CHECK(Task.GetResult() == 42);
+	}
+
+	TEST_CASE_NAMED(FTasksTickingPipeAutoPump, "System::Core::Tasks::TickingPipe::AutoPump", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// FTickingPipe registers a core-ticker callback that calls PumpUntilIdle
+		// every tick. Launch a task, drive the ticker, expect the task to execute
+		// without an explicit Pump call.
+		FTickingPipe Pipe{ UE_SOURCE_LOCATION };
+		std::atomic<int32> Ran{ 0 };
+
+		FTask Task = Pipe.Launch(UE_SOURCE_LOCATION,
+			[&Ran]() { Ran.fetch_add(1, std::memory_order_relaxed); });
+
+		CHECK(Ran.load() == 0);
+
+		// Drive the core ticker to allow the auto-pump to fire.
+		// Allow several ticks in case the just-added ticker isn't visible to the
+		// first Tick call (Ticker.cpp processes a snapshot of the registered list).
+		const double Deadline = FPlatformTime::Seconds() + 1.0;
+		while (Ran.load() == 0 && FPlatformTime::Seconds() < Deadline)
+		{
+			FTSTicker::GetCoreTicker().Tick(0.0f);
+			FPlatformProcess::Sleep(0.001f);
+		}
+
+		CHECK(Ran.load() == 1);
+		Task.Wait();
+		CHECK(Pipe.IsIdle());
+	}
+
+	TEST_CASE_NAMED(FTasksTickingPipeForcePump, "System::Core::Tasks::TickingPipe::ForcePump", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Owner can still force-drain via PumpUntilIdle without waiting for the ticker.
+		FTickingPipe Pipe{ UE_SOURCE_LOCATION };
+		std::atomic<int32> Ran{ 0 };
+
+		FTask Task = Pipe.Launch(UE_SOURCE_LOCATION,
+			[&Ran]() { Ran.fetch_add(1, std::memory_order_relaxed); });
+
+		const uint64 Drained = Pipe.PumpUntilIdle();
+		CHECK(Drained == 1);
+		CHECK(Ran.load() == 1);
+		Task.Wait();
+		CHECK(Pipe.IsIdle());
+	}
 
 }}
 

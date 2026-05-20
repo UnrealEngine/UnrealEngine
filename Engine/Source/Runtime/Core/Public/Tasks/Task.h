@@ -29,6 +29,10 @@
  */
 namespace UE::Tasks
 {
+	// Forward decls so TTask can friend the pipe types that build it. FTickingPipe
+	// inherits from FManualPipe and uses its (friended) Launch template, so it
+	// doesn't need its own friend declaration.
+	class FManualPipe;
 
 	namespace Private
 	{
@@ -227,6 +231,7 @@ namespace UE::Tasks
 
 	private:
 		friend FPipe;
+		friend FManualPipe;
 
 		// private constructor, valid instances can be created only by launching (see friends)
 		explicit TTask(Private::FTaskBase* Other)
@@ -250,6 +255,7 @@ namespace UE::Tasks
 
 	private:
 		friend FPipe;
+		friend FManualPipe;
 
 		// private constructor, valid instances can be created only by launching (see friends)
 		explicit TTask(Private::FTaskBase* Other)
