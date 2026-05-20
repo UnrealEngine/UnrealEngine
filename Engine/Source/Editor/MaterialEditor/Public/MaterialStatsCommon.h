@@ -31,8 +31,6 @@ public:
 	/** Material resource stats never requires a synchronous compilation, otherwise opening up empty (newly created) material instance will block compiling default mat's shaders. */
 	virtual bool RequiresSynchronousCompilation() const override { return false; }
 
-	virtual bool IsUsedForMaterialStats() const override { return true; }
-
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
 	UE_API virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const override;
 };

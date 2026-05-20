@@ -1842,11 +1842,6 @@ public:
 	void SetIsFromODSC(bool bInIsFromODSC) { bIsFromODSC = bInIsFromODSC; }
 #endif
 
-#if WITH_EDITOR
-	bool IsFromMaterialStats() const { return bIsFromMaterialStats; }
-	void SetIsFromMaterialStats(bool bInIsFromMaterialStats) { bIsFromMaterialStats = bInIsFromMaterialStats; }
-#endif
-
 #if WITH_EDITORONLY_DATA
 	const TCHAR* GetFriendlyName() const { return *GetContent()->FriendlyName; }
 	const TCHAR* GetDebugDescription() const { return *GetContent()->DebugDescription; }
@@ -2027,9 +2022,6 @@ private:
 	uint32 bIsFromODSC : 1;
 
 #if WITH_EDITOR
-	/** Indicates whether the shader map was compiled to feed the Material Editor's Platform Stats panel. */
-	uint32 bIsFromMaterialStats : 1;
-
 	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash);
 #endif
 
@@ -2632,9 +2624,6 @@ public:
 	ENGINE_API bool IsRequiredComplete() const;
 
 #if WITH_EDITOR
-
-	virtual bool IsUsedForMaterialStats() const { return false; }
-
 	/**
 	* Called when compilation of an FMaterial finishes, after the GameThreadShaderMap is set and the render command to set the RenderThreadShaderMap is queued
 	*/
@@ -2816,11 +2805,6 @@ public:
 	}
 
 	ENGINE_API void SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap);
-
-#if WITH_EDITOR
-	ENGINE_API void SetGameThreadShaderMapForStats(FMaterialShaderMap* InMaterialShaderMap);
-#endif
-
 	ENGINE_API void SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap);
 	ENGINE_API void UpdateInlineShaderMapIsComplete();
 
