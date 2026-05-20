@@ -79,10 +79,13 @@ void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRoo
 	// Remove it from the pending list
 	PendingSourceRootPathsToSearch.Remove(InRootPath);
 
+	// Make sure the StartsWith ends with a slash to avoid false positives (eg, "/Foo" also removing "/FooBar")
+	const FString RootPathWithSlash = InRootPath / FString();
+
 	// Remove all paths under this root
 	for (auto It = SourcePathsToLocalizedPaths.CreateIterator(); It; ++It)
 	{
-		if (It->Key.StartsWith(InRootPath))
+		if (It->Key == InRootPath || It->Key.StartsWith(RootPathWithSlash))
 		{
 			It.RemoveCurrent();
 			continue;
@@ -96,7 +99,7 @@ void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRoo
 		SourcePackageName.Reset();
 		It->Key.AppendString(SourcePackageName);
 
-		if (SourcePackageName.ToView().StartsWith(InRootPath))
+		if (SourcePackageName.ToView().StartsWith(RootPathWithSlash))
 		{
 			It.RemoveCurrent();
 			continue;
