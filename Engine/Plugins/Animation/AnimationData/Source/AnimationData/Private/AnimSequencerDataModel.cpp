@@ -909,7 +909,20 @@ void UAnimationSequencerDataModel::OnNotify(const EAnimDataModelNotifyType& Noti
 
 UMovieSceneControlRigParameterTrack* UAnimationSequencerDataModel::GetControlRigTrack() const
 {
-	return MovieScene ? MovieScene->FindTrack<UMovieSceneControlRigParameterTrack>() : nullptr;
+	if (!MovieScene)
+	{
+		return nullptr;
+	}
+
+	// Iterate tracks internally rather than using FindTrack to by-pass IsValid check, this function can be invoked during GC mark pass
+	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	{
+		if (UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
+		{
+			return ControlRigTrack;
+		}
+	}
+	return nullptr;
 }
 
 UMovieSceneControlRigParameterSection* UAnimationSequencerDataModel::GetFKControlRigSection() const
@@ -1058,7 +1071,7 @@ void UAnimationSequencerDataModel::ValidateSequencerData() const
 		const int32 NumberOfTracks = MovieScene->GetTracks().Num();
 		if (NumberOfTracks == 1)
 		{
-			if(const UMovieSceneControlRigParameterTrack* Track = MovieScene->FindTrack<UMovieSceneControlRigParameterTrack>())
+			if (const UMovieSceneControlRigParameterTrack* Track = GetControlRigTrack())
 			{
 				const int32 NumberOfSections = Track->GetAllSections().Num();
 				if (NumberOfSections == 1)
