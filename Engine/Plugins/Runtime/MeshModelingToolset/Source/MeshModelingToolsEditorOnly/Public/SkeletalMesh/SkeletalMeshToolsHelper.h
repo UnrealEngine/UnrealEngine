@@ -24,11 +24,12 @@ namespace SkeletalMeshToolsHelper
 		int32 VertID;
 	};
 
-	// Writes out the Mesh by first resetting the skeleton pose and then disable the morph targets
-	// it can optionally take a Vert Array to only process a subset of verts
+	// Unposes a mesh: for each SourceMesh vertex (or those in VertArray), reads the posed position
+	// via GetPosedVertexFunc, removes skin transform, removes morph contributions in MorphTargetWeights
+	// using deltas from SourceMesh, and emits the resulting ref-pose position via WriteFunc.
 	UE_API void GetUnposedMesh(
 		TFunctionRef<void(FVertInfo, const FVector&)> WriteFunc,
-		const FDynamicMesh3& PosedMesh,
+		TFunctionRef<FVector(int32)> GetPosedVertexFunc,
 		const FDynamicMesh3& SourceMesh,
 		const TArray<FMatrix>& BoneMatrices,
 		FName SkinWeightProfile,

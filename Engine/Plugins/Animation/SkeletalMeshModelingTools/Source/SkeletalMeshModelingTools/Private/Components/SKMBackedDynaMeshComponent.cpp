@@ -424,23 +424,14 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 			TFunction<void(FVertInfo, const FVector&)> WriteFunction;
 			TMap<FName, float> UnposeMorphTargetWeights = MorphTargetWeights;
 
-			// Resolve vertex ID: map from submesh to full mesh space when isolated
-			auto ResolveVertID = [&InSubmesh](int32 VertID) -> int32
-			{
-				return InSubmesh ? InSubmesh->MapVertexToBaseMesh(VertID) : VertID;
-			};
-
 			if (MorphTargetAttribute)
 			{
 				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
 				{
-					const int32 VertID = ResolveVertID(VertInfo.VertID);
-					if (VertID != FDynamicMesh3::InvalidID)
-					{
-						FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
-						NewDelta /= EditingMorphTargetWeight;
-						MorphTargetAttribute->SetValue(VertID, NewDelta);
-					}
+					const int32 VertID = VertInfo.VertID;
+					FVector NewDelta = UnposedVertPos - Mesh.GetVertexRef(VertID);
+					NewDelta /= EditingMorphTargetWeight;
+					MorphTargetAttribute->SetValue(VertID, NewDelta);
 				};
 
 				// Exclude the morph target we are trying to extract
@@ -450,17 +441,33 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 			{
 				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
 				{
-					const int32 VertID = ResolveVertID(VertInfo.VertID);
-					if (VertID != FDynamicMesh3::InvalidID)
-					{
-						Mesh.SetVertex(VertID, UnposedVertPos);
-					}
+					Mesh.SetVertex(VertInfo.VertID, UnposedVertPos);
 				};
 			}
 
-			// When isolated, use the submesh as SourceMesh (it has bone weights copied by FDynamicSubmesh3)
-			const FDynamicMesh3& SourceMesh = InSubmesh ? InSubmesh->GetSubmesh() : Mesh;
-			GetUnposedMesh(WriteFunction, PosedMesh, SourceMesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights);
+			// SourceMesh = base mesh always. The submesh's attribute snapshot (skin weights + every
+			// morph delta) is taken at SetTriangleIsolation time and never refreshed; using it here
+			// makes the unpose math diverge from DeformPreviewMesh's pose math after any edit to a
+			// different morph target, contaminating the editing morph delta with the divergence.
+			// When isolated, the PosedMesh lives in submesh-VID space, so we translate per-vert.
+			TArray<int32> BaseVertArray;
+			if (InSubmesh)
+			{
+				const FDynamicMesh3& Submesh = InSubmesh->GetSubmesh();
+				BaseVertArray.Reserve(Submesh.VertexCount());
+				for (int32 SubVID : Submesh.VertexIndicesItr())
+				{
+					BaseVertArray.Add(InSubmesh->MapVertexToBaseMesh(SubVID));
+				}
+			}
+
+			auto GetPosedVertexFunc = [&PosedMesh, InSubmesh](int32 BaseVID) -> FVector
+			{
+				const int32 PosedVID = InSubmesh ? InSubmesh->MapVertexToSubmesh(BaseVID) : BaseVID;
+				return PosedMesh.GetVertex(PosedVID);
+			};
+
+			GetUnposedMesh(WriteFunction, GetPosedVertexFunc, Mesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights, BaseVertArray);
 		});
 			
 	// Tracker change
