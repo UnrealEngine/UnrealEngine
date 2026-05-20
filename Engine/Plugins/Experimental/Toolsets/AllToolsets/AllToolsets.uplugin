@@ -91,6 +91,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "WidgetAnimationToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "WorldConditionsToolset",
 			"Enabled": true
 		}
