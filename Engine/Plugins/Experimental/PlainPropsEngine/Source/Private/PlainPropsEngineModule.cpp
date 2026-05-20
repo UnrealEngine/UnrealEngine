@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PlainPropsEngineModule.h"
-
+#include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "PlainPropsRoundtripTest.h"
 #include "UObject/UObjectGlobals.h"
@@ -38,6 +37,14 @@ static void BindAllEngineTypes()
 } // namespace PlainProps::UE
 
 
+
+////////////////////////////////////////////////////////////////////////////////
+class FPlainPropsEngineModule final
+	: public IModuleInterface
+{
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+};
 
 IMPLEMENT_MODULE(FPlainPropsEngineModule, PlainPropsEngine);
 

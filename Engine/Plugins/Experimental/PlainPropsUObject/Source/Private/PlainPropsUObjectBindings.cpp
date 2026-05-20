@@ -3,7 +3,6 @@
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsRoundtripTest.h"
 #include "PlainPropsUObjectMetaBindingsInternal.h"
-#include "PlainPropsUObjectModule.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsDiff.h"
@@ -17,6 +16,8 @@
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -5077,6 +5078,15 @@ struct FPlainPropsBindingScope
 
 static TUniquePtr<PlainProps::UE::FPlainPropsBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<PlainProps::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
+
+class FPlainPropsUObjectModule final
+	: public IModuleInterface
+{
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+};
+
+IMPLEMENT_MODULE(FPlainPropsUObjectModule, PlainPropsUObject);
 
 void FPlainPropsUObjectModule::StartupModule()
 {
