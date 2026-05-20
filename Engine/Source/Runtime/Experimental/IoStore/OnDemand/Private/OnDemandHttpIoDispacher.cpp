@@ -1862,7 +1862,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
 
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
-		[this](int32 AllottedBandwidthKbps)
+		[](int32 AllottedBandwidthKbps)
 		{
 			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
 			constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);

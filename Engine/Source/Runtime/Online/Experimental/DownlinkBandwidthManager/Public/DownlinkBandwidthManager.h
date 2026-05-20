@@ -82,19 +82,15 @@ struct FManagedService
 		OnBandwidthUpdate(MoveTemp(CallBack)) {
 	};
 
-	FManagedService(const FManagedService& Copyable)
-		: DebugName(Copyable.DebugName),
-		bActiveConnection(Copyable.bActiveConnection),
-		ConfigData(Copyable.ConfigData),
-		AllotedBandwidthKbps(Copyable.AllotedBandwidthKbps),
-		OnBandwidthUpdate(MoveTemp(Copyable.OnBandwidthUpdate)) {};
+	FManagedService(FManagedService&&) = default;
+	FManagedService& operator=(FManagedService&&) = default;
 
 	FString DebugName;
 	bool bActiveConnection;
 	UE::BandwidthManager::FManagedServiceConfigurableData ConfigData;
 	int32 AllotedBandwidthKbps;
-	// callback for subscriber to handle the new allotment that reports report back in Kbps
-	FOnBandwidthUpdate&& OnBandwidthUpdate; 
+	/** Callback for subscriber to handle the new allotment, reported back in Kbps. Owned by value so the TUniqueFunction's captured state remains valid for the lifetime of this service entry. */
+	FOnBandwidthUpdate OnBandwidthUpdate;
 };
 
 // Telemetry snapshot for analytics reporting

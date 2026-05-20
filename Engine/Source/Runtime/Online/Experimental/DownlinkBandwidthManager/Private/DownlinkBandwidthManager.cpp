@@ -264,7 +264,7 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 	NewService.bActiveConnection = StartActive;
 
 	NextServiceId++;
-	TrackedServices.Emplace(NextServiceId, NewService);
+	TrackedServices.Emplace(NextServiceId, MoveTemp(NewService));
 
 	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB) 
 		{
@@ -666,7 +666,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		PrintMsg = FString::Printf(TEXT("Bandwidth for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
+		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 	}
 
