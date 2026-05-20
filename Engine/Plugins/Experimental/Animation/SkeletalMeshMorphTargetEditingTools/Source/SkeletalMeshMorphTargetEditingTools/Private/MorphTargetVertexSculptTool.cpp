@@ -511,24 +511,25 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 				{
 					FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(ToolMorphTargetName);
 
-					// When isolated, use submesh as SourceMesh (matching PosedMesh vertex ID space).
-					// Remap to full mesh VIDs in WriteFunction for accessing ToolDynamicMesh.
-					const FDynamicMesh3& SourceMeshForUnpose = IsolationSubmesh
-						? IsolationSubmesh->GetSubmesh()
-						: Mesh;
+					// MorphTargetChange records base VIDs and the GetUnposedMesh also
+					// iterates base VIDs directly
+					if (IsolationSubmesh)
+					{
+						for (int32& VID : MorphTargetChange->Vertices)
+						{
+							VID = IsolationSubmesh->MapVertexToBaseMesh(VID);
+						}
+					}
 
 					auto WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
 						{
-							int32 FullVID = IsolationSubmesh
-								? IsolationSubmesh->MapVertexToBaseMesh(VertInfo.VertID)
-								: VertInfo.VertID;
-
-							if (FullVID == FDynamicMesh3::InvalidID || !Mesh.IsVertex(FullVID))
+							const int32 FullVID = VertInfo.VertID;
+							if (!Mesh.IsVertex(FullVID))
 							{
 								return;
 							}
 
-							FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(FullVID));
+							FVector NewDelta = UnposedVertPos - Mesh.GetVertexRef(FullVID);
 							NewDelta /= EditingMorphTargetWeight;
 
 							FVector OldDelta;
@@ -539,16 +540,16 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 							MorphTargetChange->NewDeltas[VertInfo.VertArrayIndex] = NewDelta;
 						};
 
-					GetUnposedMesh(WriteFunction, *GetSculptMesh(), SourceMeshForUnpose, BoneMatrices, NAME_None, MorphTargetWeights, MorphTargetChange->Vertices);
+					const FDynamicMesh3& SculptMesh = *GetSculptMesh();
+					const UE::Geometry::FDynamicSubmesh3* SubmeshPtr = IsolationSubmesh.GetPtrOrNull();
 
-					// Remap MorphTargetChange vertices from submesh to full mesh for undo/redo
-					if (IsolationSubmesh)
+					auto GetPosedVertexFunc = [&SculptMesh, SubmeshPtr](int32 BaseVID) -> FVector
 					{
-						for (int32& VID : MorphTargetChange->Vertices)
-						{
-							VID = IsolationSubmesh->MapVertexToBaseMesh(VID);
-						}
-					}
+						const int32 PosedVID = SubmeshPtr ? SubmeshPtr->MapVertexToSubmesh(BaseVID) : BaseVID;
+						return SculptMesh.GetVertex(PosedVID);
+					};
+
+					GetUnposedMesh(WriteFunction, GetPosedVertexFunc, Mesh, BoneMatrices, NAME_None, MorphTargetWeights, MorphTargetChange->Vertices);
 				});
 
 

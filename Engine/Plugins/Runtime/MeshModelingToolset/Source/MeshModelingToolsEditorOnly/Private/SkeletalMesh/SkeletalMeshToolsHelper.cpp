@@ -13,7 +13,7 @@
 
 void SkeletalMeshToolsHelper::GetUnposedMesh(
 	TFunctionRef<void(FVertInfo, const FVector&)> WriteFunc,
-	const FDynamicMesh3& PosedMesh,
+	TFunctionRef<FVector(int32)> GetPosedVertexFunc,
 	const FDynamicMesh3& SourceMesh,
 	const TArray<FMatrix>& BoneMatrices,
 	FName SkinWeightProfile,
@@ -50,7 +50,7 @@ void SkeletalMeshToolsHelper::GetUnposedMesh(
 			{
 				SkinMatrix += BoneMatrices[BW.GetBoneIndex()] * BW.GetWeight();
 			}
-			FVector PosedVertPos = PosedMesh.GetVertex(VertID);
+			FVector PosedVertPos = GetPosedVertexFunc(VertID);
 				
 			FVector UnposedVertPos = SkinMatrix.Inverse().TransformPosition(PosedVertPos);
 
