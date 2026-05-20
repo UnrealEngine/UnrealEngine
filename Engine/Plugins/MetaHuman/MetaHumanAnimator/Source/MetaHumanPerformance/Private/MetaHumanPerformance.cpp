@@ -1849,6 +1849,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BodyTrackerInputParams.Fps = GetFrameRate().AsDecimal();
 			BodyTrackerInputParams.Performance = this;
 			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
+			BodyTrackerInputParams.bEnableFootLocking = bEnableFootLocking;
 
 			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
 			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))

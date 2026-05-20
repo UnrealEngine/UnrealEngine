@@ -92,6 +92,7 @@ public:
 		bool bAutoBodyHeight = true;
 		float BodyHeight = 180.0f;
 		class UMetaHumanPerformance* Performance = nullptr;
+		bool bEnableFootLocking = true;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
 	};
