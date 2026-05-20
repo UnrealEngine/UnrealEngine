@@ -119,6 +119,7 @@ namespace UE::UAF::StateTree
 				if (Argument.Direction == ERigVMPinDirection::Output)
 				{
 					PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the results from the UI
+					ResultIndex = PropertyDescs.Num();
 				}
 
 				PropertyDescs.Add(PropertyDesc);
