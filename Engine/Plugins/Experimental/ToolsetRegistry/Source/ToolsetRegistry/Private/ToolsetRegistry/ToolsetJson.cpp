@@ -147,6 +147,14 @@ TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 	return nullptr;
 }
 
+bool HasCustomImporter(TNotNull<const FProperty*> Property)
+{
+	RequiredModules::EnsureLoaded();
+	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("HasCustomImporter"));
+	return ToolsetRegistrySubsystem.HasValue() &&
+		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property) != nullptr;
+}
+
 TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property)
 {
 	RequiredModules::EnsureLoaded();

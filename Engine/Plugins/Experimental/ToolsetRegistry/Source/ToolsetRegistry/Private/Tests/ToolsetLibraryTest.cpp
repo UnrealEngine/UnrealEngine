@@ -1200,6 +1200,110 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("ChangeType"),
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
 		});
+
+		// ---------------------------------------------------------------------
+		// Struct properties whose ToolsetJson serialization is owned by a
+		// registered FToolsetJsonConverter. Field-by-field recursion is wrong
+		// for these — the JSON keys don't map to the struct's FProperty layout,
+		// so the import must be delegated to the converter via JsonDataToProperty.
+		// ---------------------------------------------------------------------
+
+		// Builds {"location": {x, y, z}} — the FToolsetTransform JSON form that
+		// FToolsetTransformConverter understands for FTransform properties.
+		auto TransformLocationJson = [](double X, double Y, double Z) -> TSharedPtr<FJsonObject>
+		{
+			TSharedPtr<FJsonObject> Loc = MakeShared<FJsonObject>();
+			Loc->SetNumberField(TEXT("x"), X);
+			Loc->SetNumberField(TEXT("y"), Y);
+			Loc->SetNumberField(TEXT("z"), Z);
+			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
+			Xform->SetObjectField(TEXT("location"), Loc);
+			return Xform;
+		};
+
+		It(TEXT("delegates to the registered converter for a top-level FTransform property."),
+			[this, TransformLocationJson]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("transformProp"), TransformLocationJson(10.0, 20.0, 30.0));
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
+
+			TestEqual(TEXT("Translation"), Obj->TransformProp.GetTranslation(), FVector(10.0, 20.0, 30.0));
+			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
+			TestEqual(TEXT("ChangeType"),
+				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
+			TestEqual(TEXT("ActiveProperty"),
+				Obj->RecordedNotifications[0].ActivePropertyName, FString(TEXT("TransformProp")));
+		});
+
+		// Regression test for the silent failure on struct arrays whose element
+		// type has a registered ToolsetJson converter. Pre-fix, HandleContainerElement
+		// unconditionally recursed into the element via ImportStructFieldsWithNotify,
+		// which tried to FindFProperty("location") on FTransform — no match, so the
+		// write silently no-op'd while SetObjectProperties still returned true.
+		It(TEXT("delegates to the registered converter for FTransform array elements."),
+			[this, TransformLocationJson]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->TransformArray.AddDefaulted();
+
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("transformArray"),
+				TArray<TSharedPtr<FJsonValue>>{
+					MakeShared<FJsonValueObject>(TransformLocationJson(1.0, 2.0, 3.0)) });
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
+
+			if (!TestEqual(TEXT("Array size"), Obj->TransformArray.Num(), 1)) return;
+			TestEqual(TEXT("Element translation"),
+				Obj->TransformArray[0].GetTranslation(), FVector(1.0, 2.0, 3.0));
+
+			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
+			const FRecordedChangeEvent& Evt = Obj->RecordedNotifications[0];
+			TestEqual(TEXT("ChangeType"), Evt.ChangeType, EPropertyChangeType::ValueSet);
+			TestEqual(TEXT("MemberProperty"), Evt.MemberPropertyName, FString(TEXT("TransformArray")));
+			TestEqual(TEXT("TransformArray index"),
+				Evt.ElementIndices.FindRef(TEXT("TransformArray")), 0);
+		});
+
+		// Regression test for the field-name fall-through guard. When a struct
+		// element's JSON has no key matching any FProperty on the element type
+		// (e.g. UUserDefinedStruct members whose FNames are auto-suffixed), the
+		// container handler must fall through to the ValueSet path so that
+		// FJsonObjectConverter — which matches by GetAuthoredName — gets a chance
+		// rather than ImportStructFieldsWithNotify silently no-op'ing.
+		It(TEXT("falls through to ValueSet when struct array element JSON has no matching field."),
+			[this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->OuterArray.AddDefaulted();
+			Obj->OuterArray[0].InnerItems = {1, 2, 3};
+
+			// JSON key "unknownField" matches no FProperty on FToolsetLibraryInnerStruct.
+			TSharedPtr<FJsonObject> ElemJson = MakeShared<FJsonObject>();
+			ElemJson->SetNumberField(TEXT("unknownField"), 42);
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("outerArray"),
+				TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueObject>(ElemJson) });
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
+
+			// The element is reset by the ValueSet path (no per-field recursion),
+			// so a single OuterArray-scoped ValueSet notification must be emitted —
+			// not zero (silent failure) and not a recursed-into-InnerItems event.
+			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
+			const FRecordedChangeEvent& Evt = Obj->RecordedNotifications[0];
+			TestEqual(TEXT("ChangeType"), Evt.ChangeType, EPropertyChangeType::ValueSet);
+			TestEqual(TEXT("MemberProperty"), Evt.MemberPropertyName, FString(TEXT("OuterArray")));
+			TestTrue(TEXT("OuterArray index present"),
+				Evt.ElementIndices.Contains(TEXT("OuterArray")));
+		});
 	});
 
 	Describe(TEXT("SetObjectProperties block list"), [this]()

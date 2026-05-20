@@ -140,6 +140,16 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TObjectPtr<UObject> RefObj;
 
+	// FTransform has a registered FToolsetJsonConverter (FToolsetTransformConverter), so
+	// ToolsetJson serializes it via FToolsetTransform's {location,rotation,scale} schema
+	// rather than the native FProperty layout. Used to verify that struct properties /
+	// container elements with a custom importer skip field-by-field recursion.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FTransform TransformProp;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FTransform> TransformArray;
+
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 
 	void ResetNotifications() { RecordedNotifications.Reset(); }

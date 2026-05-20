@@ -40,6 +40,10 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
 		UObject* Outer = nullptr);
 
+	// Returns true if the ToolsetJson converter registry would handle this property,
+	// meaning callers must not bypass it by recursing field-by-field.
+	bool HasCustomImporter(TNotNull<const FProperty*> Property);
+
 	/*
 	 * Converts a UStruct to JSON schema.
 	 * @param StructDefinition The UStruct type to convert.
