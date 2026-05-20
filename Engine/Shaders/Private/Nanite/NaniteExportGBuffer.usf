@@ -159,27 +159,13 @@ void EmitSceneDepthPS(
 #if SHADING_MASK_LOAD
 
 void EmitSceneStencilPS(
-	in float4 SvPosition	: SV_Position,
-	out float OutDepth		: SV_Depth
+	in float4 SvPosition	: SV_Position
 )
 {
 	const uint2 PixelPos = (uint2)SvPosition.xy;
-
-	FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
-
-	BRANCH
-	if (UnpackedMask.bIsNanitePixel && UnpackedMask.bIsDecalReceiver)
+	const FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
+	if (!UnpackedMask.bIsNanitePixel || !UnpackedMask.bIsDecalReceiver)
 	{
-		UlongType VisPixel = VisBuffer64[PixelPos];
-		uint DepthInt = 0;
-		uint VisibleClusterIndex = 0;
-		uint TriIndex = 0;
-		UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
-		OutDepth = asfloat(DepthInt);
-	}
-	else
-	{
-		OutDepth = 0.0f;
 		discard;
 	}
 }

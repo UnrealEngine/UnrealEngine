@@ -131,14 +131,7 @@ class FEmitSceneStencilPS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
-		SHADER_PARAMETER(FIntVector4, PageConstants)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
-
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ShadingMask)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, VisBuffer64)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -424,12 +417,7 @@ void EmitDepthTargets(
 
 			PassParameters->View						= View.ViewUniformBuffer;
 			PassParameters->Scene						= View.GetSceneUniforms().GetBuffer(GraphBuilder);
-			PassParameters->VisibleClustersSWHW			= GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
-			PassParameters->PageConstants				= RasterResults.PageConstants;
-			PassParameters->ClusterPageData				= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-			PassParameters->HierarchyBuffer				= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 			PassParameters->ShadingMask					= RasterResults.ShadingMask;
-			PassParameters->VisBuffer64					= VisBuffer64;
 			PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding
 			(
 				SceneDepth,
@@ -446,7 +434,7 @@ void EmitDepthTargets(
 				View.ViewRect,
 				TStaticBlendState<>::GetRHI(),
 				TStaticRasterizerState<>::GetRHI(),
-				TStaticDepthStencilState<false, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
+				TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
 				StencilDecalMask | GET_STENCIL_BIT_MASK(RAY_TRACING_REPRESENTATION, 1)
 			);
 		}
