@@ -7,7 +7,6 @@
 #include "MeshPartitionHeightmapImporter.h"
 #include "PackageSourceControlHelper.h"
 #include "Engine/World.h"
-#include "HAL/PlatformMemory.h"
 #include "PrimitiveDrawInterface.h"
 
 #define LOCTEXT_NAMESPACE "UHeightmapImportTool"
@@ -269,8 +268,7 @@ void UHeightmapImportTool::UpdateDisplayMessage() const
 		return;
 	}
 
-	const uint32 PhysicalGBRam = FPlatformMemory::GetPhysicalGBRam();
-	const int64 Threshold = (PhysicalGBRam > 64) ? (4096LL * 4096 * 2) : (2048LL * 2048 * 2);
+	const int64 Threshold = 2048LL * 2048 * 2;
 	const int64 ThresholdSaveAndUnload = Threshold * 4 * 4;
 
 	const bool bSaveAndUnloadEnabled = Properties->bSaveAndUnload;
@@ -278,7 +276,7 @@ void UHeightmapImportTool::UpdateDisplayMessage() const
 
 	FText Message;
 
-	if (!bSaveAndUnloadEnabled && NumTriangles > Threshold)
+	if (!bSaveAndUnloadEnabled && NumTriangles >= Threshold)
 	{
 		Message = FText::Format(
 			LOCTEXT("LargeResolution", "Imported mesh will consist of {0} triangles.{1}"),
@@ -286,7 +284,7 @@ void UHeightmapImportTool::UpdateDisplayMessage() const
 			LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption."));
 	}
 
-	if (bSaveAndUnloadEnabled && NumTriangles > ThresholdSaveAndUnload)
+	if (bSaveAndUnloadEnabled && NumTriangles >= ThresholdSaveAndUnload)
 	{
 		Message = FText::Format(
 			LOCTEXT("LargeResolutionSaveAndUnload", "Imported mesh will consist of {0} triangles."),

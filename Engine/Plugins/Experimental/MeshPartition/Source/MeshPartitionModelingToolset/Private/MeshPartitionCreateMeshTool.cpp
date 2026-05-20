@@ -34,7 +34,6 @@
 #include "Spatial/PointHashGrid3.h"
 
 #include "DynamicMeshEditor.h"
-#include "HAL/PlatformMemory.h"
 #include "Editor.h"
 #include "UObject/PropertyIterator.h"
 #include "UObject/UnrealType.h"
@@ -1118,15 +1117,14 @@ void UCreateRectangleMeshTool::BuildDisplayMessage(FText& OutMessage) const
 		return;
 	}
 
-	const uint32 PhysicalGBRam = FPlatformMemory::GetPhysicalGBRam();
-	const int64 Threshold = (PhysicalGBRam > 64) ? (4096LL * 4096 * 2) : (2048LL * 2048 * 2);
+	const int64 Threshold = 2048LL * 2048 * 2;
 	const int64 ThresholdSaveAndUnload = Threshold * 4 * 4;
 
 	const bool bSaveAndUnloadEnabled = CreateRectangleProperties->bSaveAndUnload;
 	const FInt32Point QuadResolution = CreateRectangleProperties->ComputeMeshResolutionInQuads();
 	const int64 NumTriangles = 2LL * static_cast<int64>(QuadResolution.X) * static_cast<int64>(QuadResolution.Y);
 
-	if (!bSaveAndUnloadEnabled && NumTriangles > Threshold)
+	if (!bSaveAndUnloadEnabled && NumTriangles >= Threshold)
 	{
 		OutMessage = FText::Format(
 			LOCTEXT("LargeResolution", "Imported mesh will consist of {0} triangles.{1}"),
@@ -1134,7 +1132,7 @@ void UCreateRectangleMeshTool::BuildDisplayMessage(FText& OutMessage) const
 			LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption."));
 	}
 
-	if (bSaveAndUnloadEnabled && NumTriangles > ThresholdSaveAndUnload)
+	if (bSaveAndUnloadEnabled && NumTriangles >= ThresholdSaveAndUnload)
 	{
 		OutMessage = FText::Format(
 			LOCTEXT("LargeResolutionSaveAndUnload", "Imported mesh will consist of {0} triangles."),
