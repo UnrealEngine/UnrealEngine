@@ -222,6 +222,7 @@ struct FSourceExternalOptions
 	FMutableSourceMeshData MeshOptions;
 	bool bLinkedToExtendMaterial = false;
 	bool bOnlyConnectedLOD = false;
+	int8 CurrentLOD = 0;
 
 	// GenerateMutableSourceImage
 	int32 ReferenceTextureSize = 0;

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CONodeExternalTypeParameter.h"
 
@@ -47,6 +47,12 @@ FText UCONodeExternalTypeParameter::GetCategoryFriendlyName() const
 bool UCONodeExternalTypeParameter::IsLoaded() const
 {
 	return DefaultValue.IsValid();
+}
+
+
+bool UCONodeExternalTypeParameter::IsAffectedByLOD() const
+{
+	return false;
 }
 
 
