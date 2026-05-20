@@ -171,6 +171,9 @@ namespace uba
 					else if (name.StartsWith(TC("/OPT:")))
 					{
 					}
+					else if (name.StartsWith(TC("-")))
+					{
+					}
 					else
 					{
 						objFilesForImpLib.push_back(name.data);
