@@ -75,8 +75,7 @@ FIoStatus LoadContainers(
 		});
 
 		{
-			const bool bDecrypt = EnumHasAnyFlags(Reader.GetContainerFlags(), EIoContainerFlags::Encrypted);
-
+			const bool bDecrypt = false;
 			const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Reader.GetContainerId());
 			TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = Reader.ReadCompressed(ChunkId, FIoReadOptions(), bDecrypt);
 			if (ReadResult.IsOk())
@@ -185,9 +184,24 @@ FIoStatus CreateTagSets(
 		return FIoStatus(EIoErrorCode::InvalidParameter);
 	}
 
+	check(Container.Reader.IsValid());
+	FIoStoreReader& Reader = *Container.Reader;
+
+	// If the container is encrypted then the header (Container.Header) will be encrypted at this point and we will
+	// not be able to read it. So we need to load the header chunk again and this time make sure that it is decrypted
+	// so that it is safe to use.
+	const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Reader.GetContainerId());
+	TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = Reader.ReadCompressed(ChunkId, FIoReadOptions(), /*bDecrypt*/ true);
+	if (!ReadResult.IsOk())
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read decrypted container header for tag-set processing in '")
+			<< Container.FilePath << TEXT("'");
+	}
+
 	FIoContainerHeader ContainerHeader;
 	{
-		FMemoryReaderView Ar(Container.Header.GetView());
+		FMemoryReaderView Ar(ReadResult.ValueOrDie().IoBuffer.GetView());
 		Ar << ContainerHeader;
 		if (Ar.Close() == false)
 		{
