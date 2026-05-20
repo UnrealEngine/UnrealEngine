@@ -10,15 +10,6 @@ terms of the MIT license. A copy of the license can be found in the file
 #include <string.h>  // memcpy, memset
 #include <stdlib.h>  // atexit
 
-// BEGIN EPIC MOD
-#if defined(_MSC_VER)
-#define _Noreturn 
-#include <threads.h>
-#include <processthreadsapi.h>
-#include <winnt.h>
-#endif
-// END EPIC MOD
-
 // Empty page used to initialize the small free pages array
 const mi_page_t _mi_page_empty = {
   0, false, false, false, false,
@@ -517,9 +508,7 @@ static void mi_detect_cpu_features(void) {
 #endif
 
 // Initialize the process; called by thread_init or the process loader
-// BEGIN EPIC MOD
-void mi_process_init_once(void) mi_attr_noexcept {
-// END EPIC MOD
+void mi_process_init(void) mi_attr_noexcept {
   // ensure we are called once
   if (_mi_process_is_initialized) return;
   _mi_process_is_initialized = true;
@@ -545,36 +534,6 @@ void mi_process_init_once(void) mi_attr_noexcept {
     if (ksize > 0) mi_reserve_os_memory((size_t)ksize*KiB, true, true);
   }
 }
-
-// BEGIN EPIC MOD
-#if defined(_MSC_VER)
-once_flag mi_process_init_once_flag = ONCE_FLAG_INIT;
-LONG mi_process_init_thread = 0;
-#endif
-
-void mi_process_init(void) mi_attr_noexcept {
-#if defined(_MSC_VER)
-	// We want to call mi_process_init exactly once no matter how many threads try to call it.
-	// While the first thread that wins the race is in the middle of executing it, all other threads should wait for it to finish,
-	// that behavior is provided by call_once.
-	// mi_process_init tries to call itself, and that interior call is supposed to be a noop, so when called from the thread that
-	// is already in the middle of calling it we want to skip that second call immediately. We therefore have to skip the call
-	// to call_once (which would stall and deadlock), when that call-within-a-call to mi_process_init is reached on the same thread.
-	LONG my_thread = (LONG)GetCurrentThreadId();
-	LONG running_thread = InterlockedCompareExchange(&mi_process_init_thread, my_thread, 0);
-	if (running_thread != my_thread)
-	{ 
-		call_once(&mi_process_init_once_flag, mi_process_init_once);
-	}
-	if (running_thread == 0)
-	{
-		InterlockedXor(&mi_process_init_thread, my_thread);
-	}
-#else
-	mi_process_init_once();
-#endif
-}
-// END EPIC MOD
 
 // Called when the process is done (through `at_exit`)
 static void mi_process_done(void) {
