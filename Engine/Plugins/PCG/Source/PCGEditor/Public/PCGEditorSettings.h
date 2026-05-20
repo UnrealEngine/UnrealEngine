@@ -46,11 +46,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "PCG Level to Asset", meta=(DisplayName = "Excluded Actor Classes"))
 	TArray<TSubclassOf<AActor>> PCGLevelToAssetExcludedActorClasses;
 
-	/** [EXPERIMENTAL] Whether to automatically refresh components that use GPU Static Mesh Spawners when materials are modified. Temporary workaround for
-	* issues where instances can be lost.
-	* Note: This setting is subject to change/removal without deprecation.
-	*/
-	UPROPERTY(EditAnywhere, Config, Category = Workflow)
+	/** Deprecated. Replaced by per-graph UPCGGraph::bAutoRefreshOnRenderStateRefresh (and bAutoRefreshOnQualitySettingsChanged for quality events). */
+	UE_DEPRECATED(5.8, "Use UPCGGraph::bAutoRefreshOnRenderStateRefresh / bAutoRefreshOnQualitySettingsChanged on each graph instead.")
+	UPROPERTY(Config)
 	bool bAutoRefreshGPUStaticMeshSpawners = true;
 };
 

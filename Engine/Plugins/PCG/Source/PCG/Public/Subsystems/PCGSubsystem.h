@@ -216,11 +216,13 @@ public:
 	/** Asks the runtime generation scheduler to refresh a given GenerateAtRuntime execution source. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
 	PCG_API void RefreshRuntimeGenExecutionSource(IPCGGraphExecutionSource* RuntimeExecutionSource, EPCGChangeType ChangeType = EPCGChangeType::None);
 
-	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
-	PCG_API void RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
+	/** Refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources.
+	 *  If reason is UserRequested then all sources will refresh; otherwise it depends on the refresh flags set on the graph for each source. */
+	PCG_API void RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None, ERuntimeGenRefreshReason Reason = ERuntimeGenRefreshReason::UserRequested);
 
-	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
-	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
+	/** Marks execution sources dirty; on next tick they are refreshed via RefreshAllRuntimeGenExecutionSources with the union of all reasons queued since last tick.
+	 *  Defer variant for events that may fire many times in quick succession (e.g. viewport resize). */
+	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None, ERuntimeGenRefreshReason Reason = ERuntimeGenRefreshReason::UserRequested);
 
 #if WITH_EDITOR
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */
@@ -434,6 +436,7 @@ private:
 
 	bool bDirtyRuntimeGenExecutionSources = false;
 	EPCGChangeType DirtyRuntimeGenChangeType = EPCGChangeType::None;
+	ERuntimeGenRefreshReason DirtyRuntimeGenReason = ERuntimeGenRefreshReason::None;
 
 #if WITH_EDITOR
 	/** Debug transient actor spawned to display in world PCG debug visualization data */

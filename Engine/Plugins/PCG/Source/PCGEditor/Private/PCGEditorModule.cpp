@@ -435,15 +435,10 @@ TSharedPtr<SPCGManualEditPanel> FPCGEditorModule::GetManualEditPanel() const
 
 void FPCGEditorModule::OnSceneMaterialsModified()
 {
-	if (!GetDefault<UPCGEditorProjectSettings>()->bAutoRefreshGPUStaticMeshSpawners)
-	{
-		return;
-	}
-
 	// Currently, there is no explicit persistence of instance data in the GPU scene and procedural instances are lost when the GPU Scene is flushed.
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 	{
-		Subsystem->DirtyRuntimeGenExecutionSources();
+		Subsystem->DirtyRuntimeGenExecutionSources(EPCGChangeType::None, ERuntimeGenRefreshReason::RenderStateRefresh);
 	}
 }
 
