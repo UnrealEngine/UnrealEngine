@@ -33,6 +33,7 @@ public class AvalancheEditorCore : ModuleRules
 				"ToolMenus",
 				"TypedElementFramework",
 				"TypedElementRuntime",
+				"WorkspaceMenuStructure",
 			}
 		);
 	}

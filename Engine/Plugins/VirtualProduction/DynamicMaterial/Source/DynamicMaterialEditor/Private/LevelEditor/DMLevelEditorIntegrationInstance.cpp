@@ -2,6 +2,7 @@
 
 #include "LevelEditor/DMLevelEditorIntegrationInstance.h"
 
+#include "Algo/Find.h"
 #include "Components/PrimitiveComponent.h"
 #include "DynamicMaterialEditorModule.h"
 #include "EditorModeManager.h"
@@ -14,6 +15,7 @@
 #include "Model/DynamicMaterialModelBase.h"
 #include "Selection.h"
 #include "Styling/SlateIconFinder.h"
+#include "Templates/Projection.h"
 #include "UI/Widgets/SDMMaterialDesigner.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -216,6 +218,18 @@ void FDMLevelEditorIntegrationInstance::RegisterWithTabManager()
 
 	static const FText TabText = LOCTEXT("MaterialDesignerTabName", "Material Designer");
 
+	TSharedRef<FWorkspaceItem> Category = WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory();
+
+	// Group Material Designer under Motion Design > Motion Design Tools if the plugin is enabled.
+	constexpr auto GroupProjection = Projection(&TSharedRef<FWorkspaceItem>::Get, &FWorkspaceItem::GetFName);
+	if (const TSharedRef<FWorkspaceItem>* RootGroup = Algo::FindBy(Category->GetChildItems(), FName("MotionDesignGroup"), GroupProjection))
+	{
+		if (const TSharedRef<FWorkspaceItem>* ToolsGroup = Algo::FindBy((*RootGroup)->GetChildItems(), FName("MotionDesignToolsGroup"), GroupProjection))
+		{
+			Category = *ToolsGroup;
+		}
+	}
+
 	TabManager->RegisterTabSpawner(
 		FDynamicMaterialEditorModule::TabId,
 		FOnSpawnTab::CreateLambda(
@@ -242,7 +256,7 @@ void FDMLevelEditorIntegrationInstance::RegisterWithTabManager()
 	)
 	.SetDisplayNameAttribute(TabText)
 	.SetDisplayName(TabText)
-	.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory())
+	.SetGroup(Category)
 	.SetIcon(FSlateIconFinder::FindIconForClass(UMaterial::StaticClass()));
 }
 

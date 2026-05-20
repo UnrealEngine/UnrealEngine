@@ -2,6 +2,7 @@
 
 #include "Widgets/Tabs/OperatorStackEditorTabInstance.h"
 
+#include "Algo/Find.h"
 #include "Contexts/OperatorStackEditorContext.h"
 #include "Customizations/OperatorStackEditorStackCustomization.h"
 #include "Editor.h"
@@ -12,6 +13,7 @@
 #include "Items/OperatorStackEditorObjectItem.h"
 #include "Selection.h"
 #include "Subsystems/OperatorStackEditorSubsystem.h"
+#include "Templates/Projection.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SOperatorStackEditorWidget.h"
 #include "WorkspaceMenuStructure.h"
@@ -200,13 +202,25 @@ bool FOperatorStackEditorTabInstance::RegisterTab()
 
 	static const FText DisplayNameText = LOCTEXT("OperatorStackTabName", "Operator Stack");
 
+	TSharedRef<FWorkspaceItem> Category = WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory();
+
+	// Group Operator Stack under Motion Design > Motion Design Tools if the plugin is enabled.
+	constexpr auto GroupProjection = Projection(&TSharedRef<FWorkspaceItem>::Get, &FWorkspaceItem::GetFName);
+	if (const TSharedRef<FWorkspaceItem>* RootGroup = Algo::FindBy(Category->GetChildItems(), FName("MotionDesignGroup"), GroupProjection))
+	{
+		if (const TSharedRef<FWorkspaceItem>* ToolsGroup = Algo::FindBy((*RootGroup)->GetChildItems(), FName("MotionDesignToolsGroup"), GroupProjection))
+		{
+			Category = *ToolsGroup;
+		}
+	}
+
 	TabManager->RegisterTabSpawner(
 		UOperatorStackEditorSubsystem::TabId,
 		FOnSpawnTab::CreateSP(this, &FOperatorStackEditorTabInstance::OnSpawnTab)
 	)
 	.SetDisplayNameAttribute(DisplayNameText)
 	.SetDisplayName(DisplayNameText)
-	.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory())
+	.SetGroup(Category)
 	.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.UserDefinedStruct"));
 
 	// To auto-invoke tab

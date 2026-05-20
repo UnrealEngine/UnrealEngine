@@ -45,7 +45,8 @@ public class RemoteControlUI : ModuleRules
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UnrealEd",
-				"WidgetRegistration"
+				"WidgetRegistration",
+				"WorkspaceMenuStructure",
 			}
 		);
     }

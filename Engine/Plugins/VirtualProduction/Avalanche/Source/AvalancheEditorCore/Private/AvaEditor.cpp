@@ -4,6 +4,7 @@
 #include "Algo/ForEach.h"
 #include "AvaEdMode.h"
 #include "AvaEditorBuilder.h"
+#include "AvaEditorCoreStyle.h"
 #include "AvaEditorExtensionTypeRegistry.h"
 #include "AvaEditorSubsystem.h"
 #include "Editor/UnrealEdEngine.h"
@@ -29,6 +30,8 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealEdGlobals.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "AvaEditor"
 
@@ -511,6 +514,26 @@ void FAvaEditor::RegisterTabSpawners()
 		return;
 	}
 
+	if (!RootCategory.IsValid())
+	{
+		const TSharedRef<FWorkspaceItem> LevelEditorCategory = WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory();
+
+		RootCategory = LevelEditorCategory->AddGroup(TEXT("MotionDesignGroup")
+			, LOCTEXT("RootCategoryLabel", "Motion Design")
+			, FSlateIcon(FAvaEditorCoreStyle::Get().GetStyleSetName(), "Icons.MotionDesign")
+			, /*bSortChildren*/false);
+
+		OutlinerCategory = RootCategory->AddGroup(TEXT("MotionDesignOutlinerGroup")
+			, LOCTEXT("OutlinerCategoryLabel", "Motion Design Outliner")
+			, FSlateIcon()
+			, /*bSortChildren*/true);
+
+		ToolsCategory = RootCategory->AddGroup(TEXT("MotionDesignToolsGroup")
+			, LOCTEXT("ToolsCategoryLabel", "Motion Design Tools")
+			, FSlateIcon()
+			, /*bSortChildren*/true);
+	}
+
 	TSharedRef<IAvaEditor> This = SharedThis(this);
 
 	// Allow Extensions to Register their own Tabs
@@ -519,34 +542,13 @@ void FAvaEditor::RegisterTabSpawners()
 		InExtension->RegisterTabSpawners(This);
 	});
 
-	if (!WorkspaceMenuCategory.IsValid())
-	{
-		const FText WorkspaceName = LOCTEXT("WorkspaceMenu_AvaEditor", "Motion Design");
-
-		// First try to find if the Tab Manager already has a Workspace Item with the same Name, and reuse it
-		for (const TSharedRef<FWorkspaceItem>& Item : TabManager->GetLocalWorkspaceMenuRoot()->GetChildItems())
-		{
-			if (Item->GetDisplayName().EqualTo(WorkspaceName))
-			{
-				WorkspaceMenuCategory = Item;
-				break;
-			}
-		}
-
-		// If there is no existing Workspace Item, add one
-		if (!WorkspaceMenuCategory.IsValid())
-		{
-			WorkspaceMenuCategory = TabManager->AddLocalWorkspaceMenuCategory(WorkspaceName);
-		}
-	}
-
 	TSharedRef<FTabManager> TabManagerRef = TabManager.ToSharedRef();
 
 	for (const TPair<FName, TSharedRef<IAvaTabSpawner>>& Pair : TabSpawners)
 	{
 		if (!TabManager->HasTabSpawner(Pair.Key))
 		{
-			Pair.Value->RegisterTabSpawner(TabManagerRef, WorkspaceMenuCategory);
+			Pair.Value->RegisterTabSpawner(TabManagerRef, ToolsCategory);
 		}
 	}
 }
@@ -566,10 +568,11 @@ void FAvaEditor::UnregisterTabSpawners()
 
 	TabSpawners.Empty();
 
-	if (WorkspaceMenuCategory.IsValid())
-	{	
-		TabManager->GetLocalWorkspaceMenuRoot()->RemoveItem(WorkspaceMenuCategory.ToSharedRef());
-		WorkspaceMenuCategory.Reset();
+	if (RootCategory.IsValid() && FModuleManager::Get().IsModuleLoaded("WorkspaceMenuStructure"))
+	{
+		const TSharedRef<FWorkspaceItem> LevelEditorCategory = WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory();
+		LevelEditorCategory->RemoveItem(RootCategory.ToSharedRef());
+		RootCategory.Reset();
 	}
 }
 
@@ -836,6 +839,21 @@ bool FAvaEditor::EditDelete()
 	}
 
 	return bDeletedActors;
+}
+
+const TSharedPtr<FWorkspaceItem>& FAvaEditor::GetRootCategory() const
+{
+	return RootCategory;
+}
+
+const TSharedPtr<FWorkspaceItem>& FAvaEditor::GetOutlinerCategory() const
+{
+	return OutlinerCategory;
+}
+
+const TSharedPtr<FWorkspaceItem>& FAvaEditor::GetToolsCategory() const
+{
+	return ToolsCategory;
 }
 
 void FAvaEditor::DeactivateExtensions()
