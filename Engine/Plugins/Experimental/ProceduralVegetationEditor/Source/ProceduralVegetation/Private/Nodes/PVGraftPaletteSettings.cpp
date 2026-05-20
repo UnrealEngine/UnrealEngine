@@ -5,7 +5,6 @@
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrafterPaletteData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataTypes/PVFoliageData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -137,7 +136,15 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 			const UPVGrowthData* InGrowthData = Inputs.IsValidIndex(0) ? Cast<UPVGrowthData>(Inputs[0].Data) : nullptr;
 			if (!GrafterInfo.bUseAsMask && InGrowthData)
 			{
-				InGrowthData->GetCollection().CopyTo(&OutCopy);
+				if (PV::Utilities::IsValidGrowthData(InGrowthData->GetCollection()))
+				{
+					InGrowthData->GetCollection().CopyTo(&OutCopy);
+				}
+				else
+				{
+					PCGLog::InputOutput::LogInvalidInputDataError(InContext);
+					return true;
+				}
 			}
 			else if (!GrafterInfo.bUseAsMask && !InGrowthData)
 			{
