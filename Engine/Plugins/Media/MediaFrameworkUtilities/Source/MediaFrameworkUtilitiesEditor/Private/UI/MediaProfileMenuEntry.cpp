@@ -63,6 +63,16 @@ struct FMediaProfileMenuEntryImpl
 
 		auto ButtonTooltipLambda = [this]() -> FText
 		{
+			bool bUseTransientProfile = false;
+			GConfig->GetBool(TEXT("MediaProfile"), TEXT("bUseTransientProfile"), bUseTransientProfile, GEngineIni);
+
+			// In transient mode (e.g. LLH) always show a generic tooltip since the
+			// internal object name (MediaProfile_0) is meaningless to the user.
+			if (bUseTransientProfile)
+			{
+				return LOCTEXT("TransientMediaProfile_ToolTip", "Open the Media Profile editor");
+			}
+
 			UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
 			if (MediaProfile == nullptr)
 			{
