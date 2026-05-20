@@ -87022,6 +87022,8 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/viewport.svg" Hash="f8bf776f805ebdf67d077bc18f4ffe5dd3a08f09" />
     <File Name="Engine/Plugins/AudioInsights/Resources/Icon128.png" Hash="0d3ef0ce6a25439bf3a73707eea17b6a91a108d3" />
     <File Name="Engine/Plugins/AudioInsightsRuntime/Resources/Icon128.png" Hash="0d3ef0ce6a25439bf3a73707eea17b6a91a108d3" />
+    <File Name="Engine/Plugins/AudioModulationInsights/Resources/control_bus.png" Hash="e634d7fcefd36a4c4d9fbf2116ec1133bf6e8138" />
+    <File Name="Engine/Plugins/AudioModulationInsights/Resources/control_bus_mix.png" Hash="c9fefa48024dfb0a470c9153d6cb2d7ac719e94d" />
     <File Name="Engine/Plugins/AutomationControllerRpc/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/BaseMaterial/Content/Materials/Blends/MLB_DirectionalMask.uasset" Hash="fcac7a1fcd80025ed549fe77f22c62b675e31aa8" />
     <File Name="Engine/Plugins/BaseMaterial/Content/Materials/Blends/MLB_MeshPaint.uasset" Hash="c32cda793db6294b55bce2997efd85808f6bac9a" />
@@ -87886,8 +87888,6 @@
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingBlue.uasset" Hash="48e7adde149834d633b58995716f733a986d9387" />
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingGreen.uasset" Hash="1504d57fe1e288c41772ecf50d118b5d964ec6f9" />
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingRed.uasset" Hash="ee6a088a696c5e317dab00b07cfe5e90c06a247e" />
-    <File Name="Engine/Plugins/Developer/AudioModulationInsights/Resources/control_bus.png" Hash="e634d7fcefd36a4c4d9fbf2116ec1133bf6e8138" />
-    <File Name="Engine/Plugins/Developer/AudioModulationInsights/Resources/control_bus_mix.png" Hash="c9fefa48024dfb0a470c9153d6cb2d7ac719e94d" />
     <File Name="Engine/Plugins/Developer/BlankPlugin/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Developer/CLionSourceCodeAccess/Resources/Icon128.png" Hash="3a63f5bf36f0b0a701dea5bdb94574b98cda7cc7" />
     <File Name="Engine/Plugins/Developer/CodeLiteSourceCodeAccess/Resources/Icon128.png" Hash="8138e8cf61f16d22ed15ffe01362175d40ceb97f" />
