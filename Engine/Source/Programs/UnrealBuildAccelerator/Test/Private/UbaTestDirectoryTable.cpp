@@ -36,7 +36,7 @@ namespace uba
 
 		StringBuffer<> barFile;
 		CHECK_TRUE(CreateTestFile(barFile, logger, testRootDir, TCV("bar.txt"), TCV("bar")));
-		CHECK_TRUE(holder.PopulateOverlayFile(overlay, barFile, [](FileInformation& out, StringKey) { out.size = sizeof(tchar)*3; out.attributes = DefaultAttributes(); return true; }));
+		CHECK_TRUE(holder.PopulateOverlayFile(overlay, barFile, [](FileInformation& out, StringKey, StringView) { out.size = sizeof(tchar)*3; out.attributes = DefaultAttributes(); return true; }));
 
 		CHECK_TRUE(dir.EntryExists(barFile, true) == DirectoryTable::Exists_No);
 		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
