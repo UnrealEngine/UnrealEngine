@@ -526,37 +526,34 @@ namespace UE::PoseSearch
 			TSharedPtr<SObjectPropertyEntryBox> AssetPickerWidget;
 			if (UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase())
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(SourceAssetIdx))
+				SAssignNew(AssetPickerWidget, SObjectPropertyEntryBox)
+				.AllowClear(false)
+				// @todo: fix the AllowedClass(es). for now we filter inefficiently in OnShouldFilterAsset_Lambda
+				//.AllowedClass(Database->GetDatabaseAnimationAsset(SourceAssetIdx)->GetAnimationAssetStaticClass())
+				.DisplayThumbnail(false)
+				.IsEnabled(this, &SDatabaseAssetListItem::GetAssetPickerIsEnabled)
+				.ObjectPath(this, &SDatabaseAssetListItem::GetAssetPickerObjectPath)
+				.OnObjectChanged(this, &SDatabaseAssetListItem::OnAssetPickerObjectChanged)
+				.OnShouldFilterAsset_Lambda([this](const FAssetData& InAssetData)
 				{
-					SAssignNew(AssetPickerWidget, SObjectPropertyEntryBox)
-					.AllowClear(false)
-					// @todo: fix the AllowedClass(es). for now we filter inefficiently in OnShouldFilterAsset_Lambda
-					//.AllowedClass(DatabaseAnimationAsset->GetAnimationAssetStaticClass())
-					.DisplayThumbnail(false)
-					.IsEnabled(this, &SDatabaseAssetListItem::GetAssetPickerIsEnabled)
-					.ObjectPath(this, &SDatabaseAssetListItem::GetAssetPickerObjectPath)
-					.OnObjectChanged(this, &SDatabaseAssetListItem::OnAssetPickerObjectChanged)
-					.OnShouldFilterAsset_Lambda([this](const FAssetData& InAssetData)
+					if (EditorViewModel.IsValid())
 					{
-						if (EditorViewModel.IsValid())
-						{
-							return !FPoseSearchEditorUtils::IsAssetCompatibleWithDatabase(EditorViewModel.Pin()->GetPoseSearchDatabase(), InAssetData);
-						}
+						return !FPoseSearchEditorUtils::IsAssetCompatibleWithDatabase(EditorViewModel.Pin()->GetPoseSearchDatabase(), InAssetData);
+					}
 						
-						return true;
-					})
-					.CustomContentSlot()
-					[
-						// Display warning below picked asset.
-						SNew(STextBlock)
-						.Margin(FMargin(2,0))
-						.Justification(ETextJustify::Left)
-						.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(),8, "Regular"))
-						.Text(this, &SDatabaseAssetListItem::GetAssetPickerText)
-						.ColorAndOpacity(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotTextColor)
-						.Visibility(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotVisibility)
-					];
-				}
+					return true;
+				})
+				.CustomContentSlot()
+				[
+					// Display warning below picked asset.
+					SNew(STextBlock)
+					.Margin(FMargin(2,0))
+					.Justification(ETextJustify::Left)
+					.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(),8, "Regular"))
+					.Text(this, &SDatabaseAssetListItem::GetAssetPickerText)
+					.ColorAndOpacity(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotTextColor)
+					.Visibility(this, &SDatabaseAssetListItem::GetAssetPickerCustomContentSlotVisibility)
+				];
 			}
 
 			// Info icons
