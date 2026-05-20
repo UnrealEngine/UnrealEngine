@@ -2167,7 +2167,8 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	MIR::FTextureSampleAttributes Attrs{ PrecisionFlags, Expr->SamplerSource };
 	if (!Texture->GetTextureObject())
 	{
-		// If we have no texture object to carry a sampler type then always get from the expression.
+		// Textures with no backing UObject (e.g. FExtern-produced from a UTextureCollection, or mesh-paint VT) have
+		// no asset-bound sampler type, so propagate the expression's SamplerType explicitly.
 		Attrs.SamplerType = Expr->SamplerType;
 	}
 
@@ -2280,17 +2281,9 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	EMaterialValueType TextureType = MCT_Unknown;
-	if (UObject* DefaultTexture = TextureValue->GetTextureObject())
-	{
-		TextureType = MIR::GetTextureMaterialValueType(DefaultTexture);
-	}
-	else if (TextureValue->Type.IsMeshPaintVirtualTexture())
-	{
-		// MeshPaint has no UObject. Its variant is carried on the value's MIR Type directly.
-		TextureType = MCT_TextureMeshPaint;
-	}
-
+	// Prefer the source texture asset's material type, falling back to the MIR type kind for sources with no associated UObject (e.g. textures resolved from a UTextureCollection, or mesh-paint VT carried on the MIR type).
+	UObject* DefaultTexture = TextureValue->GetTextureObject();
+	EMaterialValueType TextureType = DefaultTexture ? MIR::GetTextureMaterialValueType(DefaultTexture) : MaterialToMIR::MaterialValueTypeFromMIRType(TextureValue->Type);
 	if (TextureType == MCT_Unknown)
 	{
 		Em.Error(TEXT("Missing texture object from input"));
@@ -2447,6 +2440,46 @@ void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em);
 
 	Em.Output(0, EmitTextureUniformPossiblyVT(Em, GetParameterName(), Metadata.Value.Texture, SamplerType));
+}
+
+// Shared output emission for UMaterialExpressionTextureCollection and UMaterialExpressionTextureCollectionParameter.
+// Output 0 is the collection value, output 1 is its runtime element count.
+static void EmitTextureCollectionOutputs(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection)
+{
+	FValueRef CollectionValue = MaterialToMIR::EmitTextureCollection(Em, ParameterName, TextureCollection);
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, CollectionValue);
+	Em.Output(1, MaterialToMIR::EmitTextureCollectionCount(Em, CollectionValue));
+}
+
+void UMaterialExpressionTextureCollection::Build(MIR::FEmitter& Em)
+{
+	EmitTextureCollectionOutputs(Em, NAME_None, TextureCollection);
+}
+
+void UMaterialExpressionTextureCollectionParameter::Build(MIR::FEmitter& Em)
+{
+	EmitTextureCollectionOutputs(Em, ParameterName, TextureCollection);
+}
+
+void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
+{
+	FValueRef CollectionValue = Em.TryInput(&TextureCollection);
+	if (!CollectionValue)
+	{
+		CollectionValue = MaterialToMIR::EmitTextureCollection(Em, NAME_None, TextureCollectionObject);
+	}
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef IndexValue = Em.TryInput(&CollectionIndex);
+	if (!IndexValue)
+	{
+		IndexValue = Em.ConstantInt(ConstCollectionIndex);
+	}
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, MaterialToMIR::EmitTextureFromCollection(Em, CollectionValue, IndexValue, TextureType));
 }
 
 void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)

@@ -4,12 +4,27 @@
 
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
+#include "Materials/MaterialExpressionTextureObjectFromCollection.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+
+class UTextureCollection;
 
 #define UE_API ENGINE_API
 
 namespace MaterialToMIR
 {
+
+// Inverse of MIR::FType::FromMaterialValueType. Returns the EMaterialValueType that best matches the given MIR type,
+// or MCT_Unknown when no exact mapping exists. Useful when an MIR value has no backing UObject (e.g. textures produced
+// by an FExtern) and the legacy material API still needs an EMaterialValueType.
+UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
+
+// Maps a MIR analysis stage to its EShaderFrequency mask bit, for recording which shader stages reference a uniform.
+UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
+
+// Verifies that Input is connected to a real expression, tracing through any reroute nodes iteratively.
+// Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
+void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
 
 // Emits and returns the Texture Coordinates value with given index (i.e. TexCoord0, TexCoord1, etc).
 // Note: returned type is a float2
@@ -42,9 +57,16 @@ UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Ind
 // This is equivalent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
 UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index);
 
-// Verifies that Input is connected to a real expression, tracing through any reroute nodes iteratively.
-// Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
-void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
+// Emits a texture collection uniform reference. Registers the collection as a uniform parameter at analysis time
+// and lowers to Material.TextureCollection_<N> at HLSL emission. Returns a value with FType::MakeTextureCollection().
+UE_API MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection);
+
+// Resolves a texture from a collection at the given runtime index. Lowers to TextureFromCollection_<Type>(col, idx).
+// The result type matches the requested member type (Texture2D, TextureCube, ...). Virtual collections are not yet supported.
+UE_API MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef CollectionValue, MIR::FValueRef Index, ETextureCollectionMemberType MemberType);
+
+// Returns the number of entries in a texture collection at runtime as an int scalar.
+UE_API MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef CollectionValue);
 
 } // MaterialToMIR
 

@@ -6,15 +6,148 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIRToHLSLTranslator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Engine/TextureCollection.h"
 #include "SceneTypes.h"
 
 namespace MaterialToMIR
 {
+
+static bool TryGetRerouteInput(UMaterialExpressionRerouteBase* Reroute, FExpressionInput& OutInput)
+{
+	if (UMaterialExpressionReroute* SimpleReroute = Cast<UMaterialExpressionReroute>(Reroute))
+	{
+		OutInput = SimpleReroute->Input;
+		return true;
+	}
+	if (UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Reroute))
+	{
+		OutInput = Declaration->Input;
+		return true;
+	}
+	if (UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reroute))
+	{
+		if (Usage->IsDeclarationValid())
+		{
+			OutInput = Usage->Declaration->Input;
+			return true;
+		}
+	}
+	return false;
+}
+
+void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName)
+{
+	// Iteratively trace through reroute nodes to find the real connected expression.
+	FExpressionInput TracedInput = Input;
+	TArray<const UMaterialExpression*, TInlineAllocator<4>> Visited;
+	while (UMaterialExpressionRerouteBase* Reroute = Cast<UMaterialExpressionRerouteBase>(TracedInput.Expression))
+	{
+		if (Visited.Contains(Reroute))
+		{
+			TracedInput.Expression = nullptr;
+			break;
+		}
+		
+		Visited.Add(Reroute);
+
+		if (!TryGetRerouteInput(Reroute, TracedInput))
+		{
+			TracedInput.Expression = nullptr;
+			break;
+		}
+	}
+
+	if (!TracedInput.Expression)
+	{
+		Em.Errorf(TEXT("Input '%s' must be connected."), InputName);
+	}
+}
+
+EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
+{
+	switch (Stage)
+	{
+		case MIR::EStage::Stage_Vertex:		return static_cast<EShaderFrequencyMask>(1u << SF_Vertex);
+		case MIR::EStage::Stage_Pixel:		return static_cast<EShaderFrequencyMask>(1u << SF_Pixel);
+		case MIR::EStage::Stage_Compute:	return static_cast<EShaderFrequencyMask>(1u << SF_Compute);
+	}
+	checkNoEntry();
+	return static_cast<EShaderFrequencyMask>(0);
+}
+
+EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
+{
+	using namespace MIR;
+
+	switch (Type.GetKind())
+	{
+		case ETypeKind::Void:					return MCT_VoidStatement;
+		case ETypeKind::Texture2D:				return MCT_Texture2D;
+		case ETypeKind::TextureCube:			return MCT_TextureCube;
+		case ETypeKind::Texture2DArray:			return MCT_Texture2DArray;
+		case ETypeKind::TextureCubeArray:		return MCT_TextureCubeArray;
+		case ETypeKind::Texture3D:				return MCT_VolumeTexture;
+		case ETypeKind::TextureExternal:		return MCT_TextureExternal;
+		case ETypeKind::VirtualTexture:			return MCT_TextureVirtual;
+		case ETypeKind::RuntimeVirtualTexture:	return MCT_TextureVirtual;
+		case ETypeKind::AdaptiveRuntimeVirtualTexture: return MCT_TextureVirtual;
+		case ETypeKind::MeshPaintVirtualTexture: return MCT_TextureMeshPaint;
+		case ETypeKind::SparseVolumeTexture:	return MCT_SparseVolumeTexture;
+		case ETypeKind::TextureCollection:		return MCT_TextureCollection;
+		case ETypeKind::SubstrateData:			return MCT_Substrate;
+		case ETypeKind::Aggregate:				return MCT_MaterialAttributes;
+		case ETypeKind::Primitive:
+		{
+			const FPrimitive& P = Type.GetPrimitive();
+			// Scalars and row vectors.
+			if (P.NumRows == 1)
+			{
+				switch (P.ScalarKind)
+				{
+					case EScalarKind::Boolean:
+						if (P.NumColumns == 1) { return MCT_Bool; }
+						break;
+					case EScalarKind::Integer:
+						if (P.NumColumns == 1) { return MCT_UInt1; }
+						if (P.NumColumns == 2) { return MCT_UInt2; }
+						if (P.NumColumns == 3) { return MCT_UInt3; }
+						if (P.NumColumns == 4) { return MCT_UInt4; }
+						break;
+					case EScalarKind::Float:
+						if (P.NumColumns == 1) { return MCT_Float1; }
+						if (P.NumColumns == 2) { return MCT_Float2; }
+						if (P.NumColumns == 3) { return MCT_Float3; }
+						if (P.NumColumns == 4) { return MCT_Float4; }
+						break;
+					case EScalarKind::Double:
+						if (P.NumColumns == 1) { return MCT_LWCScalar; }
+						if (P.NumColumns == 2) { return MCT_LWCVector2; }
+						if (P.NumColumns == 3) { return MCT_LWCVector3; }
+						if (P.NumColumns == 4) { return MCT_LWCVector4; }
+						break;
+				}
+				break;
+			}
+			// Matrices.
+			if (P.NumRows == 3 && P.NumColumns == 3 && P.ScalarKind == EScalarKind::Float) { return MCT_Float3x3; }
+			if (P.NumRows == 4 && P.NumColumns == 4)
+			{
+				if (P.ScalarKind == EScalarKind::Float) { return MCT_Float4x4; }
+				if (P.ScalarKind == EScalarKind::Double) { return MCT_LWCMatrix; }
+			}
+			break;
+		}
+		default:
+			break;
+	}
+	return MCT_Unknown;
+}
 
 MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 {
@@ -292,55 +425,204 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index)
 		EmitCustomPrimitiveDataFloat1(Em, Index + 3));
 }
 
-static bool TryGetRerouteInput(UMaterialExpressionRerouteBase* Reroute, FExpressionInput& OutInput)
+// FExtern carrying the per-collection metadata. Inlined at use sites to Material.TextureCollection_<N>.
+struct FTextureCollectionExtern
 {
-	if (UMaterialExpressionReroute* SimpleReroute = Cast<UMaterialExpressionReroute>(Reroute))
+	UTextureCollection* TextureCollection;
+	FScriptName ParameterName;
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+	int32 LayerIndex;
+	bool bIsVirtualCollection;
+	int32 Analysis_UniformIndex;
+
+	MIR::FExternInfo GetInfo() const
 	{
-		OutInput = SimpleReroute->Input;
-		return true;
+		return {
+			.Name = TEXTVIEW("TextureCollection"),
+			.Type = MIR::FType::MakeTextureCollection(),
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::NoDifferentials,
+		};
 	}
-	if (UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Reroute))
+
+	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
-		OutInput = Declaration->Input;
-		return true;
-	}
-	if (UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reroute))
-	{
-		if (Usage->IsDeclarationValid())
+		if (!TextureCollection)
 		{
-			OutInput = Usage->Declaration->Input;
-			return true;
+			Context.Module->AddError(nullptr, TEXT("Missing texture collection."));
+			return;
 		}
+
+		TConstArrayView<TObjectPtr<UTextureCollection>> RefCollections = Context.MaterialInterface->GetReferencedTextureCollections();
+		const int32 TextureCollectionIndex = RefCollections.Find(TextureCollection);
+		if (TextureCollectionIndex == INDEX_NONE)
+		{
+			Context.Module->AddError(nullptr, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *TextureCollection->GetName()));
+			return;
+		}
+
+		FMaterialTextureCollectionParameterInfo Info;
+		Info.ParameterInfo = FMemoryImageMaterialParameterInfo(FName(ParameterName), Association, LayerIndex);
+		Info.TextureCollectionIndex = TextureCollectionIndex;
+		Info.bIsVirtualCollection = bIsVirtualCollection;
+#if WITH_EDITORONLY_DATA
+		Info.ShaderFrequencyMask = static_cast<EShaderFrequencyMask>(0);
+#endif
+
+		Analysis_UniformIndex = Context.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureCollectionParameter(Info);
 	}
-	return false;
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		if (Analysis_UniformIndex < 0)
+		{
+			return;
+		}
+		Context.Module->GetCompilationOutput().UniformExpressionSet.AddTextureCollectionShaderFrequencyMask(
+			Analysis_UniformIndex,
+			StageToShaderFrequencyMask(Stage)
+		);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << ::GetMaterialUBName(Printer.Stage) << TEXTVIEW(".TextureCollection_") << Analysis_UniformIndex;
+	}
+
+	void CopyTo(FTextureCollectionExtern& Other) const
+	{
+		Other.TextureCollection = TextureCollection;
+		Other.ParameterName = ParameterName;
+		Other.Association = Association;
+		Other.LayerIndex = LayerIndex;
+		Other.bIsVirtualCollection = bIsVirtualCollection;
+		Other.Analysis_UniformIndex = Analysis_UniformIndex;
+	}
+};
+
+MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection)
+{
+	if (!TextureCollection)
+	{
+		Em.Error(TEXT("Missing texture collection."));
+		return Em.Poison();
+	}
+
+	if (TextureCollection->IsVirtualCollection())
+	{
+		Em.Error(TEXT("Virtual texture collections are not yet supported by the new material translator."));
+		return Em.Poison();
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(ParameterName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FTextureCollectionExtern Proto = {};
+	Proto.TextureCollection = TextureCollection;
+	Proto.ParameterName = FScriptName{ ParameterInfo.Name };
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
+	Proto.bIsVirtualCollection = TextureCollection->IsVirtualCollection();
+	Proto.Analysis_UniformIndex = INDEX_NONE;
+
+	return Em.Extern<FTextureCollectionExtern>(Proto);
 }
 
-void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName)
+MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef CollectionValue, MIR::FValueRef Index, ETextureCollectionMemberType MemberType)
 {
-	// Iteratively trace through reroute nodes to find the real connected expression.
-	FExpressionInput TracedInput = Input;
-	TArray<const UMaterialExpression*, TInlineAllocator<4>> Visited;
-	while (UMaterialExpressionRerouteBase* Reroute = Cast<UMaterialExpressionRerouteBase>(TracedInput.Expression))
+	if (!CollectionValue || !Index)
 	{
-		if (Visited.Contains(Reroute))
-		{
-			TracedInput.Expression = nullptr;
-			break;
-		}
-		
-		Visited.Add(Reroute);
-
-		if (!TryGetRerouteInput(Reroute, TracedInput))
-		{
-			TracedInput.Expression = nullptr;
-			break;
-		}
+		return {};
+	}
+	if (CollectionValue.IsPoison() || Index.IsPoison())
+	{
+		return MIR::FPoison::Get();
 	}
 
-	if (!TracedInput.Expression)
+	if (!CollectionValue->Type.IsTextureCollection())
 	{
-		Em.Errorf(TEXT("Input '%s' must be connected."), InputName);
+		Em.Error(TEXT("TextureFromCollection requires a texture collection value as its first argument."));
+		return Em.Poison();
 	}
+
+	MIR::FValueRef IndexScalar = Em.CastToInt(Index, 1);
+	if (IndexScalar.IsPoison())
+	{
+		return MIR::FPoison::Get();
+	}
+
+	struct FTextureFromCollectionExtern
+	{
+		ETextureCollectionMemberType MemberType;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXTVIEW("TextureFromCollection"),
+				.Type = MIR::FType::FromMaterialValueType(MaterialValueTypeFromTextureCollectionMemberType(MemberType)),
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::NoDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("TextureFromCollection_") << TextureKindHLSLName(MemberType)
+				<< TEXT('(') << Printer.Arg(0) << TEXTVIEW(", ") << Printer.Arg(1) << TEXT(')');
+		}
+
+		static FStringView TextureKindHLSLName(ETextureCollectionMemberType MemberType)
+		{
+			switch (MemberType)
+			{
+				case ETextureCollectionMemberType::Texture2D:		return TEXTVIEW("Texture2D");
+				case ETextureCollectionMemberType::TextureCube:		return TEXTVIEW("TextureCube");
+				case ETextureCollectionMemberType::Texture2DArray:	return TEXTVIEW("Texture2DArray");
+				case ETextureCollectionMemberType::TextureCubeArray:	return TEXTVIEW("TextureCubeArray");
+				case ETextureCollectionMemberType::TextureVolume:	return TEXTVIEW("Texture3D");
+			}
+			checkNoEntry();
+			return TEXTVIEW("Texture2D");
+		}
+	};
+
+	return Em.Extern<FTextureFromCollectionExtern>({ MemberType }, CollectionValue, IndexScalar);
+}
+
+MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef CollectionValue)
+{
+	if (!CollectionValue)
+	{
+		return {};
+	}
+	if (CollectionValue.IsPoison())
+	{
+		return MIR::FPoison::Get();
+	}
+
+	if (!CollectionValue->Type.IsTextureCollection())
+	{
+		Em.Error(TEXT("TextureCollectionCount requires a texture collection value."));
+		return Em.Poison();
+	}
+
+	struct FTextureCollectionCountExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXTVIEW("TextureCollectionCount"),
+				.Type = MIR::FType::MakeIntScalar(),
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::NoDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("GetCountFromResourceCollection(") << Printer.Arg(0) << TEXT(')');
+		}
+	};
+
+	return Em.Extern<FTextureCollectionCountExtern>({}, CollectionValue);
 }
 
 } // MaterialToMIR

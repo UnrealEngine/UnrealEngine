@@ -34,6 +34,7 @@ enum class ETypeKind : uint8
 	AdaptiveRuntimeVirtualTexture,	// An adaptive runtime virtual texture object (URuntimeVirtualTexture with bAdaptive=true).
 	MeshPaintVirtualTexture,		// A mesh-paint virtual texture object (sampled via Scene.MeshPaint).
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
+	TextureCollection,				// A texture collection object (UTextureCollection).
 	ParameterCollection,			// Material parameter collection object.
 	SubstrateData,					// Substrate-specific data structure.
 	VTPageTableResult,				// A virtual texture page table lookup result.
@@ -233,6 +234,9 @@ struct FType
 	// Returns the SparseVolumeTexture object type.
 	UE_API static FType MakeSparseVolumeTexture();
 
+	// Returns the TextureCollection object type.
+	UE_API static FType MakeTextureCollection();
+
 	// Returns the SubstrateData object type.
 	UE_API static FType MakeSubstrateData();
 	
@@ -313,6 +317,9 @@ struct FType
 
 	// Returns whether this type is a SparseVolumeTexture object.
 	bool IsSparseVolumeTexture() const { return Kind == ETypeKind::SparseVolumeTexture; }
+
+	// Returns whether this type is a TextureCollection object.
+	bool IsTextureCollection() const { return Kind == ETypeKind::TextureCollection; }
 
 	// Returns whether this type is a SubstrateData object.
 	bool IsSubstrateData() const { return Kind == ETypeKind::SubstrateData; }

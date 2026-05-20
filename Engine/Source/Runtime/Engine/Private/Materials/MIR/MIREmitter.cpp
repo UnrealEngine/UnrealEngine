@@ -4218,6 +4218,23 @@ FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEff
 	return EmitPrototype(*this, Prototype);
 }
 
+// Validates that the texture/sampler-source combination is supported. Reports an error and returns false otherwise.
+static bool ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValue, ESamplerSourceMode SamplerSource)
+{
+	// Unwrap SideEffect wrappers so the kind check matches MapSamplerTypeForTexture's recursion convention.
+	while (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(TextureValue))
+	{
+		TextureValue = SideEffect->PassthroughValue;
+	}
+
+	if (SamplerSource == SSM_FromTextureAsset && TextureValue->IsA(MIR::VK_Extern))
+	{
+		Em.Error(TEXT("Texture samples sourced from an extern have no per-asset sampler companion. Use a shared sampler source (Wrap_WorldGroupSettings / Clamp_WorldGroupSettings / TerrainWeightmapGroupSettings) instead."));
+		return false;
+	}
+	return true;
+}
+
 static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType, EShaderPlatform ShaderPlatform)
 {
 	// Can't sample with virtual texturing if input texture is not a virtual texture
@@ -4230,6 +4247,11 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 		else if (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(TextureValue))
 		{
 			return MapSamplerTypeForTexture(SideEffect->PassthroughValue, InSamplerType, ShaderPlatform);
+		}
+		else if (TextureValue->IsA(MIR::VK_Extern))
+		{
+			// FExtern-produced textures are opaque to MIR and carry no asset-bound sampler type. Default to Color when the caller didn't request one explicitly.
+			InSamplerType = SAMPLERTYPE_Color;
 		}
 	}
 
@@ -4301,6 +4323,11 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 		return FPoison::Get();
 	}
 
+	if (!ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
+	{
+		return FPoison::Get();
+	}
+
 	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
 	// only TexCoord can be turned into poison if the cast fails.
 	CastTexCoord(*this, Texture, TexCoord);
@@ -4335,6 +4362,11 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return {};
 	}
 	if (IsAnyPoison(Texture, TexCoord))
+	{
+		return FPoison::Get();
+	}
+
+	if (!ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
 	{
 		return FPoison::Get();
 	}

@@ -256,6 +256,7 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			case MIR::ETypeKind::VirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::RuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
+			case MIR::ETypeKind::TextureCollection: Printer << TEXTVIEW("FResourceCollection"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
 			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
 			default: UE_MIR_UNREACHABLE();
@@ -1831,13 +1832,34 @@ struct FEntryPointCodeGen
 
 	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
 	{
+		// FExtern-produced textures are opaque to MIR and have no <X>Sampler companion. The emitter
+		// rejects SSM_FromTextureAsset for these upstream, so we are guaranteed to be using a shared sampler here.
+		MIR::FValue* UnwrappedTexture = TextureValue;
+		while (const MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(UnwrappedTexture))
+		{
+			UnwrappedTexture = SideEffect->PassthroughValue;
+		}
+		const bool bFromExtern = UnwrappedTexture && UnwrappedTexture->IsA(MIR::VK_Extern);
+		if (bFromExtern)
+		{
+			check(SamplerSource != SSM_FromTextureAsset);
+			switch (SamplerSource)
+			{
+				case SSM_Wrap_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearWrapedSampler"); break;
+				case SSM_Clamp_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearClampedSampler"); break;
+				case SSM_TerrainWeightmapGroupSettings: Printer << TEXTVIEW("View.LandscapeWeightmapSampler"); break;
+				default: checkNoEntry(); break;
+			}
+			return NoOp;
+		}
+
 		if (SamplerSource != SSM_FromTextureAsset)
 		{
 			Printer << TEXTVIEW("GetMaterialSharedSampler(");
 		}
-		
+
 		Printer << LowerValue(TextureValue) << TEXTVIEW("Sampler");
-		
+
 		if (SamplerSource == SSM_Wrap_WorldGroupSettings)
 		{
 			Printer << TEXTVIEW(", View.MaterialTextureBilinearWrapedSampler)");

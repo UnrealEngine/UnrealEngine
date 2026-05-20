@@ -754,6 +754,10 @@ public:
 	{
 		VTStacks[Index].ShaderFrequencyMask |= Mask;
 	}
+	void AddTextureCollectionShaderFrequencyMask(int32 Index, EShaderFrequencyMask Mask)
+	{
+		UniformTextureCollectionParameters[Index].ShaderFrequencyMask |= Mask;
+	}
 #endif
 	ENGINE_API void GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride = true) const;
 	ENGINE_API void GetTextureValue(EMaterialTextureParameterType Type, int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const UTexture*& OutValue) const;
