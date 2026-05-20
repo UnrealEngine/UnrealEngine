@@ -41,7 +41,9 @@ void FDMXFixturePatchChannel::UpdateNumberOfChannels(bool bResetDefaultValues /*
 
 	UDMXEntityFixturePatch* Patch = Reference.GetFixturePatch();
 	UDMXEntityFixtureType* FixtureType = Patch ? Patch->GetFixtureType() : nullptr;
-	if (!Patch || !FixtureType)
+	if (!Patch ||
+		!FixtureType ||
+		!FixtureType->Modes.IsValidIndex(ActiveMode))
 	{
 		UE_LOGF(LogDMXRuntime, Warning, "Cannot find patch for Sequence. Likely it was removed from its DMX Library. Corresponding DMX Channel are not created.");
 
