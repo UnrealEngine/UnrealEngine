@@ -7,6 +7,8 @@
 
 #include "AutomationControllerRpcRegistrationComponent.generated.h"
 
+#define UE_API AUTOMATIONCONTROLLERRPC_API
+
 #if WITH_AUTOMATION_TESTS
 class FAutomationControllerRpcBridge;
 #endif // WITH_AUTOMATION_TESTS
@@ -23,47 +25,49 @@ enum class EAutomationControllerState : uint8
 	Complete			// The process is finished
 };
 
-UCLASS()
-class AUTOMATIONCONTROLLERRPC_API UAutomationControllerRpcRegistrationComponent : public UExternalRpcRegistrationComponent
+UCLASS(MinimalAPI)
+class UAutomationControllerRpcRegistrationComponent : public UExternalRpcRegistrationComponent
 {
 	GENERATED_BODY()
 
 public:
 	/** Gets the singleton instance of this component. */
-	static UAutomationControllerRpcRegistrationComponent* GetInstance();
+	static UE_API UAutomationControllerRpcRegistrationComponent* GetInstance();
 
 	/** Registers the necessary routes to the AutomationController. */
-	void RegisterAlwaysOnHttpCallbacks() override;
+	UE_API void RegisterAlwaysOnHttpCallbacks() override;
 
 	/** Deregisters all previously registered routes. */
-	void DeregisterHttpCallbacks() override;
+	UE_API void DeregisterHttpCallbacks() override;
 
-	void BeginDestroy() override;
+	UE_API void BeginDestroy() override;
 
 private:
 
 #if WITH_AUTOMATION_TESTS && WITH_RPC_REGISTRY
 	/** Registers the route to initialize the AutomationController. */
-	bool HttpAutomationControllerInitializeCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	UE_API bool HttpAutomationControllerInitializeCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
 	/** Registers the route to get the various states of the AutomationController. */
-	bool HttpAutomationControllerGetStateCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	UE_API bool HttpAutomationControllerGetStateCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
 	/** Registers the route to fetch all registered tests from the AutomationController. */
-	bool HttpAutomationControllerGetAvailableTestsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	UE_API bool HttpAutomationControllerGetAvailableTestsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
 	/** Registers the route to trigger test execution from the AutomationController. */
-	bool HttpAutomationControllerRunTestsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	UE_API bool HttpAutomationControllerRunTestsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
 	/** Registers the route to generate a report from the previous test execution from the AutomationController. */
-	bool HttpAutomationControllerGenerateReportsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	UE_API bool HttpAutomationControllerGenerateReportsCommand(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 #endif // WITH_AUTOMATION_TESTS && WITH_RPC_REGISTRY
 
 	/** Instance of this RPC component. */
-	static UAutomationControllerRpcRegistrationComponent* ObjectInstance;
+	static UE_API UAutomationControllerRpcRegistrationComponent* ObjectInstance;
 
 #if WITH_AUTOMATION_TESTS
 	/** Instance of the AutomationController. */
 	TUniquePtr<FAutomationControllerRpcBridge> AutomationControllerRpcBridge = nullptr;
 #endif // WITH_AUTOMATION_TESTS
 };
+
+#undef UE_API

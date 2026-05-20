@@ -4,14 +4,16 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API MEDIAPROFILE_API
+
 class UMediaProfile;
 class UProxyMediaSource;
 class UProxyMediaOutput;
 
-class MEDIAPROFILE_API IMediaProfileManager
+class IMediaProfileManager
 {
 public:
-	static IMediaProfileManager& Get();
+	static UE_API IMediaProfileManager& Get();
 
 	/** IMediaProfileManager structors */
 	virtual ~IMediaProfileManager() {}
@@ -34,3 +36,5 @@ public:
 	/** Delegate for media profile changed event */
 	virtual FOnMediaProfileChanged& OnMediaProfileChanged() = 0;
 };
+
+#undef UE_API

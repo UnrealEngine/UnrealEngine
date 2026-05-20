@@ -8,6 +8,8 @@
 
 #include "MediaProfile.generated.h"
 
+#define UE_API MEDIAPROFILE_API
+
 class UMediaProfilePlaybackManager;
 class UEngineCustomTimeStep;
 class UMediaOutput;
@@ -17,13 +19,13 @@ class UTimecodeProvider;
 /**
  * A media profile that configures the inputs, outputs, timecode provider and custom time step.
  */
-UCLASS(BlueprintType)
-class MEDIAPROFILE_API UMediaProfile : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMediaProfile : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMediaProfile(const FObjectInitializer& ObjectInitializer);
+	UE_API UMediaProfile(const FObjectInitializer& ObjectInitializer);
 
 protected:
 
@@ -77,26 +79,26 @@ public:
 	 *
 	 * @return The media source, or nullptr if not set.
 	 */
-	UMediaSource* GetMediaSource(int32 Index) const;
+	UE_API UMediaSource* GetMediaSource(int32 Index) const;
 
 	/**
 	 * Sets the media source at the specified index in the profile's list of sources
 	 * @param Index The index of the source to set
 	 * @param InMediaSource The new media source to set
 	 */
-	void SetMediaSource(int32 Index, UMediaSource* InMediaSource);
+	UE_API void SetMediaSource(int32 Index, UMediaSource* InMediaSource);
 	
 	/**
 	 * Get the number of media source.
 	 */
-	int32 NumMediaSources() const;
+	UE_API int32 NumMediaSources() const;
 
 	/**
 	 * Gets the index of the specified media source if it was found in the media profile's list of sources
 	 * @param MediaSource The media source to get the index of
 	 * @return The index of the source in the profile's sources list, or INDEX_NONE if it was not found
 	 */
-	int32 FindMediaSourceIndex(UMediaSource* MediaSource) const;
+	UE_API int32 FindMediaSourceIndex(UMediaSource* MediaSource) const;
 	
 #if WITH_EDITOR
 	/**
@@ -104,21 +106,21 @@ public:
 	 * @param InLabel The label of the media source to find
 	 * @return The index of the source in the profile's sources list, or INDEX_NONE if it was not found
 	 */
-	int32 FindMediaSourceIndexByLabel(const FString& InLabel) const;
+	UE_API int32 FindMediaSourceIndexByLabel(const FString& InLabel) const;
 #endif
 
 	/**
 	 * Adds the specified media source to the profile's list of media sources
 	 * @param MediaSource The media source to add
 	 */
-	void AddMediaSource(UMediaSource* MediaSource);
+	UE_API void AddMediaSource(UMediaSource* MediaSource);
 	
 	/**
 	 * Removes the specified media source from the profile's list of sources
 	 * @param Index The index of the media source to remove
 	 * @return true if the media source was removed
 	 */
-	bool RemoveMediaSource(int32 Index);
+	UE_API bool RemoveMediaSource(int32 Index);
 
 	/**
 	 * Moves the media source at the specified index to the destination index, shifting other media sources down to accommodate
@@ -126,7 +128,7 @@ public:
 	 * @param DestIndex The index to put the media source at
 	 * @return true if the move occurred, otherwise false
 	 */
-	bool MoveMediaSource(int32 CurrentIndex, int32 DestIndex);
+	UE_API bool MoveMediaSource(int32 CurrentIndex, int32 DestIndex);
 
 #if WITH_EDITOR
 	/**
@@ -134,14 +136,14 @@ public:
 	 * @param Index The index of the media source
 	 * @return The label that has been set for the media source
 	 */
-	FString GetLabelForMediaSource(int32 Index);
+	UE_API FString GetLabelForMediaSource(int32 Index);
 
 	/**
 	 * Sets the label for a media source
 	 * @param Index The index of the media source
 	 * @param NewLabel The label to set for the media source
 	 */
-	void SetLabelForMediaSource(int32 Index, const FString& NewLabel);
+	UE_API void SetLabelForMediaSource(int32 Index, const FString& NewLabel);
 #endif //WITH_EDITOR
 	
 	/**
@@ -149,26 +151,26 @@ public:
 	 *
 	 * @return The media output, or nullptr if not set.
 	 */
-	UMediaOutput* GetMediaOutput(int32 Index) const;
+	UE_API UMediaOutput* GetMediaOutput(int32 Index) const;
 
 	/**
 		 * Sets the media output at the specified index in the profile's list of outputs
 		 * @param Index The index of the output to set
 		 * @param InMediaOutput The new media output to set
 		 */
-	void SetMediaOutput(int32 Index, UMediaOutput* InMediaOutput);
+	UE_API void SetMediaOutput(int32 Index, UMediaOutput* InMediaOutput);
 	
 	/**
 	 * Get the number of media output.
 	 */
-	int32 NumMediaOutputs() const;
+	UE_API int32 NumMediaOutputs() const;
 
 	/**
 	 * Gets the index of the specified media output if it was found in the media profile's list of outputs
 	 * @param MediaOutput The media output to get the index of
 	 * @return The index of the output in the profile's output list, or INDEX_NONE if it was not found
 	 */
-	int32 FindMediaOutputIndex(UMediaOutput* MediaOutput) const;
+	UE_API int32 FindMediaOutputIndex(UMediaOutput* MediaOutput) const;
 	
 #if WITH_EDITOR
 	/**
@@ -176,21 +178,21 @@ public:
 	 * @param InLabel The label of the media output to find
 	 * @return The index of the output in the profile's output list, or INDEX_NONE if it was not found
 	 */
-	int32 FindMediaOutputIndexByLabel(const FString& InLabel) const;
+	UE_API int32 FindMediaOutputIndexByLabel(const FString& InLabel) const;
 #endif
 
 	/**
 	 * Adds the specified media output to the profile's list of media outputs
 	 * @param MediaOutput The media output to add
 	 */
-	void AddMediaOutput(UMediaOutput* MediaOutput);
+	UE_API void AddMediaOutput(UMediaOutput* MediaOutput);
 	
 	/**
 	 * Removes the specified media output from the profile's list of outputs
 	 * @param Index The index of the media output to remove
 	 * @return true if the media output was removed
 	 */
-	bool RemoveMediaOutput(int32 Index);
+	UE_API bool RemoveMediaOutput(int32 Index);
 
 	/**
 	 * Moves the media output at the specified index to the destination index, shifting other media outputs down to accommodate
@@ -198,7 +200,7 @@ public:
 	 * @param DestIndex The index to put the media output at
 	 * @return true if the move occurred, otherwise false
 	 */
-	bool MoveMediaOutput(int32 CurrentIndex, int32 DestIndex);
+	UE_API bool MoveMediaOutput(int32 CurrentIndex, int32 DestIndex);
 	
 #if WITH_EDITOR
 	/**
@@ -206,14 +208,14 @@ public:
 	 * @param Index The index of the media output
 	 * @return The label that has been set for the media output
 	 */
-	FString GetLabelForMediaOutput(int32 Index);
+	UE_API FString GetLabelForMediaOutput(int32 Index);
 
 	/**
 	 * Sets the label for a media output
 	 * @param Index The index of the media output
 	 * @param NewLabel The label to set for the media output
 	 */
-	void SetLabelForMediaOutput(int32 Index, const FString& NewLabel);
+	UE_API void SetLabelForMediaOutput(int32 Index, const FString& NewLabel);
 #endif //WITH_EDITOR
 	
 	/**
@@ -221,20 +223,20 @@ public:
 	 *
 	 * @return The timecode provider, or nullptr if not set.
 	 */
-	UTimecodeProvider* GetTimecodeProvider() const;
+	UE_API UTimecodeProvider* GetTimecodeProvider() const;
 
 	/**
 	 * Get the custom time step.
 	 *
 	 * @return The custom time step, or nullptr if not set.
 	 */
-	UEngineCustomTimeStep* GetCustomTimeStep() const;
+	UE_API UEngineCustomTimeStep* GetCustomTimeStep() const;
 
 	/** Resets and applies the media profile's timecode to the engine if it is set to override the project settings timecode */
-	void ApplyTimecodeProvider();
+	UE_API void ApplyTimecodeProvider();
 
 	/** Resets and applies the media profile's custom time step to the engine if it is set to override the project settings timecode */
-	void ApplyCustomTimeStep();
+	UE_API void ApplyCustomTimeStep();
 	
 public:
 
@@ -242,27 +244,27 @@ public:
 	 * Apply the media profile.
 	 * Will change the engine's timecode provider & custom time step and redirect the media profile source/output proxy for the correct media source/output.
 	 */
-	virtual void Apply();
+	UE_API virtual void Apply();
 
 	/**
 	 * Reset the media profile.
 	 * Will reset the engine's timecode provider & custom time step and redirect the media profile source/output proxy for no media source/output.
 	 */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Update the number of sources and outputs to the number to proxies.
 	 */
-	void FixNumSourcesAndOutputs();
+	UE_API void FixNumSourcesAndOutputs();
 
 	/** Gets the playback manager to use for playback of this profile's media sources and outputs */
-	UMediaProfilePlaybackManager* GetPlaybackManager() const;
+	UE_API UMediaProfilePlaybackManager* GetPlaybackManager() const;
 	
 private:
 
-	void ResetTimecodeProvider();
-	void ResetCustomTimeStep();
-	void SendAnalytics() const;
+	UE_API void ResetTimecodeProvider();
+	UE_API void ResetCustomTimeStep();
+	UE_API void SendAnalytics() const;
 
 private:
 
@@ -287,3 +289,5 @@ private:
 	/** Allows the LLH handler to directly read/write protected fields for session serialization. */
 	friend class FLiveLinkHubMediaProfileHandler;
 };
+
+#undef UE_API

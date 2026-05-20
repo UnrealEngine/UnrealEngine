@@ -26,7 +26,7 @@ public:
 
 	// FGCObject interface
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	ENGINE_API virtual FString GetReferencerName() const override { return TEXT("FDebugCameraManager"); }
+	virtual FString GetReferencerName() const override { return TEXT("FDebugCameraManager"); }
 
 private:
 	struct FDebugCameraControllerStatus

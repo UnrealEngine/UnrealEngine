@@ -17,7 +17,7 @@ public:
 	UE_API explicit FDescriptorHash(const FCustomizableObjectInstanceDescriptor& Descriptor);
 	
 	/** Return true if this Hashes are the same. */
-	UE_API bool operator==(const FDescriptorHash& Other) const = default;
+	bool operator==(const FDescriptorHash& Other) const = default;
 
 	UE_API FString ToString() const;
 

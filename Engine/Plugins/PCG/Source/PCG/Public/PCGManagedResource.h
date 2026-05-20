@@ -385,8 +385,8 @@ public:
 	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
 	int32 GetCrcReuseCount() const { return CrcReuseCount; }
 
-	UE_API void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
-	UE_API int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
+	void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
+	int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
 
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }

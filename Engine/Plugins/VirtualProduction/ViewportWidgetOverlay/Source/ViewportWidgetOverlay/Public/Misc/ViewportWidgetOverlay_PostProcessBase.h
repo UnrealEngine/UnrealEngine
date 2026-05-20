@@ -89,7 +89,7 @@ struct FViewportWidgetOverlay_PostProcessBase
 #endif
 
 	UE_API FViewportWidgetOverlay_PostProcessBase();
-	UE_API virtual ~FViewportWidgetOverlay_PostProcessBase() = default;
+	virtual ~FViewportWidgetOverlay_PostProcessBase() = default;
 
 	/** Deinits this output type */
 	UE_API virtual void Hide(UWorld* World);

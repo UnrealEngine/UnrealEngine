@@ -31,23 +31,23 @@ class UChaosMoverSourceBase : public UObject
 
 public:
 	/** Called once when the owning mode is activated. Async-safe. */
-	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
+	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
 
 	/**
 	 * Produces a proposed move from the current simulation state. Called during the mode's
 	 * GenerateMove phase. Async-safe — no AActor or UActorComponent access.
 	 */
-	UE_API virtual void GenerateMove_Async(
+	virtual void GenerateMove_Async(
 		const FMoverTickStartData& StartState,
 		const FMoverTimeStep& TimeStep,
 		UMoverBlackboard* SimBlackboard,
 		FProposedMove& OutProposedMove) {}
 
 	/** Returns true when this source has naturally expired (e.g. a duration-limited move has elapsed). */
-	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const { return false; }
+	virtual bool IsFinished(double CurrentSimTimeMs) const { return false; }
 
 	/** Called when the owning mode is deactivated or when IsFinished() returns true. Async-safe. */
-	UE_API virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
+	virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
 
 	/**
 	 * Append simulation-authoritative montage state to OutEntries so the game thread can drive
@@ -55,7 +55,7 @@ public:
 	 * UChaosMoverSimulation::SimulationTick alongside the equivalent call on FLayeredMoveGroup.
 	 * Default implementation is a no-op: sources with no montage output need not override.
 	 */
-	UE_API virtual void AppendMontageOutputEntry(TArray<FMoverSimDrivenMontageEntry>& OutEntries, const FMoverTimeStep& TimeStep) const {}
+	virtual void AppendMontageOutputEntry(TArray<FMoverSimDrivenMontageEntry>& OutEntries, const FMoverTimeStep& TimeStep) const {}
 };
 
 #undef UE_API

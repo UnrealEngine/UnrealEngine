@@ -11,6 +11,8 @@
 
 #include "MediaProfileSettings.generated.h"
 
+#define UE_API MEDIAPROFILE_API
+
 class UMediaProfile;
 class UProxyMediaOutput;
 class UProxyMediaSource;
@@ -19,8 +21,8 @@ class UProxyMediaSource;
 /**
  * Settings for the media profile.
  */
-UCLASS(config=Game, defaultconfig)
-class MEDIAPROFILE_API UMediaProfileSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig)
+class UMediaProfileSettings
 	: public UObject
 {
 	GENERATED_BODY()	
@@ -64,36 +66,36 @@ public:
 	 *
 	 * @return The an array of the media source proxy.
 	 */
-	TArray<UProxyMediaSource*> LoadMediaSourceProxies() const;
+	UE_API TArray<UProxyMediaSource*> LoadMediaSourceProxies() const;
 
 	/**
 	 * Get all the media output proxy.
 	 *
 	 * @return The an array of the media output proxy.
 	 */
-	TArray<UProxyMediaOutput*> LoadMediaOutputProxies() const;
+	UE_API TArray<UProxyMediaOutput*> LoadMediaOutputProxies() const;
 
 	/**
 	 * Get the media profile used by the engine.
 	 *
 	 * @return The media profile, or nullptr if not set.
 	 */
-	UMediaProfile* GetStartupMediaProfile() const;
+	UE_API UMediaProfile* GetStartupMediaProfile() const;
 
 #if WITH_EDITOR
 	/** Set the media proxies used by the engine. */
-	void SetMediaSourceProxy(const TArray<UProxyMediaSource*>& Proxies);
+	UE_API void SetMediaSourceProxy(const TArray<UProxyMediaSource*>& Proxies);
 
 	/** Fills the list of proxy sources with the default proxy assets stored in the media framework plugin */
-	void FillDefaultMediaSourceProxies(int32 NumSources, bool bSilent = false);
+	UE_API void FillDefaultMediaSourceProxies(int32 NumSources, bool bSilent = false);
 	
 	/** Set the media proxies used by the engine. */
-	void SetMediaOutputProxy(const TArray<UProxyMediaOutput*>& Proxies);
+	UE_API void SetMediaOutputProxy(const TArray<UProxyMediaOutput*>& Proxies);
 
 	/** Fills the list of proxy outputs with the default proxy assets stored in the media framework plugin */
-	void FillDefaultMediaOutputProxies(int32 NumOutputs, bool bSilent = false);
+	UE_API void FillDefaultMediaOutputProxies(int32 NumOutputs, bool bSilent = false);
 	
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Called when a proxy changed. */
 	FSimpleMulticastDelegate OnMediaProxiesChanged;
@@ -105,13 +107,13 @@ public:
  * Settings for the media profile in the editor or standalone.
  * @note Cooked games don't use this media profile setting.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class MEDIAPROFILE_API UMediaProfileEditorSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UMediaProfileEditorSettings
 	: public UObject
 {
 	GENERATED_BODY()
 
-	UMediaProfileEditorSettings();
+	UE_API UMediaProfileEditorSettings();
 
 public:
 
@@ -143,8 +145,10 @@ public:
 	 *
 	 * @return The media profile, or nullptr if not set.
 	 */
-	UMediaProfile* GetUserMediaProfile() const;
+	UE_API UMediaProfile* GetUserMediaProfile() const;
 
 	/** Set the media profile used by the engine when in the editor & standalone. */
-	void SetUserMediaProfile(UMediaProfile* InMediaProfile) ;
+	UE_API void SetUserMediaProfile(UMediaProfile* InMediaProfile) ;
 };
+
+#undef UE_API

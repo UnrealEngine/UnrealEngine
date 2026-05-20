@@ -134,7 +134,7 @@ public:
 	 * Returns the number of times this sequence has been looped
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	UE_API virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
+	virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
 	
 	/**
 	 * Get this sequence's duration in frames

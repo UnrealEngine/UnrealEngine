@@ -156,7 +156,7 @@ public:
 
 	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	UE_API void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
+	void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
 	{
 		if (const FMotionWarpingTarget* FoundMotionWarpingTarget = FindWarpTarget(WarpTargetName))
 		{

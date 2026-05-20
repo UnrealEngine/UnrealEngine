@@ -204,7 +204,7 @@ public:
 	UE_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
 
 	/** Which phase to apply the data overrides to the internal data. */
-	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
+	virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 protected:
 	/** This function is called at the beginning of an execution. Will be called until it returns true. */

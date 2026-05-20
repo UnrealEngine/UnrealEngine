@@ -26,11 +26,11 @@ struct FViewportWidgetOverlay_PostProcess : public FViewportWidgetOverlay_PostPr
 	TArray<TObjectPtr<AActor>> ComposureLayerTargets;
 #endif
 
-	UE_API FViewportWidgetOverlay_PostProcess() = default;
-	UE_API FViewportWidgetOverlay_PostProcess(const FViewportWidgetOverlay_PostProcess&) = default;
-	UE_API FViewportWidgetOverlay_PostProcess(FViewportWidgetOverlay_PostProcess&&) = default;
-	UE_API FViewportWidgetOverlay_PostProcess& operator=(const FViewportWidgetOverlay_PostProcess&) = default;
-	UE_API FViewportWidgetOverlay_PostProcess& operator=(FViewportWidgetOverlay_PostProcess&&) = default;
+	FViewportWidgetOverlay_PostProcess() = default;
+	FViewportWidgetOverlay_PostProcess(const FViewportWidgetOverlay_PostProcess&) = default;
+	FViewportWidgetOverlay_PostProcess(FViewportWidgetOverlay_PostProcess&&) = default;
+	FViewportWidgetOverlay_PostProcess& operator=(const FViewportWidgetOverlay_PostProcess&) = default;
+	FViewportWidgetOverlay_PostProcess& operator=(FViewportWidgetOverlay_PostProcess&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API void SetCustomPostProcessSettingsSource(TWeakObjectPtr<UObject> InCustomPostProcessSettingsSource);

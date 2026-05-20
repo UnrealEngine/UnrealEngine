@@ -288,7 +288,7 @@ public:
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Multiply; }
 
-	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
+	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
@@ -419,7 +419,7 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
-	UE_API virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
+	virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
 
 	static UE_API bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
 

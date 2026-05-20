@@ -599,7 +599,7 @@ namespace Chaos
 		virtual FSimOutputData* MakeNewData() = 0;
 		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule);
 		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
-		UE_API virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) { AnimDataOut = AnimationData; }
+		virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) { AnimDataOut = AnimationData; }
 
 		bool bEnabled = true;
 		FSimModuleAnimationData AnimationData;

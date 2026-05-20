@@ -149,8 +149,8 @@ struct FPoseSearchHistory
 	UE_API bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const;
 	UE_API void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
 	UE_API void GenerateTrajectory(const UObject* AnimContext, float DeltaTime);
-	UE_API float GetTrajectorySpeedMultiplier() const { return TrajectorySpeedMultiplier; }
-	UE_API bool IsEmpty() const { return Entries.IsEmpty(); }
+	float GetTrajectorySpeedMultiplier() const { return TrajectorySpeedMultiplier; }
+	bool IsEmpty() const { return Entries.IsEmpty(); }
 	const UE::PoseSearch::FBoneToTransformMap& GetBoneToTransformMap() const { return BoneToTransformMap; }
 	const TConstArrayView<FName> GetCollectedCurves() const { return MakeConstArrayView(CollectedCurves); }
 
