@@ -122,9 +122,9 @@ float PV::ParametricDistributionHelper::ComputeAttachmentScale(
 			FVector2f(0.0f, ModifiedLengthRatio),
 			ScaleRampValue);
 	}
-
+	const uint32 SeedHash = HashCombine(GetTypeHash(BudIndex), GetTypeHash(RandomSeed));
 	const float RandomScaleFactor = IndexedRandomRange(
-		BudIndex + RandomSeed + 36,
+		SeedHash,
 		ScaleSettings.RandomizeScaleMinimum,
 		ScaleSettings.RandomizeScaleMaximum);
 
@@ -816,8 +816,9 @@ void PV::ParametricDistributionHelper::ComputeRotationAnglesForAttachment(
 	const float AxilRampValue = AngleSettings.AxilAngleRamp->GetRichCurveConst()->Eval(AxilRampLookup);
 
 	float AxilAngleInDegrees = AngleSettings.AxilAngle * AxilRampValue;
+	const uint32 SeedHash = HashCombine(GetTypeHash(BudIndex), GetTypeHash(RandomSeed));
 	AxilAngleInDegrees += IndexedRandomRange(
-		BudIndex + RandomSeed + 12,
+		SeedHash,
 		AngleSettings.RandomizeAxilAngleMinimum,
 		AngleSettings.RandomizeAxilAngleMaximum);
 
