@@ -108,6 +108,13 @@ SDetailsViewBase::~SDetailsViewBase()
 	{
 		FInternationalization::Get().OnCultureChanged().Remove(OnCultureChangedDelegate);
 	}
+	
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		Storage->RemoveScopeRow(ScopeRow);
+		ScopeRow = InvalidRowHandle;
+	}
 }
 
 void SDetailsViewBase::ClearSearch()
