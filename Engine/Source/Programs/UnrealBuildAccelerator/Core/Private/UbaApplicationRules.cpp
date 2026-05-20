@@ -853,7 +853,9 @@ namespace uba
 			//{ L"cmd.exe"),		new ApplicationRules() },
 #else
 			{ ApplicationHash(TC("clang++")),					new ApplicationRulesClangPlusPlusExe() },
+			{ ApplicationHash(TC("clang")),						new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("verse-clang++")),				new ApplicationRulesClangPlusPlusExe() },
+			{ ApplicationHash(TC("verse-clang")),				new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("ld.lld")),					new ApplicationRulesLdLLdExe() },
 			{ ApplicationHash(TC("ispc")),						new ApplicationRulesISPCExe() },
 			{ ApplicationHash(TC("shadercompileworker")),		new ApplicationRulesShaderCompileWorker() },
