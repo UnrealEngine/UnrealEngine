@@ -321,6 +321,7 @@ public:
 		: FPrimitiveSceneProxy( InComponent )
 		, ArcAngle(FMath::DegreesToRadians(InComponent->GetCylinderArcAngle()))
 		, Pivot( InComponent->GetPivot() )
+		, QuadSize( InComponent->GetCurrentDrawSize().IntPoint() )
 		, Renderer( InRenderer )
 		, RenderTarget( InComponent->GetRenderTarget() )
 		, MaterialInstance( InComponent->GetMaterialInstance() )
@@ -380,10 +381,12 @@ public:
 			{
 				if (GeometryMode == EWidgetGeometryMode::Plane)
 				{
-					float U = -RenderTarget->SizeX * static_cast<float>(Pivot.X);
-					float V = -RenderTarget->SizeY * static_cast<float>(Pivot.Y);
-					float UL = RenderTarget->SizeX * (1.0f - static_cast<float>(Pivot.X));
-					float VL = RenderTarget->SizeY * (1.0f - static_cast<float>(Pivot.Y));
+					// Vertex positions are in world cm; the render target may be a higher-density
+					// version of QuadSize when RenderTargetPixelsPerCentimeter != 1.0. UVs stay normalized.
+					float U = -QuadSize.X * static_cast<float>(Pivot.X);
+					float V = -QuadSize.Y * static_cast<float>(Pivot.Y);
+					float UL = QuadSize.X * (1.0f - static_cast<float>(Pivot.X));
+					float VL = QuadSize.Y * (1.0f - static_cast<float>(Pivot.Y));
 
 					int32 VertexIndices[4];
 
@@ -417,13 +420,15 @@ public:
 					const int32 NumSegments = FMath::Lerp(4, 32, ArcAngle/PI);
 
 
-					const double Radius = RenderTarget->SizeX / ArcAngle;
+					// Cylinder dimensions are in world cm; render-target pixel dimensions are
+					// decoupled from these when RenderTargetPixelsPerCentimeter != 1.0.
+					const double Radius = QuadSize.X / ArcAngle;
 					const double Apothem = Radius * FMath::Cos(0.5*ArcAngle);
 					const double ChordLength = 2.0f * Radius * FMath::Sin(0.5*ArcAngle);
-					
+
 					const double PivotOffsetX = ChordLength * (0.5-Pivot.X);
-					const double V = -RenderTarget->SizeY * Pivot.Y;
-					const double VL = RenderTarget->SizeY * (1.0 - Pivot.Y);
+					const double V = -QuadSize.Y * Pivot.Y;
+					const double VL = QuadSize.Y * (1.0 - Pivot.Y);
 
 					int32 VertexIndices[4];
 
@@ -602,6 +607,9 @@ private:
 	FVector Origin;
 	double ArcAngle;
 	FVector2D Pivot;
+	/** World-space dimensions of the rendered quad in cm. Captured at construction so the
+	 *  proxy doesn't pick up the (potentially scaled) render-target pixel dimensions. */
+	FIntPoint QuadSize;
 	ISlate3DRenderer& Renderer;
 	UTextureRenderTarget2D* RenderTarget;
 	UMaterialInstanceDynamic* MaterialInstance;
@@ -1410,7 +1418,18 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 	const FIntPoint PreviousDrawSize = CurrentDrawSize;
 	CurrentDrawSize = DrawSize;
 
-	const float DrawScale = 1.0f;
+	// Three independent scales drive the rendering:
+	//   - CurrentDrawSize                     : world quad in cm
+	//   - CurrentDrawSize * LayoutScale       : slate widget's logical canvas (slate units)
+	//   - CurrentDrawSize * EffectivePxDensity: render target pixel dimensions
+	// DrawScale below is the slate-internal layout multiplier mapping slate units to render
+	// target pixels. With SlateLayoutScale==1, DrawScale collapses to RenderTargetPixelsPerCentimeter
+	// (the legacy single-scale model); raising SlateLayoutScale alongside
+	// RenderTargetPixelsPerCentimeter keeps DrawScale near 1.0 so slate widgets that respond
+	// to layout scale stay stable.
+	const float LayoutScale = FMath::Max(SlateLayoutScale, 0.01f);
+
+	float DrawScale = ComputeEffectivePixelDensity() / LayoutScale;
 
 	if (bUseInvalidationInWorldSpace)
 	{
@@ -1453,9 +1472,31 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 		{
 			DestroyPhysicsState();
 		}
+
+		// The scene proxy caches CurrentDrawSize at construction (see FWidget3DSceneProxy::QuadSize);
+		// when bDrawAtDesiredSize=true the desired size can change without a SetDrawSize call, so
+		// invalidate the proxy here to pick up the new world-space quad dimensions.
+		MarkRenderStateDirty();
+
+		// Recompute DrawScale for the new CurrentDrawSize (the max-texture-size cap may now
+		// clamp differently). The prepass already ran at the old scale; this only affects the
+		// renderer/render-target sizing below.
+		DrawScale = ComputeEffectivePixelDensity() / LayoutScale;
 	}
 
-	UpdateRenderTarget(CurrentDrawSize);
+	// Render-target pixel dimensions (= CurrentDrawSize * EffectivePixelDensity). Decoupled
+	// from both the world quad (cm) and the slate layout canvas (slate units). The slate
+	// canvas size is implicit in DrawScale: FWidgetRenderer constructs
+	// MakeRoot(RenderTargetSize / DrawScale, ...) and our DrawScale of
+	// EffectivePixelDensity / LayoutScale yields a local size of CurrentDrawSize * LayoutScale
+	// slate units (i.e. ComputeSlateLayoutSize). UpdateWidget uses ComputeSlateLayoutSize
+	// directly to size SVirtualWindow.
+	const float EffectivePixelDensity = ComputeEffectivePixelDensity();
+	const FIntPoint RenderTargetSize(
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.X * EffectivePixelDensity)),
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.Y * EffectivePixelDensity)));
+
+	UpdateRenderTarget(RenderTargetSize);
 
 	// The render target could be null if the current draw size is zero
 	if(RenderTarget)
@@ -1471,7 +1512,10 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 			FPaintArgs PaintArgs(nullptr, SlateWindow->GetHittestGrid(), FVector2D::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
 			TSharedRef<SVirtualWindow> WindowToDraw = SlateWindow.ToSharedRef();
 
-			WidgetRenderer->DrawInvalidationRoot(WindowToDraw, RenderTarget, PaintArgs, DrawScale, CurrentDrawSize, bDeferRetainedRenderingRenderThread);
+			// FWidgetRenderer constructs WindowGeometry = MakeRoot(DrawSize / DrawScale, FSlateLayoutTransform(DrawScale)),
+			// so passing RenderTargetSize + DrawScale=(RT.X / SlateLayoutSize.X) yields a window
+			// with local size = SlateLayoutSize that is rendered at RenderTargetSize pixels.
+			WidgetRenderer->DrawInvalidationRoot(WindowToDraw, RenderTarget, PaintArgs, DrawScale, RenderTargetSize, bDeferRetainedRenderingRenderThread);
 		}
 		else
 		{
@@ -1480,7 +1524,7 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 				SlateWindow->GetHittestGrid(),
 				SlateWindow.ToSharedRef(),
 				DrawScale,
-				CurrentDrawSize,
+				RenderTargetSize,
 				DeltaTime);
 		}
 
@@ -1507,6 +1551,26 @@ double UWidgetComponent::ComputeComponentWidth() const
 			// Chord length is 2*R*Sin(Theta/2)
 			return 2.0f * Radius * FMath::Sin(0.5f*ArcAngleRadians);
 	}
+}
+
+FIntPoint UWidgetComponent::ComputeSlateLayoutSize() const
+{
+	const float Scale = FMath::Max(SlateLayoutScale, 0.01f);
+	return FIntPoint(
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.X * Scale)),
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.Y * Scale)));
+}
+
+float UWidgetComponent::ComputeEffectivePixelDensity() const
+{
+	const float PixelDensity = FMath::Max(RenderTargetPixelsPerCentimeter, 0.01f);
+	const int32 LongestAxis = FMath::Max(CurrentDrawSize.X, CurrentDrawSize.Y);
+	if (LongestAxis <= 0)
+	{
+		return PixelDensity;
+	}
+	const int32 MaxAllowedDrawSize = GetMax2DTextureDimension();
+	return FMath::Min(PixelDensity, (float)MaxAllowedDrawSize / (float)LongestAxis);
 }
 
 double UWidgetComponent::GetCurrentTime() const
@@ -1873,13 +1937,18 @@ void UWidgetComponent::UpdateWidget()
 				NewSlateWidget = Widget->TakeWidget();
 			}
 
+			// The slate window is sized in slate units (= CurrentDrawSize * SlateLayoutScale),
+			// not in cm. With SlateLayoutScale == 1, this matches the legacy behaviour where
+			// the window equals the world-quad size.
+			const FIntPoint SlateLayoutSize = ComputeSlateLayoutSize();
+
 			// Create the SlateWindow if it doesn't exists
 			bool bNeededNewWindow = false;
 			if (!SlateWindow.IsValid())
 			{
 				UpdateMaterialInstance();
 
-				SlateWindow = SNew(SVirtualWindow).Size(CurrentDrawSize);
+				SlateWindow = SNew(SVirtualWindow).Size(FVector2D(SlateLayoutSize));
 				SlateWindow->SetIsFocusable(bWindowFocusable);
 				SlateWindow->SetAllowFastUpdate(bUseInvalidationInWorldSpace);
 				SlateWindow->SetVisibility(ConvertWindowVisibilityToVisibility(WindowVisibility));
@@ -1888,7 +1957,7 @@ void UWidgetComponent::UpdateWidget()
 				bNeededNewWindow = true;
 			}
 
-			SlateWindow->Resize(CurrentDrawSize);
+			SlateWindow->Resize(FVector2D(SlateLayoutSize));
 
 			// Add the UMG or SlateWidget to the Component
 			bool bWidgetChanged = false;
@@ -2040,17 +2109,28 @@ void UWidgetComponent::GetLocalHitLocation(FVector WorldHitLocation, FVector2D& 
 	// Find the hit location on the component
 	FVector ComponentHitLocation = GetComponentTransform().InverseTransformPosition(WorldHitLocation);
 
-	// Convert the 3D position of component space, into the 2D equivalent
-	OutLocalWidgetHitLocation = FVector2D(-ComponentHitLocation.Y, -ComponentHitLocation.Z);
+	// Convert the 3D position from component space (cm) into the slate widget's hit-grid
+	// coordinate space. FHittestGrid stores widgets in *desktop* (post-layout-transform)
+	// coordinates, which match the slate window's painted absolute size — that's
+	// CurrentDrawSize * EffectivePixelDensity (== RenderTargetSize). SlateLayoutScale
+	// cancels out of this conversion: hit-grid size = SlateLayoutSize * DrawScale =
+	// (CurrentDrawSize * LayoutScale) * (EffectivePixelDensity / LayoutScale) =
+	// CurrentDrawSize * EffectivePixelDensity.
+	const float PixelDensity = ComputeEffectivePixelDensity();
+	const FIntPoint HitGridSize(
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.X * PixelDensity)),
+		FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.Y * PixelDensity)));
+
+	OutLocalWidgetHitLocation = FVector2D(-ComponentHitLocation.Y, -ComponentHitLocation.Z) * PixelDensity;
 
 	// Offset the position by the pivot to get the position in widget space.
-	OutLocalWidgetHitLocation.X += CurrentDrawSize.X * Pivot.X;
-	OutLocalWidgetHitLocation.Y += CurrentDrawSize.Y * Pivot.Y;
+	OutLocalWidgetHitLocation.X += HitGridSize.X * Pivot.X;
+	OutLocalWidgetHitLocation.Y += HitGridSize.Y * Pivot.Y;
 
 	// Apply the parabola distortion
-	FVector2D NormalizedLocation = OutLocalWidgetHitLocation / CurrentDrawSize;
+	FVector2D NormalizedLocation = OutLocalWidgetHitLocation / FVector2D(HitGridSize);
 
-	OutLocalWidgetHitLocation.Y = CurrentDrawSize.Y * NormalizedLocation.Y;
+	OutLocalWidgetHitLocation.Y = HitGridSize.Y * NormalizedLocation.Y;
 }
 
 
@@ -2154,11 +2234,17 @@ TTuple<FVector, FVector2D> UWidgetComponent::GetCylinderHitLocation(FVector Worl
 		const double HitAngleZeroToOne = (HitAngleRads - FMath::Min(Endpoint1, Endpoint2)) / FMath::Abs(Endpoint2 - Endpoint1);
 
 
-		// Determine the widget-space Y hit coordinate
-		const FVector CylinderHitLocation_ComponentSpace = HitLocation_ComponentSpace + HitDirection_ComponentSpace*Time;
-		const double YHitLocation = (-CylinderHitLocation_ComponentSpace.Z + CurrentDrawSize.Y*Pivot.Y);
+		// Convert hit position into the slate widget's hit-grid coordinate space (same as
+		// the planar GetLocalHitLocation path: CurrentDrawSize * EffectivePixelDensity).
+		const float PixelDensity = ComputeEffectivePixelDensity();
+		const FIntPoint HitGridSize(
+			FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.X * PixelDensity)),
+			FMath::Max(1, FMath::CeilToInt(CurrentDrawSize.Y * PixelDensity)));
 
-		const FVector2D WidgetSpaceHitCoord = FVector2D(HitAngleZeroToOne * CurrentDrawSize.X, YHitLocation);
+		const FVector CylinderHitLocation_ComponentSpace = HitLocation_ComponentSpace + HitDirection_ComponentSpace*Time;
+		const double YHitLocation = -CylinderHitLocation_ComponentSpace.Z * PixelDensity + HitGridSize.Y * Pivot.Y;
+
+		const FVector2D WidgetSpaceHitCoord = FVector2D(HitAngleZeroToOne * HitGridSize.X, YHitLocation);
 			
 		return MakeTuple(GetComponentTransform().TransformPosition(CylinderHitLocation_ComponentSpace), WidgetSpaceHitCoord);
 	}
@@ -2245,6 +2331,26 @@ void UWidgetComponent::SetDrawSize(FVector2D Size)
 	if ( NewDrawSize != DrawSize )
 	{
 		DrawSize = NewDrawSize;
+		MarkRenderStateDirty();
+	}
+}
+
+void UWidgetComponent::SetRenderTargetPixelsPerCentimeter(float InRenderTargetPixelsPerCentimeter)
+{
+	const float Clamped = FMath::Max(InRenderTargetPixelsPerCentimeter, 0.01f);
+	if (!FMath::IsNearlyEqual(Clamped, RenderTargetPixelsPerCentimeter))
+	{
+		RenderTargetPixelsPerCentimeter = Clamped;
+		MarkRenderStateDirty();
+	}
+}
+
+void UWidgetComponent::SetSlateLayoutScale(float InSlateLayoutScale)
+{
+	const float Clamped = FMath::Max(InSlateLayoutScale, 0.01f);
+	if (!FMath::IsNearlyEqual(Clamped, SlateLayoutScale))
+	{
+		SlateLayoutScale = Clamped;
 		MarkRenderStateDirty();
 	}
 }

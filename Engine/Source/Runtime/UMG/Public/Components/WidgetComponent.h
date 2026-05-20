@@ -254,6 +254,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category=UserInterface)
 	UMG_API void SetDrawSize(FVector2D Size);
 
+	/** Returns the pixel-per-centimeter ratio used to size the render target relative to DrawSize. */
+	UFUNCTION(BlueprintGetter)
+	float GetRenderTargetPixelsPerCentimeter() const { return RenderTargetPixelsPerCentimeter; }
+
+	/** Sets the pixel-per-centimeter ratio. Higher values increase render target resolution without changing the in-world size. */
+	UFUNCTION(BlueprintSetter)
+	UMG_API void SetRenderTargetPixelsPerCentimeter(float InRenderTargetPixelsPerCentimeter);
+
+	/** Returns the slate layout scale (multiplier applied to DrawSize to derive the slate widget's logical canvas). */
+	UFUNCTION(BlueprintGetter)
+	float GetSlateLayoutScale() const { return SlateLayoutScale; }
+
+	/** Sets the slate layout scale. 1.0 produces behaviour where the slate canvas equals DrawSize. */
+	UFUNCTION(BlueprintSetter)
+	UMG_API void SetSlateLayoutScale(float InSlateLayoutScale);
+
 	/** Requests that the widget be redrawn.  */
 	UFUNCTION(BlueprintCallable, Category=UserInterface, meta = (DeprecatedFunction, DeprecationMessage = "Use RequestRenderUpdate instead"))
 	UMG_API virtual void RequestRedraw();
@@ -438,6 +454,16 @@ protected:
 	/** Returns the width of the widget component taking GeometryMode into account. */
 	UMG_API double ComputeComponentWidth() const;
 
+	/** Returns the slate widget's logical canvas size = CurrentDrawSize * SlateLayoutScale, clamped to at least 1x1. */
+	UMG_API FIntPoint ComputeSlateLayoutSize() const;
+
+	/**
+	 * Returns RenderTargetPixelsPerCentimeter capped so CurrentDrawSize * result does not exceed the
+	 * GPU's max 2D texture dimension on either axis. Used for both the render target sizing
+	 * and the world-cm-to-hit-grid coordinate conversion in hit testing.
+	 */
+	UMG_API float ComputeEffectivePixelDensity() const;
+
 	UMG_API void UpdateMaterialInstance();
 
 	UMG_API virtual void OnHiddenInGameChanged() override;
@@ -458,6 +484,33 @@ protected:
 	/** The size of the displayed quad. */
 	UPROPERTY(EditAnywhere, Category=UserInterface)
 	FIntPoint DrawSize;
+
+	/**
+	 * Scales the pixel resolution of the rendered widget relative to its in-world size.
+	 *
+	 * The render target is sized at DrawSize * RenderTargetPixelsPerCentimeter, while the in-world
+	 * quad, physics body, and hit testing continue to use DrawSize directly. Values
+	 * above 1.0 produce a crisper widget on small quads without changing world size;
+	 * values below 1.0 reduce GPU/memory cost for distant or low-detail widgets.
+	 */
+	UPROPERTY(EditAnywhere, Category=UserInterface, meta=(ClampMin="0.01"))
+	float RenderTargetPixelsPerCentimeter = 1.0f;
+
+	/**
+	 * Scales the slate widget's logical layout canvas relative to DrawSize.
+	 *
+	 * Slate lays the widget out in a canvas of size DrawSize * SlateLayoutScale slate units.
+	 * The world quad (DrawSize cm) and the render target (DrawSize * RenderTargetPixelsPerCentimeter
+	 * pixels) are unaffected. The scale is uniform, so aspect ratio is preserved across all
+	 * three.
+	 *
+	 * Useful for giving the slate widget more layout room without changing the world size,
+	 * especially at high RenderTargetPixelsPerCentimeter values where keeping the slate layout-scale
+	 * multiplier near 1.0 (by raising SlateLayoutScale alongside RenderTargetPixelsPerCentimeter) avoids
+	 * drift in scale-dependent slate widgets.
+	 */
+	UPROPERTY(EditAnywhere, Category=UserInterface, meta=(ClampMin="0.01"))
+	float SlateLayoutScale = 1.0f;
 
 	/** Should we wait to be told to redraw to actually draw? */
 	UPROPERTY(EditAnywhere, Category=UserInterface)
