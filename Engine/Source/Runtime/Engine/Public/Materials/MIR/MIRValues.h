@@ -7,6 +7,8 @@
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialParameters.h" // @todo remove this dependency
 
+#define UE_API ENGINE_API
+
 #if WITH_EDITOR
 
 enum class EPreshader2Opcode : uint8;
@@ -361,7 +363,7 @@ struct TValue : FValue
 // will itself produce a poison value.
 struct FPoison : TValue<VK_Poison>
 {
-	static FPoison* Get();
+	UE_API static FPoison* Get();
 };
 
 // A utility value whose sole purpose is to report a semantic error if and when it is analyzed.
@@ -1452,4 +1454,7 @@ struct FSubstratePromoteToOperator : TInstruction<VK_SubstratePromoteToOperator,
 
 
 } // namespace MIR
+
 #endif // WITH_EDITOR
+
+#undef UE_API

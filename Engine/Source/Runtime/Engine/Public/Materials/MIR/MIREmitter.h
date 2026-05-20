@@ -1012,8 +1012,8 @@ private:
 	// Initializes the emitter, called by the friend builder.
 	void Initialize();
 
-	// For internal use.
-	FValueRef EmitPrototype_Internal(FValue& Value);
+	// For internal use. Exposed to UE_API because directly called from inline Extern template below.
+	UE_API FValueRef EmitPrototype_Internal(FValue& Value);
 
 private:
 	// Non-owning pointer to the module's user data, wired up during emitter initialization.

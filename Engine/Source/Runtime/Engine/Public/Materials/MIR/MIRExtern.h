@@ -7,6 +7,8 @@
 #include "Materials/MIR/MIRTypes.h"
 #include "MaterialDomain.h"
 
+#define UE_API ENGINE_API
+
 namespace MIR {
 
 // Selects which value to generate from an extern, either the undifferentiated original value or any screen-space partial differential.
@@ -567,7 +569,7 @@ struct FExternPrinterHLSL
 		return operator<<(String.GetData());
 	}
 
-	FExternPrinterHLSL& operator<<(const TCHAR* String);
+	UE_API FExternPrinterHLSL& operator<<(const TCHAR* String);
 
 	template <typename... Types>
 	FExternPrinterHLSL& Appendf(UE::Core::TCheckedFormatString<TCHAR, Types...> Fmt, Types... Args)
@@ -578,5 +580,7 @@ struct FExternPrinterHLSL
 };
 
 } // namespace MIR
+
+#undef UE_API
 
 #endif // WITH_EDITOR
