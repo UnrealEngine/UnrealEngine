@@ -1,19 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsRoundtripTest.h"
-#include "PlainPropsUObjectBindingsInternal.h"
-#include "PlainPropsUObjectMetaBindingsInternal.h"
-#include "PlainPropsUObjectDiffInternal.h"
+
 #include "PlainPropsBuildSchema.h"
+#include "PlainPropsConfig.h"
+#include "PlainPropsLinker.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsMount.h"
-#include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsParse.h"
 #include "PlainPropsPrint.h"
-#include "PlainPropsSpecify.h"
-#include "PlainPropsWrite.h"
-#include "PlainPropsSaveOverridableInternal.h"
 #include "PlainPropsRestoreOverridableInternal.h"
+#include "PlainPropsSaveOverridableInternal.h"
+#include "PlainPropsSpecify.h"
+#include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsUObjectDiffInternal.h"
+#include "PlainPropsUObjectLoadSave.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
+#include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsWrite.h"
+
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
@@ -42,19 +47,6 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/OverridableManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-
-#if __has_include("Serialization/SerializationHooksInternal.h")
-#	include "Serialization/SerializationHooksInternal.h"
-#	define PP_WITH_ENGINE_HOOKS 1
-#else
-#	define PP_WITH_ENGINE_HOOKS 0
-#endif
-
-namespace UE::Private::Serialization
-{
-COREUOBJECT_API UObject* ResolveResource(FLinkerLoad& LinkerLoad, FPackageIndex ResourceIndex);
-COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, UObject* Object);
-} // namespace UE::Private::Serialization
 
 namespace PlainProps::UE
 {
@@ -316,90 +308,6 @@ struct FMemoryPropertyBatch
 	}
 };
 
-inline bool DiffProperty(FName A, FName B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
-inline bool DiffProperty(const FText& A, const FText& B) { return !FTextProperty::Identical_Implementation(A, B, 0); }
-inline bool DiffProperty(FObjectHandle A, FObjectHandle B) { return A != B; }
-inline bool DiffProperty(const FSoftObjectPath& A, const FSoftObjectPath& B) { return A != B; }
-inline bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
-inline bool DiffProperty(const FSoftObjectPtr& A, const FSoftObjectPtr& B) { return A != B; }
-inline bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { return A != B; }
-
-template<class Type, class BatchType>
-struct TCustomPropertyBinding final : ICustomBinding
-{
-	static constexpr bool bFastLoad = requires(Type* Tag, FMemcpyLoadPlan& Out) { BatchType::Plan(Tag, Out); };
-
-	TCustomPropertyBinding(BatchType& InBatch) : Batch(InBatch) {}
-
-	BatchType& Batch;
-
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
-	{
-		Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
-	}
-
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
-	{
-		if constexpr (bFastLoad)
-		{
-			unimplemented();
-		}
-		else
-		{
-			Batch.Load(*static_cast<Type*>(Dst), Src);
-		}
-	}
-
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return DiffProperty(*static_cast<const Type*>(A), *static_cast<const Type*>(B));
-	}
-
-	virtual void PlanCustom(FMemcpyLoadPlan& Out) const override
-	{
-		if constexpr (bFastLoad)
-		{
-			Batch.Plan((Type*)nullptr, Out);
-		}
-	}
-};
-
-template<class BatchType>
-struct TCustomPropertyBindings
-{
-	TCustomPropertyBindings(BatchType& Batch, const FCustomBindings& Underlay)
-	: Overlay(Underlay)
-	, Name(Batch)
-	, Text(Batch)
-	, ObjectPtr(Batch)
-	, SoftObjectPtr(Batch)
-	, WeakObjectPtr(Batch)
-	, LazyObjectPtr(Batch)
-	{
-		Bind(GUE.Structs.Name, Name);
-		Bind(GUE.Structs.Text, Text);
-		Bind(GUE.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
-		Bind(GUE.Structs.ObjectPtr, ObjectPtr);
-		Bind(GUE.Structs.SoftObjectPtr, SoftObjectPtr);
-		Bind(GUE.Structs.WeakObjectPtr, WeakObjectPtr);
-		Bind(GUE.Structs.LazyObjectPtr, LazyObjectPtr);
-	}
-
-	template<class Type>
-	void Bind(FDualStructId Id, TCustomPropertyBinding<Type, BatchType>& Binding)
-	{
-		Overlay.BindStruct(Id, Binding, Declare(BatchType::Spec((Type*)nullptr, Id)), {});
-	}
-
-	FCustomBindingsOverlay								Overlay;
-	TCustomPropertyBinding<FName, BatchType>			Name;
-	TCustomPropertyBinding<FText, BatchType>			Text;
-	TCustomPropertyBinding<FObjectHandle, BatchType>	ObjectPtr;
-	TCustomPropertyBinding<FSoftObjectPtr, BatchType>	SoftObjectPtr;
-	TCustomPropertyBinding<FWeakObjectPtr, BatchType>	WeakObjectPtr;
-	TCustomPropertyBinding<FLazyObjectPtr, BatchType>	LazyObjectPtr;
-};
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FMemoryBatch
@@ -407,208 +315,6 @@ struct FMemoryBatch
 	TArray64<uint8>				Data;
 	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
 	FMemoryPropertyBatch		Properties; // Contains FTexts referenced from Data
-};
-
-static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
-volatile static const UObject* GDebugNoteObject;
-
-class FBatchSaver
-{
-public:
-	FBatchSaver(FCustomBindings& Customs, int32 NumReserve)
-	: FlatCtx{{GUE.Schemas, Customs}, Scratch, nullptr}
-	, DeltaCtx{{GUE.Schemas, Customs}, Scratch, &GUE.Defaults}
-	{
-		SavedObjects.Reserve(NumReserve);
-		ObjectMap.Reserve(NumReserve);
-	}
-
-	// If Arch, delta-serialize the matching part of the object inheritance chain
-	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch)
-	{
-		if (ArchClass == nullptr || Class == ArchClass)
-		{
-			return SaveStructDelta(Object, FBaseline(Arch), Id, DeltaCtx);
-		}
-
-		// Archetype is some super class, save derived part(s) with null archetype
-		check(Class->IsChildOf(ArchClass));
-		TArray<FDefaultLink, TInlineAllocator<4>> Chain;
-		const UStruct* SuperIt = Class;
-		while ((SuperIt = SkipEmptyBases(SuperIt->GetInheritanceSuper())))
-		{
-			Chain.Emplace(nullptr);
-			if (SuperIt == ArchClass)
-			{
-				Chain.Emplace(Arch);
-				check(Object->HasAllFlags(RF_ClassDefaultObject));
-				check(!Object->GetClass()->HasAllClassFlags(CLASS_Native));
-				return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
-			}
-		}
-
-		checkf(!SkipEmptyBases(ArchClass), TEXT("Code missing for skipped ArchClass without skipping all ArchClass's supers"));
-
-		// ArchClass was skipped so skip delta serialization, but use
-		// DeltaCtx for IDefaultStructs lookup of range-of-structs
-		return SaveStruct(Object, Id, DeltaCtx);
-	}
-
-	void Save(FBindId Id, const UObject* Object, const UObject* Arch)
-	{
-		FBuiltStruct* Built;
-		if (Arch && ShouldBind(Arch->GetClass()))
-		{
-			const UStruct* Class = SkipEmptyBases(Object->GetClass());
-			const UStruct* ArchClass = SkipEmptyBases(Arch->GetClass());
-			Built = SaveImpl(Id, Class, Object, ArchClass, Arch);
-		}
-		else
-		{
-			Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
-		}
-		ObjectMap.Add(SavedObjects.Num());
-		SavedObjects.Emplace(Id, Built, Object);
-	}
-
-	void SaveMeta(FBindId Id, const UStruct* Struct)
-	{
-		FBuiltStruct* Built = SaveStruct(Struct, Id, DeltaCtx);
-		ObjectMap.Add(SavedObjects.Num());
-		SavedObjects.Emplace(Id, Built, Struct);
-		MetaSchemas.Add(Id);
-	}
-
-	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, 
-								 const FOverriddenPropertySet& Overriddes, const UObject* Arch)
-	{
-		FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
-		
-		ObjectMap.Add(SavedObjects.Num());
-		SavedObjects.Emplace(Id, Built, Object);
-	}
-	
-	void Skip(FBindId Id, const UObject* Object)
-	{
-		ObjectMap.Add(~0u);
-	}
-
-	// Use existing SaveNameBatch() API for now, can be optimized later
-	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const
-	{
-		TArray<FDisplayNameEntryId> Entries;
-		TArray<int32> Numbers;
-		Entries.Reserve(UsedNames.Num());
-		Numbers.Reserve(UsedNames.Num());
-		for (FNameId NameId : UsedNames)
-		{
-			FSensitiveName SensitiveName = GUE.Names.ResolveName(NameId);
-			FName Name = SensitiveName.ToName();
-			Entries.Add(FDisplayNameEntryId(Name));
-			Numbers.Add(Name.GetNumber());
-		}
-
-		FBufferWriter NameMapArchive(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
-		SaveNameBatch(Entries, NameMapArchive);
-
-		WriteNumAndArray(Out, TArrayView<uint8>(static_cast<uint8*>(NameMapArchive.GetWriterData()), static_cast<int32>(NameMapArchive.Tell())));
-		WriteNumAndArray(Out, Numbers);
-	}
-
-	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const
-	{
-		ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
-
-		// Build partial schemas
-		const FBindDeclarations Types(GUE.Enums, FlatCtx.Customs, GUE.Schemas);
-		FSchemasBuilder SchemaBuilders(GUE.Names, Types, Scratch, Format);
-		for (const FSavedObject& Object : SavedObjects)
-		{
-			GDebugNoteObject = Object.Input;
-			SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
-		}
-		GDebugNoteObject = nullptr;
-		FBuiltSchemas Schemas = SchemaBuilders.Build();
-
-		// Save schema ids on the side when using InMemoryNames
-		if (OutRuntimeIds)
-		{
-			*OutRuntimeIds = ExtractRuntimeIds(Schemas);
-		}
-
-		FWriter Writer(GUE.Names, Types, Schemas, Format);
-		TArray64<uint8> Out;
-
-		WriteInt(Out, Magics[0]);
-		// Write out FNames when using StableNames
-		if (!OutRuntimeIds)
-		{
-			WriteStableNames(Out, Writer.GetUsedNames());
-		}
-
-		// Write schemas
-		WriteInt(Out, Magics[1]);
-		WriteAlignmentPadding<uint32>(Out);
-		TArray64<uint8> Tmp;
-		Writer.WriteSchemas(/* Out */ Tmp);
-		WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
-		Tmp.Reset();
-
-		// Write ids for meta schemas (StableNames format only)
-		if (!OutRuntimeIds)
-		{
-			TArray<uint32> MetaSchemaIds;
-			for (FBindId MetaId : MetaSchemas)
-			{
-				FOptionalStructSchemaId WriteId = Writer.GetWriteId(MetaId);
-				check(WriteId);
-				MetaSchemaIds.Add(WriteId.Get().Idx);
-			}
-			WriteNumAndArray(Out, MetaSchemaIds);
-		}
-
-		// Write objects
-		WriteInt(Out, Magics[2]);
-		for (const FSavedObject& Object : SavedObjects)
-		{
-			WriteInt(/* out */ Tmp, Magics[3]);
-			WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
-			Writer.WriteMembers(/* out */ Tmp, Object.Id, *Object.Built);
-			WriteSkippableSlice(Out, Tmp);
-			Tmp.Reset();
-		}
-
-		// Write object terminator
-		WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-		WriteInt(Out, Magics[4]);
-
-		// Write object map that allows for empty objects/(indices) without built data
-		WriteNumAndArray(Out, ObjectMap);
-		
-		return Out;
-	}
-
-private:
-	struct FSavedObject
-	{
-		FBindId				Id;
-		FBuiltStruct*		Built;
-		const UObject*		Input; // For debug
-	};
-
-	TArray<FSavedObject>		SavedObjects;
-	TArray<uint32>				ObjectMap;
-	TArray<FBindId>				MetaSchemas;
-	mutable FScratchAllocator	Scratch;
-	FSaveContext				FlatCtx;
-	FSaveContext				DeltaCtx;
-
-	template<typename ArrayType>
-	static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
-	{
-		WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
-		WriteArray(Out, Items);
-	}
 };
 
 class FMemoryBatchLoader
@@ -679,147 +385,43 @@ private:
 	}
 };
 
+
+
+#if PP_WITH_ENGINE_HOOKS
+
 class FPersistentBatchLoader
+	: public FBatchLoader
 {
 public:
-	FPersistentBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
-	: Customs(InCustoms)
-	{
-		// Read ids
-		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
-		ReadStableNames(It);
+	using FBatchLoader::FBatchLoader;
 
-		// Remap original/saved names to load/instance runtime names,
-		// for now if the package name of the batch itself has been saved (e.g. for a blueprint class scope name),
-		// then replace it with its load/instance package name
-		if (RemapNames.Key != RemapNames.Value)
-		{
-			if (FSensitiveName* Name = Algo::Find(Names, FSensitiveName(RemapNames.Key)))
-			{
-				*Name = FSensitiveName(RemapNames.Value);
-			}
-		}
-
-		// Read and mount schemas
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
-		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-
-		// Bind saved ids to runtime ids, make new schemas with new ids and mount them
-		FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
-		TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
-		FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
-		LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
-
-		// Declare and bind meta schemas before creating load plans
-		{
-			TConstArrayView<uint32> MetaSchemaIds = GrabNumAndArray<uint32>(It);
-			for (uint32 SchemaIdx : MetaSchemaIds)
-			{
-				FStructSchemaId SchemaId = { SchemaIdx };
-				FBindId BindId(LoadStructIds[SchemaIdx]);
-				BindStructMeta(BindId, {SchemaId, Batch}, LoadStructIds);
-				++NumMetaBound;
-			}
-		}
-
-		// Read objects
-		verify(It.Grab<uint32>() == Magics[2]);
- 		while (uint64 NumBytes = It.GrabVarIntU())
-		{	
-			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
-			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-			Objects.Add({ { Id, Batch }, ObjIt });
-		}
-		
-		verify(It.Grab<uint32>() == Magics[4]);
-		ObjectMap = GrabNumAndArray<uint32>(It);
-		check(ObjectMap.Num() >= Objects.Num());
-		check(!Objects.IsEmpty());
-
-		// Finally create load plans
-		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
-	}
-
-	void ReadStableNames(FByteReader& It)
-	{
-		TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
-		TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
-		FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
-		TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
-		Names.Reserve(NameEntries.Num());
-		check(NameEntries.Num() == NameNumbers.Num());
-		for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
-		{
-			Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
-		}
-	}
-
-	~FPersistentBatchLoader()
-	{
-		Plans.Reset();
-		UnmountReadSchemas(Objects[0].Schema.Batch);
-		DestroyTranslatedSchemas(TranslatedSchemas);
-	}
-
-	bool HasObject(int32 ObjectIndex)
-	{
-		return ObjectMap[ObjectIndex] != ~0u;
-	}
-
-	FORCENOINLINE void LoadObject(UObject* Dst, int32 ObjectIndex)
-	{
-		check(HasObject(ObjectIndex));
-		FStructView In = Objects[ObjectMap[ObjectIndex]];
-		if (!HasLoadPlan(In.Schema.Id, *Plans))
-		{
-			UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
-			++NumPlansUpdated;
-		}
-		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-		++NumLoaded;
-	}
-
-	FORCENOINLINE void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
-	{
-		check(HasObject(ObjectIndex));
-		FStructView StructView = Objects[ObjectMap[ObjectIndex]];
-
-		FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(LoadStructIds) };
-
-		RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
-	}
-
-	static void PrintDebugInfo()
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", NumLoaded);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", NumMetaBound);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", NumPlansUpdated);
-	}
+	void					LoadObject(UObject* Dst, int32 ObjectIndex);
+	static void				PrintDebugInfo();
 
 private:
-	static inline int32			NumLoaded = 0;
-	static inline int32			NumMetaBound = 0;
-	static inline int32			NumPlansUpdated = 0;
-
-	const FCustomBindings&		Customs;
-	const FSchemaBatch*			TranslatedSchemas = nullptr;
-	TArray<FSensitiveName>		Names;
-	TArray<FStructId>			LoadStructIds;
-	FLoadBatchPtr				Plans;
-	TArray<FStructView>			Objects;
-	TConstArrayView<uint32>		ObjectMap;
-
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
+	static inline int32		NumLoaded = 0;
+	static inline int32		NumPlansUpdated = 0;
 };
+
+void FPersistentBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+{
+	FStructView In = GetStructView(ObjectIndex);
+	NumPlansUpdated += !HasLoadPlan(In.Schema.Id, *Plans);
+	++NumLoaded;
+
+	return FBatchLoader::LoadObject(Dst, ObjectIndex);
+}
+
+void FPersistentBatchLoader::PrintDebugInfo()
+{
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", NumLoaded);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", NumMetaBound);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", NumPlansUpdated);
+}
+
+#endif // PP_WITH_ENGINE_HOOKS
+
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1298,231 +900,6 @@ static FDiffDebug GPpDiff, GTpsDiff, GUpsDiff;
 ////////////////////////////////////////////////////////////////////////////////
 
 #if PP_WITH_ENGINE_HOOKS
-
-struct FLinkerPropertyBatch
-{
-	explicit FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
-		: LinkerSave(&InLinkerSave)
-	{
-	}
-
-	explicit FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
-		: LinkerLoad(&InLinkerLoad)
-	{
-	}
-
-	static FSoleMemberSpec Spec(FName*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
-	}
-
-	void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
-	{
-		// see FLinkerSave::MapName
-		int32 Index = LinkerSave->NameIndices.FindRef(In.GetDisplayIndex(), INDEX_NONE);
-		int32 Number = In.GetNumber();
-		uint64 Id;
-		if (Index == INDEX_NONE)
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "FName '{Name}' has not been harvested during save.", In);
-			Id = 6666666; // temp: make these names easy to identify when looking at text output
-		}
-		else
-		{
-			Id = ((uint64(Number) << 32) | Index);
-		}
-		Out.Add(GUE.Members.Id, Id);
-	}
-
-	void Load(FName& Out, FStructLoadView In)
-	{
-		uint64 Id;
-		LoadSole<uint64>(&Id, In);
-		if (Id != 6666666) // todo: 6666666 is prototype code
-		{
-			int32 Index = Id & 0xFFFFFFFF;
-			int32 Number = Id >> 32;
-			FNameEntryId Entry = LinkerLoad->NameMap[Index];
-			FName Name = FName::CreateFromDisplayId(Entry, Number);
-			Out = Name;
-		}
-		else
-		{
-			Out = FName();
-		}
-	}
-
-	static FSoleMemberSpec Spec(FText*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
-	{
-		Out.Add(GUE.Members.Id, Texts.Num());
-		Texts.Add(In);
-	}
-
-	void Load(FText& Out, FStructLoadView In) const
-	{
-		Out = Texts[LoadSole<int32>(In)];
-	}
-
-	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
-	{
-		// see FLinkerSave::MapObject
-		UObject* Object = FObjectPtr(In).Get();
-		FPackageIndex Index = LinkerSave->ObjectIndicesMap.FindRef(Object);
-		int32 Idx = *reinterpret_cast<int32*>(&Index);
-		if (Object && Index.IsNull())
-		{
-			if (!::UE::Private::Serialization::IsUnsaveable(*LinkerSave, Object))
-			{
-				UE_LOGFMT(LogPlainPropsUObject, Warning, "UObject '{Object}' reference has not been harvested during save.", Object->GetFullName());
-				Idx = 9999999; // temp: make these objects easy to identify when looking at text output
-			}
-		}
-		Out.Add(GUE.Members.Id, Idx);
-	}
-
-	void Load(FObjectHandle& Out, FStructLoadView In)
-	{
-		int32 Idx;
-		LoadSole<int32>(&Idx, In);
-		Idx = (Idx == 9999999) ? 0 : Idx; // todo: 9999999 is prototype code
-		FPackageIndex PackageIdx = *reinterpret_cast<FPackageIndex*>(&Idx);
-		if (PackageIdx.IsImport())
-		{
-			UObject* Object = LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject;
-			Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
-			Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-		}
-		else if (PackageIdx.IsExport())
-		{
-			UObject* Object = LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
-			Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
-			Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-		}
-		else
-		{
-			check(PackageIdx.IsNull());
-			Out = FObjectHandle();
-		}
-	}
-
-	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
-	{
-		UObject* Object = In.Get(true);
-		Save(Out, ::UE::CoreUObject::Private::MakeObjectHandle(Object), Ctx);
-	}
-
-	void Load(FWeakObjectPtr& Out, FStructLoadView In)
-	{
-		FObjectHandle Handle;
-		Load(Handle, In);
-		Out = ::UE::CoreUObject::Private::ResolveObjectHandle(Handle);
-	}
-
-	static FSoleMemberSpec Spec(FSoftObjectPath*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
-	{
-		// see FLinkerSave::MapSoftObjectPath
-		int32 Idx = LinkerSave->SoftObjectPathIndices.FindRef(In, INDEX_NONE);
-		if (Idx == INDEX_NONE)
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);
-		}
-		Out.Add(GUE.Members.Id, Idx);
-	}
-
-	void Load(FSoftObjectPath& Out, FStructLoadView In)
-	{
-		int32 Idx;
-		LoadSole<int32>(&Idx, In);
-		if (Idx != INDEX_NONE)
-		{
-			check(Idx < LinkerLoad->SoftObjectPathList.Num());
-			Out = LinkerLoad->SoftObjectPathList[Idx];
-		}
-		else
-		{
-			Out.Reset();
-		}
-	}
-
-	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
-	{
-		return Spec((FSoftObjectPath*)nullptr, Id);
-	}
-
-	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
-	{
-		return Save(Out, In.ToSoftObjectPath(), Ctx);
-	}
-
-	void Load(FSoftObjectPtr& Out, FStructLoadView In)
-	{
-		FSoftObjectPath Temp;
-		Load(Temp, In);
-		Out = Temp;
-	}
-
-	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.Guid)};
-	}
-	
-	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
-	{
-		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUE.Structs.Guid, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.Guid, Guid);
-	}
-
-	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
-	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
-	}
-
-	TArray<FText>&	GrabTexts()							{ return Texts; }
-	void			GiveTexts(TArray<FText>&& InTexts)	{ Texts = MoveTemp(InTexts); }
-
-private:
-	union
-	{
-		const FLinkerSave* LinkerSave;
-		FLinkerLoad* LinkerLoad;
-		const FLinker* Linker;
-	};
-
-	TArray<FText> Texts; // Tricky to serialize non-intrusively
-};
-
-struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
-{
-	FLinkerPropertyBindings(FLinkerPropertyBatch& Batch, const FCustomBindings& Underlay)
-	: TCustomPropertyBindings<FLinkerPropertyBatch>(Batch, Underlay)
-	, SoftObjectPath(Batch)
-	{
-		Bind(GUE.Structs.SoftObjectPath, SoftObjectPath);
-	}
-	
-	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;
-};
 
 static UPackage* PinPackage(UPackage* Package)
 {

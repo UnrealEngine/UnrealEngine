@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PlainPropsConfig.h"
+
+#include "PlainPropsBind.h"
+#include "PlainPropsBuild.h"
+#include "PlainPropsUeCoreBindings.h"
+#include "PlainPropsSave.h"
+#include "PlainPropsLoadMember.h"
+#include "UObject/NameTypes.h"
+
+struct FOverriddenPropertySet;
+
+namespace PlainProps::UE
+{
+
+////////////////////////////////////////////////////////////////////////////////
+inline constexpr uint32 Magics[] = {
+	0xFEEDF00D,
+	0xABCD1234,
+	0xDADADAAA,
+	0x99887766,
+	0xF0F1F2F3
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FBatchSaver
+{
+public:
+	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
+	void Save(FBindId Id, const UObject* Object, const UObject* Arch);
+	void SaveMeta(FBindId Id, const UStruct* Struct);
+	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
+	void Skip(FBindId Id, const UObject* Object);
+	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
+
+private:
+	struct FSavedObject
+	{
+		FBindId				Id;
+		FBuiltStruct*		Built;
+	};
+
+	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
+	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
+
+	TArray<FSavedObject>		SavedObjects;
+	TArray<uint32>				ObjectMap;
+	TArray<FBindId>				MetaSchemas;
+	mutable FScratchAllocator	Scratch;
+	FSaveContext				FlatCtx;
+	FSaveContext				DeltaCtx;
+};
+
+
+
+#if PP_WITH_ENGINE_HOOKS
+
+////////////////////////////////////////////////////////////////////////////////
+class FBatchLoader
+{
+public:
+	FBatchLoader(const FCustomBindings& InCustoms);
+	FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames);
+	~FBatchLoader();
+	void LoadObject(UObject* Dst, int32 ObjectIndex);
+	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
+
+protected:
+	FStructView GetStructView(int32 ObjectIndex) const;
+	static inline int32 NumMetaBound = 0;
+	FLoadBatchPtr				Plans;
+
+private:
+	void ReadStableNames(FByteReader& It);
+	const FCustomBindings&		Customs;
+	const FSchemaBatch*			TranslatedSchemas = nullptr;
+	TArray<FSensitiveName>		Names;
+	TArray<FStructId>			LoadStructIds;
+	TArray<FStructView>			Objects;
+	TConstArrayView<uint32>		ObjectMap;
+};
+
+#endif // PP_WITH_ENGINE_HOOKS
+
+} // namespace PlainProps::UE

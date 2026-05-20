@@ -1,0 +1,158 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PlainPropsConfig.h"
+
+#if PP_WITH_ENGINE_HOOKS
+
+#include "Logging/StructuredLog.h"
+#include "Memory/MemoryView.h"
+#include "PlainPropsBind.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
+#include "PlainPropsMount.h"
+#include "PlainPropsRestoreOverridableInternal.h"
+#include "PlainPropsRoundtripTest.h"
+#include "PlainPropsUeCoreBindings.h"
+#include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsUObjectLoadSave.h"
+#include "PlainPropsUObjectRuntime.h"
+#include "Serialization/MemoryReader.h"
+#include "Templates/TupleFwd.h"
+#include "UObject/LinkerLoad.h"
+#include "UObject/NameBatchSerialization.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/UObjectThreadContext.h"
+
+namespace PlainProps::UE
+{
+
+////////////////////////////////////////////////////////////////////////////////
+template<typename T>
+static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
+{
+	uint32 Num = It.Grab<uint32>();
+	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
+}
+
+FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms)
+: Customs(InCustoms)
+{
+}
+
+FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
+: Customs(InCustoms)
+{
+	// Read ids
+	FByteReader It(Data);
+	verify(It.Grab<uint32>() == Magics[0]);
+	ReadStableNames(It);
+
+	// Remap original/saved names to load/instance runtime names,
+	// for now if the package name of the batch itself has been saved (e.g. for a blueprint class scope name),
+	// then replace it with its load/instance package name
+	if (RemapNames.Key != RemapNames.Value)
+	{
+		if (FSensitiveName* Name = Algo::Find(Names, FSensitiveName(RemapNames.Key)))
+		{
+			*Name = FSensitiveName(RemapNames.Value);
+		}
+	}
+
+	// Read and mount schemas
+	verify(It.Grab<uint32>() == Magics[1]);
+	It.SkipAlignmentPadding<uint32>();
+	uint32 SchemasSize = It.Grab<uint32>();
+	const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
+
+	// Bind saved ids to runtime ids, make new schemas with new ids and mount them
+	FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
+	TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
+	FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
+	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
+
+	// Declare and bind meta schemas before creating load plans
+	{
+		TConstArrayView<uint32> MetaSchemaIds = GrabNumAndArray<uint32>(It);
+		for (uint32 SchemaIdx : MetaSchemaIds)
+		{
+			FStructSchemaId SchemaId = { SchemaIdx };
+			FBindId BindId(LoadStructIds[SchemaIdx]);
+			BindStructMeta(BindId, {SchemaId, Batch}, LoadStructIds);
+			++NumMetaBound;
+		}
+	}
+
+	// Read objects
+	verify(It.Grab<uint32>() == Magics[2]);
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{	
+		FByteReader ObjIt(It.GrabSlice(NumBytes));
+		verify(ObjIt.Grab<uint32>() == Magics[3]);
+		FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+		Objects.Add({ { Id, Batch }, ObjIt });
+	}
+	
+	verify(It.Grab<uint32>() == Magics[4]);
+	ObjectMap = GrabNumAndArray<uint32>(It);
+	check(ObjectMap.Num() >= Objects.Num());
+	check(!Objects.IsEmpty());
+
+	// Finally create load plans
+	Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
+}
+
+FBatchLoader::~FBatchLoader()
+{
+	Plans.Reset();
+	if (!Objects.IsEmpty())
+	{
+		UnmountReadSchemas(Objects[0].Schema.Batch);
+	}
+	DestroyTranslatedSchemas(TranslatedSchemas);
+}
+
+void FBatchLoader::ReadStableNames(FByteReader& It)
+{
+	TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
+	TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
+	FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
+	TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
+	Names.Reserve(NameEntries.Num());
+	check(NameEntries.Num() == NameNumbers.Num());
+	for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
+	{
+		Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
+	}
+}
+
+void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+{
+	FStructView In = GetStructView(ObjectIndex);
+	if (!HasLoadPlan(In.Schema.Id, *Plans))
+	{
+		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+	}
+
+	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
+}
+
+void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
+{
+	FStructView StructView = GetStructView(ObjectIndex);
+
+	FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(LoadStructIds) };
+
+	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
+}
+
+FStructView FBatchLoader::GetStructView(int32 ObjectIndex) const
+{
+	check(ObjectIndex < ObjectMap.Num());
+	uint32 Index = ObjectMap[ObjectIndex];
+
+	check(int32(Index) < Objects.Num());
+	return Objects[Index];
+}
+
+} // namespace PlainProps::UE
+
+#endif // PP_WITH_ENGINE_HOOKS
