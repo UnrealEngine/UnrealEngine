@@ -58,7 +58,14 @@ UE::FStateGraphPtr FStateGraphManagerTracked::Create(const FString& ContextName)
 		return nullptr;
 	}
 
-	return StateGraphs.Emplace(ContextName, UE::FStateGraphManager::Create(ContextName).ToSharedRef());
+	UE::FStateGraphPtr Stategraph = UE::FStateGraphManager::Create(ContextName);
+	if (!Stategraph.IsValid())
+	{
+		UE_LOGF(LogStateGraph, Warning, "Failed to create state graph for context: %ls", *ContextName);
+		return nullptr;
+	}
+
+	return StateGraphs.Emplace(ContextName, Stategraph.ToSharedRef());
 }
 
 UE::FStateGraphPtr FStateGraphManagerTracked::Find(const FString& ContextName) const
