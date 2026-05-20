@@ -2602,6 +2602,15 @@ namespace UnrealBuildTool
 				{
 					Result.bCreateDebugInfo = false;
 				}
+
+				if (Rules.Plugin != null && Rules.Target.EnableDebugInfoPlugins.Contains(Rules.Plugin.Name))
+				{
+					Result.bCreateDebugInfo = true;
+				}
+				else if (Rules.Target.EnableDebugInfoModules.Contains(Name))
+				{
+					Result.bCreateDebugInfo = true;
+				}
 			}
 		}
 

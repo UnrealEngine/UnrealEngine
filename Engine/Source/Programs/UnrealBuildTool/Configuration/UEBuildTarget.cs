@@ -1537,6 +1537,18 @@ namespace UnrealBuildTool
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidatePlugins(ILogger logger)
 		{
+			// Warn for plugin names listed in both Disable and Enable debug-info sets.
+			// Done here (not in per-plugin ValidatePlugin) because monolithic targets
+			// can have empty BuildPlugins — plugins are linked as static modules — yet
+			// still carry overlapping names in the rules sets that the user intended.
+			foreach (string pluginName in Rules.DisableDebugInfoPlugins)
+			{
+				if (Rules.EnableDebugInfoPlugins.Contains(pluginName))
+				{
+					logger.LogWarning("Plugin '{PluginName}' is listed in both DisableDebugInfoPlugins and EnableDebugInfoPlugins. Enable takes precedence, but you should remove it from one of them.", pluginName);
+				}
+			}
+
 			if (BuildPlugins == null)
 			{
 				return false;
@@ -1584,12 +1596,23 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Validates all plugins
+		/// Validates all modules
 		/// </summary>
 		/// <param name="logger"></param>
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidateModules(ILogger logger)
 		{
+			// Warn for module names listed in both Disable and Enable debug-info sets.
+			// Done here (not in per-module ValidateModule) so the check also catches names
+			// the user listed that don't correspond to any compiled module in this target.
+			foreach (string moduleName in Rules.DisableDebugInfoModules)
+			{
+				if (Rules.EnableDebugInfoModules.Contains(moduleName))
+				{
+					logger.LogWarning("Module '{ModuleName}' is listed in both DisableDebugInfoModules and EnableDebugInfoModules. Enable takes precedence, but you should remove it from one of them.", moduleName);
+				}
+			}
+
 			int errorCount = 0;
 			CaptureLogger[] captureLoggers = new CaptureLogger[Modules.Count];
 			Parallel.ForEach(Modules.Values.OrderBy(x => x.Name), (module, _, index) =>

@@ -2090,6 +2090,18 @@ namespace UnrealBuildTool
 		public HashSet<string> DisableDebugInfoPlugins { get; } = [];
 
 		/// <summary>
+		/// Modules that should have debug info enabled
+		/// </summary>
+		[CommandLine("-EnableDebugInfoModules=", ListSeparator = '+')]
+		public HashSet<string> EnableDebugInfoModules { get; } = [];
+
+		/// <summary>
+		/// Plugins that should have debug info enabled
+		/// </summary>
+		[CommandLine("-EnableDebugInfoPlugins=", ListSeparator = '+')]
+		public HashSet<string> EnableDebugInfoPlugins { get; } = [];
+
+		/// <summary>
 		/// True if only debug line number tables should be emitted in debug information for compilers that support doing so. Overrides TargetRules.DebugInfo
 		/// See https://clang.llvm.org/docs/UsersManual.html#cmdoption-gline-tables-only for more information
 		/// </summary>
