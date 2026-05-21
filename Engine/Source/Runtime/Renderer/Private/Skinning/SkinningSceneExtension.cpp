@@ -1877,14 +1877,14 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
-void FSkinningSceneExtension::FUpdater::PerformSkinning(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
+void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
 	if (!SceneData->IsEnabled())
 	{
 		return;
 	}
 
-	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PerformSkinning, FColor::Silver);
+	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PostGPUSceneUpdate, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
 	// Wait on dependent tasks before iterating UnbatchedInstancedHeaderDataIndices.
@@ -2014,13 +2014,6 @@ void FSkinningSceneExtension::FUpdater::PerformSkinning(FRDGBuilder& GraphBuilde
 			FIntVector(NumElementGroups, NumCopies, 1)
 		);
 	}
-
-	if (CurrentTime)
-	{
-		SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime);
-	}
-
-	SceneData->ResolveAttachments(GraphBuilder);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2031,6 +2024,8 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	FSkinningSceneParameters Parameters;
 	const bool bUpdateStats = false;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
+	SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time);
+	SceneData->ResolveAttachments(GraphBuilder);
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 }
 

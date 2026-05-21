@@ -6819,11 +6819,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
-	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
-	{
-		SkinningUpdater->PerformSkinning(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
-	}
-
 	AddStaticMeshesTask.Wait();
 
 	if (bNeedPathTracedInvalidation)

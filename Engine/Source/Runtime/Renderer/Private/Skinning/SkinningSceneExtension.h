@@ -37,8 +37,7 @@ public:
 		virtual void End();
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-
-		void PerformSkinning(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
+		virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
 
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
