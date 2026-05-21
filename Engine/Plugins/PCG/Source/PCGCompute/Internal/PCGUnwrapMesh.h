@@ -7,6 +7,7 @@
 #include "Math/IntPoint.h"
 
 class FRDGBuilder;
+struct FStaticMeshLODResources;
 
 namespace PCGUnwrapMesh
 {
@@ -35,7 +36,12 @@ namespace PCGUnwrapMesh
 		bool bFullPrecisionUVs = true;
 		EMeshAttribute Attribute = EMeshAttribute::LocalPosition;
 		FIntPoint Resolution = FIntPoint::ZeroValue;
+
+		PCGCOMPUTE_API void InitFromLOD(const FStaticMeshLODResources& LOD);
 	};
+
+	/** Check params are valid for rendering and log errors if not. */
+	PCGCOMPUTE_API bool ValidateParams(const FUnwrapParams& Params);
 
 	/**
 	 * Adds an RDG raster pass that draws the input mesh into OutputTexture, with triangles placed in UV space

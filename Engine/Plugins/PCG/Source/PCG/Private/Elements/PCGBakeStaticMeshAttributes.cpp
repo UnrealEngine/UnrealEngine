@@ -61,6 +61,21 @@ FPCGElementPtr UPCGBakeStaticMeshAttributesSettings::CreateElement() const
 	return MakeShared<FPCGBakeStaticMeshAttributesElement>();
 }
 
+FPCGBakeStaticMeshAttributesContext::~FPCGBakeStaticMeshAttributesContext()
+{
+	if (bPinnedLOD0)
+	{
+		if (UStaticMesh* Mesh = LoadedMesh.Get())
+		{
+			// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
+			if (Mesh->bForceMiplevelsToBeResident)
+			{
+				Mesh->bForceMiplevelsToBeResident = bPrevForceMipsResident;
+			}
+		}
+	}
+}
+
 void FPCGBakeStaticMeshAttributesContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(LoadedMesh);
@@ -106,6 +121,21 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 		return true;
 	}
 
+	auto SleepUntilNextFrame = [Context]()
+	{
+		Context->bIsPaused = true;
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
+		{
+			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+			{
+				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+				{
+					ContextPtr->bIsPaused = false;
+				}
+			}
+		});
+	};
+
 	// Resolve the mesh and build the render target.
 	if (!Context->LoadedMesh)
 	{
@@ -116,10 +146,31 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 			return true;
 		}
 
+		// Pin LOD0 resident on the streamer. Saved value is restored on the success/output-emit path below.
+		if (!Context->bPinnedLOD0)
+		{
+			Context->bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
+			Mesh->bForceMiplevelsToBeResident = true;
+			Context->bPinnedLOD0 = true;
+		}
+
 		if (Mesh->HasPendingInitOrStreaming())
 		{
-			// GPU resources still initializing or streaming; try again next tick.
+			UE_LOGF(LogPCG, Verbose, "PCGBakeStaticMeshAttributes: mesh '%ls' has pending init or streaming; deferring", *Mesh->GetName());
+			SleepUntilNextFrame();
 			return false;
+		}
+
+		// HasPendingInitOrStreaming returning false does not guarantee LOD0 is resident. With LOD0 pinned above, GetCurrentFirstLODIdx will converge to 0 once the streamer satisfies the request. Defer until then.
+		if (const FStaticMeshRenderData* RD = Mesh->GetRenderData())
+		{
+			const int32 CurrentFirstLOD = RD->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
+			if (CurrentFirstLOD != 0)
+			{
+				UE_LOGF(LogPCG, Verbose, "PCGBakeStaticMeshAttributes: LOD0 not resident yet for mesh '%ls' (CurrentFirstLOD=%d); deferring", *Mesh->GetName(), CurrentFirstLOD);
+				SleepUntilNextFrame();
+				return false;
+			}
 		}
 
 		Context->LoadedMesh = Mesh;
@@ -150,6 +201,14 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Context->LoadedMesh->GetFName()), NumTexCoords, Settings->BakeParams.UVChannelIndex), Context);
 			return true;
 		}
+
+		// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes. BuffersSize is the
+		// CPU-known total of vertex+index buffer sizes; zero means buffers aren't actually loaded for this LOD.
+		if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
+		{
+			UE_LOG(LogPCG, Error, TEXT("Static mesh '%s' LOD0 buffers are not resident (NumVerts=%d, BuffersSize=%d). Likely streamed-out or stripped."), *Context->LoadedMesh->GetName(), LOD.GetNumVertices(), LOD.BuffersSize);
+			return true;
+		}
 	}
 
 	if (!Context->RenderTarget)
@@ -178,34 +237,26 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 
 	if (!Context->bEnqueuedRenderCommand)
 	{
-		// Snapshot everything we need from the game thread so the render lambda doesn't touch UObjects.
-		const FStaticMeshLODResources& LOD = Context->LoadedMesh->GetRenderData()->LODResources[0];
+		// Hold the LOD by ref-count across the GT->RT hop. FStaticMeshLODResources inherits FQueryableRefCountedObject, so the LOD survives even if the streamer evicts/replaces it before the render command runs.
+		const FStaticMeshRenderData* RenderData = Context->LoadedMesh->GetRenderData();
+		if (!RenderData || RenderData->LODResources.IsEmpty())
+		{
+			return true;
+		}
+		TRefCountPtr<const FStaticMeshLODResources> LODRef(&RenderData->LODResources[0]);
 
 		PCGUnwrapMesh::FUnwrapParams UnwrapParams;
-		UnwrapParams.PositionBufferRHI = LOD.VertexBuffers.PositionVertexBuffer.VertexBufferRHI;
-		UnwrapParams.TexCoordBufferRHI = LOD.VertexBuffers.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI;
-		UnwrapParams.IndexBufferRHI = LOD.IndexBuffer.IndexBufferRHI;
-		UnwrapParams.NumVerts = LOD.GetNumVertices();
-		UnwrapParams.NumTris = LOD.GetNumTriangles();
-		UnwrapParams.NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
 		UnwrapParams.UVChannelIndex = Settings->BakeParams.UVChannelIndex;
-		UnwrapParams.bFullPrecisionUVs = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
 		UnwrapParams.Attribute = static_cast<PCGUnwrapMesh::EMeshAttribute>(Settings->BakeParams.Attribute);
 		UnwrapParams.Resolution = Settings->BakeParams.Resolution;
 
 		// The coverage mask must remain crisp so it can be used as a sample-acceptance signal, other attributes can apply padding.
 		const int32 PaddingIterations = (Settings->BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->BakeParams.Padding;
 
-		if (!UnwrapParams.PositionBufferRHI || !UnwrapParams.TexCoordBufferRHI || !UnwrapParams.IndexBufferRHI)
-		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoBuffers", "Static mesh '{0}' buffers are not resident on the GPU."), FText::FromName(Context->LoadedMesh->GetFName())), Context);
-			return true;
-		}
-
 		Context->bIsPaused = true;
 
 		ENQUEUE_RENDER_COMMAND(PCGBakeStaticMeshAttributes)(
-			[ContextHandle = Context->GetOrCreateHandle(), UnwrapParams, PaddingIterations](FRHICommandListImmediate& RHICmdList)
+			[ContextHandle = Context->GetOrCreateHandle(), UnwrapParams, LODRef = MoveTemp(LODRef), PaddingIterations](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				FPCGContext::FSharedContext<FPCGBakeStaticMeshAttributesContext> SharedContext(ContextHandle);
 				FPCGBakeStaticMeshAttributesContext* LocalContext = SharedContext.Get();
@@ -218,6 +269,14 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 				{
 					LocalContext->bIsPaused = false;
 				};
+
+				check(LODRef);
+				UnwrapParams.InitFromLOD(*LODRef);
+
+				if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))
+				{
+					return;
+				}
 
 				UTextureRenderTarget2D* RenderTarget = LocalContext->RenderTarget;
 				FTextureRenderTargetResource* RTResource = RenderTarget ? RenderTarget->GetRenderTargetResource() : nullptr;
@@ -241,6 +300,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 			});
 
 		Context->bEnqueuedRenderCommand = true;
+
 		return false;
 	}
 
