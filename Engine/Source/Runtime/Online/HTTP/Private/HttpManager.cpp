@@ -47,23 +47,10 @@ TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse(
 	ECVF_SaveForNextBoot
 );
 
-TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread(
-	TEXT("http.RemoveRequestUsingHttpThreadPolicyOnHttpThread"),
-	true,
-	TEXT("When enabled, if http request use CompleteOnHttpThread, once complete it will be removed from http manager on http thread"),
-	ECVF_SaveForNextBoot
-);
-
 TAutoConsoleVariable<bool> CVarHttpSkipShutdownFlush(
 	TEXT("http.SkipShutdownFlush"),
 	false,
 	TEXT("When enabled, shutdown does not call flush to avoid waiting past allowed shutdown timing")
-);
-
-TAutoConsoleVariable<bool> CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled(
-	TEXT("http.FlushTriggerFatalLogDuringCompleteDelegateEnabled"),
-	true,
-	TEXT("When enabled, trigger fatal log if flush during http complete delegate")
 );
 
 // FHttpManager
@@ -367,7 +354,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 
 	if (IsCurrentThreadCompletingRequest())
 	{
-		UE_CLOGFMT(CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled.GetValueOnAnyThread(), LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
+		UE_LOGFMT(LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
 		return;
 	}
 
@@ -528,14 +515,13 @@ bool FHttpManager::Tick(float DeltaSeconds)
 		{
 			FHttpRequestRef CompletedRequestRef = CompletedRequest->AsShared();
 
-			if (!CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread() || CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
-			{
-				FScopeLock ScopeLock(&RequestLock);
-				Requests.Remove(CompletedRequestRef);
-			}
-
 			if (CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
 			{
+				{
+					FScopeLock ScopeLock(&RequestLock);
+					Requests.Remove(CompletedRequestRef);
+				}
+
 				MarkCurrentThreadCompletingRequest(true);
 				CompletedRequest->FinishRequest();
 				// Can't move BroadcastHttpRequestCompleted to CompletedRequest->FinishRequest because 

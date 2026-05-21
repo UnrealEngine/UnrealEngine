@@ -7,7 +7,6 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/LowLevelMemTracker.h"
-#include "Math/RandomStream.h"
 #include "HttpModule.h"
 #include "Http.h"
 #include "HttpManager.h"
@@ -17,13 +16,6 @@
 #include "Misc/CoreDelegates.h"
 
 LLM_DEFINE_TAG(HTTP);
-
-TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringWillRetryDelegate(
-	TEXT("http.CancelSupportDuringWillRetryDelegate"),
-	true,
-	TEXT("When enabled, http request can be cancelled during WillRetry delegate."),
-	ECVF_SaveForNextBoot
-);
 
 TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled(
 	TEXT("http.CancelSupportDuringBackOffEnabled"),
@@ -303,8 +295,7 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 					OnRequestWillRetry().ExecuteIfBound(HttpRetryRequestEntry.Request, GetResponse(), LockoutPeriod);
 				}
 
-				if (CVarHttpCancelSupportDuringWillRetryDelegate.GetValueOnAnyThread() &&
-					RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled) // In case CancelRequest get called during OnRequestWillRetry callback
+				if (RetryStatus == FHttpRetrySystem::FRequest::EStatus::Cancelled)
 				{
 					TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe> RequestCommon = StaticCastSharedRef<FHttpRequestCommon>(HttpRequest);
 					RequestCommon->SetFailureReason(EHttpFailureReason::Cancelled);
@@ -654,8 +645,6 @@ float FHttpRetrySystem::FManager::GetLockoutPeriodSeconds(const FHttpRetryReques
 
 	return LockoutPeriod;
 }
-
-static FRandomStream TempRandomStream(4435261);
 
 FHttpRetrySystem::FManager::FHttpRetryRequestEntry::FHttpRetryRequestEntry(TSharedRef<FHttpRetrySystem::FRequest, ESPMode::ThreadSafe>& InRequest)
 	: CurrentRetryCount(0)

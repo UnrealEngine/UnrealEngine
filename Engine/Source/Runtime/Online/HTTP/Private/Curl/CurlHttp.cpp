@@ -37,20 +37,6 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 
 extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
-TAutoConsoleVariable<bool> CVarHttpCurlResetRequestCompletedOnRetryEnabled(
-	TEXT("http.CurlResetRequestCompletedOnRetryEnabled"),
-	true,
-	TEXT("When enabled, bCurlRequestCompleted is reset to false in ClearInCaseOfRetry so the request can be reused for retrying."),
-	ECVF_SaveForNextBoot
-);
-
-TAutoConsoleVariable<bool> CVarHttpCurlDeferEasyHandleLifetime(
-	TEXT("http.CurlDeferEasyHandleLifetime"),
-	true,
-	TEXT("When enabled, the curl easy handle is created in SetupRequest and destroyed in CleanupRequest rather than in the constructor/destructor. This prevents the handle from outliving the curl library during shutdown."),
-	ECVF_SaveForNextBoot
-);
-
 TAutoConsoleVariable<bool> CVarHttpCurlDebugCallbackSkipDataEventsEnabled(
 	TEXT("http.CurlDebugCallbackSkipDataEventsEnabled"),
 	true,
@@ -119,12 +105,6 @@ FCurlHttpRequest::FCurlHttpRequest()
 {
 	InfoMessageCache.AddDefaulted(NumberOfInfoMessagesToCache);
 
-	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
-		InitEasyHandle();
-	}
-
 	// Add default headers
 	const TMap<FString, FString>& DefaultHeaders = FHttpModule::Get().GetDefaultHeaders();
 	for (TMap<FString, FString>::TConstIterator It(DefaultHeaders); It; ++It)
@@ -137,10 +117,6 @@ FCurlHttpRequest::FCurlHttpRequest()
 
 FCurlHttpRequest::~FCurlHttpRequest()
 {
-	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		DestroyEasyHandle();
-	}
 }
 
 bool FCurlHttpRequest::InitEasyHandle()
@@ -891,14 +867,11 @@ bool FCurlHttpRequest::SetupRequest()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest);
 
-	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
+	checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
 
-		if (!InitEasyHandle())
-		{
-			return false;
-		}
+	if (!InitEasyHandle())
+	{
+		return false;
 	}
 
 	check(EasyHandle);
@@ -1185,10 +1158,7 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 	LastReportedBytesRead = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
-	if (CVarHttpCurlResetRequestCompletedOnRetryEnabled.GetValueOnAnyThread())
-	{
-		bCurlRequestCompleted = false;
-	}
+	bCurlRequestCompleted = false;
 
 	// Clear the info cache log so we don't output messages from previous requests when reusing/retrying a request
 	{
@@ -1396,10 +1366,7 @@ void FCurlHttpRequest::CleanupRequest()
 {
 	CloseRequestPayloadDefaultImpl();
 
-	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
-	{
-		DestroyEasyHandle();
-	}
+	DestroyEasyHandle();
 }
 
 FHttpResponsePtr FCurlHttpRequest::CreateResponse()

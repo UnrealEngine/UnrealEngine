@@ -34,13 +34,6 @@ TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds(
 	TEXT("If http request waited more than this duration in the queue, output a warning before starting")
 );
 
-TAutoConsoleVariable<bool> CVarHttpRequestPriorityEnabled(
-	TEXT("http.RequestPriorityEnabled"),
-	true,
-	TEXT("Whether to enable http request priority in the queue when max requests limit reached."),
-	ECVF_SaveForNextBoot
-);
-
 TAutoConsoleVariable<bool> CVarHttpCsvRegions(
 	TEXT("http.csvRegions"),
 	false,
@@ -76,8 +69,6 @@ static void CsvRegion(const FHttpRequestCommon* Request, bool bBegin)
 	}
 #endif
 }
-
-extern TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread;
 
 // Thread priority cvar (settable at runtime)
 // We declare these explicitly rather than just casting the cvar in case the enum changes in future
@@ -323,16 +314,13 @@ void FHttpThreadBase::InsertToRateLimitedRequestsAccordingToPriority(FHttpReques
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpThreadBase_InsertToRateLimitedRequestsAccordingToPriority);
 
-	if (CVarHttpRequestPriorityEnabled.GetValueOnAnyThread())
+	for (int32 i = 0; i < RateLimitedThreadedRequests.Num(); ++i)
 	{
-		for (int32 i = 0; i < RateLimitedThreadedRequests.Num(); ++i)
+		FHttpRequestCommon* ExistingRequest = RateLimitedThreadedRequests[i];
+		if (ExistingRequest->GetPriority() < Request->GetPriority())
 		{
-			FHttpRequestCommon* ExistingRequest = RateLimitedThreadedRequests[i];
-			if (ExistingRequest->GetPriority() < Request->GetPriority())
-			{
-				RateLimitedThreadedRequests.Insert(Request, i);
-				return;
-			}
+			RateLimitedThreadedRequests.Insert(Request, i);
+			return;
 		}
 	}
 
@@ -452,17 +440,14 @@ void FHttpThreadBase::FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequ
 			if (Request->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
 			{
 				FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
-				if (CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread())
-				{
-					HttpManager.RemoveRequest(RequestRef);
-				}
+				HttpManager.RemoveRequest(RequestRef);
 				HttpManager.MarkCurrentThreadCompletingRequest(true);
 				Request->FinishRequest();
 				HttpManager.BroadcastHttpRequestCompleted(RequestRef);
 				HttpManager.MarkCurrentThreadCompletingRequest(false);
 			}
 
-			if (!CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread() || RequestRef->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
+			if (RequestRef->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
 			{
 				CompletedThreadedRequests.Enqueue(Request);
 			}
