@@ -212,7 +212,7 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	/** Mesh-space accumulated offset for AccumulatedOffset mode; the rebase target after Delta and per-section offsets are applied. */
 	FTransform AnimSpaceAccumulatedTransform;
 	/** Initial root transform of this section evaluated in isolation at its start time.
-	 *  Used with AccumulatedOffset to compute the delta: Delta = Inv(InitialAnimRootTransform) * N_t */
+	 *  Used with AccumulatedOffset to compute the delta: Delta = N_t * Inv(InitialAnimRootTransform) */
 	FTransform InitialAnimRootTransform;
 	/** Bone-match-derived root offset. Applied as post-multiply in animation space
 	 *  so the matched bone aligns with the underlying pose at the match time. */

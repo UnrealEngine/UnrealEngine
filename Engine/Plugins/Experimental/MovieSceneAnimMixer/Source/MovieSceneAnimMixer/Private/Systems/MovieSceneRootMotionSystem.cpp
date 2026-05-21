@@ -349,7 +349,7 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 	// rebased result rather than the section-local delta.
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
 	{
-		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
+		FTransform Delta = RelativeTransform * InitialAnimRootTransform.Inverse();
 
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset)
 			&& !EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
