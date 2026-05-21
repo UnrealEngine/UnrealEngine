@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/SharedPointer.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Text/UTF8String.h"
 
 namespace uLang

@@ -22,10 +22,10 @@ Tick off as each item lands. Flip `- [ ]` to `- [x]` on submit.
   - [x] `TWeakSPtr`
   - [x] `TDirectedGraph` (+ its unit tests)
   - [x] `TOPtr` + `CObservedMix` + `ULANG_CHECK_OBSERVER_POINTERS`
-- [ ] **Phase 2** — Trivial mechanical renames
-  - [ ] `TKeyValuePair` / `TPair` → Core `TPair`
+- [x] **Phase 2** — Trivial mechanical renames
+  - [x] `TKeyValuePair` / `TPair` → Core `TPair`
   - [x] `TQueueG` → `TQueue`
-  - [ ] `TFunction` / `TUniqueFunction` / `TFunctionRef` → Core equivalents
+  - [x] `TFunction` / `TUniqueFunction` / `TFunctionRef` → Core equivalents
 - [ ] **Phase 3** — Core containers
   - [ ] `TMap` / `TMapG`
   - [ ] `TSet` / `TSetG`

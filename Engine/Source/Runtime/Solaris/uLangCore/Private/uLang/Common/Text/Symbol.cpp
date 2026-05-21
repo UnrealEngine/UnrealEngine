@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Common/Text/Symbol.h"
-#include "uLang/Common/Memory/ArenaAllocator.h"
 #include "uLang/Common/Misc/CRC.h"
 #include <cstddef>
 
@@ -11,8 +10,7 @@ namespace uLang
 const CSymbolTable::SEntry CSymbolTable::_EntryNull = { nullptr, SymbolId_Null, 0, false, {0} };
 
 CSymbolTable::CSymbolTable(uint32_t NumHashBuckets, uint32_t IdChunkShift)
-    : _Allocator(4096)
-    , _IdChunkShift(IdChunkShift)
+    : _IdChunkShift(IdChunkShift)
     , _HighestUsedId(SymbolId_Null)
 {
     ULANG_ASSERTF(CMath::IsPowerOf2(NumHashBuckets), "NumHashBuckets must be a power of 2!");
@@ -49,7 +47,7 @@ const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & T
     {
         return nullptr;
     }
-    SEntry * NewEntry = (SEntry *)_Allocator.Allocate(uint32_t(EntryTotalBytes));
+    SEntry * NewEntry = (SEntry *)_Allocator.PushBytes(EntryTotalBytes, alignof(SEntry));
     SymbolId NewId = ++_HighestUsedId;
     NewEntry->_ByteLength = ByteLength;
     NewEntry->_bIsGenerated = bIsGenerated;

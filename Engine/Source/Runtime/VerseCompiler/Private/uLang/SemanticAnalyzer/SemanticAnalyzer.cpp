@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/MemStack.h"
+#include "Templates/Function.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
 #include "Desugarer.h"
 #include "uLang/Common/Algo/AnyOf.h"
@@ -7,7 +9,6 @@
 #include "uLang/Common/Algo/Find.h"
 #include "uLang/Common/Algo/FindIf.h"
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/UniquePointer.h"
@@ -556,9 +557,7 @@ public:
         , _Symbol_generator(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Generator)))
         , _TaskName(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Task)))
         , _InnateMacros(InProgram)
-
-        // If this changes, it also needs to be updated in VplIdeServer_Impl::AddFunctionSignatureOptions
-        , _DeferredTaskAllocator(8192)
+        , _DeferredTaskAllocator(FMemStackBase::EPageSize::Large)
     {
         auto AddReserved = [this, &InProgram](const char* NameCStr)
             {
@@ -21185,7 +21184,7 @@ private:
         }
         else
         {
-            SDeferredTask* Task = (SDeferredTask*)_DeferredTaskAllocator.Allocate(sizeof(SDeferredTask));
+            SDeferredTask* Task = (SDeferredTask*)_DeferredTaskAllocator.PushBytes(sizeof(SDeferredTask), alignof(SDeferredTask));
             new(Task) SDeferredTask;
             Task->NextTask = nullptr;
             if (_DeferredTasks[Pri]._Tail)
@@ -21581,7 +21580,7 @@ private:
     };
 
     SDeferredTaskList _DeferredTasks[Deferred__Num]; // Singly linked lists of tasks
-    CArenaAllocator _DeferredTaskAllocator; // Fast allocator for tasks
+    FMemStackBase _DeferredTaskAllocator;
 
     // Extra information for `CFunction` needed during semantic analysis
     struct SFunctionVertex

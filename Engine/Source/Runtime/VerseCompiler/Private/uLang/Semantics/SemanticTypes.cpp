@@ -2,6 +2,7 @@
 
 #include "uLang/Semantics/SemanticTypes.h"
 
+#include "Templates/Tuple.h"
 #include "uLang/Common/Algo/AllOf.h"
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Common/Algo/Cases.h"
@@ -11,6 +12,7 @@
 #include "uLang/Common/Containers/ValueRange.h"
 #include "uLang/Common/Misc/MathUtils.h"
 #include "uLang/Common/Templates/References.h"
+#include "uLang/Common/Templates/Invoke.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
@@ -2781,12 +2783,12 @@ namespace {
             for (const CFlowType* PositiveFlowType1 : NegativeFlowType1->FlowEdges())
             {
                 auto Last = PositiveTypes.end();
-                auto I = FindIf(PositiveTypes.begin(), Last, [=](auto&& Arg) { return Arg.First == PositiveFlowType1; });
+                auto I = FindIf(PositiveTypes.begin(), Last, [=](auto&& Arg) { return Arg.template Get<0>() == PositiveFlowType1; });
                 if (I == Last)
                 {
                     continue;
                 }
-                const CTypeBase* PositiveType2 = I->Second;
+                const CTypeBase* PositiveType2 = I->template Get<1>();
                 if (!Admissable(*NegativeType2, *PositiveType2, UploadedAtFnVersion))
                 {
                     return false;
@@ -3041,12 +3043,12 @@ namespace {
             for (const CFlowType* PositiveFlowType2 : NegativeFlowType2->FlowEdges())
             {
                 auto Last = PositiveType2NegativeType1.end();
-                auto I = FindIf(PositiveType2NegativeType1.begin(), Last, [=](auto&& Arg) { return Arg.First == PositiveFlowType2; });
+                auto I = FindIf(PositiveType2NegativeType1.begin(), Last, [=](auto&& Arg) { return Arg.template Get<0>() == PositiveFlowType2; });
                 if (I == Last)
                 {
                     continue;
                 }
-                const CTypeBase* NegativeType1 = I->Second;
+                const CTypeBase* NegativeType1 = I->Get<1>();
                 if (!Subsumes(
                     *PositiveType1, ETypePolarity::Positive, PositiveType1NegativeType1,
                     *NegativeType1, ETypePolarity::Negative, PositiveType1NegativeType1,
@@ -4946,7 +4948,7 @@ static void ForEachTypeRecursiveImpl(
     {
         return;
     }
-    if (Visited.Contains(TPair{Type, TypePolarity}))
+    if (Visited.Contains(TPair<const CTypeBase*, ETypePolarity>(Type, TypePolarity)))
     {
         return;
     }

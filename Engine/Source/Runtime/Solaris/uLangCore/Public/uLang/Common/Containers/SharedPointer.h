@@ -4,7 +4,6 @@
 
 #include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Templates/References.h"
 

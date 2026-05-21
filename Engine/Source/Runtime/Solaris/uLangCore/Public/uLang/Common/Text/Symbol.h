@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "Misc/MemStack.h"
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Containers/HashTraits.h"
 #include "uLang/Common/Containers/SharedPointer.h" // For CSharedMix
-#include "uLang/Common/Memory/ArenaAllocator.h"
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/UTF8String.h"
 
@@ -85,7 +85,7 @@ private:
     void operator = (CSymbolTable&&) = delete;
 
     TArray<SEntry*>  _HashBuckets;    ///< The heads of the lists of each string hash bucket
-    CArenaAllocator  _Allocator;      ///< For allocating entries
+    FMemStackBase    _Allocator;      ///< For allocating entries
     TArray<SEntry**> _IdLookupTable;  ///< Array of chunks for lookup by id
     uint32_t         _IdChunkShift;   ///< 2^_IdLookupChunkShift pointers are stored per chunk
     SymbolId         _HighestUsedId;  ///< Highest id used so far in this table

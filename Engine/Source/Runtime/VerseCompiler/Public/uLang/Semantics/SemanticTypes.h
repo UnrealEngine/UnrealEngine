@@ -3,9 +3,10 @@
 
 #pragma once
 
+#include "Templates/Tuple.h"
+#include "Templates/Function.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Containers/RangeView.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Containers/UniquePointerArray.h"
@@ -1637,18 +1638,6 @@ struct CTypeBase::CUniqueFunctionTypeWithPointeeEquality final
     
 private:
     TUPtr<CFunctionType> Payload;
-};
-
-template <typename T, typename U>
-struct TPair
-{
-    T First;
-    U Second;
-
-    friend bool operator==(const TPair& Left, const TPair& Right)
-    {
-        return Left.First == Right.First && Left.Second == Right.Second;
-    }
 };
 
 struct STypeVariablePolarity

@@ -3,10 +3,10 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Containers/SharedPointer.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/CaptureScope.h"

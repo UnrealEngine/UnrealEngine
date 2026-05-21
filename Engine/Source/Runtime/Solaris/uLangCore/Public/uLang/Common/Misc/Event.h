@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Containers/Array.h"
+
+#include <type_traits>
 
 namespace uLang
 {
@@ -27,11 +29,11 @@ namespace uLang
     class TEventRegistrar
     {
     public:
-        using FunctionType = uLang::TFunction<void(ParamTypes...)>;
+        using FunctionType = ::TFunction<void(ParamTypes...)>;
         using SubscriberId = EventSubscriberId;
 
         template <typename FunctorType>
-        requires (!TIsTFunction<typename TDecay<FunctorType>::Type>::Value && Private::TFuncCanBindToFunctor<void(ParamTypes...), FunctorType>::Value)
+        requires (!TIsTFunction<typename TDecay<FunctorType>::Type>::Value && std::is_invocable_v<FunctorType, ParamTypes...>)
         SubscriberId Subscribe(FunctorType&& InFunc)
         {
             _Listeners.Emplace(SRegisteredListener{ _NextId, FunctionType(InFunc) });

@@ -4,7 +4,6 @@
 
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/IFileSystem.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Diagnostics/Glitch.h"
 #include "uLang/JSON/JSON.h"
 
