@@ -2869,6 +2869,26 @@ void SSequencer::UpdateLayoutTree()
 
 					bAnyChanged = true;
 				}
+
+				// If this row also owns a separate nested track (different from its parent track),
+				// apply the same mute/solo state to that nested track's local eval flag. Without this,
+				// the nested track's sections continue to evaluate when the row is collapsed, because
+				// the section outliner models that normally inherit the mute state only exist when the
+				// row is expanded.
+				TViewModelPtr<ITrackExtension> TrackExtension = TrackRowNode.ImplicitCast();
+				if (TrackExtension)
+				{
+					UMovieSceneTrack* NestedTrack = TrackExtension->GetTrack();
+					if (IsValid(NestedTrack) && NestedTrack != Track)
+					{
+						if (bLocalEvalDisabled != NestedTrack->IsLocalEvalDisabled())
+						{
+							NestedTrack->MarkAsChanged();
+							NestedTrack->SetLocalEvalDisabled(bLocalEvalDisabled);
+							bAnyChanged = true;
+						}
+					}
+				}
 			}
 
 			// Pass 3: Section owners that are not tracks or track rows (e.g. FSectionOutlinerModel, FDecorationOutlinerModel).
