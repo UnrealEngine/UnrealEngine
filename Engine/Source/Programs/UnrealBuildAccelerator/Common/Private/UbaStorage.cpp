@@ -1774,8 +1774,10 @@ namespace uba
 		CasEntry& casEntry = it->second;
 		lookupLock.Leave();
 		CasEntryWriteLock casEntryLock(casEntry);
-		UBA_ASSERT(casEntry.verified && casEntry.exists);
-		UBA_ASSERT(casEntry.refCount < 65534);
+		UBA_ASSERTF(casEntry.refCount < 65534, TC("CasEntry %s ref count wraparound?"), CasKeyString(casKey).data);
+		bool isOk = casEntry.verified && casEntry.exists;
+		if (!isOk)
+			return false;
 		++casEntry.refCount;
 		return true;
 	}

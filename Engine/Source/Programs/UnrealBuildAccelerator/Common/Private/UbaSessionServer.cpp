@@ -1525,7 +1525,9 @@ namespace uba
 
 			// We need to transfer ref count to this list
 			// and release the one inside StorageServer
-			m_storage.AddRef(casKey);
+			if (!m_storage.AddRef(casKey))
+				return m_logger.Error(TC("Failed to add ref count to memory caskey %s (%s)"), CasKeyString(casKey).str, destination.data);
+
 			m_storage.SkipWrite(casKey, clientId);
 
 			SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
@@ -1618,7 +1620,13 @@ namespace uba
 			return false;
 		}
 
-		m_storage.AddRef(res.casKey);
+		if (!m_storage.AddRef(res.casKey))
+		{
+			m_logger.Info(TC("Failed to add ref count to caskey %s (%s)"), CasKeyString(casKey).str, file.destination.c_str());
+			success = false;
+			return true;
+		}
+
 		file.casRefcounted = true;
 
 		auto& process = *(RemoteProcess*)h.m_process;
