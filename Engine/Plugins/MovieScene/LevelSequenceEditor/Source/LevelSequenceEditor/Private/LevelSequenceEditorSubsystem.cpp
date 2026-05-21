@@ -2714,9 +2714,11 @@ void ULevelSequenceEditorSubsystem::PopulateQuickBindSubMenu(FMenuBuilder& MenuB
 
 	TSharedRef<FMovieSceneDynamicBindingCustomization> BlueprintBindingCustomization = StaticCastSharedRef<FMovieSceneDynamicBindingCustomization>(FMovieSceneDynamicBindingCustomization::MakeInstance(Sequence->GetMovieScene(), BindingsToChange[0].BindingID, BindingsToChange[0].BindingIndex));
 
+	const TWeakPtr<ISequencer> WeakSequencer = Sequencer;
+
 	BlueprintBindingCustomization->PopulateQuickBindSubMenu(MenuBuilder,
 		Sequence,
-		FOnQuickBindActionSelected::CreateLambda([this, Sequencer, BindingsToChange, Sequence, bConvert, OnBindingChanged, CustomBindingType]
+		FOnQuickBindActionSelected::CreateLambda([this, WeakSequencer, BindingsToChange, Sequence, bConvert, OnBindingChanged, CustomBindingType]
 		(
 			const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction,
 			ESelectInfo::Type InSelectionType,
@@ -2724,17 +2726,24 @@ void ULevelSequenceEditorSubsystem::PopulateQuickBindSubMenu(FMenuBuilder& MenuB
 			FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition
 			)
 			{
+				const TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin();
+				if (!PinnedSequencer)
+				{
+					return;
+				}
+
 				if (!SelectedAction.IsEmpty())
 				{
+					const TSharedRef<ISequencer> SequencerRef = PinnedSequencer.ToSharedRef();
 					// Change or convert the binding
-					ChangeBindingTypes(Sequencer, BindingsToChange, [Sequencer, Sequence, bConvert, OnBindingChanged, CustomBindingType, &SelectedAction, InSelectionType, Blueprint, EndpointDefinition](FGuid BindingID, int32 BindingIndex)
+					ChangeBindingTypes(SequencerRef, BindingsToChange, [SequencerRef, Sequence, bConvert, OnBindingChanged, CustomBindingType, &SelectedAction, InSelectionType, Blueprint, EndpointDefinition](FGuid BindingID, int32 BindingIndex)
 						{
 							FMovieScenePossessable* NewPossessable = nullptr;
 							if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
 							{
 								if (bConvert)
 								{
-									NewPossessable = FSequencerUtilities::ConvertToCustomBinding(Sequencer, BindingID, CustomBindingType, BindingIndex);
+									NewPossessable = FSequencerUtilities::ConvertToCustomBinding(SequencerRef, BindingID, CustomBindingType, BindingIndex);
 								}
 								else
 								{
@@ -2779,6 +2788,8 @@ void ULevelSequenceEditorSubsystem::FillBindingClassSubMenu(FMenuBuilder& MenuBu
 		return;
 	}
 
+	const TWeakPtr<ISequencer> WeakSequencer = Sequencer;
+
 	// If we allow creating binding classes from this replaceable actor binding...
 	if (MovieScene->IsCustomBindingClassAllowed(UMovieSceneReplaceableActorBinding_BPBase::StaticClass()))
 	{
@@ -2787,8 +2798,15 @@ void ULevelSequenceEditorSubsystem::FillBindingClassSubMenu(FMenuBuilder& MenuBu
 			LOCTEXT("CreateNewCustomBindingClass", "Create new Replaceable Binding Class"),
 			LOCTEXT("CreateNewCustomBindingClassTooltip", "Creates a new replaceable binding blueprint class"),
 			UMovieSceneReplaceableActorBinding_BPBase::StaticClass()->GetDefaultObject<UMovieSceneReplaceableActorBinding_BPBase>()->GetBindingTrackCustomIconOverlay(),
-			FUIAction(FExecuteAction::CreateLambda([this, Sequencer, Sequence, bConvert, BindingsToChange, OnBindingsChanged]()
+			FUIAction(FExecuteAction::CreateLambda([this, WeakSequencer, Sequence, bConvert, BindingsToChange, OnBindingsChanged]()
 				{
+					const TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin();
+					if (!PinnedSequencer)
+					{
+						return;
+					}
+					const TSharedRef<ISequencer> SequencerRef = PinnedSequencer.ToSharedRef();
+
 					FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
 
 					FString NewBindingPath = Sequence->GetPathName();
@@ -2813,14 +2831,14 @@ void ULevelSequenceEditorSubsystem::FillBindingClassSubMenu(FMenuBuilder& MenuBu
 						FKismetEditorUtilities::CompileBlueprint(Blueprint);
 
 						// Change or convert the binding
-						ChangeBindingTypes(Sequencer, BindingsToChange, [Blueprint, Sequencer, Sequence, bConvert, OnBindingsChanged](FGuid BindingID, int32 BindingIndex)
+						ChangeBindingTypes(SequencerRef, BindingsToChange, [Blueprint, SequencerRef, Sequence, bConvert, OnBindingsChanged](FGuid BindingID, int32 BindingIndex)
 							{
 								FMovieScenePossessable* NewPossessable = nullptr;
 								if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
 								{
 									if (bConvert)
 									{
-										NewPossessable = FSequencerUtilities::ConvertToCustomBinding(Sequencer, BindingID, TSubclassOf<UMovieSceneCustomBinding>(Blueprint->GeneratedClass), BindingIndex);
+										NewPossessable = FSequencerUtilities::ConvertToCustomBinding(SequencerRef, BindingID, TSubclassOf<UMovieSceneCustomBinding>(Blueprint->GeneratedClass), BindingIndex);
 									}
 									else
 									{
@@ -2836,7 +2854,7 @@ void ULevelSequenceEditorSubsystem::FillBindingClassSubMenu(FMenuBuilder& MenuBu
 
 
 						FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewGraph);
-						Sequencer->RefreshSupportedCustomBindingTypes();
+						SequencerRef->RefreshSupportedCustomBindingTypes();
 					}
 				}
 		)));
@@ -2871,17 +2889,24 @@ void ULevelSequenceEditorSubsystem::FillBindingClassSubMenu(FMenuBuilder& MenuBu
 			Options.ClassFilters.Add(BindingClassFilter.ToSharedRef());
 
 			MenuBuilder.AddWidget(FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateClassViewer(Options,
-				FOnClassPicked::CreateLambda([this, Sequencer, Sequence, bConvert, BindingsToChange, OnBindingsChanged](UClass* Class)
+				FOnClassPicked::CreateLambda([this, WeakSequencer, Sequence, bConvert, BindingsToChange, OnBindingsChanged](UClass* Class)
 					{
+						const TSharedPtr<ISequencer> PinnedSequencer = WeakSequencer.Pin();
+						if (!PinnedSequencer)
+						{
+							return;
+						}
+						const TSharedRef<ISequencer> SequencerRef = PinnedSequencer.ToSharedRef();
+
 						// Change or convert the binding
-						ChangeBindingTypes(Sequencer, BindingsToChange, [Sequencer, Sequence, Class, bConvert, OnBindingsChanged](FGuid BindingID, int32 BindingIndex)
+						ChangeBindingTypes(SequencerRef, BindingsToChange, [SequencerRef, Sequence, Class, bConvert, OnBindingsChanged](FGuid BindingID, int32 BindingIndex)
 							{
 								FMovieScenePossessable* NewPossessable = nullptr;
 								if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
 								{
 									if (bConvert)
 									{
-										NewPossessable = FSequencerUtilities::ConvertToCustomBinding(Sequencer, BindingID, TSubclassOf<UMovieSceneCustomBinding>(Class), BindingIndex);
+										NewPossessable = FSequencerUtilities::ConvertToCustomBinding(SequencerRef, BindingID, TSubclassOf<UMovieSceneCustomBinding>(Class), BindingIndex);
 									}
 									else
 									{
