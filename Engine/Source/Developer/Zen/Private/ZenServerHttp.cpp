@@ -37,7 +37,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ZenSerialization.h"
 
-LLM_DEFINE_TAG(ZenDDC, NAME_None, TEXT("DDCBackend"));
+LLM_DEFINE_TAG(ZenDDC);
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenHttp, Log, All);
 
