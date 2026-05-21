@@ -248,10 +248,10 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 		}
 	}
 
-	Conversion |= ESpaceConversions::RigCompensation;
-
 	if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
 	{
+		Conversion |= ESpaceConversions::ComponentToActorRotation;
+
 		if (bRootComponentHasKeyedTransform)
 		{
 			Conversion |= ESpaceConversions::AnimationToWorld;
@@ -260,6 +260,10 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 		{
 			Conversion |= ESpaceConversions::TransformOriginToWorld;
 		}
+	}
+	else
+	{
+		Conversion |= ESpaceConversions::WorldSpaceComponentTransformCompensation;
 	}
 
 	if (Conversion != ESpaceConversions::None)
