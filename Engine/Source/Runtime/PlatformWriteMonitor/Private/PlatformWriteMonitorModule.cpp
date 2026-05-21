@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PlatformDiskWriteMonitorModule.h"
-#include "PlatformDiskWriteMonitorProvider.h"
+#include "PlatformWriteMonitorModule.h"
+#include "PlatformWriteMonitorProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
@@ -17,31 +17,31 @@
 #include "Stats/Stats.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
-DECLARE_STATS_GROUP(TEXT("PlatformDiskWriteMonitor"), STATGROUP_PlatformDiskWriteMonitor, STATCAT_Advanced);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Bytes Written (MiB)"),          STAT_DiskWriteBytesWrittenMiB,    STATGROUP_PlatformDiskWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Budget Remaining (MiB)"),       STAT_DiskWriteBudgetRemainingMiB, STATGROUP_PlatformDiskWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Count"),                    STAT_DiskWriteOpsCount,           STATGROUP_PlatformDiskWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Remaining"),                STAT_DiskWriteOpsRemaining,       STATGROUP_PlatformDiskWriteMonitor);
+DECLARE_STATS_GROUP(TEXT("PlatformWriteMonitor"), STATGROUP_PlatformWriteMonitor, STATCAT_Advanced);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Bytes Written (MiB)"),          STAT_DiskWriteBytesWrittenMiB,    STATGROUP_PlatformWriteMonitor);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Budget Remaining (MiB)"),       STAT_DiskWriteBudgetRemainingMiB, STATGROUP_PlatformWriteMonitor);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Count"),                    STAT_DiskWriteOpsCount,           STATGROUP_PlatformWriteMonitor);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Remaining"),                STAT_DiskWriteOpsRemaining,       STATGROUP_PlatformWriteMonitor);
 
-CSV_DEFINE_CATEGORY(PlatformDiskWriteMonitor, true);
-CSV_DEFINE_STAT(PlatformDiskWriteMonitor, BytesWrittenMiB);
-CSV_DEFINE_STAT(PlatformDiskWriteMonitor, BudgetRemainingMiB);
-CSV_DEFINE_STAT(PlatformDiskWriteMonitor, OpsCount);
-CSV_DEFINE_STAT(PlatformDiskWriteMonitor, OpsRemaining);
+CSV_DEFINE_CATEGORY(PlatformWriteMonitor, true);
+CSV_DEFINE_STAT(PlatformWriteMonitor, BytesWrittenMiB);
+CSV_DEFINE_STAT(PlatformWriteMonitor, BudgetRemainingMiB);
+CSV_DEFINE_STAT(PlatformWriteMonitor, OpsCount);
+CSV_DEFINE_STAT(PlatformWriteMonitor, OpsRemaining);
 
-bool GPlatformDiskWriteMonitorCollectStats = true;
-static FAutoConsoleVariableRef CVarPlatformDiskWriteMonitorCollectStats(
-	TEXT("PlatformDiskWrite.CollectStats"),
-	GPlatformDiskWriteMonitorCollectStats,
+bool GPlatformWriteMonitorCollectStats = true;
+static FAutoConsoleVariableRef CVarPlatformWriteMonitorCollectStats(
+	TEXT("PlatformWrite.CollectStats"),
+	GPlatformWriteMonitorCollectStats,
 	TEXT("Enables automatic collection of CSV and performance stats for disk write monitoring."));
 
 
-class FPlatformDiskWriteMonitorModule : public IPlatformDiskWriteMonitorModule
+class FPlatformWriteMonitorModule : public IPlatformWriteMonitorModule
 {
 public:
 	virtual void StartupModule() override
 	{
-		EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FPlatformDiskWriteMonitorModule::OnEndFrame);
+		EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FPlatformWriteMonitorModule::OnEndFrame);
 	}
 
 	virtual void ShutdownModule() override
@@ -58,16 +58,16 @@ public:
 #endif // UE_BUILD_SHIPPING
 	}
 
-	virtual IDiskWriteMonitorProvider* GetProvider() const override
+	virtual IPlatformWriteMonitorProvider* GetProvider() const override
 	{
-		if (IModularFeatures::Get().IsModularFeatureAvailable(IDiskWriteMonitorProvider::GetModularFeatureName()))
+		if (IModularFeatures::Get().IsModularFeatureAvailable(IPlatformWriteMonitorProvider::GetModularFeatureName()))
 		{
-			return &IModularFeatures::Get().GetModularFeature<IDiskWriteMonitorProvider>(IDiskWriteMonitorProvider::GetModularFeatureName());
+			return &IModularFeatures::Get().GetModularFeature<IPlatformWriteMonitorProvider>(IPlatformWriteMonitorProvider::GetModularFeatureName());
 		}
 		return nullptr;
 	}
 
-	virtual const FDiskWriteStats& GetLatestWriteStats() const override
+	virtual const FPlatformWriteInfo& GetLatestWriteInfo() const override
 	{
 		return CachedStats;
 	}
@@ -75,12 +75,12 @@ public:
 private:
 	void OnEndFrame()
 	{
-		if (IDiskWriteMonitorProvider* Provider = GetProvider())
+		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
-			CachedStats = Provider->GetLatestWriteStats();
+			CachedStats = Provider->GetLatestWriteInfo();
 		}
 
-		if (GPlatformDiskWriteMonitorCollectStats)
+		if (GPlatformWriteMonitorCollectStats)
 		{
 			if (CachedStats.ByteLimit > 0)
 			{
@@ -109,7 +109,7 @@ private:
 
 
 	FDelegateHandle EndFrameHandle;
-	FDiskWriteStats CachedStats;
+	FPlatformWriteInfo CachedStats;
 
 #if !UE_BUILD_SHIPPING
 public:
@@ -136,11 +136,11 @@ private:
 #if !UE_BUILD_SHIPPING
 
 static FAutoConsoleCommand CmdDebugShow(
-	TEXT("PlatformDiskWrite.DebugShow"),
+	TEXT("PlatformWrite.DebugShow"),
 	TEXT("Toggle on-screen disk write stats."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FPlatformDiskWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformDiskWriteMonitorModule>("PlatformDiskWriteMonitor");
+		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
 			Module->SetDebugShow();
@@ -149,11 +149,11 @@ static FAutoConsoleCommand CmdDebugShow(
 );
 
 static FAutoConsoleCommand CmdDebugTest(
-	TEXT("PlatformDiskWrite.DebugTest"),
+	TEXT("PlatformWrite.DebugTest"),
 	TEXT("[NumWrites=10] [MiBPerWrite=0.5] [SecondsPerWrite=2.0] Write test data to exercise disk write stats."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FPlatformDiskWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformDiskWriteMonitorModule>("PlatformDiskWriteMonitor");
+		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
 			const int32 NumWrites       = Args.Num() > 0 ? FMath::Max(1, FCString::Atoi(*Args[0])) : 10;
@@ -165,14 +165,14 @@ static FAutoConsoleCommand CmdDebugTest(
 );
 
 static FAutoConsoleCommand CmdDebugExhaustTest(
-	TEXT("PlatformDiskWrite.DebugExhaustTest"),
+	TEXT("PlatformWrite.DebugExhaustTest"),
 	TEXT("[WindowSeconds=<platform window>] Run a write test to exhaust the platform's byte limit."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FPlatformDiskWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformDiskWriteMonitorModule>("PlatformDiskWriteMonitor");
+		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
-			const FDiskWriteStats& Stats = Module->GetLatestWriteStats();
+			const FPlatformWriteInfo& Stats = Module->GetLatestWriteInfo();
 			if (Stats.ByteLimit > 0)
 			{
 				const float PlatformWindowS = Stats.WindowMS / 1000.0f;
@@ -204,14 +204,14 @@ static FAutoConsoleCommand CmdDebugExhaustTest(
 
 // this can be used to confirm the advised rate is correct. As long as nothing else is writing, the advised rate should remain unchanged while the test is running.
 static FAutoConsoleCommand CmdDebugAdvisedTest(
-	TEXT("PlatformDiskWrite.DebugAdvisedTest"),
+	TEXT("PlatformWrite.DebugAdvisedTest"),
 	TEXT("[Seconds=30] Write at the current advised rate for the given duration."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FPlatformDiskWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformDiskWriteMonitorModule>("PlatformDiskWriteMonitor");
+		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
-			const FDiskWriteStats& Stats = Module->GetLatestWriteStats();
+			const FPlatformWriteInfo& Stats = Module->GetLatestWriteInfo();
 			if (Stats.ByteLimit > 0 && Stats.AdvisedWriteRate > 0 && Stats.AdvisedWriteRate != MAX_uint64)
 			{
 				const float DurationS      = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : 30.0f;
@@ -238,7 +238,7 @@ static FAutoConsoleCommand CmdDebugAdvisedTest(
 	})
 );
 
-void FPlatformDiskWriteMonitorModule::SetDebugShow()
+void FPlatformWriteMonitorModule::SetDebugShow()
 {
 	if (DebugDrawHandle.IsValid())
 	{
@@ -247,12 +247,12 @@ void FPlatformDiskWriteMonitorModule::SetDebugShow()
 	}
 	else
 	{
-		DebugDrawHandle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateRaw(this, &FPlatformDiskWriteMonitorModule::OnDebugDraw));
+		DebugDrawHandle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateRaw(this, &FPlatformWriteMonitorModule::OnDebugDraw));
 	}
 }
 
 
-void FPlatformDiskWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite)
+void FPlatformWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite)
 {
 	if (bTestRunning)
 	{
@@ -296,7 +296,7 @@ void FPlatformDiskWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBP
 
 	bTestRunning = true;
 	UE_LOG(LogTemp, Log, TEXT("Starting DiskWriteTest: %d x %.2f MiB every %.1fs -> %s"), NumWrites, MiBPerWrite, SecondsPerWrite, *State->Path);
-	auto DiskWriteMonitorTest = [this, State](float DeltaTime)
+	auto WriteMonitorTest = [this, State](float DeltaTime)
 	{
 		if (State->WritesRemaining <= 0 && !State->bWriteInProgress)
 		{
@@ -323,10 +323,10 @@ void FPlatformDiskWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBP
 
 		return true;
 	};
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("DiskWriteMonitorTest"), 0.0f, DiskWriteMonitorTest);
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("WriteMonitorTest"), 0.0f, WriteMonitorTest);
 }
 
-void FPlatformDiskWriteMonitorModule::OnDebugDraw(UCanvas* Canvas, APlayerController*)
+void FPlatformWriteMonitorModule::OnDebugDraw(UCanvas* Canvas, APlayerController*)
 {
 	UFont* Font = GEngine->GetSmallFont();
 	const float X = Canvas->ClipX * 0.6f;
@@ -358,9 +358,9 @@ void FPlatformDiskWriteMonitorModule::OnDebugDraw(UCanvas* Canvas, APlayerContro
 		}
 	};
 
-	DrawText(TEXT("[PlatformDiskWriteMonitor]"), FColor::White);
+	DrawText(TEXT("[PlatformWriteMonitor]"), FColor::White);
 
-	IDiskWriteMonitorProvider* Provider = GetProvider();
+	IPlatformWriteMonitorProvider* Provider = GetProvider();
 	if (Provider == nullptr)
 	{
 		DrawText(TEXT("no registered platform provider"), FColor::White);
@@ -400,4 +400,4 @@ void FPlatformDiskWriteMonitorModule::OnDebugDraw(UCanvas* Canvas, APlayerContro
 #endif // !UE_BUILD_SHIPPING
 
 
-IMPLEMENT_MODULE(FPlatformDiskWriteMonitorModule, PlatformDiskWriteMonitor);
+IMPLEMENT_MODULE(FPlatformWriteMonitorModule, PlatformWriteMonitor);

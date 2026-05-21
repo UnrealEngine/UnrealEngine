@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class PlatformDiskWriteMonitor : ModuleRules
+public class PlatformWriteMonitor : ModuleRules
 {
-	public PlatformDiskWriteMonitor(ReadOnlyTargetRules Target) : base(Target)
+	public PlatformWriteMonitor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 

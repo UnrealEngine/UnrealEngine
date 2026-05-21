@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeatures.h"
 
-struct FDiskWriteStats
+struct FPlatformWriteInfo
 {
 	// Length of the tracking window in milliseconds.
 	uint64 WindowMS = 0;
@@ -26,26 +26,26 @@ struct FDiskWriteStats
 	uint64 AdvisedWriteRate = MAX_uint64;
 
 	// Recommended ops rate per minute to avoid hitting the ops limit (0 if ops not tracked).
-	uint32 AdvisedOpsRate = MAX_uint32;
+	uint32 AdvisedOpsRate = 0;
 
 	// Maximum instantaneous write rate in bytes/second before hitting platform write limits (MAX_uint64 if unconstrained).
 	uint64 MaxWriteRate = MAX_uint64;
 
 };
 
-class IDiskWriteMonitorProvider : public IModularFeature
+class IPlatformWriteMonitorProvider : public IModularFeature
 {
 public:
-	virtual ~IDiskWriteMonitorProvider() = default;
+	virtual ~IPlatformWriteMonitorProvider() = default;
 
-	virtual FDiskWriteStats GetLatestWriteStats() = 0;
+	virtual FPlatformWriteInfo GetLatestWriteInfo() = 0;
 
-	// for extending PlatformDiskWrite.DebugShow
+	// for extending PlatformWrite.DebugShow
 	virtual void GetDebugLines(TArray<FString>& OutLines) {}
 
 
 	static FName GetModularFeatureName()
 	{
-		return FName("DiskWriteMonitorProvider"); 
+		return FName("PlatformWriteMonitorProvider"); 
 	}
 };
