@@ -37,13 +37,13 @@ namespace EAxisRotateMode
 UENUM()
 enum class EGizmoTransformScaleType : uint8
 {
-	/** Add/Subtract */
-	Default = 0,
+	/** Apply scale as an additive change to the current scale value. */
+	Default = 0 UMETA(DisplayName="Offset"),
 
-	/** Multiply */
+	/** Apply scale proportionally, multiplying the starting scale value. */	
 	PercentageBased = 1,
 
-	/** Default/Offset, or PercentageBased if GEditor->UsePercentageBasedScaling() */
+	/** Use the legacy editor settings to determine how scale is applied. */
 	Legacy = 2
 };
 
