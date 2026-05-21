@@ -1102,6 +1102,8 @@ bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* Viewpo
 	{
 		if (Key.IsMouseButton())
 		{
+			UpdateMousePosition(ViewportClient, Viewport, Viewport->GetMouseX(), Viewport->GetMouseY());
+		
 			bool bIsLeftMouse = (Key == EKeys::LeftMouseButton);
 			bool bIsMiddleMouse = (Key == EKeys::MiddleMouseButton);
 			bool bIsRightMouse = (Key == EKeys::RightMouseButton);

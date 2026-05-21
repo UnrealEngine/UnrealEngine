@@ -143,16 +143,22 @@ void FSceneViewport::ShowCursor( bool bVisible )
 	{
 		if( bIsSoftwareCursorVisible )
 		{
-			const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(CachedGeometry, FVector2D(SizeX, SizeY));
-			const int32 ClampedMouseX = FMath::Clamp<int32>(SoftwareCursorPosition.X / ToViewportPixelScale.X, 0, SizeX);
-			const int32 ClampedMouseY = FMath::Clamp<int32>(SoftwareCursorPosition.Y / ToViewportPixelScale.Y, 0, SizeY);
+			// Clamp to just inside the viewport for the benefit of unbounded cursor behavior (see UpdateCachedCursorPos())
+			const int32 ClampedMouseX = FMath::Clamp<int32>(SoftwareCursorPosition.X, 1, SizeX - 2);
+			const int32 ClampedMouseY = FMath::Clamp<int32>(SoftwareCursorPosition.Y, 1, SizeY - 2);
 
-			CurrentReplyState.SetMousePos( CachedGeometry.LocalToAbsolute( FVector2D(ClampedMouseX, ClampedMouseY) ).IntPoint() );
+			const FVector2D NormalizedLocalMousePosition = FVector2D(ClampedMouseX, ClampedMouseY) / GetSizeXY();
+			const FVector2D AbsolutePosition = CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
+			
+			CurrentReplyState.SetMousePos(AbsolutePosition.IntPoint());
+			 
+			CachedUnboundedCursorPos.Reset();
 		}
 		else
 		{
 			// Restore the old mouse position when we show the cursor.
 			CurrentReplyState.SetMousePos( PreCaptureCursorPos );
+			CachedUnboundedCursorPos.Reset();
 		}
 
 		SetPreCaptureMousePosFromSlateCursor();
