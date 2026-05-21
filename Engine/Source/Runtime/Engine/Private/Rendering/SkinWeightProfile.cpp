@@ -146,6 +146,14 @@ static FAutoConsoleVariableRef CVarAllowCPU(
 	ECVF_Cheat
 );
 
+static int32 GResetReadbackOnSizeMismatch = 1;
+static FAutoConsoleVariableRef CVarResetReadbackOnSizeMismatch(
+	TEXT("r.SkinWeightProfile.ResetReadbackOnSizeMismatch"),
+	GResetReadbackOnSizeMismatch,
+	TEXT("1 = reset and re-enqueue GPU readback on staging/dst size mismatch (default). 0 = zero dst buffer and mark readback finished."),
+	ECVF_Default
+);
+
 static int32 GHandleDelayedLoads = 1;
 static FAutoConsoleVariableRef CHandleDelayedLoads(
 	TEXT("r.SkinWeightProfile.HandleDelayedLoads"),
@@ -870,18 +878,21 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 			{
 				FScopeLock Lock(&Data.Mutex);
 					
-				if (SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				FRHIBuffer* VB = SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI;
+				if (VB && VB->GetSize())
 				{
 					// Only set up the readback buffer if we have a vertex buffer to read from. It's possible we're still waiting for
 					// the mesh to be streamed in.
 					Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-					Data.BufferReadback->EnqueueCopy(RHICmdList, SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI);
+					Data.BufferReadback->EnqueueCopy(RHICmdList, VB);
+					Data.CapturedSize = VB->GetSize();
 					Status.Store((uint32)EReadbackStatus::GPUReadbackEnqueued);
 				}
 				else
 				{
 					// If the mesh has not been streamed in, reset status
-					// so that callee knows to try readback again. 
+					// so that callee knows to try readback again.
+					Data.CapturedSize = 0;
 					Status.Store((uint32)EReadbackStatus::None);
 				}
 			});
@@ -898,13 +909,16 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 				FScopeLock Lock(&Data.Mutex);
 			
 				Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-				if (Data.BufferReadback.IsValid() && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				FRHIBuffer* VB = SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI;
+				if (Data.BufferReadback.IsValid() && VB && VB->GetSize())
 				{
-					Data.BufferReadback->EnqueueCopy(RHICmdList, SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI);
+					Data.BufferReadback->EnqueueCopy(RHICmdList, VB);
+					Data.CapturedSize = VB->GetSize();
 					Status.Store((uint32)EReadbackStatus::GPUReadbackEnqueued);
 				}
 				else
 				{
+					Data.CapturedSize = 0;
 					Status.Store((uint32)EReadbackStatus::None);
 				}
 			});
@@ -940,15 +954,46 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 		{
 			FScopeLock Lock(&Data.Mutex);
 		
-			if (Data.BufferReadback.IsValid())
+			if (Data.BufferReadback.IsValid() && Data.CapturedSize != 0)
 			{
-				ensure(Data.BufferReadback->IsReady());
-				const void* BufferPtr = Data.BufferReadback->Lock(Data.ReadbackData.Num());
-				FMemory::Memcpy(Data.ReadbackData.GetData(), BufferPtr, Data.ReadbackData.Num());
-				Data.BufferReadback->Unlock();
+				const uint32 CapturedSize = Data.CapturedSize;
+				const uint32 ExpectedSize = static_cast<uint32>(Data.ReadbackData.Num());
+				if (CapturedSize != ExpectedSize)
+				{
+					// Source VertexBufferRHI re-init'd between EnqueueGPUReadback and here.
+					UE_LOGF(LogSkeletalMesh, Verbose, "SkinWeight readback size mismatch: expected %u, captured %u - %ls.", ExpectedSize, CapturedSize, GResetReadbackOnSizeMismatch ? TEXT("retrying") : TEXT("zeroing dst"));
+					if (GResetReadbackOnSizeMismatch)
+					{
+						++Data.RetryCount;
+						Data.BufferReadback.Reset();
+						Data.ReadbackData.Empty();
+						Data.CapturedSize = 0;
+						Data.ReadbackFinishedFrameIndex = INDEX_NONE;
+						Status.Store((uint32)EReadbackStatus::None);
+					}
+					else
+					{
+						FMemory::Memzero(Data.ReadbackData.GetData(), Data.ReadbackData.Num());
+						Data.ReadbackFinishedFrameIndex = GFrameNumberRenderThread;
+						Status.Store((uint32)EReadbackStatus::DataReadbackFinished);
+					}
+				}
+				else
+				{
+					ensure(Data.BufferReadback->IsReady());
+					const void* BufferPtr = Data.BufferReadback->Lock(Data.ReadbackData.Num());
+					FMemory::Memcpy(Data.ReadbackData.GetData(), BufferPtr, Data.ReadbackData.Num());
+					Data.BufferReadback->Unlock();
 
-				Data.ReadbackFinishedFrameIndex = GFrameNumberRenderThread;
-				Status.Store((uint32)EReadbackStatus::DataReadbackFinished);
+					if (Data.RetryCount > 0)
+					{
+						UE_LOGF(LogSkeletalMesh, Verbose, "SkinWeight readback succeeded after %u retry(ies), size %u.", Data.RetryCount, ExpectedSize);
+						Data.RetryCount = 0;
+					}
+
+					Data.ReadbackFinishedFrameIndex = GFrameNumberRenderThread;
+					Status.Store((uint32)EReadbackStatus::DataReadbackFinished);
+				}
 			}
 		});
 	}
@@ -975,6 +1020,8 @@ void FSkinWeightProfilesData::ResetGPUReadback()
 	
 	ReadbackData.BufferReadback.Reset();
 	ReadbackData.ReadbackData.Empty();
+	ReadbackData.CapturedSize = 0;
+	ReadbackData.RetryCount = 0;
 	ReadbackData.ReadbackFinishedFrameIndex = INDEX_NONE;
 	SetReadbackStatus(EReadbackStatus::None);
 }
