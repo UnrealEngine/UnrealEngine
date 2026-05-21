@@ -219,7 +219,7 @@ TargetData::IsValid() const
 
 	for (const TargetDefinitionEntry& targetInfo : GetDefinitionEntries())
 	{
-		if (!targetInfo.GetDefinition() || !targetInfo.GetScenePath().IsPrimPath())
+		if (!targetInfo.GetDefinition() || !targetInfo.GetScenePath().IsAbsoluteRootOrPrimPath())
 		{
 			return false;
 		}
