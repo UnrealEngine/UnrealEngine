@@ -73,7 +73,7 @@ FString FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 
 void FApplePlatformMisc::LocalPrint(const TCHAR* Message)
 {
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 	// Use os_log with %{public}s so messages are visible in Console.app
 	// without Xcode attached. NSLog is redacted on iOS 26+ unified logging.
 	os_log(OS_LOG_DEFAULT, "[UE] %{public}s", TCHAR_TO_UTF8(Message));

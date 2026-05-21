@@ -695,8 +695,9 @@ namespace Gauntlet
 			string EngineSavedDirectory = "/Documents/Engine/Saved";
 			string ProjectSavedDirectory = string.Format("/Documents/{0}/Saved", ProjectName);
 
-			string ListEngineSaved = string.Format("--bundle_id {0} --list={1}", BundleID, EngineSavedDirectory);
-			string CleanEngine = string.Format("--bundle_id {0} --rmtree {1}", BundleID, EngineSavedDirectory);
+			string ListEngineSaved  = string.Format("--bundle_id {0} --list={1}",   BundleID, EngineSavedDirectory);
+			string CleanEngineSaved = string.Format("--bundle_id {0} --rmtree {1}", BundleID, EngineSavedDirectory);
+			string MakeEngineSaved  = string.Format("--bundle_id {0} --mkdir {1}",  BundleID, EngineSavedDirectory);
 
 			// The output of the --list command will print all files in that path
 			// so if the output contains the path, it exists
@@ -716,16 +717,24 @@ namespace Gauntlet
 
 			if (Result.Output.Contains(EngineSavedDirectory))
 			{
-				Result = ExecuteIOSDeployCommand(CleanEngine);
+				Result = ExecuteIOSDeployCommand(CleanEngineSaved);
 				Result.WaitForExit();
 				if (Result.ExitCode != 0)
 				{
 					Log.Warning(String.Format("Cleaning Engine artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output));
 				}
+
+				Result = ExecuteIOSDeployCommand(MakeEngineSaved);
+				Result.WaitForExit();
+				if (Result.ExitCode != 0)
+				{
+					throw new DeviceException("Making empty Engine artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
+				}
 			}
 
-			string ListProjectSaved = string.Format("--bundle_id {0} --list={1}", BundleID, ProjectSavedDirectory);
-			string CleanProject = string.Format("--bundle_id {0} --rmtree {1}", BundleID, ProjectSavedDirectory);
+			string ListProjectSaved  = string.Format("--bundle_id {0} --list={1}",   BundleID, ProjectSavedDirectory);
+			string CleanProjectSaved = string.Format("--bundle_id {0} --rmtree {1}", BundleID, ProjectSavedDirectory);
+			string MakeProjectSaved  = string.Format("--bundle_id {0} --mkdir {1}",  BundleID, ProjectSavedDirectory);
 
 			Result = ExecuteIOSDeployCommand(ListProjectSaved);
 			Result.WaitForExit();
@@ -737,12 +746,18 @@ namespace Gauntlet
 			// The same applies here for the --list
 			if (Result.Output.Contains(ProjectSavedDirectory))
 			{
-				Result = ExecuteIOSDeployCommand(CleanProject);
+				Result = ExecuteIOSDeployCommand(CleanProjectSaved);
 				Result.WaitForExit();
 				if (Result.ExitCode != 0)
 				{
 					Log.Warning(String.Format("Cleaning Project artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output));
+				}
 
+				Result = ExecuteIOSDeployCommand(MakeProjectSaved);
+				Result.WaitForExit();
+				if (Result.ExitCode != 0)
+				{
+					throw new DeviceException("Making empty Project artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
 				}
 			}
 		}
@@ -966,22 +981,17 @@ namespace Gauntlet
 				if (!SourceFile.Exists)
 				{
 					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "File to copy {File} not found. Skipping copy.", FileToCopy);
+					continue;
 				}
 				SourceFile.IsReadOnly = false;
 
 				Log.Verbose("Copying {Source} to {Destination}", SourceFile, DestinationFile);
 
-				string CopyCommand = string.Format("--bundle_id {0} --upload={1} --to {2}",
-					BundleID, SourceFile, DestinationFile);
-				IProcessResult Result = ExecuteIOSDeployCommand(CopyCommand, 120);
-
+				IProcessResult Result = CopyFileToDevice(SourceFile.FullName, DestinationFile.FullName, BundleID);
 				if (Result.ExitCode != 0)
 				{
-					if (Result.ExitCode != 0)
-					{
-						throw new AutomationException("Copy of {0} to {1} exited with code {2}:\n{3}",
-							SourceFile, DestinationFile, Result.ExitCode, Result.Output);
-					}
+					throw new AutomationException("Copy of {0} to {1} exited with code {2}:\n{3}",
+						SourceFile, DestinationFile, Result.ExitCode, Result.Output);
 				}
 			}
 		}
@@ -1005,8 +1015,7 @@ namespace Gauntlet
 					Destination = Destination.Substring(1);
 				}
 
-				string CopyCommand = string.Format("device copy to --device {0} --source {1} --destination {2} --domain-type appDataContainer --domain-identifier {3}",
-					UUID, Source, Destination, PackageName);
+				string CopyCommand = FormatDeviceCopyCommand(UUID, Source, Destination, PackageName);
 				CopyResult = ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false, WaitTime: WaitTime, bQuiet: bQuiet);
 			}
 			else
@@ -1048,8 +1057,7 @@ namespace Gauntlet
 			IProcessResult CommandLineCopyResult;
 			if (UseDeviceCtl)
 			{
-				string CopyCommand = string.Format("device copy to --device {0} --source {1} --destination {2} --domain-type appDataContainer --domain-identifier {3}",
-					UUID, TempCommandLine, Path.Combine("Documents", "uecommandline.txt"), IOSInstall.PackageName);
+				string CopyCommand = FormatDeviceCopyCommand(UUID, TempCommandLine, Path.Combine("Documents", "uecommandline.txt"), IOSInstall.PackageName);
 				CommandLineCopyResult = ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false);
 			}
 			else
@@ -1102,11 +1110,6 @@ namespace Gauntlet
 			if (AppProcess.HasExited)
 			{
 				throw new DeviceException("Failed to launch on {0}. {1}", Name, AppProcess.Output);
-			}
-
-			if (AppiumContainer != null)
-			{
-				AppiumContainer.StartMonitorThread();
 			}
 
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
@@ -1171,6 +1174,15 @@ namespace Gauntlet
 			{
 				return ExecuteDevicectlCommand(CommandLine, null, WaitTime, WarnOnTimeout, AdditionalOptions, bQuiet);
 			}
+		}
+
+		private static string FormatDeviceCopyCommand(string UUID, string Source, string Destination, string PackageName)
+		{
+			// User specification is very important to get proper permissions set.
+			// Otherwise, directory tree would be readable, but not writeable.
+			string CopyCommand = string.Format("device copy to --device {0} --source {1} --destination {2} --user mobile --domain-type appDataContainer --domain-identifier {3}",
+				UUID, Source, Destination, PackageName);
+			return CopyCommand;
 		}
 
 		private static IProcessResult ExecuteDeploymentCommand(string Executable, string CommandLine, int WaitTime = 60, bool WarnOnTimeout = true, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, bool bQuiet = false)
