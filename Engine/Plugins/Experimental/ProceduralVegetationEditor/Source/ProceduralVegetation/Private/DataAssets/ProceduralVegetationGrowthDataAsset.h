@@ -11,7 +11,7 @@ struct FPVGrowthVariationInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Variations")
+	UPROPERTY(VisibleAnywhere, Category = "Variations", meta=(Tooltip="Name of the variation. Matches the output pin label."))
 	FName Name;
 };
 

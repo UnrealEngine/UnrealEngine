@@ -43,8 +43,9 @@ FText UPVGraftPaletteSettings::GetDefaultNodeTitle() const
 FText UPVGraftPaletteSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"Allows the user to visualize and graft skeletons. "
-		"The user can add or remove graft skeletons."
+		"Collects pre-grown plant skeletons (grafts) into a single palette for the Graft Distributor. "
+		"Each entry on this node exposes an input pin where a grown skeleton can be wired in. "
+		"The Graft Distributor picks one graft per attachment point on the main plant, using each entry's Attributes to match against the point's sampled conditions."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }

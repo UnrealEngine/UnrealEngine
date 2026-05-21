@@ -27,10 +27,10 @@ struct FPVImportStaticMeshParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Asset")
+	UPROPERTY(EditAnywhere, Category = "Asset", meta=(Tooltip="The static mesh to trace.\n\nPick a Static Mesh asset from the content browser. The mesh's geometry is analysed to identify branch tips, roots, and the hierarchy connecting them."))
 	TObjectPtr<UStaticMesh> StaticMeshAsset = nullptr;
 
-	UPROPERTY(EditAnywhere, Category = "Asset")
+	UPROPERTY(EditAnywhere, Category = "Asset", meta=(Tooltip="Names of materials to include in the trace.\n\nOnly mesh sections using one of these material slot names contribute to the extracted skeleton. Use to ignore leaf or foliage materials and keep only the bark/structural geometry."))
 	TArray<FName> MaterialsToKeep;
 };
 

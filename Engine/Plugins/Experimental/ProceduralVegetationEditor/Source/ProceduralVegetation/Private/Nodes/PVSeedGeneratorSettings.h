@@ -16,7 +16,13 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SeedGenerator")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("UPVSeedGeneratorSettings", "NodeTitle", "Seed Generator"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("UPVSeedGeneratorSettings", "NodeTooltip", "Create Seeds, that are used to grow plant"); }
+	virtual FText GetNodeTooltipText() const override
+	{
+		return NSLOCTEXT("UPVSeedGeneratorSettings", "NodeTooltip",
+			"Convert PCG point data into Procedural Vegetation seed points.\n\n"
+			"Takes PCG point data as input and produces seed points the Grower can consume. "
+			"Each input point becomes one seed; per-seed parameters can bias the initial growth direction to avoid nearby seeds or the cluster center, producing more naturally spaced plant populations.");
+	}
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetCategoryOverride() const override;
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Seed }; }

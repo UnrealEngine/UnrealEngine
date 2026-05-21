@@ -34,10 +34,10 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(Tooltip="Loads the selected procedural vegetation preset\n\nThis allows the user to load a procedural vegetation preset. A procedural vegatation preset contains data for a specie of vegetaion. It contains hormonal information, the main structure of the vegetation, data about the branches, where foliage will/can be attached, references to foliage meshes, materials to be applied"))
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(Tooltip="The Growth Data asset to load.\n\nA Procedural Vegetation Growth Data asset stores one or more named plant variations — each a complete grown skeleton with hormones, branches, foliage attachment points, and material references."))
 	TObjectPtr<class UProceduralVegetationGrowthDataAsset> GrowthAsset = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = Settings)
+	UPROPERTY(VisibleAnywhere, Category = Settings, meta=(Tooltip="List of variations available within the loaded asset.\n\nAuto-populated when the Growth Asset is set. Each entry corresponds to one output pin emitted by this node."))
 	TArray<FPVGrowthVariationInfo> GrowthVariations;
 
 private:
