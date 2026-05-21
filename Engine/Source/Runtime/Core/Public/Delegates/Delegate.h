@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "String/StringLiteral.h"
 #include "UObject/NameTypes.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -253,28 +254,12 @@
 
 namespace UE::Core::Private
 {
-	template <SIZE_T Len>
-	struct TCharArray
-	{
-		TCharArray() = default;
-
-		constexpr TCharArray(const char(&InStr)[Len])
-		{
-			for (SIZE_T Index = 0; Index != Len; ++Index)
-			{
-				this->Str[Index] = InStr[Index];
-			}
-		}
-
-		char Str[Len];
-	};
-
-	// Given a char array as a template argument, returns a new char array that is the substring after the ::
-	template <TCharArray CharArray>
+	// Given a string literal as a template argument, returns a new string literal that is the substring after the ::
+	template <TStringLiteral Lit>
 	constexpr auto GetTrimmedMemberFunctionName()
 	{
 		// Returns the substring after the ::
-		auto FindFuncName = [](const char* Str)
+		auto FindFuncName = [](const ANSICHAR* Str)
 		{
 			while (Str[0] != ':' || Str[1] != ':')
 			{
@@ -284,7 +269,7 @@ namespace UE::Core::Private
 		};
 
 		// Inline version of StrLen that is also constexpr
-		auto StrLen = [](const char* Str)
+		auto StrLen = [](const ANSICHAR* Str)
 		{
 			SIZE_T Result = 0;
 			while (*Str != 0)
@@ -295,21 +280,21 @@ namespace UE::Core::Private
 			return Result;
 		};
 
-		constexpr const char* FuncName = FindFuncName(CharArray.Str);
+		constexpr const ANSICHAR* FuncName = FindFuncName(Lit.Data);
 		constexpr SIZE_T FuncNameArrayLen = StrLen(FuncName) + 1;
-		TCharArray<FuncNameArrayLen> Result;
+		ANSICHAR Buffer[FuncNameArrayLen] = {};
 		for (SIZE_T Index = 0; Index != FuncNameArrayLen; ++Index)
 		{
-			Result.Str[Index] = FuncName[Index];
+			Buffer[Index] = FuncName[Index];
 		}
-		return Result;
+		return TStringLiteral{Buffer};
 	}
 
-	template <TCharArray CharArray>
-	constexpr inline auto TrimmedMemberFunctionName = GetTrimmedMemberFunctionName<CharArray>();
+	template <TStringLiteral Lit>
+	constexpr inline auto TrimmedMemberFunctionName = GetTrimmedMemberFunctionName<Lit>();
 }
 
-#define UE_PRIVATE_STATIC_FUNCTION_FNAME(MemberFunctionName) FName(UE::Core::Private::TrimmedMemberFunctionName<MemberFunctionName>.Str)
+#define UE_PRIVATE_STATIC_FUNCTION_FNAME(MemberFunctionName) FName(UE::Core::Private::TrimmedMemberFunctionName<MemberFunctionName>.Data)
 
 
 /**
