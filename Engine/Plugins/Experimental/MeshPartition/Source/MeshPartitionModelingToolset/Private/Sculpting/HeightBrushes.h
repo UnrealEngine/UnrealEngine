@@ -114,14 +114,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (ClampMin = 1, UIMax = 50))
 	int32 Iterations = 1;
 
-	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
-	UPROPERTY(EditAnywhere, Category = SmoothBrush)
-	bool bPreserveUVFlow = false;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
@@ -143,14 +138,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush, meta = (ClampMin = 1, UIMax = 50))
 	int32 Iterations = 1;
 
-	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
-	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush)
-	bool bPreserveUVFlow = false;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
