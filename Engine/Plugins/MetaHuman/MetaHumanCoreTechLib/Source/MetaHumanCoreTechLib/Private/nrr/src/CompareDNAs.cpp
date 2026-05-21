@@ -2,15 +2,34 @@
 
 #include <nrr/CompareDNAs.h>
 #include <carbon/common/Log.h>
+#include <nls/geometry/EulerAngles.h>
 #include <cmath>
 
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-static float AngleDiff(float angle1, float angle2)
+// Geodesic angle (degrees) between two rotations given as the same XYZ Euler
+// convention used by EulerXYZ() throughout the rig code — see
+// nls/geometry/EulerAngles.h ("Maya XYZ order = Rz * Ry * Rx"). Inputs are in
+// degrees (the DNA convention).
+//
+// Component-wise Euler diff is not safe near ry = ±90° gimbal lock: tiny FP
+// perturbations on different platforms pick mathematically-equivalent but
+// distinct (rx, rz) branches, producing a large apparent Euler diff for the
+// same physical rotation. Comparing rotation matrices avoids that.
+static float GeodesicAngleDegXYZ(float rx_a, float ry_a, float rz_a,
+                                  float rx_b, float ry_b, float rz_b)
 {
-    float diff = std::fmod(angle1 - angle2 + 540.0f, 360.0f) - 180.0f;
-    return std::fabs(diff); // in range [-180, 180)
+    constexpr float kDeg = 3.14159265358979323846f / 180.0f;
+    const Eigen::Matrix3f A = EulerXYZ<float>(rx_a * kDeg, ry_a * kDeg, rz_a * kDeg);
+    const Eigen::Matrix3f B = EulerXYZ<float>(rx_b * kDeg, ry_b * kDeg, rz_b * kDeg);
+    // Stable form: ||A - B||_F = 2*sqrt(2)*sin(theta/2). asin doesn't lose
+    // precision near 0, unlike acos((trace - 1)/2) which catastrophically
+    // cancels for near-identical rotations.
+    const float fro = (A - B).norm();
+    float halfChord = fro * 0.35355339059327376f; // 1 / (2*sqrt(2))
+    if (halfChord > 1.0f) halfChord = 1.0f;
+    return 2.0f * std::asin(halfChord) / kDeg;
 }
 
 bool CompareDNAs(dna::BinaryStreamReader* goldDataReader, dna::BinaryStreamReader* outputReader, float positionTolerance, float angleTolerance, float weightTolerance, bool bCompareSkinningWeights)
@@ -41,10 +60,13 @@ bool CompareDNAs(dna::BinaryStreamReader* goldDataReader, dna::BinaryStreamReade
             const auto jointRotation = outputReader->getNeutralJointRotation(jointIndex);
             const auto jointRotationGold = goldDataReader->getNeutralJointRotation(jointIndex);
 
-            if (AngleDiff(jointRotation.x, jointRotationGold.x) >= angleTolerance || AngleDiff(jointRotation.y, jointRotationGold.y) >= angleTolerance
-                || AngleDiff(jointRotation.z, jointRotationGold.z) >= angleTolerance)
+            const float geodesicDeg = GeodesicAngleDegXYZ(
+                jointRotation.x, jointRotation.y, jointRotation.z,
+                jointRotationGold.x, jointRotationGold.y, jointRotationGold.z);
+            if (geodesicDeg >= angleTolerance)
             {
-                LOG_ERROR("Joint {} has different neutral rotation values, current = {}, {}, {}, gold data = {}, {}, {}", jointIndex,
+                LOG_ERROR("Joint {} has different neutral rotation values (geodesic {} deg), current = {}, {}, {}, gold data = {}, {}, {}",
+                    jointIndex, geodesicDeg,
                     jointRotation.x, jointRotation.y, jointRotation.z, jointRotationGold.x, jointRotationGold.y, jointRotationGold.z);
                 bResult = false;
             }

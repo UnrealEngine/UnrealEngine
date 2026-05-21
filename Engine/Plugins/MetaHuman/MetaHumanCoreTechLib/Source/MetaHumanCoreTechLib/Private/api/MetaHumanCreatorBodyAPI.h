@@ -138,6 +138,12 @@ public:
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
     TITAN_API void ResetGuiControls(State& State) const;
+    //! Overwrite the full GUI-control vector on the state and re-evaluate.
+    //! Caller must pass exactly GetGuiControlNames().size() values; existing
+    //! values are replaced wholesale. Mirrors ResetGuiControls but lets the
+    //! caller specify the pose (e.g. for tests that need to set
+    //! pose_rigid_root.t* / pose_rigid_pelvis.r* before evaluation).
+    TITAN_API void SetGuiControls(State& State, av::ConstArrayView<float> guiControls) const;
     TITAN_API void ResetScale(State& State) const;
     TITAN_API void UpdateEvaluatePose(State& State, bool bEvaluatePose) const;
 	TITAN_API void UpdateApplyFloorOffset(State& State, bool bApplyFloorOffset) const;
@@ -180,6 +186,13 @@ public:
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
     TITAN_API bool ClearVertexDeltas(State& State) const;
     TITAN_API bool ClearJointDeltas(State& State) const;
+
+    //! Blend the face PCA into the body mesh — 0 keeps the body face,
+    //! 1 fully replaces it with the MHC face state's face. Re-evaluates.
+    TITAN_API bool SetFaceBlend(State& state, float faceBlend) const;
+    //! Blend the body-seam delta (smooth seam between head and body) — 0
+    //! disables, 1 fully applies. Effective only when faceBlend > 0.
+    TITAN_API bool SetSeamBlend(State& state, float seamBlend) const;
 
 	struct AdaptNeckSeamParams
     {
@@ -346,8 +359,13 @@ public:
     bool SetApplyFloorOffset(bool floorOffset);
     bool GetApplyFloorOffset() const;
 
-    bool SetEvaluatePose(bool evaluatePose);
+    // Use MetaHumanCreatorBodyAPI::UpdateEvaluatePose(state, value) — the
+    // toggle re-derives VertexDeltas to preserve the mesh and needs the
+    // owning API instance.
     bool GetEvaluatePose() const;
+
+    float GetFaceBlend() const;
+    float GetSeamBlend() const;
 
     float VertexDeltaScale() const;
 
