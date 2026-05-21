@@ -346,7 +346,7 @@ struct FGizmosParameters
 
 	/** When enabled, drag duplication will work on both translation and rotation (currently Level Editor only). */
 	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
-	bool bDragDuplicateOnRotation = true;
+	bool bDragDuplicateOnRotation = false;
 
 	/** 
 	 * When enabled, translate and scale nudging will be done based on camera view angle (nudge to the right will try to match what's "right" on the screen). 
