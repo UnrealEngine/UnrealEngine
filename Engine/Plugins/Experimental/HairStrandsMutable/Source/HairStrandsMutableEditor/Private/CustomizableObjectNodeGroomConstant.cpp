@@ -12,10 +12,18 @@
 
 #define LOCTEXT_NAMESPACE "HairStrandsMutableEditor"
 
+
+UCustomizableObjectNodeGroomConstant::UCustomizableObjectNodeGroomConstant()
+{
+	CompiledData = CreateDefaultSubobject<UGroomCompiledData>(FName("GroomData"));
+}
+
+
 FText UCustomizableObjectNodeGroomConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Groom_Constant", "Groom Constant");
 }
+
 
 FLinearColor UCustomizableObjectNodeGroomConstant::GetNodeTitleColor() const
 {
@@ -28,19 +36,15 @@ FText UCustomizableObjectNodeGroomConstant::GetTooltipText() const
 	return LOCTEXT("Groom_Constant_Tooltip", "Imports a Groom");
 }
 
-void UCustomizableObjectNodeGroomConstant::PostLoad()
-{
-	Super::PostLoad();
-	
-	CompiledData = NewObject<UGroomCompiledData>(this, *FString::Printf(TEXT("UGroomData_%s"), *NodeGuid.ToString()));
-	CopyCompiledData();
-}
 
 void UCustomizableObjectNodeGroomConstant::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	
-	CopyCompiledData();
+	if (PropertyChangedEvent.MemberProperty)
+	{
+		CopyCompiledData();
+	}
 }
 
 void UCustomizableObjectNodeGroomConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
@@ -62,6 +66,7 @@ bool UCustomizableObjectNodeGroomConstant::IsExperimental() const
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeGroomConstant::GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const
 {
 	check(IsInGameThread());
+	check(CompiledData);
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionDataConstant> Result = new UE::Mutable::Private::NodeExtensionDataConstant();
 	Result->ExtensionDataId = CompilerInterface.MakeExtensionData(*CompiledData, true);
@@ -71,6 +76,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizable
 
 void UCustomizableObjectNodeGroomConstant::CopyCompiledData()
 {
+	check(CompiledData);
 	CompiledData->ComponentName = GroomData.ComponentName;
 	CompiledData->GroomAsset = GroomData.GroomAsset;
 	CompiledData->GroomCache = GroomData.GroomCache;
