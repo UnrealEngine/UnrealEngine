@@ -40,7 +40,8 @@ struct FRepMovementNetSerializer
 		uint16 LocationQuantizationLevel : 2;
 		uint16 RotationQuantizationLevel : 1;
 		uint16 RepAcceleration : 1;
-		uint16 Unused : 6;
+		uint16 TeleportSeq : 3;
+		uint16 Unused : 3;
 		uint16 Padding[3];
 	};
 
@@ -129,6 +130,13 @@ void FRepMovementNetSerializer::Serialize(FNetSerializationContext& Context, con
 		UE_NET_TRACE_SCOPE(FlagsAndQuantizationLevels, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 		constexpr uint32 QuantizationLevelsBitCount = 5U;
 		Writer->WriteBits(FlagsAndQuantizationLevels, QuantizationLevelsBitCount + QuantizationLevelsBitOffset);
+	}
+
+	// Teleport sequence
+	if (Value.Flags & Flag_RepPhysics)
+	{
+		UE_NET_TRACE_SCOPE(TeleportSeq, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+		Writer->WriteBits(Value.TeleportSeq, 3U);
 	}
 
 	// Angular velocity
@@ -230,6 +238,13 @@ void FRepMovementNetSerializer::Deserialize(FNetSerializationContext& Context, c
 			Context.SetError(GNetError_InvalidValue);
 			return;
 		}
+	}
+
+	// Teleport sequence
+	if (TempValue.Flags & Flag_RepPhysics)
+	{
+		UE_NET_TRACE_SCOPE(TeleportSeq, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+		TempValue.TeleportSeq = Reader->ReadBits(3U);
 	}
 
 	// Angular velocity
@@ -345,6 +360,13 @@ void FRepMovementNetSerializer::SerializeDelta(FNetSerializationContext& Context
 	Flags |= (Value.ServerPhysicsHandle != PrevValue.ServerPhysicsHandle ? Flag_ServerPhysicsHandleIsPresent : 0U);
 
 	Writer->WriteBits(Flags, 4U);
+
+	// Teleport sequence
+	if (Flags & Flag_RepPhysics)
+	{
+		UE_NET_TRACE_SCOPE(TeleportSeq, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+		Writer->WriteBits(Value.TeleportSeq, 3U);
+	}
 
 	// Angular velocity
 	if (Flags & Flag_RepPhysics)
@@ -464,6 +486,13 @@ void FRepMovementNetSerializer::DeserializeDelta(FNetSerializationContext& Conte
 	TempValue.LocationQuantizationLevel = PrevValue.LocationQuantizationLevel;
 	TempValue.RotationQuantizationLevel = PrevValue.RotationQuantizationLevel;
 	const uint32 Flags = Reader->ReadBits(4U);
+
+	// Teleport sequence
+	if (Flags & Flag_RepPhysics)
+	{
+		UE_NET_TRACE_SCOPE(TeleportSeq, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+		TempValue.TeleportSeq = Reader->ReadBits(3U);
+	}
 
 	// Angular velocity
 	if (Flags & Flag_RepPhysics)
@@ -598,6 +627,7 @@ void FRepMovementNetSerializer::Quantize(FNetSerializationContext& Context, cons
 	TempValue.ServerFrame = Source.ServerFrame;
 	TempValue.ServerPhysicsHandle = Source.ServerPhysicsHandle;
 	TempValue.RepAcceleration = Source.bRepAcceleration;
+	TempValue.TeleportSeq = Source.TeleportSeq & 0x07; // 3bit-mask
 	
 	// Angular velocity. Do note that the quantized value is cleared if RepPhysics is false. Delta compression need to accommodate to this.
 	if (TempValue.Flags & Flag_RepPhysics)
@@ -679,6 +709,7 @@ void FRepMovementNetSerializer::Dequantize(FNetSerializationContext& Context, co
 	Target.VelocityQuantizationLevel = EVectorQuantization(Source.VelocityQuantizationLevel);
 	Target.RotationQuantizationLevel = ERotatorQuantization(Source.RotationQuantizationLevel);
 	Target.bRepAcceleration = Source.RepAcceleration;
+	Target.TeleportSeq = Source.TeleportSeq;
 
 	// There's no need to dequantize angular velocity unless we're replicating it.
 	if (Source.Flags & Flag_RepPhysics)
@@ -838,6 +869,7 @@ void FRepMovementNetSerializer::Apply(FNetSerializationContext& Context, const F
 	Target.bRepPhysics = Source.bRepPhysics;
 	Target.ServerFrame = Source.ServerFrame;
 	Target.bRepAcceleration = Source.bRepAcceleration;
+	Target.TeleportSeq = Source.TeleportSeq;
 
 	// FRepMovement::NetSerialize does not overwrite ServerPhysicsHandle if it wasn't replicated. Despite the member name we mimic the behavior.
 	if (Source.ServerPhysicsHandle != INDEX_NONE)
@@ -943,9 +975,9 @@ bool FRepMovementNetSerializer::FNetSerializerRegistryDelegates::IsRepMovementLa
 	{
 		constexpr const char* Fields[] =
 		{
-			"LinearVelocity", "AngularVelocity", "Location", "Rotation", "bSimulatedPhysicSleep", "bRepPhysics", 
-			"LocationQuantizationLevel", "VelocityQuantizationLevel", "RotationQuantizationLevel", 
-			"ServerFrame", "ServerPhysicsHandle", "bRepAcceleration", "Acceleration"
+			"LinearVelocity", "AngularVelocity", "Location", "Rotation", "bSimulatedPhysicSleep", "bRepPhysics",
+			"LocationQuantizationLevel", "VelocityQuantizationLevel", "RotationQuantizationLevel",
+			"ServerFrame", "ServerPhysicsHandle", "bRepAcceleration", "Acceleration", "TeleportSeq"
 		};
 		constexpr SIZE_T FieldCount = sizeof(Fields)/sizeof(Fields[0]);
 

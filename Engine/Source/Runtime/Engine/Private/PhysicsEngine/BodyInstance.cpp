@@ -16,6 +16,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Physics/PhysicsFiltering.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "PhysicsEngine/ConvexElem.h"
@@ -2831,6 +2832,12 @@ void FBodyInstance::SetBodyTransform(const FTransform& NewTransform, ETeleportTy
 			{
 				FPhysicsInterface::SetGlobalPose_AssumesLocked(Actor, NewTransform);
 			});
+		}
+
+		// Notify physics replication of the explicit teleport. No-op on clients.
+		if (Teleport != ETeleportType::None && Scene)
+		{
+			FPhysicsReplicationCache::RegisterTeleport(GetPhysicsActor(), Scene);
 		}
 	}
 	else if(WeldParent)

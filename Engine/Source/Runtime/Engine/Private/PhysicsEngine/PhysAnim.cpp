@@ -12,6 +12,7 @@
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -704,6 +705,9 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 							else
 							{
 								FPhysicsInterface::SetGlobalPose_AssumesLocked(ActorHandle, BoneTransform);
+
+								// Notify physics replication of the teleport. No-op on clients.
+								FPhysicsReplicationCache::RegisterTeleport(ActorHandle, PhysScene);
 							}
 
 							if(!PhysicsAsset->SkeletalBodySetups[i]->bSkipScaleFromAnimation)

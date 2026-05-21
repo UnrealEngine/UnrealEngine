@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	PhysicsReplicationCache.h 
+	PhysicsReplicationCache.h
 	Cache physics state from PT on GT for actors using physics replication.
 =============================================================================*/
 
@@ -9,9 +9,11 @@
 
 #include "Chaos/SimCallbackObject.h"
 #include "Engine/ReplicatedState.h"
+#include "Physics/PhysicsInterfaceDeclares.h"
 
 class FPhysScene_Chaos;
 class UPrimitiveComponent;
+class FPhysicsReplicationCacheAsync;
 
 // -------------- Game Thread --------------
 
@@ -19,7 +21,7 @@ class FPhysicsReplicationCache
 {
 public:
 	FPhysicsReplicationCache(FPhysScene_Chaos* InPhysicsScene);
-	
+
 	virtual ~FPhysicsReplicationCache();
 
 	/** Get cached state for replication */
@@ -30,23 +32,47 @@ public:
 
 	/** Register a component for physics replication state caching, the component will unregister automatically if cache is not accessed within time limit set by CVar: np2.ReplicationCache.LingerForNSeconds */
 	void RegisterForReplicationCache(UPrimitiveComponent* RootComponent);
-	
+
 	/** Unregister a component from physics replication state caching */
 	void UnregisterForReplicationCache(UPrimitiveComponent* RootComponent);
+
+	/** Register a teleport for replication, Game thread only. No-op on clients */
+	static ENGINE_API void RegisterTeleport(UPrimitiveComponent* RootComponent, FPhysScene* Scene);
+
+	/** Register a teleport for replication, Game thread only. No-op on clients */
+	static ENGINE_API void RegisterTeleport(Chaos::FPhysicsObjectHandle PhysicsObject, FPhysScene* Scene);
+
+	/** Register a teleport for replication, Game thread only. No-op on clients */
+	static ENGINE_API void RegisterTeleport(const FPhysicsActorHandle& ActorHandle, FPhysScene* Scene);
+
+	/** Register a teleport for replication, Physics thread only. No-op on clients */
+	static ENGINE_API void RegisterTeleport_Internal(Chaos::FConstPhysicsObjectHandle Handle, FPhysicsReplicationCacheAsync* AsyncCache);
+
+	/** Accessor for PT-side sim-callback users that need to call RegisterTeleport_Internal. Stash the result during setup. */
+	FPhysicsReplicationCacheAsync* GetAsyncCache() const { return AsyncPhysicsReplicationCache; }
+
+	/** True when this cache's owning world is a server (or standalone). Cached at construction. */
+	bool IsServer() const { return bIsServer; }
 
 private:
 	/** Process marshaled data from the physics thread */
 	void ProcessAsyncOutput();
 
+	/** Resolve scene to a cache and dispatch the bump. Returns early if the world is a net client. */
+	static void RegisterTeleportInternal(Chaos::FPhysicsObjectHandle PhysicsObject, FPhysScene* Scene);
+
 private:
 	int32 SolverFrame = 0;
 	TMap<Chaos::FConstPhysicsObjectHandle, FRigidBodyState> ReplicationCache_External;
-	
+
 	FPhysScene_Chaos* PhysicsScene;
 	FDelegateHandle DelegateInjectInputs_External;
 
+	/** Cached at construction from the owning world's NetMode. Server caches do real work; client caches no-op. */
+	bool bIsServer = false;
+
 	/** Async part of the replication cache, only access on Physics Thread except for initialize and uninitialize */
-	class FPhysicsReplicationCacheAsync* AsyncPhysicsReplicationCache;
+	FPhysicsReplicationCacheAsync* AsyncPhysicsReplicationCache;
 };
 
 
@@ -59,10 +85,13 @@ struct FPhysicsReplicationCacheAsyncInput : public Chaos::FSimCallbackInput
 	mutable TArray<Chaos::FConstPhysicsObjectHandle> AccessedObjects;
 	TArray<Chaos::FConstPhysicsObjectHandle> UnregisterObjects;
 
+	mutable TArray<Chaos::FConstPhysicsObjectHandle> BumpTeleportSeq;
+
 	void Reset()
 	{
 		AccessedObjects.Reset();
 		UnregisterObjects.Reset();
+		BumpTeleportSeq.Reset();
 	}
 };
 
@@ -94,8 +123,10 @@ public:
 	const double GetAccessTime() const { return AccessTime; }
 	FRigidBodyState& GetState() { return StateData; }
 
+	uint8 OutboundTeleportSeq = 0;
+
 private:
-	double AccessTime;
+	double AccessTime = 0.0;
 	FRigidBodyState StateData;
 };
 
@@ -105,6 +136,14 @@ class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 	FPhysicsReplicationCacheAsyncOutput,
 	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
+public:
+	void SetIsServer(bool bInIsServer) { bIsServer = bInIsServer; }
+	bool IsServer() const { return bIsServer; }
+
+	/** Register a teleport for replication, Physics thread only. No-op on clients */
+	ENGINE_API void RegisterTeleport_Internal(Chaos::FConstPhysicsObjectHandle Handle);
+
+private:
 	virtual void OnPreSimulate_Internal() override;
 	virtual void OnPostSolve_Internal() override;
 
@@ -117,9 +156,11 @@ class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 	/** Populate replication cache by iterating over particles and populating async output with data */
 	void PopulateReplicationCache_Internal();
 
-private:
 	TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCacheData> ReplicationCache_Internal;
 	TArray<Chaos::FConstPhysicsObjectHandle> PendingDeleteFromReplicationCache_Internal;
 	bool bUpdateAfterRemoval = false;
+
+	/** Mirrors the GT-side cache's bIsServer; suppresses client-side no-op work in RegisterTeleport_Internal. */
+	bool bIsServer = false;
 };
 

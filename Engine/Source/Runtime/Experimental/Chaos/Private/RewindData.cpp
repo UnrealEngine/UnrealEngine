@@ -1280,6 +1280,11 @@ void FRewindData::TraceParticlesModifiedDuringRewind()
 }
 #endif
 
+void FRewindData::StampTeleportLocalFrame(FGeometryParticleHandle& Handle, int32 FrameToStamp)
+{
+	FindOrAddDirtyObj(Handle).TeleportLocalFrame = FrameToStamp;
+}
+
 void FRewindData::EndResim()
 {
 	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("End Resim"));
@@ -1290,6 +1295,15 @@ void FRewindData::EndResim()
 
 	// Clear the array of resim bubbles
 	ResimBubbles.Empty();
+
+	// Clear unconsumed past TeleportLocalFrame stamps. Future stamps (e.g. ahead-of-time inputs) are preserved until sim catches up and they become consumable
+	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+	{
+		if (DirtyParticleInfo.TeleportLocalFrame != INDEX_NONE && DirtyParticleInfo.TeleportLocalFrame <= CurFrame)
+		{
+			DirtyParticleInfo.TeleportLocalFrame = INDEX_NONE;
+		}
+	}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	ParticlesModifiedDuringRewind.Empty();
@@ -2133,6 +2147,20 @@ void FRewindData::RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryPa
 template<>
 void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
 {
+	// Suppress error accumulation if an explicit teleport landed within the rewind history window
+	if (FDirtyParticleInfo* Info = FindDirtyObj(Obj))
+	{
+		if (IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
+		{
+#if !UE_BUILD_SHIPPING
+			UE_LOG(LogChaos, Verbose, TEXT("[TeleportSeq] AccumulateErrorIfNecessary: skipping, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d"),
+				Info->TeleportLocalFrame, CurFrame, FramesSaved);
+#endif
+			Info->TeleportLocalFrame = INDEX_NONE;
+			return;
+		}
+	}
+
 	FParticleSimpleState* PreResimState = DirtyParticlePreResimState.Find(&Obj);
 	if (!PreResimState)
 	{
@@ -2141,7 +2169,7 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 
 	// Get the error offset after a correction
 	const FVec3 ErrorX = PreResimState->GetX() - Obj.GetX();
-	FQuat ErrorR = Obj.GetR().Inverse() * PreResimState->GetR(); // ErrorR in local space 
+	FQuat ErrorR = Obj.GetR().Inverse() * PreResimState->GetR(); // ErrorR in local space
 	ErrorR.EnforceShortestArcWith(FQuat::Identity);
 	ErrorR.Normalize();
 

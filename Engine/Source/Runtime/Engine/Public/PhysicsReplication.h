@@ -254,6 +254,7 @@ private:
 	TArray<const Chaos::FGeometryParticleHandle*> ResimIslandsParticles;
 	TArray<int32> ParticlesInResimIslands;
 	TArray<Chaos::FParticleID> ReplicatedParticleIDs;
+	TMap<Chaos::FConstPhysicsObjectHandle, uint8> ObjectToLastTeleportSeq;
 
 	int32 ResimOutOfBoundsCounter = 0;
 	float ResimErrorLogTimer = 0.0f;

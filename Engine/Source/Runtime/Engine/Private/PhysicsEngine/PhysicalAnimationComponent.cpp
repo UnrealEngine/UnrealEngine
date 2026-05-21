@@ -5,7 +5,9 @@
 #include "PrimitiveDrawingUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Chaos/ChaosConstraintSettings.h"
@@ -325,6 +327,12 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 						if (TeleportType == ETeleportType::TeleportPhysics)
 						{
 							FPhysicsInterface::SetGlobalPose_AssumesLocked(TargetActor, TargetTM);
+
+							// Notify physics replication of the teleport. No-op on clients.
+							if (UWorld* World = GetWorld())
+							{
+								FPhysicsReplicationCache::RegisterTeleport(TargetActor, World->GetPhysicsScene());
+							}
 						}
 					}
 				}

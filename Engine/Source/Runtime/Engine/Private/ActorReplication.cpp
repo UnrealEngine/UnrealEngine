@@ -464,10 +464,12 @@ void AActor::GatherCurrentMovement()
 
 			if (!bFoundInCache)
 			{
-				// fallback to GT data
+				// fallback to GT data; preserve TeleportSeq since GetRigidBodyState fills a default-constructed state.
+				const uint8 PreservedTeleportSeq = ReplicatedMovement.TeleportSeq;
 				FRigidBodyState RBState;
 				RootPrimComp->GetRigidBodyState(RBState);
 				ReplicatedMovement.FillFrom(RBState, this, ServerFrame);
+				ReplicatedMovement.TeleportSeq = PreservedTeleportSeq;
 				bWasRepMovementModified = true;
 			}
 
