@@ -78,11 +78,12 @@ void TraceHZB(
 	float MipLevel = BaseMipLevel;
 
 	float3 RayDirectionScreenUV = RayEndScreenUV - RayStartScreenUV;
+	float3 InvRayDirectionScreenUV = 1.0 / RayDirectionScreenUV;
 	float CurrentIntersectionTime = 0;
 	float LastAboveSurfaceTime = 0;
 
 	// Offset to pick which XY boundary planes to intersect
-	float2 FloorOffset = select(RayDirectionScreenUV.xy < 0, 0.0, 1.0);
+	float2 FloorOffset = select(RayDirectionScreenUV.xy < 0, 0.0 - 0.005, 1.0 + 0.005);
 
 	float3 RayScreenUV = RayStartScreenUV;
 
@@ -95,22 +96,13 @@ void TraceHZB(
 		float2 CurrentMipTexelSize = exp2(MipLevelForStepOut) * InHZBBaseTexelSize;
 		float2 CurrentMipResolution = 1.0f / CurrentMipTexelSize;
 
-		float2 UVOffset = .005f * CurrentMipTexelSize;
-		UVOffset = select(RayDirectionScreenUV.xy < 0, -UVOffset, UVOffset);
-
 		float2 XYPlane = floor(RayScreenUV.xy * CurrentMipResolution) + FloorOffset;
-		XYPlane = XYPlane * CurrentMipTexelSize + UVOffset;
+		XYPlane = XYPlane * CurrentMipTexelSize;
 
-		float2 PlaneIntersectionTimes = (XYPlane - RayStartScreenUV.xy) / RayDirectionScreenUV.xy;
+		float2 PlaneIntersectionTimes = (XYPlane - RayStartScreenUV.xy) * InvRayDirectionScreenUV.xy;
 		float IntersectionTime = min(PlaneIntersectionTimes.x, PlaneIntersectionTimes.y);
 		CurrentIntersectionTime = IntersectionTime;
 		RayScreenUV = RayStartScreenUV + CurrentIntersectionTime * RayDirectionScreenUV;
-	}
-
-	if (CurrentIntersectionTime >= 1.0f)
-	{
-		// If bStepOutOfCurrentTile caused the ray to terminate rewind to the start of the ray since screen trace will be skipped
-		RayScreenUV = RayStartScreenUV;
 	}
 
 	float NumIterations = 0;
@@ -130,11 +122,8 @@ void TraceHZB(
 		float2 CurrentMipTexelSize = exp2(MipLevel) * InHZBBaseTexelSize;
 		float2 CurrentMipResolution = 1.0f / CurrentMipTexelSize;
 
-		float2 UVOffset = .005f * CurrentMipTexelSize;
-		UVOffset = select(RayDirectionScreenUV.xy < 0, -UVOffset, UVOffset);
-
 		float2 XYPlane = floor(RayScreenUV.xy * CurrentMipResolution) + FloorOffset;
-		XYPlane = XYPlane * CurrentMipTexelSize + UVOffset;
+		XYPlane = XYPlane * CurrentMipTexelSize;
 
 		float TileZ;
 
@@ -155,13 +144,13 @@ void TraceHZB(
 		{
 			TileZ = InClosestHZBTexture.SampleLevel(GlobalPointClampedSampler, RayScreenUV.xy, MipLevel).x;
 #if !HZB_TRACE_INCLUDE_FULL_RES_DEPTH
-			TileZ *= lerp(.99f, 1.0f, saturate(CurrentIntersectionTime * 10.0f));
+			TileZ *= saturate(lerp(.99f, 1.09f, CurrentIntersectionTime));
 #endif
 		}
 
 		float3 BoundaryPlanes = float3(XYPlane, TileZ);
 
-		float3 PlaneIntersectionTimes = (BoundaryPlanes - RayStartScreenUV) / RayDirectionScreenUV;
+		float3 PlaneIntersectionTimes = (BoundaryPlanes - RayStartScreenUV) * InvRayDirectionScreenUV;
 		PlaneIntersectionTimes.z = RayDirectionScreenUV.z < 0 ? PlaneIntersectionTimes.z : 1.0f;
 		float IntersectionTime = min(PlaneIntersectionTimes.x, PlaneIntersectionTimes.y);
 
@@ -182,11 +171,14 @@ void TraceHZB(
 		}
 
 		CurrentIntersectionTime = bAboveSurface ? IntersectionTime : CurrentIntersectionTime;
-		RayScreenUV = RayStartScreenUV + min(CurrentIntersectionTime, 1.0f) * RayDirectionScreenUV;
+		RayScreenUV = RayStartScreenUV + CurrentIntersectionTime * RayDirectionScreenUV;
 		MipLevel += bSkippedTile ? 1 : -1;
 
 		NumIterations++;
 	}
+
+	// When NumIterations is 0, bStepOutOfCurrentTile caused the ray to terminate. Rewind to the start of the ray since screen trace will be skipped
+	RayScreenUV = RayStartScreenUV + (NumIterations > 0 ? min(CurrentIntersectionTime, 1.0) : 0.0) * RayDirectionScreenUV;
 
 	if (MipLevel < BaseMipLevel && CurrentIntersectionTime < 1.0f)
 	{
