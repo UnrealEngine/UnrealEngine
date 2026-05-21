@@ -237,7 +237,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();
-		FPlatformProcess::Sleep(0.01);
+		FPlatformProcess::Sleep(0.01f);
 
 		GFrameCounter++;
 	}
