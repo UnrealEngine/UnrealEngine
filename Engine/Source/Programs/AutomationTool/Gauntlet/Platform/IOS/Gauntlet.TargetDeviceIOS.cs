@@ -1112,6 +1112,11 @@ namespace Gauntlet
 				throw new DeviceException("Failed to launch on {0}. {1}", Name, AppProcess.Output);
 			}
 
+			if (AppiumContainer != null)
+			{
+				AppiumContainer.StartMonitorThread();
+			}
+
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
 		}
 
