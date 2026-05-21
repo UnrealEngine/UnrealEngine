@@ -108,11 +108,8 @@ TArray<FPCGPinProperties> UPCGCreateComplexConstantSettings::InputPinProperties(
 TArray<FPCGPinProperties> UPCGCreateComplexConstantSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Result;
-	Result.Emplace(
-		PCGPinConstants::DefaultOutputLabel, 
-		FPCGDataTypeIdentifier::Construct<UPCGParamData>(), 
-		/*bAllowMultipleConnections=*/true, 
-		/*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Result.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier::Construct<UPCGParamData>());
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 	
 	return Result;
 }

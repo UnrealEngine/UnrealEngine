@@ -125,7 +125,8 @@ TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::InputPinProperties() c
 TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param);
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 	Pin.AllowedTypes.CustomSubtype = static_cast<int32>(EPCGMetadataTypes::SoftObjectPath);
 
 	return Properties;

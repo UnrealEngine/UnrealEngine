@@ -492,11 +492,8 @@ TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::InputPinPropert
 	TArray<FPCGPinProperties> PinProperties;
 
 	// Single landscape only for now. In the future we should iterate over all landscapes and generate grass maps for each.
-	FPCGPinProperties& PinProp = PinProperties.Emplace_GetRef(
-		PCGGenerateLandscapeTextures::InputPinLabel,
-		EPCGDataType::Landscape,
-		/*bAllowMultipleConnections=*/true,
-		/*bInAllowMultipleData=*/false);
+	FPCGPinProperties& PinProp = PinProperties.Emplace_GetRef(PCGGenerateLandscapeTextures::InputPinLabel, EPCGDataType::Landscape);
+	PinProp.bAllowMultipleData = false; // Must be set after pin properties constructed
 	PinProp.SetRequiredPin();
 
 	if (bOverrideFromInput)
@@ -520,7 +517,8 @@ TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::OutputPinProper
 
 	if (bOutputTextureArray)
 	{
-		PinProperties.Emplace(PCGGenerateLandscapeTextures::OutputGrassMapsPinLabel, FPCGDataTypeInfoTexture2DArray::AsId(), /*bAllowMultipleConnections=*/true, /*bInAllowMultipleData=*/false);
+		FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGGenerateLandscapeTextures::OutputGrassMapsPinLabel, FPCGDataTypeInfoTexture2DArray::AsId());
+		Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 	}
 	else
 	{
