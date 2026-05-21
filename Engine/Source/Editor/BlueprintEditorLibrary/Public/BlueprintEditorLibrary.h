@@ -28,7 +28,6 @@ class UEdGraphNode;
 class UEdGraphNode_Comment;
 class UK2Node;
 class UK2Node_CreateDelegate;
-class UK2Node_Event;
 class UObject;
 struct FFrame;
 
@@ -63,25 +62,6 @@ enum class EAssetSaveVersionComparisonResults : uint8
 	Newer,
 	// The asset save version is older than what it is being compared to
 	Older
-};
-
-/** Per-item info for a function or event visible on a Blueprint. */
-USTRUCT(BlueprintType)
-struct FBlueprintFunctionInfo
-{
-	GENERATED_BODY()
-
-	/** The function or event's identifier — the name a caller would use to refer to it. */
-	UPROPERTY(BlueprintReadOnly, Category = "Blueprint Editor")
-	FName Name;
-
-	/** Short human-readable description, e.g. the tooltip shown in the editor. Empty if none. */
-	UPROPERTY(BlueprintReadOnly, Category = "Blueprint Editor")
-	FText Description;
-
-	/** True if this function/event already has a graph or node on the Blueprint; false if it is only available to implement or override. */
-	UPROPERTY(BlueprintReadOnly, Category = "Blueprint Editor")
-	bool bIsImplemented = false;
 };
 
 UCLASS(MinimalAPI)
@@ -210,59 +190,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
 	static UE_API UEdGraph* AddFunctionGraph(UBlueprint* Blueprint, const FString& FuncName = FString(TEXT("NewFunction")));
 
-	/**
-	 * Lists all non-event functions visible on this Blueprint: locally defined function
-	 * graphs, overridable parent-class functions, and functions declared on interfaces
-	 * (both explicitly implemented and inherited through a natively-implemented interface).
-	 * Each entry carries an is_implemented flag indicating whether a function graph for
-	 * that name exists on the Blueprint.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static UE_API TArray<FBlueprintFunctionInfo> ListFunctions(UBlueprint* Blueprint);
-
-	/**
-	 * Lists all events visible on this Blueprint: locally defined custom events, overridable
-	 * parent-class events, and event-shape interface members. Each entry carries an
-	 * is_implemented flag indicating whether the event node has been placed on the Blueprint.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static UE_API TArray<FBlueprintFunctionInfo> ListEvents(UBlueprint* Blueprint);
-
-	/**
-	 * Creates a function-graph override of an inherited function. The graph's terminator
-	 * nodes inherit the parent's signature and a CallParentFunction node is emitted.
-	 *
-	 * If a function graph with this name already exists it is returned unchanged. Fails if
-	 * the function is already overridden as an event node (remove that node first).
-	 *
-	 * @param Blueprint		The blueprint to add the override to
-	 * @param FunctionName	Name of an inherited overridable function.
-	 * @return				The override function graph, or nullptr if the function
-	 *						cannot be overridden on this Blueprint.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static UE_API UEdGraph* AddFunctionOverride(UBlueprint* Blueprint, FName FunctionName);
-
-	/**
-	 * Creates an event-override node in the Blueprint's event graph for an inherited
-	 * event-shape function.
-	 *
-	 * If an event node for this function already exists on the Blueprint it is returned
-	 * unchanged. Fails (returns nullptr) when the function is not an event-shape
-	 * overridable on this Blueprint, when no event graph exists, or when the Blueprint
-	 * is invalid.
-	 *
-	 * @param Blueprint		The blueprint to add the event override to
-	 * @param EventName		Name of an inherited overridable event-shape function.
-	 * @param Position		Position for the new node in the event graph.
-	 * @return				The event-override node, or nullptr if it could not be created.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static UE_API UK2Node_Event* AddEventOverride(UBlueprint* Blueprint, FName EventName,
-		FIntPoint Position);
-
-	/**
-	* Deletes the function of the given name on this blueprint. Does NOT replace function call sites.
+	/** 
+	* Deletes the function of the given name on this blueprint. Does NOT replace function call sites. 
 	*
 	* @param Blueprint		The blueprint to remove the function from
 	* @param FuncName		The name of the function to remove
