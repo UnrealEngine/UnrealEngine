@@ -164,8 +164,14 @@ bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 	FMemberVisitor It(Schema);
 	if (Schema.HasSuper())
 	{
-		if (DiffMembers(It.GrabSuper(), A, B, Ctx))
+		FBindId SuperId = It.GrabSuper();
+		if (DiffStruct(SuperId, A, B, Ctx))
 		{
+			if constexpr (std::is_same_v<ContextType, FDiffContext>)
+			{
+				FMemberBindType SuperType(FStructType{ EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1 });
+				Ctx.AddDiff({ SuperType, NoId, {.Struct = SuperId}, A, B, Ctx.LastSibling });
+			}
 			bDiff = true;
 			if (StopOnFirstDiff(Ctx)) { return true; }
 		}
@@ -207,7 +213,13 @@ bool DiffStructs(const void* A, const void* B, FBindId Id, const FBindContext& C
 
 bool DiffStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx)
 {
-	return DiffStruct(Id, A, B, Ctx);
+	if (DiffStruct(Id, A, B, Ctx))
+	{
+		FMemberBindType EntryType(FStructType{ EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0 });
+		Ctx.AddDiff({ EntryType, NoId, {.Struct = Id}, A, B });
+		return true;
+	}
+	return false;
 }
 
 bool DiffLeaves(float A, float B)
