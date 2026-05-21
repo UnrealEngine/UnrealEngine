@@ -3322,12 +3322,19 @@ void USkeletalMeshComponent::AddClothCollisionSource(USkeletalMeshComponent* InS
 void USkeletalMeshComponent::RemoveClothCollisionSources(USkeletalMeshComponent* InSourceComponent)
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	if(InSourceComponent)
+	if (InSourceComponent)
 	{
-		ClothCollisionSources.RemoveAll([InSourceComponent](const FClothCollisionSource& InCollisionSource)
-		{ 
-			return !InCollisionSource.SourceComponent.IsValid() || InCollisionSource.SourceComponent.Get() == InSourceComponent; 
-		});
+		const int32 NumRemoved = ClothCollisionSources.RemoveAll([InSourceComponent](const FClothCollisionSource& InCollisionSource)
+			{
+				return !InCollisionSource.SourceComponent.IsValid() || InCollisionSource.SourceComponent.Get() == InSourceComponent;
+			});
+
+		if (NumRemoved)
+		{
+			// Drop the tick prerequisite now that this source no longer contributes collisions
+			ClothTickFunction.RemovePrerequisite(InSourceComponent, InSourceComponent->PrimaryComponentTick);
+			UpdateClothTransform();
+		}
 	}
 #endif
 }
@@ -3335,12 +3342,31 @@ void USkeletalMeshComponent::RemoveClothCollisionSources(USkeletalMeshComponent*
 void USkeletalMeshComponent::RemoveClothCollisionSource(USkeletalMeshComponent* InSourceComponent, UPhysicsAsset* InSourcePhysicsAsset)
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	if(InSourceComponent && InSourcePhysicsAsset)
+	if (InSourceComponent && InSourcePhysicsAsset)
 	{
-		ClothCollisionSources.RemoveAll([InSourceComponent, InSourcePhysicsAsset](const FClothCollisionSource& InCollisionSource)
-		{ 
-			return !InCollisionSource.SourceComponent.IsValid() || (InCollisionSource.SourceComponent.Get() == InSourceComponent && InCollisionSource.SourcePhysicsAsset.Get() == InSourcePhysicsAsset); 
-		});
+		const int32 NumRemoved = ClothCollisionSources.RemoveAll([InSourceComponent, InSourcePhysicsAsset](const FClothCollisionSource& InCollisionSource)
+			{
+				return !InCollisionSource.SourceComponent.IsValid() || (InCollisionSource.SourceComponent.Get() == InSourceComponent && InCollisionSource.SourcePhysicsAsset.Get() == InSourcePhysicsAsset);
+			});
+
+		if (NumRemoved)
+		{
+			// Only drop the tick prerequisite when no remaining entry still references this source component
+			bool bRemovePrerequisite = true;
+			for (const FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
+			{
+				if (ClothCollisionSource.SourceComponent.Get() == InSourceComponent)
+				{
+					bRemovePrerequisite = false;
+					break;
+				}
+			}
+			if (bRemovePrerequisite)
+			{
+				ClothTickFunction.RemovePrerequisite(InSourceComponent, InSourceComponent->PrimaryComponentTick);
+			}
+			UpdateClothTransform();
+		}
 	}
 #endif
 }
@@ -3348,7 +3374,19 @@ void USkeletalMeshComponent::RemoveClothCollisionSource(USkeletalMeshComponent* 
 void USkeletalMeshComponent::ResetClothCollisionSources()
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	ClothCollisionSources.Reset();
+	if (ClothCollisionSources.Num())
+	{
+		// Drop tick prerequisites for any still-valid sources before clearing the array
+		for (const FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
+		{
+			if (ClothCollisionSource.SourceComponent.IsValid())
+			{
+				ClothTickFunction.RemovePrerequisite(ClothCollisionSource.SourceComponent.Get(), ClothCollisionSource.SourceComponent.Get()->PrimaryComponentTick);
+			}
+		}
+		ClothCollisionSources.Reset();
+		UpdateClothTransform();
+	}
 #endif
 }
 
