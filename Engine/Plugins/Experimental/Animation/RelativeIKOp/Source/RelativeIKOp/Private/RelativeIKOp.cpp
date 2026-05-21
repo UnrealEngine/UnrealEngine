@@ -585,6 +585,10 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// TODO: Remove old cache data
 	ResetCacheNotifyData();
 	
+	// TODO: Possibly put this in general reset function
+	// Force delta-data reset on reinit
+	NodeDeltaData.Reset();
+	
 	bIsInitialized = true;
 	return bIsInitialized;
 }
@@ -626,6 +630,8 @@ void FIKRetargetRelativeIKOp::Run(
 	
 	SetupNodeRuntimeData(InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	SetupRelativeIKTargets(InProcessor);
+	// TODO: 
+	SetupNodeDeltaData(InSourceGlobalPose);
 	
 	// TODO: Figure out how to move these out of processing functions?
 	FDebugRelativeIKDrawInfo LocalDebugInfo;
@@ -949,7 +955,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 		}
 	
 		// TODO: Compute realistic alphas for feasibility
-		double ContactBlendWeight = (Settings.bBidirectionalDistanceContactBlend) ? LinearWeight : 0.5;
+		double ContactBlendWeight = LinearWeight;
 		double FeasibilityWeight_A = FMath::Lerp(FeasibleRange_A.Min, FeasibleRange_A.Max, ContactBlendWeight);
 		double FeasibilityWeight_B = FMath::Lerp(FeasibleRange_B.Min, FeasibleRange_B.Max, ContactBlendWeight);
 	
@@ -1432,35 +1438,6 @@ void FIKRetargetRelativeIKOp::SetupNodeRuntimeData(FIKRetargetProcessor& Process
 		// TODO: Potentially only set this up for actual IKGoal targets
 		UpdateNodeChainInfo(PoseOverlay, NodeIdx, TargetBoneName);
 	}
-	
-	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
-	// TODO: Technically only need these for targets right now
-	bool bChangedGraphData = GraphUID != AttributeGraphData.UID;
-	bool bIncompatSize = NodeRuntimeData.Num() != NodeDeltaData.Num();
-	if (bIncompatSize || bChangedGraphData)
-	{
-		GraphUID = AttributeGraphData.UID;
-		NodeDeltaData.SetNumUninitialized(NodeRuntimeData.Num());
-		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
-		{
-			int32 SourceIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
-			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
-			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
-			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
-		}
-		
-		bPropDampingInitialized = false;
-	}
-	
-	// Force-reset PrevAttachScale (always fixed scale) if not prop scale solving
-	// FIXME: Possibly set this up to just ignore scaling elsewhere instead?
-	if (!Settings.bSolveWithPropScale)
-	{
-		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
-		{
-			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
-		}
-	}
 }
 
 void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(FIKRetargetProcessor& Processor)
@@ -1511,6 +1488,40 @@ void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(FIKRetargetProcessor& Proce
 		
 		// Effect node for target is it's OWN index (not other index in pair)
 		RelativeIKTargetContainer.AddTargetEffectEdgeNode(TargetIdx, EdgeNodeIdx);
+	}
+}
+
+void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const TArray<FTransform>& SourcePose)
+{
+	// NOTE: This must run AFTER Target setup since that's where we set up PinBone -> FixedAttachScale
+	
+	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
+	// TODO: Technically only need these for targets right now
+	bool bChangedGraphData = GraphUID != AttributeGraphData.UID;
+	bool bIncompatSize = NodeRuntimeData.Num() != NodeDeltaData.Num();
+	if (bIncompatSize || bChangedGraphData)
+	{
+		GraphUID = AttributeGraphData.UID;
+		NodeDeltaData.SetNumUninitialized(NodeRuntimeData.Num());
+		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
+		{
+			int32 SourceIdx = NodeRuntimeData[NodeIdx].SourceSkelIndex;
+			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
+			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
+			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
+		}
+		
+		bPropDampingInitialized = false;
+	}
+	
+	// Force-reset PrevAttachScale (always fixed scale) if not prop scale solving
+	// FIXME: Possibly set this up to just ignore scaling elsewhere instead?
+	if (!Settings.bSolveWithPropScale)
+	{
+		for (int32 NodeIdx=0; NodeIdx < NodeRuntimeData.Num(); ++NodeIdx)
+		{
+			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
+		}
 	}
 }
 

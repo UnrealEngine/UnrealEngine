@@ -459,22 +459,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Run op and display debug info but DON'T update IK Goals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
-
-	// // Distance blend contact bodies towards domain bodies
-	// UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	// bool bTestDistContactAlpha = true;
-	//
-	// // Reduce distance contact blending based on feasibility length of target bone chain
-	// UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	// bool bTestFeasibilityWeight = true;
-
-	// Solve for output positions using multiple interacting contact bodies
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
-	bool bMultiBoneSolve = true;
 	
 	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.001"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
 	double MultiBoneRegularization = 0.001;
+	
+	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
+	double PropBoneRegularization = 0.01;
 
 	// Add Props damping as a parameter for optimization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping")
@@ -483,10 +475,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Props damping change range is [+-]PropDampingRange*(1+PropVelocity)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
 	double PropDampingRange = 1;
-	
-	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.000001"))
-	double PropBoneRegularization = 0.01;
 		
 	// Add Props scale as a parameter for optimization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling")
@@ -530,10 +518,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))
 	TArray<FName> IntersectBodies;
-	
-	// Distance blend body pairs towards each contact position if both can move
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
-	bool bBidirectionalDistanceContactBlend = true;
 
 	// Apply prop pin post-solve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -614,6 +598,8 @@ private:
 	void SetupNodeRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
 	// Setup relik target data
 	void SetupRelativeIKTargets(FIKRetargetProcessor& Processor);
+	// Possibly reset node delta data
+	void SetupNodeDeltaData(const TArray<FTransform>& SourcePose);
 	// Update chain info for nodes that can be targets
 	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
 	
