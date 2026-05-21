@@ -45,7 +45,9 @@ namespace CurveEditorDragOperation
 		{
 			const bool bArriveTangent = true;
 			const float ArriveTangent = InitialKeyAttributes.GetArriveTangent();
-
+			const bool bDoMutable = InitialKeyAttributes.HasTangentWeightMode() && InitialKeyAttributes.HasArriveTangentWeight() &&
+				(InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedBoth || InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedArrive);
+			const bool bApplyDeltaToOtherWeight = bDoMutable && InitialKeyAttributes.GetTangentMode() != ERichCurveTangentMode::RCTM_Break;
 			const FSolverParams SolverParams(
 				CurveEditor,
 				MouseEvent,
@@ -53,12 +55,13 @@ namespace CurveEditorDragOperation
 				PixelDelta,
 				DisplayRatio,
 				bArriveTangent,
+				bApplyDeltaToOtherWeight,
 				ArriveTangent);
 
-			if (InitialKeyAttributes.HasTangentWeightMode() && InitialKeyAttributes.HasArriveTangentWeight() &&
-				(InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedBoth || InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedArrive))
+			if (bDoMutable)
 			{
-				SolveTangentMutableWeight(SolverParams, InitialKeyAttributes.GetArriveTangentWeight());
+				SolveTangentMutableWeight(SolverParams, InitialKeyAttributes.GetArriveTangentWeight(), 
+					InitialKeyAttributes.GetLeaveTangentWeight());
 			}
 			else
 			{
@@ -70,6 +73,9 @@ namespace CurveEditorDragOperation
 		{
 			const bool bArriveTangent = false;
 			const float LeaveTangent = InitialKeyAttributes.GetLeaveTangent();
+			const bool bDoMutable = InitialKeyAttributes.HasTangentWeightMode() && InitialKeyAttributes.HasLeaveTangentWeight() &&
+				(InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedBoth || InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedLeave);
+			const bool bApplyDeltaToOtherWeight = bDoMutable && InitialKeyAttributes.GetTangentMode() != ERichCurveTangentMode::RCTM_Break;
 
 			const FSolverParams SolverParams(
 				CurveEditor,
@@ -78,12 +84,11 @@ namespace CurveEditorDragOperation
 				PixelDelta,
 				DisplayRatio,
 				bArriveTangent,
+				bApplyDeltaToOtherWeight,
 				LeaveTangent);
 
-			if (InitialKeyAttributes.HasTangentWeightMode() && InitialKeyAttributes.HasLeaveTangentWeight() &&
-				(InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedBoth || InitialKeyAttributes.GetTangentWeightMode() == RCTWM_WeightedLeave))
-			{
-				SolveTangentMutableWeight(SolverParams, InitialKeyAttributes.GetLeaveTangentWeight());
+			if (bDoMutable)			{
+				SolveTangentMutableWeight(SolverParams, InitialKeyAttributes.GetLeaveTangentWeight(), InitialKeyAttributes.GetArriveTangentWeight());
 			}
 			else
 			{
@@ -99,6 +104,7 @@ namespace CurveEditorDragOperation
 		const FVector2D& InPixelDelta,
 		const float InDisplayRatio,
 		const bool bInArriveTangent,
+		const bool bInApplyDeltaToOtherWeight,
 		const float InInitialTangent)
 		: CurveEditor(InCurveEditor)
 		, MouseEvent(InMouseEvent)
@@ -106,6 +112,7 @@ namespace CurveEditorDragOperation
 		, PixelDelta(InPixelDelta)
 		, DisplayRatio(InDisplayRatio)
 		, bArriveTangent(bInArriveTangent)
+		, bApplyDeltaToOtherWeight(bInApplyDeltaToOtherWeight)
 		, InitialTangent(InInitialTangent)
 	{}
 
@@ -137,7 +144,7 @@ namespace CurveEditorDragOperation
 		}
 	}
 
-	void FTangentSolver::SolveTangentMutableWeight(const FSolverParams& Params, float InitialWeight)
+	void FTangentSolver::SolveTangentMutableWeight(const FSolverParams& Params, float InitialWeight, float OtherInitialWeight)
 	{
 		InitialWeight = Params.bArriveTangent ? -InitialWeight : InitialWeight;
 
@@ -199,11 +206,23 @@ namespace CurveEditorDragOperation
 			{
 				KeyAttributes.SetArriveTangent(Tangent);
 				KeyAttributes.SetArriveTangentWeight(Weight);
+				if (Params.bApplyDeltaToOtherWeight)
+				{
+					const float Delta = Weight + InitialWeight; //InitialWeight got negated above since it's an arrive tangnet
+					const float NewOtherWeight = OtherInitialWeight + Delta;
+					KeyAttributes.SetLeaveTangentWeight(NewOtherWeight);
+				}
 			}
 			else
 			{
 				KeyAttributes.SetLeaveTangent(Tangent);
 				KeyAttributes.SetLeaveTangentWeight(Weight);
+				if (Params.bApplyDeltaToOtherWeight)
+				{
+					const float Delta = Weight - InitialWeight;
+					const float NewOtherWeight = OtherInitialWeight + Delta;
+					KeyAttributes.SetArriveTangentWeight(NewOtherWeight);
+				}
 			}
 		}
 	}

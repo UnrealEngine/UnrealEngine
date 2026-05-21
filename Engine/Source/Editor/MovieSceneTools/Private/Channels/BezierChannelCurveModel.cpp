@@ -452,7 +452,7 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttribu
 					ResetModeAndWeightForAuto(KeyValue);
 
 					KeyValue.Tangent.ArriveTangent = Attributes.GetArriveTangent() * TimeInterval;
-					if (KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
+					if (Attributes.HasLeaveTangent() == false && KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
 					{
 						KeyValue.Tangent.LeaveTangent = KeyValue.Tangent.ArriveTangent;
 					}
@@ -465,7 +465,7 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttribu
 					ResetModeAndWeightForAuto(KeyValue);
 
 					KeyValue.Tangent.LeaveTangent = Attributes.GetLeaveTangent() * TimeInterval;
-					if (KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
+					if (Attributes.HasArriveTangent() == false && KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
 					{
 						KeyValue.Tangent.ArriveTangent = KeyValue.Tangent.LeaveTangent;
 					}
@@ -478,7 +478,7 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttribu
 					ResetModeAndWeightForAuto(KeyValue);
 
 					KeyValue.Tangent.ArriveTangentWeight = Attributes.GetArriveTangentWeight(); 
-					if (KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
+					if (Attributes.HasLeaveTangentWeight() == false && KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
 					{
 						KeyValue.Tangent.LeaveTangentWeight = KeyValue.Tangent.ArriveTangentWeight;
 					}
@@ -491,7 +491,7 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttribu
 					ResetModeAndWeightForAuto(KeyValue);
 
 					KeyValue.Tangent.LeaveTangentWeight = Attributes.GetLeaveTangentWeight();
-					if (KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
+					if (Attributes.HasArriveTangentWeight() == false && KeyValue.InterpMode == RCIM_Cubic && KeyValue.TangentMode != RCTM_Break)
 					{
 						KeyValue.Tangent.ArriveTangentWeight = KeyValue.Tangent.LeaveTangentWeight;
 					}

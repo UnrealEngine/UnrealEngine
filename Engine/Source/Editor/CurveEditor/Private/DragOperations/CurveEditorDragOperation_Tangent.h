@@ -50,6 +50,7 @@ namespace CurveEditorDragOperation
 				const FVector2D& InPixelDelta,
 				const float InDisplayRatio,
 				const bool bInArriveTangent,
+				const bool bApplyDeltaToOtherWeight,
 				const float InInitialTangent);
 
 			/** The curve editor */
@@ -70,6 +71,10 @@ namespace CurveEditorDragOperation
 			/** True if the tangent to process is an arrive tangent, else it is a leave tangent */
 			const bool bArriveTangent;
 
+			/** If true we apply delta of the weight change to the other channel and set the tangent weight*
+			We do this now when editing weighted, non-broken tangents*/
+			const bool bApplyDeltaToOtherWeight;
+
 			/** The initial tangent when the drag drop op started */
 			const float InitialTangent;
 
@@ -82,7 +87,7 @@ namespace CurveEditorDragOperation
 		void SolveTangentConstantWeight(const FSolverParams& Params);
 
 		/** Solves tangent and weight. Useful when tangent weight mode is enabled. */
-		void SolveTangentMutableWeight(const FSolverParams& Params, float InitialWeight);
+		void SolveTangentMutableWeight(const FSolverParams& Params, float InitialWeight, float OtherInitialWeight);
 
 		/** 
 		 * Prevents the handle from crossing over the 0 point. Curve editor would handle it but it creates 
