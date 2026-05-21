@@ -776,7 +776,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 			}
 			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
 			{
-				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
+				ConformTargetParams.BodyConformSolveSettings.PipelineName = "head_body";
 			}
 		}
 	}
