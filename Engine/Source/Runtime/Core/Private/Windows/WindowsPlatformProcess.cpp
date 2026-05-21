@@ -1802,7 +1802,20 @@ const TCHAR* FWindowsPlatformProcess::ComputerName()
 	if( !Result[0] )
 	{
 		uint32 Size=UE_ARRAY_COUNT(Result);
-		GetComputerName( Result, (::DWORD*)&Size );
+		// Up to 63 chars in some cases
+		if (!GetComputerNameEx(ComputerNameDnsHostname, Result, (::DWORD*)&Size))
+		{
+			ensureMsgf(GetLastError() != ERROR_MORE_DATA, TEXT("FWindowsPlatformProcess::ComputerName() Does not currently support names longer than 255 characters. Saw size: %u"), Size);
+		
+			// Up to 15 chars in some cases
+			Size = UE_ARRAY_COUNT(Result);
+			if (!GetComputerNameEx(ComputerNameNetBIOS, Result, (::DWORD*)&Size))
+			{
+				// Up to 15 chars in some cases
+				Size = UE_ARRAY_COUNT(Result);
+				GetComputerName(Result, (::DWORD*)&Size);
+			}
+		}
 	}
 	return Result;
 }
