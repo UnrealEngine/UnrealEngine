@@ -6,6 +6,7 @@
 
 #include "GPUBitonicSort.h"
 #include "GPUSort.h"
+#include "GPUSortManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIBreadcrumbs.h"
 #include "RenderingThread.h"
@@ -297,7 +298,7 @@ private:
 IMPLEMENT_SHADER_TYPE(, FBitonicSortLocalMergeCS, TEXT("/Engine/Private/BitonicSort.usf"), TEXT("BitonicSort_LocalMerge"), SF_Compute);
 
 
-// Dispatch a bitonic kernel with transitions; reads SortBuffers[SrcBuf], writes SortBuffers[DstBuf]. 
+// Dispatches one bitonic pass: reads SortBuffers[SrcBuf] and writes in SortBuffers[DstBuf].
 template<typename TShaderType>
 static void DispatchBitonicKernel(
 	FRHICommandList& RHICmdList,
@@ -311,14 +312,13 @@ static void DispatchBitonicKernel(
 	FRHIUnorderedAccessView* ValuesWriteUAV,
 	int32 GroupCount)
 {
+	checkf(ValuesReadUAV != ValuesWriteUAV, TEXT("BitonicSort: read/write value UAVs must back different resources. "));
+
 	TArray<FRHITransitionInfo, TInlineAllocator<4>> Transitions;
 	Transitions.Add(FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[SrcBuf], ERHIAccess::Unknown, ERHIAccess::SRVCompute));
 	Transitions.Add(FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[DstBuf], ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 	Transitions.Add(FRHITransitionInfo(ValuesWriteUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-	if (ValuesReadUAV != ValuesWriteUAV)
-	{
-		Transitions.Add(FRHITransitionInfo(ValuesReadUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-	}
+	Transitions.Add(FRHITransitionInfo(ValuesReadUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 	RHICmdList.Transition(Transitions);
 
 	SetComputePipelineState(RHICmdList, ComputeShader);
@@ -353,7 +353,7 @@ int32 BitonicSortGPUBuffers(
 	}
 
 	// Perf waring due O(n log^2 n) complexity.
-	ensureMsgf(Count <= (1 << 24), TEXT("BitonicSortGPUBuffers: Count %d exceeds 16M. Radix sort will likely perfom better at this scale."), Count);
+	ensureMsgf(Count <= (1 << 24), TEXT("BitonicSortGPUBuffers: Count %d exceeds 16M. Radix sort will likely perform better at this scale."), Count);
 
 	SCOPED_DRAW_EVENTF(RHICmdList, BitonicSortGPU, TEXT("BitonicSort(%d)"), Count);
 
@@ -385,13 +385,13 @@ int32 BitonicSortGPUBuffers(
 		++TotalPasses;
 	}
 
+	const bool bSinglePassNeedsPostCopy = (TotalPasses == 1) && (SortBuffers.FinalValuesUAV != nullptr);
+
 	auto GetValuesReadUAV = [&](int32 Pass, int32 SrcBuf) -> FRHIUnorderedAccessView*
 	{
 		if (Pass == 0 && SortBuffers.FirstValuesSRV)
 		{
-			checkf(SortBuffers.FinalValuesUAV,
-				TEXT("BitonicSort requires FinalValuesUAV to be set whenever FirstValuesSRV is provided "
-				     "(the two views must back the same resource; see BitonicSort.usf)."));
+			checkf(SortBuffers.FinalValuesUAV, TEXT("BitonicSort: FirstValuesSRV requires FinalValuesUAV."));
 			return SortBuffers.FinalValuesUAV;
 		}
 		return SortBuffers.RemoteValueUAVs[SrcBuf];
@@ -399,7 +399,7 @@ int32 BitonicSortGPUBuffers(
 
 	auto GetValuesWriteUAV = [&](int32 Pass, int32 DstBuf) -> FRHIUnorderedAccessView*
 	{
-		if (Pass == TotalPasses - 1 && SortBuffers.FinalValuesUAV)
+		if (Pass == TotalPasses - 1 && SortBuffers.FinalValuesUAV && !bSinglePassNeedsPostCopy)
 		{
 			return SortBuffers.FinalValuesUAV;
 		}
@@ -436,6 +436,19 @@ int32 BitonicSortGPUBuffers(
 
 		BufferIndex ^= 1;
 		++PassIndex;
+
+		// Single pass wrote to scratch
+		if (bSinglePassNeedsPostCopy)
+		{
+			RHICmdList.Transition({
+				FRHITransitionInfo(SortBuffers.RemoteValueUAVs[DstBuf], ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(SortBuffers.FinalValuesUAV,          ERHIAccess::Unknown,     ERHIAccess::UAVCompute)
+			});
+
+			FRHIUnorderedAccessView* TargetUAV = SortBuffers.FinalValuesUAV;
+			int32 TargetSize = Count;
+			CopyUIntBufferToTargets(RHICmdList, FeatureLevel, SortBuffers.RemoteValueSRVs[DstBuf], &TargetUAV, &TargetSize, 0, 1);
+		}
 	}
 
 	bool bGlobalMergePSOBound = false;
