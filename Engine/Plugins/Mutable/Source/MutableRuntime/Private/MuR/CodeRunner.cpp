@@ -6557,6 +6557,8 @@ namespace UE::Mutable::Private
 			{
 			case 0:
 				{
+					const FName& SlotName = Program.ConstantNames[Args.SlotName];
+				
 					// Request the preparation of the skeletal mesh before doing any work
 					AddOp( FScheduledOp( Item.At, Item, 1),
 						   FScheduledOp( Args.SkeletalMeshObject, Item));
@@ -6607,22 +6609,21 @@ namespace UE::Mutable::Private
 
 			FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs >(Item.At);
 		
-			const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
-
 			switch (Item.Stage)
 			{
 			case 0:
 				{
+					
 					// Request the preparation of the skeletal mesh before doing any work
 					AddOp(FScheduledOp( Item.At, Item, 1),
-						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+						FScheduledOp( Args.SkeletalMesh, Item));
 					break;
 				}
 			case 1:
 				{
 					const FName& SlotName = Program.ConstantNames[Args.SlotName];
 			
-					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
 					if (SkeletalMesh)
 					{
 						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
@@ -6635,11 +6636,7 @@ namespace UE::Mutable::Private
 							}
 							else
 							{
-								FScheduledOp NewItem = Item;
-								NewItem.CustomState = LazyMaterial.Get<FOperation::ADDRESS>();
-								NewItem.Stage = 2;
-								
-								AddOp(NewItem,
+								AddOp(FScheduledOp(Item.At, Item, 2),
 									FScheduledOp(LazyMaterial.Get<FOperation::ADDRESS>(), Item));
 							}
 						}
@@ -6657,9 +6654,7 @@ namespace UE::Mutable::Private
 				}
 			case 2:
 				{
-					const FOperation::ADDRESS Address = Item.CustomState;
-					
-					TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Address, Item));
+					TManagedPtr<const FMaterial> Material = LoadMaterial(Item);
 					StoreMaterial(Item, Material);
 					break;
 				}
