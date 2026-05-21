@@ -364,6 +364,7 @@ namespace Gauntlet
 										TestToStart.Result = TestExecutionInfo.ExecutionResult.Interrupted;
 										CompletedTests.Add(TestToStart);
 										Log.Error(KnownLogEvents.Horde_BuildHealth_Ignore, "Test {Name} failed to start", TestToStart);
+										Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.FailedToStart, "The test encountered a failure on startup.");
 									}
 									else
 									{

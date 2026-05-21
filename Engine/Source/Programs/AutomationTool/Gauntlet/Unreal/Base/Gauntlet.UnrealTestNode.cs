@@ -1304,6 +1304,11 @@ namespace Gauntlet
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
 
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.InitializationFailure))
+			{
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.EngineInitFailure);
+			}
+
 			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError))
 			{
 				UnrealRoleResult CrashedRole = RoleResults.FirstOrDefault(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError);
