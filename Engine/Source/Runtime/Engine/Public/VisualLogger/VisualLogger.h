@@ -829,7 +829,7 @@ public:
 
 	static bool IsImmediateRenderEnabled()
 	{
-		return bImmediateRenderEnabled.load(std::memory_order_relaxed);
+		return bImmediateRenderEnabled.load(std::memory_order_relaxed) != 0;
 	}
 
 	/**
@@ -1354,14 +1354,6 @@ protected:
 	template <typename SerializeFuncType>
 	static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args);
 
-	/**
-	 * COLLAPSED_LOGF_SHARED counterpart: the format buffer is built by the caller (shared with UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED so the varargs are walked once instead of twice).
-	 * Skips CollapsedSerializeWithFormattedBuffer's TStringBuilder + AppendV; the SerializeFunc lambda receives the pre-formatted pointer directly.
-	 * Two flavors mirror CollapsedLogfV: file-route via ResolveWorldAndEntry, trace-only-route via CreateEntryInternal + FVisualLoggerTraceDevice.
-	 */
-	template <typename SerializeFuncType>
-	static void CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* PreFormattedBuffer);
-
 private:
 	/** controls how we generate log names. When set to TRUE there's a lower
 	 * chance of name conflict, but it's more expensive
@@ -1404,7 +1396,7 @@ private:
 	 * If set, shape macros forward to every registered IVisualLoggerImmediateRenderSink (queried via IModularFeatures) in addition to (or instead of) the recording pipeline.
 	 * Independent of bIsRecording so the four user-visible modes (off / immediate-render / record / record+immediate-render) all fall out of the cross-product.
 	 */
-	static UE_API std::atomic<bool> bImmediateRenderEnabled;
+	static UE_API std::atomic<int32> bImmediateRenderEnabled;
 
 	/**
 	 * Backing storage for IsUsingVerbosityFilterWhenRendering / SetUseVerbosityFilterWhenRenderingState.

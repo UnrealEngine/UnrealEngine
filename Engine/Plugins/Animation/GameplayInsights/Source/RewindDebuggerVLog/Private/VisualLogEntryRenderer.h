@@ -23,16 +23,9 @@ public:
 	 *                                When the predicate returns false the entry contribution is skipped entirely.
 	 * @param ShouldRenderLabel       Per-category gate for the formatted-label (description) text drawn alongside each shape.
 	 *                                False suppresses the description; the shape itself still renders.
-	 * @param bRenderLogLines         When false the HUD text block (FVisualLogLine entries) is suppressed.
-	 *                                World-space shape primitives and their per-shape descriptions are unaffected.
 	 */
-	static void RenderLogEntry(UWorld* World,
-		const struct FVisualLogEntry& Entry,
+	static void RenderLogEntry(UWorld* World, const struct FVisualLogEntry& Entry,
 		TFunctionRef<bool(const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
 		TFunctionRef<bool(const FName&)> ShouldRenderLabel,
-		bool bRenderLogLines,
-		UCanvas* Canvas,
-		UFont* Font,
-		UFont* MonospaceFont,
-		int32& ScreenTextY);
+		UCanvas* Canvas, UFont* Font, UFont* MonospaceFont, int32& ScreenTextY);
 };

@@ -5,14 +5,11 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
-#include "Math/Matrix.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
-#include "RHIFwd.h"
 
 #include <atomic>
 
-struct FSdfGlyphFontAtlasData;
 DECLARE_LOG_CATEGORY_EXTERN(LogDebugDraw, Log, All);
 
 namespace UE::DebugDraw::Private
@@ -53,18 +50,15 @@ namespace UE::DebugDraw::Private
 	 * Writer threads atomically reserve a slot via fetch_add; overflow drops the primitive and sets bOverflowed.
 	 * Frame end snapshots the pool contents to the render thread and resets the cursor for the next frame.
 	 *
-	 * WriteCursor occupies its own cache line so concurrent fetch_add traffic on it does not invalidate adjacent state.
-	 * bOverflowed sits on the same line as WriteCursor: it is only written on the rare over-cap path, so adjacency does not
-	 * create real false sharing, and grouping them onto one line reclaims a full cache-line slot of padding vs the prior
-	 * two-line layout. Storage's TArray header sits on the next line(s) under the natural class layout.
-	 * std::atomic<int32> is used for bOverflowed instead of std::atomic<bool> for guaranteed lock-free behavior on all
-	 * targets and explicit overflow signaling.
+	 * WriteCursor and bOverflowed each occupy their own cache line so that concurrent fetch_add traffic on WriteCursor
+	 * doesn't invalidate the line holding bOverflowed (and vice versa during overflow bursts).
+	 * The TArray header lives on a third line.
 	 */
 	struct FLinePool
 	{
 		TArray<FGpuLine> Storage;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
-		std::atomic<int32> bOverflowed{ 0 };
+		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<bool> bOverflowed{ false };
 
 		void Init(int32 MaxLines);
 		void Reset();
@@ -94,13 +88,13 @@ namespace UE::DebugDraw::Private
 	/**
 	 * Game-thread-accessible triangle submission pool.
 	 * Parallel to FLinePool but for the alpha-blended triangle pass.
-	 * Same WriteCursor / bOverflowed layout as FLinePool: WriteCursor anchors a cache line, bOverflowed shares it.
+	 * Same cache-line isolation rationale as FLinePool.
 	 */
 	struct FTrianglePool
 	{
 		TArray<FGpuTriangle> Storage;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
-		std::atomic<int32> bOverflowed{ 0 };
+		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<bool> bOverflowed{ false };
 
 		void Init(int32 MaxTriangles);
 		void Reset();
@@ -110,84 +104,19 @@ namespace UE::DebugDraw::Private
 	FTrianglePool& GetTrianglePool(EPoolTier Tier);
 
 	/**
-	 * GPU-side text glyph record. One per instance. Layout must match the HLSL struct in DebugDrawText.usf.
-	 * AtlasPage is CPU-only; per-page draws bind a single atlas texture so the GPU does not need it.
-	 * PackedShadowColor alpha == 0 disables the second atlas sample (shadow composite collapses to a single-sample main glyph).
-	 */
-	struct FGpuTextGlyph
-	{
-		FVector3f AnchorWorld;
-		uint32 PackedColor;
-		FVector2f ScreenOffsetPx;
-		FVector2f ScreenSizePx;
-		FVector2f UvMin;
-		FVector2f UvMax;
-		uint32 PackedShadowColor; // R8G8B8A8; alpha 0 disables the shadow composite.
-		uint8 AtlasPage;
-		uint8 Pad0;
-		uint16 Pad1;
-	};
-	static_assert(sizeof(FGpuTextGlyph) == 56, "FGpuTextGlyph must be 56 bytes to match HLSL layout.");
-
-	/**
-	 * Game-thread text glyph submission pool. Parallel to FLinePool / FTrianglePool. One fetch_add(NumGlyphs) per string
-	 * (not per glyph) so an N-glyph string costs 1 atomic, not N.
-	 */
-	struct FTextGlyphPool
-	{
-		TArray<FGpuTextGlyph> Storage;
-		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
-		std::atomic<int32> bOverflowed{ 0 };
-
-		void Init(int32 MaxGlyphs);
-		void Reset();
-		int32 Snapshot(TArray<FGpuTextGlyph>& OutGlyphs);
-	};
-
-	FTextGlyphPool& GetTextGlyphPool(EPoolTier Tier);
-
-	/**
-	 * Render-thread frame data handed off from the game thread at OnEndFrame. Lines / Triangles / TextGlyphs are indexed by EPoolTier.
+	 * Render-thread frame data handed off from GameThread OnEndFrame.
 	 *
-	 * TextAtlasPageTextures holds bake-time FTextureRHIRef handles keyed by the combined atlas-page index in FGpuTextGlyph::AtlasPage.
-	 * Shipping the RHI handles (instead of FSlateShaderResource* wrappers or re-fetching via GetAtlasPageResource) survives:
-	 *   - Slate's combined-index shifts after bake (cooked-build atlas-page eviction).
-	 *   - Slate destroying its FSlateShaderResource wrappers under memory pressure.
-	 * The bake calls FontCache->UpdateCache() + FlushRenderingCommands before snapshotting GPinnedAtlasPages.
+	 * Lines / Triangles are indexed by EPoolTier (0 = AlwaysOnTop, 1 = WorldDepthOpaque, 2 = WorldDepthTranslucent).
+	 * The view extension overwrites its per-family RT state (RDG buffers, counts, target/depth textures) on every PostRenderViewFamily_RenderThread call, so no frame-id round-trip is needed.
 	 */
 	struct FFrameData_RT
 	{
 		TArray<FGpuLine> Lines[(int32)EPoolTier::Count];
 		TArray<FGpuTriangle> Triangles[(int32)EPoolTier::Count];
-		TArray<FGpuTextGlyph> TextGlyphs[(int32)EPoolTier::Count];
-		TArray<FTextureRHIRef> TextAtlasPageTextures;
 	};
 
 	/** Access the current render-thread frame data (set by the OnEndFrame handoff). */
 	FFrameData_RT& GetFrameData_RT();
-
-	/**
-	 * Cached primary-view state snapshot for the game-thread frustum cull (Text() / VLog FLabelPool).
-	 * Double-buffered: two slots + a release/acquire std::atomic<int32> index (std::atomic<FMatrix44f> isn't lock-free at 64 B).
-	 * Tear-free; one-frame lag absorbed by the 10% NDC margin.
-	 */
-	void PublishViewProj_RT(const FMatrix44f& NewMatrix, const FVector3f& NewViewOrigin, int32 ActiveViewCount);
-	FMatrix44f ReadViewProj_GT();
-	FVector3f ReadViewOrigin_GT();
-	int32 ReadActiveViewCount_GT();
-
-	/** Returns the current value of UE.DebugDraw.Text.WdTrSortThreshold. */
-	int32 GetTextWdTrSortThreshold();
-
-	/**
-	 * Module-private bitmap glyph table baked at OnPostEngineInit. Indexed by TCHAR for codepoints < 128; out-of-range
-	 * codepoints substitute the placeholder at GetGlyphTableEntry(TEXT('?')). The table is immutable post-bake;
-	 * concurrent reads from any thread are race-free. Atlas pages stay alive via FTextureRHIRef pins in GetPinnedAtlasPages().
-	 */
-	constexpr int32 GlyphTableSize = 128;
-	const FSdfGlyphFontAtlasData& GetGlyphTableEntry(TCHAR Codepoint);
-	bool IsGlyphTableBaked();
-	TConstArrayView<FTextureRHIRef> GetPinnedAtlasPages();
 
 	/**
 	 * Returns (Cos, Sin) of (2*PI / Segments) * i for i in [0, Segments].

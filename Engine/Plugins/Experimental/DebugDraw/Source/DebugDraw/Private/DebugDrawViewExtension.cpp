@@ -12,7 +12,6 @@
 #include "Misc/MemStack.h"
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
-#include "PooledRenderTarget.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -22,7 +21,6 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
-#include "Textures/SlateShaderResource.h"
 
 namespace UE::DebugDraw::Private
 {
@@ -34,8 +32,7 @@ namespace UE::DebugDraw::Private
 	// This catastrophic-cancellation in float keeps the projected-position precision tied to the camera-relative offset rather than the absolute world coordinate,
 	// which is what scene rendering does and is what avoids the ground-flush clipping that absolute WorldToClip produces on maps with the camera far from world origin.
 	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawLineParameters,)
-		// 'LineDataBuffer' / 'TriangleDataBuffer' to match the .usf rename:
-		// PSSL (PS5) treats Line / Triangle as reserved geometry-shader primitive keywords and rejects identifiers like 'LineBuffer'. See DebugDrawLine.usf.
+		// 'LineDataBuffer' / 'TriangleDataBuffer' to match the .usf rename: PSSL (PS5) treats Line / Triangle as reserved geometry-shader primitive keywords and rejects identifiers like 'LineBuffer'. See DebugDrawLine.usf.
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuLine>, LineDataBuffer)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
@@ -50,19 +47,6 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(uint32, TriangleCount)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawTextParameters,)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuTextGlyph>, TextGlyphBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AtlasTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, AtlasSampler)
-		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
-		SHADER_PARAMETER(FVector3f, PreViewTranslation)
-		SHADER_PARAMETER(FVector2f, ViewportSizePx)
-		SHADER_PARAMETER(FVector2f, AtlasPageSizePx)
-		SHADER_PARAMETER(uint32, FirstGlyphIndex)
-		SHADER_PARAMETER(uint32, GlyphCount)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -131,32 +115,6 @@ namespace UE::DebugDraw::Private
 		}
 	};
 
-	class FDebugDrawTextVS : public FGlobalShader
-	{
-	public:
-		DECLARE_GLOBAL_SHADER(FDebugDrawTextVS);
-		SHADER_USE_PARAMETER_STRUCT(FDebugDrawTextVS, FGlobalShader);
-		using FParameters = FDebugDrawTextParameters;
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		}
-	};
-
-	class FDebugDrawTextPS : public FGlobalShader
-	{
-	public:
-		DECLARE_GLOBAL_SHADER(FDebugDrawTextPS);
-		SHADER_USE_PARAMETER_STRUCT(FDebugDrawTextPS, FGlobalShader);
-		using FParameters = FDebugDrawTextParameters;
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		}
-	};
-
 	class FCopySceneDepthPS : public FGlobalShader
 	{
 	public:
@@ -174,8 +132,6 @@ namespace UE::DebugDraw::Private
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawLinePS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawLine.usf",           "MainPS", SF_Pixel);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTriangleVS, "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawTriangle.usf",       "MainVS", SF_Vertex);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTrianglePS, "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawTriangle.usf",       "MainPS", SF_Pixel);
-	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTextVS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawText.usf",           "MainVS", SF_Vertex);
-	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTextPS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawText.usf",           "MainPS", SF_Pixel);
 	IMPLEMENT_GLOBAL_SHADER(FCopySceneDepthPS,    "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawCopySceneDepth.usf", "MainPS", SF_Pixel);
 
 	//------------------------------------------------------------------------------------------
@@ -184,7 +140,7 @@ namespace UE::DebugDraw::Private
 	static FRDGBufferRef UploadLineBuffer(FRDGBuilder& GraphBuilder, const TArrayView<const FGpuLine> Lines)
 	{
 		const int32 Count = Lines.Num();
-		const FRDGBufferRef Buffer = CreateStructuredBuffer(
+		FRDGBufferRef Buffer = CreateStructuredBuffer(
 			GraphBuilder,
 			TEXT("DebugDraw.Lines"),
 			sizeof(FGpuLine),
@@ -197,7 +153,7 @@ namespace UE::DebugDraw::Private
 	static FRDGBufferRef UploadTriangleBuffer(FRDGBuilder& GraphBuilder, const TArrayView<const FGpuTriangle> Triangles)
 	{
 		const int32 Count = Triangles.Num();
-		const FRDGBufferRef Buffer = CreateStructuredBuffer(
+		FRDGBufferRef Buffer = CreateStructuredBuffer(
 			GraphBuilder,
 			TEXT("DebugDraw.Triangles"),
 			sizeof(FGpuTriangle),
@@ -271,8 +227,8 @@ namespace UE::DebugDraw::Private
 			ERenderTargetLoadAction::ENoAction,
 			FExclusiveDepthStencil::DepthWrite_StencilNop);
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-		const TShaderMapRef<FCopySceneDepthPS> CopyPS(GlobalShaderMap);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		TShaderMapRef<FCopySceneDepthPS> CopyPS(GlobalShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -312,23 +268,6 @@ namespace UE::DebugDraw::Private
 			return FVector3f::DistSquared(CenterA, ViewOriginF) > FVector3f::DistSquared(CenterB, ViewOriginF);
 		});
 	}
-
-	// Index sort for text glyph records. Drops the per-swap cost from 56 B (full record) to 4 B (int32 index).
-	// The caller then scatters records into the upload buffer in sorted order via a linear pass.
-	template <typename Comparator>
-	static void IndexSortGlyphs(
-		TConstArrayView<FGpuTextGlyph> Glyphs,
-		TArray<int32, TMemStackAllocator<>>& OutIndices,
-		Comparator&& Predicate)
-	{
-		const int32 Count = Glyphs.Num();
-		OutIndices.SetNumUninitialized(Count);
-		for (int32 i = 0; i < Count; ++i)
-		{
-			OutIndices[i] = i;
-		}
-		Algo::Sort(OutIndices, MoveTemp(Predicate));
-	}
 }
 
 using namespace UE::DebugDraw::Private;
@@ -355,15 +294,11 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	{
 		FrameLineBuffer_RT[TierIdx] = nullptr;
 		FrameTriangleBuffer_RT[TierIdx] = nullptr;
-		FrameTextGlyphBuffer_RT[TierIdx] = nullptr;
 		FrameLineCount_RT[TierIdx] = 0;
 		FrameTriangleCount_RT[TierIdx] = 0;
-		FrameTextRanges_RT[TierIdx].Reset();
 	}
 	FrameTargetTexture_RT = nullptr;
 	FrameDepthTexture_RT = nullptr;
-	FrameAtlasPageTextures_RT.Reset();
-	bAnyAtlasPageValid_RT = false;
 
 	const FFrameData_RT& FrameData = GetFrameData_RT();
 	// FrameData persists across multiple PostRenderViewFamily calls within one frame so multi-window / multi-view-family rendering all sees the same data.
@@ -371,7 +306,6 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 
 	bool bAnyPrimitives = false;
 	bool bAnyWorldDepth = false;
-	bool bAnyTextGlyphs = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
 		if (FrameData.Lines[TierIdx].Num() > 0 || FrameData.Triangles[TierIdx].Num() > 0)
@@ -382,35 +316,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				bAnyWorldDepth = true;
 			}
 		}
-		if (FrameData.TextGlyphs[TierIdx].Num() > 0)
-		{
-			bAnyPrimitives = true;
-			bAnyTextGlyphs = true;
-			if (TierIdx == static_cast<int32>(EPoolTier::WorldDepthOpaque) || TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
-			{
-				bAnyWorldDepth = true;
-			}
-		}
 	}
-
-	// Publish the view-proj matrix + view origin + active view count for the next frame's GT submission-side
-	// frustum / distance culls. Single-writer (this method runs serially per family on the render thread).
-	//
-	// For stereo view families InViewFamily.Views[0] is the left eye, not the camera origin.
-	// Today this is benign because IsInFrustum / distance culls bypass themselves whenever ActiveViewCount > 1 (the multi-view branch returns "visible for all").
-	// If a future consumer of the published origin starts treating it as the camera position in a stereo / split-screen context, expect a left-eye-biased anchor
-	// and pick a different view source (e.g. ViewFamily.GetSceneViewExtensionContext.) at that point.
-	{
-		FMatrix44f ViewProjMatrix = FMatrix44f::Identity;
-		FVector3f ViewOrigin = FVector3f::ZeroVector;
-		if (InViewFamily.Views.Num() > 0 && InViewFamily.Views[0])
-		{
-			ViewProjMatrix = FMatrix44f(InViewFamily.Views[0]->ViewMatrices.GetWorldToClip());
-			ViewOrigin = FVector3f(InViewFamily.Views[0]->ViewMatrices.GetViewOrigin());
-		}
-		PublishViewProj_RT(ViewProjMatrix, ViewOrigin, InViewFamily.Views.Num());
-	}
-
 	if (!bAnyPrimitives)
 	{
 		return;
@@ -490,124 +396,6 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			}
 			FrameTriangleCount_RT[TierIdx] = Triangles.Num();
 		}
-
-		// Text glyphs. WD-Tr above the threshold sorts (DistSq desc, AtlasPage asc) for correct alpha blend + page-bind clustering;
-		// everything else sorts by AtlasPage only. Index sort: 4 B per swap instead of 56 B.
-		const TArray<FGpuTextGlyph>& Glyphs = FrameData.TextGlyphs[TierIdx];
-		if (Glyphs.Num() > 0)
-		{
-			const int32 WdTrThreshold = GetTextWdTrSortThreshold();
-			const bool bWdTrSort = bSortTranslucent
-				&& TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent)
-				&& Glyphs.Num() >= WdTrThreshold;
-
-			TArray<int32, TMemStackAllocator<>> SortedIndices;
-			if (bWdTrSort)
-			{
-				const FVector3f PrimaryViewOriginF(PrimaryViewOrigin);
-
-				// Pre-cache DistSq so the comparator does an O(1) float load instead of recomputing per swap.
-				TArray<float, TMemStackAllocator<>> DistSqCache;
-				DistSqCache.SetNumUninitialized(Glyphs.Num());
-				for (int32 i = 0; i < Glyphs.Num(); ++i)
-				{
-					DistSqCache[i] = FVector3f::DistSquared(Glyphs[i].AnchorWorld, PrimaryViewOriginF);
-				}
-
-				IndexSortGlyphs(Glyphs, SortedIndices,
-					[&Glyphs, &DistSqCache](int32 IndexA, int32 IndexB)
-					{
-						const float DistSqA = DistSqCache[IndexA];
-						const float DistSqB = DistSqCache[IndexB];
-						if (DistSqA != DistSqB)
-						{
-							return DistSqA > DistSqB; // farther first
-						}
-						const uint8 PageA = Glyphs[IndexA].AtlasPage;
-						const uint8 PageB = Glyphs[IndexB].AtlasPage;
-						if (PageA != PageB)
-						{
-							return PageA < PageB; // tie-break: cluster page binds
-						}
-						return IndexA < IndexB; // deterministic final tie-break
-					});
-			}
-			else
-			{
-				IndexSortGlyphs(Glyphs, SortedIndices,
-					[&Glyphs](int32 IndexA, int32 IndexB)
-					{
-						const uint8 PageA = Glyphs[IndexA].AtlasPage;
-						const uint8 PageB = Glyphs[IndexB].AtlasPage;
-						if (PageA != PageB)
-						{
-							return PageA < PageB; // tie-break: cluster page binds
-						}
-						return IndexA < IndexB; // deterministic final tie-break
-					});
-			}
-
-			// Scatter records into the upload buffer in sorted order.
-			TArray<FGpuTextGlyph, TMemStackAllocator<>> SortedGlyphs;
-			SortedGlyphs.SetNumUninitialized(Glyphs.Num());
-			for (int32 i = 0; i < SortedIndices.Num(); ++i)
-			{
-				SortedGlyphs[i] = Glyphs[SortedIndices[i]];
-			}
-
-			FrameTextGlyphBuffer_RT[TierIdx] = CreateStructuredBuffer(
-				GraphBuilder,
-				TEXT("DebugDraw.TextGlyphs"),
-				sizeof(FGpuTextGlyph),
-				SortedGlyphs.Num(),
-				SortedGlyphs.GetData(),
-				SortedGlyphs.Num() * sizeof(FGpuTextGlyph));
-
-			// Build per-page contiguous ranges. Each range becomes one DrawPrimitive call binding that page's atlas.
-			uint8 CurrentPage = SortedGlyphs[0].AtlasPage;
-			int32 RangeBase = 0;
-			int32 RangeCount = 0;
-			for (int32 i = 0; i < SortedGlyphs.Num(); ++i)
-			{
-				if (SortedGlyphs[i].AtlasPage != CurrentPage)
-				{
-					FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage });
-					CurrentPage = SortedGlyphs[i].AtlasPage;
-					RangeBase = i;
-					RangeCount = 0;
-				}
-				++RangeCount;
-			}
-			if (RangeCount > 0)
-			{
-				FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage });
-			}
-		}
-	}
-
-	// Copy the bake-time FTextureRHIRef set into the per-frame raw-pointer array consumed by the per-range draws.
-	// The RHI textures were uploaded by FontCache->UpdateCache() during the bake and are pinned by the module's
-	// GPinnedAtlasPages strong refs for its lifetime, so the raw pointers stay valid even if Slate destroys its
-	// FSlateShaderResource wrappers afterward.
-	if (bAnyTextGlyphs)
-	{
-		const int32 NumPages = FrameData.TextAtlasPageTextures.Num();
-		FrameAtlasPageTextures_RT.SetNum(NumPages);
-		for (int32 i = 0; i < NumPages; ++i)
-		{
-			// Strong copy: keep the texture alive for the entire RT pass even if the next handoff reassigns
-			// FrameData.TextAtlasPageTextures or ShutdownModule drops the module-side bake pins.
-			FrameAtlasPageTextures_RT[i] = FrameData.TextAtlasPageTextures[i];
-		}
-		// Sentinel: any non-null page is enough to enable the text pass; per-range PerPageSizePx is computed at draw time.
-		for (const FTextureRHIRef& PageTex : FrameAtlasPageTextures_RT)
-		{
-			if (PageTex.IsValid())
-			{
-				bAnyAtlasPageValid_RT = true;
-				break;
-			}
-		}
 	}
 
 	// WorldDepth tier needs a depth attachment for hardware depth test + write so debug primitives occlude each other correctly.
@@ -650,7 +438,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	bool bAnyPrimitives = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
-		if (FrameLineCount_RT[TierIdx] > 0 || FrameTriangleCount_RT[TierIdx] > 0 || FrameTextRanges_RT[TierIdx].Num() > 0)
+		if (FrameLineCount_RT[TierIdx] > 0 || FrameTriangleCount_RT[TierIdx] > 0)
 		{
 			bAnyPrimitives = true;
 			break;
@@ -862,119 +650,6 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 			});
 	};
 
-	// One FRDGTextureRef per atlas page, cached across the three tier passes (WD-Op / WD-Tr / AOT) and across all ranges within each pass.
-	// Without this cache, every range re-wraps the same FRHITexture into a new FPooledRenderTarget and re-registers it with the GraphBuilder;
-	// RDG dedup of repeated registration isn't guaranteed across separate FExternalTextureRef wrappers.
-	TArray<FRDGTextureRef, TInlineAllocator<8>> AtlasPageRDGCache;
-	AtlasPageRDGCache.SetNum(FrameAtlasPageTextures_RT.Num());
-
-	auto IssueTextPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &AtlasPageRDGCache, GlobalShaderMap](const int32 TierIdx)
-	{
-		const TArray<FTextPageRange, TInlineAllocator<8>>& Ranges = FrameTextRanges_RT[TierIdx];
-		if (Ranges.Num() == 0 || FrameTextGlyphBuffer_RT[TierIdx] == nullptr || !bAnyAtlasPageValid_RT)
-		{
-			return;
-		}
-		const FTierRenderState State = GetTierState(TierIdx);
-
-		// One DrawPrimitive per atlas-page run; same VS+PS+SRV, only AtlasTexture and FirstGlyphIndex change.
-		TShaderMapRef<FDebugDrawTextVS> VertexShader(GlobalShaderMap);
-		TShaderMapRef<FDebugDrawTextPS> PixelShader(GlobalShaderMap);
-
-		for (const FTextPageRange& Range : Ranges)
-		{
-			if (Range.AtlasPage >= FrameAtlasPageTextures_RT.Num() || !FrameAtlasPageTextures_RT[Range.AtlasPage].IsValid())
-			{
-				// One-shot warn when an atlas page slot is null (Slate page not yet initialized, or ResolveAtlasPageTexture cast failed).
-				static bool bWarnedNullAtlasPage = false;
-				if (!bWarnedNullAtlasPage)
-				{
-					bWarnedNullAtlasPage = true;
-					UE_LOGF(LogDebugDraw, Warning, "%hs: text pass skipped range (page=%u, instances=%d, total pages=%d) - atlas page texture is null.",
-						__FUNCTION__, Range.AtlasPage, Range.NumInstances, FrameAtlasPageTextures_RT.Num());
-				}
-				continue;
-			}
-
-			// Each atlas page may have its own dimensions; a single global size would mis-normalize UVs on other pages.
-			const FRHITexture* PageTex = FrameAtlasPageTextures_RT[Range.AtlasPage].GetReference();
-			const FIntVector PerPageDims = PageTex->GetSizeXYZ();
-			const FVector2f PerPageSizePx(static_cast<float>(PerPageDims.X), static_cast<float>(PerPageDims.Y));
-
-			// Lazy-init the per-page FRDGTextureRef.
-			// First range that touches a page does the wrap + registration; subsequent ranges (same tier or later tiers) reuse the cached ref.
-			FRDGTextureRef& CachedAtlasRDG = AtlasPageRDGCache[Range.AtlasPage];
-			if (CachedAtlasRDG == nullptr)
-			{
-				CachedAtlasRDG = GraphBuilder.RegisterExternalTexture(
-					CreateRenderTarget(FrameAtlasPageTextures_RT[Range.AtlasPage], TEXT("DebugDraw.TextAtlasPage")));
-			}
-
-			FDebugDrawTextParameters* Parameters = GraphBuilder.AllocParameters<FDebugDrawTextParameters>();
-			Parameters->TextGlyphBuffer = GraphBuilder.CreateSRV(FrameTextGlyphBuffer_RT[TierIdx]);
-			Parameters->AtlasTexture = CachedAtlasRDG;
-			Parameters->AtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
-			Parameters->PreViewTranslation = PreViewTranslation;
-			Parameters->ViewportSizePx = ViewportSizePx;
-			Parameters->AtlasPageSizePx = PerPageSizePx;
-			// All per-page draws bind the same sorted SRV; FirstGlyphIndex slides the per-instance read window for this page.
-			Parameters->FirstGlyphIndex = static_cast<uint32>(Range.BaseInstance);
-			Parameters->GlyphCount = static_cast<uint32>(Range.NumInstances);
-			Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
-			if (State.bAttachDepth)
-			{
-				Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(
-					FrameDepthTexture_RT,
-					ERenderTargetLoadAction::ELoad,
-					ERenderTargetLoadAction::ENoAction,
-					State.bDepthWrite ? FExclusiveDepthStencil::DepthWrite_StencilNop : FExclusiveDepthStencil::DepthRead_StencilNop);
-			}
-
-			const int32 NumInstances = Range.NumInstances;
-
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("DebugDraw.Text[%s page=%u](%d)", State.DebugTag, Range.AtlasPage, NumInstances),
-				Parameters,
-				ERDGPassFlags::Raster,
-				[Parameters, VertexShader, PixelShader, NumInstances, ViewRect, State](FRHICommandList& RHICmdList)
-				{
-					FGraphicsPipelineStateInitializer GraphicsPSOInit;
-					RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-					// Premultiplied-alpha blending: shader writes Color.rgb*Alpha + Color.a*Alpha as the output.
-					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
-					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-					// Text writes one Z per label, matching the line/triangle depth-test contract. Within WD-Op text
-					// can depth-write because every quad corner shares the anchor Z (per-pixel depth-write degenerates
-					// to a single Z per glyph quad - acceptable; labels never depth-fight within a string).
-					if (State.bDepthTest && State.bDepthWrite)
-					{
-						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true,  CF_GreaterEqual>::GetRHI();
-					}
-					else if (State.bDepthTest)
-					{
-						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_GreaterEqual>::GetRHI();
-					}
-					else
-					{
-						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-					}
-					GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
-					GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
-					GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *Parameters);
-					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
-
-					RHICmdList.SetViewport(static_cast<float>(ViewRect.Min.X), static_cast<float>(ViewRect.Min.Y), 0.0f, static_cast<float>(ViewRect.Max.X), static_cast<float>(ViewRect.Max.Y), 1.0f);
-					// Triangle strip, 4 verts per glyph. DrawPrimitive has no BaseInstance arg; the VS reads the per-page window via Parameters->FirstGlyphIndex.
-					RHICmdList.DrawPrimitive(0, 2, NumInstances);
-				});
-		}
-	};
-
 	// Opaque first (writes depth so translucents test correctly), then translucent (read-only depth, stacks via blend), finally AOT painted on top.
 	//
 	// Within WD-Translucent: lines drawn BEFORE fills.
@@ -987,15 +662,10 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	// Within WD-Opaque and AOT: tris first, lines on top.
 	// Required so SolidBox/SolidSphere/etc outlines (auto-clamped to alpha=255 and routed to WD-Op lines) stay visible on top of their own fills,
 	// and so AOT 'always on top' wireframe overlays work as expected.
-	//
-	// Text always last within each tier: labels overlay their own shape geometry.
 	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
 	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
-	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
 	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
 	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
-	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
 	IssueTrianglePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 	IssueLinePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
-	IssueTextPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 }

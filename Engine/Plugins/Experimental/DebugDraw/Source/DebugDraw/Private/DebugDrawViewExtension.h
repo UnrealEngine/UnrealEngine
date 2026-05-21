@@ -27,9 +27,6 @@ public:
 protected:
 	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 
-	/** Maximum number of atlas pages the text pass can dispatch in one tier. Slate ships with single-digit page counts in practice. */
-	static constexpr int32 MaxAtlasPages = 32;
-
 private:
 	/** Valid for the duration of a single RDG build; populated in PostRenderViewFamily, consumed per view. */
 	FRDGBufferRef FrameLineBuffer_RT[NumTiers] = {};
@@ -43,23 +40,4 @@ private:
 	 * Null when no WorldDepth primitives were submitted this frame.
 	 */
 	FRDGTextureRef FrameDepthTexture_RT = nullptr;
-
-	/**
-	 * Per-tier, per-atlas-page text rendering ranges into FrameTextGlyphBuffer_RT[Tier].
-	 * Each entry is one DrawPrimitive invocation; the atlas-page index selects which RHITexture to bind.
-	 */
-	struct FTextPageRange
-	{
-		int32 BaseInstance = 0;
-		int32 NumInstances = 0;
-		uint8 AtlasPage = 0;
-	};
-	FRDGBufferRef FrameTextGlyphBuffer_RT[NumTiers] = {};
-	TArray<FTextPageRange, TInlineAllocator<8>> FrameTextRanges_RT[NumTiers];
-
-	/** FTextureRHIRef so the snapshot keeps each atlas page alive across the entire RT pass. */
-	TArray<FTextureRHIRef, TInlineAllocator<8>> FrameAtlasPageTextures_RT;
-
-	/** True if at least one entry of FrameAtlasPageTextures_RT is non-null; used as an early-exit sentinel for the text pass. */
-	bool bAnyAtlasPageValid_RT = false;
 };

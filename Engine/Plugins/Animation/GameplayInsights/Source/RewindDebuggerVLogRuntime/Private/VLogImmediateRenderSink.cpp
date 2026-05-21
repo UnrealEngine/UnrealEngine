@@ -7,7 +7,6 @@
 #include "DebugDraw.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
-#include "VLogLabelPool.h"
 #include "VLogShapeHelpers.h"
 
 namespace UE::RewindDebugger::VLog
@@ -194,13 +193,6 @@ void FVLogImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, co
 {
 	// UE::DebugDraw::CoordinateSystem renders fixed red/green/blue axes; the macro Color arg is unused on this path (matches the renderer switch behavior).
 	UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, DefaultDepth);
-}
-
-void FVLogImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
-{
-	// Push to the singleton pool
-	// Cull/cap/render run on the game thread via FRewindDebuggerVLogRuntimeModule's OnEndFrame + UDebugDrawService::Draw hooks.
-	GetLabelPool().Add(WorldLocation, Color, Description);
 }
 
 } // UE::RewindDebugger::VLog

@@ -84,17 +84,25 @@ struct FCategoryFilterPackedState
 	static constexpr uint32 RenderLabelBit = 1u << 11;
 
 	/**
-	 * Default applied at registration when no settings row matches. Both arms ship on; the per-category bits buy
-	 * discoverability while the global gates (FVisualLogger::IsRecording() / vislog.ImmediateRender, both off by default)
-	 * keep output bounded. UVisualLoggerUserSettings entries still override per category.
+	 * Default value applied at registration when no settings row matches.
+	 *
+	 * Asymmetric on purpose:
+	 *   - Recording (bShouldRecord, bRecordLabel, RecordingMaxVerbosity=All):
+	 *       ON. Recording is a cheap buffer-write; default-on matches the legacy "VLog captures everything until you opt-out" expectation.
+	 *   - Rendering (bShouldRender, bRenderLabel, RenderingMaxVerbosity=All):
+	 *       OFF. Immediate-render is an expensive per-frame drawcall path; default-off keeps a brand-new category silent in the viewport until the user opts in.
+	 *
+	 * Harmonizes the two consumers of per-category state:
+	 *   - UVisualLoggerUserSettings::DisplayCategoryStates: "missing entry = hidden" (the trace-replay rule).
+	 *   - FCategoryFilterRegistry first-touch: now also "hidden by default until ApplySettings hydrates an entry or the user touches the widget".
+	 *
+	 * RenderingMaxVerbosity is still left at All so that once the user enables a category, every verbosity is rendered (the verbosity cap is a separate user-facing knob).
 	 */
 	static constexpr uint32 DefaultWord =
 		(static_cast<uint32>(ELogVerbosity::All) << RecordingMaxVerbosityShift)
 		| (static_cast<uint32>(ELogVerbosity::All) << RenderingMaxVerbosityShift)
 		| ShouldRecordBit
-		| ShouldRenderBit
-		| RecordLabelBit
-		| RenderLabelBit;
+		| RecordLabelBit;
 
 	constexpr FCategoryFilterPackedState()
 		: Word(DefaultWord)
@@ -319,7 +327,7 @@ public:
 	 *
 	 * Holds the read lock for the full iteration, so this call sees a consistent snapshot of the registry contents at entry.
 	 * Any concurrent ResolveOrRegisterFilter first-touch arriving during the iteration blocks on the write lock and completes AFTER this call returns;
-	 * the late-arriving entry boots with FCategoryFilterPackedState::DefaultWord (symmetric: bShouldRecord, bRecordLabel, bShouldRender, bRenderLabel all on) rather than the values applied here.
+	 * the late-arriving entry boots with FCategoryFilterPackedState::DefaultWord (recording on, rendering off) rather than the values applied here.
 	 * This ordering is deterministic, not a race - the late entry is simply "fresh registration baseline" as designed.
 	 */
 	AUTORTFM_DISABLE UE_API void ApplyToAllCategories(uint32 NewPackedState, uint16 FieldMask);

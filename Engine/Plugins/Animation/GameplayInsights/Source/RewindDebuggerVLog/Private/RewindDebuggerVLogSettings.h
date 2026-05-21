@@ -47,13 +47,5 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Selected Objects Only"))
 	bool bSelectedObjectsOnly = true;
 
-	/**
-	 * Whether the formatted VLog log line entries (UE_VLOG / UE_VLOG_UELOG) are drawn as a top-left HUD text block.
-	 * World-space shape primitives and per-shape descriptions are not affected.
-	 * Gates both the trace-replay path (FVisualLogEntryRenderer::RenderLogEntry) and the live PIE echo drain (FRewindDebuggerVLog::OnShowDebugInfo).
-	 */
-	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Show HUD Log Lines"))
-	bool bDrawLogEntriesOnHUD = true;
-
 	static TNotNull<URewindDebuggerVLogSettings*> Get();
 };

@@ -36,11 +36,12 @@ DEFINE_LOG_CATEGORY(LogVisual);
 // Immediate-render machinery: callable in any build that compiles UE_DEBUG_RENDERING_ENABLED, including recording-disabled builds.
 // The static holds the runtime toggle; sinks are owned by their implementer modules and registered through IModularFeatures.
 // std::atomic with memory_order_relaxed: the toggle is a pure on/off switch; reads on the shape hot path do not need to synchronize anything else.
-std::atomic<bool> FVisualLogger::bImmediateRenderEnabled{ false };
+// The atomic guarantees the int32 read is well-defined under concurrent writes, which a plain int32 does not.
+std::atomic<int32> FVisualLogger::bImmediateRenderEnabled{ 0 };
 
 void FVisualLogger::SetImmediateRenderEnabled(const bool bInImmediateRenderEnabled)
 {
-	bImmediateRenderEnabled.store(bInImmediateRenderEnabled, std::memory_order_relaxed);
+	bImmediateRenderEnabled.store(bInImmediateRenderEnabled ? 1 : 0, std::memory_order_relaxed);
 }
 
 // Immediate-render primary verbosity-filter toggle.
@@ -233,20 +234,6 @@ void FVisualLogger::CollapsedLogfV(const SerializeFuncType& SerializeFunc, const
 		CollapsedSerializeWithFormattedBuffer(SerializeFunc, CurrentEntry, Fmt, Args);
 	}
 }
-
-template <typename SerializeFuncType>
-void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* PreFormattedBuffer)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_CollapsedLogfWithBuffer);
-	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
-
-	// Caller has already formatted the label into PreFormattedBuffer; we just route it to the same SerializeFunc the var-arg path uses.
-	FVisualLogEntry* CurrentEntry = nullptr;
-	if (ResolveWorldAndEntry(Object, /*OutWorld=*/ nullptr, &CurrentEntry))
-	{
-		SerializeFunc(CurrentEntry, PreFormattedBuffer);
-	}
-}
 #else
 template <typename SerializeFuncType>
 void FVisualLogger::CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
@@ -258,21 +245,6 @@ void FVisualLogger::CollapsedLogfV(const SerializeFuncType& SerializeFunc, const
 	if (CreateEntryInternal(Object, NewEntry, Names))
 	{
 		CollapsedSerializeWithFormattedBuffer(SerializeFunc, &NewEntry, Fmt, Args);
-		FVisualLoggerTraceDevice::Get().Serialize(Object, Names.Name, Names.DisplayName, Names.ClassName, NewEntry);
-	}
-}
-
-template <typename SerializeFuncType>
-void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* PreFormattedBuffer)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_CollapsedLogfWithBuffer);
-	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
-
-	FVisualLogEntry NewEntry;
-	FObjectNames Names;
-	if (CreateEntryInternal(Object, NewEntry, Names))
-	{
-		SerializeFunc(&NewEntry, PreFormattedBuffer);
 		FVisualLoggerTraceDevice::Get().Serialize(Object, Names.Name, Names.DisplayName, Names.ClassName, NewEntry);
 	}
 }
@@ -294,21 +266,8 @@ void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFu
 		FVisualLogger::CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, EffectiveFmt, Args); \
 		va_end(Args); \
 	}
-
-// Recording-arm counterpart that consumes a caller-built TStringBuilder<512> instead of re-walking the varargs.
-// Paired with UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED so a shape *LogfImpl with both recording and rendering arms walks the format args once.
-// SharedBuffer must be a TStringBuilder<512> (or compatible) in the caller's scope; .ToString() returns a stable null-terminated pointer that lives until the builder goes out of scope.
-#define COLLAPSED_LOGF_SHARED(SharedBuffer, SerializeSnippet) \
-	if (Flags.bRecord) \
-	{ \
-		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Record); \
-		const TCHAR* EffectiveBuffer = Flags.bRecordLabel ? (SharedBuffer).ToString() : TEXT(""); \
-		auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
-		FVisualLogger::CollapsedLogfWithBuffer(SerializeFunc, Object, CategoryName, Verbosity, EffectiveBuffer); \
-	}
 #else // UE_DEBUG_RECORDING_ENABLED
 #define COLLAPSED_LOGF(SerializeSnippet)
-#define COLLAPSED_LOGF_SHARED(SharedBuffer, SerializeSnippet)
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 // Immediate-render path: when the runtime "immediate-render" mode is on AND the per-category filter allows rendering, forward args to registered IVisualLoggerImmediateRenderSink.
@@ -333,50 +292,9 @@ void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFu
 			RenderSink->DrawSnippet; \
 		} \
 	}
-
-// Label dispatch on the immediate-render path.
-// Fires when both Flags.bRender and Flags.bRenderLabel are set AND the shared format buffer is non-empty.
-// SharedBuffer is a TStringBuilder<512> in the *LogfImpl scope, populated once by the caller and reused by both COLLAPSED_LOGF_SHARED and this macro to avoid walking the varargs twice.
-// AnchorExpr and ColorExpr are evaluated lazily inside the gate; per-shape *LogfImpl supplies the formula that matches the FVisualLogEntryRenderer replay-side anchor for that shape.
-// Convex / Mesh / PulledConvex do not invoke this macro - the replay path skips RenderDescription for those shapes, so live mirrors that visual parity by simply not calling DrawLabel.
-#define UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, AnchorExpr, ColorExpr) \
-	if (Flags.bRender && Flags.bRenderLabel && Fmt != nullptr && Fmt[0] != TEXT('\0')) \
-	{ \
-		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_ImmediateRenderLabel); \
-		const UE::VisualLogger::Private::FImmediateRenderSinkCache::FSinkSnapshot LabelSinks = UE::VisualLogger::Private::FImmediateRenderSinkCache::Get().CopyActiveSinks(); \
-		if (LabelSinks.Num() > 0) \
-		{ \
-			const FStringView LabelView((SharedBuffer).GetData(), (SharedBuffer).Len()); \
-			const FVector LabelAnchor = (AnchorExpr); \
-			const FColor LabelColor = (ColorExpr); \
-			for (IVisualLoggerImmediateRenderSink* RenderSink : LabelSinks) \
-			{ \
-				RenderSink->DrawLabel(Object, CategoryName, Verbosity, LabelAnchor, LabelView, LabelColor); \
-			} \
-		} \
-	}
 #else // UE_DEBUG_RENDERING_ENABLED
 #define UE_PRIVATE_IMMEDIATE_RENDER(DrawSnippet)
-#define UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, AnchorExpr, ColorExpr)
 #endif // UE_DEBUG_RENDERING_ENABLED
-
-// Builds SharedBuffer (TStringBuilder<512>) by walking the *LogfImpl's varargs exactly once, if either the recording or rendering arm will consume it.
-// Both arms gate on Flags.bRecordLabel / Flags.bRenderLabel AND non-empty Fmt; the va_start/AppendV/va_end block is skipped when neither arm needs the format.
-// Note: the TStringBuilder<512> itself is constructed unconditionally (its constructor is ~5 pointer stores on the *LogfImpl stack frame),
-// which is a small cycle delta vs the prior path that deferred construction to inside CollapsedSerializeWithFormattedBuffer.
-// Buffer storage is stack-local; pointer / view returned by ToString() / GetData() is valid through the rest of the *LogfImpl scope.
-#define UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer) \
-	const bool UE_PRIVATE_VLOG_bRecordWantsFormat = Flags.bRecord && Flags.bRecordLabel && Fmt != nullptr && Fmt[0] != TEXT('\0'); \
-	const bool UE_PRIVATE_VLOG_bRenderWantsFormat = Flags.bRender && Flags.bRenderLabel && Fmt != nullptr && Fmt[0] != TEXT('\0'); \
-	TStringBuilder<512> SharedBuffer; \
-	if (UE_PRIVATE_VLOG_bRecordWantsFormat || UE_PRIVATE_VLOG_bRenderWantsFormat) \
-	{ \
-		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_BuildSharedBuffer); \
-		va_list SharedArgs; \
-		va_start(SharedArgs, Fmt); \
-		SharedBuffer.AppendV(Fmt, SharedArgs); \
-		va_end(SharedArgs); \
-	}
 
 #if UE_DEBUG_RECORDING_ENABLED
 // Text and histogram have no immediate-render counterpart; only compiled in when recording is enabled.
@@ -400,9 +318,7 @@ static uint16 ThicknessToRecorded(const float ThicknessFloat)
 void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawSegment(Object, CategoryName, Verbosity, Start, End, Color, Thickness));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, (Start + End) * 0.5, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddSegment(Start, End, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
@@ -410,9 +326,7 @@ void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& Category
 void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawArrow(Object, CategoryName, Verbosity, Start, End, Color, Mag));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, (Start + End) * 0.5, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Mag));
 	);
 }
@@ -420,9 +334,7 @@ void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& Catego
 void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawDisc(Object, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Center, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddCircle(Center, UpAxis, Radius, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness), bWireframe);
 	);
 }
@@ -430,9 +342,7 @@ void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryNam
 void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Location, float Thickness, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawLocation(Object, CategoryName, Verbosity, Location, Thickness, Color));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Location, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddLocation(Location, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
@@ -440,9 +350,7 @@ void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& Categor
 void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawSphere(Object, CategoryName, Verbosity, Center, Radius, Color, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Center, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddSphere(Center, Radius, CategoryName, Verbosity, Color, Buffer, bWireframe);
 	);
 }
@@ -450,12 +358,7 @@ void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryN
 void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawBox(Object, CategoryName, Verbosity, Box, Matrix, Color, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	// Anchor matches the FVisualLogEntryRenderer Box case.
-	// Matrix is expected to be affine (rotation + translation + uniform/non-uniform scale); FTransform cannot represent shear, so a sheared input matrix produces a wrong anchor.
-	// UE_VLOG_OBOX uses an FQuat so this codepath only sees affine matrices in practice.
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, FTransform(Matrix).TransformPosition(Box.GetCenter()), Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddBox(Box, Matrix, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
 }
@@ -463,9 +366,7 @@ void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName
 void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCone(Object, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Origin, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddCone(Origin, Direction, Length, Angle, Angle, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
 }
@@ -473,9 +374,7 @@ void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryNam
 void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCylinder(Object, CategoryName, Verbosity, Start, End, Radius, Color, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, (Start + End) * 0.5, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddCylinder(Start, End, Radius, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
 }
@@ -483,10 +382,7 @@ void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& Categor
 void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCapsule(Object, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, bWireframe));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	// Anchor matches the FVisualLogEntryRenderer Capsule case.
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Base + Rotation.RotateVector(FVector(0, 0, HalfHeight)), Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddCapsule(Base, HalfHeight, Radius, Rotation, CategoryName, Verbosity, Color, Buffer, bWireframe);
 	);
 }
@@ -529,19 +425,13 @@ void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& Ca
 void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
 {
 	UE_PRIVATE_IMMEDIATE_RENDER(DrawCoordinateSystem(Object, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness));
-	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
-	// Anchor at AxisLoc; the shape's draw helper ignores caller Color (always RGB axes), but the label honors it (mirrors the replay path).
-	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, AxisLoc, Color);
-	COLLAPSED_LOGF_SHARED(SharedBuffer,
+	COLLAPSED_LOGF(
 		CurrentEntry->AddCoordinateSystem(AxisLoc, AxisRot, Scale, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
 
 #undef COLLAPSED_LOGF
-#undef COLLAPSED_LOGF_SHARED
 #undef UE_PRIVATE_IMMEDIATE_RENDER
-#undef UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED
-#undef UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER
 
 // Everything below this point is recording-side state machinery: world resolution, redirects, file output, trace dispatch, navigation data dump, FlushThreadsEntries, etc.
 // None of it is reachable from the immediate-render path, so it's gated strictly on UE_DEBUG_RECORDING_ENABLED.
@@ -1286,10 +1176,10 @@ FVisualLogger::FVisualLogger()
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 }
 
-void FVisualLogger::SetIsRecording(const bool bInIsRecording)
+void FVisualLogger::SetIsRecording(const bool InIsRecording)
 {
 #if UE_DEBUG_RECORDING_USING_VLOG
-	if (bInIsRecording == false && bInIsRecording != !!bIsRecording && FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")))
+	if (InIsRecording == false && InIsRecording != !!bIsRecording && FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")))
 	{
 		NavigationDataDump(GetWorldForVisualLogger(nullptr), LogNavigation, ELogVerbosity::Log, FBox());
 	}
@@ -1300,25 +1190,25 @@ void FVisualLogger::SetIsRecording(const bool bInIsRecording)
 	}
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
-	bIsRecording = bInIsRecording;
+	bIsRecording = InIsRecording;
 };
 
-void FVisualLogger::SetIsRecordingToTrace(const bool bInIsRecording)
+void FVisualLogger::SetIsRecordingToTrace(const bool InIsRecording)
 {
-	if (!bIsRecording && bInIsRecording)
+	if (!bIsRecording && InIsRecording)
 	{
 		SetIsRecording(true);
 	}
 
 	FVisualLoggerTraceDevice& Device = FVisualLoggerTraceDevice::Get();
-	if (bIsRecordingToTrace && !bInIsRecording)
+	if (bIsRecordingToTrace && !InIsRecording)
 	{
 		Device.StopRecordingToFile(0.0);
 #if UE_DEBUG_RECORDING_USING_VLOG
 		RemoveDevice(&Device);
 #endif
 	}
-	else if (!bIsRecordingToTrace && bInIsRecording)
+	else if (!bIsRecordingToTrace && InIsRecording)
 	{
 		Device.StartRecordingToFile(0.0);
 #if UE_DEBUG_RECORDING_USING_VLOG
@@ -1326,7 +1216,7 @@ void FVisualLogger::SetIsRecordingToTrace(const bool bInIsRecording)
 #endif
 	}
 
-	bIsRecordingToTrace = bInIsRecording;
+	bIsRecordingToTrace = InIsRecording;
 }
 
 void FVisualLogger::SetUseUniqueNames(const bool bEnable)

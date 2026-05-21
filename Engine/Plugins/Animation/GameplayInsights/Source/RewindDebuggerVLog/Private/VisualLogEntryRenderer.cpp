@@ -3,15 +3,16 @@
 #include "VisualLogEntryRenderer.h"
 #include "DebugDraw.h"
 #include "DebugRenderSceneProxy.h"
-#include "Engine/Canvas.h"
-#include "Engine/World.h"
 #include "GeomTools.h"
 #include "HAL/IConsoleManager.h"
+#include "IndexTypes.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SceneView.h"
-#include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VLogShapeHelpers.h"
+#include "UObject/Package.h"
 
 namespace
 {
@@ -20,15 +21,14 @@ namespace
 	// Utility wrapper for drawing shape descriptions
 	// bShouldRender is the per-category "render label" gate computed once per FVisualLogShapeElement in the outer loop (see RenderLogEntry).
 	// False means the user has unchecked the label column for this category in the RewindDebugger filter; the shape still renders but its label text is suppressed.
-	void RenderDescription(UWorld* World,
-		UCanvas* Canvas,
-		const UFont* Font,
-		const FVisualLogShapeElement* ElementToDraw,
-		const FVector& Position,
-		const FColor& Color,
-		const int Index,
-		const int Count,
-		const bool bShouldRender)
+	void RenderDescription(UWorld* World, UCanvas* Canvas
+		, const UFont* Font
+		, const FVisualLogShapeElement* ElementToDraw
+		, const FVector& Position
+		, const FColor& Color
+		, const int Index
+		, const int Count
+		, const bool bShouldRender)
 	{
 		if (!bShouldRender || Canvas == nullptr || ElementToDraw->Description.IsEmpty())
 		{
@@ -133,30 +133,20 @@ namespace
 	}
 }
 
-void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
-	const FVisualLogEntry& Entry,
+void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualLogEntry& Entry,
 	TFunctionRef<bool (const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
 	TFunctionRef<bool (const FName&)> ShouldRenderLabel,
-	const bool bRenderLogLines,
-	UCanvas* Canvas,
-	UFont* Font,
-	UFont* MonospaceFont,
-	int32& ScreenTextY)
+	UCanvas* Canvas, UFont* Font, UFont* MonospaceFont, int32& ScreenTextY)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_RewindDebugger_RenderLogEntry);
 
 	const float InverseDPI = 1.f / Canvas->GetDPIScale();
 
-	// The HUD log-line block is opt-in (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD).
-	// Shape primitives and per-shape descriptions render regardless - this gate covers only the top-left text overlay.
-	if (bRenderLogLines)
+	for (const FVisualLogLine& LogLine : Entry.LogLines)
 	{
-		for (const FVisualLogLine& LogLine : Entry.LogLines)
+		if (MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
 		{
-			if (MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
-			{
-				ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, (LogLine.bMonospace && MonospaceFont) ? MonospaceFont : Font, LogLine.Color) * InverseDPI;
-			}
+			ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, (LogLine.bMonospace && MonospaceFont) ? MonospaceFont : Font, LogLine.Color) * InverseDPI;
 		}
 	}
 

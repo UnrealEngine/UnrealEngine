@@ -85,7 +85,7 @@ class FVLogCanvasEchoDevice : public FVisualLogDevice
 public:
 	virtual void Serialize(const UObject*, const FName&, const FName&, const FName&, const FVisualLogEntry& InLogEntry) override
 	{
-		// Per-frame reset bounds Queue when OnShowDebugInfo cannot drain it (no primary view, headless context, etc.).
+		// Per-frame reset bounds Queue when OnShowDebugInfo cannot drain it (no primary view, headless context, etc).
 		// Flush runs once per game-thread frame, so a GFrameCounter delta detected here is sufficient to drop stale entries.
 		if (LastSerializeFrame != GFrameCounter)
 		{
@@ -144,32 +144,22 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 				&& Canvas->SceneView != nullptr
 				&& Canvas->SceneView->ViewActor != nullptr)
 			{
-				// Same HUD-text gate the trace-replay path honors (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD) so the SLogCategoryFilter toggle covers both live and replay paths.
-				const bool bDrawLogEntriesOnHUD = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
-				if (bDrawLogEntriesOnHUD)
+				const float InverseDPI = 1.f / Canvas->GetDPIScale();
+				UFont* DefaultFont = GEngine->GetMediumFont();
+				UFont* Monospace = MonospaceFont.Get();
+				for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
 				{
-					const float InverseDPI = 1.f / Canvas->GetDPIScale();
-					UFont* DefaultFont = GEngine->GetMediumFont();
-					UFont* Monospace = MonospaceFont.Get();
-					for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
+					for (const FVisualLogLine& LogLine : Payload.LogLines)
 					{
-						for (const FVisualLogLine& LogLine : Payload.LogLines)
+						// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both arms consistently.
+						if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
 						{
-							// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both arms consistently.
-							if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
-							{
-								continue;
-							}
-							UFont* Font = (LogLine.bMonospace && Monospace != nullptr) ? Monospace : DefaultFont;
-							ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, Font, LogLine.Color) * InverseDPI;
+							continue;
 						}
+						UFont* Font = (LogLine.bMonospace && Monospace != nullptr) ? Monospace : DefaultFont;
+						ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, Font, LogLine.Color) * InverseDPI;
 					}
 				}
-
-				// Drain on this render pass even if the HUD gate was off, so the queue does not grow until the next gate-on frame.
-				// (FVLogCanvasEchoDevice::Serialize bounds it further via its own GFrameCounter-based reset.)
-				// Consequence: toggling bDrawLogEntriesOnHUD on mid-frame will not display the prior frame's queued entries - they were already dropped here.
-				// Acceptable for a HUD toggle.
 				GCanvasEchoDevice->Queue.Reset();
 			}
 #endif // UE_DEBUG_RECORDING_USING_VLOG
@@ -309,8 +299,7 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	else if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		UWorld* World = RewindDebugger->GetWorldToVisualize();
-		const bool bRenderLogLines = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
-		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, &ShouldRenderLabelForCategory, bRenderLogLines, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
+		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, &ShouldRenderLabelForCategory, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
 	}
 }
 
