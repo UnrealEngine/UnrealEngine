@@ -15,39 +15,39 @@
 namespace UE::IoStore
 {
 
-static bool GIaxHud = false;
-static FAutoConsoleVariableRef CVar_IaxHud(
-	TEXT("iax.Hud"),
-	GIaxHud,
-	TEXT("Show the IAX on-screen statistics panel."),
+static bool GIaxShowDebugHud = false;
+static FAutoConsoleVariableRef CVar_IaxShowDebugHud(
+	TEXT("iax.ShowDebugHud"),
+	GIaxShowDebugHud,
+	TEXT("Show the IAX debug hud."),
 	ECVF_Default);
 
 static int32 GIaxHudPos = 2;
 static FAutoConsoleVariableRef CVar_IaxHudPos(
 	TEXT("iax.HudPos"),
 	GIaxHudPos,
-	TEXT("Position of the IAX statistics panel. 0=centre, 1=top-left, 2=top-right, 3=bottom-left, 4=bottom-right."),
+	TEXT("Position of the IAX debug hud. 0=centre, 1=top-left, 2=top-right, 3=bottom-left, 4=bottom-right."),
 	ECVF_Default);
 
 static int32 GIaxHudOpacity = 75;
 static FAutoConsoleVariableRef CVar_IaxHudOpacity(
 	TEXT("iax.HudOpacity"),
 	GIaxHudOpacity,
-	TEXT("Background opacity of the IAX statistics panel, 0-100."),
+	TEXT("Background opacity of the IAX debug hud, 0-100."),
 	ECVF_Default);
 
-static bool GIaxHudThroughput = true;
-static FAutoConsoleVariableRef CVar_IaxHudThroughput(
-	TEXT("iax.HudThroughput"),
-	GIaxHudThroughput,
-	TEXT("Show the throughput graph in the IAX statistics panel."),
+static bool GIaxHudShowDataRate = true;
+static FAutoConsoleVariableRef CVar_IaxHudShowDataRate(
+	TEXT("iax.HudShowDataRate"),
+	GIaxHudShowDataRate,
+	TEXT("Show the data rate graph in the IAX debug hud."),
 	ECVF_Default);
 
 static int32 GIaxHudScale = 80;
 static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("iax.HudScale"),
 	GIaxHudScale,
-	TEXT("Scale of the IAX statistics panel as a percentage. 100 = normal size, 50 = half size."),
+	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
 enum class EGraphChartType : uint8
@@ -348,7 +348,7 @@ void FIoStoreOnDemandHudPanel::OnEndDraw()
 
 void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 {
-	if (!GIaxHud)
+	if (!GIaxShowDebugHud)
 	{
 		return;
 	}
@@ -383,7 +383,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
 	const float BoxWidth = MaxTextWidth + Padding * 2.0f;
-	const float BoxHeight = GIaxHudThroughput
+	const float BoxHeight = GIaxHudShowDataRate
 		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
 		: Padding + TotalTextHeight + Padding;
 
@@ -448,7 +448,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		DrawY += LineHeight + LineSpacing;
 	}
 
-	if (GIaxHudThroughput)
+	if (GIaxHudShowDataRate)
 	{
 		const double Now = FPlatformTime::Seconds();
 
