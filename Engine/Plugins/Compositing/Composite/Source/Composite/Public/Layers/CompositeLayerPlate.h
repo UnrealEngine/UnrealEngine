@@ -321,6 +321,12 @@ private:
 	*/
 	void OverrideTranslucencyConsoleVariables(bool bOverride) const;
 
+	/** Returns true if any composite mesh primitive in this layer currently uses at least one AfterDOF translucent material. */
+	bool HasAfterDOFTranslucentMaterial() const;
+
+	/** Pushes or releases the translucency CVar overrides based on whether AfterDOF translucent materials are currently present in this layer. */
+	void UpdateTranslucencyOverride() const;
+
 	/** Convenience function to check if the material is AfterDOF translucent. */
 	bool IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const;
 

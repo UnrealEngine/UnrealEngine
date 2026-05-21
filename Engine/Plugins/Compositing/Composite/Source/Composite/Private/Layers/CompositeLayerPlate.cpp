@@ -1082,6 +1082,36 @@ void UCompositeLayerPlate::OverrideTranslucencyConsoleVariables(bool bOverride) 
 	}
 }
 
+bool UCompositeLayerPlate::HasAfterDOFTranslucentMaterial() const
+{
+	const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
+	for (const UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (!IsValid(Primitive))
+		{
+			continue;
+		}
+
+		const int32 NumMaterials = Primitive->GetNumMaterials();
+		for (int32 ElementIndex = 0; ElementIndex < NumMaterials; ++ElementIndex)
+		{
+			UMaterialInterface* MaterialInterface = Primitive->GetMaterial(ElementIndex);
+			if (IsValid(MaterialInterface) && IsUsingAfterDOFTranslucency(MaterialInterface))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void UCompositeLayerPlate::UpdateTranslucencyOverride() const
+{
+	const bool bNeedsOverride = IsRendering() && HasAfterDOFTranslucentMaterial();
+	OverrideTranslucencyConsoleVariables(bNeedsOverride);
+}
+
 bool UCompositeLayerPlate::IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const
 {
 	if (IsTranslucentBlendMode(*MaterialInterface))
@@ -1174,6 +1204,8 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 			}
 		}
 	}
+
+	UpdateTranslucencyOverride();
 }
 
 void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const
@@ -1190,12 +1222,6 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 		TArray<FMaterialParameterInfo> ParameterInfo;
 		TArray<FGuid> ParameterIds;
 		MaterialInterface->GetAllTextureParameterInfo(ParameterInfo, ParameterIds);
-
-		if (IsUsingAfterDOFTranslucency(MaterialInterface))
-		{
-			constexpr bool bOverride = true;
-			OverrideTranslucencyConsoleVariables(bOverride);
-		}
 
 		// Avoid conversion to MID if parameter doesn't exist
 		const bool bHasTextureParameter = ParameterInfo.ContainsByPredicate([](const FMaterialParameterInfo& ParamInfo)
@@ -1223,6 +1249,8 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 			MID->SetTextureParameterValue(TEXT("CompositeTexture"), GetCompositeTexture());
 		}
 	}
+
+	UpdateTranslucencyOverride();
 }
 
 void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const
@@ -1249,31 +1277,6 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 
 		// Note: We could rely solely on the tick registration, but this call is kept for symmetry.
 		TryRegisterCompositePrimitives(Primitives, SourceWorld);
-
-		// Conditionally override translucency console variables
-		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
-		{
-			if (!MeshActor.IsValid())
-			{
-				continue;
-			}
-
-			TArray<UPrimitiveComponent*> PrimitivesForActor = GetPrimitivesForActor(MeshActor);
-			for (UPrimitiveComponent* PrimitiveComponent : PrimitivesForActor)
-			{
-				for (int32 ElementIndex = 0; ElementIndex < PrimitiveComponent->GetNumMaterials(); ++ElementIndex)
-				{
-					if (UMaterialInterface* MaterialInterface = PrimitiveComponent->GetMaterial(ElementIndex))
-					{
-						if (IsUsingAfterDOFTranslucency(MaterialInterface))
-						{
-							constexpr bool bOverride = true;
-							OverrideTranslucencyConsoleVariables(bOverride);
-						}
-					}
-				}
-			}
-		}
 	}
 	else
 	{
