@@ -276,6 +276,10 @@ struct FMassArchetypeEntityCollectionWithPayload
 	{
 		return PayloadSlice;
 	}
+	FMassGenericPayloadViewSlice& GetPayload()
+	{
+		return PayloadSlice;
+	}
 
 private:
 	FMassArchetypeEntityCollectionWithPayload(const FMassArchetypeHandle& InArchetype, TStridedView<const int32> TrueIndices, FMassGenericPayloadViewSlice&& Payload);
