@@ -19,6 +19,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
+#include "EdGraphSchema_K2_Actions.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
@@ -30,6 +31,8 @@
 #include "Internationalization/Text.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
 #include "K2Node_IfThenElse.h"
@@ -43,7 +46,9 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EngineVersion.h"
+#include "ObjectEditorUtils.h"
 #include "PackageTools.h"
+#include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
@@ -630,6 +635,309 @@ UEdGraph* UBlueprintEditorLibrary::AddFunctionGraph(UBlueprint* Blueprint, const
 	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Blueprint, NewGraph, /* bIsUserCreated = */ true, /* SignatureFromObject = */ nullptr);
 
 	return NewGraph;
+}
+
+namespace UE::BlueprintEditorLibrary::Private
+{
+	// Returns true if any graph on the Blueprint contains an event node whose effective
+	// name matches EventName. Covers both override-style events (matched via
+	// EventReference.GetMemberName) and custom events (matched via CustomFunctionName).
+	static bool HasEventNodeFor(UBlueprint* Blueprint, FName EventName)
+	{
+		TArray<UEdGraph*> AllGraphs;
+		Blueprint->GetAllGraphs(AllGraphs);
+		for (UEdGraph* Graph : AllGraphs)
+		{
+			if (!Graph)
+			{
+				continue;
+			}
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
+				{
+					if (EventNode->CustomFunctionName == EventName)
+					{
+						return true;
+					}
+					if (EventNode->bOverrideFunction && EventNode->EventReference.GetMemberName() == EventName)
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	// Populates Result with one FBlueprintFunctionInfo per function visible on Blueprint
+	// that matches the shape selector (event-shape vs function-shape). Walks local graphs,
+	// the parent class chain, explicit interface implementations, and native interfaces in
+	// the parent chain. Deduplicates by FName across all sources.
+	static TArray<FBlueprintFunctionInfo> CollectFunctionInfos(UBlueprint* Blueprint, bool bWantEvents)
+	{
+		TArray<FBlueprintFunctionInfo> Result;
+		if (!Blueprint || !Blueprint->ParentClass)
+		{
+			UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint or missing parent class!");
+			return Result;
+		}
+
+		// Mirrors the population logic in SMyBlueprint::CollectAllActions for the
+		// "Override Function" menu — see Editor/Kismet/Private/SMyBlueprint.cpp.
+		FBlueprintEditorUtils::ConformImplementedInterfaces(Blueprint);
+
+		TSet<FName> Seen;
+
+		auto AddInherited = [&Result, &Seen, bWantEvents, Blueprint](UFunction* Function)
+		{
+			if (UEdGraphSchema_K2::FunctionCanBePlacedAsEvent(Function) != bWantEvents)
+			{
+				return;
+			}
+			const FName FuncName = Function->GetFName();
+			if (Seen.Contains(FuncName))
+			{
+				return;
+			}
+			Seen.Add(FuncName);
+
+			FBlueprintFunctionInfo Info;
+			Info.Name = FuncName;
+			Info.Description = Function->GetToolTipText();
+			Info.bIsImplemented = bWantEvents
+				? HasEventNodeFor(Blueprint, FuncName)
+				: (FindObject<UEdGraph>(Blueprint, *FuncName.ToString()) != nullptr);
+			Result.Add(MoveTemp(Info));
+		};
+
+		// Locally-defined items first — these are always implemented by definition.
+		if (bWantEvents)
+		{
+			TArray<UEdGraph*> AllGraphs;
+			Blueprint->GetAllGraphs(AllGraphs);
+			for (UEdGraph* Graph : AllGraphs)
+			{
+				if (!Graph)
+				{
+					continue;
+				}
+				for (UEdGraphNode* Node : Graph->Nodes)
+				{
+					if (UK2Node_CustomEvent* CustomEvent = Cast<UK2Node_CustomEvent>(Node))
+					{
+						const FName Name = CustomEvent->CustomFunctionName;
+						if (Name == NAME_None || Seen.Contains(Name))
+						{
+							continue;
+						}
+						Seen.Add(Name);
+
+						FBlueprintFunctionInfo Info;
+						Info.Name = Name;
+						Info.Description = CustomEvent->GetTooltipText();
+						Info.bIsImplemented = true;
+						Result.Add(MoveTemp(Info));
+					}
+				}
+			}
+		}
+		else
+		{
+			for (UEdGraph* Graph : Blueprint->FunctionGraphs)
+			{
+				if (!Graph)
+				{
+					continue;
+				}
+				const FName Name = Graph->GetFName();
+				if (Seen.Contains(Name))
+				{
+					continue;
+				}
+				Seen.Add(Name);
+
+				FBlueprintFunctionInfo Info;
+				Info.Name = Name;
+				// Local function graphs don't carry tooltip metadata directly; leave description empty.
+				Info.bIsImplemented = true;
+				Result.Add(MoveTemp(Info));
+			}
+		}
+
+		UClass* const ParentClass = Blueprint->SkeletonGeneratedClass
+			? Blueprint->SkeletonGeneratedClass->GetSuperClass()
+			: *Blueprint->ParentClass;
+
+		// Inherited from the parent class chain.
+		for (TFieldIterator<UFunction> FuncIt(ParentClass, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+		{
+			UFunction* Function = *FuncIt;
+			if (UEdGraphSchema_K2::CanKismetOverrideFunction(Function)
+				&& !FObjectEditorUtils::IsFunctionHiddenFromClass(Function, ParentClass)
+				&& Blueprint->AllowFunctionOverride(Function))
+			{
+				AddInherited(Function);
+			}
+		}
+
+		// Inherited from interfaces explicitly implemented by this Blueprint.
+		for (const FBPInterfaceDescription& InterfaceDesc : Blueprint->ImplementedInterfaces)
+		{
+			UClass* InterfaceClass = InterfaceDesc.Interface.Get();
+			if (!InterfaceClass)
+			{
+				continue;
+			}
+			for (TFieldIterator<UFunction> FuncIt(InterfaceClass, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+			{
+				UFunction* Function = *FuncIt;
+				if (Function->GetFName() == UEdGraphSchema_K2::FN_ExecuteUbergraphBase)
+				{
+					continue;
+				}
+				AddInherited(Function);
+			}
+		}
+
+		// Inherited from interfaces implemented natively by classes in the parent chain.
+		for (UClass* TempClass = Blueprint->ParentClass; TempClass; TempClass = TempClass->GetSuperClass())
+		{
+			for (const FImplementedInterface& Interface : TempClass->Interfaces)
+			{
+				if (!Interface.Class)
+				{
+					continue;
+				}
+				for (TFieldIterator<UFunction> FuncIt(Interface.Class, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+				{
+					UFunction* Function = *FuncIt;
+					if (UEdGraphSchema_K2::CanKismetOverrideFunction(Function))
+					{
+						AddInherited(Function);
+					}
+				}
+			}
+		}
+
+		return Result;
+	}
+}
+
+TArray<FBlueprintFunctionInfo> UBlueprintEditorLibrary::ListFunctions(UBlueprint* Blueprint)
+{
+	return UE::BlueprintEditorLibrary::Private::CollectFunctionInfos(Blueprint, /* bWantEvents = */ false);
+}
+
+TArray<FBlueprintFunctionInfo> UBlueprintEditorLibrary::ListEvents(UBlueprint* Blueprint)
+{
+	return UE::BlueprintEditorLibrary::Private::CollectFunctionInfos(Blueprint, /* bWantEvents = */ true);
+}
+
+UEdGraph* UBlueprintEditorLibrary::AddFunctionOverride(UBlueprint* Blueprint, FName FunctionName)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return nullptr;
+	}
+	if (FunctionName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid function name!");
+		return nullptr;
+	}
+
+	FBlueprintEditorUtils::ConformImplementedInterfaces(Blueprint);
+
+	UFunction* OverrideFunc = nullptr;
+	UClass* const OverrideFuncClass = FBlueprintEditorUtils::GetOverrideFunctionClass(Blueprint, FunctionName, &OverrideFunc);
+	if (!OverrideFuncClass || !OverrideFunc)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Function '%ls' is not overridable on this Blueprint.", *FunctionName.ToString());
+		return nullptr;
+	}
+
+	if (UEdGraph* ExistingGraph = FindObject<UEdGraph>(Blueprint, *FunctionName.ToString()))
+	{
+		return ExistingGraph;
+	}
+
+	// An override may already exist as an event node. Function-graph and event-node forms
+	// are mutually exclusive for the same parent function.
+	if (FBlueprintEditorUtils::FindOverrideForFunction(Blueprint, OverrideFuncClass, FunctionName))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"Function '%ls' is already overridden as an event node on this Blueprint. Remove the existing event node first.",
+			*FunctionName.ToString());
+		return nullptr;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("CreateOverrideFunctionGraph", "Create Override Function Graph"));
+	Blueprint->Modify();
+
+	UEdGraph* const NewGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+
+	// Passing the parent UClass as SignatureFromObject is what marks this as an override:
+	// terminator nodes inherit the parent's signature and a CallParentFunction node is emitted.
+	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, NewGraph, /*bIsUserCreated=*/false, OverrideFuncClass);
+	NewGraph->Modify();
+	return NewGraph;
+}
+
+UK2Node_Event* UBlueprintEditorLibrary::AddEventOverride(UBlueprint* Blueprint, FName EventName, FIntPoint Position)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return nullptr;
+	}
+	if (EventName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid event name!");
+		return nullptr;
+	}
+
+	FBlueprintEditorUtils::ConformImplementedInterfaces(Blueprint);
+
+	UFunction* OverrideFunc = nullptr;
+	UClass* const OverrideFuncClass = FBlueprintEditorUtils::GetOverrideFunctionClass(Blueprint, EventName, &OverrideFunc);
+	if (!OverrideFuncClass || !OverrideFunc)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Event '%ls' is not overridable on this Blueprint.", *EventName.ToString());
+		return nullptr;
+	}
+	if (!UEdGraphSchema_K2::FunctionCanBePlacedAsEvent(OverrideFunc))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"Function '%ls' is not event-shape and cannot be placed as an event node.", *EventName.ToString());
+		return nullptr;
+	}
+
+	UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+	if (!EventGraph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Blueprint '%ls' has no event graph.", *Blueprint->GetFriendlyName());
+		return nullptr;
+	}
+
+	if (UK2Node_Event* Existing = FBlueprintEditorUtils::FindOverrideForFunction(Blueprint, OverrideFuncClass, EventName))
+	{
+		return Existing;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("CreateEventOverride", "Implement Event"));
+	Blueprint->Modify();
+
+	return FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Event>(
+		EventGraph,
+		FVector2D(Position.X, Position.Y),
+		EK2NewNodeFlags::SelectNewNode,
+		[EventName, OverrideFuncClass](UK2Node_Event* NewInstance)
+		{
+			NewInstance->EventReference.SetExternalMember(EventName, OverrideFuncClass);
+			NewInstance->bOverrideFunction = true;
+		}
+	);
 }
 
 void UBlueprintEditorLibrary::RemoveFunctionGraph(UBlueprint* Blueprint, FName FuncName)
