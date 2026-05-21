@@ -44,12 +44,23 @@ FPCGManualEditPanelManager::FPCGManualEditPanelManager()
 
 FPCGManualEditPanelManager::~FPCGManualEditPanelManager()
 {
+	if (ManualEditPanel.IsValid())
+	{
+		ManualEditPanel->SetMode(EPCGManualEditPanelMode::UserControlled);
+	}
+
 	HideManualEditPanel();
 	USelection::SelectionChangedEvent.Remove(SelectionChangedDelegateHandle);
 }
 
 void FPCGManualEditPanelManager::OnEditorSelectionChanged(UObject* Object)
 {
+	// While ExternallyControlled, an external owner controls lifetime and tracked component; ignore selection changes.
+	if (ManualEditPanel.IsValid() && ManualEditPanel->GetMode() == EPCGManualEditPanelMode::ExternallyControlled)
+	{
+		return;
+	}
+
 	if (!GEditor)
 	{
 		return;
@@ -108,6 +119,12 @@ void FPCGManualEditPanelManager::OnEditorSelectionChanged(UObject* Object)
 
 void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 {
+	// While ExternallyControlled, an external owner controls lifetime; do not run any visibility-driven hide/dismiss paths.
+	if (ManualEditPanel.IsValid() && ManualEditPanel->GetMode() == EPCGManualEditPanelMode::ExternallyControlled)
+	{
+		return;
+	}
+
 	UPCGComponent* Component = TrackedPCGComponent.Get();
 	if (!Component || !IsValid(Component))
 	{
@@ -282,12 +299,22 @@ void FPCGManualEditPanelManager::ShowManualEditPanel(UPCGGraph* InGraph)
 
 void FPCGManualEditPanelManager::HideManualEditPanel()
 {
+	if (!ensure(!ManualEditPanel.IsValid() || ManualEditPanel->GetMode() != EPCGManualEditPanelMode::ExternallyControlled))
+	{
+		return;
+	}
+
 	DismissManualEditPanel();
 	TrackedPCGComponent.Reset();
 }
 
 void FPCGManualEditPanelManager::DismissManualEditPanel()
 {
+	if (!ensure(!ManualEditPanel.IsValid() || ManualEditPanel->GetMode() != EPCGManualEditPanelMode::ExternallyControlled))
+	{
+		return;
+	}
+
 	if (ManualEditOverlayWidget.IsValid())
 	{
 		TSharedPtr<SLevelViewport> Viewport = OverlayViewport.Pin();

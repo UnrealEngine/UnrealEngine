@@ -34,6 +34,7 @@
 
 #include "ToolContextInterfaces.h"
 #include "ToolTargetManager.h"
+#include "Tools/ManualEdit/PCGManualEditTool.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
@@ -279,6 +280,11 @@ void UPCGEditorMode::Enter()
 		UPCGQueryToolBuilder* QueryToolBuilder = NewObject<UPCGQueryToolBuilder>();
 		QueryToolBuilder->SetToolClass(UPCGIsolateTool::StaticClass());
 		RegisterTool(ToolManagerCommands.EnableIsolateTool, UPCGIsolateTool::StaticGetToolTag().ToString(), QueryToolBuilder);
+	}
+
+	{
+		UPCGManualEditToolBuilder* ManualEditToolBuilder = NewObject<UPCGManualEditToolBuilder>();
+		RegisterTool(ToolManagerCommands.EnableManualEditTool, UPCGManualEditTool::StaticGetToolTag().ToString(), ManualEditToolBuilder);
 	}
 
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");

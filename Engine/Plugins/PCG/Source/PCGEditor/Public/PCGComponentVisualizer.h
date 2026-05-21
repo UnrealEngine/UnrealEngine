@@ -114,8 +114,9 @@ protected:
 		FPCGSourceDataContainer* DataContainer = nullptr;
 		FPCGSourceDataStorageKey StorageKey;
 		FPCGStack PinStack;
+		TWeakObjectPtr<UPCGComponent> PCGComponent;
 
-		bool IsValid() const { return DataContainer != nullptr; }
+		bool IsValid() const { return DataContainer != nullptr && PCGComponent.IsValid(); }
 		void Reset() { *this = {}; }
 	};
 

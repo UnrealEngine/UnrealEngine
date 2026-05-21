@@ -7,6 +7,7 @@
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
+#include "EditorMode/Tools/ManualEdit/PCGManualEditTool.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "EditorMode/Tools/Query/PCGQueryTool.h"
@@ -54,6 +55,7 @@ void FPCGEditorModePaletteCommands::RegisterCommands()
 	PCG_CONTEXT_COMMAND_INFO(LoadPaintContextPalette, TEXT("EnterPaintContext"), LOCTEXT("PaintContextLabel", "Paint"), LOCTEXT("PaintContextToolTip", "Enter 'Paint' context and open corresponding toolkit"), "PCGEditorMode.Context.Paint");
 	PCG_CONTEXT_COMMAND_INFO(LoadVolumeContextPalette, TEXT("EnterVolumeContext"), LOCTEXT("VolumeContextLabel", "Volume"), LOCTEXT("VolumeContextToolTip", "Enter 'Volume' context and open corresponding toolkit"), "PCGEditorMode.Context.Volume");
 	PCG_CONTEXT_COMMAND_INFO(LoadQueryContextPalette, TEXT("EnterQueryContext"), LOCTEXT("QueryContextLabel", "Query"), LOCTEXT("QueryContextToolTip", "Enter 'Query' context and open corresponding toolkit"), "PCGEditorMode.Context.Query");
+	PCG_CONTEXT_COMMAND_INFO(LoadManualContextPalette, TEXT("EnterManualContext"), LOCTEXT("ManualContextLabel", "Manual"), LOCTEXT("ManualContextToolTip", "Enter 'Manual' context and open corresponding toolkit"), "PCGEditorMode.Context.Manual");
 }
 
 #undef PCG_CONTEXT_COMMAND_INFO
@@ -94,6 +96,7 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "VolumeTool", LOCTEXT("VolumeToolLabel", "Volume"), LOCTEXT("VolumeToolTip", "Create or updates a volume in the scene using the '{ToolTag}' tool."), UPCGInteractiveToolSettings_Volume::StaticGetToolTag(), "PCGEditorMode.Tools.Volume");
 	PCG_TOOL_COMMAND_INFO(EnableQueryTool, "QueryTool", LOCTEXT("QueryToolLabel", "Query"), LOCTEXT("QueryToolTip", "Queries scene data from raycasts."), UPCGQueryTool::StaticGetToolTag(), "PCGEditorMode.Tools.Query");
 	PCG_TOOL_COMMAND_INFO(EnableIsolateTool, "IsolateTool", LOCTEXT("IsolateToolLabel", "Isolate"), LOCTEXT("IsolateToolTip", "Isolates content from the actor on a tag basis."), UPCGIsolateTool::StaticGetToolTag(), "PCGEditorMode.Tools.Isolate");
+	PCG_TOOL_COMMAND_INFO(EnableManualEditTool, "ManualEditTool", LOCTEXT("ManualEditToolLabel", "Manual Edit"), LOCTEXT("ManualEditToolTip", "Use the '{ToolTag}' tool to manually edit Static Mesh Spawner instances on the selected actor's PCG components."), UPCGInteractiveToolSettings_ManualEdit::StaticGetToolTag(), "PCGEditorMode.Tools.ManualEdit");
 }
 
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
@@ -103,10 +106,12 @@ void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 	FPCGVolumeCommands::Register();
 	FPCGQueryCommands::Register();
 	FPCGIsolateCommands::Register();
+	FPCGManualEditCommands::Register();
 }
 
 void FPCGEditorModeToolCommands::UnregisterAllToolCommands()
 {
+	FPCGManualEditCommands::Unregister();
 	FPCGIsolateCommands::Unregister();
 	FPCGQueryCommands::Unregister();
 	FPCGVolumeCommands::Unregister();
@@ -139,8 +144,13 @@ TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetQueryContextTo
 	return { EnableQueryTool, EnableIsolateTool };
 }
 
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetManualEditContextToolCommands()
+{
+	return { EnableManualEditTool };
+}
+
 /**
- * Macro for defining a constructor and a helper function to retrieve 
+ * Macro for defining a constructor and a helper function to retrieve
  * @param ToolCommandClassName The tool's class name
  * @param ToolNameLabel A name string for the command context
  * @param ToolClassName The class name of the tool
@@ -162,6 +172,7 @@ PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGVolumeCommands, "Volume", "Volume", UPCGVolumeTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGQueryCommands, "Query", "Query", UPCGQueryTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGIsolateCommands, "Isolate", "Isolate", UPCGIsolateTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGManualEditCommands, "ManualEdit", "Manual Edit", UPCGManualEditTool);
 
 #undef PCG_DEFINE_TOOL_COMMANDS
 
