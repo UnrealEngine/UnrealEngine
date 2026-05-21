@@ -406,6 +406,14 @@ private:
 	void MoveAssemblyOutputSubobjectsToTransientPackage();
 #endif // WITH_EDITOR
 
+	/**
+	 * Validate this Instance's slot selections and correct any invalid data.
+	 * 
+	 * If bShouldRemoveMissingItemSelections is true, selections that reference missing items will 
+	 * be removed.
+	 */
+	void ValidateAndSanitizeSlotSelections(bool bShouldRemoveMissingItemSelections);
+
 	// Legacy function to support item pipelines still using the deprecated Instance Parameters
 	EMetaHumanInstanceParameterOverrideResult ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
 
