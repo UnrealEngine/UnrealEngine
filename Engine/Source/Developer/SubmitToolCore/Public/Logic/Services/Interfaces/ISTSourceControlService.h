@@ -99,13 +99,24 @@ public:
 using FSCCRecord = TMap<FString, FString>;
 using FSCCRecordSet = TArray<FSCCRecord>;
 
+struct FSCCommandConfig
+{
+	bool bCollectData = false;
+	bool bSilentErrors = false;
+	bool bCanCancel = true;
+};
+
 struct FSCCommand
 {
+	FSCCommand() = default;
+	FSCCommand(FString&& InCommand, TArray<FString>&& InArgs, FSCCommandConfig InConfig = {})
+		 : Command(MoveTemp(InCommand)), Args(MoveTemp(InArgs)), Config(MoveTemp(InConfig))
+	{}
+	
 	// in
 	FString Command;
 	TArray<FString> Args;
-	bool bCollectData = false;
-	bool bSilentErrors = false;
+	FSCCommandConfig Config;
 	FString InputData;
 	// out
 	FSCCRecordSet Values;
@@ -144,6 +155,7 @@ public:
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
 	virtual void RequestCancel() = 0;
+	virtual bool CanCancel() const = 0;
 	virtual bool IsBusy() const = 0;
 
 	void RunCommand(FSCCommand&& InCommand, FOnSCCCommandComplete InCompleteCallback)
@@ -163,17 +175,17 @@ public:
 	}
 
 	// Runs the command in a task thread and the provided callback in a dependent GT task.
-	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, bool bSilentErrors = false)
+	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, const FSCCommandConfig& AdditionalConfig = FSCCommandConfig())
 	{
 		check(InCompleteCallback.IsBound());
-		RunCommand(FSCCommand(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors), InCompleteCallback);
+		RunCommand(FSCCommand(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), AdditionalConfig), InCompleteCallback);
 	}
 
 	// Runs the command in a task thread, calling GetResult() will wait until the task is completed and return the command data.
-	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, bool bSilentErrors = false)
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, const FSCCommandConfig& AdditionalConfig = FSCCommandConfig())
 	{
-		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, bSilentErrors]
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), AdditionalConfig);
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			return Command;
@@ -181,9 +193,9 @@ public:
 	}
 
 	// Runs the command synchronously and returns the command data
-	FSCCommand RunSyncCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, bool bSilentErrors = false)
+	FSCCommand RunSyncCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, const FSCCommandConfig& AdditionalConfig = FSCCommandConfig())
 	{
-		FSCCommand Command(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
+		FSCCommand Command(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), AdditionalConfig);
 		Command.bSuccess = RunCommandInternal(Command);
 		return MoveTemp(Command);
 	}

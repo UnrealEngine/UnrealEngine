@@ -370,7 +370,9 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 				Files.Add(FConfiguration::SubstituteAndNormalizeFilename(Path));
 			}
 
-			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), true);
+			FSCCommandConfig AdditionalConfig;
+			AdditionalConfig.bSilentErrors = true;
+			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), AdditionalConfig);
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);

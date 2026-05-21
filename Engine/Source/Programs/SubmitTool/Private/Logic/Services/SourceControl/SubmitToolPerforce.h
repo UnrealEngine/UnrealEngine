@@ -41,6 +41,7 @@ struct FClientApiWrapper
 		Connection->SetBreak(&KeepAlive);
 	}
 
+	std::atomic<bool> bCanCancel = true;
 	std::atomic<bool> bIsReady = true;
 	FSTP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
@@ -64,13 +65,14 @@ class FConnectionPool
 public:
 	FConnectionPool() = default;
 	~FConnectionPool();
-	TUniquePtr<FP4Connection> GetAvailableConnection();	
+	TUniquePtr<FP4Connection> GetAvailableConnection(bool bCanCancel = true);
 	void CancelCurrentRequests();
+	bool HasCancellableRequests() const;
 private:
 	int32 CreateConnection();
 	std::atomic<bool> bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
-	FCriticalSection Mutex;
+	mutable FCriticalSection Mutex;
 };
 
 class FSubmitToolPerforce final : public ISTSourceControlService
@@ -101,6 +103,7 @@ public:
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
 	virtual void RequestCancel() override;
+	virtual bool CanCancel() const override;
 	virtual bool IsBusy() const override;
 			
 protected:

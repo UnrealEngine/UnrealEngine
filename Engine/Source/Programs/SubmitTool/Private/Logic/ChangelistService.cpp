@@ -65,9 +65,11 @@ void FChangelistService::FetchChangelistDataAsync()
 	// Wait for any already running tasks
 	WaitForChangelistData();
 
+	FSCCommandConfig AdditionalConfig;
+	AdditionalConfig.bCanCancel = false;
 	// First, launch two "opened" and "describe" commands in parallel
-	OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { });
-	DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID });
+	OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { }, AdditionalConfig);
+	DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID }, AdditionalConfig);
 
 	// Then, wait for both before running an additional "where" command which
 	// is required to build a complete representation of the changelist state.
@@ -75,7 +77,7 @@ void FChangelistService::FetchChangelistDataAsync()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ParseChangelistTask);
 
-		check(OpenedTask.IsCompleted())
+		check(OpenedTask.IsCompleted());
 		check(DescribeTask.IsCompleted());
 
 		TSharedRef<FSCCommand> OpenedCmd = OpenedTask.GetResult();
@@ -142,10 +144,6 @@ void FChangelistService::RevertUnchangedFiles(TFunction<void(const FSCCommand&)>
 			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RevertUnchangedFiles_Callback);
 			if (Cmd.bSuccess)
 			{
-				for (const FSCCRecord& Record : Cmd.Values)
-				{
-				}
-				
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls Revert unchanged operation succeeded", *GetCLID());
 			}
 			else
@@ -896,6 +894,9 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		}
 		DiffArgs.Insert(TEXT("-ds"), 0);
 		DiffArgs.Insert(TEXT("-Od"), 0);
+
+		FSCCommandConfig AdditionalConfig;
+		AdditionalConfig.bSilentErrors = true;
 		SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
 			[OnComplete, this](const FSCCommand& Cmd)
 			{
@@ -937,7 +938,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 					OnComplete(bIsShelfReady, FilesWithChanges);
 				}
 				bDiffTaskRunning = false;
-			}), true);
+			}), AdditionalConfig);
 	}
 }
 

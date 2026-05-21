@@ -112,6 +112,7 @@ public:
 	bool HasShelvedFiles() const													{ return ChangelistService->HasShelvedFiles(); }
 
 	bool IsP4OperationRunning() const												{ return ChangelistService->HasP4OperationsRunning(); }
+	bool CanCancelP4Operations() const												{ return SourceControlService->CanCancel(); }
 	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
 	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
 

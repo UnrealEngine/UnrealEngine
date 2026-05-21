@@ -31,6 +31,7 @@ FP4Connection::FP4Connection(FClientApiWrapper& InConnection)
 FP4Connection::~FP4Connection()
 {
 	Connection.bIsReady = true;
+	Connection.bCanCancel = true;
 }
 
 FConnectionPool::~FConnectionPool()
@@ -50,7 +51,7 @@ FConnectionPool::~FConnectionPool()
 	}
 }
 
-TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
+TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection(bool bCanCancel)
 {
 	FScopeLock Lock(&Mutex);
 
@@ -71,6 +72,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 		}
 		else if (ConWrapper->bIsReady)
 		{
+			ConWrapper->bCanCancel = bCanCancel;
 			return MakeUnique<FP4Connection>(*ConWrapper);
 		}
 	}
@@ -82,6 +84,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 		int32 NewIdx = CreateConnection();
 		if (NewIdx != -1)
 		{
+			P4Connections[NewIdx]->bCanCancel = bCanCancel;
 			return MakeUnique<FP4Connection>(*P4Connections[NewIdx]);
 		}
 	}
@@ -91,15 +94,30 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 
 void FConnectionPool::CancelCurrentRequests()
 {
+	FScopeLock Lock(&Mutex);
 	for (int32 I = 0; I < P4Connections.Num(); ++I)
 	{
 		const TUniquePtr<FClientApiWrapper>& Connection = P4Connections[I];
-		if (!Connection->bIsReady)
+		if (!Connection->bIsReady && Connection->bCanCancel)
 		{
 			UE_LOGF(LogSubmitToolP4Debug, Log, "Cancelling connection #%d.", I);
 			Connection->bWantsCancel = true;
 		}
 	}
+}
+
+bool FConnectionPool::HasCancellableRequests() const
+{
+	FScopeLock Lock(&Mutex);
+	for (const TUniquePtr<FClientApiWrapper>& Connection : P4Connections)
+	{
+		if (!Connection->bIsReady && Connection->bCanCancel)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 int32 FConnectionPool::CreateConnection()
@@ -706,11 +724,12 @@ UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& File
 {
 	FilePaths.Insert(TEXT("-q"), 0);
 	TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(TEXT("print"), MoveTemp(FilePaths));
-	Command->bCollectData = true;
-	Command->bSilentErrors = bSilentErrors;
+	Command->Config.bCollectData = true;
+	Command->Config.bSilentErrors = bSilentErrors;
+	Command->Config.bCanCancel = false;
 	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, &OutFileBuffers]
 	{
-		if (RunP4Command(*Command, DefaultFlags | EP4ClientUserFlags::CollectData) || Command->Data.Num() != 0)
+		if (RunCommandInternal(*Command) || Command->Data.Num() != 0)
 		{
 			OutFileBuffers = MoveTemp(Command->Data);
 			return true;
@@ -739,10 +758,16 @@ void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegat
 bool FSubmitToolPerforce::RunCommandInternal(FSCCommand& Command)
 {
 	EP4ClientUserFlags Flags = DefaultFlags;
-	if (Command.bSilentErrors)
+	if (Command.Config.bSilentErrors)
 	{
 		Flags |= EP4ClientUserFlags::SilentErrors;
 	}
+
+	if (Command.Config.bCollectData)
+	{
+		Flags |= EP4ClientUserFlags::CollectData;
+	}
+
 
 	return RunP4Command(Command, Flags);
 }
@@ -870,6 +895,11 @@ void FSubmitToolPerforce::RequestCancel()
 	Connections.CancelCurrentRequests();
 }
 
+bool FSubmitToolPerforce::CanCancel() const
+{
+	return Connections.HasCancellableRequests();
+}
+
 bool FSubmitToolPerforce::IsBusy() const
 {
 	return ActiveCommands != 0;
@@ -881,7 +911,7 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 
 	CmdFlags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
 
-	TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection();
+	TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection(Command.Config.bCanCancel);
 
 	size_t Attempts = 0;
 	while(!Connection.IsValid())
@@ -893,7 +923,7 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 		}
 
 		FPlatformProcess::Sleep(ConnectionAttemptWaitTime);
-		Connection = Connections.GetAvailableConnection();
+		Connection = Connections.GetAvailableConnection(Command.Config.bCanCancel);
 
 		++Attempts;
 	}
