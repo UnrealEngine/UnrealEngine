@@ -1768,3 +1768,25 @@ void FFormatContainer::SerializeAttemptMappedLoad(FArchive& Ar, UObject* Owner)
 		Bulk.Serialize(Ar, Owner, -1, true);
 	}
 }
+
+namespace UE::BulkDataExperimental
+{
+
+struct FCachedConfigBool
+{
+	FCachedConfigBool(const TCHAR* Value)
+	{
+		GConfig->GetBool(TEXT("Core.System.Experimental"), Value, bValue, GEngineIni);
+	}
+
+	bool bValue = false;
+};
+
+bool ShouldWriteInfoToOpLog()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataPayloadToOpLog"));
+	return OutputToOpLog.bValue;
+}
+
+}
+

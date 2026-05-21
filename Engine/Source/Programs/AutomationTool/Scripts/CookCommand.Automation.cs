@@ -268,7 +268,7 @@ namespace AutomationScripts
 
 			if (Params.RunChunkAssigner)
 			{
-				CommandletParams += " -dpcvars=\"ZenStoreWriter.Experimental.OutputPayloadInfo=true\"";
+				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataPayloadToOpLog=true";
 			}
 		}
 

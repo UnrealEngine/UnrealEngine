@@ -61,13 +61,6 @@ static FAutoConsoleVariableRef CVar_ZenStoreWriterOplogIdSuffix(
 	TEXT("Adds to the end of the oplog ID otherwise it is the solely target platform. Format: 'TargetPlatform[Suffix]'")
 );
 
-static bool GZenStoreWriterExperimentalOutputPayloadInfo = false;
-static FAutoConsoleVariableRef CVar_ZenStoreWriterExperimentalOutputPayloadInfo(
-	TEXT("ZenStoreWriter.Experimental.OutputPayloadInfo"),
-	GZenStoreWriterExperimentalOutputPayloadInfo,
-	TEXT("Output metadata about each bulkdata payload owned by a package data entry to the oplog")
-);
-
 static void GetZenStoreProjectId(FString& ProjectId, FString& ParentId)
 {
 	ParentId.Reset();
@@ -937,7 +930,7 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				OplogEntryDesc << "rawsize" << Payload.GetRawSize();
 				OplogEntryDesc << "data" << PkgDataAttachment;
 
-				if (GZenStoreWriterExperimentalOutputPayloadInfo && PkgData.OptimizedPackage.IsValid())
+				if (UE::BulkDataExperimental::ShouldWriteInfoToOpLog() && PkgData.OptimizedPackage.IsValid())
 				{
 					const TArray<FBulkDataMapEntry>& BulkDataMap = PkgData.OptimizedPackage->GetBulkDataEntries();
 

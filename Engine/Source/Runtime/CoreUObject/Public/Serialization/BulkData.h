@@ -1194,7 +1194,7 @@ public:
 		Ok,
 		/** The request was cancelled. */
 		Cancelled,
-		/** An error occured while issuing the request. */
+		/** An error occurred while issuing the request. */
 		Error
 	};
 
@@ -1423,3 +1423,11 @@ public:
 	/** Returns a request builder that reads one or more bulk data into a single I/O buffer. */
 	static FScatterGatherBuilder ScatterGather(int32 MaxCount = -1) { return FScatterGatherBuilder(MaxCount); }
 };
+
+/** An interface containing experimental features which may be removed without warning and should not be used. */
+namespace UE::BulkDataExperimental
+{
+
+COREUOBJECT_API bool ShouldWriteInfoToOpLog();
+
+}
