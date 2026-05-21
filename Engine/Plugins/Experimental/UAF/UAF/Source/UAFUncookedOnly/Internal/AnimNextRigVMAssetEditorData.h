@@ -225,6 +225,7 @@ public:
 	static UE_API void ReportError(const TCHAR* InMessage);
 
 protected:
+	friend class SUAFDiff;
 	friend class UE::UAF::Editor::SRigVMAssetView;
 	friend class UE::UAF::Editor::SRigVMAssetViewRow;
 	friend struct UE::UAF::Editor::FUtils;

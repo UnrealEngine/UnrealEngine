@@ -60,6 +60,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 {
 	GENERATED_BODY()
 
+	friend class SUAFDiff;
 	friend class UUAFRigVMAssetEditorData;
 	friend class UUAFSystem_EditorData;
 	friend class UUAFSharedVariables_EditorData;
