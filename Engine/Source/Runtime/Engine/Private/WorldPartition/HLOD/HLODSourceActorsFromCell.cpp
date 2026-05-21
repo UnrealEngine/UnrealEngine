@@ -30,6 +30,7 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	UPackage::WaitForAsyncFileWrites();
 
 	bOutDirty = false;
+	DirtyDuplicateActorsToOriginalGuids.Reset();
 	AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(GetOuter());
 	UWorld* SourceWorld = HLODActor->GetWorld();
 
@@ -105,6 +106,18 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 		UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
 		check(ActorContainerDup);
 
+		for (AActor* OriginalActor : DirtySourceActors)
+		{
+			if (TObjectPtr<AActor>* DuplicateActorPtr = ActorContainerDup->Actors.Find(OriginalActor->GetFName()))
+			{
+				DirtyDuplicateActorsToOriginalGuids.Add(*DuplicateActorPtr, OriginalActor->GetActorInstanceGuid());
+				if (AWorldPartitionHLOD* DuplicatedHLODActor = Cast<AWorldPartitionHLOD>(DuplicateActorPtr->Get()))
+				{
+					DuplicatedHLODActor->SetVisibility(true);
+				}
+			}
+		}
+		
 		for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
 		{
 			AActor* DuplicatedActor = Pair.Value;
@@ -189,7 +202,8 @@ uint32 UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(const TArray
 bool UWorldPartitionHLODSourceActorsFromCell::IsHLODRelevant(AActor* InActor) const
 {
 	check(InActor);
-	const FGuid& ActorInstanceGuid = InActor->GetActorInstanceGuid();
+	const FGuid* OverrideGuid = DirtyDuplicateActorsToOriginalGuids.Find(InActor);
+	const FGuid& ActorInstanceGuid = OverrideGuid ? *OverrideGuid : InActor->GetActorInstanceGuid();
 	return !!Actors.FindByPredicate([&ActorInstanceGuid](const FWorldPartitionRuntimeCellObjectMapping& Actor)
 	{
 		return Actor.ActorInstanceGuid == ActorInstanceGuid;
