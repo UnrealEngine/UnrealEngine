@@ -109,18 +109,14 @@ namespace uba
 	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath);
 	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath);
 
-	struct DirSnapshotResult
+	struct DirTableSnapshot
 	{
-		FileMappingHandle handle = {};
-		u8* memory = nullptr;
-		DirectoryTable* table = nullptr;
-		u64 baseAddress = 0; // consumers must mmap at same VA — m_lookup buckets hold raw Node*
-		u32 size = 0;
+		FileMappingHandle handle;
+		u8* mappedMemory = 0; // consumers must mmap at same VA — m_lookup buckets hold raw Node*
+		u32 mappedSize = 0;
+		Atomic<u32> refCount = 0;
 	};
+	bool CreateDirectoryTableSnapshot(DirTableSnapshot& out, u64 mappingSize, const u8* prevSnapshot, u64 prevSnapshotSize, const u8* mainMem, u32 mainSize, const u8* overlayMem, u32 overlaySize, const tchar* hint, Logger& logger);
 
-	bool CreateDirectoryTableSnapshot(DirSnapshotResult& out, u64 mappingSize,
-		const u8* prevSnapshot, u64 prevSnapshotSize,
-		const u8* mainMem, u32 mainSize,
-		const u8* overlayMem, u32 overlaySize,
-		const tchar* hint, Logger& logger);
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

@@ -55,6 +55,8 @@ namespace uba
 		UBA_TEST(TestSharedEvents2) \
 		UBA_TEST(TestDetouredTestApp) \
 		UBA_TEST(TestRemoteDetouredTestApp) \
+		UBA_TEST(TestDetouredSnapshot) \
+		UBA_TEST(TestRemoteDetouredSnapshot) \
 		UBA_TEST(TestCompactPathTable) \
 		UBA_TEST(TestCompactCasKeyTable) \
 		UBA_TEST(TestCacheEntry) \

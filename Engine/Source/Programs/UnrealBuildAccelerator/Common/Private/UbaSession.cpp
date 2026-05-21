@@ -2223,52 +2223,28 @@ namespace uba
 		#endif
 	}
 
-	void Session::UpdateDirTableSnapshot()
+	bool Session::UpdateDirTableSnapshot(bool force)
 	{
 		if (!m_dirTableSnapshotEnabled)
-			return;
+			return true;
 
-		SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, lock);
-		u32 currSize = m_directoryTable.m_memorySize;
-		lock.Leave();
+		if (force)
+			return CreateSnapshot(GetDirectoryTableSize(nullptr).main);
 
-		//if (currSize - m_dirTableSizeForSnapshot < 256*1024)
-		//	return;
+		if (GetDirectoryTableSize(nullptr).main - m_dirTableSizeForSnapshot < 256*1024)
+			return true;
 
-		u64 mappingSize = 64*1024*1024;
+		u32 expected = 0;
+		if (!m_dirTableSnapshotInProgress.compare_exchange_strong(expected, 1))
+			return true;
 
-		const u8* prevSnapshot = nullptr;
-		u64 prevSnapshotSize = 0;
+		m_workManager.AddWork([this](const WorkContext&)
+			{
+				CreateSnapshot(GetDirectoryTableSize(nullptr).main);
+				m_dirTableSnapshotInProgress.exchange(0);
+			}, 1, TC("DirTableSnapshot"));
 
-		const u8* mainMem = m_directoryTableMem;
-		u32 mainSize = currSize;
-
-		const u8* overlayMem = nullptr;
-		u32 overlaySize = 0;
-		
-		m_dirTableSizeForSnapshot = currSize;
-
-		if (m_dirTableSnapshot)
-		{
-			prevSnapshot = m_dirTableSnapshot->memory;
-			prevSnapshotSize = mappingSize;
-		}
-
-
-		auto snapshot = new DirSnapshotResult;
-
-		u64 startTime = GetTime();
-		if (!CreateDirectoryTableSnapshot(*snapshot, mappingSize, prevSnapshot, prevSnapshotSize, mainMem, mainSize, overlayMem, overlaySize, TC("DirTableSnapshot"), m_logger))
-		{
-			delete snapshot;
-			return;
-		}
-		m_logger.Info(TC("CREATED SNAPSHOT WITH SIZE %u from dirtable size %u in %s"), snapshot->size, currSize, TimeToText(GetTime() - startTime).str);
-
-		SCOPED_WRITE_LOCK(m_dirTableSnapshotLock, snapshotLock);
-		delete m_dirTableSnapshot;
-		m_dirTableSnapshot = snapshot;
-		return;
+		return true;
 	}
 
 	const tchar* Session::FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId)
@@ -2328,10 +2304,6 @@ namespace uba
 
 	bool Session::GetInitResponse(InitResponse& out, const InitMessage& msg)
 	{
-		#if PLATFORM_WINDOWS
-		//UpdateDirTableSnapshot();
-		#endif
-
 		out.sharedMemoryAllocatorHandle = m_sharedMemory;
 		out.permanentFilesHandle = m_fileMappingBuffer.GetMemoryHandle();
 
@@ -2351,17 +2323,6 @@ namespace uba
 			SCOPED_FUTEX_READ(m_fileMappingTableLookupLock, l);
 			out.mappedFileTableCount = (u32)m_fileMappingTableLookup.size();
 		}
-
-		{
-			SCOPED_READ_LOCK(m_dirTableSnapshotLock, l);
-			if (m_dirTableSnapshot)
-			{
-				out.directoryTableSnapshotHandle = m_dirTableSnapshot->handle;
-				out.directoryTableSnapshotAddress = m_dirTableSnapshot->baseAddress;
-				out.directoryTableSnapshotSize = 64*1024*1024;//m_dirTableSnapshot->size;
-			}
-		}
-
 		return true;
 	}
 
@@ -4015,6 +3976,66 @@ namespace uba
 		StringBuffer<> temp(m_tempPath);
 		temp.AppendHex(id).EnsureEndsWithSlash();
 		DeleteAllFiles(m_logger, temp.data, false);
+	}
+
+	bool Session::CreateSnapshot(u32 currSize)
+	{
+		u64 mappingSize = 64*1024*1024;
+
+		const u8* prevSnapshot = nullptr;
+		u64 prevSnapshotSize = 0;
+
+		const u8* mainMem = m_directoryTableMem;
+		u32 mainSize = currSize;
+
+		const u8* overlayMem = nullptr;
+		u32 overlaySize = 0;
+
+		m_dirTableSizeForSnapshot = currSize;
+
+		if (m_dirTableSnapshot)
+		{
+			prevSnapshot = m_dirTableSnapshot->mappedMemory;
+			prevSnapshotSize = mappingSize;
+		}
+
+		auto snapshot = new DirTableSnapshot;
+
+		u64 startTime = GetTime();
+		if (!CreateDirectoryTableSnapshot(*snapshot, mappingSize, prevSnapshot, prevSnapshotSize, mainMem, mainSize, overlayMem, overlaySize, TC("DirTableSnapshot"), m_logger))
+		{
+			delete snapshot;
+			return false;
+		}
+		m_logger.Info(TC("CREATED SNAPSHOT WITH SIZE %u from dirtable size %u in %s"), snapshot->mappedSize, currSize, TimeToText(GetTime() - startTime).str);
+
+		snapshot->refCount = 1;
+		auto oldSnapshot = m_dirTableSnapshot;
+
+		SCOPED_WRITE_LOCK(m_dirTableSnapshotLock, snapshotLock);
+		m_dirTableSnapshot = snapshot;
+		snapshotLock.Leave();
+
+		ReleaseDirTableSnapshot(oldSnapshot);
+		return true;
+	}
+
+	DirTableSnapshot* Session::ReferenceDirTableSnapshot()
+	{
+		SCOPED_READ_LOCK(m_dirTableSnapshotLock, lock);
+		if (!m_dirTableSnapshot)
+			return nullptr;
+		++m_dirTableSnapshot->refCount;
+		return m_dirTableSnapshot;
+	}
+
+	void Session::ReleaseDirTableSnapshot(DirTableSnapshot* snapshot)
+	{
+		if (!snapshot || --snapshot->refCount)
+			return;
+		u64 mappingSize = 64*1024*1024;
+		FileMapping_Unmap(m_logger, snapshot->mappedMemory, mappingSize, TC("DirTableSnapshot"));
+		delete snapshot;
 	}
 
 	bool Session::ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes)

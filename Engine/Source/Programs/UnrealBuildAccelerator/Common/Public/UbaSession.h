@@ -123,7 +123,7 @@ namespace uba
 
 		void FlushDeadProcesses(bool reapZombies);
 
-		void UpdateDirTableSnapshot();
+		bool UpdateDirTableSnapshot(bool force);
 
 		const tchar* FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId);
 		void SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode);
@@ -225,6 +225,10 @@ namespace uba
 		u32 PopTempDirectory(TString& out);
 		void PushTempDirectory(u32 id);
 		void ClearTempDirectory(u32 id);
+
+		bool CreateSnapshot(u32 currSize);
+		DirTableSnapshot* ReferenceDirTableSnapshot();
+		void ReleaseDirTableSnapshot(DirTableSnapshot* snapshot);
 
 		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes);
 		bool ExtractSymbolsForProcessTree(ProcessImpl& rootProcess);
@@ -399,7 +403,8 @@ namespace uba
 		SearchPathCache m_searchPathCache;
 
 		ReaderWriterLock m_dirTableSnapshotLock;
-		DirSnapshotResult* m_dirTableSnapshot = nullptr;
+		DirTableSnapshot* m_dirTableSnapshot = nullptr;
+		Atomic<u32> m_dirTableSnapshotInProgress = 0;
 		u32 m_dirTableSizeForSnapshot = 0;
 
 		#if PLATFORM_LINUX
@@ -447,9 +452,6 @@ namespace uba
 		FileMappingHandle mappedFileTableHandle = 0;
 		u32 mappedFileTableSize = 0;
 		u32 mappedFileTableCount = 0;
-		FileMappingHandle directoryTableSnapshotHandle = 0;
-		u64 directoryTableSnapshotAddress = 0;
-		u32 directoryTableSnapshotSize = 0;
 	};
 
 	struct CreateFileMessage

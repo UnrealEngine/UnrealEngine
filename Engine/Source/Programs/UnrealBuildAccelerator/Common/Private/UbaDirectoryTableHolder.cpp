@@ -1283,13 +1283,12 @@ namespace uba
 		return fa.Close();
 	}
 
-	bool CreateDirectoryTableSnapshot(DirSnapshotResult& out, u64 mappingSize,
+	bool CreateDirectoryTableSnapshot(DirTableSnapshot& out, u64 mappingSize,
 		const u8* prevSnapshot, u64 prevSnapshotSize,
 		const u8* mainMem, u32 mainSize,
 		const u8* overlayMem, u32 overlaySize,
 		const tchar* hint, Logger& logger)
 	{
-		out = {};
 		(void)prevSnapshotSize;
 
 		auto AlignUpU32 = [](u32 v, u32 a) { return (v + a - 1) & ~(a - 1); };
@@ -1543,11 +1542,9 @@ namespace uba
 		ctx.Populate();
 		#endif
 
-		out.handle      = handle;
-		out.memory      = base;
-		out.table       = table;
-		out.baseAddress = reinterpret_cast<u64>(base);
-		out.size        = u32(allocPoolOffset + mb->writtenSize);
+		out.handle       = handle;
+		out.mappedMemory = base;
+		out.mappedSize   = u32(allocPoolOffset + mb->writtenSize);
 		return true;
 	}
 }

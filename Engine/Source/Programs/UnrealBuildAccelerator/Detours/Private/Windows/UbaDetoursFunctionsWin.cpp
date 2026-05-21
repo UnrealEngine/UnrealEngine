@@ -1226,18 +1226,35 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 	ts1.Leave();
 
-	if (directoryTableSnapshotHandle.IsValid())
-	{
-		u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite, (void*)directoryTableSnapshotAddress, "FileTable");
-		auto ptr = (DirectoryTable*)directoryTableSnapshotMem;
-		(void)ptr;
-	}
-
-	g_directoryTable = new DirectoryTable(g_memoryBlock);
 	TimerScope ts2(g_stats.dirTable);
 	u8* directoryTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
 	u8* overlayTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
-	g_directoryTable->Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+	if (directoryTableSnapshotHandle.IsValid())
+	{
+		u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite, (void*)directoryTableSnapshotAddress, "FileTable");
+
+		RPC_MESSAGE(SnapshotDuplicated, init)
+		writer.Flush();
+		RPC_MESSAGE_END;
+
+		if (u64(directoryTableSnapshotMem) == directoryTableSnapshotAddress)
+		{
+			g_directoryTable = (DirectoryTable*)directoryTableSnapshotMem;
+			g_directoryTable->m_memory = directoryTableMem;
+			g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
+			DEBUG_LOG(L"Using dir table snapshot with size %u", g_directoryTable->m_memorySize);
+		}
+		else
+		{
+			DEBUG_LOG(L"Failed to map snapshot (Needed address 0x%llx but got 0x%llx)", directoryTableSnapshotAddress, u64(directoryTableSnapshotMem));
+		}
+	}
+	
+	if (!g_directoryTable)
+	{
+		g_directoryTable = new DirectoryTable(g_memoryBlock);
+		g_directoryTable->Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+	}
 	g_directoryTable->InitOverlay(overlayTableMem, directoryTableSize.overlay);
 	ts2.Leave();
 

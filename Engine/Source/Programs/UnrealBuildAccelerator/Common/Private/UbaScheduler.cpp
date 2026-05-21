@@ -967,7 +967,7 @@ namespace uba
 				break;
 
 			m_session.FlushDeadProcesses(true);
-			m_session.UpdateDirTableSnapshot();
+			m_session.UpdateDirTableSnapshot(false);
 
 			while (DrainCompleteFromCache())
 				;

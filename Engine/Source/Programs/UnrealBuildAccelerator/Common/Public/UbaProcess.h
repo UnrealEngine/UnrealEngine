@@ -171,6 +171,7 @@ namespace uba
 		};
 
 		OverflowedWrittenFilesMessage* m_firstOverflowMessage = nullptr;
+		DirTableSnapshot* m_dirTableSnapshot = nullptr;
 
 		u32 m_nativeProcessId = 0;
 		u32 m_nativeProcessExitCode = ~0u;

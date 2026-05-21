@@ -69,7 +69,18 @@ namespace uba
 		// Special allocator that does not free buckets if part of memory block (came through a snapshot)
 		struct BucketAllocator : Allocator
 		{
-			void Deallocate(void* p, u64 size, u64 align) { if (p < m_block.memory || p >= m_block.memory + m_block.reserveSize) Allocator::Deallocate(p, size, align); }
+			void* Allocate(u64 size, u64 align)
+			{
+				u64 aligned = AlignUp(m_block.writtenSize, align);
+				if (aligned + size > m_block.reserveSize)
+					return Allocator::Allocate(size, align);
+				return m_block.Allocate(size, align, TC("Buckets"));
+			}
+			void Deallocate(void* p, u64 size, u64 align)
+			{
+				if (p < m_block.memory || p >= m_block.memory + m_block.reserveSize)
+					Allocator::Deallocate(p, size, align);
+			}
 			BucketAllocator(MemoryBlock& b) : m_block(b) {}
 			MemoryBlock& m_block;
 		};

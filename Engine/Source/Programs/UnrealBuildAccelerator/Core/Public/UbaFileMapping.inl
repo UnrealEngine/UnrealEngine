@@ -882,7 +882,6 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	li.QuadPart = (LONGLONG)offset;
 	//TimerScope ts(g_kernelStats.mapViewOfFile);
 	u8* mem = (u8*)::MapViewOfFileEx(AsHANDLE(handle), dwDesiredAccess, li.HighPart, li.LowPart, size, targetAddress);
-	UBA_ASSERT(mem);
 	::CloseHandle(AsHANDLE(handle));
 	return mem;
 #elif UBA_USE_MEMFD

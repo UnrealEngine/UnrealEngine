@@ -271,7 +271,7 @@ namespace uba
 		return fr.Close();
 	}
 
-	bool RunTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	bool SetupForTestApp(LoggerWithWriter& logger, const tchar* workingDir)
 	{
 		StringBuffer<MaxPath> fileR;
 		CHECK_TRUE(CreateTextFile(fileR, logger, workingDir, TC("FileR.h"), "Foo"));
@@ -294,19 +294,25 @@ namespace uba
 		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("File4.out"), TCV("0")));
 		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("File4.obj"), TCV("9")));
 		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("File4.lib"), TCV("9")));
+		return true;
+	}
 
+	bool FinishForTestApp(LoggerWithWriter& logger, const tchar* workingDir)
+	{
+		StringBuffer<MaxPath> fileW2;
+		fileW2.Append(workingDir).Append(TCV("FileW2"));
+		CHECK_TRUEF(FileExists(logger, fileW2.data), TC("Can't find file %s"), fileW2.data);
+		StringBuffer<MaxPath> fileWF;
+		fileWF.Append(workingDir).Append(TCV("FileWF"));
+		CHECK_TRUEF(FileExists(logger, fileWF.data), TC("Can't find file %s"), fileWF.data);
+		return true;
+	}
+
+	bool RunTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		CHECK_TRUE(SetupForTestApp(logger, workingDir));
 		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, TC("")));
-
-		{
-			StringBuffer<MaxPath> fileW2;
-			fileW2.Append(workingDir).Append(TCV("FileW2"));
-			CHECK_TRUEF(FileExists(logger, fileW2.data), TC("Can't find file %s"), fileW2.data);
-		}
-		{
-			StringBuffer<MaxPath> fileWF;
-			fileWF.Append(workingDir).Append(TCV("FileWF"));
-			CHECK_TRUEF(FileExists(logger, fileWF.data), TC("Can't find file %s"), fileWF.data);
-		}
+		CHECK_TRUE(FinishForTestApp(logger, workingDir));
 		return true;
 	}
 
@@ -431,6 +437,30 @@ namespace uba
 	bool TestRemoteDetouredTestApp(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		return RunRemote(logger, testRootDir, RunTestAppTests);
+	}
+
+	bool RunSnapshotTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		CHECK_TRUE(SetupForTestApp(logger, workingDir));
+		CHECK_TRUE(session.RefreshDirectory(workingDir, true));
+		CHECK_TRUE(session.UpdateDirTableSnapshot(true));
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, TC("")));
+		CHECK_TRUE(FinishForTestApp(logger, workingDir));
+		return true;
+	}
+
+	bool TestDetouredSnapshot(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("DirTableSnapshotEnabled"), true);
+		return RunLocal(logger, testRootDir, config, RunSnapshotTestAppTests);
+	}
+
+	bool TestRemoteDetouredSnapshot(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("DirTableSnapshotEnabled"), true);
+		return RunRemote(logger, testRootDir, config, RunSnapshotTestAppTests);
 	}
 
 	bool TestCustomService(LoggerWithWriter& logger, const StringBufferBase& testRootDir)

@@ -1679,6 +1679,9 @@ namespace uba
 		reader.ReadString(serverName);
 		m_logger.Info(TC("Connected to server %s"), serverName.data);
 
+		if (m_shouldSendLogToServer)
+			m_logToFile = true;
+
 		if (m_shouldSendTraceToServer)
 		{
 			//if (m_detailedTrace)
@@ -2253,7 +2256,7 @@ namespace uba
 			u32 waitTimeoutMs = 3000;
 
 			FlushDeadProcesses(true);
-			UpdateDirTableSnapshot();
+			UpdateDirTableSnapshot(false);
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
 			m_memAvail = memAvail;
@@ -2376,7 +2379,7 @@ namespace uba
 					startInfo.rules = GetRules(startInfo);
 
 					StringBuffer<> logFile;
-					if (m_logToFile || (!*startInfo.logFile && m_shouldSendLogToServer))
+					if (m_logToFile)
 					{
 						GetLogFileName(logFile, startInfo.logFile, startInfo.arguments, startInfo.processId);
 						startInfo.logFile = logFile.data;
@@ -2926,7 +2929,7 @@ namespace uba
 		outNextProcess.overlayFiles.resize(reader.Read7BitEncoded());
 		reader.ReadBytes(outNextProcess.overlayFiles.data(), outNextProcess.overlayFiles.size());
 
-		if (m_logToFile || (!outNextProcess.logFile.empty() && m_shouldSendLogToServer))
+		if (m_logToFile)
 		{
 			StringBuffer<512> logFile;
 			GetLogFileName(logFile, outNextProcess.logFile.c_str(), outNextProcess.arguments.c_str(), processId);

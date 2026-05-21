@@ -47,6 +47,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(CreateSharedMemory) \
 		UBA_PROCESS_MESSAGE(CommitSharedMemory) \
 		UBA_PROCESS_MESSAGE(GetSharedMemory) \
+		UBA_PROCESS_MESSAGE(SnapshotDuplicated) \
 
 	enum MessageType : u8
 	{

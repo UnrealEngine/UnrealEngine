@@ -741,6 +741,9 @@ namespace uba
 
 			m_exitTime = GetTime();
 
+			m_session.ReleaseDirTableSnapshot(m_dirTableSnapshot); // Should be null, but just in case (if it crashed or something)
+			m_dirTableSnapshot = nullptr;
+
 			// Process can't be cancelled after this.
 			SCOPED_FUTEX(m_logLinesLock, cancelLock); // Abuse exiting mutex to not waste memory
 			m_cancelAllowed = false;
@@ -1095,9 +1098,20 @@ namespace uba
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
 
-		writer.WriteU64(response.directoryTableSnapshotHandle.ToU64());
-		writer.WriteU64(response.directoryTableSnapshotAddress);
-		writer.WriteU32(response.directoryTableSnapshotSize);
+		u64 snapshotHandle = 0;
+		u64 snapshotAddress = 0;
+		u32 snapshotSize = 64*1024*1024;
+
+		m_dirTableSnapshot = m_session.ReferenceDirTableSnapshot();
+		if (m_dirTableSnapshot)
+		{
+			snapshotHandle = m_dirTableSnapshot->handle.ToU64();
+			snapshotAddress = (u64)m_dirTableSnapshot->mappedMemory;
+		}
+		
+		writer.WriteU64(snapshotHandle);
+		writer.WriteU64(snapshotAddress);
+		writer.WriteU32(snapshotSize);
 
 		writer.WriteU64(m_shared.overlay.handle.ToU64());
 		// TODO: We should also send overlay count to make a good prediction of size.. we never want to rehash
@@ -1118,6 +1132,13 @@ namespace uba
 		return true;
 	}
 	
+	bool ProcessImpl::HandleSnapshotDuplicated(BinaryReader& reader, BinaryWriter& writer)
+	{
+		m_session.ReleaseDirTableSnapshot(m_dirTableSnapshot);
+		m_dirTableSnapshot = nullptr;
+		return true;
+	}
+
 	bool ProcessImpl::HandleCreateFile(BinaryReader& reader, BinaryWriter& writer)
 	{
 		CreateFileMessage msg { *this };
