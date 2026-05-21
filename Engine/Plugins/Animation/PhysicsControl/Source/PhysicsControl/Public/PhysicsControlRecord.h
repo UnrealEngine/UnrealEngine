@@ -9,6 +9,7 @@
 
 struct FConstraintInstance;
 struct FBodyInstance;
+class UPhysicsAsset;
 class UPrimitiveComponent;
 
 // There will be a PhysicsControlRecord created at runtime for every Control that has been created
@@ -41,6 +42,11 @@ struct FPhysicsControlRecord
 	// Sets the control point to the center of mass of the child mesh (or to zero if that fails).
 	void ResetControlPoint();
 
+	// Ensures JointConstraintIndex is valid for PhysAsset. If the physics asset has changed
+	// since InitConstraint ran, re-resolves the index . Returns true if 
+	// JointConstraintIndex is valid (not INDEX_NONE). ChildSKM must be non-null.
+	bool RefreshJointConstraintIndex(USkeletalMeshComponent* ChildSKM, UPhysicsAsset* PhysAsset);
+
 	// The configuration data
 	FPhysicsControl PhysicsControl;
 
@@ -65,8 +71,25 @@ struct FPhysicsControlRecord
 	// The mesh that the control will be driving.
 	TWeakObjectPtr<UPrimitiveComponent> ChildComponent;
 
-	// The underlying constraint used to implement the control.
+	// The drive (motor) constraint that implements the control, created and owned by PhysicsControl.
 	TSharedPtr<FConstraintInstance> ConstraintInstance;
+
+	// Physics asset whose ConstraintSetup was used to resolve JointConstraintIndex. Stored so
+	// that a SetPhysicsAsset call is detected each tick and triggers a re-resolve.
+	TWeakObjectPtr<UPhysicsAsset> JointConstraintPhysAsset;
+
+	// True when WidenLimitsForDriveTarget has left at least one axis wider than its authored
+	// default. Used to skip RestoreAngularLimitsToDefault on frames where nothing was ever widened.
+	bool bJointLimitsWidened = false;
+
+	// Index into UPhysicsAsset::ConstraintSetup for the ragdoll joint constraint connecting
+	// ChildBoneName to ParentBoneName. This is a separate constraint from ConstraintInstance
+	// above: it belongs to the SKM and defines the joint's angular limits (swing/twist).
+	// An index is stored rather than a pointer because RecreatePhysicsState invalidates
+	// FConstraintInstance* addresses without changing the physics asset; the index survives that.
+	// Resolved once in InitConstraint; each tick the live pointer is obtained via
+	// GetConstraintInstanceByIndex. INDEX_NONE when no matching constraint was found.
+	int32 JointConstraintIndex = INDEX_NONE;
 };
 
 // There will be a PhysicsBodyModifier created at runtime for every BodyInstance involved in the component

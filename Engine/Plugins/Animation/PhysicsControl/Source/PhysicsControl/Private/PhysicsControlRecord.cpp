@@ -6,6 +6,7 @@
 
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 //======================================================================================================================
 void FPhysicsControlRecord::ResetConstraint()
@@ -87,7 +88,53 @@ bool FPhysicsControlRecord::InitConstraint(
 
 	UpdateConstraintControlPoint();
 
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_PhysicsControl_InitJointConstraint);
+
+		// Resolve and cache the ragdoll joint constraint index for this bone pair once,
+		// so each tick we can use GetConstraintInstanceByIndex instead of FindConstraintIndex.
+		// JointConstraintPhysAsset is stored alongside so UpdateControls can detect SetPhysicsAsset calls.
+		JointConstraintIndex = INDEX_NONE;
+		JointConstraintPhysAsset = nullptr;
+		if (USkeletalMeshComponent* ChildSKM = Cast<USkeletalMeshComponent>(ChildComponent.Get()))
+		{
+			// Only look up a joint constraint when parent and child are on the same SKM (or the
+			// parent is null/world-space). A cross-SKM control has no shared physics asset, so
+			// ParentBoneName would not correspond to a constraint in ChildSKM's physics asset.
+			USkeletalMeshComponent* ParentSKM = Cast<USkeletalMeshComponent>(ParentComponent.Get());
+			if (ParentSKM == nullptr || ParentSKM == ChildSKM)
+			{
+				if (UPhysicsAsset* PhysAsset = ChildSKM->GetPhysicsAsset())
+				{
+					JointConstraintIndex = PhysAsset->FindConstraintIndex(PhysicsControl.ChildBoneName, PhysicsControl.ParentBoneName);
+					JointConstraintPhysAsset = PhysAsset;
+				}
+			}
+		}
+	}
+
 	return true;
+}
+
+//======================================================================================================================
+bool FPhysicsControlRecord::RefreshJointConstraintIndex(
+	USkeletalMeshComponent* ChildSKM, UPhysicsAsset* PhysAsset)
+{
+	if (PhysAsset != JointConstraintPhysAsset.Get())
+	{
+		// Physics asset changed (or was never set): re-resolve. The cross-SKM guard ensures we
+		// never look up a constraint in ChildSKM's physics asset using a parent bone that belongs
+		// to a different SKM; for world-space or same-SKM controls the parent pointer is null or
+		// equal to ChildSKM.
+		USkeletalMeshComponent* ParentSKM = Cast<USkeletalMeshComponent>(ParentComponent.Get());
+		JointConstraintIndex = (ParentSKM == nullptr || ParentSKM == ChildSKM)
+			? PhysAsset->FindConstraintIndex(
+				PhysicsControl.ChildBoneName,
+				PhysicsControl.ParentBoneName)
+			: INDEX_NONE;
+		JointConstraintPhysAsset = PhysAsset;
+	}
+	return JointConstraintIndex != INDEX_NONE;
 }
 
 //======================================================================================================================

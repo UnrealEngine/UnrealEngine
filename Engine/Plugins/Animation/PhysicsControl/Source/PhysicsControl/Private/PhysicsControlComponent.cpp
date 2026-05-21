@@ -9,6 +9,7 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
 #include "Physics/PhysicsInterfaceCore.h"
@@ -130,7 +131,31 @@ void UPhysicsControlComponent::UpdateControls(float DeltaTime)
 			Record.InitConstraint(this, ControlName, false);
 		}
 
-		ApplyControl(Record);
+		// Refresh and use the cached joint constraint index for fast live-instance and
+		// default-instance lookups. RefreshJointConstraintIndex re-resolves on asset change.
+		FConstraintInstance*       PhysicsAssetConstraintInstance = nullptr;
+		const FConstraintInstance* DefaultConstraintInstance      = nullptr;
+		if (Record.PhysicsControl.ControlData.bUseSkeletalAnimation)
+		{
+			if (USkeletalMeshComponent* ChildSKM =
+				Cast<USkeletalMeshComponent>(Record.ChildComponent.Get()))
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_PhysicsControl_RefreshJointConstraint);
+				UPhysicsAsset* PhysAsset = ChildSKM->GetPhysicsAsset();
+				if (PhysAsset && Record.RefreshJointConstraintIndex(ChildSKM, PhysAsset))
+				{
+					PhysicsAssetConstraintInstance = ChildSKM->GetConstraintInstanceByIndex(
+						Record.JointConstraintIndex);
+					if (PhysicsAssetConstraintInstance)
+					{
+						DefaultConstraintInstance = &PhysAsset->ConstraintSetup[
+							Record.JointConstraintIndex]->DefaultInstance;
+					}
+				}
+			}
+		}
+
+		ApplyControl(Record, PhysicsAssetConstraintInstance, DefaultConstraintInstance);
 	}
 
 	// Handle body modifiers
@@ -2146,6 +2171,59 @@ bool UPhysicsControlComponent::SetControlsInSetDisableCollision(const FName SetN
 }
 
 //======================================================================================================================
+bool UPhysicsControlComponent::SetControlsInSetDriveLimitViolationResponse(
+	const FName Set, const EAngularDriveLimitViolationResponse Response)
+{
+	const TArray<FName>& Names = GetControlNamesInSet(Set);
+	if (Names.IsEmpty())
+	{
+		if (bWarnAboutInvalidNames)
+		{
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlsInSetDriveLimitViolationResponse - Set %ls not found in %ls",
+				*Set.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
+		}
+		return false;
+	}
+
+	bool bSuccess = true;
+	for (const FName ControlName : Names)
+	{
+		FPhysicsControlRecord* Record = FindControlRecord(ControlName);
+		if (!Record)
+		{
+			bSuccess = false;
+			continue;
+		}
+		USkeletalMeshComponent* ChildSKM = Cast<USkeletalMeshComponent>(Record->ChildComponent.Get());
+		if (!ChildSKM)
+		{
+			bSuccess = false;
+			continue;
+		}
+		UPhysicsAsset* PhysAsset = ChildSKM->GetPhysicsAsset();
+		if (!PhysAsset)
+		{
+			bSuccess = false;
+			continue;
+		}
+		if (!Record->RefreshJointConstraintIndex(ChildSKM, PhysAsset))
+		{
+			bSuccess = false;
+			continue;
+		}
+		FConstraintInstance* ConstraintInstance = ChildSKM->GetConstraintInstanceByIndex(Record->JointConstraintIndex);
+		if (!ConstraintInstance)
+		{
+			bSuccess = false;
+			continue;
+		}
+		ConstraintInstance->ProfileInstance.AngularDrive.LimitViolationResponse = Response;
+	}
+	return bSuccess;
+}
+
+//======================================================================================================================
 bool UPhysicsControlComponent::GetControlData(const FName Name, FPhysicsControlData& ControlData) const
 {
 	const FPhysicsControl* PhysicsControl = FindControl(Name);
@@ -3139,7 +3217,7 @@ bool UPhysicsControlComponent::CreateControlsAndBodyModifiersFromPhysicsControlA
 	if (!PhysicsControlAsset.LoadSynchronous())
 	{
 		UE_LOGF(LogPhysicsControl, Warning,
-			"CreateControlsAndBodyModifiersFromPhysicsControlAsset - unable to get/load the control profile asset in %ls", 
+			"CreateControlsAndBodyModifiersFromPhysicsControlAsset - unable to get/load the control profile asset in %ls",
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}

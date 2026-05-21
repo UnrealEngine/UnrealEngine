@@ -7,6 +7,8 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
 
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
@@ -18,6 +20,19 @@
 //======================================================================================================================
 // This file contains the non-public member functions of UPhysicsControlComponent
 //======================================================================================================================
+
+// Overrides the per-constraint LimitViolationResponse for all controls. Useful for comparing
+// responses without having to change each constraint individually.
+// -1 = no override (use per-constraint setting)
+//  0 = None
+//  1 = ClampLinear
+//  2 = ClampExact
+//  3 = WidenLimits
+static TAutoConsoleVariable<int32> CVarPhysicsControlLimitViolationResponseOverride(
+	TEXT("p.PhysicsControl.LimitViolationResponseOverride"),
+	-1,
+	TEXT("Overrides the LimitViolationResponse on all physics controls: -1=off, 0=None, 1=ClampLinear, 2=ClampExact, 3=WidenLimits"),
+	ECVF_Default);
 
 //======================================================================================================================
 // Helper to get a valid skeletal mesh component pointer from a record
@@ -660,7 +675,10 @@ bool UPhysicsControlComponent::ApplyControlStrengths(
 }
 
 //======================================================================================================================
-void UPhysicsControlComponent::ApplyControl(FPhysicsControlRecord& Record)
+void UPhysicsControlComponent::ApplyControl(
+	FPhysicsControlRecord&     Record,
+	FConstraintInstance*       PhysicsAssetConstraintInstance,
+	const FConstraintInstance* DefaultConstraintInstance)
 {
 	FConstraintInstance* ConstraintInstance = Record.ConstraintInstance.Get();
 
@@ -697,17 +715,63 @@ void UPhysicsControlComponent::ApplyControl(FPhysicsControlRecord& Record)
 	// Set strengths etc and then targets (if there were strengths)
 	if (ApplyControlStrengths(Record, ConstraintInstance))
 	{
+		// PhysicsAssetConstraintInstance and DefaultConstraintInstance were looked up once in UpdateControls before this call.
+
+		// Resolve the response up front. When switching from WidenLimits to ClampLinear/ClampExact,
+		// the clamp must see the authored limit values, not previously widened ones, so restore here
+		// before computing the target.
+		EAngularDriveLimitViolationResponse Response = EAngularDriveLimitViolationResponse::None;
+		if (PhysicsAssetConstraintInstance)
+		{
+			Response = PhysicsAssetConstraintInstance->ProfileInstance.AngularDrive.LimitViolationResponse;
+			const int32 Override = CVarPhysicsControlLimitViolationResponseOverride.GetValueOnGameThread();
+			if (Override >= 0 && Override <= (int32)EAngularDriveLimitViolationResponse::WidenLimits)
+			{
+				Response = (EAngularDriveLimitViolationResponse)Override;
+			}
+			if (Record.bJointLimitsWidened && DefaultConstraintInstance &&
+				(Response == EAngularDriveLimitViolationResponse::ClampLinear ||
+				 Response == EAngularDriveLimitViolationResponse::ClampExact))
+			{
+				PhysicsAssetConstraintInstance->RestoreAngularLimitsToDefault(*DefaultConstraintInstance);
+				Record.bJointLimitsWidened = false;
+			}
+		}
+
 		FTransform TargetTM, SkeletalTargetTM;
 		FVector TargetVelocity;
 		FVector TargetAngularVelocity;
-		bool bUsePreviousSkeletalTargetTM = 
-			CurrentUpdateCounter.HasEverBeenUpdated() && 
-			CurrentUpdateCounter.Get() == Record.ExpectedUpdateCounter.Get();
-		CalculateControlTargetData(
-			TargetTM, SkeletalTargetTM, TargetVelocity, TargetAngularVelocity, Record, bUsePreviousSkeletalTargetTM);
+		bool bUsePreviousSkeletalTargetTM = CurrentUpdateCounter.HasEverBeenUpdated() && (CurrentUpdateCounter.Get() == Record.ExpectedUpdateCounter.Get());
+		CalculateControlTargetData(TargetTM, SkeletalTargetTM, TargetVelocity, TargetAngularVelocity, Record, bUsePreviousSkeletalTargetTM);
 		Record.PreviousSkeletalTargetTM = SkeletalTargetTM;
 		Record.ExpectedUpdateCounter = CurrentUpdateCounter;
 		Record.ExpectedUpdateCounter.Increment();
+
+		// Apply the limit-violation response to the final composed drive target. Both clamp and
+		// widen operate on TargetTM (not just the skeletal component) so they act on the rotation
+		// that is actually sent to the physics constraint as the drive target.
+		if (PhysicsAssetConstraintInstance && DefaultConstraintInstance)
+		{
+			if (Response == EAngularDriveLimitViolationResponse::ClampLinear ||
+				Response == EAngularDriveLimitViolationResponse::ClampExact)
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_PhysicsControl_ClampDriveTarget);
+				const bool bUseExact = (Response == EAngularDriveLimitViolationResponse::ClampExact);
+				TargetTM.SetRotation(PhysicsAssetConstraintInstance->ClampDriveTargetToLimits(TargetTM.GetRotation(), bUseExact));
+			}
+			else if (Response == EAngularDriveLimitViolationResponse::WidenLimits)
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_PhysicsControl_WidenLimits);
+				Record.bJointLimitsWidened = PhysicsAssetConstraintInstance->WidenLimitsForDriveTarget(
+					TargetTM.GetRotation(), *DefaultConstraintInstance);
+			}
+			else if (Record.bJointLimitsWidened)
+			{
+				// Response is None; restore any previously widened limits.
+				PhysicsAssetConstraintInstance->RestoreAngularLimitsToDefault(*DefaultConstraintInstance);
+				Record.bJointLimitsWidened = false;
+			}
+		}
 
 		ConstraintInstance->SetLinearPositionTarget(TargetTM.GetTranslation());
 		ConstraintInstance->SetAngularOrientationTarget(TargetTM.GetRotation());
