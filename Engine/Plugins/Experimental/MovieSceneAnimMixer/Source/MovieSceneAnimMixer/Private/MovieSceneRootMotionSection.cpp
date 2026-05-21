@@ -563,7 +563,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			FTransform InitialRoot = CacheMovieScene
 				? Settings->GetInitialRootTransformAtTime(Pending.EvalTime, CacheMovieScene->GetTickResolution())
 				: Settings->InitialRootTransform;
-			FTransform Delta = InitialRoot.Inverse() * Result.RootMotionTransform;
+			FTransform Delta = Result.RootMotionTransform * InitialRoot.Inverse();
 
 			// Bake the user-keyed offset into Delta only for entries that
 			// anchor evaluation outside the owning section.
