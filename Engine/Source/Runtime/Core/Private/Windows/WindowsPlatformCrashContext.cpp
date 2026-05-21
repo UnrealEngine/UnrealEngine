@@ -563,9 +563,9 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 	// Parse commandline arguments relevant to pass to the client. Note that since we run this from static initialization
 	// FCommandline has not yet been initialized, instead we need to use the OS provided methods.
 	{
-		LPWSTR* ArgList;
-		int ArgCount;
-		ArgList = CommandLineToArgvW(GetCommandLineW(), &ArgCount);
+		int ArgCount = 0;
+		LPWSTR* ArgList = CommandLineToArgvW(GetCommandLineW(), &ArgCount);
+ 
 		if (ArgList != nullptr)
 		{
 			for (int It = 0; It < ArgCount; ++It)
@@ -597,6 +597,9 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -CleanCrashReports"));
 				}
 			}
+
+			LocalFree(ArgList);
+			ArgList = NULL;
 		}
 
 		// Tell CRC if we're using low integrity paths (AppData\LocalLow instead of AppData\Local).

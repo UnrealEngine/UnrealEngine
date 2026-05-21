@@ -203,7 +203,6 @@ public:
 private:
 	FInternationalization();
 	~FInternationalization();
-	friend class FLazySingleton;
 
 	void BroadcastCultureChanged() { CultureChangedEvent.Broadcast(); }
 
@@ -211,6 +210,8 @@ private:
 	void Terminate();
 
 private:
+	static FInternationalization* Singleton;
+
 	bool bIsInitialized = false;
 
 	FCultureChangedEvent CultureChangedEvent;
