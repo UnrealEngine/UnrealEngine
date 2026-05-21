@@ -35,6 +35,8 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeMaterialSkeletalMeshBreak;
+	class NodeMaterialModify;
 	class NodeSkeletalMeshModify;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
@@ -174,6 +176,8 @@ namespace UE::Mutable::Private
 		void Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert*);
 		void Generate_SkeletalMeshObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
 		void Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh*);
+		void Generate_MaterialModify(const NodeMaterialModify*);
+		void Generate_MaterialSkeletalMeshBreak(const NodeMaterialSkeletalMeshBreak*);
 
 		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);
 
