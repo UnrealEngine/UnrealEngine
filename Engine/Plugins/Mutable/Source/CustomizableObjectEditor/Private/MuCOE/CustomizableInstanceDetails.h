@@ -10,7 +10,6 @@
 
 class FDetailWidgetRow;
 class FReply;
-class FScopedTransaction;
 class FTransactionObjectEvent;
 class ICustomizableObjectInstanceEditor;
 class IDetailCategoryBuilder;
@@ -107,9 +106,8 @@ private:
 	TSharedRef<SWidget> GenerateFloatWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName);
 	float GetFloatParameterValue(const FString ParamName, int32 RangeIndex) const;
 	void OnFloatParameterChanged(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderBegin();
-	void OnFloatParameterSpinBoxEnd(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderEnd();
+	void OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex);
+	void OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex);
 	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex);	// Needed to have undo/redo
 
 	// Texture FParameters Functions
@@ -162,8 +160,6 @@ private:
 	void OnResetParameterButtonClicked(int32 ParameterIndex);
 
 	// Transaction System
-	void BeginTransaction(const FText& TransactionDesc, bool bModifyCustomizableObject = false);
-	void EndTransaction();
 	void OnInstanceTransacted(const FTransactionObjectEvent& TransactionEvent);
 
 private:
@@ -201,14 +197,14 @@ private:
 	/** Map from ParamIndexInObject to the projector param pose options  */
 	TMap<int32, TSharedPtr<TArray<TSharedPtr<FString>>>> ProjectorParameterPoseOptions;
 
-	/** True when a slider is being edited*/
+	/** True when a slider is being edited */
 	bool bUpdatingSlider = false;
+
+	/** Float parameter value at the moment a slider drag started. Used to record the pre-drag state for undo. */
+	float SliderStartValue = 0.0f;
 
 	/** Array to store dynamic brushes. Needed because an image widget only stores a pointer to a Brush. */
 	TArray< TSharedPtr<class FDeferredCleanupSlateBrush> > DynamicBrushes;
-
-	// Unique transaction pointer to allow transactions that start and finish in different function scopes.
-	TUniquePtr<FScopedTransaction> Transaction;
 
 	//** Editor gameplay tags filter and filter type. Used to filter int parameter options. */
 	FGameplayTagContainer Filter;

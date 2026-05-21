@@ -372,13 +372,13 @@ void FCustomizableInstanceDetails::OnStateComboBoxSelectionChanged(TSharedPtr<FS
 {
 	if (Selection.IsValid())
 	{
-		FScopedTransaction LocalTransaction(LOCTEXT("OnStateSelectionChanged", "Change State"));
-		CustomInstance->Modify();
-		CustomInstance->SetCurrentState(*Selection);
-		UpdateInstance();
+		{
+			FScopedTransaction LocalTransaction(LOCTEXT("OnStateSelectionChanged", "Change State"));
+			CustomInstance->Modify();
+			CustomInstance->SetCurrentState(*Selection);
+		}
 
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
+		UpdateInstance();
 	}
 }
 
@@ -1087,13 +1087,13 @@ void FCustomizableInstanceDetails::OnIntParameterComboBoxChanged(TSharedPtr<FStr
 {
 	if (Selection.IsValid())
 	{
-		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnIntParameterSet", "Set Int Parameter: {0}"), FText::FromString(ParamName)));
-		CustomInstance->Modify();
-		CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection);
-		UpdateInstance();
+		{
+			FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnIntParameterSet", "Set Int Parameter: {0}"), FText::FromString(ParamName)));
+			CustomInstance->Modify();
+			CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection);
+		}
 
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
+		UpdateInstance();
 	}
 }
 
@@ -1131,8 +1131,8 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateFloatWidget(const UCus
 				.MinValue(UIMetadata.MinimumValue)
 				.MaxValue(UIMetadata.MaximumValue)
 				.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName, -1)
-				.OnMouseCaptureBegin(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin)
-				.OnMouseCaptureEnd(this, &FCustomizableInstanceDetails::OnFloatParameterSliderEnd)
+				.OnMouseCaptureBegin(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName, -1)
+				.OnMouseCaptureEnd(this, &FCustomizableInstanceDetails::OnFloatParameterSliderEnd, ParamName, -1)
 				.Style(&FAppStyle::Get().GetWidgetStyle<FSliderStyle>("ColorPicker.Slider"))
 				.IndentHandle(false)
 				.SliderBarColor(FLinearColor::Transparent)
@@ -1146,8 +1146,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateFloatWidget(const UCus
 		.MaxValue(UIMetadata.MaximumValue)
 		.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName, -1)
 		.OnValueCommitted(this, &FCustomizableInstanceDetails::OnFloatParameterCommited, ParamName, -1)
-		.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin)
-		.OnEndSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSpinBoxEnd, ParamName, -1);
+		.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName, -1);
 }
 
 
@@ -1182,68 +1181,61 @@ void FCustomizableInstanceDetails::OnFloatParameterChanged(float Value, FString 
 
 	if (OldValue != Value)
 	{
-		//No transaction is needed here as this is called when the transaction has already started
 		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
 		UpdateInstance();
 	}
 }
 
 
-void FCustomizableInstanceDetails::OnFloatParameterSliderBegin()
+void FCustomizableInstanceDetails::OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex)
 {
+	bUpdatingSlider = true;
+	SliderStartValue = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+}
+
+
+void FCustomizableInstanceDetails::OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex)
+{
+	float Value = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+	
 	if (bUpdatingSlider)
 	{
-		return;
+		CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue, RangeIndex); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
 	}
-
-	BeginTransaction(LOCTEXT("OnFloatParameterSliderBegin", "Set Float Slider"));
-	bUpdatingSlider = true;
-}
-
-
-void FCustomizableInstanceDetails::OnFloatParameterSliderEnd()
-{
-	if (!bUpdatingSlider)
+	
 	{
-		return;
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnFloatParameterCommited", "Set Float Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
 	}
 
-	EndTransaction();
-	bUpdatingSlider = false;
-}
-
-
-void FCustomizableInstanceDetails::OnFloatParameterSpinBoxEnd(float Value, FString ParamName, int32 RangeIndex)
-{
-	bUpdatingSlider = false;
-
-	CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
 	UpdateInstance();
-	EndTransaction();
-
-	// Non-continuous change: collect garbage.
-	GEngine->ForceGarbageCollection();
+	
+	bUpdatingSlider = false;
 }
 
 
 void FCustomizableInstanceDetails::OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex)
 {
-	if (Type == ETextCommit::OnEnter)
+	float OldValue = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+
+	if (OldValue != Value)
 	{
-		// Making sure that setting a float by text generates a transaction. OnSpinBoxSliderEnd is considered a floatcommit of type OnEnter (IDK why...)
-		// and already generates a transaction when the Slid begins.
-		if (!Transaction)
+		if (bUpdatingSlider)
 		{
-			BeginTransaction(FText::Format(LOCTEXT("OnFloatParameterCommited", "Set Float Parameter: {0}"), FText::FromString(ParamName)));
+			CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue, RangeIndex); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
+		}
+	
+		{
+			FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnFloatParameterCommited", "Set Float Parameter: {0}"), FText::FromString(ParamName)));
+			CustomInstance->Modify();
+			CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
 		}
 
-		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
 		UpdateInstance();
-		EndTransaction();
-
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
 	}
+	
+	bUpdatingSlider = false;
 }
 
 // TEXTURE PARAMETERS -----------------------------------------------------------------------------------------------------------------
@@ -1316,9 +1308,12 @@ FReply FCustomizableInstanceDetails::OnColorBlockMouseButtonDown(const FGeometry
 
 void FCustomizableInstanceDetails::OnSetColorFromColorPicker(FLinearColor NewColor, FString PickerParamName)
 {
-	FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetColorParameter", "Set Color Parameter: {0}"), FText::FromString(PickerParamName)));
-	CustomInstance->Modify();
-	CustomInstance->SetVectorParameterSelectedOption(PickerParamName, NewColor);
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetColorParameter", "Set Color Parameter: {0}"), FText::FromString(PickerParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetVectorParameterSelectedOption(PickerParamName, NewColor);
+	}
+
 	UpdateInstance();
 }
 
@@ -1620,7 +1615,6 @@ void FCustomizableInstanceDetails::OnTransformParameterChanged(FTransform NewVal
 
 	if (!OldValue.Equals(NewValue))
 	{
-		//No transaction is needed here as this is called when the transaction has already started
 		CustomInstance->SetTransformParameterSelectedOption(ParamName, NewValue);
 		UpdateInstance();
 	}
@@ -1628,21 +1622,24 @@ void FCustomizableInstanceDetails::OnTransformParameterChanged(FTransform NewVal
 
 void FCustomizableInstanceDetails::OnTransformParameterCommitted(FTransform NewTransform, ETextCommit::Type Type, const FString ParamName)
 {
-	if (Type == ETextCommit::OnEnter)
+	if (Type != ETextCommit::OnEnter)
 	{
-		if (!Transaction)
-		{
-			BeginTransaction(FText::Format(LOCTEXT("OnTransformParameterCommited", "Set Transform Parameter: {0}"), FText::FromString(ParamName)));
-		}
-
-		CustomInstance->SetTransformParameterSelectedOption(ParamName, NewTransform);
-		UpdateInstance();
-		EndTransaction();
-
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
+		return;
 	}
 
+	const FTransform OldValue = CustomInstance->GetTransformParameterSelectedOption(ParamName);
+	if (OldValue.Equals(NewTransform))
+	{
+		return;
+	}
+
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnTransformParameterCommited", "Set Transform Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetTransformParameterSelectedOption(ParamName, NewTransform);
+	}
+
+	UpdateInstance();
 }
 
 
@@ -1784,9 +1781,11 @@ FReply FCustomizableInstanceDetails::OnProjectorPasteTransform(const FString Par
 	UScriptStruct* Struct = DefaultValue.StaticStruct();
 	Struct->ImportText(*ClipboardText, &DefaultValue, nullptr, 0, GLog, GetPathNameSafe(Struct));
 
-	FScopedTransaction LocalTransaction(LOCTEXT("PasteTransform", "Paste Projector Transform"));
-	CustomInstance->Modify();
-	CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("PasteTransform", "Paste Projector Transform"));
+		CustomInstance->Modify();
+		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+	}
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
@@ -1801,9 +1800,11 @@ FReply FCustomizableInstanceDetails::OnProjectorResetTransform(const FString Par
 {
 	const FCustomizableObjectProjector DefaultValue = CustomInstance->GetCustomizableObject()->GetProjectorParameterDefaultValue(ParamName);
 
-	FScopedTransaction LocalTransaction(LOCTEXT("ResetTransform", "Reset Projector Transform"));
-	CustomInstance->Modify();
-	CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("ResetTransform", "Reset Projector Transform"));
+		CustomInstance->Modify();
+		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+	}
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
@@ -2070,8 +2071,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjec
 				.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, OpacitySliderParamName, RangeIndex)
 				.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, OpacitySliderParamName, RangeIndex)
 				.OnValueCommitted(this, &FCustomizableInstanceDetails::OnFloatParameterCommited, OpacitySliderParamName, RangeIndex)
-				.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin)
-				.OnEndSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSpinBoxEnd, OpacitySliderParamName, RangeIndex)
+				.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, OpacitySliderParamName, RangeIndex)
 				.Font(LayoutBuilder.Pin()->GetDetailFont())
 			]
 
@@ -2159,11 +2159,13 @@ void FCustomizableInstanceDetails::OnExternalTypeParameterChanged(const FPropert
 
 FReply FCustomizableInstanceDetails::OnProjectorLayerAdded(FString ParamName)
 {
-	FScopedTransaction LocalTransaction(LOCTEXT("AddProjectorLayer", "Add Projector Layer"));
-	CustomInstance->Modify();
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("AddProjectorLayer", "Add Projector Layer"));
+		CustomInstance->Modify();
 
-	const int32 NumLayers = CustomInstance->MultilayerProjectorNumLayers(*ParamName);
-	CustomInstance->MultilayerProjectorCreateLayer(*ParamName, NumLayers);
+		const int32 NumLayers = CustomInstance->MultilayerProjectorNumLayers(*ParamName);
+		CustomInstance->MultilayerProjectorCreateLayer(*ParamName, NumLayers);
+	}
 
 	UpdateInstance();
 
@@ -2175,16 +2177,18 @@ FReply FCustomizableInstanceDetails::OnProjectorLayerAdded(FString ParamName)
 
 FReply FCustomizableInstanceDetails::OnProjectorLayerRemoved(const FString ParamName, const int32 RangeIndex)
 {
-	FScopedTransaction LocalTransaction(LOCTEXT("RemoveProjectorLayer", "Remove Projector Layer"));
-	CustomInstance->Modify();
-
-	// Unselect projector if it's the deleted one
-	if (GetEditorChecked()->GetProjectorParameter()->IsProjectorSelected(ParamName, RangeIndex))
 	{
-		GetEditorChecked()->HideGizmo();
-	}
+		FScopedTransaction LocalTransaction(LOCTEXT("RemoveProjectorLayer", "Remove Projector Layer"));
+		CustomInstance->Modify();
 
-	CustomInstance->MultilayerProjectorRemoveLayerAt(*ParamName, RangeIndex);
+		// Unselect projector if it's the deleted one
+		if (GetEditorChecked()->GetProjectorParameter()->IsProjectorSelected(ParamName, RangeIndex))
+		{
+			GetEditorChecked()->HideGizmo();
+		}
+
+		CustomInstance->MultilayerProjectorRemoveLayerAt(*ParamName, RangeIndex);
+	}
 
 	UpdateInstance();
 
@@ -2198,13 +2202,13 @@ void FCustomizableInstanceDetails::OnProjectorTextureParameterComboBoxChanged(TS
 {
 	if (Selection.IsValid())
 	{
-		FScopedTransaction LocalTransaction(LOCTEXT("SelectProjectorImage", "Select Projector Image"));
-		CustomInstance->Modify();
-		CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection, RangeIndex);
-		UpdateInstance();
+		{
+			FScopedTransaction LocalTransaction(LOCTEXT("SelectProjectorImage", "Select Projector Image"));
+			CustomInstance->Modify();
+			CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection, RangeIndex);
+		}
 
-		// Non-continuous change: collect garbage.
-		GEngine->ForceGarbageCollection();
+		UpdateInstance();
 	}
 }
 
@@ -2249,13 +2253,13 @@ ECheckBoxState FCustomizableInstanceDetails::GetBoolParameterValue(FString Param
 
 void FCustomizableInstanceDetails::OnBoolParameterChanged(ECheckBoxState InCheckboxState, FString ParamName)
 {
-	FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterBool", "Set Bool Parameter: {0}"), FText::FromString(ParamName)));
-	CustomInstance->Modify();
-	CustomInstance->SetBoolParameterSelectedOption(ParamName, InCheckboxState == ECheckBoxState::Checked);
-	UpdateInstance();
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterBool", "Set Bool Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetBoolParameterSelectedOption(ParamName, InCheckboxState == ECheckBoxState::Checked);
+	}
 
-	// Non-continuous change: collect garbage.
-	GEngine->ForceGarbageCollection();
+	UpdateInstance();
 }
 
 
@@ -2274,82 +2278,66 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 {
 	FString ClipText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipText);
-	
+
 	FCustomizableObjectInstanceDescriptor& Descriptor = CustomInstance->GetPrivate()->GetDescriptor();
 	const UScriptStruct* Struct = Descriptor.StaticStruct();
 
-	FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All Parameters"));
-	CustomInstance->Modify();
-
-	if (Struct->ImportText(*ClipText, &Descriptor, nullptr, 0, GLog, GetPathNameSafe(Struct)))
+	bool bImported = false;
 	{
-		Descriptor.SetCustomizableObject(Descriptor.GetCustomizableObject());
+		FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All Parameters"));
+		CustomInstance->Modify();
+
+		if (Struct->ImportText(*ClipText, &Descriptor, nullptr, 0, GLog, GetPathNameSafe(Struct)))
+		{
+			Descriptor.SetCustomizableObject(Descriptor.GetCustomizableObject());
+			bImported = true;
+		}
+	}
+
+	if (bImported)
+	{
 		UpdateInstance();
 	}
-	
+
 	return FReply::Handled();
 }
 
 
 FReply FCustomizableInstanceDetails::OnResetAllParameters()
 {
-	FScopedTransaction LocalTransaction(LOCTEXT("OnResetAllParameters", "Reset All Parameters"));
-	CustomInstance->Modify();
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("OnResetAllParameters", "Reset All Parameters"));
+		CustomInstance->Modify();
 
-	CustomInstance->SetDefaultValues();
+		CustomInstance->SetDefaultValues();
+	}
 
 	UpdateInstance();
-
-	// Non-continuous change: collect garbage.
-	GEngine->ForceGarbageCollection();
 
 	return FReply::Handled();
 }
 
 
 void FCustomizableInstanceDetails::OnResetParameterButtonClicked(int32 ParameterIndex)
-{	
+{
 	FString ParameterName = CustomInstance->GetCustomizableObject()->GetParameterName(ParameterIndex);
 
-	FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnResetParameter", "Reset Parameter: {0}"), FText::FromString(ParameterName)));
-	CustomInstance->Modify();
-	CustomInstance->SetDefaultValue(ParameterName);
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnResetParameter", "Reset Parameter: {0}"), FText::FromString(ParameterName)));
+		CustomInstance->Modify();
+		CustomInstance->SetDefaultValue(ParameterName);
+	}
+
 	UpdateInstance();
 }
 
 // TRANSACTION SYSTEM -----------------------------------------------------------------------------------------------------------------
 
-void FCustomizableInstanceDetails::BeginTransaction(const FText& TransactionDesc, bool bModifyCustomizableObject)
-{
-	// We only allow the BeginTransaction to be called with the EndTransaction pair. We should never call a second transaction before the first was ended.
-	check(!Transaction);
-
-	Transaction.Reset(new FScopedTransaction(TransactionDesc));
-	CustomInstance->Modify();
-
-	//TODO(Max):UE-212345
-	/*UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-	if (CustomizableObject && bModifyCustomizableObject)
-	{
-		CustomizableObject->Modify();
-	}*/
-}
-
-
-void FCustomizableInstanceDetails::EndTransaction()
-{
-	Transaction.Reset();
-}
-
-
 void FCustomizableInstanceDetails::OnInstanceTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
-		// Update instance on undo/redo
-		UpdateInstance();
-
-		// We want to make sure that the gizom is hidden when we do an undo/redo transaction
+		// We want to make sure that the gizmo is hidden when we do an undo/redo transaction
 		GetEditorChecked()->HideGizmo();
 	}
 }
