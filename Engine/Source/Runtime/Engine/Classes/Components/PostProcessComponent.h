@@ -50,7 +50,21 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 	/** set this to false to use the parent shape component or VolumeBoundsMesh as volume bounds. True affects the whole world regardless.		*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume)
 	uint32 bUnbound: 1;
- 
+
+	/**
+	If true, this volume's post processing is only applied to views owned by this component's owner (or its net owner chain).
+	Mirrors UPrimitiveComponent::bOnlyOwnerSee. Only takes effect for game views.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume, AdvancedDisplay)
+	uint32 bOnlyOwnerSee: 1;
+
+	/**
+	If true, this volume's post processing is NOT applied to views owned by this component's owner (or its net owner chain).
+	Mirrors UPrimitiveComponent::bOwnerNoSee. Only takes effect for game views.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume, AdvancedDisplay)
+	uint32 bOwnerNoSee: 1;
+
 	/** Automatically generated GUID for this post process volume, used for deterministic sorting of equal priority volumes. */
 	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient, NonTransactional)
 	FGuid VolumeGuid;
@@ -62,6 +76,7 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 
 	//~ Begin IInterface_PostProcessVolume Interface
 	ENGINE_API virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) override;
+	ENGINE_API virtual bool IsRelevantForView(const FSceneView* View) const override;
 	virtual FPostProcessVolumeProperties GetProperties() const override
 	{
 		TOptional<FBoxSphereBounds> PPBounds = GetPostProcessBounds();
@@ -88,6 +103,14 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 	/** Adds an Blendable (implements IBlendableInterface) to the array of Blendables (if it doesn't exist) and update the weight */
 	UFUNCTION(BlueprintCallable, Category="Rendering")
 	void AddOrUpdateBlendable(TScriptInterface<IBlendableInterface> InBlendableObject, float InWeight = 1.0f) { Settings.AddBlendable(InBlendableObject, InWeight); }
+
+	/** Sets whether this volume's post processing is only applied to views owned by this component's owner. */
+	UFUNCTION(BlueprintCallable, Category="Rendering")
+	void SetOnlyOwnerSee(bool bNewOnlyOwnerSee) { bOnlyOwnerSee = bNewOnlyOwnerSee; }
+
+	/** Sets whether this volume's post processing should be hidden from views owned by this component's owner. */
+	UFUNCTION(BlueprintCallable, Category="Rendering")
+	void SetOwnerNoSee(bool bNewOwnerNoSee) { bOwnerNoSee = bNewOwnerNoSee; }
 
 protected:
 

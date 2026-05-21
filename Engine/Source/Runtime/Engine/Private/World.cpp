@@ -10702,6 +10702,11 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 		return;
 	}
 
+	if (!Volume->IsRelevantForView(SceneView))
+	{
+		return;
+	}
+
 	float DistanceToPoint = 0.0f;
 	float LocalWeight = FMath::Clamp(VolumeProperties.BlendWeight, 0.0f, 1.0f);
 

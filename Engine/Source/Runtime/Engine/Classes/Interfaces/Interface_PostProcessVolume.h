@@ -9,6 +9,7 @@
 
 #define DEBUG_POST_PROCESS_VOLUME_ENABLE (!(UE_BUILD_SHIPPING))
 
+class FSceneView;
 struct FPostProcessSettings;
 
 struct FPostProcessVolumeProperties
@@ -44,6 +45,11 @@ class IInterface_PostProcessVolume
 	// or may be set to FLT_MAX if Point is outside the blending range of the volume.
 	virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) = 0;
 	virtual FPostProcessVolumeProperties GetProperties() const = 0;
+
+	// Per-view relevance filter.
+	// Override to exclude this volume from specific views.
+	virtual bool IsRelevantForView(const FSceneView* View) const { return true; }
+
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
 	virtual FString GetDebugName() const = 0;
 #endif
