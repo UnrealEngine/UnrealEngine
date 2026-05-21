@@ -171,6 +171,31 @@ namespace PCG::ComponentVisualizer
 			}
 		}
 
+		// Node and pin frames extracted from a pin stack.
+		struct FNodeAndPinFromStack
+		{
+			const UPCGNode* Node = nullptr;
+			const UPCGPin* Pin = nullptr;
+
+			bool IsValid() const { return Node != nullptr && Pin != nullptr; }
+		};
+
+		// Extracts the node and pin frames from a hit proxy's pin stack.
+		FNodeAndPinFromStack ExtractNodeAndPinFromStack(const FPCGStack& InPinStack)
+		{
+			FNodeAndPinFromStack Result;
+
+			const TArray<FPCGStackFrame>& Frames = InPinStack.GetStackFrames();
+			if (Frames.Num() < 2)
+			{
+				return Result;
+			}
+
+			Result.Node = Frames[Frames.Num() - 2].GetObject_AnyThread<UPCGNode>();
+			Result.Pin = Frames.Last().GetObject_AnyThread<UPCGPin>();
+			return Result;
+		}
+
 	}
 } // PCG::ComponentVisualizer
 
@@ -271,17 +296,18 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 		const FPCGGraphExecutionInspection& Inspection = PCGComp->GetExecutionState().GetInspection();
 		TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
 
-		// Find the first node with viewport editing active (one-at-a-time enforcement).
-		// A node is active if toggled (bTemporaryManualEditingEnabled) or the panel selected it.
+		// Every temporarily enabled node draws proxies. Only the panel's active node drives gizmo and delta context state.
 		ActiveEditingNode.Reset();
 		CachedDeltaContext.Reset();
 
 		const UPCGNode* PanelActiveNode = nullptr;
+		bool bPanelIsExternallyControlled = false;
 		if (EditorModule)
 		{
 			if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 			{
 				PanelActiveNode = Panel->GetActiveNode();
+				bPanelIsExternallyControlled = (Panel->GetMode() == EPCGManualEditPanelMode::ExternallyControlled);
 			}
 		}
 
@@ -312,8 +338,12 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 				continue;
 			}
 
-			// Const cast needed because the inspection map stores const keys.
-			ActiveEditingNode = const_cast<UPCGNode*>(Node);
+			const bool bIsActiveNode = (Node == PanelActiveNode);
+			if (bIsActiveNode)
+			{
+				// Const cast needed because the inspection map stores const keys.
+				ActiveEditingNode = const_cast<UPCGNode*>(Node);
+			}
 
 			// Resolve and cache the debug mesh wireframe geometry for this node.
 			// @todo_pcg: Allow selecting the debug mesh via a attribute selector for the selection proxy.
@@ -336,7 +366,7 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 
 			if (!CachedWireframe->TryCache(DebugMesh))
 			{
-				break;
+				continue;
 			}
 
 			const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
@@ -349,8 +379,8 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 
 					FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(Stack.Stack, Node, PinLabel).Hash);
 
-					// Push context and selection state to the panel
-					if (EditorModule)
+					// Push context and selection state to the panel only for the active node.
+					if (bIsActiveNode && EditorModule)
 					{
 						if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 						{
@@ -370,10 +400,14 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 					PinStack.PushFrame(Node);
 					PinStack.PushFrame(PinUsed);
 
-					// Cache the collection lookup for action methods.
-					CachedDeltaContext.DataContainer = LastPCGComponent->GetExecutionState().GetSourceDataContainer();
-					CachedDeltaContext.StorageKey = StorageKey;
-					CachedDeltaContext.PinStack = PinStack;
+					// Cache the collection lookup for action methods. Only the active node's context drives the gizmo.
+					if (bIsActiveNode)
+					{
+						CachedDeltaContext.DataContainer = LastPCGComponent->GetExecutionState().GetSourceDataContainer();
+						CachedDeltaContext.StorageKey = StorageKey;
+						CachedDeltaContext.PinStack = PinStack;
+						CachedDeltaContext.PCGComponent = LastPCGComponent;
+					}
 
 					// Retrieve the delta collection
 					FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
@@ -452,8 +486,11 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 				}
 			}
 
-			// Only process the first eligible node
-			break;
+			// UserControlled draws a single eligible node; ExternallyControlled iterates them all.
+			if (!bPanelIsExternallyControlled)
+			{
+				break;
+			}
 		}
 
 		// @todo_pcg: Gizmo sync with delta data for external changes (e.g. graph re-execution) is not yet implemented.
@@ -482,6 +519,9 @@ void FPCGComponentVisualizer::DrawVisualizationHUD(const UActorComponent* Compon
 bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click)
 {
 	using namespace PCG::ComponentVisualizer;
+	using namespace PCG::ComponentVisualizer::Helpers;
+	using namespace PCG::DataOverride;
+	using namespace PCG::DataOverride::Helpers;
 
 	// We need to register the gizmo tool with the current mode tool so the gizmo will work.
 	//  Has to be done here since we need an interactive tool context.
@@ -506,21 +546,29 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 			return false;
 		}
 
-		// Extract node and pin from the stored PinStack (execution stack + Node frame + Pin frame).
-		const TArray<FPCGStackFrame>& HitFrames = HitProxy->PinStack.GetStackFrames();
-		check(HitFrames.Num() >= 2);
-		const UPCGNode* HitNode = HitFrames[HitFrames.Num() - 2].GetObject_AnyThread<UPCGNode>();
-		const UPCGPin* HitPin = HitFrames.Last().GetObject_AnyThread<UPCGPin>();
-		if (!HitNode || !HitPin)
+		const FNodeAndPinFromStack Selected = ExtractNodeAndPinFromStack(HitProxy->PinStack);
+		if (!Selected.IsValid())
 		{
 			return false;
 		}
 
-		const FName HitPinLabel = HitPin->Properties.Label;
+		// When the panel is pinned, proxy click syncs the panel highlight to show which spawner is being edited.
+		if (EditorModule)
+		{
+			if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+			{
+				if (Panel->GetMode() == EPCGManualEditPanelMode::ExternallyControlled && Panel->GetActiveNode() != Selected.Node)
+				{
+					Panel->SelectNode(Selected.Node);
+				}
+			}
+		}
+
+		const FName HitPinLabel = Selected.Pin->Properties.Label;
 		FPCGStack HitExecutionStack = HitProxy->PinStack;
 		HitExecutionStack.PopFrame(); // Pin
 		HitExecutionStack.PopFrame(); // Node
-		FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(HitExecutionStack, HitNode, HitPinLabel).Hash);
+		FPCGSourceDataStorageKey StorageKey(Constants::DefaultOverrideLabel, ComputePinOverrideKey(HitExecutionStack, Selected.Node, HitPinLabel).Hash);
 
 		// @todo_pcg: Delegate click handling to extensions to decouple behavior from the visualizer.
 		// --- Handle inserted element click ---
@@ -612,7 +660,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 				Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
 				if (Collection)
 				{
-					StateResult = Helpers::FindDeltaFromCollection(*Collection, CurrentTransform, FPCGEditorModule::GetConstDeltaViewportExtensionRegistry());
+					StateResult = FindDeltaFromCollection(*Collection, CurrentTransform, FPCGEditorModule::GetConstDeltaViewportExtensionRegistry());
 					DeltaKey = StateResult.Key;
 					bWasInDelta = (DeltaKey.Hash != 0);
 				}
@@ -626,7 +674,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 					FPCGDeltaCollection NewCollection;
 					NewCollection.Settings.KeyPolicy = EPCGDataOverrideKeyPolicy::Spatial;
 					NewCollection.Settings.KeyTarget = EPCGSpatialKeyTarget::Position;
-					NewCollection.Settings.SpatialTolerance = PCG::DataOverride::Constants::SpatialToleranceDefault;
+					NewCollection.Settings.SpatialTolerance = Constants::SpatialToleranceDefault;
 					DataContainer->Store(StorageKey, NewCollection);
 
 					FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
@@ -639,15 +687,15 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 					? StateResult.Extension->GetDisplayTransform(CurrentTransform, StateResult.DeltaView)
 					: CurrentTransform;
 
-				// Delegate to the active extension's OnAltDrag handler
+				// Delegate to the active extension's OnAltDrag handler.
 				IPCGDeltaViewportExtension* AltDragExtension = nullptr;
 				if (EditorModule)
 				{
 					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 					{
-						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						if (const UScriptStruct* DeltaType = Panel->GetActiveDeltaType())
 						{
-							AltDragExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(NodeConfiguration->DeltaType);
+							AltDragExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(DeltaType);
 						}
 					}
 				}
@@ -718,7 +766,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 					FPCGDeltaCollection NewCollection;
 					NewCollection.Settings.KeyPolicy = EPCGDataOverrideKeyPolicy::Spatial;
 					NewCollection.Settings.KeyTarget = EPCGSpatialKeyTarget::Position;
-					NewCollection.Settings.SpatialTolerance = PCG::DataOverride::Constants::SpatialToleranceDefault;
+					NewCollection.Settings.SpatialTolerance = Constants::SpatialToleranceDefault;
 
 					DataContainer->Store(StorageKey, NewCollection);
 
@@ -735,10 +783,10 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 				{
 					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 					{
-						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						if (const UScriptStruct* DeltaType = Panel->GetActiveDeltaType())
 						{
-							DeferredExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(NodeConfiguration->DeltaType);
-							DeferredDeltaType = NodeConfiguration->DeltaType;
+							DeferredExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(DeltaType);
+							DeferredDeltaType = DeltaType;
 							if (DeferredExtension)
 							{
 								DeltaName = DeferredExtension->GetDeltaName();
@@ -747,7 +795,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 					}
 				}
 
-				// Use composite key with signature settings from the panel
+				// Use composite key with signature settings from the hit node's configuration.
 				bool bSignaturePosition = true;
 				bool bSignatureRotation = false;
 				bool bSignatureScale = false;
@@ -756,7 +804,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 				{
 					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 					{
-						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetOrCreateConfigurationForNode(Selected.Node))
 						{
 							bSignaturePosition = NodeConfiguration->bSignaturePosition;
 							bSignatureRotation = NodeConfiguration->bSignatureRotation;
@@ -860,28 +908,37 @@ void FPCGComponentVisualizer::EndEditing()
 	ActiveKeyBindings.Empty();
 	ClearActiveSelection();
 
-	// Clear transient manual editing flags on all nodes via the graph..
+	// In ExternallyControlled mode an external owner controls temp-flag lifetime; skip the wipe so the set survives.
+	bool bPanelIsExternallyControlled = false;
+	if (const FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor"))
+	{
+		if (const TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+		{
+			bPanelIsExternallyControlled = (Panel->GetMode() == EPCGManualEditPanelMode::ExternallyControlled);
+		}
+	}
+
+	// Clear transient manual editing flags on all nodes via the graph.
 	bool bAnyFlagCleared = false;
-	if (const UPCGComponent* Component = LastPCGComponent.Get())
+	const UPCGComponent* Component = LastPCGComponent.Get();
+	if (!bPanelIsExternallyControlled && Component)
 	{
 		if (const UPCGGraph* PCGGraph = Component->GetGraph())
 		{
 			for (UPCGNode* Node : PCGGraph->GetNodes())
 			{
-				if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
+				UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr;
+				if (Settings && Settings->bTemporaryManualEditingEnabled)
 				{
-					if (Settings->bTemporaryManualEditingEnabled)
-					{
-						Settings->bTemporaryManualEditingEnabled = false;
-						Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
-						bAnyFlagCleared = true;
-					}
+					Settings->bTemporaryManualEditingEnabled = false;
+					Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
+					bAnyFlagCleared = true;
 				}
 			}
 		}
 	}
 
-	// Only notify the panel manager if temp nodes were actually cleared. Avoid disrupting the panel's active node state during normal editing.
+	// Avoid disrupting the panel's active node state during normal editing.
 	if (bAnyFlagCleared)
 	{
 		if (FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor"))
@@ -960,11 +1017,6 @@ void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
 {
 	using namespace PCG::ComponentVisualizer;
 
-	if (!LastPCGComponent.IsValid())
-	{
-		return;
-	}
-
 	FEditState* Selection = EditTarget.GetPtrOrNull();
 	if (!Selection || !EditTarget->PCGComponent.IsValid())
 	{
@@ -1008,7 +1060,7 @@ void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
 		if (Selection->ActiveExtension->ApplyGizmoTransform(FinalTransform, *DeltaInstancedStruct, Selection->SelectedElementIndex))
 		{
 			EditTarget->bModified = true;
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(EditTarget->PCGComponent.Get(), DataContainer);
 		}
 	}
 }
@@ -1027,7 +1079,7 @@ void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
 		return;
 	}
 
-	if (UPCGComponent* PCGComponent = LastPCGComponent.Get())
+	if (UPCGComponent* PCGComponent = CachedDeltaContext.PCGComponent.Get())
 	{
 		FScopedTransaction Transaction(LOCTEXT("RestoreDelta", "PCG Manual Edit: Restore Element"));
 		PCGComponent->Modify();
@@ -1040,7 +1092,7 @@ void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
 				ResetGizmo();
 			}
 
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, CachedDeltaContext.DataContainer);
 		}
 	}
 }
@@ -1071,7 +1123,7 @@ void FPCGComponentVisualizer::RestoreAllDeltas()
 
 	if (RestorableKeys.Num() > 0)
 	{
-		if (UPCGComponent* PCGComponent = LastPCGComponent.Get())
+		if (UPCGComponent* PCGComponent = CachedDeltaContext.PCGComponent.Get())
 		{
 			FScopedTransaction Transaction(LOCTEXT("RestoreAllElements", "PCG Manual Edit: Restore All Elements"));
 			PCGComponent->Modify();
@@ -1095,7 +1147,7 @@ void FPCGComponentVisualizer::RestoreAllDeltas()
 				}
 			}
 
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, CachedDeltaContext.DataContainer);
 		}
 	}
 }
@@ -1149,7 +1201,7 @@ void FPCGComponentVisualizer::SelectElement(const FPCGDeltaKey& DeltaKey, int32 
 		ElementTransform = Extension->GetDisplayTransform(FTransform::Identity, DeltaView);
 	}
 
-	EditTarget.Emplace(LastPCGComponent.Get(), CachedDeltaContext.PinStack, CachedDeltaContext.StorageKey, DeltaKey, /*bWasInDelta=*/true, ElementTransform);
+	EditTarget.Emplace(CachedDeltaContext.PCGComponent.Get(), CachedDeltaContext.PinStack, CachedDeltaContext.StorageKey, DeltaKey, /*bWasInDelta=*/true, ElementTransform);
 	EditTarget->OriginalTransform = ElementTransform;
 	EditTarget->ActiveExtension = Extension;
 	EditTarget->DeltaStructType = DeltaStructType;
@@ -1170,13 +1222,13 @@ void FPCGComponentVisualizer::RemoveAllDeltas()
 {
 	// @todo_pcg: Only removes deltas for the active node's storage key. If multiple nodes have been edited, enumerate
 	// all delta storage keys to clear them all.
-	if (LastPCGComponent.IsValid() && CachedDeltaContext.IsValid())
+	if (UPCGComponent* PCGComponent = CachedDeltaContext.IsValid() ? CachedDeltaContext.PCGComponent.Get() : nullptr)
 	{
 		FScopedTransaction Transaction(LOCTEXT("RemoveAllElements", "PCG Manual Edit: Remove All Elements"));
-		LastPCGComponent->Modify();
+		PCGComponent->Modify();
 
 		CachedDeltaContext.DataContainer->Remove(CachedDeltaContext.StorageKey);
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, CachedDeltaContext.DataContainer);
 		CachedDeltaContext.Reset();
 	}
 
@@ -1185,7 +1237,7 @@ void FPCGComponentVisualizer::RemoveAllDeltas()
 
 void FPCGComponentVisualizer::RemoveSelectedDeltas()
 {
-	if (LastPCGComponent.IsValid() && EditTarget.IsSet())
+	if (EditTarget.IsSet())
 	{
 		if (UPCGComponent* PCGComponent = EditTarget->PCGComponent.Get())
 		{
@@ -1207,14 +1259,14 @@ void FPCGComponentVisualizer::RemoveSelectedDeltas()
 			EditTarget.Reset();
 			ClearActiveSelection();
 
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 		}
 	}
 }
 
 bool FPCGComponentVisualizer::HasSelection() const
 {
-	return LastPCGComponent.IsValid() && EditTarget.IsSet();
+	return EditTarget.IsSet() && EditTarget->PCGComponent.IsValid();
 }
 
 void FPCGComponentVisualizer::ClearActiveSelection()

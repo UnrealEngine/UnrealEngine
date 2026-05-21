@@ -23,6 +23,13 @@ namespace UE::ToolWidgets
 DECLARE_DELEGATE_OneParam(FOnPCGManualEditPanelNodeSelected, const UPCGNode* /*SelectedNode*/);
 DECLARE_DELEGATE_OneParam(FOnPCGJumpToNode, const UPCGNode* /*Node*/);
 
+/** Controls whether the panel node selection is via the user or an external system. */
+enum class EPCGManualEditPanelMode : uint8
+{
+	UserControlled,
+	ExternallyControlled,
+};
+
 struct FPCGManualEditNodeEntry
 {
 	TWeakObjectPtr<const UPCGNode> Node;
@@ -35,8 +42,6 @@ struct FPCGManualEditNodeEntry
 /** Per-node transient configuration for the manual edit panel. Controls delta creation behavior in the viewport. */
 struct FPCGManualEditNodeConfiguration
 {
-	const UScriptStruct* DeltaType = nullptr;
-
 	/** Signature controls. I.e. transform components that are used to match source points. */
 	bool bSignaturePosition = true;
 	bool bSignatureRotation = false;
@@ -65,6 +70,9 @@ public:
 	/** Returns the configuration for the currently selected node, or nullptr if none. */
 	TSharedPtr<const FPCGManualEditNodeConfiguration> GetConfigurationForActiveNode() const;
 
+	/** Returns the configuration for the specified node, creating it on demand. */
+	TSharedPtr<FPCGManualEditNodeConfiguration> GetOrCreateConfigurationForNode(const UPCGNode* InNode);
+
 	/** Sets the active delta context for querying the collection. */
 	void SetDeltaContext(UPCGComponent* InComponent, const FPCGSourceDataStorageKey& InStorageKey);
 
@@ -91,6 +99,18 @@ public:
 	/** Returns the currently selected node or nullptr if none. */
 	const UPCGNode* GetActiveNode() const;
 
+	/** Drives the node list selection. */
+	void SelectNode(const UPCGNode* InNode);
+
+	/** Returns the current panel mode. */
+	EPCGManualEditPanelMode GetMode() const { return CurrentMode; }
+
+	/** Switches the panel's mode. While ExternallyControlled, external owners control lifetime and temp-flag state. */
+	void SetMode(const EPCGManualEditPanelMode InMode) { CurrentMode = InMode; }
+
+	/** Returns the delta type. Persists across node selection changes. */
+	const UScriptStruct* GetActiveDeltaType() const { return ActiveDeltaType; }
+
 private:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FPCGManualEditNodeEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEntry> SelectedEntry, ESelectInfo::Type SelectInfo);
@@ -98,11 +118,14 @@ private:
 	TSharedRef<SWidget> GenerateDeltaTypeMenu();
 	FText GetCurrentDeltaTypeLabel() const;
 
-	/** Get or create configuration for a node. */
-	TSharedPtr<FPCGManualEditNodeConfiguration> GetOrCreateConfigurationForNode(TWeakObjectPtr<const UPCGNode> Node);
-
 	/** Rebuilds the configuration section visibility and content. */
 	void UpdateConfigurationSection();
+
+	/** Swap the active extension (and its widget) when the active delta type changes. */
+	void SwapActiveExtensionIfChanged();
+
+	/** Push the current panel state into the active extension and refresh its lists. */
+	void UpdateAndRefreshActiveExtension();
 
 	/** Builds an FPCGDeltaViewportContext from current panel state. */
 	FPCGDeltaViewportContext BuildExtensionContext();
@@ -157,4 +180,10 @@ private:
 
 	/** World-space transform of the currently selected element. */
 	FTransform SelectionTransform = FTransform::Identity;
+
+	EPCGManualEditPanelMode CurrentMode = EPCGManualEditPanelMode::UserControlled;
+
+	TWeakObjectPtr<const UPCGNode> ActiveNode;
+
+	const UScriptStruct* ActiveDeltaType = nullptr;
 };

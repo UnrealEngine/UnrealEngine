@@ -66,6 +66,7 @@ FPCGEditorModeStyle::FPCGEditorModeStyle()
 		Set("PCGEditorMode.Context.Volume", new IMAGE_BRUSH_SVG("Icons/EdMode/Volume", Icon20x20));
 		Set("PCGEditorMode.Context.Select", new IMAGE_BRUSH_SVG("Icons/EdMode/Select", Icon20x20));
 		Set("PCGEditorMode.Context.Query", new IMAGE_BRUSH_SVG("Icons/EdMode/Select", Icon20x20));
+		Set("PCGEditorMode.Context.Manual", new IMAGE_BRUSH_SVG("Icons/EdMode/Manual", Icon20x20));
 	}
 
 	// Tools
@@ -75,6 +76,7 @@ FPCGEditorModeStyle::FPCGEditorModeStyle()
 		Set("PCGEditorMode.Tools.Paint", new IMAGE_BRUSH_SVG("Icons/EdMode/Paint", Icon20x20));
 		Set("PCGEditorMode.Tools.Volume", new IMAGE_BRUSH_SVG("Icons/EdMode/Volume", Icon20x20));
 		Set("PCGEditorMode.Tools.Query", new IMAGE_BRUSH_SVG("Icons/EdMode/Select", Icon20x20));
+		Set("PCGEditorMode.Tools.ManualEdit", new IMAGE_BRUSH_SVG("Icons/EdMode/Manual", Icon20x20));
 	}
 
 	// Backdrops and backgrounds

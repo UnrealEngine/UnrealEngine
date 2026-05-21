@@ -14,9 +14,12 @@ void SPCGEdModeAcceptToolOverlay::Construct(const FArguments& InArgs)
 	// Non-volatile. Should remain static until tool changes.
 	SetCanTick(false);
 
+	SetVisibility(EVisibility::SelfHitTestInvisible);
+
 	this->ChildSlot
 	[
 		SNew(SHorizontalBox)
+		.Visibility(EVisibility::SelfHitTestInvisible)
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Bottom)

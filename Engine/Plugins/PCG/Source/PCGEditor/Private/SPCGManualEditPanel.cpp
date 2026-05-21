@@ -36,6 +36,10 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 
 	// Initialize delta type options
 	DeltaTypeOptions = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry().GetRegisteredDeltaTypes();
+	if (DeltaTypeOptions.Num() > 0)
+	{
+		ActiveDeltaType = DeltaTypeOptions[0];
+	}
 
 	ChildSlot
 	[
@@ -69,6 +73,7 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 		   .OnGenerateRow(this, &SPCGManualEditPanel::OnGenerateRow)
 		   .OnSelectionChanged(this, &SPCGManualEditPanel::OnListSelectionChanged)
 		   .SelectionMode(ESelectionMode::SingleToggle)
+		   .Visibility_Lambda([this]() { return CurrentMode == EPCGManualEditPanelMode::ExternallyControlled ? EVisibility::HitTestInvisible : EVisibility::Visible; })
 		]
 		// Separator
 		+ SVerticalBox::Slot()
@@ -109,6 +114,7 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 				[
 					SNew(SComboButton)
 				   .OnGetMenuContent(this, &SPCGManualEditPanel::GenerateDeltaTypeMenu)
+				   .IsEnabled_Lambda([this]() { return GetActiveNode() != nullptr; })
 				   .ButtonContent()
 					[
 						SNew(STextBlock)
@@ -203,7 +209,12 @@ void SPCGManualEditPanel::RefreshNodeList()
 		if (EntryToSelect)
 		{
 			EntryToSelect->bIsActive = true;
+			ActiveNode = EntryToSelect->Node;
 			NodeListView->SetSelection(EntryToSelect, ESelectInfo::Direct);
+		}
+		else
+		{
+			ActiveNode = nullptr;
 		}
 	}
 
@@ -225,6 +236,7 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 
 	// SingleToggle fires with an invalid entry when the user clicks an already-selected node to deselect it.
 	const bool bIsDeselection = !SelectedEntry.IsValid() || !SelectedEntry->Node.IsValid();
+	ActiveNode = bIsDeselection ? nullptr : SelectedEntry->Node;
 
 	// Clear any active visualizer selection before switching nodes, otherwise the proxy/gizmo from the old node
 	// persists and attaches to the newly selected node's data.
@@ -245,18 +257,22 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 		OnNodeSelected.ExecuteIfBound(SelectedEntry->Node.Get());
 	}
 
-	// The user either clicked the temp node again, toggling it back off, or a different node, which will supercede it.
-	auto RemoveTempFlag = [](const UPCGNode* Node)
+	// In ExternallyControlled mode, the external system will control the flags.
+	if (CurrentMode == EPCGManualEditPanelMode::UserControlled)
 	{
-		if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
+		// The user either clicked the temp node again, toggling it back off, or a different node, which will supercede it.
+		auto RemoveTempFlag = [](const UPCGNode* Node)
 		{
-			Settings->bTemporaryManualEditingEnabled = false;
-		}
+			if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
+			{
+				Settings->bTemporaryManualEditingEnabled = false;
+			}
 
-		return true;
-	};
+			return true;
+		};
 
-	PCGGraph->ForEachNodeRecursively(MoveTemp(RemoveTempFlag));
+		PCGGraph->ForEachNodeRecursively(MoveTemp(RemoveTempFlag));
+	}
 
 	// Refresh entries to update active state
 	RefreshNodeList();
@@ -386,27 +402,27 @@ TSharedPtr<SWidget> SPCGManualEditPanel::GetOverlayWidget() const
 
 TSharedPtr<const FPCGManualEditNodeConfiguration> SPCGManualEditPanel::GetConfigurationForActiveNode() const
 {
-	const UPCGNode* ActiveNode = GetActiveNode();
-	if (!ActiveNode)
+	const UPCGNode* CurrentActiveNode = GetActiveNode();
+	if (!CurrentActiveNode)
 	{
 		return nullptr;
 	}
 
-	const TSharedPtr<FPCGManualEditNodeConfiguration>* Found = NodeConfigurationMap.Find(TWeakObjectPtr<const UPCGNode>(ActiveNode));
+	const TSharedPtr<FPCGManualEditNodeConfiguration>* Found = NodeConfigurationMap.Find(TWeakObjectPtr<const UPCGNode>(CurrentActiveNode));
 	return Found ? *Found : nullptr;
 }
 
-TSharedPtr<FPCGManualEditNodeConfiguration> SPCGManualEditPanel::GetOrCreateConfigurationForNode(const TWeakObjectPtr<const UPCGNode> Node)
+TSharedPtr<FPCGManualEditNodeConfiguration> SPCGManualEditPanel::GetOrCreateConfigurationForNode(const UPCGNode* InNode)
 {
-	TSharedPtr<FPCGManualEditNodeConfiguration>& Configuration = NodeConfigurationMap.FindOrAdd(Node);
+	if (!InNode)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FPCGManualEditNodeConfiguration>& Configuration = NodeConfigurationMap.FindOrAdd(InNode);
 	if (!Configuration)
 	{
 		Configuration = MakeShared<FPCGManualEditNodeConfiguration>();
-	}
-
-	if (!Configuration->DeltaType && DeltaTypeOptions.Num() > 0)
-	{
-		Configuration->DeltaType = DeltaTypeOptions[0];
 	}
 
 	return Configuration;
@@ -414,18 +430,27 @@ TSharedPtr<FPCGManualEditNodeConfiguration> SPCGManualEditPanel::GetOrCreateConf
 
 const UPCGNode* SPCGManualEditPanel::GetActiveNode() const
 {
-	if (!NodeListView.IsValid())
+	return ActiveNode.Get();
+}
+
+void SPCGManualEditPanel::SelectNode(const UPCGNode* InNode)
+{
+	if (!InNode || !NodeListView.IsValid())
 	{
-		return nullptr;
+		return;
 	}
 
-	TArray<TSharedPtr<FPCGManualEditNodeEntry>> SelectedItems = NodeListView->GetSelectedItems();
-	if (SelectedItems.Num() > 0 && SelectedItems[0].IsValid() && SelectedItems[0]->Node.IsValid())
-	{
-		return SelectedItems[0]->Node.Get();
-	}
+	ActiveNode = InNode;
 
-	return nullptr;
+	for (const TSharedPtr<FPCGManualEditNodeEntry>& Entry : NodeEntries)
+	{
+		if (Entry.IsValid() && Entry->Node == InNode)
+		{
+			NodeListView->SetSelection(Entry, ESelectInfo::Direct);
+			NodeListView->RequestListRefresh();
+			break;
+		}
+	}
 }
 
 void SPCGManualEditPanel::SetDeltaContext(UPCGComponent* InComponent, const FPCGSourceDataStorageKey& InStorageKey)
@@ -479,68 +504,69 @@ void SPCGManualEditPanel::UpdateConfigurationSection()
 		return;
 	}
 
-	if (const UPCGNode* ActiveNode = GetActiveNode())
+	const UPCGNode* CurrentActiveNode = GetActiveNode();
+
+	ConfigurationSection->SetVisibility(EVisibility::SelfHitTestInvisible);
+
+	if (CurrentActiveNode)
 	{
-		// Ensure configuration exists for this node
-		GetOrCreateConfigurationForNode(ActiveNode);
-
-		ConfigurationSection->SetVisibility(EVisibility::SelfHitTestInvisible);
-
-		// Look up the extension for the current delta type
-		TSharedPtr<const FPCGManualEditNodeConfiguration> Configuration = GetConfigurationForActiveNode();
-		IPCGDeltaViewportExtension* Extension = nullptr;
-		if (Configuration && Configuration->DeltaType)
-		{
-			Extension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(Configuration->DeltaType);
-		}
-
-		// Swap extension widget if the type changed
-		if (Extension != ActiveExtension)
-		{
-			ActiveExtension = Extension;
-
-			if (DeltaTypeWidgetSlot.IsValid())
-			{
-				DeltaTypeWidgetSlot->ClearChildren();
-
-				if (ActiveExtension)
-				{
-					DeltaTypeWidgetSlot->AddSlot()
-					   .AutoHeight()
-						[
-							ActiveExtension->CreateWidget(VisualizerCallbacks)
-						];
-				}
-			}
-		}
-
-		// Push current context to the extension
-		if (ActiveExtension)
-		{
-			FPCGDeltaViewportContext Context = BuildExtensionContext();
-			ActiveExtension->UpdateContext(Context);
-			ActiveExtension->RefreshLists(Context);
-		}
+		GetOrCreateConfigurationForNode(CurrentActiveNode);
 	}
-	else
+
+	SwapActiveExtensionIfChanged();
+	UpdateAndRefreshActiveExtension();
+}
+
+void SPCGManualEditPanel::SwapActiveExtensionIfChanged()
+{
+	IPCGDeltaViewportExtension* Extension = ActiveDeltaType ? FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(ActiveDeltaType) : nullptr;
+
+	if (Extension == ActiveExtension)
 	{
-		ConfigurationSection->SetVisibility(EVisibility::Collapsed);
+		return;
 	}
+
+	ActiveExtension = Extension;
+
+	if (!DeltaTypeWidgetSlot.IsValid())
+	{
+		return;
+	}
+
+	DeltaTypeWidgetSlot->ClearChildren();
+
+	if (ActiveExtension)
+	{
+		DeltaTypeWidgetSlot->AddSlot()
+		   .AutoHeight()
+			[
+				ActiveExtension->CreateWidget(VisualizerCallbacks)
+			];
+	}
+}
+
+void SPCGManualEditPanel::UpdateAndRefreshActiveExtension()
+{
+	if (!ActiveExtension)
+	{
+		return;
+	}
+
+	const FPCGDeltaViewportContext Context = BuildExtensionContext();
+	ActiveExtension->UpdateContext(Context);
+	ActiveExtension->RefreshLists(Context);
 }
 
 void SPCGManualEditPanel::OnDeltaTypeChanged(const UScriptStruct* InType, ESelectInfo::Type SelectInfo)
 {
-	if (const UPCGNode* Node = GetActiveNode())
+	ActiveDeltaType = InType;
+
+	if (VisualizerCallbacks.ClearSelection)
 	{
-		GetOrCreateConfigurationForNode(Node)->DeltaType = InType;
-
-		if (VisualizerCallbacks.ClearSelection)
-		{
-			VisualizerCallbacks.ClearSelection();
-		}
-
-		UpdateConfigurationSection();
+		VisualizerCallbacks.ClearSelection();
 	}
+
+	UpdateConfigurationSection();
 }
 
 TSharedRef<SWidget> SPCGManualEditPanel::GenerateDeltaTypeMenu()
@@ -568,11 +594,9 @@ TSharedRef<SWidget> SPCGManualEditPanel::GenerateDeltaTypeMenu()
 
 FText SPCGManualEditPanel::GetCurrentDeltaTypeLabel() const
 {
-	TSharedPtr<const FPCGManualEditNodeConfiguration> Configuration = GetConfigurationForActiveNode();
-
-	if (const UScriptStruct* DeltaType = Configuration ? Configuration->DeltaType : nullptr)
+	if (ActiveDeltaType)
 	{
-		if (const IPCGDeltaViewportExtension* Extension = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry().GetExtension(DeltaType))
+		if (const IPCGDeltaViewportExtension* Extension = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry().GetExtension(ActiveDeltaType))
 		{
 			return Extension->GetDisplayName();
 		}

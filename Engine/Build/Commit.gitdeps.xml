@@ -100429,6 +100429,7 @@
     <File Name="Engine/Plugins/PCG/Content/GraphTemplates/_Default_LoopFeedback.uasset" Hash="bb6149b18a60461520428073b0ac4521f0e9e7d4" />
     <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/DrawSpline.svg" Hash="177edcc6998a6f13824862646433c55209408d3f" />
     <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/DrawSurface.svg" Hash="177edcc6998a6f13824862646433c55209408d3f" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Manual.svg" Hash="8e05cb2ed0f4a2bb17ba974445a77e9de12ac081" />
     <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Paint.svg" Hash="bd847f544d9a9230d7e2e073045d8f66c53b77d4" />
     <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Placeholder.svg" Hash="b95d126ce67a65981653fba8f7ce217449b35592" />
     <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Select.svg" Hash="a32ab081be8f940f383999fb005afede5faf01a7" />
