@@ -71,7 +71,7 @@ void FSubcommand_CookMeta::Main()
 		throw CLI::Error("FailedToReadInputFile", "Failed to deserialize input file", 1);
 	}
 
-	FStructuredOutput Out = OutputFilename.IsEmpty() ? CreateStructuredOutput() : CreateStructuredOutputFile(*OutputFilename);
+	FStructuredOutput Out{OutputFilename.IsEmpty() ? CreateUnstructuredOutput() : CreateUnstructuredOutputFile(*OutputFilename)};
 	FStructuredArchive::FRecord Root = Out->Open().EnterRecord();
 
 	FString InvalidPluginString("INVALID");
