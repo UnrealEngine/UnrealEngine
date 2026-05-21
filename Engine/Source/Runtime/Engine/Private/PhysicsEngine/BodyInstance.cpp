@@ -5081,7 +5081,9 @@ const FBodyInstancePhysicsCreationInputsPtr& FBodyInstance::CachePhysicsCreation
 	// Pre-compute collision filter data (avoids OwnerComponent/SourceObject weak ptr access on worker thread)
 	UObject* SourceObj = UE::Private::GetSourceObject(InOwnerComponent, InBodyInstanceOwner);
 	FBodyInstance::BuildBodyFilterData(this, InOwnerComponent, SourceObj, OwnerBodySetup, NewPhysicsCreationInputs->ResolvedCollisionData.CollisionFilterData);
-	FBodyInstance::BuildBodyCollisionFlags(NewPhysicsCreationInputs->ResolvedCollisionData.CollisionFlags, GetCollisionEnabled(), OwnerBodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
+	const bool bUseComplexAsSimple = OwnerBodySetup ? OwnerBodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple : false;
+	FBodyInstance::BuildBodyCollisionFlags(NewPhysicsCreationInputs->ResolvedCollisionData.CollisionFlags, GetCollisionEnabled(), bUseComplexAsSimple);
+
 
 	// Pre-compute initial velocity for InitDynamicProperties (avoids OwnerComponent dereference on worker thread)
 	const AActor* OwningActor = InOwnerComponent ? InOwnerComponent->GetOwner() : nullptr;
