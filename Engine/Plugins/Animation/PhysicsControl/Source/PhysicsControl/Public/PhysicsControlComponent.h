@@ -11,6 +11,7 @@
 
 #include "Components/SceneComponent.h"
 #include "EngineDefines.h"
+#include "PhysicsEngine/ConstraintDrives.h"
 #include "Logging/LogVerbosity.h"
 #include "Templates/PimplPtr.h"
 #include "UObject/ObjectMacros.h"
@@ -987,6 +988,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
 	UE_API bool SetControlsInSetDisableCollision(const FName Set, const bool bDisableCollision);
 
+	// Sets the angular drive limit violation response on the live physics asset constraint for each
+	// control in the set. This controls how the drive target rotation is adjusted when it would
+	// violate the joint's angular limits, preventing the drive and the limit constraint from competing.
+	// Only has an effect when the control is using a skeletal mesh with a physics asset constraint.
+	//
+	// @param Set      The set of controls to update.
+	// @param Response The response to apply when the drive target violates a joint limit.
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
+	UE_API bool SetControlsInSetDriveLimitViolationResponse(const FName Set, const EAngularDriveLimitViolationResponse Response);
+
 	// @param Name     The name of the control to access.
 	// @param Control  The control data that will be filled in if found
 	// @return         Returns true if the control was found, false if not
@@ -1789,8 +1800,14 @@ protected:
 	// Returns true if this was the last reference, false otherwise.
 	UE_API bool RemoveSkeletalMeshReferenceForModifier(USkeletalMeshComponent* SkeletalMeshComponent);
 
-	// Update the constraint based on the record.
-	UE_API void ApplyControl(FPhysicsControlRecord& Record);
+	// Update the constraint based on the record. PhysicsAssetConstraintInstance and
+	// DefaultConstraintInstance are the live and authored constraint instances for this bone pair;
+	// both are null when the control does not use skeletal animation or no matching constraint was
+	// found in the physics asset.
+	UE_API void ApplyControl(
+		FPhysicsControlRecord&     Record,
+		FConstraintInstance*       PhysicsAssetConstraintInstance,
+		const FConstraintInstance* DefaultConstraintInstance);
 
 	// Updates the constraint strengths. Returns true if there is some strength,
 	// false otherwise (e.g. to skip setting targets)
