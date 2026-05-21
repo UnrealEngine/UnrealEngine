@@ -212,19 +212,6 @@ struct FRigDynamicsSolverSettings
 	// just because the frame's delta time was rather large.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromEvaluationInterval", Units = "Seconds"))
 	float EvaluationIntervalThresholdForReset = 0.1f;
-
-	// Text-import upgrade for legacy pin defaults whose SimulationSpace value was the renamed-out
-	// ERigDynamicsSimulationSpace::SpaceBone. The DefaultControlRigDynamics.ini CoreRedirect resolves
-	// the value correctly but FEnumProperty still logs a warning before consulting the redirect, so we
-	// rewrite the token here to suppress the noise.
-	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText);
-};
-
-template<>
-struct TStructOpsTypeTraits<FRigDynamicsSolverSettings>
-	: public TStructOpsTypeTraitsBase2<FRigDynamicsSolverSettings>
-{
-	enum { WithImportTextItem = true };
 };
 
 //======================================================================================================================
@@ -404,17 +391,6 @@ struct FRigDynamicsSimulationSpaceMotion
 	// Air/ether drag. Uses the scaled and clamped linear and angular velocities above.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (DisplayName = "Damping / Drag"))
 	FRigDynamicsSimulationDragSettings Drag;
-
-	// Text-import upgrade for legacy pin defaults stored when MaxLinearVelocity / MaxLinearAcceleration
-	// were float instead of FVector. Rewrites old scalar tokens to FVector text before parsing.
-	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText);
-};
-
-template<>
-struct TStructOpsTypeTraits<FRigDynamicsSimulationSpaceMotion>
-	: public TStructOpsTypeTraitsBase2<FRigDynamicsSimulationSpaceMotion>
-{
-	enum { WithImportTextItem = true };
 };
 
 //======================================================================================================================

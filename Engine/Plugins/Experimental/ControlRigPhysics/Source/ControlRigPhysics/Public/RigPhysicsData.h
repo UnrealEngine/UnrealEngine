@@ -644,19 +644,6 @@ struct FRigPhysicsSimulationSpaceMotion
 	// Drag and external-velocity settings (wind, turbulence, sim-local Chaos ether drag).
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsSimulationDragSettings Drag;
-
-	// Text-import upgrade for legacy pin defaults whose linear clamps were float instead of FVector,
-	// or whose angular clamps were authored in radians before AngularClampsInDegrees. The float-shaped
-	// linear marker is unambiguous; when it is present we also know the angular fields predate the
-	// degrees migration and can be scaled accordingly.
-	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText);
-};
-
-template<>
-struct TStructOpsTypeTraits<FRigPhysicsSimulationSpaceMotion>
-	: public TStructOpsTypeTraitsBase2<FRigPhysicsSimulationSpaceMotion>
-{
-	enum { WithImportTextItem = true };
 };
 
 // Per-channel teleport-detection thresholds applied to raw simulation-space deltas. When any

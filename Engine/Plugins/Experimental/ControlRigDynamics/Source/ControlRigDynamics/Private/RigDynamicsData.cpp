@@ -5,121 +5,6 @@
 #include "RigDynamicsObjectVersion.h"
 
 //======================================================================================================================
-// Helpers shared by the ImportTextItem overrides further down. Rig graph pin defaults are stored as
-// text and re-parsed against the current struct shape on load; when a field's type or enum value
-// changes underneath that stored text the property parser cannot recover (CoreRedirects only handle
-// renames, not type changes). These helpers locate legacy tokens in the raw struct text and rewrite
-// them into the modern shape before delegating to the default importer.
-//======================================================================================================================
-namespace
-{
-	// Walks from the next non-whitespace TCHAR past Start, expects to find an opening '(' and returns
-	// the matching ')'. Honours double-quoted strings so embedded parens inside FName / FString values
-	// do not confuse the depth counter. Returns nullptr if the input is malformed.
-	const TCHAR* FindStructTextClose(const TCHAR* Start)
-	{
-		const TCHAR* P = Start;
-		while (*P && FChar::IsWhitespace(*P))
-		{
-			++P;
-		}
-		if (*P != TCHAR('('))
-		{
-			return nullptr;
-		}
-		int32 Depth = 1;
-		++P;
-		bool bInString = false;
-		while (*P && Depth > 0)
-		{
-			const TCHAR C = *P;
-			if (bInString)
-			{
-				if (C == TCHAR('\\') && P[1])
-				{
-					++P;
-				}
-				else if (C == TCHAR('"'))
-				{
-					bInString = false;
-				}
-			}
-			else if (C == TCHAR('"'))
-			{
-				bInString = true;
-			}
-			else if (C == TCHAR('('))
-			{
-				++Depth;
-			}
-			else if (C == TCHAR(')'))
-			{
-				--Depth;
-			}
-			++P;
-		}
-		return Depth == 0 ? P - 1 : nullptr;
-	}
-
-	// Rewrites `<FieldName>=<scalar>[,)]` to `<FieldName>=(X=<scalar>,Y=<scalar>,Z=<scalar>)`. Skips
-	// occurrences where the value already starts with '(' (already FVector text). Returns true if any
-	// occurrence was rewritten.
-	bool UpgradeScalarFieldToFVector(FString& Text, const TCHAR* FieldName)
-	{
-		const FString Needle = FString::Printf(TEXT("%s="), FieldName);
-		bool bRewrote = false;
-		FString Result;
-		Result.Reserve(Text.Len() + 32);
-		int32 Cursor = 0;
-		while (Cursor < Text.Len())
-		{
-			const int32 Pos = Text.Find(Needle, ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
-			if (Pos == INDEX_NONE)
-			{
-				Result.AppendChars(*Text + Cursor, Text.Len() - Cursor);
-				break;
-			}
-			Result.AppendChars(*Text + Cursor, Pos - Cursor + Needle.Len());
-			int32 ValStart = Pos + Needle.Len();
-			while (ValStart < Text.Len() && FChar::IsWhitespace(Text[ValStart]))
-			{
-				++ValStart;
-			}
-			if (ValStart < Text.Len() && Text[ValStart] == TCHAR('('))
-			{
-				// Already FVector form - leave alone.
-				Cursor = ValStart;
-				continue;
-			}
-			int32 ValEnd = ValStart;
-			while (ValEnd < Text.Len() && Text[ValEnd] != TCHAR(',') && Text[ValEnd] != TCHAR(')'))
-			{
-				++ValEnd;
-			}
-			const FString Scalar = Text.Mid(ValStart, ValEnd - ValStart).TrimStartAndEnd();
-			Result.Appendf(TEXT("(X=%s,Y=%s,Z=%s)"), *Scalar, *Scalar, *Scalar);
-			Cursor = ValEnd;
-			bRewrote = true;
-		}
-		if (bRewrote)
-		{
-			Text = MoveTemp(Result);
-		}
-		return bRewrote;
-	}
-
-	// Rewrites `<FieldName>=<OldValue>` to `<FieldName>=<NewValue>` (matching only the enum-style
-	// identifier - no leading parens). Returns true if any occurrence was rewritten.
-	bool ReplaceEnumValue(FString& Text, const TCHAR* FieldName, const TCHAR* OldValue, const TCHAR* NewValue)
-	{
-		const FString Needle = FString::Printf(TEXT("%s=%s"), FieldName, OldValue);
-		const FString Replacement = FString::Printf(TEXT("%s=%s"), FieldName, NewValue);
-		const int32 ReplacedCount = Text.ReplaceInline(*Needle, *Replacement, ESearchCase::CaseSensitive);
-		return ReplacedCount > 0;
-	}
-}
-
-//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data)
 {
 	Ar << Data.Radius;
@@ -322,34 +207,6 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Data)
 }
 
 //======================================================================================================================
-bool FRigDynamicsSimulationSpaceMotion::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText)
-{
-	const TCHAR* CloseParen = FindStructTextClose(Buffer);
-	if (!CloseParen)
-	{
-		return false;
-	}
-
-	FString Slice;
-	Slice.AppendChars(Buffer, static_cast<int32>(CloseParen - Buffer + 1));
-
-	bool bRewrote = false;
-	bRewrote |= UpgradeScalarFieldToFVector(Slice, TEXT("MaxLinearVelocity"));
-	bRewrote |= UpgradeScalarFieldToFVector(Slice, TEXT("MaxLinearAcceleration"));
-	if (!bRewrote)
-	{
-		return false;
-	}
-
-	const TCHAR* RewrittenBuffer = *Slice;
-	StaticStruct()->ImportText(RewrittenBuffer, this, OwnerObject, PortFlags, ErrorText,
-		StaticStruct()->GetName(), /*bAllowNativeOverride=*/false);
-
-	Buffer = CloseParen + 1;
-	return true;
-}
-
-//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsTeleportDetectionSettings& Data)
 {
 	Ar << Data.bFromPositionChange;
@@ -494,30 +351,4 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 		Ar << Data.EvaluationIntervalThresholdForReset;
 	}
 	return Ar;
-}
-
-//======================================================================================================================
-bool FRigDynamicsSolverSettings::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText)
-{
-	const TCHAR* CloseParen = FindStructTextClose(Buffer);
-	if (!CloseParen)
-	{
-		return false;
-	}
-
-	FString Slice;
-	Slice.AppendChars(Buffer, static_cast<int32>(CloseParen - Buffer + 1));
-
-	const bool bRewrote = ReplaceEnumValue(Slice, TEXT("SimulationSpace"), TEXT("SpaceBone"), TEXT("ReferenceBone"));
-	if (!bRewrote)
-	{
-		return false;
-	}
-
-	const TCHAR* RewrittenBuffer = *Slice;
-	StaticStruct()->ImportText(RewrittenBuffer, this, OwnerObject, PortFlags, ErrorText,
-		StaticStruct()->GetName(), /*bAllowNativeOverride=*/false);
-
-	Buffer = CloseParen + 1;
-	return true;
 }
