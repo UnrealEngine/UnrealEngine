@@ -109591,6 +109591,7 @@
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Jupiter/Tests/UnitTests/CompactBinaryStreams/09b87232a33f92edb441f1bf.bulk" Hash="f5ca3f2fb87f5a971a758d848e865692a817daa4" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Jupiter/Tests/UnitTests/CompactBinaryStreams/09b875b6a33f92f8b441f1bf.bulk" Hash="1422033da5550b6c092eb384c590a633526444c5" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/UnrealCloudDDC.sln.DotSettings" Hash="f8503c10f3f469e75b23d09fc33154923bda6f70" />
+    <File Name="Engine/Source/Programs/UnrealConsole/Resources/Windows/UnrealConsole.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
     <File Name="Engine/Source/Programs/UnrealControls/Resources/ArrowDown.bmp" Hash="03770aa1d2f86cfeb7a29d87a674064cb85e7860" />
     <File Name="Engine/Source/Programs/UnrealControls/Resources/ArrowUp.bmp" Hash="8a0f2f6fcf23e76164f1f20ea34868f973b5c22b" />
     <File Name="Engine/Source/Programs/UnrealControls/Resources/XButton.bmp" Hash="e962f9a5882e3086e2649a6c1fba8daa996ea37c" />
