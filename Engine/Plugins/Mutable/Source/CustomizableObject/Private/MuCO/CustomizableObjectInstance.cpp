@@ -17,6 +17,7 @@
 #include "MutableStreamRequest.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
 
@@ -253,6 +254,11 @@ bool UCustomizableObjectInstance::CanEditChange(const FProperty* InProperty) con
 void UCustomizableObjectInstance::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		UpdateSkeletalMeshAsync(true, true);
+	}
 
 	GetPrivate()->OnInstanceTransactedDelegate.Broadcast(TransactionEvent);
 }
