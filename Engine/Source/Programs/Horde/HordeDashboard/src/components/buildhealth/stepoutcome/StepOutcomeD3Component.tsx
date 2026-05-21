@@ -263,8 +263,9 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("position", "absolute")
             .style("pointer-events", "none")
             .style("padding", "6px 12px")
-            .style("background", "rgba(0,0,0,0.95)")
-            .style("color", "#fff")
+            .style("background", theme.semanticColors.bodyBackground)
+            .style("color", theme.semanticColors.bodyText)
+            .style("border", `1px solid ${modeColors.content}`)
             .style("z-index", "100")
             .style("min-width", "250px")
             .style("font-size", "12px")
@@ -280,6 +281,16 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             d3.selectAll(".d3-tooltip").remove();
         };
     }, []);
+
+    // Re-apply tooltip colors when the theme changes. The tooltip is a body-appended D3 node
+    // outside the React tree, so a Horde light/dark toggle won't otherwise reach it.
+    useEffect(() => {
+        if (!scaffold.current) return;
+        scaffold.current.tooltip
+            .style("background", theme.semanticColors.bodyBackground)
+            .style("color", theme.semanticColors.bodyText)
+            .style("border", `1px solid ${modeColors.content}`);
+    }, [theme.semanticColors.bodyBackground, theme.semanticColors.bodyText, modeColors.content]);
 
     // Dependency array use effect for stepOutcomeTable data.
     useEffect(() => {

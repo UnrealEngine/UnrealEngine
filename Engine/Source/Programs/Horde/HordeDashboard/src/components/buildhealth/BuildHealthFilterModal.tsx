@@ -18,22 +18,128 @@ function addLineNumbers(text: string): string {
         .join("\n");
 }
 
-function firstDiffLine(a: string, b: string): string {
+type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
+
+type DiffEntry =
+    | { kind: "added"; path: string; newVal: JsonValue }
+    | { kind: "removed"; path: string; oldVal: JsonValue }
+    | { kind: "changed"; path: string; oldVal: JsonValue; newVal: JsonValue };
+
+function tryParseJson(text: string): JsonValue | undefined {
+    try {
+        return JSON.parse(text) as JsonValue;
+    } catch {
+        return undefined;
+    }
+}
+
+function isPlainObject(v: JsonValue): v is { [k: string]: JsonValue } {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function formatValue(v: JsonValue): string {
+    if (v === undefined) return "<missing>";
+    return JSON.stringify(v);
+}
+
+function joinPath(base: string, key: string | number): string {
+    if (base === "") return typeof key === "number" ? `[${key}]` : key;
+    return typeof key === "number" ? `${base}[${key}]` : `${base}.${key}`;
+}
+
+function collectJsonDiffs(oldVal: JsonValue, newVal: JsonValue, path: string, out: DiffEntry[]): void {
+    if (oldVal === newVal) return;
+
+    const oldIsObj = isPlainObject(oldVal);
+    const newIsObj = isPlainObject(newVal);
+    if (oldIsObj && newIsObj) {
+        const keys = Array.from(new Set([...Object.keys(oldVal), ...Object.keys(newVal)])).sort();
+        for (const key of keys) {
+            const childPath = joinPath(path, key);
+            const hasOld = Object.prototype.hasOwnProperty.call(oldVal, key);
+            const hasNew = Object.prototype.hasOwnProperty.call(newVal, key);
+            if (hasOld && !hasNew) {
+                out.push({ kind: "removed", path: childPath, oldVal: oldVal[key] });
+            } else if (!hasOld && hasNew) {
+                out.push({ kind: "added", path: childPath, newVal: newVal[key] });
+            } else {
+                collectJsonDiffs(oldVal[key], newVal[key], childPath, out);
+            }
+        }
+        return;
+    }
+
+    const oldIsArr = Array.isArray(oldVal);
+    const newIsArr = Array.isArray(newVal);
+    if (oldIsArr && newIsArr) {
+        const maxLen = Math.max(oldVal.length, newVal.length);
+        for (let i = 0; i < maxLen; i++) {
+            const childPath = joinPath(path, i);
+            if (i >= oldVal.length) {
+                out.push({ kind: "added", path: childPath, newVal: newVal[i] });
+            } else if (i >= newVal.length) {
+                out.push({ kind: "removed", path: childPath, oldVal: oldVal[i] });
+            } else {
+                collectJsonDiffs(oldVal[i], newVal[i], childPath, out);
+            }
+        }
+        return;
+    }
+
+    if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+        out.push({ kind: "changed", path: path || "<root>", oldVal, newVal });
+    }
+}
+
+function renderDiffEntries(entries: DiffEntry[]): string {
+    const pathWidth = Math.min(60, entries.reduce((w, e) => Math.max(w, e.path.length), 0));
+    return entries.map(e => {
+        const path = e.path.padEnd(pathWidth);
+        switch (e.kind) {
+            case "added":
+                return `+ ${path}  ${formatValue(e.newVal)}`;
+            case "removed":
+                return `- ${path}  ${formatValue(e.oldVal)}`;
+            case "changed":
+                return `~ ${path}  ${formatValue(e.oldVal)}  →  ${formatValue(e.newVal)}`;
+        }
+    }).join("\n");
+}
+
+function allLineDiffs(a: string, b: string): string {
     const aLines = a.split("\n");
     const bLines = b.split("\n");
     const max = Math.max(aLines.length, bLines.length);
+    const lineNumWidth = String(max).length;
+    const out: string[] = [];
 
     for (let i = 0; i < max; i++) {
         if (aLines[i] !== bLines[i]) {
-            return [
-                `First difference at line ${i + 1}:`,
-                `OLD: ${aLines[i] ?? ""}`,
-                `NEW: ${bLines[i] ?? ""}`
-            ].join("\n");
+            const ln = String(i + 1).padStart(lineNumWidth, " ");
+            out.push(`L${ln}  OLD: ${aLines[i] ?? "<missing>"}`);
+            out.push(`L${ln}  NEW: ${bLines[i] ?? "<missing>"}`);
         }
     }
 
-    return "No differences found.";
+    return out.length === 0 ? "No differences found." : out.join("\n");
+}
+
+function diffQueries(a: string, b: string): string {
+    if (a === b) return "No differences found.";
+
+    const oldJson = tryParseJson(a);
+    const newJson = tryParseJson(b);
+
+    if (oldJson !== undefined && newJson !== undefined) {
+        const entries: DiffEntry[] = [];
+        collectJsonDiffs(oldJson, newJson, "", entries);
+        if (entries.length === 0) {
+            return "No structural differences found (whitespace or key-order only).";
+        }
+        return renderDiffEntries(entries);
+    }
+
+    return allLineDiffs(a, b);
 }
 
 // #endregion -- Private Helpers --
@@ -179,19 +285,29 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
                 label="Project ID"
                 value={buildHealthFilter.filterProjectId}
                 readOnly
+                styles={{ root: { maxWidth: "64ch" } }}
             />
             <TextField
                 label="Filter Name"
-                maxLength={250}
+                maxLength={64}
                 value={state.filterName}
                 onChange={(_, newValue) => {
-                    setState({ ...state, filterName: newValue ?? "" })
+                    setState({ ...state, filterName: (newValue ?? "").slice(0, 64) })
                 }}
+                styles={{ root: { maxWidth: "64ch" } }}
             />
             <TextField
                 label="Owner"
                 value={buildHealthFilter.filterOwner !== null ? buildHealthFilter.filterOwner.name : dashboard.username}
                 readOnly
+                styles={{
+                    root: { maxWidth: "64ch" },
+                    field: {
+                        textOverflow: "ellipsis",
+                        overflow: "hidden",
+                        whiteSpace: "nowrap",
+                    }
+                }}
             />
             <TextField
                 label="Description"
@@ -230,12 +346,14 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             {
                 (hasHumanReadanbleOldQuery && isOldAndNewDiff) && <TextField
                     label="Differences"
-                    value={firstDiffLine(buildHealthFilter.oldHumanReadableQuery!, buildHealthFilter.newHumanReadableQuery)}
+                    value={diffQueries(buildHealthFilter.oldHumanReadableQuery!, buildHealthFilter.newHumanReadableQuery)}
                     multiline
-                    rows={3}
+                    rows={10}
                     readOnly
-                    width={"50px"}
                     resizable={false}
+                    styles={{
+                        field: { fontFamily: "Consolas, 'Courier New', monospace", whiteSpace: "pre" }
+                    }}
                 />
             }
             {!isNewFilter && (
@@ -252,10 +370,12 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             )
             }
 
-            {(isNewFilter || isEditorOwner) && <PrimaryButton disabled={(!isNewFilter && !isOldAndNewDiff)} onClick={() => { handleSaveClick(); }} text="Save" />}
-            {!isNewFilter && <PrimaryButton onClick={() => { handleSaveAsCopyClick(); }} text="Save As Copy" />}
-            {!isNewFilter && isOldAndNewDiff && <PrimaryButton onClick={() => { handleRevertClick(); }} text="Revert" />}
-            {!isNewFilter && <PrimaryButton disabled={!isOwner && !isAdmin} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
+            <Stack horizontal tokens={{ childrenGap: 6 }} styles={{ root: { paddingTop: 12 } }}>
+                {(isNewFilter || isEditorOwner) && <PrimaryButton disabled={(!isNewFilter && !isOldAndNewDiff)} onClick={() => { handleSaveClick(); }} text="Save" />}
+                {!isNewFilter && <PrimaryButton onClick={() => { handleSaveAsCopyClick(); }} text="Save As Copy" />}
+                {!isNewFilter && isOldAndNewDiff && <PrimaryButton onClick={() => { handleRevertClick(); }} text="Revert" />}
+                {!isNewFilter && <PrimaryButton disabled={!isOwner && !isAdmin} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
+            </Stack>
         </Dialog >
     );
 };

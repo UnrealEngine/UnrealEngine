@@ -41,6 +41,18 @@ export interface ReferenceLine {
 const LEGEND_SIZE_DEFAULT: number = 225;
 const DEFAULT_TOOLTIP_WIDTH_ESTIMATE = 200;
 
+// Module-scoped cache that persists the legend's selected-series set across LineGraph
+// unmount/remount cycles. The parent tree can re-evaluate `view.Render` references on
+// chart-click (modal opening, ResizeObserver-triggered width changes, etc.), causing React
+// to treat LineGraph as a new component type and discard its local state. Keyed by a
+// chart-identifying string derived from the props so each distinct chart maintains its own
+// selection independently.
+const persistentSelectionCache = new Map<string, Set<number>>();
+
+function buildSelectionCacheKey(yAxisLabel: string, xAxisLabel: string, seriesLabels: string[]): string {
+    return `${yAxisLabel}␟${xAxisLabel}␟${seriesLabels.join("␟")}`;
+}
+
 /**
  * Properties for the line graph component.
  */
@@ -122,7 +134,23 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
     const graphRef = useRef<d3.Selection<SVGGElement, unknown, null, undefined> | null>(null);
     const tooltipRef = useRef<HTMLDivElement | null>(null);
 
-    const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set());
+    // Stable identifier for this chart's selection state. Used as the cache key so the
+    // selected-series set survives remounts that we cannot otherwise prevent from this file.
+    const selectionCacheKey = buildSelectionCacheKey(yAxisLabel, xAxisLabel, series.map(s => s.label));
+
+    const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
+        () => persistentSelectionCache.get(selectionCacheKey) ?? new Set()
+    );
+
+    // Mirror every selectedIndices change back into the module-level cache so the next
+    // mount of an equivalent chart rehydrates the same selection.
+    useEffect(() => {
+        if (selectedIndices.size === 0) {
+            persistentSelectionCache.delete(selectionCacheKey);
+        } else {
+            persistentSelectionCache.set(selectionCacheKey, selectedIndices);
+        }
+    }, [selectedIndices, selectionCacheKey]);
 
     // Ref mirror of selectedIndices so the d3 mousemove handler (installed inside the chart-building
     // useEffect, which intentionally does NOT re-run on selection changes) can read the live selection
@@ -746,6 +774,11 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
 
     }, [series, width, height, selectedIndices, yAxisZeroScale, applyCurveSmoothing, referenceLines]);
 
+    // Deps mirror the chart-building useEffect above so dimming is reapplied after every
+    // chart rebuild (width changes from ResizeObserver, series/referenceLines updates, etc.).
+    // Without these extra deps, a rebuild would replace the .series-line/.series-range paths
+    // with fresh full-opacity ones and the dimming would not run again until selectedIndices
+    // itself changed — making the legend look filtered while the chart shows everything.
     useEffect(() => {
         if (!graphRef.current) {
             return;
@@ -768,7 +801,7 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
                 graphRef.current.select<SVGPathElement>(`.series-range.series-${idx}`).style("opacity", 0.65);
             }
         }
-    }, [selectedIndices]);
+    }, [series, width, height, selectedIndices, yAxisZeroScale, applyCurveSmoothing, referenceLines]);
 
     // #endregion -- Use Effects --
 

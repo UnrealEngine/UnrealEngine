@@ -216,7 +216,15 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
             return (
                 // Due to some load testing, when we get 1000s of entires we don't want to bloat the load time with ToolTipHost construction.
-                <div title={`Group: ${option.data?.group || ""}\n${option.text}`} className={dropdownOptions.base}>{option.text}</div>
+                // The inline width/height: 100% expands the title-bearing element to fill the option row so the native browser tooltip
+                // fires anywhere on the row, not only over the text characters themselves.
+                <div
+                    title={`Group: ${option.data?.group || ""}\n${option.text}`}
+                    className={dropdownOptions.base}
+                    style={{ display: "block", width: "100%", height: "100%", boxSizing: "border-box" }}
+                >
+                    {option.text}
+                </div>
             );
         }, [filteredOptionsRef.current]);
 
