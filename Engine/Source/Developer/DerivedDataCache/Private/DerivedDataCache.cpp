@@ -11,7 +11,6 @@
 #include "Async/UniqueLock.h"
 #include "Containers/Map.h"
 #include "DDCCleanup.h"
-#include "DerivedDataBackendInterface.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
@@ -32,15 +31,15 @@
 #include "Stats/StatsMisc.h"
 #include <atomic>
 
-DEFINE_STAT(STAT_DDC_NumGets);
-DEFINE_STAT(STAT_DDC_NumPuts);
-DEFINE_STAT(STAT_DDC_NumBuilds);
-DEFINE_STAT(STAT_DDC_NumExist);
-DEFINE_STAT(STAT_DDC_SyncGetTime);
-DEFINE_STAT(STAT_DDC_ASyncWaitTime);
-DEFINE_STAT(STAT_DDC_PutTime);
-DEFINE_STAT(STAT_DDC_SyncBuildTime);
-DEFINE_STAT(STAT_DDC_ExistTime);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Gets"),       STAT_DDC_NumGets,       STATGROUP_DDC);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Puts"),       STAT_DDC_NumPuts,       STATGROUP_DDC);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Build"),      STAT_DDC_NumBuilds,     STATGROUP_DDC);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Exists"),     STAT_DDC_NumExist,      STATGROUP_DDC);
+DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Sync Get Time"),  STAT_DDC_SyncGetTime,   STATGROUP_DDC);
+DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("ASync Wait Time"),STAT_DDC_ASyncWaitTime, STATGROUP_DDC);
+DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Sync Put Time"),  STAT_DDC_PutTime,       STATGROUP_DDC);
+DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Sync Build Time"),STAT_DDC_SyncBuildTime, STATGROUP_DDC);
+DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Exists Time"),    STAT_DDC_ExistTime,     STATGROUP_DDC);
 
 //#define DDC_SCOPE_CYCLE_COUNTER(x) QUICK_SCOPE_CYCLE_COUNTER(STAT_ ## x)
 #define DDC_SCOPE_CYCLE_COUNTER(x) TRACE_CPUPROFILER_EVENT_SCOPE(x);

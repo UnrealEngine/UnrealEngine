@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DerivedDataBackendInterface.h"
-
 #include "CoreTypes.h"
+#include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
@@ -13,6 +12,7 @@
 #include "DerivedDataCacheStoreVerify.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataConfig.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
@@ -28,6 +28,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
@@ -40,8 +41,6 @@
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogDerivedDataCache);
-LLM_DEFINE_TAG(UntaggedDDCResult);
-LLM_DEFINE_TAG(DDCBackend);
 
 #define LOCTEXT_NAMESPACE "DerivedDataBackendGraph"
 

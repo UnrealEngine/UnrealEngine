@@ -6,12 +6,16 @@
 #include "Algo/AllOf.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/NoneOf.h"
-#include "DerivedDataBackendInterface.h"
+#include "Containers/Map.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataValue.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 
 namespace UE::DerivedData
