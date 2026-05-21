@@ -428,7 +428,6 @@ std::shared_ptr<MetaHumanCreatorBodyAPI::State> MetaHumanCreatorBodyAPI::CreateS
         TITAN_RESET_ERROR;
         std::shared_ptr<MetaHumanCreatorBodyAPI::State> StateInstance { new MetaHumanCreatorBodyAPI::State() };
         StateInstance->m->ptr = m->ptr.CreateState();
-        StateInstance->m->ptr->SetEvaluatePose(false);
         return StateInstance;
     }
     catch (const std::exception& e)
@@ -786,6 +785,22 @@ void MetaHumanCreatorBodyAPI::ResetGuiControls(State& State) const
 	State.m->ptr = newBodyShapeState;
 }
 
+void MetaHumanCreatorBodyAPI::SetGuiControls(State& State, av::ConstArrayView<float> guiControls) const
+{
+    const Eigen::VectorXf& current = State.m->ptr->GetGuiControls();
+    if (static_cast<int>(guiControls.size()) != current.size())
+    {
+        LOG_ERROR("SetGuiControls: expected {} controls, got {}", current.size(), guiControls.size());
+        return;
+    }
+    Eigen::VectorXf next(current.size());
+    for (int i = 0; i < current.size(); ++i) next[i] = guiControls[i];
+    auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    newBodyShapeState->SetGuiControls(next);
+    m->ptr.EvaluateState(*newBodyShapeState);
+    State.m->ptr = newBodyShapeState;
+}
+
 void MetaHumanCreatorBodyAPI::ResetScale(State& State) const
 {
     auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
@@ -799,8 +814,9 @@ void MetaHumanCreatorBodyAPI::UpdateEvaluatePose(State& State, bool bEvaluatePos
     if (State.GetEvaluatePose() != bEvaluatePose)
     {
         auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
-        newBodyShapeState->SetEvaluatePose(bEvaluatePose);
-        m->ptr.EvaluateState(*newBodyShapeState);
+        // BSE SetEvaluatePose flips the flag, re-derives VertexDeltas to
+        // preserve the mesh across the toggle, and evaluates internally.
+        m->ptr.SetEvaluatePose(*newBodyShapeState, bEvaluatePose);
         State.m->ptr = newBodyShapeState;
     }
 }
@@ -1031,6 +1047,40 @@ bool MetaHumanCreatorBodyAPI::ClearVertexDeltas(State& State) const
     }
 }
 
+bool MetaHumanCreatorBodyAPI::SetFaceBlend(State& state, float faceBlend) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+        newState->SetFaceBlend(faceBlend);
+        m->ptr.EvaluateState(*newState);
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set face blend: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::SetSeamBlend(State& state, float seamBlend) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+        newState->SetSeamBlend(seamBlend);
+        m->ptr.EvaluateState(*newState);
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set seam blend: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorBodyAPI::ClearJointDeltas(State& State) const
 {
 	try
@@ -1098,8 +1148,16 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             std::vector<int> poseIndices;
             for (int i = 0; i < static_cast<int>(controlNames.size()); ++i)
             {
-                if (controlNames[i].find("pose_driver") == 0)
+                // A-pose: lock all pose_driver shape correctives AND the
+                // pelvis rotation channels — the target is already in
+                // A-pose, the body shouldn't rotate to match it.
+                if (controlNames[i].find("pose_driver") == 0
+                 || controlNames[i] == "pose_rigid_pelvis.rx"
+                 || controlNames[i] == "pose_rigid_pelvis.ry"
+                 || controlNames[i] == "pose_rigid_pelvis.rz")
+                {
                     poseIndices.push_back(i);
+                }
             }
             newState->SetLockedControlIndices(poseIndices);
         }
@@ -1731,25 +1789,23 @@ bool MetaHumanCreatorBodyAPI::State::GetApplyFloorOffset() const
     return m->ptr->GetApplyFloorOffset();
 }
 
-bool MetaHumanCreatorBodyAPI::State::SetEvaluatePose(bool evaluatePose)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
-        newBodyShapeState->SetEvaluatePose(evaluatePose);
-        m->ptr = newBodyShapeState;
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set evaluate pose: {}", e.what());
-    }
-}
+// State::SetEvaluatePose removed — use MetaHumanCreatorBodyAPI::UpdateEvaluatePose
+// instead, which calls BSE's SetEvaluatePose (flag + VertexDelta re-derive
+// + EvaluateState).
 
 bool MetaHumanCreatorBodyAPI::State::GetEvaluatePose() const
 {
     return m->ptr->GetEvaluatePose();
+}
+
+float MetaHumanCreatorBodyAPI::State::GetFaceBlend() const
+{
+    return m->ptr->GetFaceBlend();
+}
+
+float MetaHumanCreatorBodyAPI::State::GetSeamBlend() const
+{
+    return m->ptr->GetSeamBlend();
 }
 
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const

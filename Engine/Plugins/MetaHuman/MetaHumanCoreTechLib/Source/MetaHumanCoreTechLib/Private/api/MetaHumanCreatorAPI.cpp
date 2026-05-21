@@ -2381,7 +2381,8 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         }
 
         const int headLod0MeshIndex = 0;
-        Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = ValidTargetVertices.find(headLod0MeshIndex)->second;
+        auto headIt = ValidTargetVertices.find(headLod0MeshIndex);
+        const bool hasHead = (headIt != ValidTargetVertices.end());
         const int numFaceJoints = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
 
         std::map<int, Eigen::Matrix<float, 3, -1>> canonicalMeshVertices;
@@ -2393,103 +2394,189 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         float inputToArchetypeScale = 1.0f;
         Affine<float, 3, 3> inputToArchetypeTransform;
 
-        const int numHeadLod0Vertices = (int)headLod0Vertices.cols();
-        VertexWeights<float> targetMask(Eigen::VectorXf::Ones(numHeadLod0Vertices));
-        auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
+        // Eye/teeth-only fit (no head target): the user-picked alignmentOptions
+        // is irrelevant for this path. We do a *per-mesh* Procrustes — each
+        // input mesh (teeth, left eye, right eye) is aligned independently to
+        // the same-meshIndex slice of the current model state with rigid +
+        // uniform scale. A joint Procrustes over concat(eye+teeth) baked all
+        // the per-cluster offsets into one big rigid transform that didn't
+        // actually land each piece in its own slot. Per-mesh fixes that.
+        if (!hasHead)
         {
-            targetMask = it->second;
-        }
+            // `faceTeethEyesPatchBlendModel` is a Reduce() of the full PBM
+            // built from a CONTIGUOUS index list starting at the head's
+            // full-PBM offset (see CreateMHCApi). So its DeformedVertices
+            // output is laid out as [head|teeth|leftEye|rightEye] in
+            // modelMeshIds order with NO joint prefix. We have to slice it
+            // with cumulative offsets, NOT with full-PBM ranges from
+            // patchBlendModelDataManipulator — those would index off into
+            // the wrong region of the reduced matrix.
+            const Eigen::Matrix<float, 3, -1> currentAllVerts =
+                m->mhcApi->m->faceTeethEyesPatchBlendModel->DeformedVertices(*m->faceState);
 
-        if (options.alignmentOptions == AlignmentOptions::None)
-        {
-            // assumes input mesh is in metric scale at the right position relative to the current body.
-            // Gated on evaluateBodyState so face-only flows skip the body-driven pre-transform — the
-            // input target is then taken as-is in canonical space.
-            if (m->evaluateBodyState && m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
+            std::map<int, std::pair<int, int>> reducedRange; // meshIndex → (startCol, count) in reduced model
+            int cumStart = 0;
+            for (int mi : m->mhcApi->m->modelMeshIds)
             {
-                // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
-                auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
-                Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
-                Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
-                Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / m->bodyScale;
-
-                // scale the input vertices by the body scale and move (using skinning) to the archetype
-                for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
-                {
-                    vertices = vertices / m->bodyScale;
-                    m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices, bodyToFaceJointDeltas);
-                }
-            }
-        }
-        else
-        {
-            const std::vector<int>& vIDs = targetMask.NonzeroVertices();
-            NeutralPoseFittingParams<float> stabilizationParams;
-            stabilizationParams.numIterations = m->settings->m->fittingSettings.numIterations;
-            switch (options.alignmentOptions)
-            {
-            default:
-            case AlignmentOptions::Translation:
-            case AlignmentOptions::RotationTranslation:
-            {
-                const bool withRotation = (options.alignmentOptions == AlignmentOptions::RotationTranslation);
-                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                {
-                    stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                    stabilizationParams.rigidFitOptimizeTranslation = true;
-                    stabilizationParams.rigidFitOptimizeScale = false;
-                }
-                else
-                {
-                    inputToArchetypeTransform = Procrustes<float, 3>::AlignRigid(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                }
-            }
-            break;
-            case AlignmentOptions::ScalingTranslation:
-            case AlignmentOptions::ScalingRotationTranslation:
-            {
-                const bool withRotation = (options.alignmentOptions == AlignmentOptions::ScalingRotationTranslation);
-                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                {
-                    stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                    stabilizationParams.rigidFitOptimizeTranslation = true;
-                    stabilizationParams.rigidFitOptimizeScale = true;
-                }
-                else
-                {
-                    std::tie(inputToArchetypeScale, inputToArchetypeTransform) = Procrustes<float, 3>::AlignRigidAndScale(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                }
-            }
-            break;
-            }
-
-            if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-            {
-                Eigen::VectorXf resultParams;
-                float modelToTargetScale = 1.f;
-                Affine<float, 3, 3> modelToTargetTransform;
-                std::tie(modelToTargetScale, modelToTargetTransform) = NeutralPoseFittingOptimization<float>::RegisterPose(headLod0Vertices,
-                    m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel(),
-                    stabilizationParams,
-                    targetMask.Weights(),
-                    resultParams);
-                // scale from RegisterPose is used as scale * (R * vtx + t) but the code below expects (R * (scale * vtx) + t)
-                modelToTargetTransform.SetTranslation(modelToTargetTransform.Translation() * modelToTargetScale);
-
-                // model to target
-                // v' = R * (s * v) + t
-                // however, we want target in model space
-                // v = 1/s * R.t() * v' - 1/s * R.t() * t
-                // hence the translational part of this inverse is -1/s * R.t() * t
-                inputToArchetypeScale = 1.f / modelToTargetScale;
-                inputToArchetypeTransform.SetLinear(modelToTargetTransform.Linear().transpose());
-                inputToArchetypeTransform.SetTranslation((-1.f) * inputToArchetypeScale * (modelToTargetTransform.Linear().transpose() * modelToTargetTransform.Translation()));
+                const auto fullRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(mi);
+                const int nv = fullRange.second - fullRange.first;
+                reducedRange[mi] = { cumStart, nv };
+                cumStart += nv;
             }
 
             for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
             {
-                vertices = inputToArchetypeTransform.Transform(inputToArchetypeScale * vertices);
+                auto rit = reducedRange.find(meshIndex);
+                if (rit == reducedRange.end())
+                {
+                    LOG_ERROR("FitToTarget(no-head): mesh {} not in modelMeshIds — skipping", meshIndex);
+                    continue;
+                }
+                const int start = rit->second.first;
+                const int nv = rit->second.second;
+                if ((int)vertices.cols() != nv)
+                {
+                    LOG_ERROR("FitToTarget(no-head): mesh {} vert count mismatch ({} vs model {})",
+                              meshIndex, (int)vertices.cols(), nv);
+                    continue;
+                }
+                Eigen::Matrix<float, 3, -1> currentMeshVerts = currentAllVerts.block(0, start, 3, nv);
+
+                const Eigen::Vector3f srcCenter = vertices.rowwise().mean();
+                const Eigen::Vector3f refCenter = currentMeshVerts.rowwise().mean();
+                const Eigen::Vector3f srcMin = vertices.rowwise().minCoeff();
+                const Eigen::Vector3f srcMax = vertices.rowwise().maxCoeff();
+                const Eigen::Vector3f refMin = currentMeshVerts.rowwise().minCoeff();
+                const Eigen::Vector3f refMax = currentMeshVerts.rowwise().maxCoeff();
+
+                float meshScale = 1.0f;
+                Affine<float, 3, 3> meshTransform;
+                std::tie(meshScale, meshTransform) = Procrustes<float, 3>::AlignRigidAndScale(vertices, currentMeshVerts, /*withRotation=*/true);
+
+                vertices = meshTransform.Transform(meshScale * vertices);
+
+                const Eigen::Vector3f dstMin = vertices.rowwise().minCoeff();
+                const Eigen::Vector3f dstMax = vertices.rowwise().maxCoeff();
+                const Eigen::Vector3f dstCenter = vertices.rowwise().mean();
+
+                LOG_INFO("FitToTarget(no-head) per-mesh Procrustes: meshIndex={}, verts={}, reducedStart={}, scale={}",
+                         meshIndex, nv, start, meshScale);
+                LOG_INFO("  src   centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         srcCenter.x(), srcCenter.y(), srcCenter.z(),
+                         srcMin.x(), srcMax.x(), srcMin.y(), srcMax.y(), srcMin.z(), srcMax.z());
+                LOG_INFO("  ref   centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         refCenter.x(), refCenter.y(), refCenter.z(),
+                         refMin.x(), refMax.x(), refMin.y(), refMax.y(), refMin.z(), refMax.z());
+                LOG_INFO("  post  centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         dstCenter.x(), dstCenter.y(), dstCenter.z(),
+                         dstMin.x(), dstMax.x(), dstMin.y(), dstMax.y(), dstMin.z(), dstMax.z());
+            }
+        }
+        else
+        {
+            // Head-target path — bit-identical to UE5.8_Release. The
+            // `headLod0Vertices` / `numHeadLod0Vertices` / `targetMask` setup
+            // is hoisted inside this branch because the no-head path above
+            // doesn't use any of them.
+            Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = headIt->second;
+            const int numHeadLod0Vertices = (int)headLod0Vertices.cols();
+            VertexWeights<float> targetMask(Eigen::VectorXf::Ones(numHeadLod0Vertices));
+            auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
+            if (it != m->mhcApi->m->masks.end())
+            {
+                targetMask = it->second;
+            }
+
+            if (options.alignmentOptions == AlignmentOptions::None)
+            {
+                // assumes input mesh is in metric scale at the right position relative to the current body.
+                // Gated on evaluateBodyState so face-only flows skip the body-driven pre-transform — the
+                // input target is then taken as-is in canonical space.
+                if (m->evaluateBodyState && m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
+                {
+                    // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
+                    auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
+                    Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
+                    Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
+                    Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / m->bodyScale;
+
+                    // scale the input vertices by the body scale and move (using skinning) to the archetype
+                    for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
+                    {
+                        vertices = vertices / m->bodyScale;
+                        m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices, bodyToFaceJointDeltas);
+                    }
+                }
+            }
+            else
+            {
+                const std::vector<int>& vIDs = targetMask.NonzeroVertices();
+                NeutralPoseFittingParams<float> stabilizationParams;
+                stabilizationParams.numIterations = m->settings->m->fittingSettings.numIterations;
+                switch (options.alignmentOptions)
+                {
+                default:
+                case AlignmentOptions::Translation:
+                case AlignmentOptions::RotationTranslation:
+                {
+                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::RotationTranslation);
+                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                    {
+                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
+                        stabilizationParams.rigidFitOptimizeTranslation = true;
+                        stabilizationParams.rigidFitOptimizeScale = false;
+                    }
+                    else
+                    {
+                        inputToArchetypeTransform = Procrustes<float, 3>::AlignRigid(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
+                    }
+                }
+                break;
+                case AlignmentOptions::ScalingTranslation:
+                case AlignmentOptions::ScalingRotationTranslation:
+                {
+                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::ScalingRotationTranslation);
+                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                    {
+                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
+                        stabilizationParams.rigidFitOptimizeTranslation = true;
+                        stabilizationParams.rigidFitOptimizeScale = true;
+                    }
+                    else
+                    {
+                        std::tie(inputToArchetypeScale, inputToArchetypeTransform) = Procrustes<float, 3>::AlignRigidAndScale(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
+                    }
+                }
+                break;
+                }
+
+                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                {
+                    Eigen::VectorXf resultParams;
+                    float modelToTargetScale = 1.f;
+                    Affine<float, 3, 3> modelToTargetTransform;
+                    std::tie(modelToTargetScale, modelToTargetTransform) = NeutralPoseFittingOptimization<float>::RegisterPose(headLod0Vertices,
+                        m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel(),
+                        stabilizationParams,
+                        targetMask.Weights(),
+                        resultParams);
+                    // scale from RegisterPose is used as scale * (R * vtx + t) but the code below expects (R * (scale * vtx) + t)
+                    modelToTargetTransform.SetTranslation(modelToTargetTransform.Translation() * modelToTargetScale);
+
+                    // model to target
+                    // v' = R * (s * v) + t
+                    // however, we want target in model space
+                    // v = 1/s * R.t() * v' - 1/s * R.t() * t
+                    // hence the translational part of this inverse is -1/s * R.t() * t
+                    inputToArchetypeScale = 1.f / modelToTargetScale;
+                    inputToArchetypeTransform.SetLinear(modelToTargetTransform.Linear().transpose());
+                    inputToArchetypeTransform.SetTranslation((-1.f) * inputToArchetypeScale * (modelToTargetTransform.Linear().transpose() * modelToTargetTransform.Translation()));
+                }
+
+                for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
+                {
+                    vertices = inputToArchetypeTransform.Transform(inputToArchetypeScale * vertices);
+                }
             }
         }
 
@@ -2503,10 +2590,10 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         Eigen::VectorXf targetMaskWeights = Eigen::VectorXf::Ones(m->mhcApi->m->faceTeethEyesPatchBlendModel->NumVertices());
         // always add the face mask if it exists
-        it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
+        auto faceFitMaskIt = m->mhcApi->m->masks.find(FaceFitMaskName);
+        if (faceFitMaskIt != m->mhcApi->m->masks.end())
         {
-            const auto& mask = it->second;
+            const auto& mask = faceFitMaskIt->second;
             targetMaskWeights.head(mask.NumVertices()) = mask.Weights();
         }
         VertexWeights<float> targetMaskFaceTeethEyes(targetMaskWeights);
@@ -2529,31 +2616,86 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         Eigen::VectorXi targetVtxIds = Eigen::Map<Eigen::VectorXi>(vtxIds.data(), vtxIds.size());
 
-        NeutralPoseFittingParams<float> params;
-        params.numIterations = m->settings->m->fittingSettings.numIterations;
-        params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
-        params.modelFitOptimizeRigid = false;
-
-        auto patchBlendModelOptimizationState = m->mhcApi->m->faceTeethEyesPatchBlendModel->CreateOptimizationState();
-
-        Affine<float, 3, 3> modelToTargetRigid;
-        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(allVertices,
-            targetVtxIds,
-            modelToTargetRigid,
-            m->mhcApi->m->faceTeethEyesPatchBlendModel,
-            patchBlendModelOptimizationState,
-            params,
-            targetMaskFaceTeethEyes.Weights());
-
-
+        // Eye/teeth-only fit (no head target): skip the unified PBM solve
+        // entirely. The PBM is identity-coupled across head ↔ eye/teeth, so
+        // running RegisterPose with only eye/teeth targets either deforms the
+        // head shape (regulariser pulls face patches) or, when we tried
+        // pinning the head as targets, collapsed the mesh. Instead, keep the
+        // PBM state as it is — head shape exactly preserved — and capture the
+        // eye/teeth change as per-vertex deltas. `UpdateVertexDeltas` only
+        // writes deltas for meshes present in canonicalMeshVertices, so head
+        // verts stay at zero delta.
         auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        patchBlendModelOptimizationState.CopyToState(*newState);
+
+        if (hasHead)
+        {
+            NeutralPoseFittingParams<float> params;
+            params.numIterations = m->settings->m->fittingSettings.numIterations;
+            params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
+            params.modelFitOptimizeRigid = false;
+
+            auto patchBlendModelOptimizationState = m->mhcApi->m->faceTeethEyesPatchBlendModel->CreateOptimizationState();
+
+            Affine<float, 3, 3> modelToTargetRigid;
+            modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(allVertices,
+                targetVtxIds,
+                modelToTargetRigid,
+                m->mhcApi->m->faceTeethEyesPatchBlendModel,
+                patchBlendModelOptimizationState,
+                params,
+                targetMaskFaceTeethEyes.Weights());
+
+            patchBlendModelOptimizationState.CopyToState(*newState);
+        }
 
         m->faceScale = 1.0f;
         m->UpdateBodyDeltas();
 
         // update vertex deltas
-        m->UpdateVertexDeltas(newState, canonicalMeshVertices);
+        if (hasHead)
+        {
+            // Existing behaviour: full rewrite — clears every patch's per-vertex
+            // delta and writes new ones for the meshes that participated in the
+            // fit. Preserved as-is for the head-target path.
+            m->UpdateVertexDeltas(newState, canonicalMeshVertices);
+        }
+        else
+        {
+            // No-head fit (eye/teeth only): surgical update. Anything not in
+            // canonicalMeshVertices keeps its existing per-vertex delta, so a
+            // prior head fit's residual layer + any other already-fitted slot
+            // remain untouched. Only the targeted eye/teeth slots get rewritten.
+            //
+            // currentVerts  = patchBlendModel(state)  (with existing deltas)
+            // existingDelta = EvaluateVertexDeltas(state)
+            // baseEval      = currentVerts − existingDelta  (model without deltas, per-mesh)
+            //
+            // For targeted meshes:          newDelta[mesh] = target − baseEval[mesh]
+            // For un-targeted meshes:       newDelta[mesh] = existingDelta[mesh]  (unchanged)
+            const auto& patchBlendModel = m->mhcApi->m->patchBlendModel;
+            const Eigen::Matrix<float, 3, -1> currentVerts = patchBlendModel->DeformedVertices(*newState);
+            Eigen::Matrix<float, 3, -1> mergedDeltas = newState->EvaluateVertexDeltas(*patchBlendModel);
+
+            int currentPos = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
+            for (int meshIndex : m->mhcApi->m->modelMeshIds)
+            {
+                const auto range = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
+                const int size = range.second - range.first;
+                auto meshIt = canonicalMeshVertices.find(meshIndex);
+                if (meshIt != canonicalMeshVertices.end())
+                {
+                    const auto baseEvalSlice = currentVerts.block(0, currentPos, 3, size)
+                                             - mergedDeltas.block(0, currentPos, 3, size);
+                    mergedDeltas.block(0, currentPos, 3, size) = meshIt->second - baseEvalSlice;
+                }
+                currentPos += size;
+            }
+
+            // Re-bake from scratch so the patch-level deltas reflect mergedDeltas.
+            for (int id = 0; id < patchBlendModel->NumPatches(); ++id)
+                newState->SetPatchVertexDeltas(id, Eigen::Matrix<float, 3, -1>());
+            newState->BakeVertexDeltas(mergedDeltas, *patchBlendModel);
+        }
 
         m->faceState = newState;
         m->UpdateCombinedState();

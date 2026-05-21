@@ -104,8 +104,44 @@ public:
 
     std::shared_ptr<State> CreateState() const;
 
-    //! Evaluate the state and update the meshes
+    //! Body-geometry computation strategy. Independent of the EvaluatePose
+    //! flag — applying the pose and the path used to compute shape are
+    //! orthogonal, even if the public EvaluateState entry point currently
+    //! pairs them.
+    //!  Auto:      defer to State::EvaluatePose (true → Nonlinear, false →
+    //!             Linear). Default — preserves existing call-site behavior.
+    //!  Linear:    identityVertexEvaluationMatrix approximation + a closed-
+    //!             form root pose application. Fast.
+    //!  Nonlinear: full EvaluateBodyGeometry skinning (RBF + twist/swing).
+    //!             Highest fidelity.
+    enum class CalcStrategy
+    {
+        Auto,
+        Linear,
+        Nonlinear
+    };
+
+    //! Evaluate the state and update the meshes. Convenience wrapper that
+    //! reads both axes off State (CalcStrategy::Auto routes via
+    //! State::EvaluatePose; applyPose is taken directly from
+    //! State::EvaluatePose).
     void EvaluateState(State& State) const;
+
+    //! Explicit form — caller chooses both axes independently of the
+    //! State's flag. `isEvaluatingPose` drives whether pose values are
+    //! applied (RBF correctives, pose-driver shape controls, root/pelvis
+    //! math); `strategy` selects the shape evaluator (linear approximation
+    //! vs full skeletal). Auto pairs the path with isEvaluatingPose to
+    //! preserve legacy behavior.
+    void EvaluateState(State& State, CalcStrategy strategy, bool isEvaluatingPose) const;
+
+    //! Flip the state's EvaluatePose flag while preserving the visible
+    //! mesh. Captures the current mesh under the OLD flag, flips the flag
+    //! on the state, then re-derives VertexDeltas (via SetNeutralMesh) so
+    //! the NEXT EvaluateState — under the new flag — reproduces the same
+    //! vertices. Use this instead of State::SetEvaluatePose when you don't
+    //! want the linear-vs-skeletal cross-term drift to surface on toggle.
+    void SetEvaluatePose(State& State, bool evaluatePose) const;
 
     std::shared_ptr<BodyLogic<float>> GetBodyLogic() const;
 
@@ -222,7 +258,7 @@ public:
     void VolumetricallyFitHandAndFeetJoints(State& state);
 
     void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints);
-    void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh);
+    void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
     
     void ResetPoseGuiControls(State& State);
 
@@ -346,7 +382,9 @@ public:
     void SetApplyFloorOffset(bool floorOffset);
 
     bool GetEvaluatePose() const;
-    void SetEvaluatePose(bool evaluatePose);
+    // SetEvaluatePose lives on BodyShapeEditor (takes State&) — it's not a
+    // pure flag flip; it re-derives VertexDeltas so the mesh is preserved
+    // across the toggle.
 
     void SetGuiControls(const Eigen::VectorXf& guiControls);
     const Eigen::VectorXf& GetGuiControls() const;

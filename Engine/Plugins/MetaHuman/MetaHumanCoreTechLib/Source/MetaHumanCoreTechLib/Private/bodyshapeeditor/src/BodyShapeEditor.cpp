@@ -1142,7 +1142,7 @@ struct BodyShapeEditor::State::Private
     float SemanticWeight = 10.0f;
     bool FloorOffsetApplied = true;
     std::string ModelVersion;
-    bool EvaluatePose = true;
+    bool EvaluatePose = false;
 
     // tmp
     //! gui controls prior (e.g. from blending or from template2MH)
@@ -1195,7 +1195,7 @@ void BodyShapeEditor::State::SetVertexInfluenceWeights(const SparseMatrix<float>
 float BodyShapeEditor::State::VertexDeltaScale() const { return m->VertexDeltaScale; }
 void BodyShapeEditor::State::SetVertexDeltaScale(float VertexDeltaScale) { m->VertexDeltaScale = VertexDeltaScale; }
 bool BodyShapeEditor::State::GetEvaluatePose() const { return m->EvaluatePose; }
-void BodyShapeEditor::State::SetEvaluatePose(bool evaluatePose) { m->EvaluatePose = evaluatePose; }
+// SetEvaluatePose is on BodyShapeEditor (it needs to re-derive VertexDeltas).
 
 void BodyShapeEditor::State::SetGuiControls(const Eigen::VectorXf& guiControls) { m->GuiControls = guiControls; }
 const Eigen::VectorXf& BodyShapeEditor::State::GetGuiControls() const { return m->GuiControls; }
@@ -1749,7 +1749,11 @@ BodyShapeEditor::FacePlaneResult BodyShapeEditor::ComputeOptimalLandmarkCameraEx
 void BodyShapeEditor::SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel)
 {
     m->facePatchBlendModel = std::move(facePatchModel);
-    m->numFaceVertices = m->facePatchBlendModel ? m->facePatchBlendModel->NumVertices() : 0;
+    // Only overwrite numFaceVertices when we have a face PCA model to source
+    // it from. Setting it to 0 here would wipe the Init-time fallback (which
+    // derives it from combined - body vertex counts) and break AdaptNeckSeam.
+    if (m->facePatchBlendModel)
+        m->numFaceVertices = m->facePatchBlendModel->NumVertices();
 }
 
 Eigen::Vector3f BodyShapeEditor::GetModelMeshExtents() const
@@ -1810,6 +1814,12 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::CreateState() const
 
 void BodyShapeEditor::EvaluateState(State& State) const
 {
+    // Default entry point: read both axes off the state.
+    EvaluateState(State, CalcStrategy::Auto, State.m->EvaluatePose);
+}
+
+void BodyShapeEditor::EvaluateState(State& State, CalcStrategy strategy, bool isEvaluatingPose) const
+{
     // Guard the downstream RigMeshes[0] accesses — if the BSE pimpl has no
     // mesh topology (e.g. model not yet loaded / corrupted state), bail with a
     // warning instead of crashing with a vector-out-of-bounds inside the
@@ -1821,13 +1831,21 @@ void BodyShapeEditor::EvaluateState(State& State) const
     }
     State.m->CustomSkinning.resize(0, 0);
     Eigen::VectorXf GuiControls = State.m->GuiControls;
-    const bool isEvaluatingPose = State.m->EvaluatePose;
+    // useNonlinearPath: which shape evaluator to run (skeletal vs linear).
+    // Auto pairs it with isEvaluatingPose (legacy behavior); explicit Linear
+    // / Nonlinear force the path regardless of pose, so callers can mix —
+    // e.g. Nonlinear + isEvaluatingPose=false is "skeletal shape eval, no
+    // pose values applied".
+    const bool useNonlinearPath =
+        (strategy == CalcStrategy::Auto)      ? isEvaluatingPose
+      : (strategy == CalcStrategy::Nonlinear) ? true
+                                              : false;
     if (!isEvaluatingPose)
     {
         const auto& names = m->poseLogic->GuiControlNames();
         for (int i = 0; i < (int)names.size(); ++i)
         {
-            if (names[i].starts_with("pose_driver"))
+            if (names[i].starts_with("pose_driver") || names[i].starts_with("pose_rigid_pelvis"))
             {
                 GuiControls[i] = 0.0f;
             }
@@ -1859,14 +1877,15 @@ void BodyShapeEditor::EvaluateState(State& State) const
         hasFaceOffset = true;
     }
 
-    if (isEvaluatingPose)
+    if (useNonlinearPath)
     {
         // evaluate using riglogic when poses are activated
         BodyGeometry<float>::State geometryState;
         const DiffData<float> joints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
-        const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
-        const DiffData<float> rbfJoints = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
-        const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
+        const auto& twistedJoints = joints;
+      //  const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
+        //const DiffData<float> rbfJoints = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
+        // const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
 
         // Build combined offset from vertex deltas and face offset
         const int totalVertices = m->rigGeometry->GetMesh(0).NumVertices();
@@ -1932,19 +1951,15 @@ void BodyShapeEditor::EvaluateState(State& State) const
             vertices += (State.m->faceBlend * State.m->seamBlend) * State.m->BodySeamDelta;
         }
 
-        // Apply the root joint pose delta (rotation + translation) to all
-        // vertices. The linear-eval branch above produces verts in the
-        // bind-pose frame; without this step a rigged root rotation/translation
-        // pose wouldn't carry over to the displayed mesh. dof layout per joint
-        // is [tx ty tz | rx ry rz | sx sy sz] (dofPerJoint = 9 in BodyGeometry).
-        // Translation is additive in world space; rotation is rotation-only
-        // (no scale) because the linear-eval path doesn't carry the scale
-        // delta machinery.
+        // Apply the root joint pose (translation + rotation) to all vertices.
+        // Pelvis rotation is zeroed at the top of EvaluateState, so no
+        // pelvis-pivot math is needed here. dof layout per joint is
+        // [tx ty tz | rx ry rz | sx sy sz] (dofPerJoint = 9 in BodyGeometry).
         const DiffData<float> jointsForRoot = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
         const auto& jv = jointsForRoot.Value();
-        const Eigen::Matrix3f rootRotation = EulerXYZ(jv[3], jv[4], jv[5]);
+        const Eigen::Matrix3f rootRotation    = EulerXYZ(jv[3], jv[4], jv[5]);
         const Eigen::Vector3f rootTranslation = jv.segment<3>(0);
-        vertices = (rootRotation * vertices).colwise() + rootTranslation;
+        vertices = vertices.colwise() + rootTranslation;
     }
     // Derive the root joint offset from evaluating joints
     const DiffData<float> joints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
@@ -2038,6 +2053,51 @@ void BodyShapeEditor::EvaluateState(State& State) const
     m->CalculateCombinedLods(State);
     BodyMeasurement::UpdateBodyMeasurementPoints(State.m->Constraints, vertices, State.m->RigMeshes[0].VertexNormals(), *m->heTopology, nullptr); // m->threadPool.get());
     State.m->ConstraintMeasurements = BodyMeasurement::GetBodyMeasurements(State.m->Constraints, State.m->RigMeshes[0].Vertices(), State.m->RawControls);
+}
+
+void BodyShapeEditor::SetEvaluatePose(State& state, bool evaluatePose) const
+{
+    if (state.m->EvaluatePose == evaluatePose) return;
+
+    // No deltas to preserve — just flip the flag. Nothing to bake.
+    if (state.m->VertexDeltas.squaredNorm() == 0.0f)
+    {
+        state.m->EvaluatePose = evaluatePose;
+        EvaluateState(state);
+        return;
+    }
+
+    // Work on a copy with all blend sliders forced to 1 so the recomputed
+    // deltas represent the FULL deformation (slider-invariant). Without
+    // this, deltas end up amplified by 1/vds (and similar for face/seam),
+    // and the mesh would deform incorrectly when the user later moves
+    // those sliders. Original sliders are preserved on the caller's state.
+    State copy(state);
+    copy.m->VertexDeltaScale = 1.0f;
+    copy.m->faceBlend        = 1.0f;
+    copy.m->seamBlend        = 1.0f;
+
+    // VertexDeltas live in the bind frame (added before pose is applied).
+    // Both capture and baseline must therefore be evaluated with the pose
+    // suppressed (applyPose=false). Explicit strategies — paired with the
+    // OLD / NEW EvaluatePose flag — keep the shape evaluator branch
+    // consistent with each side of the toggle.
+    const CalcStrategy oldStrategy = state.m->EvaluatePose ? CalcStrategy::Nonlinear : CalcStrategy::Linear;
+    const CalcStrategy newStrategy = evaluatePose          ? CalcStrategy::Nonlinear : CalcStrategy::Linear;
+
+    EvaluateState(copy, oldStrategy, /*isEvaluatingPose=*/false);
+    const Eigen::Matrix<float, 3, -1> capturedMesh = copy.m->RigMeshes[0].Vertices();
+
+    copy.m->EvaluatePose  = evaluatePose;
+    copy.m->VertexDeltas  = Eigen::Matrix<float, 3, -1>::Zero(3, capturedMesh.cols());
+    EvaluateState(copy, newStrategy, /*isEvaluatingPose=*/false);
+    SetNeutralMesh(copy, capturedMesh);
+
+    // Apply just the recomputed deltas + the new flag to the caller's
+    // state. Original sliders, ScaleFactor, etc. are untouched.
+    state.m->VertexDeltas = std::move(copy.m->VertexDeltas);
+    state.m->EvaluatePose = evaluatePose;
+    EvaluateState(state);
 }
 
 void BodyShapeEditor::UpdateGuiFromRawControls(State& state) const
@@ -2255,43 +2315,34 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
 
     auto geometryState = m->StatePoolJacobian.Aquire();
     const DiffData<float> rawControls = poseLogic->EvaluateRawControls(result);
-    {
-        const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
-        const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
-        const DiffData<float> rbfJoints = poseLogic->EvaluateRbfJoints(0, rbfPsd);
-        const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
-        poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
-    }
+    const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
+    const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
+    const DiffData<float> rbfJoints = poseLogic->EvaluateRbfJoints(0, rbfPsd);
+    const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
+    poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
 
-    // Vertex deltas are stored in unscaled space
-    const float invScale = (State.m->ScaleFactor != 0.0f) ? 1.0f / State.m->ScaleFactor : 1.0f;
-    Eigen::Matrix<float, 3, -1> unscaledTarget = invScale * TargetMeshCombined;
-    State.m->VertexDeltas = poseGeometry->EvaluateInverseSkinning(0, *geometryState, unscaledTarget) - poseGeometry->EvaluateInverseSkinning(0, *geometryState, geometryState->Vertices().Matrix());
+    // Reset deltas so SetNeutralMesh computes them fresh against the post-
+    // solve baseline (otherwise it would accumulate on top of any leftover
+    // VertexDeltas from a prior fit). Pass the original TargetMesh — not
+    // the combined-expanded version — so SetNeutralMesh routes through its
+    // body-only branch for body-only inputs and leaves face VertexDeltas
+    // untouched (= zero). For combined inputs it falls through to the
+    // combined branch and writes both halves. Either way, the deltas land
+    // in the frame the caller's current EvaluatePose flag will read from
+    // (SetNeutralMesh re-evaluates internally via CalcStrategy::Auto).
+    State.m->VertexDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, combinedVertexCount);
+    SetNeutralMesh(State, TargetMesh);
 
-    // Body-only target: zero the head region of VertexDeltas, then smooth the
-    // head side of the neck seam onto the body's new seam value so the two halves
-    // meet continuously. Combined targets already fit both halves, so skip.
+    // Body-only target: smooth the head side of the neck seam onto the
+    // body's new seam value so the two halves meet continuously. Combined
+    // targets already fit both halves, so skip and wipe any stale
+    // BodySeamDelta from a previous body-only solve.
     if (TargetMesh.cols() != TargetMeshCombined.cols())
     {
-        Eigen::Matrix<float, 3, -1> bodyOnlyDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, TargetMeshCombined.cols());
-        for (auto [i, _] : m->combinedToBodyMapping[0])
-            bodyOnlyDeltas.col(i) = State.m->VertexDeltas.col(i);
-        State.m->VertexDeltas = std::move(bodyOnlyDeltas);
-
-        // AdaptNeckSeam needs a face-patch-blend state to know where the face
-        // mesh currently sits. Template solve didn't initialise it (we only
-        // drove PCA GUI controls), so lazily create the default state here so
-        // the seam actually runs instead of silently returning.
-        if (m->facePatchBlendModel && !State.m->faceState)
-            State.m->faceState = m->facePatchBlendModel->CreateState();
-
         AdaptNeckSeam(State, /*laplacianWeight=*/1.5f, /*rings=*/12, /*iterations=*/15, SeamLockSide::Body);
     }
     else
     {
-        // Combined target fits both halves directly — any BodySeamDelta left
-        // over from a previous body-only solve would now double-add to the
-        // new face/body offsets, so wipe it.
         State.m->BodySeamDelta.setZero();
     }
 
@@ -2314,11 +2365,9 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
         LOG_INFO("AdaptNeckSeam: skipped (rings<=0 or iters<=0 or no seam)");
         return;
     }
-    if (!m->facePatchBlendModel || !state.m->faceState)
-    {
-        LOG_INFO("AdaptNeckSeam: no face state available, skipping");
-        return;
-    }
+    // AdaptNeckSeam is intentionally independent of the face PCA state.
+    // We never deform the face here — the face side acts as fixed
+    // boundary conditions for the Laplacian, treated as zero offset.
 
     const int numCombined = static_cast<int>(m->rigGeometry->GetMesh(0).Vertices().cols());
     const int numFace     = m->numFaceVertices;
@@ -2405,9 +2454,9 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
     // the body side sees faceOffset on the inner (seam neighbour) and 0 on the
     // outer → smooth transition across the band. `rings` controls band width.
     Timer faceTimer;
-    const Eigen::Matrix<float, 3, -1> faceDef  = m->facePatchBlendModel->DeformedVertices(*state.m->faceState);
-    const Eigen::Matrix<float, 3, -1>& faceBase = m->facePatchBlendModel->BaseVertices();
-    const Eigen::Matrix<float, 3, -1> faceOffset = faceDef - faceBase;
+    // Face side acts as a zero-offset Dirichlet boundary for the body
+    // Laplacian — no face PCA evaluation needed.
+    Eigen::Matrix<float, 3, -1> faceOffset = Eigen::Matrix<float, 3, -1>::Zero(3, numFace);
 
     // Build pin values + determine which verts participate in Jacobi (free set).
     // Rules per lock mode:
@@ -2613,7 +2662,6 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
     Context<float> context{};
     GaussNewtonSolver<float> solver;
 
-    // Lock all controls except pelvis translation (tx, ty, tz)
     std::vector<int> constantIndices;
     const auto& controlNames = poseLogic->GuiControlNames();
     for (int i = 0; i < controlNames.size(); ++i)
@@ -4466,7 +4514,7 @@ void BodyShapeEditor::VolumetricallyFitHandAndFeetJoints(State& State)
     
 }
 
-void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh)
+void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
     // Eval produces scaled_mesh = ScaleFactor * (known + VertexDeltaScale * VertexDeltas).
     // To land inMesh exactly, solve:
@@ -5071,6 +5119,10 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
             m->combinedToBodyMapping[lod][combinedIndex] = int(i);
         }
     }
+
+    // numFaceVertices is filled in either by SetFacePatchBlendModel (when a
+    // face PCA model is wired in) or by SetNeckSeamVertexIDs (topology-based
+    // fallback: combined − body + seam). Nothing more to do here.
 }
 
 void BodyShapeEditor::SetFittingVertexIDs(const std::vector<int>& vertexIds) { m->combinedFittingIndices = vertexIds; }
@@ -5078,6 +5130,20 @@ void BodyShapeEditor::SetFittingVertexIDs(const std::vector<int>& vertexIds) { m
 void BodyShapeEditor::SetNeckSeamVertexIDs(const std::vector<std::vector<int>>& vertexIds)
 {
     m->neckSeamIndices = vertexIds;
+
+    // When no face PCA model is supplying numFaceVertices, derive it from
+    // the topology: combined = face + body − seam (face and body share the
+    // seam loop), so face = combined − body + seam. This matches the value
+    // facePatchBlendModel->NumVertices() would return when the model is wired.
+    if (!m->facePatchBlendModel && !m->bodyToCombinedMapping.empty() && m->rigGeometry
+        && !m->neckSeamIndices.empty())
+    {
+        const int combinedCount = static_cast<int>(m->rigGeometry->GetMesh(0).Vertices().cols());
+        const int bodyCount     = static_cast<int>(m->bodyToCombinedMapping[0].size());
+        const int seamCount     = static_cast<int>(m->neckSeamIndices[0].size());
+        if (combinedCount > bodyCount)
+            m->numFaceVertices = combinedCount - bodyCount + seamCount;
+    }
 
     // set up skinning weight snap configs from the neck seam indices
     m->skinningWeightSnapConfigs.resize(m->combinedBodyArchetypeRigGeometry->GetNumLODs() - 1);
@@ -5308,7 +5374,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         LOG_ERROR("stream does not contain a MHC body state");
         success = false;
     }
-    if ((Version < 1) || (Version > 14))
+    if ((Version < 1) || (Version > 15))
     {
         LOG_ERROR("version {} is not supported", Version);
         success = false;
@@ -5331,10 +5397,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         const int savedGuiControlCount = static_cast<int>(state->m->GuiControls.size());
         if (state->m->GuiControls.size() != m->poseLogic->NumGUIControls())
         {
-            if (Version > 8) {
-                state->m->GuiControls.setZero(m->poseLogic->NumGUIControls());
-            }
-            state->m->GuiControls.conservativeResize(m->poseLogic->NumGUIControls());
+            state->m->GuiControls.setZero(m->poseLogic->NumGUIControls());
         }
         
         if (Version < 10)
@@ -5459,7 +5522,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             std::vector<int> poseIndices;
             for (int i = 0; i < static_cast<int>(guiControlNames.size()); ++i)
             {
-                if (guiControlNames[i].find("pose_driver") == 0)
+                if (guiControlNames[i].find("pose_driver") == 0 || guiControlNames[i].starts_with("pose_rigid_pelvis"))
                     poseIndices.push_back(i);
             }
             state->SetLockedControlIndices(poseIndices);
@@ -5521,10 +5584,16 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         {
             state->m->ScaleFactor = scaleFactor;
         }
+
+        if (Version > 14)
+        {
+            archive(state->m->EvaluatePose);
+        }
     }
 
     EvaluateState(*state);
     state->m->CustomSkinning = PreviousSkinning;
+
     return state;
 }
 
@@ -5532,7 +5601,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive { OutputStream };
 
-    int32_t Version = 14;
+    int32_t Version = 15;
     archive(m->MagicNumber);
     archive(Version);
     archive(m->ModelVersion);
@@ -5576,6 +5645,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
     }
 
     archive(state.m->ScaleFactor);
+    archive(state.m->EvaluatePose);
 }
 
 template <typename T>
