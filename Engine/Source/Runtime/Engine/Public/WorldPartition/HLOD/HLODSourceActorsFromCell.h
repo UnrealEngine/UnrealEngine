@@ -25,6 +25,12 @@ public:
 #endif
 
 private:
+#if WITH_EDITOR
+	// Dirty source actors must be duplicated (no on-disk version to load), and duplication clears the duplicate's guids.
+	// Map each duplicate to its original's instance guid so IsHLODRelevant can still match.
+	mutable TMap<TWeakObjectPtr<AActor>, FGuid> DirtyDuplicateActorsToOriginalGuids;
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FWorldPartitionRuntimeCellObjectMapping> Actors;
