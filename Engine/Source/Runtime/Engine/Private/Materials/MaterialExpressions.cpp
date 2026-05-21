@@ -7323,8 +7323,9 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 			{
 				if (BlendCallers[0]->MaterialFunction)
 				{
-					BlendCallers[0]->FunctionInputs[0].Input.Connect(0, LayerCallers[0]);
-					BlendCallers[0]->FunctionInputs[1].Input.Connect(0, LayerCallers[1]);
+					FBlendCallerMAInputs Slots = ResolveBlendCallerMAInputs(BlendCallers[0]);
+					if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, LayerCallers[0]); }
+					if (Slots.Top) { Slots.Top->Input.Connect(0, LayerCallers[1]); }
 				}
 
 				for (int32 LayerIndex = 2; LayerIndex < NumActiveLayerCallers; ++LayerIndex)
@@ -7335,8 +7336,9 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 						UMaterialExpressionMaterialFunctionCall* BlendInput = BlendCallers[LayerIndex - 2];
 						BlendInput = BlendInput->MaterialFunction ? BlendInput : ToRawPtr(LayerCallers[LayerIndex - 1]);
 
-						BlendCallers[LayerIndex - 1]->FunctionInputs[0].Input.Connect(0, BlendInput);
-						BlendCallers[LayerIndex - 1]->FunctionInputs[1].Input.Connect(0, LayerCallers[LayerIndex]);
+						FBlendCallerMAInputs Slots = ResolveBlendCallerMAInputs(BlendCallers[LayerIndex - 1]);
+						if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, BlendInput); }
+						if (Slots.Top) { Slots.Top->Input.Connect(0, LayerCallers[LayerIndex]); }
 					}
 				}
 			}
@@ -7377,6 +7379,63 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 	{
 		UE_LOGF(LogMaterial, Warning, "%ls", ErrorMsg);
 	}
+}
+
+UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend)
+{
+	FBlendCallerMAInputs Result;
+	if (!Blend)
+	{
+		return Result;
+	}
+
+	// Pass 1: explicit BlendInputRelevance tags.
+	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	{
+		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		{
+			continue;
+		}
+		EBlendInputRelevance const Rel = Input.ExpressionInput->BlendInputRelevance;
+		if (!Result.Bottom && Rel == EBlendInputRelevance::Bottom)
+		{
+			Result.Bottom = &Input;
+		}
+		else if (!Result.Top && Rel == EBlendInputRelevance::Top)
+		{
+			Result.Top = &Input;
+		}
+	}
+
+	if (Result.Bottom && Result.Top)
+	{
+		return Result;
+	}
+
+	// Pass 2: positional fallback over MA-typed inputs with General relevance.
+	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	{
+		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		{
+			continue;
+		}
+		EBlendInputRelevance const Rel = Input.ExpressionInput->BlendInputRelevance;
+		if (Rel == EBlendInputRelevance::Bottom || Rel == EBlendInputRelevance::Top)
+		{
+			continue;
+		}
+		if (!Result.Bottom)
+		{
+			Result.Bottom = &Input;
+		}
+		else if (!Result.Top)
+		{
+			Result.Top = &Input;
+			return Result;
+		}
+	}
+
+	return Result;
 }
 
 bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors)

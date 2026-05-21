@@ -640,35 +640,9 @@ void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 			for (int32 BlendIndex = 0; BlendIndex < NumActiveBlendCallers; BlendIndex++)
 			{
 				TObjectPtr<UMaterialExpressionMaterialFunctionCall> Blend = BlendCallers[BlendIndex];
-				bool bBottomSet = false;
-				bool bTopSet = false;
-				for (FFunctionExpressionInput& ThisInput : Blend->FunctionInputs)
-				{
-					/**
-					* For now we only want to connect MA types, and we restrict the number we accept in the entries
-					* as we can't account for name matching with the required blend inputs (hence the EBlendInputRelevance setting).
-					* However this will allow us to assign other input/output matching types at a later stage.
-					*/
-					if (ThisInput.ExpressionInput && ThisInput.ExpressionInput->InputType == FunctionInput_MaterialAttributes)
-					{
-						if (!bBottomSet && ThisInput.ExpressionInput->BlendInputRelevance == EBlendInputRelevance::Bottom)
-						{
-							ThisInput.Input.Connect(0, Bottom);
-							bBottomSet = true;
-						}
-
-						if (!bTopSet && ThisInput.ExpressionInput->BlendInputRelevance == EBlendInputRelevance::Top)
-						{
-							ThisInput.Input.Connect(0, Top);
-							bTopSet = true;
-						}
-					}
-
-					if (bBottomSet && bTopSet)
-					{
-						break;
-					}
-				}
+				FBlendCallerMAInputs Slots = ResolveBlendCallerMAInputs(Blend);
+				if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, Bottom); }
+				if (Slots.Top) { Slots.Top->Input.Connect(0, Top); }
 
 				if (++CurrentLayerIndex < NumActiveLayerCallers)
 				{

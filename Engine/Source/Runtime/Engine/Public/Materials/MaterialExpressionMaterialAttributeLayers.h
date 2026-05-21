@@ -12,6 +12,7 @@
 class FMaterialCompiler;
 class UMaterialFunctionInterface;
 class UMaterialExpressionMaterialFunctionCall;
+struct FFunctionExpressionInput;
 struct FMaterialParameterInfo;
 
 /**
@@ -105,6 +106,15 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
 	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
 	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
+
+	struct FBlendCallerMAInputs
+	{
+		FFunctionExpressionInput* Bottom = nullptr;
+		FFunctionExpressionInput* Top    = nullptr;
+	};
+
+	// Resolve the MaterialAttributes slots in a blend caller's FunctionInputs that should receive the Bottom and Top expressions. 
+	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

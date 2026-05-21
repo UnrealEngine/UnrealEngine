@@ -460,8 +460,9 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		UMaterialExpressionMaterialFunctionCall* Blend0 = State->BlendCallers[0].Get();
 		if (Blend0->MaterialFunction)
 		{
-			Blend0->FunctionInputs[0].Input.Connect(0, State->LayerCallers[0].Get());
-			Blend0->FunctionInputs[1].Input.Connect(0, State->LayerCallers[1].Get());
+			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(Blend0);
+			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, State->LayerCallers[0].Get()); }
+			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[1].Get()); }
 		}
 
 		for (int32 LayerIndex = 2; LayerIndex < NumLocalActiveLayerCallers; ++LayerIndex)
@@ -476,8 +477,9 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 			UMaterialExpressionMaterialFunctionCall* PrevBlend = State->BlendCallers[LayerIndex - 2].Get();
 			UMaterialExpressionMaterialFunctionCall* BlendInput = PrevBlend->MaterialFunction ? PrevBlend : State->LayerCallers[LayerIndex - 1].Get();
 
-			CurrentBlend->FunctionInputs[0].Input.Connect(0, BlendInput);
-			CurrentBlend->FunctionInputs[1].Input.Connect(0, State->LayerCallers[LayerIndex].Get());
+			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(CurrentBlend);
+			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, BlendInput); }
+			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[LayerIndex].Get()); }
 		}
 	}
 
