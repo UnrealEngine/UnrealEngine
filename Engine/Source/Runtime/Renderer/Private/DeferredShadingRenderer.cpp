@@ -1832,6 +1832,19 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_Render, FColor::Emerald);
 
+	for (FViewInfo& View : Views)
+	{
+		if (View.ViewState != nullptr)
+		{
+			if (View.ViewState->Scene == nullptr)
+			{
+				// link view state to the scene
+				View.ViewState->Scene = Scene;
+				Scene->ViewStates.Add(View.ViewState);
+			}
+		}
+	}
+
 	{
 		FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
 
@@ -2020,19 +2033,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
-			for (FViewInfo& View : Views)
-			{
-				if (View.ViewState != nullptr)
-				{
-					if (View.ViewState->Scene == nullptr)
-					{
-						// link view state to the scene
-						View.ViewState->Scene = Scene;
-						Scene->ViewStates.Add(View.ViewState);
-					}
-				}
-			}
-
 			InitViewTaskDatas.RayTracingGatherInstances = RayTracing::CreateGatherInstancesTaskData(Allocator, *Scene, Views.Num());
 
 			for (FViewInfo& View : Views)
