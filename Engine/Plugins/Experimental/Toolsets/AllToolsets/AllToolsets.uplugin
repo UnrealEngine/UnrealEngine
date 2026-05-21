@@ -75,6 +75,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SemanticSearchToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "SlateInspectorToolset",
 			"Enabled": true
 		},
