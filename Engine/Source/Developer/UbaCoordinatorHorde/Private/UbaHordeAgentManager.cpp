@@ -593,10 +593,19 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		UbaAgentArgs.Finalize();
 
+		const char* const* EnvVars = nullptr;
+		int EnvVarsCount = 0;
+
 		// If the machine does not run Windows, enable the compatibility layer Wine to run UbaAgent.exe on POSIX systems
 		#if PLATFORM_WINDOWS
 		const bool bRunsWindowsOS = Agent->GetMachineInfo().bRunsWindowOS;
 		const bool bUseWine = !bRunsWindowsOS;
+		constexpr const char* WineEnvVars[] = { "WINEDLLOVERRIDES=icuuc=n" };
+		if (bUseWine)
+		{
+			EnvVars = WineEnvVars;
+			EnvVarsCount = 1;
+		}
 		#else
 		const bool bUseWine = false;
 		#endif
@@ -606,7 +615,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			return;
 		}
 
-		Agent->Execute(AppName, UbaAgentArgs.Get().GetData(), (size_t)UbaAgentArgs.Get().Num(), nullptr, nullptr, 0, bUseWine);
+		Agent->Execute(AppName, UbaAgentArgs.Get().GetData(), (size_t)UbaAgentArgs.Get().Num(), nullptr, EnvVars, EnvVarsCount, bUseWine);
 
 		// Log remote execution
 		FString UbaAgentCmdArgs = ANSI_TO_TCHAR(AppName);
