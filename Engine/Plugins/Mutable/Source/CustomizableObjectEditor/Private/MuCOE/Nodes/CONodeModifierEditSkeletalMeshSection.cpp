@@ -24,8 +24,6 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCONodeModifierEditSkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	
 	const int32 NumImages = GetNumParameters(EMaterialParameterType::Texture);
 	for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 	{
@@ -34,20 +32,22 @@ void UCONodeModifierEditSkeletalMeshSection::AllocateDefaultPins(UCustomizableOb
 			PinEditImageData->ImageParamId = GetParameterId(EMaterialParameterType::Texture, ImageIndex);
 			
 			const FName ImageName = GetParameterName(EMaterialParameterType::Texture, ImageIndex);
-			UEdGraphPin* PinImage = CustomCreatePin(EGPD_Input, Schema->PC_Texture, ImageName, FText::FromName(ImageName), PinEditImageData);
+			UEdGraphPin* PinImage = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, ImageName, FText::FromName(ImageName), PinEditImageData);
 			PinImage->bHidden = true;
 
 			PinsParameterMap.Add(PinEditImageData->ImageParamId, FEdGraphPinReference(PinImage));
 
 			FString PinMaskName = ImageName.ToString() + FString(TEXT(" Mask"));
-			UEdGraphPin* PinMask = CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinMaskName, FText::FromString(PinMaskName));
+			UEdGraphPin* PinMask = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, *PinMaskName, FText::FromString(PinMaskName));
 			PinMask->bHidden = true;
 			
 			PinEditImageData->PinMask = FEdGraphPinReference(PinMask);
 		}
 	}
+	
+	Super::AllocateDefaultPins(RemapPins);
 
-	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 }
 
 
