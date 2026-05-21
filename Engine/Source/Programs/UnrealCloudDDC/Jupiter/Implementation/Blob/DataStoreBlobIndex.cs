@@ -94,22 +94,25 @@ namespace Jupiter.Implementation.Blob
 			return [];
 		}
 
-		public async Task AddBlobReferencesAsync(NamespaceId ns, BlobId blob, BlobId blobThatReferences, CancellationToken cancellationToken = default)
+		public Task AddBlobReferencesAsync(NamespaceId ns, BlobId blob, BlobId blobThatReferences, CancellationToken cancellationToken = default)
 		{
-			throw new System.NotImplementedException();
+			// data stores does not track blob references
+			return Task.CompletedTask;
 		}
 
-		public async Task AddBlobToBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobId, long blobSize, CancellationToken cancellationToken = default)
+		public Task AddBlobToBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobId, long blobSize, CancellationToken cancellationToken = default)
 		{
-			throw new System.NotImplementedException();
+			// data stores does not track bucket information
+			return Task.CompletedTask;
 		}
 
-		public async Task RemoveBlobFromBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, List<BlobId> blobIds, CancellationToken cancellationToken = default)
+		public Task RemoveBlobFromBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, List<BlobId> blobIds, CancellationToken cancellationToken = default)
 		{
-			throw new System.NotImplementedException();
+			// data stores does not track bucket information
+			return Task.CompletedTask;
 		}
 
-		public async Task<BucketStats> CalculateBucketStatisticsAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
+		public Task<BucketStats> CalculateBucketStatisticsAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
 		{
 			throw new System.NotImplementedException();
 		}
