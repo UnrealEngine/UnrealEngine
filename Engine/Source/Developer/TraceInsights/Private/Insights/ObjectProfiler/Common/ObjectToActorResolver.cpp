@@ -416,9 +416,12 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		RootPackage.ToSoftObjectPath(),
 		NumTargetPackages);
 
-	FScopedSlowTask SlowTask(0.0f, NSLOCTEXT("ObjectToActorResolver", "BuildPackageDependencyMap_SlowTask", "Collecting package dependency information"));
-	constexpr bool bShowCancelButton = true;
-	SlowTask.MakeDialog(bShowCancelButton);
+	FScopedSlowTask ParentTask(2.0f);
+	ParentTask.MakeDialog(/*bShowCancelButton=*/true);
+
+	ParentTask.EnterProgressFrame(1.0f, NSLOCTEXT("ObjectToActorResolver", "BuildPackageDependencyMap_SlowTask", "Collecting package dependency information"));
+	TOptional<FScopedSlowTask> SlowTask;
+	SlowTask.Emplace(0.0f);
 
 	// Initialize with root package
 	{
@@ -436,7 +439,7 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			.TargetHitMask = {},
 			});
 		CurrentPath.Add(RootAssetIdentifier);
-		SlowTask.TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
+		SlowTask->TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
 	}
 
 	RootWorld = RootPackage.Get();
@@ -478,7 +481,7 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		}
 
 		// If there are no more children/dependencies to process:
-		if (Frame.CurrIndex >= Frame.EndIndex || SlowTask.ShouldCancel())
+		if (Frame.CurrIndex >= Frame.EndIndex || SlowTask->ShouldCancel())
 		{
 			VisitedNodes.Add(Frame.AssetId, Frame.bHit ? FindOrCreateHitMaskIndex(Frame.TargetHitMask) : INDEX_NONE);
 			if (Frame.bHit && Stack.Num() > 1)
@@ -494,8 +497,8 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			continue;
 		}
 
-		SlowTask.CompletedWork += 1.0f;
-		SlowTask.TickProgress();
+		SlowTask->CompletedWork += 1.0f;
+		SlowTask->TickProgress();
 		const FAssetIdentifier& Node = Dependencies[Frame.CurrIndex++];
 		const uint32 NodeHash = GetTypeHash(Node);
 
@@ -559,8 +562,12 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			.TargetHitMask = {},
 			});
 		CurrentPath.Add(Node);
-		SlowTask.TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
+		SlowTask->TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
 	}
+
+	SlowTask.Reset();
+
+	ParentTask.EnterProgressFrame(1.0f, NSLOCTEXT("ObjectToActorResolver", "SearchingReferenceChains_SlowTask", "Searching for reference chains"));
 
 	// Perform batched internal actor search for targets without actors found during DFS
 	TSet<int32> TargetIndicesNeedingSearch;
@@ -572,19 +579,28 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		}
 	}
 
-	if (GPerformInternalActorSearch && !TargetIndicesNeedingSearch.IsEmpty())
-	{
-		UE_LOGFMT(LogObjectToActorResolver, Verbose,
-			"Performing internal actor search for {NumTargets} target(s) without external actors",
-			TargetIndicesNeedingSearch.Num());
-
-		PerformBatchedReferenceChainSearch(TargetIndicesNeedingSearch);
-	}
-	else if (!GPerformInternalActorSearch && !TargetIndicesNeedingSearch.IsEmpty())
+	if (ParentTask.ShouldCancel())
 	{
 		UE_LOGFMT(LogObjectToActorResolver, Log,
-			"Skipping internal actor search for {NumTargets} target(s) (disabled by GPerformInternalActorSearch)",
+			"Skipping internal actor search for {NumTargets} target(s) (cancelled by user)",
 			TargetIndicesNeedingSearch.Num());
+	}
+	else if (!TargetIndicesNeedingSearch.IsEmpty())
+	{
+		if (GPerformInternalActorSearch)
+		{
+			UE_LOGFMT(LogObjectToActorResolver, Verbose,
+				"Performing internal actor search for {NumTargets} target(s) without external actors",
+				TargetIndicesNeedingSearch.Num());
+
+			PerformBatchedReferenceChainSearch(TargetIndicesNeedingSearch);
+		}
+		else
+		{
+			UE_LOGFMT(LogObjectToActorResolver, Log,
+				"Skipping internal actor search for {NumTargets} target(s) (disabled by GPerformInternalActorSearch)",
+				TargetIndicesNeedingSearch.Num());
+		}
 	}
 
 	TMap<FName, TSet<FActorInfo>> PackageToActorInfos;
