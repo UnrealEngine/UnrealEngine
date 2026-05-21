@@ -53,6 +53,15 @@ void UMetaHumanInstance::Assemble(
 		return;
 	}
 
+	// References to missing items are not removed here, because during editing items may be 
+	// temporarily removed from a Collection and we don't want to permanently remove them from the 
+	// Instance when it's assembled.
+	//
+	// Note that the call to PropagateVirtualSlotSelections below ensures that references to 
+	// missing items don't reach the pipeline, so pipelines still don't have to deal with slot 
+	// selections referencing missing items.
+	ValidateAndSanitizeSlotSelections(/*bShouldRemoveMissingItemSelections*/ false);
+
 	// All selections are propagated to real slots, so the pipeline doesn't have to deal with any
 	// virtual slots.
 	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = Collection->PropagateVirtualSlotSelections(SlotSelections);
@@ -1061,6 +1070,13 @@ void UMetaHumanInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 
 	RemoveStaleOverriddenInstanceParameters();
+	
+	// Clear out missing items on save, so that users can clear missing items by re-saving an 
+	// Instance.
+	//
+	// Saving is generally understood to clear out references to missing assets in other asset 
+	// types as well, so this fits the existing engine workflow.
+	ValidateAndSanitizeSlotSelections(/*bShouldRemoveMissingItemSelections*/ true);
 
 	// This flag is only set when this Instance was loaded from a cooked package. 
 	// 
@@ -1119,6 +1135,83 @@ void UMetaHumanInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanInstance, ShouldCookAsAssembled))
 	{
 		RefreshWillCookAsAssembled();
+	}
+}
+
+void UMetaHumanInstance::ValidateAndSanitizeSlotSelections(bool bShouldRemoveMissingItemSelections)
+{
+	for (int32 Index = SlotSelections.Num() - 1; Index >= 0; Index--)
+	{
+		const FMetaHumanPipelineSlotSelectionData& Candidate = SlotSelections[Index];
+
+		// If this selection is identical to an earlier one, remove it
+		{
+			bool bIsDuplicate = false;
+			for (int32 EarlierIndex = 0; EarlierIndex < Index; EarlierIndex++)
+			{
+				if (SlotSelections[EarlierIndex].Selection == Candidate.Selection)
+				{
+					bIsDuplicate = true;
+					break;
+				}
+			}
+
+			if (bIsDuplicate)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+					"Removing duplicate slot selection from Instance {Instance}: ParentItemPath={ParentItemPath} SlotName={SlotName} SelectedItem={SelectedItem}",
+					GetPathName(),
+					Candidate.Selection.ParentItemPath.ToDebugString(),
+					Candidate.Selection.SlotName.ToString(),
+					Candidate.Selection.SelectedItem.ToDebugString());
+
+				SlotSelections.RemoveAt(Index);
+				continue;
+			}
+		}
+
+		if (Collection)
+		{
+			const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+			FMetaHumanCharacterPaletteItem Item;
+			const FMetaHumanPaletteItemPath SelectedItemPath = Candidate.Selection.GetSelectedItemPath();
+			if (!Collection->TryResolveItem(SelectedItemPath, ContainingPalette, Item))
+			{
+				if (bShouldRemoveMissingItemSelections)
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+						"Removing slot selection with missing item from Instance {Instance}. SelectedItem={SelectedItem} is missing from Collection {Collection}.",
+						GetPathName(),
+						Candidate.Selection.SelectedItem.ToDebugString(),
+						Collection->GetPathName());
+
+					SlotSelections.RemoveAt(Index);
+				}
+				else
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+						"Instance {Instance} references item {SelectedItem}, which is missing from Collection {Collection}.",
+						GetPathName(),
+						Candidate.Selection.SelectedItem.ToDebugString(),
+						Collection->GetPathName());
+				}
+				
+				continue;
+			}
+
+			if (Item.SlotName != Candidate.Selection.SlotName)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+					"Removing slot selection from Instance {Instance} with mismatched slot name. SelectedItem={SelectedItem} is authored for slot {AuthoredSlot} but the selection targets slot {SelectionSlot}.",
+					GetPathName(),
+					Candidate.Selection.SelectedItem.ToDebugString(),
+					Item.SlotName.ToString(),
+					Candidate.Selection.SlotName.ToString());
+
+				SlotSelections.RemoveAt(Index);
+				continue;
+			}
+		}
 	}
 }
 
@@ -1226,7 +1319,9 @@ void UMetaHumanInstance::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Remove slot selections and instance parameter values for items no longer in the Collection
 	RemoveStaleOverriddenInstanceParameters();
+	ValidateAndSanitizeSlotSelections(/*bShouldRemoveMissingItemSelections*/ true);
 
 	RefreshWillCookAsAssembled();
 #endif
