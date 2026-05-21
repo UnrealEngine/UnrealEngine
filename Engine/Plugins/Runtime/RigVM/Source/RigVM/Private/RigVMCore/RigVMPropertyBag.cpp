@@ -412,12 +412,13 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 
 EPropertyBagAlterationResult FRigVMPropertyBag::RemovePropertyByName(const FName& InPropertyName)
 {
-	EPropertyBagAlterationResult Result = Super::RemovePropertyByName(InPropertyName);
+	const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(InPropertyName);
+	const EPropertyBagAlterationResult Result = Super::RemovePropertyByName(SanitizedName);
 	if (Result == EPropertyBagAlterationResult::Success)
 	{
 		Refresh();
 	}
-	
+
 	return Result;
 }
 
