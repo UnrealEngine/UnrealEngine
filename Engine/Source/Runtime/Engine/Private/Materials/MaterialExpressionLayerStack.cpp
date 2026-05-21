@@ -62,6 +62,7 @@ void UMaterialExpressionLayerStack::PostLoad()
 	bAreAvailableLayersValid = false;
 	ResolveLayerInputs();
 	GetSharedAvailableFunctionsCache();
+	EnsureAvailableFunctionsValid();
 #endif
 	Super::PostLoad();
 }
@@ -86,7 +87,7 @@ TArray<FSoftObjectPath> UMaterialExpressionLayerStack::GetPathsFromAvailableFunc
 		}
 
 		/**
-		* We always map the base function to ensure all functions and instances in the vertical can be referenced regardless of heirarchy
+		* We always map the base function to ensure all functions and instances in the vertical can be referenced regardless of hierarchy
 		* This should be handled by the existing code which manages the available layers/blends list but no harm in ensuring this
 		* is the only info we pass to the UI for asset management.
 		*/
@@ -382,67 +383,80 @@ bool UMaterialExpressionLayerStack::ValidateFunctionForBlendUsage(FMaterialCompi
 	return true;
 }
 
-bool UMaterialExpressionLayerStack::ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors)
+void UMaterialExpressionLayerStack::EnsureAvailableFunctionsValid(FMaterialCompiler* Compiler)
 {
-	bool bIsValid = true;
-
-	if (!bAreAvailableLayersValid)
+	if (bAreAvailableLayersValid)
 	{
-		//Helper function for retrieving per layer inputs.
-		auto ValidateAvailableFunctions = [Compiler](TSet<TObjectPtr<UMaterialFunctionInterface>>& AvailableFunctions, bool& bIsValid, const bool bIsBlendArray) -> void
+		return;
+	}
+
+	bool bIsValid = true;
+	auto ValidateAvailableFunctions = [Compiler](TSet<TObjectPtr<UMaterialFunctionInterface>>& AvailableFunctions, bool& bIsValid, const bool bIsBlendArray) -> void
+		{
+			for (TObjectPtr<UMaterialFunctionInterface>& Function : AvailableFunctions)
 			{
-				for (TObjectPtr<UMaterialFunctionInterface>& Function : AvailableFunctions)
+				if (Function)
 				{
-					if (Function)
+					UMaterialFunctionInterface* BaseFunction = ExtractParentFunctionFromInstance(Compiler, Function);
+					bool bRequiresValidation = false;
+					if (BaseFunction == Function)
 					{
-						UMaterialFunctionInterface* BaseFunction = ExtractParentFunctionFromInstance(Compiler, Function);
-						bool bRequiresValidation = false;
-						if (BaseFunction == Function)
+						bRequiresValidation = true;
+					}
+					else
+					{
+						/**
+						* The validation process involves resolving the parent to ensure any function instance can be used
+						* so to save having to check each entry in the available list constantly, we only want parents in the available layers.
+						* This way once we have the parent of an actually used layer, we can speed up the comparison.
+						*
+						* Additionally, we need to ensure we aren't duplicating existing entries.
+						*/
+						const FString FunctionType = bIsBlendArray ? "blends" : "layers";
+						if (AvailableFunctions.Contains(BaseFunction))
 						{
-							bRequiresValidation = true;
+							UE_LOGF(LogMaterial, Warning, "%ls not appended because available %ls already contain the base (%ls).", *Function->GetName(), *FunctionType, *BaseFunction->GetName());
+							Function = nullptr;
 						}
 						else
 						{
-							/**
-							* The validation process involves resolving the parent to ensure any function instance can be used
-							* so to save having to check each entry in the available list constantly, we only want parents in the available layers.
-							* This way once we have the parent of an actually used layer, we can speed up the comparison.
-							*
-							* Additionally, we need to ensure we aren't duplicating existing entries.
-							*/
-							const FString FunctionType = bIsBlendArray ? "blends" : "layers";
-							if (AvailableFunctions.Contains(BaseFunction))
-							{
-								UE_LOGF(LogMaterial, Warning, "%ls not appended because available %ls already contain the base (%ls).", *Function->GetName(), *FunctionType, *BaseFunction->GetName());
-								Function = nullptr;
-							}
-							else
-							{
-								UE_LOGF(LogMaterial, Warning, "Resolving base (%ls) of %ls for the available %ls list.", *BaseFunction->GetName(), *Function->GetName(), *FunctionType);
-								Function = BaseFunction;
-								bRequiresValidation = true;
-							}
-						}
-
-						if (bRequiresValidation)
-						{
-							bIsValid = bIsBlendArray ? ValidateFunctionForBlendUsage(Compiler, BaseFunction, true) : ValidateFunctionForLayerUsage(Compiler, BaseFunction, true);
+							UE_LOGF(LogMaterial, Warning, "Resolving base (%ls) of %ls for the available %ls list.", *BaseFunction->GetName(), *Function->GetName(), *FunctionType);
+							Function = BaseFunction;
+							bRequiresValidation = true;
 						}
 					}
-				}
-			};
-		ValidateAvailableFunctions(AvailableLayers, bIsValid, false);
-		ValidateAvailableFunctions(AvailableBlends, bIsValid, true);
-		bAreAvailableLayersValid = bIsValid;
 
-		if (!bIsValid)
+					if (bRequiresValidation)
+					{
+						bIsValid = bIsBlendArray ? ValidateFunctionForBlendUsage(Compiler, BaseFunction, true) : ValidateFunctionForLayerUsage(Compiler, BaseFunction, true);
+					}
+				}
+			}
+		};
+	ValidateAvailableFunctions(AvailableLayers, bIsValid, false);
+	ValidateAvailableFunctions(AvailableBlends, bIsValid, true);
+	bAreAvailableLayersValid = bIsValid;
+
+	if (!bIsValid)
+	{
+		LogError(Compiler, TEXT("LayerStack Available Layers/Blends contain invalid functions."));
+	}
+}
+
+bool UMaterialExpressionLayerStack::ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const
+{
+	if (!bAreAvailableLayersValid)
+	{
+		if (bReportErrors)
 		{
 			LogError(Compiler, TEXT("LayerStack Available Layers/Blends contain invalid functions."));
-			return false;
 		}
+		return false;
 	}
 
-	for (FMaterialLayerInput& LayerInput : LayerInputs)
+	bool bIsValid = true;
+
+	for (FMaterialLayerInput const& LayerInput : LayerInputs)
 	{
 		if (!LayerInput.IsConnected())
 		{
@@ -461,7 +475,7 @@ bool UMaterialExpressionLayerStack::ValidateLayerConfiguration(FMaterialCompiler
 	* Despite available layers / blends having their validation cached, we still have to then validate the utilised blends / layers.
 	* Fortunately the cached available functions allows us to just ensure they are present in the existing list to reduce check logic required.
 	*/
-	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
+	TArray<UMaterialFunctionInterface*> const& Layers = InLayers.Layers;
 	int32 NumActiveLayers = 0;
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
@@ -481,7 +495,7 @@ bool UMaterialExpressionLayerStack::ValidateLayerConfiguration(FMaterialCompiler
 		}
 	}
 
-	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
+	TArray<UMaterialFunctionInterface*> const& Blends = InLayers.Blends;
 	int32 NumActiveBlends = 0;
 	for (int32 BlendIndex = 0; BlendIndex < Blends.Num(); ++BlendIndex)
 	{
@@ -532,7 +546,8 @@ void UMaterialExpressionLayerStack::CacheLayerInputs()
 
 void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 {
-	if (ValidateLayerConfiguration(nullptr, bReportErrors))
+	FMaterialLayersFunctions const& ActiveLayers = ParamLayers ? *ParamLayers : DefaultLayers;
+	if (ValidateLayerConfiguration(ActiveLayers, nullptr, bReportErrors))
 	{
 		// Reset graph connectivity
 		bIsLayerGraphBuilt = false;
@@ -730,6 +745,7 @@ void UMaterialExpressionLayerStack::PostEditChangeProperty(FPropertyChangedEvent
 			//If we change the available layers/blends sets, the validation of their usage needs to be re-evaluated.
 			bAreAvailableLayersValid = false;
 			ResolveLayerInputs();
+			EnsureAvailableFunctionsValid();
 		}
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);

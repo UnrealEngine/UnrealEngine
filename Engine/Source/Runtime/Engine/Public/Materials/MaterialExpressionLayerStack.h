@@ -58,7 +58,7 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 	//~ End UMaterialExpression Interface
 
 	//~ Begin UMaterialExpressionMaterialAttributeLayers Interface
-	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors) override;
+	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const override;
 	ENGINE_API virtual void RebuildLayerGraph(bool bReportErrors);
 	//~ End UMaterialExpressionMaterialAttributeLayers Interface
 
@@ -85,6 +85,11 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 private:
 	TSharedPtr<FMaterialLayerStackFunctionsCache> SharedCache;
 	bool bAreAvailableLayersValid = false;
+
+#if WITH_EDITOR
+	// Must run on change and before translation calls ValidateLayerConfiguration().
+	void EnsureAvailableFunctionsValid(FMaterialCompiler* Compiler = nullptr);
+#endif
 
 	static TArray<FSoftObjectPath> GetPathsFromAvailableFunctions(TSet<TObjectPtr<UMaterialFunctionInterface>>& InFunctions);
 };

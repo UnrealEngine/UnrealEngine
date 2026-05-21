@@ -104,7 +104,7 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
 	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
 	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
-	bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
+	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
