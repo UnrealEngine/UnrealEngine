@@ -522,14 +522,6 @@ public:
 
 FUsdInfoCache::FUsdInfoCache()
 {
-	// Make sure the UnrealUSDWrapper module is loaded first since FUsdInfoCacheImpl will call UnrealUSDWrapper::GetNativeFileFormats
-	const FName ModuleName = TEXT("UnrealUSDWrapper");
-	FModuleManager& Manager = FModuleManager::Get();
-	if (!Manager.IsModuleLoaded(ModuleName))
-	{
-		Manager.LoadModule(ModuleName);
-	}
-
 	Impl = MakeUnique<FUsdInfoCacheImpl>();
 }
 

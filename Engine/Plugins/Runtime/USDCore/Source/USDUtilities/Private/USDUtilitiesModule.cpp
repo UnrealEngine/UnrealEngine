@@ -129,6 +129,14 @@ public:
 		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));
 		MessageLogModule.RegisterLogListing(TEXT("USD"), NSLOCTEXT("USDUtilitiesModule", "USDLogListing", "USD"), InitOptions);
 #endif	  // WITH_EDITOR
+
+		// Make sure the UnrealUSDWrapper module is loaded first since FUsdInfoCacheImpl will call UnrealUSDWrapper::GetNativeFileFormats
+		const FName ModuleName = TEXT("UnrealUSDWrapper");
+		FModuleManager& Manager = FModuleManager::Get();
+		if (!Manager.IsModuleLoaded(ModuleName))
+		{
+			Manager.LoadModule(ModuleName);
+		}
 	}
 
 	virtual void ShutdownModule() override
