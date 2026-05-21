@@ -1811,10 +1811,11 @@ FString FReferenceChainSearch::GetRootPath(TFunctionRef<bool(FCallbackParams& Pa
 	{
 		if (TargetObject)
 		{
-			FGCObjectInfo ObjectInfo(TargetObject);
+			// Construct a partial FGCObjectInfo so we can call GetObjectFlags on it
+			FString ObjectFlagsDescription = GetObjectFlags(FGCObjectInfo(TargetObject));
 			return FString::Printf(TEXT("%s%s is not currently reachable."),
-				*GetObjectFlags(ObjectInfo),
-				*ObjectInfo.GetFullName()
+				*ObjectFlagsDescription,
+				*TargetObject->GetFullName()
 			);
 		}
 		else
