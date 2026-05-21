@@ -2182,6 +2182,7 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 	// make a new copy of working data so we don't affect the published object
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	WorkingSoundWaveData = MakeShared<FSoundWaveData>(*this);
+	Proxy->Publish(WorkingSoundWaveData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 #if WITH_EDITOR
@@ -4278,12 +4279,22 @@ void USoundWave::RemovePlayingSource(const FSoundWaveClientPtr& Source)
 
 void USoundWave::UpdatePlatformData()
 {
-	if (IsStreaming(nullptr) && FApp::CanEverRenderAudio())
+	if (!FApp::CanEverRenderAudio())
 	{
+		return;
+	}
+
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-		Proxy->Publish(WorkingSoundWaveData);
+	// Publish to the proxy for both streaming and inline waves: FSoundWaveProxy
+	// is the public handle on the latest WorkingSoundWaveData, and callers of
+	// GetSoundWaveDataRef() expect fresh metadata after a mutation. Gating this
+	// on IsStreaming() left inline (ForceInline) waves with a stale, default-
+	// constructed FSoundWaveData.
+	Proxy->Publish(WorkingSoundWaveData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
+	if (IsStreaming(nullptr))
+	{
 #if WITH_EDITORONLY_DATA
 		// Recache platform data if the source has changed.
 		CachePlatformData(true /* bAsyncCache */);
