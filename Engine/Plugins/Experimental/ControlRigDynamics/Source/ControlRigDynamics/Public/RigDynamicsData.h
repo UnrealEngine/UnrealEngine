@@ -117,15 +117,17 @@ struct FRigDynamicsShapeCollection
 UENUM()
 enum class ERigDynamicsSimulationSpace : uint8
 {
-	// Simulate in world space. Moving the skeletal mesh will generate velocity changes
+	/** Simulate in world space. Moving the skeletal mesh will generate velocity changes */
 	World,
-	// Simulate in component space. Moving the entire skeletal mesh will have no effect on velocities 
-	// unless this is explicitly enabled in the simulation space settings
+	/** 
+	* Simulate in component space. Moving the entire skeletal mesh will have no effect on velocities 
+	* unless this is explicitly enabled in the simulation space settings */
 	Component,
-	// Simulate in the space of the specified reference bone. Moving the entire skeletal mesh and/or
-	// the bone will have no effect on velocities unless this is explicitly enabled in the simulation
-	// space settings.
-	ReferenceBone
+	/**
+	* Simulate in the space of the specified bone. Moving the entire skeletal mesh and/or the Bone
+	* will have no effect on velocities unless this is explicitly enabled in the simulation space settings.
+	*/
+	SpaceBone,
 };
 
 //======================================================================================================================
@@ -135,17 +137,12 @@ struct FRigDynamicsSolverSettings
 {
 	GENERATED_BODY()
 
-	// The space in which the simulation runs. Choosing Component or ReferenceBone localizes the
-	// simulation to that frame, so the rig can move/rotate through the world without generating
-	// stray velocities on the simulated particles. See ERigDynamicsSimulationSpace.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigDynamicsSimulationSpace SimulationSpace = ERigDynamicsSimulationSpace::Component;
 
-	// The bone to use for the simulation space (only relevant if SimulationSpace is set to
-	// ReferenceBone). If the key is invalid (e.g. None or an unresolved name), the solver falls
-	// back to Component space rather than failing.
+	// The bone to use for the simulation space (only relevant if SimulationSpace is set to SpaceBone)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
-	FRigElementKey ReferenceBone = FRigElementKey(TEXT(""), ERigElementType::Bone);
+	FRigElementKey SpaceBone = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Gravity in world space. This can be scaled by each particle.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
@@ -176,33 +173,33 @@ struct FRigDynamicsSolverSettings
 	// between particles. If there is no branching, then this will result in the final bones
 	// matching the simulated particles (depending on the skeletal bone constraints being
 	// fulfilled). However, when there is branching, there can be some deviation.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ReadbackSettings)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	bool bReadBoneOrientations = true;
 
 	// If true the bone positions (translation) will be updated based on the particles. This will
 	// introduce stretching etc in the skeleton that is not there in the original animation, but it
 	// should result in better matching of the simulation and the bone positions.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ReadbackSettings)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	bool bReadBonePositions = false;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ReadbackSettings, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
 	bool bResetFromPosition = false;
 
 	// If any object in the simulation exceeds this distance from the simulation origin, we will
 	// reset the pose and velocity of all objects in the simulation. This is to detect problems/explosions.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition", Units = "Centimeters"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition", Units = "Centimeters"))
 	float PositionThresholdForReset = 10000.0f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
 	bool bResetFromKinematicSpeed = false;
 
 	// If any kinematic object in the simulation exceeds this speed, we will reset the pose and velocities of
 	// all objects in the simulation. This is to detect problems - for example if the target
 	// animation has teleports/jumps etc.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed", Units = "CentimetersPerSecond"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed", Units = "CentimetersPerSecond"))
 	float KinematicSpeedThresholdForReset = 10000.0f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
 	bool bResetFromEvaluationInterval = false;
 
 	// If the time between successive solver evaluations (measured via the rig's absolute time)
@@ -210,7 +207,7 @@ struct FRigDynamicsSolverSettings
 	// of all objects in the simulation are reset. This detects cases where evaluation was genuinely
 	// skipped - e.g. the rig stopped being ticked, or the editor was paused, without triggering
 	// just because the frame's delta time was rather large.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ResetSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromEvaluationInterval", Units = "Seconds"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromEvaluationInterval", Units = "Seconds"))
 	float EvaluationIntervalThresholdForReset = 0.1f;
 };
 
@@ -223,52 +220,39 @@ struct FRigDynamicsSimulationDragSettings
 {
 	GENERATED_BODY()
 
-	// How much of the particle's damping is applied with the simulation frame's linear velocity. 0
-	// means the sim-space linear motion does not affect damping/drag. 1 means particles are pulled
-	// towards the space movement and the ExternalVelocity.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float LinearDampingMultiplier = 1.0f;
-
-	// How much of the particle's damping is applied with the simulation frame's angular velocity. 0
-	// means the sim-space angular motion does not affect damping/drag. 1 means particles are pulled
-	// towards the space movement and the ExternalVelocity.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float AngularDampingMultiplier = 1.0f;
-
 	// Extra air/ether damping added to every dynamic particle's own Damping value. Use this when
 	// you want the wind (ExternalLinearVelocity, turbulence) to push every particle in the
 	// simulation, including ones that were authored with a per-particle Damping of zero. 0 disables
-	// it (only the per-particle Damping matters). Higher values make every particle damp toward the
+	// it (only the per-particle Damping matters); higher values make every particle damp toward the
 	// air/ether more aggressively. Like the per-particle Damping, this is scaled by the particle's
-	// bScaleDampingByInverseMass flag so the global baseline shares the particle's mass-scaling
-	// choice, letting it act as either damping or drag.
+	// bScaleDampingByInverseMass flag so the global baseline shares the particle's mass-scaling choice.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float AdditionalDamping = 0.0f;
 
-	// The space in which ExternalLinearVelocity, ExternalAngularVelocity, and
-	// ExternalTurbulenceVelocity are interpreted. 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
-	ERigDynamicsSimulationSpace ExternalVelocitySpace = ERigDynamicsSimulationSpace::World;
+	// How much of the simulation frame's linear velocity contributes to the air/ether target that
+	// particles are dragged toward. 0 means the sim-space linear motion does not affect drag. 1
+	// means particles are pulled toward world-at-rest as the space moves.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearDragMultiplier = 1.0f;
 
-	// Additional velocity that is added to the simulation-space linear velocity, so the simulation
-	// acts as if the actor is moving at speed even when stationary. This produces a wind-like
-	// effect via the damping multipliers (particles with non-zero damping get pulled along with the
-	// apparent motion). Vector is in ExternalVelocitySpace. Typical values are similar to the
-	// velocity of the object or effect, and usually a few hundreds for characters/wind.
+	// How much of the simulation frame's angular velocity contributes to the air/ether target. As for
+	// LinearDragMultiplier but for the rotational part (rotation induced velocity at each particle position).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AngularDragMultiplier = 1.0f;
+
+	// Extra linear air/ether velocity in world space. Particles with non-zero Damping are pulled
+	// along with it, giving a wind-like effect. Typical values are similar to the velocity of the
+	// object or effect, and usually around or less than 1000 for characters/wind.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (Units = "cm/s"))
 	FVector ExternalLinearVelocity = FVector::ZeroVector;
 
-	// Additional angular velocity that is added to the simulation-space angular velocity. Acts as
-	// if the actor is rotating at this rate even when stationary. Vector is in ExternalVelocitySpace,
-	// units deg/s.
+	// Extra angular air/ether velocity in world space, units deg/s. Produces a linear air/ether
+	// velocity of (AngVel x R) at each particle's sim-space position, on top of ExternalLinearVelocity.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (Units = "deg/s"))
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
 
-	// Per-axis magnitude of Perlin turbulence added to ExternalLinearVelocity in
-	// ExternalVelocitySpace. Units are the same as velocity, so this is the approximate magnitude
-	// of the turbulence along each component axis of that space. Note that it results in turbulence
-	// that affects all particles in the simulation at the same time, so is mainly useful for adding
-	// variation to the overall external velocity.
+	// Per-axis magnitude of Perlin turbulence added to ExternalLinearVelocity. Units are the same
+	// as velocity, so this is the approximate magnitude of the turbulence along each component axis.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (Units = "cm/s"))
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
@@ -290,78 +274,54 @@ struct FRigDynamicsInertialForceSettings
 	// How strongly bodies react when the actor accelerates in a straight line - e.g. when the
 	// character starts running, brakes hard, or jumps. 0 disables this response; 1 is full
 	// strength. Multiplied with the overall Amount.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = AdvancedSettings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LinearEulerAmount = 1.0f;
 
 	// How strongly bodies react when the actor's rotation speed changes - e.g. when the character
 	// starts spinning or comes to a stop. Distinct from Centrifugal, which is about sustained
 	// rotation. 0 disables; 1 is full strength. Multiplied with the overall Amount.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = AdvancedSettings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AngularEulerAmount = 1.0f;
 
 	// Strength of the outward "fling" that bodies feel while the actor is rotating - this is what
 	// makes hair and cloth swing wide on a spinning character. 0 disables; 1 is full strength.
 	// Multiplied with the overall Amount.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = AdvancedSettings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float CentrifugalAmount = 1.0f;
 
 	// Strength of the sideways deflection that bodies experience as they move within a rotating
 	// actor. Usually a subtle effect - the least visually noticeable of the four. 0 disables;
 	// 1 is full strength. Multiplied with the overall Amount.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = AdvancedSettings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float CoriolisAmount = 1.0f;
 };
 
 //======================================================================================================================
-// How the simulation-space linear/angular velocity and acceleration are conditioned (per-axis
-// scale + per-axis clamps for linear, scalar scale + magnitude clamps for angular) before being
-// passed to the inertial pseudo-forces and the air/ether drag effects. Linear scales and clamps
-// are evaluated in ScaleAndClampingSpace. These do not affect teleport detection.
+// How the simulation-space linear/angular velocity and acceleration are conditioned (vertical scale
+// + clamps) before being passed to the inertial pseudo-forces and the air/ether drag effects.
+// These do not affect teleport detection.
 USTRUCT(BlueprintType)
 struct FRigDynamicsSimulationSpaceMotion
 {
 	GENERATED_BODY()
 
-	// The space in which LinearMotionScale, AngularMotionScale, MaxLinearVelocity, and
-	// MaxLinearAcceleration are interpreted. World preserves legacy behaviour.
+	// Multiplier on the vertical (Z) component of linear velocity AND linear acceleration before
+	// clamping. Usually from 0.0 to 1.0 to reduce the effects of jumping and crouching on the
+	// simulation, but it can be higher than 1.0 if you need to exaggerate this motion.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
-	ERigDynamicsSimulationSpace ScaleAndClampingSpace = ERigDynamicsSimulationSpace::Component;
+	float VerticalMotionScale = 1.0f;
 
-	// Per-axis multiplier on linear velocity AND linear acceleration in ScaleAndClampingSpace
-	// before clamping. A value of (1, 1, 1) passes all motion to the simulation, making it behave
-	// as if it's in world space. Components less than 1 attenuate that axis of motion (useful for
-	// damping vertical jump/crouch).
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Linear, meta = (DisplayName = "Linear Velocity Scale"))
-	FVector LinearMotionScale = FVector(1.0f, 1.0f, 1.0f);
-
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Linear, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bClampLinearVelocity = false;
 
-	// Per-axis clamp on the effective velocity (in ScaleAndClampingSpace) passed to the simulation.
-	// Each component bounds |vel[axis]| <= MaxLinearVelocity[axis] independently. Expected values
-	// would be somewhat less than the usual velocities of your object which is commonly a few
-	// hundred for a character.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Linear, meta = (EditCondition = "bClampLinearVelocity", Units = "CentimetersPerSecond"))
-	FVector MaxLinearVelocity = FVector(10000.0f, 10000.0f, 10000.0f);
+	// A clamp on the effective world-space velocity that is passed to the simulation. It is not
+	// usually required to change this but you would reduce this to limit the effects of drag on the
+	// bodies in the simulation, for example. Expected values would be somewhat less than the usual
+	// velocities of your object which is commonly a few hundred for a character.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearVelocity", Units = "CentimetersPerSecond"))
+	float MaxLinearVelocity = 10000.0f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Linear, meta = (InlineEditConditionToggle))
-	bool bClampLinearAcceleration = false;
-
-	// Per-axis clamp on the effective acceleration (in ScaleAndClampingSpace) passed to the
-	// simulation. Each component bounds |accel[axis]| <= MaxLinearAcceleration[axis]
-	// independently. Used to stop the bodies of the simulation flying out when suddenly changing
-	// linear speed. Useful when characters can change from stationary to running very quickly, to
-	// prevent simulated objects from being flung backwards. A common value for a character might
-	// be a few thousands (e.g. 10x gravity).
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Linear, meta = (EditCondition = "bClampLinearAcceleration"))
-	FVector MaxLinearAcceleration = FVector(10000.0f, 10000.0f, 10000.0f);
-
-	// Multiplier on angular velocity AND angular acceleration in ScaleAndClampingSpace before
-	// clamping. A value of 1 passes all motion into the sim. 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Angular, meta = (DisplayName = "Angular Velocity Scale"))
-	float AngularMotionScale = 1.0f;
-
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Angular, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bClampAngularVelocity = false;
 
 	// A clamp on the effective world-space angular velocity that is passed to the simulation. Units
@@ -370,26 +330,37 @@ struct FRigDynamicsSimulationSpaceMotion
 	// Especially useful if you have characters that can rotate very quickly, but you do not want to
 	// see simulated objects flung outwards excessively. Values around or less than 720 are typical
 	// in that case.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Angular, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity", Units = "DegreesPerSecond"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity", Units = "DegreesPerSecond"))
 	float MaxAngularVelocity = 720.0f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Angular, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampLinearAcceleration = false;
+
+	// A clamp on the effective world-space acceleration that is passed to the simulation. Used to
+	// stop the bodies of the simulation flying out when suddenly changing linear speed. Useful when
+	// characters can change from stationary to running very quickly, to prevent simulated objects
+	// from being flung backwards. A common value for a character might be a few thousands (e.g.
+	// 10x gravity).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearAcceleration"))
+	float MaxLinearAcceleration = 10000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bClampAngularAcceleration = false;
 
 	// A clamp on the effective world-space angular acceleration that is passed to the simulation.
 	// Units are deg/s/s. Similar effect to MaxAngularVelocity but related to bodies flying
 	// out/backwards when the rotation speed suddenly changes. A typical value for a character might
 	// be around 7200.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Angular, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
 	float MaxAngularAcceleration = 7200.0f;
 
-	// Inertial pseudo-force properties. Uses the scaled and clamped velocities/accelerations above and
-	// applies Coriolis / centrifugal / Euler / linear forces.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (DisplayName = "Pseudo / Inertial forces"))
+	// Inertial pseudo-force properties. Uses the conditioned velocity/acceleration above and applies
+	// Coriolis / centrifugal / Euler / linear forces, scaled by Amount.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FRigDynamicsInertialForceSettings InertialForces;
 
-	// Air/ether drag. Uses the scaled and clamped linear and angular velocities above.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (DisplayName = "Damping / Drag"))
+	// Air/ether drag. Uses the conditioned linear and angular velocities above.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FRigDynamicsSimulationDragSettings Drag;
 };
 
@@ -406,32 +377,28 @@ struct FRigDynamicsTeleportDetectionSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bFromPositionChange = true;
 
-	// If the linear position change of the simulation space is above this threshold, the movement
-	// is treated as a teleport.
+	// If the linear position change of the simulation space is above this threshold, the movement is treated as a teleport.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromPositionChange", Units = "Centimeters"))
 	float PositionChangeThreshold = 100.0f;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
-	bool bFromLinearAcceleration = true;
-
-	// If the linear acceleration of the simulation space is above this threshold, the movement is
-	// treated as a teleport.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromLinearAcceleration"))
-	float LinearAccelerationThreshold = 100000.0f;
-
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bFromOrientationChange = true;
 
-	// If the angular change (degrees) of the simulation space is above this threshold, the movement
-	// is treated as a teleport.
+	// If the angular change (degrees) of the simulation space is above this threshold, the movement is treated as a teleport.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromOrientationChange", Units = "Degrees"))
 	float OrientationChangeThreshold = 30.0f;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromLinearAcceleration = true;
+
+	// If the linear acceleration of the simulation space is above this threshold, the movement is treated as a teleport.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromLinearAcceleration"))
+	float LinearAccelerationThreshold = 100000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bFromAngularAcceleration = true;
 
-	// If the angular acceleration (deg/s/s) of the simulation space is above this threshold, the
-	// movement is treated as a teleport.
+	// If the angular acceleration (deg/s/s) of the simulation space is above this threshold, the movement is treated as a teleport.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromAngularAcceleration"))
 	float AngularAccelerationThreshold = 100000.0f;
 };
@@ -453,8 +420,7 @@ struct FRigDynamicsSimulationSpaceSettings
 	float SpaceMovementAmount = 1.0f;
 
 	// Multiplier on the components of vertical velocity and acceleration of the simulation space
-	// that is passed to the simulation. Mapped onto FRigDynamicsSimulationSpaceMotion::LinearMotionScale.Z
-	// (with X/Y left at 1.0) during conversion.
+	// that is passed to the simulation. Mapped onto FRigDynamicsSimulationSpaceMotion::VerticalMotionScale.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	float VelocityScaleZ = 1.0f;
 

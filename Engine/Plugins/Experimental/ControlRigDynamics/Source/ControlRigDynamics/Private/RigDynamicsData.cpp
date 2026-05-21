@@ -125,16 +125,11 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data)
 		Ar << Data.AdditionalDamping;
 	}
 	// Older saves leave AdditionalDamping at the constructor default of 0 (no global drag baseline).
-	Ar << Data.LinearDampingMultiplier;
-	Ar << Data.AngularDampingMultiplier;
+	Ar << Data.LinearDragMultiplier;
+	Ar << Data.AngularDragMultiplier;
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
 	Ar << Data.ExternalTurbulenceVelocity;
-	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::MotionScalingAndPerAxisClamps)
-	{
-		Ar << Data.ExternalVelocitySpace;
-	}
-	// Older saves leave ExternalVelocitySpace at constructor default (World), matching legacy.
 	return Ar;
 }
 
@@ -157,50 +152,15 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsInertialForceSettings& Data)
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Data)
 {
-	const bool bNewLayout =
-		Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::MotionScalingAndPerAxisClamps;
-
-	if (bNewLayout)
-	{
-		Ar << Data.ScaleAndClampingSpace;
-		Ar << Data.LinearMotionScale;
-		Ar << Data.AngularMotionScale;
-		Ar << Data.bClampLinearVelocity;
-		Ar << Data.MaxLinearVelocity;
-		Ar << Data.bClampAngularVelocity;
-		Ar << Data.MaxAngularVelocity;
-		Ar << Data.bClampLinearAcceleration;
-		Ar << Data.MaxLinearAcceleration;
-		Ar << Data.bClampAngularAcceleration;
-		Ar << Data.MaxAngularAcceleration;
-	}
-	else
-	{
-		// Legacy: float VerticalMotionScale, float MaxLinearVelocity, float MaxLinearAcceleration.
-		// (Save() always writes the new layout - this branch is read-only by construction.)
-		float LegacyVerticalMotionScale   = 1.0f;
-		float LegacyMaxLinearVelocity     = 10000.0f;
-		float LegacyMaxLinearAcceleration = 10000.0f;
-
-		Ar << LegacyVerticalMotionScale;
-		Ar << Data.bClampLinearVelocity;
-		Ar << LegacyMaxLinearVelocity;
-		Ar << Data.bClampAngularVelocity;
-		Ar << Data.MaxAngularVelocity;
-		Ar << Data.bClampLinearAcceleration;
-		Ar << LegacyMaxLinearAcceleration;
-		Ar << Data.bClampAngularAcceleration;
-		Ar << Data.MaxAngularAcceleration;
-
-		// Upgrade: old behaviour was Z-only scale + sphere-magnitude clamp, both in world space.
-		// Cube-circumscribing-sphere mapping for the clamps keeps every legacy-allowed value allowed.
-		Data.ScaleAndClampingSpace    = ERigDynamicsSimulationSpace::World;
-		Data.LinearMotionScale     = FVector(1.0f, 1.0f, LegacyVerticalMotionScale);
-		Data.AngularMotionScale    = 1.0f;
-		Data.MaxLinearVelocity     = FVector(LegacyMaxLinearVelocity);
-		Data.MaxLinearAcceleration = FVector(LegacyMaxLinearAcceleration);
-	}
-
+	Ar << Data.VerticalMotionScale;
+	Ar << Data.bClampLinearVelocity;
+	Ar << Data.MaxLinearVelocity;
+	Ar << Data.bClampAngularVelocity;
+	Ar << Data.MaxAngularVelocity;
+	Ar << Data.bClampLinearAcceleration;
+	Ar << Data.MaxLinearAcceleration;
+	Ar << Data.bClampAngularAcceleration;
+	Ar << Data.MaxAngularAcceleration;
 	Ar << Data.InertialForces;
 	Ar << Data.Drag;
 	return Ar;
@@ -273,18 +233,13 @@ void ConvertLegacyDynamicsSimulationSpaceSettings(
 	FRigDynamicsSimulationSpaceMotion&         OutMotion,
 	FRigDynamicsTeleportDetectionSettings&     OutTeleport)
 {
-	// Arguably the original was "world", because it was a "vertical scale". However, in practice,
-	// users will probably find that component is more useful, and the z-up direction will likely be
-	// the same anyway.
-	OutMotion.ScaleAndClampingSpace        = ERigDynamicsSimulationSpace::Component;
-	OutMotion.LinearMotionScale            = FVector(1.0f, 1.0f, In.VelocityScaleZ);
-	OutMotion.AngularMotionScale           = 1.0f;
+	OutMotion.VerticalMotionScale          = In.VelocityScaleZ;
 	OutMotion.bClampLinearVelocity         = In.bClampLinearVelocity;
-	OutMotion.MaxLinearVelocity            = FVector(In.MaxLinearVelocity);
+	OutMotion.MaxLinearVelocity            = In.MaxLinearVelocity;
 	OutMotion.bClampAngularVelocity        = In.bClampAngularVelocity;
 	OutMotion.MaxAngularVelocity           = In.MaxAngularVelocity;
 	OutMotion.bClampLinearAcceleration     = In.bClampLinearAcceleration;
-	OutMotion.MaxLinearAcceleration        = FVector(In.MaxLinearAcceleration);
+	OutMotion.MaxLinearAcceleration        = In.MaxLinearAcceleration;
 	OutMotion.bClampAngularAcceleration    = In.bClampAngularAcceleration;
 	OutMotion.MaxAngularAcceleration       = In.MaxAngularAcceleration;
 	OutMotion.InertialForces.Amount        = In.SpaceMovementAmount;
@@ -322,7 +277,7 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 			ERigDynamicsSimulationSpace LegacyCollisionSpace = ERigDynamicsSimulationSpace::Component;
 			Ar << LegacyCollisionSpace;
 		}
-		Ar << Data.ReferenceBone;
+		Ar << Data.SpaceBone;
 		if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::RemoveSolverLevelColliders)
 		{
 			FRigDynamicsShapeCollection LegacyColliders;

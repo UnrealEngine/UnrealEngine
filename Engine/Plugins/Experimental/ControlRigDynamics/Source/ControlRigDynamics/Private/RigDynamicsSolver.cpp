@@ -1027,16 +1027,8 @@ void FRigDynamicsSolver::AddFieldForcesToParticles(
 	case ERigDynamicsSimulationSpace::Component:
 		FieldCompTM = FieldTransform;
 		break;
-	case ERigDynamicsSimulationSpace::ReferenceBone:
-		if (SolverComponent.Settings.ReferenceBone.IsValid())
-		{
-			FieldCompTM = FieldTransform * Hierarchy.GetGlobalTransform(SolverComponent.Settings.ReferenceBone);
-		}
-		else
-		{
-			// Same fallback as ResolveSimulationSpaceTM: invalid bone -> treat as Component space.
-			FieldCompTM = FieldTransform;
-		}
+	case ERigDynamicsSimulationSpace::SpaceBone:
+		FieldCompTM = FieldTransform * Hierarchy.GetGlobalTransform(SolverComponent.Settings.SpaceBone);
 		break;
 	}
 	const FQuat FieldCompRotation = FieldCompTM.GetRotation();
@@ -1124,32 +1116,6 @@ void FRigDynamicsSolver::TrackParticlePositions(const URigHierarchy& Hierarchy, 
 }
 
 //======================================================================================================================
-// Resolves an ERigDynamicsSimulationSpace value to its world-space transform. Component-space
-// hierarchy bones are converted into world space via the supplied ComponentTM. World space is
-// represented by identity. Invalid ReferenceBone keys fall back to component space.
-static FTransform ResolveSimulationSpaceTM(
-	const URigHierarchy&              Hierarchy,
-	const FRigElementKey&             ReferenceBone,
-	const FTransform&                 ComponentTM,
-	const ERigDynamicsSimulationSpace Space)
-{
-	switch (Space)
-	{
-	case ERigDynamicsSimulationSpace::World:
-		return FTransform::Identity;
-	case ERigDynamicsSimulationSpace::Component:
-		return ComponentTM;
-	case ERigDynamicsSimulationSpace::ReferenceBone:
-		if (ReferenceBone.IsValid())
-		{
-			return Hierarchy.GetGlobalTransform(ReferenceBone) * ComponentTM;
-		}
-		return ComponentTM;
-	}
-	return FTransform::Identity;
-}
-
-//======================================================================================================================
 void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 	const FRigVMExecuteContext&        ExecuteContext,
 	const URigHierarchy&               Hierarchy,
@@ -1162,8 +1128,32 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 
 	FTransform ComponentTM = ExecuteContext.GetToWorldSpaceTransform();
 
-	const FTransform SimulationSpaceTM = ResolveSimulationSpaceTM(
-		Hierarchy, SolverSettings.ReferenceBone, ComponentTM, SolverSettings.SimulationSpace);
+	FTransform SimulationSpaceTM;
+	switch (SolverSettings.SimulationSpace)
+	{
+	case ERigDynamicsSimulationSpace::World:
+	{
+		// Identity: simulation space IS world space
+		break;
+	}
+	case ERigDynamicsSimulationSpace::Component:
+	{
+		SimulationSpaceTM = ComponentTM;
+		break;
+	}
+	case ERigDynamicsSimulationSpace::SpaceBone:
+	{
+		if (SolverSettings.SpaceBone.IsValid())
+		{
+			SimulationSpaceTM = Hierarchy.GetGlobalTransform(SolverSettings.SpaceBone) * ComponentTM;
+		}
+		else
+		{
+			SimulationSpaceTM = ComponentTM;
+		}
+		break;
+	}
+	}
 
 	if (bReset)
 	{
@@ -1230,16 +1220,8 @@ void FRigDynamicsSolver::StepSimulation(
 				}
 				UpdateSimulationSpaceStateTransforms(
 					ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
-				const FTransform ComponentToWorldTM = ExecuteContext.GetToWorldSpaceTransform();
-				const FTransform ScaleAndClampingSpaceTM = ResolveSimulationSpaceTM(
-					Hierarchy, SolverComponent.Settings.ReferenceBone, ComponentToWorldTM,
-					SolverComponent.SpaceMotion.ScaleAndClampingSpace);
-				const FTransform ExternalVelocitySpaceTM = ResolveSimulationSpaceTM(
-					Hierarchy, SolverComponent.Settings.ReferenceBone, ComponentToWorldTM,
-					SolverComponent.SpaceMotion.Drag.ExternalVelocitySpace);
 				SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-					SolverComponent.SpaceMotion, ScaleAndClampingSpaceTM, ExternalVelocitySpaceTM,
-					ExecuteContext.GetAbsoluteTime());
+					SolverComponent.SpaceMotion, ExecuteContext.GetAbsoluteTime());
 				TrackParticlePositions(Hierarchy, DeltaTime);
 
 				// Tracking maintains valid Verlet velocities, so clear any pending reset that may
@@ -1303,16 +1285,8 @@ void FRigDynamicsSolver::StepSimulation(
 	UpdateSimulationSpaceStateTransforms(
 		ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 
-	const FTransform ComponentToWorldTM = ExecuteContext.GetToWorldSpaceTransform();
-	const FTransform ScaleAndClampingSpaceTM = ResolveSimulationSpaceTM(
-		Hierarchy, SolverComponent.Settings.ReferenceBone, ComponentToWorldTM,
-		SolverComponent.SpaceMotion.ScaleAndClampingSpace);
-	const FTransform ExternalVelocitySpaceTM = ResolveSimulationSpaceTM(
-		Hierarchy, SolverComponent.Settings.ReferenceBone, ComponentToWorldTM,
-		SolverComponent.SpaceMotion.Drag.ExternalVelocitySpace);
 	SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-		SolverComponent.SpaceMotion, ScaleAndClampingSpaceTM, ExternalVelocitySpaceTM,
-		ExecuteContext.GetAbsoluteTime());
+		SolverComponent.SpaceMotion, ExecuteContext.GetAbsoluteTime());
 
 	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 	RigParticleSimulation::FSolverSettings ParticleSolverSettings;

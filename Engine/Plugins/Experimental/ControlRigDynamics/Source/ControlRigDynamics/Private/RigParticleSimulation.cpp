@@ -79,54 +79,39 @@ static void StepParticleDynamic(
 	Particle.PrevPosition = OldPosition;
 
 	// Air/ether drag: relax the particle's velocity toward the local air/ether velocity in
-	// simulation space. Two sequential exponential relaxations are applied because per-particle
-	// Info.Damping and the global SimulationSpaceMotion.AdditionalDamping target different velocities:
-	// * Info.Damping pulls toward the sim-space contribution scaled by the user's
-	// LinearDampingMultiplier / AngularDampingMultiplier. These specify how much a particle's
-	// per-particle damping cares about sim-space motion. Setting them to 0 means Info.Damping pulls
-	// the particle to rest in sim space (ignoring the sim space's own motion). Setting them to 1
-	// means full coupling.
-	// * AdditionalDamping is a baseline coupling to sim-space motion that bypasses those; it always
-	// pulls toward the full sim-space contribution. Useful for ensuring every body follows the
-	// sim-space motion to some degree regardless of per-particle settings. External velocity
-	// (linear, angular, the turbulence and ExternalLinearVelocity) is treated as additional motion
-	// of the simulation space - matching ControlRigPhysics - so it folds into the sim-space
-	// velocity in both targets. The per-particle bScaleDampingByInverseMass flag governs both
-	// relaxations: when true, lighter particles damp faster; when false, the timescale is
-	// mass-independent. 
-	const float ParticleDampingRate = Info.bScaleDampingByInverseMass ? Info.Damping * Particle.InvMass : Info.Damping;
-	const float AdditionalDampingRate = Info.bScaleDampingByInverseMass
-		? SimulationSpaceMotion.AdditionalDamping * Particle.InvMass : SimulationSpaceMotion.AdditionalDamping;
-	if (ParticleDampingRate > KINDA_SMALL_NUMBER || AdditionalDampingRate > KINDA_SMALL_NUMBER)
+	// simulation space. Per-particle Info.Damping and the global SimulationSpaceMotion.AdditionalDamping
+	// sum into a single effective rate, and the per-particle bScaleDampingByInverseMass governs
+	// both: when true, the effective rate is divided by mass so lighter particles damp faster;
+	// when false, every particle has the same relaxation timescale regardless of mass. The global
+	// AdditionalDamping deliberately follows the per-particle flag so both terms share one mass-scaling
+	// choice - mixing mass-scaled with mass-independent within a single particle would be confusing.
+	const float EffectiveDamping = Info.Damping + SimulationSpaceMotion.AdditionalDamping;
+	if (EffectiveDamping > KINDA_SMALL_NUMBER)
 	{
 		const FSimVector R = Particle.Position;
-		const FSimVector EffectiveSpaceLinearVel =
-			SimulationSpaceMotion.LinearVelocity + SimulationSpaceMotion.ExternalLinearVelocity;
-		const FSimVector EffectiveSpaceAngularVel =
-			SimulationSpaceMotion.AngularVelocity + SimulationSpaceMotion.ExternalAngularVelocity;
-		const FSimVector EffectiveWxR = FSimVector::CrossProduct(EffectiveSpaceAngularVel, R);
 
-		// Pass 1: Info.Damping toward the multiplier-scaled wind.
-		if (ParticleDampingRate > KINDA_SMALL_NUMBER)
-		{
-			const FSimVector ParticleEtherVel =
-				-EffectiveSpaceLinearVel * SimulationSpaceMotion.LinearDampingMultiplier
-				- EffectiveWxR * SimulationSpaceMotion.AngularDampingMultiplier;
-			const float DampingRate = 1.0f - FMath::Exp(-ParticleDampingRate * InDeltaTime);
-			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-			const FSimVector NewVel = FMath::Lerp(CurrentVel, ParticleEtherVel, DampingRate);
-			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
-		}
+		// Air/ether velocity is the sum of two contributions:
+		// * Sim-space motion: world-at-rest as seen from the moving frame, scaled by the drag
+		//   multipliers. InertialForceAmount deliberately does not apply here - it only gates
+		//   the inertial pseudo-forces above.
+		// * External air/ether velocity authored by the user (wind / vortex / turbulence), applied
+		//   1:1 without scaling by the drag multipliers.
+		const FSimVector WxR = FSimVector::CrossProduct(SimulationSpaceMotion.AngularVelocity, R);
+		const FSimVector ExtWxR = FSimVector::CrossProduct(SimulationSpaceMotion.ExternalAngularVelocity, R);
 
-		// Pass 2: AdditionalDamping toward the un-scaled wind (full sim-space motion).
-		if (AdditionalDampingRate > KINDA_SMALL_NUMBER)
-		{
-			const FSimVector BaselineEtherVel = -EffectiveSpaceLinearVel - EffectiveWxR;
-			const float DampingRate = 1.0f - FMath::Exp(-AdditionalDampingRate * InDeltaTime);
-			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-			const FSimVector NewVel = FMath::Lerp(CurrentVel, BaselineEtherVel, DampingRate);
-			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
-		}
+		const FSimVector EtherVel =
+			-SimulationSpaceMotion.LinearVelocity * SimulationSpaceMotion.LinearDragMultiplier
+			- WxR * SimulationSpaceMotion.AngularDragMultiplier
+			+ SimulationSpaceMotion.ExternalLinearVelocity
+			+ ExtWxR;
+
+		const float Exponent = Info.bScaleDampingByInverseMass
+			? EffectiveDamping * Particle.InvMass * InDeltaTime : EffectiveDamping * InDeltaTime;
+		const float DampingRate = 1.0f - FMath::Exp(-Exponent);
+
+		const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+		const FSimVector NewVel = FMath::Lerp(CurrentVel, EtherVel, DampingRate);
+		Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
 	}
 }
 

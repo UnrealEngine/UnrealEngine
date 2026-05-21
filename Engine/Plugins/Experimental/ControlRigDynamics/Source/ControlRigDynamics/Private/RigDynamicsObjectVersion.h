@@ -43,7 +43,6 @@ struct FRigDynamicsObjectVersion
 		SimulationAdditionalDrag,
 		EvaluationIntervalReset,
 		AccelerationModeAndDamping,
-		MotionScalingAndPerAxisClamps,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
