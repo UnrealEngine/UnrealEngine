@@ -13,7 +13,7 @@
 
 namespace UE::MeshPartition
 {
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Lattice", "Interpolation"), meta = (BlueprintSpawnableComponent))
 class ULatticeModifier : public MeshPartition::UEditableModifierBase, public ILatticeStateStorage
 {
 	GENERATED_BODY()

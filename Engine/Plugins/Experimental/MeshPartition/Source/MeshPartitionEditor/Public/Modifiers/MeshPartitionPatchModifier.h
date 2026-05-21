@@ -23,7 +23,7 @@ namespace MegaMeshPatchModifierLocals
 /**
 * A simple modifier that will deform a MegaMesh by pulling all vertices within `Radius` units to the same Z position of the patch component.
 */
-UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Patch"), meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UPatchModifier : public MeshPartition::UModifierComponent
 {
 	GENERATED_BODY()

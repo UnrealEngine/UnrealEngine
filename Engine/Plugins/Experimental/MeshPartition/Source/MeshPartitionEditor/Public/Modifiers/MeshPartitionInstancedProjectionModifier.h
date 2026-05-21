@@ -43,7 +43,7 @@ struct FInstancedProjectionModifierInstance
 * Modifier that takes meshes and projects the megamesh to them, capable of holding multiple projection instances
 *  at once so that a new component doesn't have to be created for each one in PCG.
 */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Settings"))
 class UInstancedProjectionModifier : public MeshPartition::UModifierComponent
 	, public ICodeReusableModifier
 {

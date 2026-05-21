@@ -22,7 +22,7 @@ namespace MegaMeshInstancedPatchModifierLocals
 *  to be used with PCG.
 * Instanced patches are approximately as fast to compute as non-instanced patches, but it is substantially faster to add/remove individual instances.
 */
-UCLASS(MinimalAPI, meta = (MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Patch"), meta = (MegaMeshClassVersion = "1"))
 class UInstancedPatchModifier : public MeshPartition::UPatchModifier
 	, public ICodeReusableModifier
 {

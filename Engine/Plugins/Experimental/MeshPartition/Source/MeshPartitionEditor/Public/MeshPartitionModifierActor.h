@@ -19,7 +19,7 @@ namespace UE::MeshPartition
 {
 class UModifierComponent;
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, HideCategories=(HLOD, Physics, Cooking, Activation, Replication, Collision, Networking, Input, Actor, Visualize, WorldPartition, LOD, AssetUserData, Navigation, LevelInstance, DataLayers, Tags))
 class AModifierActor : public AActor
 {
 	GENERATED_BODY()
@@ -27,7 +27,7 @@ class AModifierActor : public AActor
 public:
 	UE_API AModifierActor();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mesh Partition", meta=(ShowOnlyInnerProperties))
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Mesh Partition")
 	TObjectPtr<MeshPartition::UModifierComponent> Modifier;
 	
 protected:
