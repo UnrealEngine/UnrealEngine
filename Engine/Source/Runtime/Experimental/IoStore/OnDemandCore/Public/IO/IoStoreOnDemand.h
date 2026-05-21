@@ -617,6 +617,8 @@ public:
 	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
 	UE_API uint32 GetTotalRecvKiB() const;
 	UE_API uint32 GetTimeToFirstByteMs() const;
+	/** Current HTTP receive rate limit in KiB/s. Returns 0 (or negative) when uncapped. */
+	UE_API int32 GetRateLimitKiBPerSecond() const;
 
 private:
 	friend class FMultiEndpointHttpClient;

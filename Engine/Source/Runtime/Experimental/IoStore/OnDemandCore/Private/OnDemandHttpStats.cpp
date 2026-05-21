@@ -35,5 +35,10 @@ uint32 FOnDemandHttpStats::GetTimeToFirstByteMs() const
 	return Internal.IsValid() ? Internal->GetTimeToFirstByteMs() : 0;
 }
 
+int32 FOnDemandHttpStats::GetRateLimitKiBPerSecond() const
+{
+	return Internal.IsValid() ? Internal->GetRateLimitKiBPerSecond() : 0;
+}
+
 } // namespace IoStore
 } // namespace UE

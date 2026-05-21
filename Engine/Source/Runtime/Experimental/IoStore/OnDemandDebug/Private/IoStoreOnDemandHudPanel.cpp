@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreOnDemandHudPanel.h"
+
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -43,6 +44,13 @@ static FAutoConsoleVariableRef CVar_IaxHudShowDataRate(
 	TEXT("Show the data rate graph in the IAX debug hud."),
 	ECVF_Default);
 
+static bool GIaxHudShowDataRateCap = true;
+static FAutoConsoleVariableRef CVar_IaxHudShowDataRateCap(
+	TEXT("iax.HudShowDataRateCap"),
+	GIaxHudShowDataRateCap,
+	TEXT("Show the data rate cap overlay on the data rate graph."),
+	ECVF_Default);
+
 static int32 GIaxHudScale = 80;
 static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("iax.HudScale"),
@@ -59,6 +67,7 @@ enum class EGraphChartType : uint8
 struct FGraphData
 {
 	uint32 Samples[FOnDemandHttpStats::SAMPLE_COUNT];
+	int32 RateLimitSamples[FOnDemandHttpStats::SAMPLE_COUNT];
 	uint32 PeakValue;
 	float Phase;
 	float BackgroundAlpha;
@@ -213,6 +222,83 @@ static void DrawGraphBars(
 	}
 }
 
+/** Renders the HTTP rate limit as a red step line across the graph. The line is drawn only across the span of slots that have any data sample (so empty leading/trailing slots are skipped, but zero slots between two non-zero data points are still bridged). Samples with a non-positive cap inside that span are uncapped and produce no line for that slot; samples larger than PeakValue are clamped to the top of the graph. */
+static void DrawRateLimitLine(
+	UCanvas* Canvas,
+	FVector2D Origin,
+	FVector2D Size,
+	const FGraphData& GraphData)
+{
+	const int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const double SlotWidth = Size.X / NumSamples;
+	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
+
+	const FLinearColor LineColor(1.0f, 0.2f, 0.2f, 0.9f);
+
+	// Locate the active data span by finding the lowest and highest sample indices with non-zero data.
+	int32 MinDataSampleIndex = NumSamples;
+	int32 MaxDataSampleIndex = INDEX_NONE;
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
+	{
+		if (GraphData.Samples[SampleIndex] > 0)
+		{
+			MinDataSampleIndex = FMath::Min(MinDataSampleIndex, SampleIndex);
+			MaxDataSampleIndex = FMath::Max(MaxDataSampleIndex, SampleIndex);
+		}
+	}
+
+	if (MaxDataSampleIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	auto YForCap = [&](int32 Cap) -> double
+	{
+		if (float(Cap) > MaxSample)
+		{
+			return Origin.Y;
+		}
+		return Origin.Y + Size.Y * (1.0 - double(Cap) / MaxSample);
+	};
+
+	for (int32 SampleIndex = MinDataSampleIndex; SampleIndex <= MaxDataSampleIndex; SampleIndex++)
+	{
+		const int32 Cap = GraphData.RateLimitSamples[SampleIndex];
+		if (Cap <= 0)
+		{
+			continue;
+		}
+
+		// Sample[0] is the newest, drawn at the rightmost slot.
+		const int32 SlotFromLeft = NumSamples - 1 - SampleIndex;
+		const double SlotLeft = Origin.X + SlotFromLeft * SlotWidth;
+		const double SlotRight = SlotLeft + SlotWidth;
+		const double SegmentY = YForCap(Cap);
+
+		FCanvasLineItem Segment(FVector2D(SlotLeft, SegmentY), FVector2D(SlotRight, SegmentY));
+		Segment.LineThickness = 1.0f;
+		Segment.SetColor(LineColor);
+		Canvas->DrawItem(Segment);
+
+		// Vertical connector to the previous (newer, to the right) slot when both are capped and the level changes.
+		if (SampleIndex > MinDataSampleIndex)
+		{
+			const int32 PreviousCap = GraphData.RateLimitSamples[SampleIndex - 1];
+			if (PreviousCap > 0)
+			{
+				const double PreviousY = YForCap(PreviousCap);
+				if (!FMath::IsNearlyEqual(SegmentY, PreviousY))
+				{
+					FCanvasLineItem Connector(FVector2D(SlotRight, SegmentY), FVector2D(SlotRight, PreviousY));
+					Connector.LineThickness = 1.0f;
+					Connector.SetColor(LineColor);
+					Canvas->DrawItem(Connector);
+				}
+			}
+		}
+	}
+}
+
 /** Renders the shared graph chrome (background, border, horizontal grid) then dispatches to the per-type renderer specified by GraphData.ChartType. */
 static void DrawGraph(
 	UCanvas* Canvas,
@@ -257,6 +343,11 @@ static void DrawGraph(
 		case EGraphChartType::Bars:
 			DrawGraphBars(Canvas, Origin, Size, GraphData);
 			break;
+	}
+
+	if (GIaxHudShowDataRateCap)
+	{
+		DrawRateLimitLine(Canvas, Origin, Size, GraphData);
 	}
 }
 
@@ -467,10 +558,15 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		// Detect when the IoStore rolls its sample buffer (once per second) and reset
 		// LastThroughputPollTime at that exact moment. This keeps Phase tightly synced
 		// with the actual data update, minimizing the visual jump on rollover.
+		// On rollover we also shift the parallel rate-limit buffer and snapshot the
+		// current cap, so one cap sample is recorded per throughput sample.
 		if (FMemory::Memcmp(ThroughputSamples, PreviousThroughputSamples, sizeof(ThroughputSamples)) != 0)
 		{
 			FMemory::Memcpy(PreviousThroughputSamples, ThroughputSamples, sizeof(ThroughputSamples));
 			LastThroughputPollTime = Now;
+
+			FMemory::Memmove(&RateLimitSamples[1], &RateLimitSamples[0], sizeof(RateLimitSamples) - sizeof(RateLimitSamples[0]));
+			RateLimitSamples[0] = HttpStats.GetRateLimitKiBPerSecond();
 		}
 
 		// Phase is elapsed seconds within the current 1-second sample window [0, 1).
@@ -482,9 +578,14 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		const FVector2D GraphOrigin(BoxX + Padding, LabelY + LabelHeight + LabelGap);
 		const FVector2D GraphSize(BoxWidth - Padding * 2.0f, GraphHeight);
 
+		const int32 CurrentCap = RateLimitSamples[0];
+		const FString CapText = CurrentCap > 0
+			? FString::Printf(TEXT("%d"), CurrentCap)
+			: FString(TEXT("∞"));
+
 		FCanvasTextItem GraphLabel(
 			FVector2D(BoxX + Padding, LabelY),
-			FText::FromString(FString::Printf(TEXT("Data Throughput: Peak: %u KiB/s"), PeakThroughputKiBps)),
+			FText::FromString(FString::Printf(TEXT("Data Throughput: %u / %s KiB/s"), ThroughputSamples[0], *CapText)),
 			Font,
 			FLinearColor(0.65f, 0.65f, 0.65f, 1.0f));
 
@@ -494,6 +595,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 		FGraphData GraphData;
 		FMemory::Memcpy(GraphData.Samples, ThroughputSamples, sizeof(GraphData.Samples));
+		FMemory::Memcpy(GraphData.RateLimitSamples, RateLimitSamples, sizeof(GraphData.RateLimitSamples));
 		GraphData.PeakValue = PeakThroughputKiBps;
 		GraphData.Phase = Phase;
 		GraphData.BackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f);

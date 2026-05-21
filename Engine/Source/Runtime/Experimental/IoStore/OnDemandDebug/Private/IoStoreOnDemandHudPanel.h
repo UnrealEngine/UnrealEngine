@@ -46,6 +46,7 @@ private:
 	FOnDemandHttpStats HttpStats;
 	uint32 ThroughputSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
 	uint32 PreviousThroughputSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
+	int32 RateLimitSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
 	uint32 PeakThroughputKiBps = 0;
 	double LastThroughputPollTime = 0.0;
 };
