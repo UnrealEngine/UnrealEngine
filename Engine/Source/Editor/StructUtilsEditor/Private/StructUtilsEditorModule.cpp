@@ -73,6 +73,15 @@ FPropertyBagHierarchyViewModelOwner::FPropertyBagHierarchyViewModelOwner(UProper
 
 FPropertyBagHierarchyViewModelOwner::~FPropertyBagHierarchyViewModelOwner()
 {
+	// During GExitPurge UObjects are torn down in arbitrary order and may already be mid-destruction;
+	// after UObjectBaseShutdown the GUObjectArray that MarkAsGarbage indexes into is gone. The inner
+	// TStrongObjectPtr handles its own release safely in both cases, so just skip the explicit
+	// Finalize/MarkAsGarbage when the UObject subsystem isn't in a state where they're meaningful.
+	if (GExitPurge || !UObjectInitialized())
+	{
+		return;
+	}
+
 	if (UPropertyBagHierarchyViewModel* VM = ViewModel.Get())
 	{
 		// Finalize first so IsTickable() flips off before the strong ref drops; MarkAsGarbage then
