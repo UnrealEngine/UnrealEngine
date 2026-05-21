@@ -116,8 +116,8 @@ public:
 	bool bOnlyActivateNewlyAquiredComponents;
 
 	/** If true, spawned components will inherit the bOnlyOwnerSee and bOwnerNoSee flags from the owning NiagaraComponent. */
-	UPROPERTY(EditAnywhere, Category = "Component Rendering")
-	bool bInheritOwnerVisibility = false;
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Component Rendering")
+	bool bInheritOwnerVisibility = true;
 
 #if WITH_EDITORONLY_DATA
 
