@@ -494,14 +494,14 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeCustomWarningsWidg
 {
 	return
 		SNew(SBox)
-			.Padding(4.f)
-			[
-				SNew(SWarningOrErrorBox)
-				.AutoWrapText(true)
-				.MessageStyle(EMessageStyle::Warning)
-				.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
-				.Message_Lambda([this] { return GetCustomWarning(); })
-			];
+		.Padding(4.f)
+		[
+			SNew(SWarningOrErrorBox)
+			.AutoWrapText(true)
+			.MessageStyle(EMessageStyle::Warning)
+			.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
+			.Message_Lambda([this] { return GetCustomWarning(); })
+		];
 }
 
 
@@ -833,14 +833,18 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
 	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
 	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
-	if (!Viewport.IsValid() || !MeshImportTool)
+	UObject* WorldContextObject = GetScriptableEditorMode()->GetWorld();
+	if (!Viewport.IsValid() || !MeshImportTool || !WorldContextObject)
 	{
 		return;
 	}
 
 	UTexture* TrackingImageTexture = MeshImportTool->GetTrackingImageTexture();
-	FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
-	Viewport->SetTrackerImageTexture(TrackingImageTexture, TrackingImageSize);
+	const FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
+	const FVector2D ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
+
+	UTextureRenderTarget2D* NewTexture = Viewport->GetOrCreateTrackingTexture(WorldContextObject, TrackingImageTexture, TrackingImageSize, FIntPoint(ViewportSize.X, ViewportSize.Y));
+	Viewport->SetTrackerImageTexture(NewTexture, TrackingImageSize);
 
 	const TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
 	const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
@@ -860,7 +864,6 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 
 	const TSharedPtr<FMetaHumanCurveDataController> CurveDataController = MeshImportTool->GetCurveDataController();
 	TrackerImageViewer->SetDataControllerForCurrentFrame(CurveDataController);
-	const FVector2D ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
 	TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, ViewportSize));
 }
 
@@ -1049,22 +1052,29 @@ void FMetaHumanCharacterEditorModeToolkit::OnSubToolPropertySetsModified(UIntera
 
 void FMetaHumanCharacterEditorModeToolkit::OnViewportResized(FVector2D InSize)
 {
-	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
-	if (!Viewport.IsValid())
+	TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	if (!Viewport.IsValid() || !MeshImportTool)
 	{
 		return;
 	}
 
-	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
-	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
-	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool ? MeshImportTool->GetMeshImportProperties() : nullptr;
-	if(MeshImportProperties && MeshImportProperties->bShowFacialTracking)
+	UObject* WorldContextObject = GetScriptableEditorMode()->GetWorld(); 
+	UTexture* TrackingImageTexture = MeshImportTool->GetTrackingImageTexture();
+	const FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
+	if (!WorldContextObject || !TrackingImageTexture || TrackingImageSize.X <= 0 || TrackingImageSize.Y <= 0)
 	{
-		const TSharedPtr<FMetaHumanCurveDataController> CurveDataController = MeshImportTool->GetCurveDataController();
-		if (CurveDataController.IsValid() && CurveDataController->GetContourData()->FrameTrackingContourData.ContainsData())
-		{
-			MeshImportProperties->TrackFace();
-		}
+		return;
+	}
+
+	UTextureRenderTarget2D* NewTexture = Viewport->GetOrCreateTrackingTexture(WorldContextObject, TrackingImageTexture, TrackingImageSize, FIntPoint(InSize.X, InSize.Y));
+	if (NewTexture)
+	{
+		Viewport->SetTrackerImageTexture(NewTexture, TrackingImageSize);
+
+		const TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
+		TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, InSize));
 	}
 }
 

@@ -174,14 +174,14 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 
 			TMap<FString, TArray<FVector2D>> RestoredContours;
 			FFrameTrackingContourData TrackingContourData;
-			
+
 			for (const TPair<FString, FMetaHumanCharacterCurveTrackingPoints>& Pair : TrackingResults.CurveTrackingPoints)
 			{
 				const FString& CurveName = Pair.Key;
 				const TArray<FVector2D>& Points = Pair.Value.Points;
 
 				RestoredContours.Add(CurveName, Points);
-				
+
 				FTrackingContour Contour;
 				Contour.DensePoints = Points;
 				Contour.DensePointsConfidence.Init(1.0f, Points.Num());
@@ -198,16 +198,6 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 				const int32 Width = RestoredTrackerImageSize.X;
 				const int32 Height = RestoredTrackerImageSize.Y;
 
-				// Restore only the missing contour data
-				FFrameTrackingContourData TrackingData = LandmarkTracker->TrackImage(TrackingResults.TrackedImage, RestoredTrackerImageSize.X, RestoredTrackerImageSize.Y);
-				for (const TPair<FString, FTrackingContour>& Pair : TrackingData.TrackingContours)
-				{
-					if (!TrackingContourData.TrackingContours.Contains(Pair.Key))
-					{
-						TrackingContourData.TrackingContours.Add(Pair.Key, Pair.Value);
-					}
-				}
-
 				RestoredTrackerImage = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
 				if (RestoredTrackerImage)
 				{
@@ -220,6 +210,37 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 			
 			LandmarkTracker->InitializeContourData(RestoredTrackerImageSize.X, RestoredTrackerImageSize.Y);
 			LandmarkTracker->GetCurveDataController()->UpdateFromContourData(TrackingContourData, true);
+
+			// Restore the exact control vertex positions that were fitted at track time, overwriting
+			// the re-fitted result from UpdateFromContourData. Without this, the lossy shape-annotation
+			// fitting pass produces slightly different control vertices on reload, causing curve ends
+			// to shift. Only applies to curves that were saved with control vertex data (new assets);
+			// older assets fall through to the re-fitted result unchanged.
+			if (!TrackingResults.ControlVertexPoints.IsEmpty())
+			{
+				if (TSharedPtr<FMetaHumanCurveDataController> Controller = LandmarkTracker->GetCurveDataController())
+				{
+					if (UMetaHumanContourData* ContourData = Controller->GetContourData())
+					{
+						for (TPair<FString, FReducedContour>& Pair : ContourData->ReducedContourData)
+						{
+								if (const FMetaHumanCharacterCurveTrackingPoints* SavedPoints = TrackingResults.ControlVertexPoints.Find(Pair.Key))
+							{
+									if (SavedPoints->Points.Num() == Pair.Value.ControlVertices.Num())
+								{
+									for (int32 i = 0; i < Pair.Value.ControlVertices.Num(); ++i)
+									{
+											Pair.Value.ControlVertices[i].PointPosition = SavedPoints->Points[i];
+									}
+								}
+							}
+						}
+						Controller->GenerateCurvesFromControlVertices();
+						Controller->GenerateDrawDataForDensePoints();
+					}
+				}
+			}
+
 			SubscribeToCurveDataController();
 
 			ProjectTo3DPoints();
@@ -273,14 +294,27 @@ void UMeshTargetContourMechanic::OnCurveDataControllerUpdated()
 	FMetaHumanCharacterTargetTrackingResults TrackingResults;
 	if (UE::MetaHuman::GetTrackingResultsFromCharacter(MetaHumanCharacter, TargetMeshKey, TrackingResults))
 	{
-		TrackingResults.CurveTrackingPoints.Empty();
 		for (const TPair<FString, TArray<FVector2D>>& Pair : TrackingContours)
 		{
 			FMetaHumanCharacterCurveTrackingPoints CurvePoints;
 			CurvePoints.Points = Pair.Value;
 			TrackingResults.CurveTrackingPoints.Add(Pair.Key, CurvePoints);
 		}
-		
+
+		TrackingResults.ControlVertexPoints.Empty();
+		if (const UMetaHumanContourData* ContourData = Controller->GetContourData())
+		{
+			for (const TPair<FString, FReducedContour>& Pair : ContourData->ReducedContourData)
+			{
+				FMetaHumanCharacterCurveTrackingPoints VertexPoints;
+				for (const FControlVertex& Vertex : Pair.Value.ControlVertices)
+				{
+					VertexPoints.Points.Add(Vertex.PointPosition);
+				}
+				TrackingResults.ControlVertexPoints.Add(Pair.Key, VertexPoints);
+			}
+		}
+
 		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshTrackingResults(MetaHumanCharacter, TargetMeshKey, TrackingResults);
 		ProjectTo3DPoints();
 	}
@@ -486,12 +520,38 @@ bool UMeshTargetContourMechanic::TrackFaceFromSceneComponent(const FVector& InMe
 	TrackingResults.CameraViewInfo.Location = TrackingResults.CameraViewInfo.Location - CapturedMeshOffset;
 	TrackingResults.ImageSize = ImageSize;
 	TrackingResults.TrackedImage = ImageToTrack;
+	for (const TPair<FString, FTrackingContour>& Pair : TrackingContourData.TrackingContours)
+	{
+		FMetaHumanCharacterCurveTrackingPoints CurvePoints;
+		CurvePoints.Points = Pair.Value.DensePoints;
+		TrackingResults.CurveTrackingPoints.Add(Pair.Key, CurvePoints);
+	}
+	
 	for (const TPair<FString, TArray<FVector2D>>& Pair : TrackingContours)
 	{
 		FMetaHumanCharacterCurveTrackingPoints CurvePoints;
 		CurvePoints.Points = Pair.Value;
 		TrackingResults.CurveTrackingPoints.Add(Pair.Key, CurvePoints);
 	}
+
+	// Save the fitted control vertex positions so Initialize can restore ReducedContourData exactly,
+	// bypassing the lossy shape-annotation re-fit that causes curve ends to shift on reload.
+	if (const TSharedPtr<FMetaHumanCurveDataController> Controller = GetCurveDataController())
+	{
+		if (const UMetaHumanContourData* ContourData = Controller->GetContourData())
+		{
+			for (const TPair<FString, FReducedContour>& Pair : ContourData->ReducedContourData)
+			{
+				FMetaHumanCharacterCurveTrackingPoints VertexPoints;
+				for (const FControlVertex& Vertex : Pair.Value.ControlVertices)
+				{
+					VertexPoints.Points.Add(Vertex.PointPosition);
+				}
+				TrackingResults.ControlVertexPoints.Add(Pair.Key, VertexPoints);
+			}
+		}
+	}
+
 	UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshTrackingResults(MetaHumanCharacter, TargetMeshKey, TrackingResults);
 
 	return true;
@@ -839,7 +899,6 @@ void UMeshTargetContourMechanic::RebuildAfterUndo()
 		if (UE::MetaHuman::GetTrackingResultsFromCharacter(MetaHumanCharacter, TargetMeshKey, TrackingResults))
 		{
 			// Preserve non-curve state, refresh just the curve points.
-			TrackingResults.CurveTrackingPoints.Empty();
 			for (const TPair<FString, TArray<FVector2D>>& Pair : TrackingContours)
 			{
 				FMetaHumanCharacterCurveTrackingPoints CurvePoints;
