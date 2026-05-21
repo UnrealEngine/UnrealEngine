@@ -487,6 +487,10 @@ public:
 	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
 	FMaterialParameterInfo MakeParameterInfo(FName ParameterName);
 
+	// Applies any parameter override from the nearest enclosing subgraph.
+	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
+	void ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const;
+
 	// Retrieves the value from the subgraph expression's input pin at the given index, if present.
 	// A null reference otherwise. Does not report an error if the value is missing.
 	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been

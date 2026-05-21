@@ -1016,6 +1016,11 @@ UMaterialExpression* FEmitter::GetSubgraphExpression()
 	return Internal::GetSubgraphExpression(BuilderImpl);
 }
 
+void FEmitter::ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const
+{
+	Internal::ApplySubgraphParameterOverride(BuilderImpl, ParameterName, InOutMeta);
+}
+
 FMaterialParameterInfo FEmitter::MakeParameterInfo(FName ParameterName)
 {
 	FMaterialParameterInfo  Info = Internal::GetCurrentParameterOwner(BuilderImpl);

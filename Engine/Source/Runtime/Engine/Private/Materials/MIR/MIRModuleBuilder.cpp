@@ -16,6 +16,7 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
@@ -1849,6 +1850,32 @@ namespace Internal {
 	UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder)
 	{
 		return Builder->CurrentContext->SubgraphExpression;
+	}
+
+	void ApplySubgraphParameterOverride(FModuleBuilderImpl* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta)
+	{
+		// Collect the subgraph expressions along the active chain.
+		// Then iterate in reverse so outer scopes win on first hit.
+		TArray<UMaterialExpression*, TInlineAllocator<8>> Chain;
+		for (FSubgraphContext const* Ctx = Builder->CurrentContext; Ctx; Ctx = Ctx->Parent)
+		{
+			if (Ctx->SubgraphExpression)
+			{
+				Chain.Add(Ctx->SubgraphExpression);
+			}
+		}
+		FMaterialParameterMetadata OverrideMeta;
+		for (int32 Index = Chain.Num() - 1; Index >= 0; --Index)
+		{
+			if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Chain[Index]))
+			{
+				if (Call->MaterialFunction && Call->MaterialFunction->GetParameterOverrideValue(InOutMeta.Value.Type, ParameterName, OverrideMeta))
+				{
+					InOutMeta.Value = OverrideMeta.Value;
+					return;
+				}
+			}
+		}
 	}
 
 } // namespace Internal

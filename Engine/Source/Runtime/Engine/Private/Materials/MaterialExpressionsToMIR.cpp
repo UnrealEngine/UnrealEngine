@@ -691,9 +691,11 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 	}
 
 	const FName ParameterName = Expr->GetParameterName();
-	
+
+	// Honor parameter overrides set on the enclosing function or layer chain.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(ParameterName);
+	Em.ApplySubgraphParameterOverride(ParameterName, ParameterMetadata);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Apply eventual parameter overrides

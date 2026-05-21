@@ -37,6 +37,10 @@ TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilderImpl* Builder, int32 
 // Returns the expression that declared the current subgraph scope, or null if at root level.
 UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder);
 
+// Applies a parameter override from the active subgraph chain to InOutMeta, if any enclosing
+// UMaterialExpressionMaterialFunctionCall's MaterialFunction overrides the given parameter.
+void ApplySubgraphParameterOverride(FModuleBuilderImpl* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta);
+
 } // namespace MIR::Internal
 
 #endif // #if WITH_EDITOR
