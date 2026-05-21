@@ -47,7 +47,7 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = Preset)
+	UPROPERTY(EditAnywhere, Category = Preset, meta=(Tooltip="Optional grower preset to populate the Settings below.\n\nAssigning a preset copies its grower parameters into Settings. Use this to start from a known-good configuration or share configurations across assets. Edits to Settings after applying are not written back to the source preset."))
 	TObjectPtr<UProceduralVegetationGrowerPreset> Preset;
 
 	UPROPERTY()

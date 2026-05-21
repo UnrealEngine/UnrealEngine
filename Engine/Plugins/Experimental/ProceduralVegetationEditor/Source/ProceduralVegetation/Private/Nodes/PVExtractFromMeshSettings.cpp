@@ -32,8 +32,12 @@ FText UPVExtractFromMeshSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVExtractFromMeshSettings::GetNodeTooltipText() const
-{	
-	return FText::GetEmpty();
+{
+	return LOCTEXT("NodeTooltip",
+		"Derive a plant skeleton from a static mesh."
+		"\n\n"
+		"Traces the geometry of a Static Mesh asset and extracts a branch skeleton from it. Material filters let you keep only the bark/structural portions while ignoring leaves or other elements. Useful for converting hand-modeled trees into procedural skeletons that downstream nodes can grow and mesh."
+	);
 }
 #endif
 

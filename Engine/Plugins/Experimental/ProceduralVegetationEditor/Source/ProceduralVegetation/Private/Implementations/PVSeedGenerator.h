@@ -80,19 +80,19 @@ struct FPVConvertToSeedPointParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = AvoidanceSettings , meta = (UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings , meta = (UIMin = "0.0", UIMax = "1.0", Tooltip="Strength of the avoidance bend applied to each seed's initial growth direction.\n\n0 = seeds grow straight up regardless of position. Higher values bend each seed's initial direction away from a reference. Use AvoidanceBias to choose whether the reference is the cluster center or nearby seeds."))
 	float Avoidance = 0;
-	
-	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0"))
+
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0", Tooltip="Mix between avoiding the cluster center (0) and avoiding neighbors (1).\n\n0 = seeds bend away from the cluster center. 1 = seeds bend away from nearby seeds. 0.5 = equal mix."))
 	float AvoidanceBias = 0;
 
-	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0", Tooltip="Taper the avoidance bend so central seeds bend less than outer seeds.\n\n0 = all seeds bend equally regardless of position. 1 = central seeds grow closer to straight up, outer seeds bend fully toward the avoidance direction. Tapers smoothly from 0 at the cluster center to 1 at the outermost seed."))
 	float AvoidanceCenterReduction = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0"))
+	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0", Tooltip="Auto-computed random apical direction range applied to each seed (degrees)."))
 	float ApicalRandom = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0"))
+	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0", Tooltip="Auto-computed random axillary direction range applied to each seed (degrees)."))
 	float AxillaryRandom = 0;
 };
 

@@ -28,12 +28,11 @@ FText UPVGrowthDataLoaderSettings::GetDefaultNodeTitle() const
 }
 
 FText UPVGrowthDataLoaderSettings::GetNodeTooltipText() const
-{	
-	return LOCTEXT("NodeTooltip", 
-		"This allows the user to load a procedural vegetation growth data. "
-		"A Procedural Vegetation Growth Asset contains data for a specie of vegetation. "
-		"It contains hormonal information, the main structure of the vegetation, data about the branches"
-		"\n\nPress Ctrl + L to lock/unlock node output"
+{
+	return LOCTEXT("NodeTooltip",
+		"Load a saved Growth Data asset and emit each named variation as a separate output pin."
+		"\n\n"
+		"Loads a Procedural Vegetation Growth Data asset, which holds one or more named plant variations — each a complete grown skeleton with attributes. One output pin is created per valid variation in the asset."
 	);
 }
 

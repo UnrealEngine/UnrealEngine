@@ -44,7 +44,7 @@ public:
 	virtual void PostLoad() override;
 
 	UE_DEPRECATED(5.8, "FoliageInfos can now be updated without Override foliage")
-	UPROPERTY(EditAnywhere, Category="Meshes", meta=(PinHiddenByDefault, InlineEditConditionToggle, DeprecatedProperty, DeprecationMessage = "FoliageInfos can now be updated without Override foliage"))
+	UPROPERTY(EditAnywhere, Category="Meshes", meta=(PinHiddenByDefault, InlineEditConditionToggle, DeprecatedProperty, DeprecationMessage = "FoliageInfos can now be updated without Override foliage", Tooltip="(Deprecated) Override flag for foliage assignments.\n\nDeprecated. FoliageInfos can now be updated without an override toggle. Will be removed in a future release."))
 	bool bOverrideFoliage = true;
 
 	UE_DEPRECATED(5.8, "Use FoliageInfos instead")
@@ -53,7 +53,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Meshes",
 		Meta = (AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ShowOnlyInnerProperties, FullyExpand="true", Tooltip=
-			"List of foliage meshes used for this plant.\n\nEach entry references a Static Mesh or Skeletal Mesh and lets users set per-instance distribution attributes such as light received or if it's a tip. The Foliage Distributor consumes this list to populate branches."))
+			"List of foliage meshes used for this plant.\n\nEach entry references a Static Mesh or Skeletal Mesh and sets condition values that decide where it spawns. The Foliage Distributor compares these condition values against each spawning point's attributes (light, scale, height, etc.) and places the entry whose conditions best match."))
 	TArray<struct FPVFoliageInfo> FoliageInfos;
 
 private:
