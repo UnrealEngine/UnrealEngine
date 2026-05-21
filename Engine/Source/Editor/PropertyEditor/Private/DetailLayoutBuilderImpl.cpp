@@ -419,6 +419,21 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 
 		SubCategoryMap.Empty();
 
+		// EditCategory() moves entries to CustomCategoryMap, bypassing the dedup pass.
+		// Fold pipe-named ones back so they end up in SubCategoryMap as intended.
+		FString CustomCategoryNameStr;
+		for (FCategoryMap::TIterator It(CustomCategoryMap); It; ++It)
+		{
+			CustomCategoryNameStr.Reset();
+			It.Key().AppendString(CustomCategoryNameStr);
+			int32 PipeIndex = INDEX_NONE;
+			if (CustomCategoryNameStr.FindChar(FPropertyNodeConstants::CategoryDelimiterChar, PipeIndex))
+			{
+				DefaultCategoryMap.Add(It.Key(), It.Value());
+				It.RemoveCurrent();
+			}
+		}
+
 		for (FCategoryMap::TIterator It(DefaultCategoryMap); It; ++It)
 		{
 			TSharedPtr<FDetailCategoryImpl> DetailCategory = It.Value();
