@@ -4,9 +4,53 @@
 
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "Math/UnitConversion.h"
 #include "PropertyHandle.h"
-#include "UObject/PropertyOptional.h"
-#include "UObject/UnrealType.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+
+namespace UE::SoundSubmixSendFilterCustomization::Private
+{
+	static bool IsCutoffPropertyName(FName PropertyName)
+	{
+		return PropertyName == FName("LPFCutoff") || PropertyName == FName("HPFCutoff");
+	}
+
+	static TSharedRef<SWidget> BuildCutoffValueWidget(TSharedRef<IPropertyHandle> CutoffHandle)
+	{
+		TSharedRef<TNumericUnitTypeInterface<float>> TypeInterface =
+			MakeShared<TNumericUnitTypeInterface<float>>(EUnit::Hertz);
+
+		// SliderExponent 5.0 approximates octave-linear drag across 20Hz-20kHz (geometric midpoint ~632Hz lands at slider center).
+		return SNew(SNumericEntryBox<float>)
+			.AllowSpin(true)
+			.MinValue(20.0f)
+			.MaxValue(20000.0f)
+			.MinSliderValue(20.0f)
+			.MaxSliderValue(20000.0f)
+			.SliderExponent(5.0f)
+			.MinFractionalDigits(1)
+			.MaxFractionalDigits(1)
+			.Delta(0.1f)
+			.TypeInterface(TypeInterface)
+			.IsEnabled_Lambda([CutoffHandle]()
+			{
+				return CutoffHandle->IsEditable() && !CutoffHandle->IsEditConst();
+			})
+			.Value_Lambda([CutoffHandle]() -> TOptional<float>
+			{
+				float V = 0.0f;
+				return CutoffHandle->GetValue(V) == FPropertyAccess::Success ? TOptional<float>(V) : TOptional<float>();
+			})
+			.OnValueChanged_Lambda([CutoffHandle](float NewValue)
+			{
+				CutoffHandle->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange);
+			})
+			.OnValueCommitted_Lambda([CutoffHandle](float NewValue, ETextCommit::Type)
+			{
+				CutoffHandle->SetValue(NewValue);
+			});
+	}
+}
 
 TSharedRef<IPropertyTypeCustomization> FSoundSubmixSendFilterCustomization::MakeInstance()
 {
@@ -28,40 +72,25 @@ void FSoundSubmixSendFilterCustomization::CustomizeChildren(
 	IDetailChildrenBuilder& ChildBuilder,
 	IPropertyTypeCustomizationUtils& Utils)
 {
+	using namespace UE::SoundSubmixSendFilterCustomization::Private;
+
 	uint32 NumChildren = 0;
 	StructHandle->GetNumChildren(NumChildren);
 
 	for (uint32 i = 0; i < NumChildren; ++i)
 	{
 		TSharedPtr<IPropertyHandle> Child = StructHandle->GetChildHandle(i);
-		if (!Child.IsValid())
+		if (!Child.IsValid() || !Child->GetProperty())
 		{
 			continue;
 		}
 
-		const FName PropertyName = Child->GetProperty()->GetFName();
-		if (PropertyName == FName("LPFCutoffFrequency"))
+		if (IsCutoffPropertyName(Child->GetProperty()->GetFName()))
 		{
-			// Stamp metadata onto the inner float property so the spinbox shows "Hz",
-			// steps by 0.1 Hz, and rejects values below 20 Hz.
-			// UHT rejects these on TOptional<float>, so we inject them here instead.
-			if (FOptionalProperty* OptProp = CastField<FOptionalProperty>(Child->GetProperty()))
-			{
-				OptProp->GetValueProperty()->SetMetaData(TEXT("Units"), TEXT("Hz"));
-				OptProp->GetValueProperty()->SetMetaData(TEXT("Delta"), TEXT("0.1"));
-				OptProp->GetValueProperty()->SetMetaData(TEXT("ClampMin"), TEXT("20.0"));
-			}
-			ChildBuilder.AddProperty(Child.ToSharedRef());
-		}
-		else if (PropertyName == FName("HPFCutoffFrequency"))
-		{
-			if (FOptionalProperty* OptProp = CastField<FOptionalProperty>(Child->GetProperty()))
-			{
-				OptProp->GetValueProperty()->SetMetaData(TEXT("Units"), TEXT("Hz"));
-				OptProp->GetValueProperty()->SetMetaData(TEXT("Delta"), TEXT("0.1"));
-				OptProp->GetValueProperty()->SetMetaData(TEXT("ClampMin"), TEXT("20.0"));
-			}
-			ChildBuilder.AddProperty(Child.ToSharedRef());
+			ChildBuilder.AddProperty(Child.ToSharedRef())
+				.CustomWidget(/*bShowChildren*/ true)
+				.NameContent()  [ Child->CreatePropertyNameWidget() ]
+				.ValueContent() [ BuildCutoffValueWidget(Child.ToSharedRef()) ];
 		}
 		else
 		{
