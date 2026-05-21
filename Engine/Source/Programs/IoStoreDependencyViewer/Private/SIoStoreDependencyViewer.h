@@ -11,6 +11,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/OnDemandToc.h"
+#include "Misc/AES.h"
 
 class ITableRow;
 class STableViewBase;
@@ -71,12 +72,13 @@ private:
 	FReply OnRefreshClicked();
 	FReply OnClearClicked();
 	FReply OnCloudDownloadClicked();
+	FReply OnLoadCloudBuildClicked();
 
 	// Loading functions
 	void ClearAllData(); // Clears all data and UI state
 	bool LoadFromDirectory(const FString& DirectoryPath);
 	bool LoadAllContainersWithProgress(const FString& DirectoryPath);
-	bool LoadOnDemandContainers(const FString& DirectoryPath);
+	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
 	void ResolveDependencyNames();
