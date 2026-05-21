@@ -625,13 +625,6 @@ UMoviePipelineBasicConfig* UMoviePipelineExecutorShot::SetupBasicShotOverrides()
 	if (!BasicShotConfig)
 	{
 		BasicShotConfig = NewObject<UMoviePipelineBasicConfig>(this);
-
-		// These inner conditions must be true for their dependent properties to be editable
-		// in the details panel. For shot configs, editability is controlled by the bOverride_*
-		// flags; these inner bools are always-on so they don't interfere.
-		BasicShotConfig->bEnableCustomStartFrame = true;
-		BasicShotConfig->bEnableCustomEndFrame = true;
-		BasicShotConfig->bPathTracedEnableDenoiser = true;
 	}
 	return BasicShotConfig;
 }

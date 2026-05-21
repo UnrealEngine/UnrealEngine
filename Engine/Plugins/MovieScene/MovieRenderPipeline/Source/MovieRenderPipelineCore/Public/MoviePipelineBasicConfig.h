@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Engine/Scene.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 #include "UObject/Object.h"
@@ -70,7 +71,7 @@ public:
 	static UE_API const UMoviePipelineBasicConfig* GetSavedDefault();
 
 public:
-	// --- Override flags (most are relevant for shots only, with a few exceptions) ---
+	// --- Override flags. Some are shot-only gates, while others also act as Basic config enable flags. ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_OutputDirectory : 1;
@@ -84,15 +85,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_EnabledOutputTypes : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_bEnableCustomStartFrame : 1;
-
+	/** Whether to override the sequence's playback range start. Playback range overrides are only job-level settings. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_CustomStartFrame : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_bEnableCustomEndFrame : 1;
-
+	/** Whether to override the sequence's playback range end. Playback range overrides are only job-level settings. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_CustomEndFrame : 1;
 
@@ -102,15 +99,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_DeferredSpatialSampleCount : 1;
 
+	/** Whether to override the project's anti-aliasing method. For shots, this overrides the job's anti-aliasing method. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_DeferredAntiAliasingMethod : 1;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bUsePathTracedRenderer : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_PathTracedSpatialSampleCount : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_bPathTracedEnableDenoiser : 1;
-
+	/** Whether to enable the path traced denoiser. For shots, this overrides the job's denoiser setting. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_PathTracedDenoiserType : 1;
 
@@ -141,20 +140,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output")
 	TArray<TSoftClassPtr<UMovieGraphFileOutputNode>> EnabledOutputTypes;
 
-	/** Enable a custom start frame, overriding the sequence's playback range start. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (InlineEditConditionToggle))
-	bool bEnableCustomStartFrame;
-
-	/** A custom start frame (overrides the sequence's playback range start). Only used if bEnableCustomStartFrame is true. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (EditCondition = "bEnableCustomStartFrame"))
+	/** A custom start frame, overriding the sequence's playback range start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (EditCondition = "bOverride_CustomStartFrame"))
 	int32 CustomStartFrame;
 
-	/** Enable a custom end frame, overriding the sequence's playback range end. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (InlineEditConditionToggle))
-	bool bEnableCustomEndFrame;
-
-	/** A custom end frame (overrides the sequence's playback range end). Only used if bEnableCustomEndFrame is true. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (EditCondition = "bEnableCustomEndFrame"))
+	/** A custom end frame, overriding the sequence's playback range end. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (EditCondition = "bOverride_CustomEndFrame"))
 	int32 CustomEndFrame;
 
 	/** Whether the deferred renderer should be enabled. */
@@ -165,6 +156,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (DisplayName = "Spatial Sample Count", EditCondition = "bUseDeferredRenderer", UIMin = 1, ClampMin = 1))
 	int32 DeferredSpatialSampleCount;
 
+	/** Anti-aliasing method for the Deferred Renderer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (DisplayName = "Anti Aliasing Method", EditCondition = "bOverride_DeferredAntiAliasingMethod"))
+	TEnumAsByte<EAntiAliasingMethod> DeferredAntiAliasingMethod;
+
 	/** Whether the path tracer should be enabled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	bool bUsePathTracedRenderer;
@@ -173,12 +168,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (DisplayName = "Spatial Sample Count", EditCondition = "bUsePathTracedRenderer", UIMin = 1, ClampMin = 1))
 	int32 PathTracedSpatialSampleCount;
 
-	/** Whether the result from the path tracer should be passed through a denoiser. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (InlineEditConditionToggle))
-	bool bPathTracedEnableDenoiser;
-
 	/** If denoising is enabled, this specifies the specific denoiser that path tracer results should be passed to. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (DisplayName = "Denoiser", EditCondition = "bPathTracedEnableDenoiser"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (DisplayName = "Denoiser", EditCondition = "bOverride_PathTracedDenoiserType"))
 	EMoviePipelineBasicDenoiserType PathTracedDenoiserType;
 
 	/** The number of frames to run (without producing output) at the start of each shot to warm up systems like Niagara, Chaos, etc. */

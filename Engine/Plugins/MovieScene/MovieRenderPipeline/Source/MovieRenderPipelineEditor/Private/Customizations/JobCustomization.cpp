@@ -638,16 +638,13 @@ void FJobDetailsCustomization::AddBasicConfigOutputTypeProperties(
 		InActiveConfig, bIsShot,
 		[InActiveConfig]{ return !!InActiveConfig->bOverride_OutputResolution; },
 		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_OutputResolution = bNewValue; });
-	OptionallyAddShotInlineEditCondition(
-		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomStartFrame)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_CustomStartFrame; },
-		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_CustomStartFrame = bNewValue; });
-	OptionallyAddShotInlineEditCondition(
-		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomEndFrame)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_CustomEndFrame; },
-		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_CustomEndFrame = bNewValue; });
+
+	// Custom Start/End Frame cannot be configured at the shot level
+	if (!bIsShot)
+	{
+		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomStartFrame));
+		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomEndFrame));
+	}
 
 	// Discover ALL output node classes that opt in to Basic config via GetBasicConfigShortDisplayName()
 	auto IsValidBasicConfigOutputType = [](const UClass* Class) -> bool
@@ -963,6 +960,14 @@ void FJobDetailsCustomization::AddBasicConfigRenderingProperties(
 			OptionallyAddShotInlineEditCondition(&DeferredSpatialRow, InActiveConfig, bIsShot,
 				[InActiveConfig]{ return !!InActiveConfig->bOverride_DeferredSpatialSampleCount; },
 				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_DeferredSpatialSampleCount = bNewValue; });
+		}
+		{
+			IDetailPropertyRow& DeferredAntiAliasingRow = DeferredGroup.AddExternalObjectProperty(ActiveConfigObjects,
+				GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, DeferredAntiAliasingMethod), EPropertyLocation::Default, FAddPropertyParams());
+			DeferredAntiAliasingRow.Visibility(DeferredVisibility);
+			OptionallyAddShotInlineEditCondition(&DeferredAntiAliasingRow, InActiveConfig, bIsShot,
+				[InActiveConfig]{ return !!InActiveConfig->bOverride_DeferredAntiAliasingMethod; },
+				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_DeferredAntiAliasingMethod = bNewValue; });
 		}
 	}
 
