@@ -4,6 +4,7 @@
 
 #include "IKRigObjectVersion.h"
 #include "PhysicsBodyHelpers.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -75,6 +76,7 @@ bool FIKRetargetBodyIntersectIKOp::Initialize(
 		return false;
 	}
 	
+	
 	InitPoleVectorIntersectors(*TargetChains, InTargetSkeleton);
 	
 	bIsInitialized = true;
@@ -141,9 +143,8 @@ void FIKRetargetBodyIntersectIKOp::Run(
 			continue;
 		}
 		
-		const FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
-		double GoalRadius = FPhysShapeUtils::CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
-		if (FMath::IsNearlyZero(GoalRadius))
+		const FKAggregateGeom* GoalAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
+		if (!GoalAggGeom)
 		{
 			continue;
 		}
@@ -153,7 +154,36 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		FVector CompGoalShapeLoc = CompGoalUpdate + CompGoalShapeOffset;
 		FTransform CompShapeTfm = FTransform(TargetBoneTfm.Rotator(), CompGoalShapeLoc, TargetBoneTfm.GetScale3D()*GoalSettings.GoalShapeScale);
 		
-		FVector GoalDelta = GetTotalIntersectDelta(CheckCollisionIdx, GoalShape, CompShapeTfm, OutTargetGlobalPose, InProcessor.GetTargetSkeleton(), LocalDebugInfo);
+		FVector GoalDelta = GetTotalIntersectDelta(CheckCollisionIdx, GoalAggGeom, CompShapeTfm, OutTargetGlobalPose, InProcessor.GetTargetSkeleton(), LocalDebugInfo);
+		
+		if (GoalSettings.bIncludeParentBodyIntersect)
+		{
+			const USkeleton* Skeleton = PhysicsAsset->GetPreviewMesh() ? PhysicsAsset->GetPreviewMesh()->GetSkeleton() : nullptr;
+			if (Skeleton)
+			{
+				const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+				int32 BoneIdx = RefSkeleton.FindBoneIndex(IKGoal->BoneName);
+				int32 ParentBoneIdx = RefSkeleton.GetParentIndex(BoneIdx);
+				if (ParentBoneIdx != INDEX_NONE)
+				{
+					FName ParentBoneName = RefSkeleton.GetBoneName(ParentBoneIdx);
+					int32 TargetParentBoneIdx = InProcessor.GetTargetSkeleton().FindBoneIndexByName(ParentBoneName);
+					if (TargetParentBoneIdx != INDEX_NONE)
+					{
+						FTransform RelativeTfm = OutTargetGlobalPose[TargetParentBoneIdx].GetRelativeTransform(TargetBoneTfm);
+						FTransform ParentBoneTfm = RelativeTfm*CompShapeTfm;
+						ParentBoneTfm.AddToTranslation(GoalDelta);
+						const FKAggregateGeom* ParentAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, ParentBoneName);
+						if (ParentAggGeom)
+						{
+							int32 ParentCollisionIdx = PhysicsAsset->FindBodyIndex(ParentBoneName);
+							GoalDelta += GetTotalIntersectDelta(ParentCollisionIdx, ParentAggGeom, ParentBoneTfm, OutTargetGlobalPose, InProcessor.GetTargetSkeleton(), LocalDebugInfo);
+						}
+					}
+				}
+			}
+		}
+		
 		FrameDeltaInfo[i] = {IKGoal,CompShapeTfm,CompGoalUpdate,GoalDelta};
 	}
 	
@@ -215,9 +245,8 @@ void FIKRetargetBodyIntersectIKOp::Run(
 				continue;
 			}
 			
-			const FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
-			double GoalRadius = FPhysShapeUtils::CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
-			if (FMath::IsNearlyZero(GoalRadius))
+			const FKAggregateGeom* GoalAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
+			if (!GoalAggGeom)
 			{
 				continue;
 			}
@@ -226,7 +255,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 			FTransform GoalShapeTfm =  FrameDeltaInfo[GoalIdx].StartBodyTfm;
 			GoalShapeTfm.SetLocation(StartLoc + PropDelta);
 			
-			PropDelta += GetTotalIntersectDelta(CheckCollisionIdx, GoalShape, GoalShapeTfm, OutTargetGlobalPose, InProcessor.GetTargetSkeleton(), LocalDebugInfo);
+			PropDelta += GetTotalIntersectDelta(CheckCollisionIdx, GoalAggGeom, GoalShapeTfm, OutTargetGlobalPose, InProcessor.GetTargetSkeleton(), LocalDebugInfo);
 		}
 		
 		// Propagate max delta back (with blend) to goal offsets
@@ -284,6 +313,28 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		{
 			DebugShapeTfm.SetTranslation(GoalBaseLoc + GoalDelta);
 			LocalDebugInfo.GoalIntersectTfms.Emplace(IKGoal->BoneName, DebugShapeTfm);
+			if (Settings.IntersectGoalSettings[i].bIncludeParentBodyIntersect)
+			{
+				const USkeleton* Skeleton = PhysicsAsset->GetPreviewMesh() ? PhysicsAsset->GetPreviewMesh()->GetSkeleton() : nullptr;
+				if (Skeleton)
+				{
+					const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+					int32 BoneIdx = RefSkeleton.FindBoneIndex(IKGoal->BoneName);
+					int32 ParentBoneIdx = RefSkeleton.GetParentIndex(BoneIdx);
+					if (ParentBoneIdx != INDEX_NONE)
+					{
+						FName ParentBoneName = RefSkeleton.GetBoneName(ParentBoneIdx);
+						int32 TargetBoneIdx = InProcessor.GetTargetSkeleton().FindBoneIndexByName(IKGoal->BoneName);
+						int32 TargetParentBoneIdx = InProcessor.GetTargetSkeleton().FindBoneIndexByName(ParentBoneName);
+						if (TargetBoneIdx!= INDEX_NONE && TargetParentBoneIdx != INDEX_NONE)
+						{
+							FTransform RelativeTfm = OutTargetGlobalPose[TargetParentBoneIdx].GetRelativeTransform(OutTargetGlobalPose[TargetBoneIdx]);
+							FTransform ParentBoneTfm = RelativeTfm*DebugShapeTfm;
+							LocalDebugInfo.GoalIntersectTfms.Emplace(ParentBoneName, ParentBoneTfm);
+						}
+					}
+				}
+			}
 		}
 #endif //WITH_EDITOR
 	}
@@ -544,14 +595,14 @@ FVector FPoleVectorChainIntersector::GetIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BoneIdx];
-		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
-		if (!ShapeElem)
+		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		if (!BodyAggGeom)
 		{
 			continue;
 		}
 
 		FVector DeltaDir = FVector::ZeroVector;
-		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PoleTfm, PoleSphere, BodyTfm, ShapeElem, DeltaDir);
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PoleTfm, PoleSphere, BodyTfm, BodyAggGeom, DeltaDir);
 		if (Dist > 0.0)
 		{
 			TotalDelta += DeltaDir * Dist;
@@ -717,14 +768,72 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BodyPoseIdx];
-		const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
-		if (!BodyShape)
+		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		if (!BodyAggGeom)
 		{
 			continue;
 		}
 
 		FVector DeltaDir = FVector::ZeroVector;
-		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, IntersectShape, BodyTfm, BodyShape, DeltaDir);
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, IntersectShape, BodyTfm, BodyAggGeom, DeltaDir);
+		if (Dist > 0.0)
+		{
+			IntersectDelta += Dist * DeltaDir;
+			UpdateTfm.SetTranslation(IntersectTfm.GetTranslation() + IntersectDelta);
+#if WITH_EDITOR
+			DebugInfo.TargetIntersectDetected[j] = true;
+#endif //WITH_EDITOR
+		}
+	}
+	
+	return IntersectDelta;
+}
+
+FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
+		int32 CollisionProxyIndex,
+		const FKAggregateGeom* IntersectAggGeom,
+		const FTransform& IntersectTfm,
+		const TArray<FTransform>& TargetGlobalPose,
+		const FTargetSkeleton& TargetSkeleton,
+		FDebugBodyIntersectDrawInfo& DebugInfo)
+{
+	FVector IntersectDelta = FVector::ZeroVector;
+	if (!Settings.bEnableGoalIntersect)
+	{
+		return IntersectDelta;
+	}
+	
+	FTransform UpdateTfm = IntersectTfm;
+	for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
+	{
+		FName BodyName = Settings.IntersectBodies[j];
+		int32 BodyPoseIdx = TargetSkeleton.FindBoneIndexByName(BodyName);
+		if (BodyPoseIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		int32 BodyPhysIdx = PhysicsAsset->FindBodyIndex(BodyName);
+		if (BodyPhysIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// Allow CollisionProxyIndex = -1 to skip collision-enabled check (for prop capsules)
+		if (CollisionProxyIndex != INDEX_NONE && !PhysicsAsset->IsCollisionEnabled(CollisionProxyIndex, PhysicsAsset->FindBodyIndex(BodyName)))
+		{
+			continue;
+		}
+		
+		FTransform BodyTfm = TargetGlobalPose[BodyPoseIdx];
+		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		if (!BodyAggGeom)
+		{
+			continue;
+		}
+
+		FVector DeltaDir = FVector::ZeroVector;
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, IntersectAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
 		if (Dist > 0.0)
 		{
 			IntersectDelta += Dist * DeltaDir;
@@ -805,29 +914,35 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	{
 		const TTuple<FName, FTransform>& IntersectBody = DebugDrawInfo.TargetIntersectTfms[i];
 		const FName BodyName = IntersectBody.Get<0>();
-		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
-		if (!ShapeElem)
+		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
+		if (!BodyAggGeom)
 		{
 			continue;
 		}
-
-		FTransform TargetShapeTfm = IntersectBody.Get<1>();
-		FVector ShapeScale = TargetShapeTfm.GetScale3D()*InComponentScale;
-		TargetShapeTfm.RemoveScaling();
-		FTransform CompTfm = TargetShapeTfm * InComponentTransform;
 		FLinearColor TargetColor = FLinearColor::Green;
 		if (DebugDrawInfo.TargetIntersectDetected[i])
 		{
 			TargetColor = FLinearColor::Yellow;
 		}
-		DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, ShapeElem, TargetColor);
+		const int32 NumBodyShapes = BodyAggGeom->GetElementCount();
+		for (int32 BodyShapeIdx = 0; BodyShapeIdx < NumBodyShapes; BodyShapeIdx++)
+		{
+			const FKShapeElem* BodyShapeElem = BodyAggGeom->GetElement(BodyShapeIdx);
+
+			FTransform TargetShapeTfm = IntersectBody.Get<1>();
+			FVector ShapeScale = TargetShapeTfm.GetScale3D()*InComponentScale;
+			TargetShapeTfm.RemoveScaling();
+			FTransform CompTfm = TargetShapeTfm * InComponentTransform;
+			
+			DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, BodyShapeElem, TargetColor);
+		}
 	}
 
 	for (const TTuple<FName, FTransform>& GoalIntersectShape : DebugDrawInfo.GoalIntersectTfms)
 	{
 		const FName BodyName = GoalIntersectShape.Get<0>();
-		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
-		if (!ShapeElem)
+		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
+		if (!BodyAggGeom)
 		{
 			continue;
 		}
@@ -836,7 +951,13 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 		FVector ShapeScale = GoalShapeTfm.GetScale3D()*InComponentScale;
 		GoalShapeTfm.RemoveScaling();
 		FTransform CompTfm = GoalShapeTfm * InComponentTransform;
-		DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, ShapeElem, FLinearColor::Red);
+		const int32 NumBodyShapes = BodyAggGeom->GetElementCount();
+		for (int32 BodyShapeIdx = 0; BodyShapeIdx < NumBodyShapes; BodyShapeIdx++)
+		{
+			const FKShapeElem* BodyShapeElem = BodyAggGeom->GetElement(BodyShapeIdx);
+			DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, BodyShapeElem, FLinearColor::Red);
+		}
+		
 	}
 	
 	for (const TTuple<float, FTransform>& PoleIntersect : DebugDrawInfo.PoleIntersectTfms)

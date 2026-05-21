@@ -13,11 +13,13 @@
 
 struct FIKRigGoal;
 struct FKShapeElem;
+struct FKAggregateGeom;
 struct FKSphereElem;
 struct FKBoxElem;
 struct FKSphylElem;
 struct FResolvedBoneChain;
 class UPhysicsAsset;
+class USkeleton;
 class USkeletalMesh;
 
 // Used to hold all debug draw info for convenience
@@ -84,6 +86,9 @@ struct FIKGoalIntersectShapeSettings
 	// Alpha blend on bone motion relative to prop bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings", meta=(ClampMin="0.0", ClampMax="1.0"))
 	double BlendMultiMaxOffset = 0.0;
+	// Add parent bone collision body
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
+	bool bIncludeParentBodyIntersect = false;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Settings"))
@@ -235,6 +240,14 @@ private:
 	FVector GetTotalIntersectDelta(
 		int32 CollisionProxyIndex,
 		const FKShapeElem* IntersectShape,
+		const FTransform& IntersectTfm,
+		const TArray<FTransform>& TargetGlobalPose,
+		const FTargetSkeleton& TargetSkeleton,
+		FDebugBodyIntersectDrawInfo& DebugInfo);
+	
+	FVector GetTotalIntersectDelta(
+		int32 CollisionProxyIndex,
+		const FKAggregateGeom* IntersectAggGeom,
 		const FTransform& IntersectTfm,
 		const TArray<FTransform>& TargetGlobalPose,
 		const FTargetSkeleton& TargetSkeleton,
