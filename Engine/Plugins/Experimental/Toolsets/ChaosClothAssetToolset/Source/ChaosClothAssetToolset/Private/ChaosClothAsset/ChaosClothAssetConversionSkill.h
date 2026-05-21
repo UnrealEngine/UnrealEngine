@@ -20,7 +20,6 @@ public:
 	UChaosClothAssetConversionSkill()
 	{
 		Description = TEXT("Convert a legacy UClothingAssetCommon on a SkeletalMesh into a new UChaosClothAsset, then bind it to skeletal mesh sections.");
-		Toolsets.Add(UChaosClothAssetToolset::StaticClass());
 		Instructions = TEXT(
 			"Workflow to convert legacy Chaos cloth to the new ChaosClothAsset format:\n"
 			"1. Call ListClothingAssets(SkeletalMeshPath) and locate entries where "

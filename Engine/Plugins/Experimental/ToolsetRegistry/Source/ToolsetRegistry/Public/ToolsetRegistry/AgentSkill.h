@@ -20,10 +20,6 @@ struct FAgentSkillDetails
 	GENERATED_USTRUCT_BODY()
 
 public:
-	/// The full names of the toolsets the skill depends on.
-	UPROPERTY(BlueprintReadWrite, Category = "AgentSkill")
-	TArray<FString> Toolsets;
-
 	/// Detailed information about how to use the skill.
 	UPROPERTY(BlueprintReadWrite, Category = "AgentSkill")
 	FString Instructions;
@@ -50,10 +46,6 @@ protected:
 	{
 		return InitialInstructions;
 	}
-
-	/// A list of toolsets that this skill depends on.
-	UPROPERTY(EditDefaultsOnly, Category = "AgentSkill")
-	TArray<TSoftClassPtr<UToolsetDefinition>> Toolsets;
 
 	/// Detailed instructions for how to use this skill and its associated tools.
 	UPROPERTY(EditDefaultsOnly, Category = "AgentSkill", meta = (MultiLine = true))

@@ -3,19 +3,15 @@
 #include "ToolsetRegistry/AgentSkill.h"
 
 #include "AssetToolsModule.h"
-#include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "Factories/BlueprintFactory.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Internationalization/Regex.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-#include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
-#include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
-#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
@@ -24,13 +20,6 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 {
 	FAgentSkillDetails SkillDetails;
 	SkillDetails.Instructions = GeneratePrompt(Instructions);
-	for (const auto& Toolset : Toolsets)
-	{
-		UClass* ToolsetClass = Toolset.Get();
-		FString ToolsetName =
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
-		SkillDetails.Toolsets.Add(ToolsetName);
-	}
 	return SkillDetails;
 }
 
@@ -172,27 +161,8 @@ bool UAgentSkillToolset::UpdateSkill(
 		return false;
 	}
 
-	check(GEditor);
-	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
-		GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
-	check(ToolsetRegistrySubsystem);
-	TArray<TSoftClassPtr<UToolsetDefinition>> ToolsetClasses;
-	for (const auto& ToolsetName : Details.Toolsets)
-	{
-		TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset =
-			ToolsetRegistrySubsystem->ToolsetRegistry.Find(ToolsetName);
-		if (!Toolset || !Toolset->GetToolsetClass())
-		{
-			UKismetSystemLibrary::RaiseScriptError(
-				FString::Printf(TEXT("%s is not a valid toolset name."), *ToolsetName));
-			return false;
-		}
-		ToolsetClasses.Add(Toolset->GetToolsetClass());
-	}
-
 	AgentSkill->Description = Description;
 	AgentSkill->Instructions = Details.Instructions;
-	AgentSkill->Toolsets = ToolsetClasses;
 	AgentSkill->Modify();
 	AgentSkillClass->GetPackage()->MarkPackageDirty();
 	return true;
