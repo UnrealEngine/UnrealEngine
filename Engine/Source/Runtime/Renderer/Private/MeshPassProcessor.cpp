@@ -1909,7 +1909,7 @@ bool FMeshPassProcessor::ShouldSkipMeshDrawCommand(const FMeshBatch& RESTRICT Me
 	return bSkipMeshDrawCommand;
 }
 
-bool FMeshPassProcessor::PipelineVariableRateShadingEnabled() const
+bool FMeshPassProcessor::PipelineVariableRateShadingEnabled()
 {
 	return GVRSImageManager.IsPipelineVRSEnabled();
 }

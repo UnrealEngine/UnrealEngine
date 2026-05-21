@@ -305,7 +305,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 
 		MinimalPipelineStateInitializer.BlendState = DrawRenderState.GetBlendState();
 		MinimalPipelineStateInitializer.DepthStencilState = DrawRenderState.GetDepthStencilState();
-		MinimalPipelineStateInitializer.DrawShadingRate = GetShadingRateFromMaterial(MaterialResource.GetShadingRate());
+		MinimalPipelineStateInitializer.DrawShadingRate = PipelineVariableRateShadingEnabled() ? GetShadingRateFromMaterial(MaterialResource.GetShadingRate()) : VRSSR_1x1;
 		MinimalPipelineStateInitializer.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_GameThread()) && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
 
 		// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet

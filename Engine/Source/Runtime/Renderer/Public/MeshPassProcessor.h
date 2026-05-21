@@ -2331,7 +2331,7 @@ protected:
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy
 	) const;
 
-	RENDERER_API bool PipelineVariableRateShadingEnabled() const;
+	RENDERER_API static bool PipelineVariableRateShadingEnabled();
 	RENDERER_API bool HardwareVariableRateShadingSupportedByScene() const;
 };
 
