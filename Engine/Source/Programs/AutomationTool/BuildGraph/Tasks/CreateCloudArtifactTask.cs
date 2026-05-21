@@ -787,14 +787,15 @@ namespace AutomationTool.Tasks
 
 				try
 				{
-					// suppress any log processing done by horde unless we explicitly opt in to it
-					Log.Logger.LogInformation("<-- Suspend Log Parsing -->");
+					// Suppress matcher-based log processing for zen output. Must use Log.WriteLine (not Log.Logger.LogInformation)
+					// so the marker is fed into Log.EventParser.WriteLine; routing via ILogger goes through LegacyEventLogger
+					// which writes directly to the inner sink and never delivers the marker to the parser.
+					Log.WriteLine(LogEventType.Console, "<-- Suspend Log Parsing -->");
 					CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
 				}
 				finally
 				{
-					// resume log processing
-					Log.Logger.LogInformation("<-- Resume Log Parsing -->");
+					Log.WriteLine(LogEventType.Console, "<-- Resume Log Parsing -->");
 				}
 			}
 			finally
