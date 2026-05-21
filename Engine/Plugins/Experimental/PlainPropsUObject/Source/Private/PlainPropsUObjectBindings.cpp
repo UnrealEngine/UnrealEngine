@@ -4970,13 +4970,13 @@ void FPlainPropsBindingCapture::OnNewBlueprintTypes(UObject* Object)
 
 void FPlainPropsBindingCapture::DispatchDefaultBinds()
 {
-	for (const UStruct* Struct : PendingDefaultBinds)
+	TArray<const UStruct*> DefaultBinds = MoveTemp(PendingDefaultBinds);
+	for (const UStruct* Struct : DefaultBinds)
 	{
 		FType Type = IndexType(Struct);
 		FBindId Id = GUE.Names.IndexBindId(Type);
 		BindStructDefaults(Id, Struct);
 	}
-	PendingDefaultBinds.Empty();
 }
 
 
