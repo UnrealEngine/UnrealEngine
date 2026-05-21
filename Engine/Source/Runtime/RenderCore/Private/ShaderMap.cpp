@@ -18,6 +18,7 @@
 #include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "VertexFactory.h"
+#include "Serialization/MemoryWriter.h"
 
 static EShaderPermutationFlags GetCurrentShaderPermutationFlags()
 {
@@ -280,7 +281,7 @@ void FShaderMapBase::UnfreezeContent()
 
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
-bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
+bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash)
 {
 	FArchive& Ar = Ctx.GetMainArchive();
 	LLM_SCOPE(ELLMTag::Shaders);
@@ -303,6 +304,15 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 			FMemoryImageResult MemoryImageResult;
 			MemoryImage.Flatten(MemoryImageResult, true);
+
+			if (OutCookedShaderMapContentHash && Ar.IsCooking())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapBase::ComputeCookedShaderMapContentHash);
+
+				TMemoryHasher<FXxHash64Builder, FXxHash64> Hasher;
+				MemoryImageResult.SaveToArchive(Hasher);
+				*OutCookedShaderMapContentHash = Hasher.Finalize().Hash;
+			}
 
 			MemoryImageResult.SaveToArchive(Ar);
 		}

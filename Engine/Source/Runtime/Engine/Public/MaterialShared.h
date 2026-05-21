@@ -872,6 +872,7 @@ protected:
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
 	friend struct MIR::FDebugDumpIRState;
+
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, UniformNumericParameters);
@@ -1331,7 +1332,14 @@ struct FConservativeShaderParameters : public FMaterialShaderParameters
 class FMaterialShaderMapId
 {
 public:
-	uint64 CookedShaderMapIdHash = 0u;
+	/** Runtime only identifier for Material ShaderMap, encompassing ShaderMap Content + Shader Bytecode. */
+	uint64 RuntimeShaderMapIdHash = 0u;
+
+	/** 
+	* ShaderMap Content hash, serialized to disk.
+	* Separated from Shader Bytecode hash on disk so it is stable across shader changes which don't affect ShaderMap Content.
+	*/
+	uint64 CookedShaderMapContentHash = 0u;
 
 #if WITH_EDITOR
 	/** 
@@ -1444,7 +1452,7 @@ public:
 	ENGINE_API void SetShaderDependencies(const TArray<FShaderType*>& ShaderTypes, const TArray<const FShaderPipelineType*>& ShaderPipelineTypes, const TArray<FVertexFactoryType*>& VFTypes, EShaderPlatform ShaderPlatform);
 #endif
 
-	void Serialize(FArchive& Ar, bool bLoadingCooked);
+	void Serialize(FArchive& Ar, bool bLoadingCooked, uint64 InCookedShaderMapContentHash = 0);
 
 	bool IsCookedId() const
 	{
@@ -1458,19 +1466,19 @@ public:
 	bool IsValid() const
 	{
 #if WITH_EDITOR
-		return !IsCookedId() ? BaseMaterialId.IsValid() : (CookedShaderMapIdHash != 0u);
+		return !IsCookedId() ? BaseMaterialId.IsValid() : (RuntimeShaderMapIdHash != 0u);
 #else
-		return (CookedShaderMapIdHash != 0u);
+		return (RuntimeShaderMapIdHash != 0u);
 #endif
 	}
 
 	friend uint32 GetTypeHash(const FMaterialShaderMapId& Ref)
 	{
 #if WITH_EDITOR
-		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (uint32)(Ref.CookedShaderMapIdHash);
+		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (uint32)(Ref.RuntimeShaderMapIdHash);
 #else
 		// Using the a truncated form of the cooked shadermap hash value directly, this is fine assuming a good quality hash
-		return (uint32)Ref.CookedShaderMapIdHash;
+		return (uint32)Ref.RuntimeShaderMapIdHash;
 #endif
 	}
 
@@ -1638,6 +1646,7 @@ private:
 	/** Uniform expressions generated from the material compile. */
 	LAYOUT_FIELD(FMaterialCompilationOutput, MaterialCompilationOutput);
 
+	/** Hash over required shader types/permutations/pipelines. Used for checking whether ShaderMap is complete. */
 	LAYOUT_FIELD(FShaderHash, ShaderContentHash);
 
 	LAYOUT_FIELD(FScriptName, UserSceneTextureOutput);

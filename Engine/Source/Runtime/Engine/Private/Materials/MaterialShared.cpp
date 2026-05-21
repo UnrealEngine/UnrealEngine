@@ -4003,7 +4003,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 			for (auto* ShaderType : InTypes.PipelineType->GetStages())
 			{
 				ShaderStageNamesToCompile.Add(ShaderType->GetName());
-				RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().CookedShaderMapIdHash, InTypes.PipelineType->GetHashedName(), InVertexFactoryType, kUniqueShaderPermutationId, GetShaderPlatform()));
+				RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().RuntimeShaderMapIdHash, InTypes.PipelineType->GetHashedName(), InVertexFactoryType, kUniqueShaderPermutationId, GetShaderPlatform()));
 			}
 
 			bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
@@ -4121,7 +4121,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
                 bool bODSCRequestAlreadySent = false;
 				if (bIsODSCActive && (Shader == nullptr || bShouldForceRecompile))
 				{
-					RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().CookedShaderMapIdHash, FHashedName(), InVertexFactoryType, PermutationId, GetShaderPlatform()));
+					RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().RuntimeShaderMapIdHash, FHashedName(), InVertexFactoryType, PermutationId, GetShaderPlatform()));
 
 					bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
 				}

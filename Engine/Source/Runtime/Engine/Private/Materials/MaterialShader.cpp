@@ -1155,7 +1155,7 @@ void FSubstrateCompilationConfig::Serialize(FArchive& Ar)
 }
 #endif
 
-void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
+void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 InCookedShaderMapContentHash)
 {
 	SCOPED_LOADTIMER(FMaterialShaderMapId_Serialize);
 
@@ -1310,17 +1310,23 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 	{
 		if (bIsSavingCooked)
 		{
-			// Saving cooked data, this should be valid
-			CookedShaderMapIdHash = GetMaterialHash();
-			checkf(CookedShaderMapIdHash != 0u, TEXT("Tried to save an invalid shadermap id hash during cook"));
+			checkf(InCookedShaderMapContentHash != 0u, TEXT("Invalid InCookedShaderMapContentHash has been given during cook."));
+			
+			FXxHash64Builder Hasher;
+			Hasher.Update(&InCookedShaderMapContentHash, sizeof(InCookedShaderMapContentHash));
+			Hasher.Update((uint8*)&QualityLevel, sizeof(QualityLevel));
+			Hasher.Update((uint8*)&FeatureLevel, sizeof(FeatureLevel));
+			LayoutParams.UpdateHash(Hasher);
+
+			CookedShaderMapContentHash = Hasher.Finalize().Hash;
 		}
 		
-		Ar << CookedShaderMapIdHash;
+		Ar << CookedShaderMapContentHash;
 	}
 #else
 	// Cooked so can assume this is valid
-	Ar << CookedShaderMapIdHash;
-	checkf(CookedShaderMapIdHash != 0u, TEXT("Loaded an invalid cooked shadermap id hash"));
+	Ar << CookedShaderMapContentHash;
+	checkf(CookedShaderMapContentHash != 0u, TEXT("Loaded an invalid cooked shadermap id hash"));
 #endif // WITH_EDITOR
 
 	if (!bIsLegacyPackage)
@@ -1458,7 +1464,7 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 	else
 #endif
 	{
-		if (CookedShaderMapIdHash != ReferenceSet.CookedShaderMapIdHash)
+		if (RuntimeShaderMapIdHash != ReferenceSet.RuntimeShaderMapIdHash)
 		{
 			return false;
 		}
@@ -1660,8 +1666,6 @@ void FMaterialShaderMapId::UpdateFromParameterSet(const FStaticParameterSet& Sta
 		StaticComponentMaskParameter.bOverride = false;
 	}
 }	
-
-uint32 GetTypeHash(FPlatformTypeLayoutParameters Params) { return HashCombine(Params.Flags, Params.MaxFieldAlignment); }
 
 void FMaterialShaderMapId::AppendStaticParameters(FShaderKeyGenerator& KeyGen) const
 {
@@ -3554,9 +3558,9 @@ void FMaterialShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& Out
 {
 	uint64 MaterialShaderMapHash;
 #if WITH_EDITOR
-	MaterialShaderMapHash = ShaderMapId.IsCookedId() ? ShaderMapId.CookedShaderMapIdHash : ShaderMapId.GetMaterialHash();
+	MaterialShaderMapHash = ShaderMapId.IsCookedId() ? ShaderMapId.RuntimeShaderMapIdHash : ShaderMapId.GetMaterialHash();
 #else
-	MaterialShaderMapHash = ShaderMapId.CookedShaderMapIdHash;
+	MaterialShaderMapHash = ShaderMapId.RuntimeShaderMapIdHash;
 #endif
 
 	GetContent()->GetShaderList(*this, MaterialShaderMapHash, OutShaders);
@@ -3853,8 +3857,21 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump MATERIALSHADERMAP_DERIVEDDATA_VER
 	FArchive& Ar = Ctx.GetMainArchive();
-	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked);
-	bool bSerialized = Super::Serialize(Ctx);
+
+	uint64 CookedShaderMapContentHash = 0;
+	bool bSerialized = Super::Serialize(Ctx, &CookedShaderMapContentHash);
+	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked, CookedShaderMapContentHash);
+	
+	if (Ar.IsLoading() && bSerialized)
+	{
+		// Build runtime hash from ShaderMap Content hash + Shader Bytecode hash
+		const FShaderMapResource* ShaderMapResource = GetResource();
+		check(ShaderMapResource);
+
+		const FShaderHash ResourceHash = ShaderMapResource->GetShaderMapHash();
+		ShaderMapId.RuntimeShaderMapIdHash = ShaderMapId.CookedShaderMapContentHash + ResourceHash.Hash;
+	}
+
 #if STATS || CSV_PROFILER_STATS
 	// This is an unsavory hack to repair STAT_Shaders_NumShadersLoaded not being calculated right in the superclass because the Content class isn't allowed to have virtual functions atm.
 	// A better way is tracked in UE-127112
@@ -3895,7 +3912,6 @@ uint32 FMaterialShaderMap::GetMaxTextureSamplers() const
 
 FMaterialShaderMapContent::~FMaterialShaderMapContent()
 {
-	int a = 0;
 }
 
 const FMeshMaterialShaderMap* FMaterialShaderMapContent::GetMeshShaderMap(const FHashedName& VertexFactoryTypeName) const

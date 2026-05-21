@@ -825,6 +825,13 @@ struct FPlatformTypeLayoutParameters
 
 	inline uint32 GetRawPointerSize() const { return Is32Bit() ? sizeof(uint32) : sizeof(uint64); }
 
+	template<typename THasher>
+	void UpdateHash(THasher& InHasher) const
+	{
+		InHasher.Update(&Flags, sizeof(Flags));
+		InHasher.Update(&MaxFieldAlignment, sizeof(MaxFieldAlignment));
+	}
+
 	friend inline FArchive& operator<<(FArchive& Ar, FPlatformTypeLayoutParameters& Ref)
 	{
 		return Ref.Serialize(Ar);

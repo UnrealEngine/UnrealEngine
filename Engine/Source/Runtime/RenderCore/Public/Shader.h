@@ -2587,7 +2587,7 @@ public:
 
 	RENDERCORE_API void FinalizeContent();
 	RENDERCORE_API void UnfreezeContent();
-	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx);
+	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash = nullptr);
 
 	EShaderPermutationFlags GetPermutationFlags() const
 	{
