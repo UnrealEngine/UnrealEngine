@@ -722,13 +722,14 @@ Updates the local version files (Engine/Source/Runtime/Launch/Resources/Version.
 
 Signs a set of executable files with an installed certificate.
 
-|             |           |          |                                                                                                                      |
-| ----------- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
-| Files       | FileSpec  | Required | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set. |
-| Description | String    | Optional | Optional description for the signed content                                                                          |
-| Tag         | TagList   | Optional | Tag to be applied to build products of this task.                                                                    |
-| Parallel    | Boolean   | Optional | If true, the calls to the signing tool will be performed in parallel.                                                |
-| If          | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                    |
+|                           |           |          |                                                                                                                                                                                  |
+| ------------------------- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files                     | FileSpec  | Required | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set.                                                             |
+| Description               | String    | Optional | Optional description for the signed content                                                                                                                                      |
+| Tag                       | TagList   | Optional | Tag to be applied to build products of this task.                                                                                                                                |
+| Parallel                  | Boolean   | Optional | If true, the calls to the signing tool will be performed in parallel.                                                                                                            |
+| ReplaceExistingSignatures | Boolean   | Optional | If false, the new signature will be appended to any existing signatures already on the file. If true, any existing signatures will be removed and replaced by the new signature. |
+| If                        | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                |
 
 ### Spawn
 

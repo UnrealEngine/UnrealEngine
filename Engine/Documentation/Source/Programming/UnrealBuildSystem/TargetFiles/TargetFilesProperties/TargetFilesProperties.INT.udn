@@ -22,6 +22,10 @@ $ DisableDebugInfoModules (HashSet&lt;String&gt;): Modules that should have debu
 
 $ DisableDebugInfoPlugins (HashSet&lt;String&gt;): Plugins that should have debug info disabled
 
+$ EnableDebugInfoModules (HashSet&lt;String&gt;): Modules that should have debug info enabled
+
+$ EnableDebugInfoPlugins (HashSet&lt;String&gt;): Plugins that should have debug info enabled
+
 $ DebugInfoLineTablesOnlyModules (HashSet&lt;String&gt;): Modules that should emit line number tables instead of full debug information for compilers that support doing so. Overrides DisableDebugInfoModules
 
 $ DebugInfoLineTablesOnlyPlugins (HashSet&lt;String&gt;): Plugins that should emit line number tables instead of full debug information for compilers that support doing so. Overrides DisableDebugInfoPlugins
