@@ -14,6 +14,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "AssetCompilingManager.h"
+#include "SkinnedAssetCompiler.h"
 #include "AnimationRuntime.h"
 #include "BoneContainer.h"
 #include "ReferenceSkeleton.h"
@@ -591,6 +592,14 @@ void FAnimSequenceTransformProviderAsyncBuildWorker::DoWork()
 
 bool FAnimSequenceTransformProviderBuildAsyncCacheTask::ShouldWaitForCompilation() const
 {
+	if (IsValid(SkinnedAsset))
+	{
+		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad) || SkinnedAsset->IsCompiling())
+		{
+			return true;
+		}
+	}
+
 	for (const FAnimSequenceTransformProviderSequence& SequenceData : Sequences)
 	{
 		if (!IsValid(SequenceData.Sequence))
@@ -625,6 +634,16 @@ void FAnimSequenceTransformProviderBuildAsyncCacheTask::BeginCacheIfDependencies
 
 void FAnimSequenceTransformProviderBuildAsyncCacheTask::WaitForDependenciesAndBeginCache()
 {
+	if (IsValid(SkinnedAsset))
+	{
+		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad))
+		{
+			SkinnedAsset->ConditionalPostLoad();
+		}
+
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkinnedAsset });
+	}
+
 	for (const FAnimSequenceTransformProviderSequence& SequenceData : Sequences)
 	{
 		if (!SequenceData.Sequence)
