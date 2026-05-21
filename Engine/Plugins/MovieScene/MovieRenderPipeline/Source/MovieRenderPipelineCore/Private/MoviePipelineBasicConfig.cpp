@@ -24,6 +24,8 @@ namespace UE::MoviePipeline::BasicConfig
 	// Reflected property names on nodes from the MovieRenderPipelineRenderPasses module (avoiding compile-time dependency)
 	static const FName PropName_SpatialSampleCount					= TEXT("SpatialSampleCount");
 	static const FName PropName_bOverride_SpatialSampleCount		= TEXT("bOverride_SpatialSampleCount");
+	static const FName PropName_AntiAliasingMethod					= TEXT("AntiAliasingMethod");
+	static const FName PropName_bOverride_AntiAliasingMethod		= TEXT("bOverride_AntiAliasingMethod");
 	static const FName PropName_bEnableDenoiser						= TEXT("bEnableDenoiser");
 	static const FName PropName_bOverride_bEnableDenoiser			= TEXT("bOverride_bEnableDenoiser");
 	static const FName PropName_DenoiserType						= TEXT("DenoiserType");
@@ -146,28 +148,24 @@ UMoviePipelineBasicConfig::UMoviePipelineBasicConfig()
 	, bOverride_FileNameFormat(0)
 	, bOverride_OutputResolution(0)
 	, bOverride_EnabledOutputTypes(0)
-	, bOverride_bEnableCustomStartFrame(0)
 	, bOverride_CustomStartFrame(0)
-	, bOverride_bEnableCustomEndFrame(0)
 	, bOverride_CustomEndFrame(0)
 	, bOverride_bUseDeferredRenderer(0)
 	, bOverride_DeferredSpatialSampleCount(0)
+	, bOverride_DeferredAntiAliasingMethod(0)
 	, bOverride_bUsePathTracedRenderer(0)
 	, bOverride_PathTracedSpatialSampleCount(0)
-	, bOverride_bPathTracedEnableDenoiser(0)
 	, bOverride_PathTracedDenoiserType(0)
 	, bOverride_NumWarmUpFrames(0)
 	, bOverride_TemporalSampleCount(0)
 	, bOverride_BurnInClass(0)
-	, bEnableCustomStartFrame(false)
 	, CustomStartFrame(0)
-	, bEnableCustomEndFrame(false)
 	, CustomEndFrame(0)
 	, bUseDeferredRenderer(true)
 	, DeferredSpatialSampleCount(1)
+	, DeferredAntiAliasingMethod(EAntiAliasingMethod::AAM_TSR)
 	, bUsePathTracedRenderer(false)
 	, PathTracedSpatialSampleCount(1)
-	, bPathTracedEnableDenoiser(false)
 	, PathTracedDenoiserType(EMoviePipelineBasicDenoiserType::Spatial)
 	, NumWarmUpFrames(64)
 	, TemporalSampleCount(1)
@@ -229,19 +227,22 @@ void UMoviePipelineBasicConfig::MergeOverrides(const UMoviePipelineBasicConfig* 
 	MERGE_PROPERTY(FileNameFormat);
 	MERGE_PROPERTY(OutputResolution);
 	MERGE_PROPERTY(EnabledOutputTypes);
-	MERGE_PROPERTY(bEnableCustomStartFrame);
-	MERGE_PROPERTY(CustomStartFrame);
-	MERGE_PROPERTY(bEnableCustomEndFrame);
-	MERGE_PROPERTY(CustomEndFrame);
 	MERGE_PROPERTY(bUseDeferredRenderer);
 	MERGE_PROPERTY(DeferredSpatialSampleCount);
+	MERGE_PROPERTY(DeferredAntiAliasingMethod);
 	MERGE_PROPERTY(bUsePathTracedRenderer);
 	MERGE_PROPERTY(PathTracedSpatialSampleCount);
-	MERGE_PROPERTY(bPathTracedEnableDenoiser);
 	MERGE_PROPERTY(PathTracedDenoiserType);
 	MERGE_PROPERTY(NumWarmUpFrames);
 	MERGE_PROPERTY(TemporalSampleCount);
 	MERGE_PROPERTY(BurnInClass);
+
+	// Custom playback range is applied while building the global shot list, before shot graphs are evaluated.
+	// The value for a shot override is thus ignored.
+	OutMerged.bOverride_CustomStartFrame = bOverride_CustomStartFrame;
+	OutMerged.CustomStartFrame = CustomStartFrame;
+	OutMerged.bOverride_CustomEndFrame = bOverride_CustomEndFrame;
+	OutMerged.CustomEndFrame = CustomEndFrame;
 
 #undef MERGE_PROPERTY
 }
@@ -327,13 +328,15 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 		GlobalOutputNode->OutputDirectory = InConfig->OutputDirectory;
 		GlobalOutputNode->bOverride_OutputResolution = true;
 		GlobalOutputNode->OutputResolution = InConfig->OutputResolution;
-		if (InConfig->bEnableCustomStartFrame)
+
+		if (InConfig->bOverride_CustomStartFrame)
 		{
 			GlobalOutputNode->bOverride_CustomPlaybackRangeStart = true;
 			GlobalOutputNode->CustomPlaybackRangeStart.Type = EMovieGraphSequenceRangeType::Custom;
 			GlobalOutputNode->CustomPlaybackRangeStart.Value = InConfig->CustomStartFrame;
 		}
-		if (InConfig->bEnableCustomEndFrame)
+
+		if (InConfig->bOverride_CustomEndFrame)
 		{
 			GlobalOutputNode->bOverride_CustomPlaybackRangeEnd = true;
 			GlobalOutputNode->CustomPlaybackRangeEnd.Type = EMovieGraphSequenceRangeType::Custom;
@@ -369,7 +372,15 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 			if (UMovieGraphNode* DeferredNode = FindOrInsertNode(RenderLayerPin, DeferredRendererClass))
 			{
 				SetOverrideFlag(DeferredNode, PropName_bOverride_SpatialSampleCount);
-				SetReflectedProperty(DeferredNode, PropName_SpatialSampleCount, FString::FromInt(InConfig->DeferredSpatialSampleCount));
+				SetReflectedProperty(DeferredNode, PropName_SpatialSampleCount,
+					FString::FromInt(InConfig->DeferredSpatialSampleCount));
+
+				if (InConfig->bOverride_DeferredAntiAliasingMethod)
+				{
+					SetOverrideFlag(DeferredNode, PropName_bOverride_AntiAliasingMethod);
+					SetReflectedProperty(DeferredNode, PropName_AntiAliasingMethod,
+						StaticEnum<EAntiAliasingMethod>()->GetNameStringByValue(static_cast<int64>(InConfig->DeferredAntiAliasingMethod.GetValue())));
+				}
 			}
 		}
 
@@ -384,10 +395,14 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 				SetOverrideFlag(PathTracerNode, PropName_bOverride_SpatialSampleCount);
 				SetReflectedProperty(PathTracerNode, PropName_SpatialSampleCount, FString::FromInt(InConfig->PathTracedSpatialSampleCount));
 				SetOverrideFlag(PathTracerNode, PropName_bOverride_bEnableDenoiser);
-				SetReflectedProperty(PathTracerNode, PropName_bEnableDenoiser, InConfig->bPathTracedEnableDenoiser ? TEXT("true") : TEXT("false"));
-				SetOverrideFlag(PathTracerNode, PropName_bOverride_DenoiserType);
-				SetReflectedProperty(PathTracerNode, PropName_DenoiserType,
-					StaticEnum<EMoviePipelineBasicDenoiserType>()->GetNameStringByValue(static_cast<int64>(InConfig->PathTracedDenoiserType)));
+				SetReflectedProperty(PathTracerNode, PropName_bEnableDenoiser, InConfig->bOverride_PathTracedDenoiserType ? TEXT("true") : TEXT("false"));
+
+				if (InConfig->bOverride_PathTracedDenoiserType)
+				{
+					SetOverrideFlag(PathTracerNode, PropName_bOverride_DenoiserType);
+					SetReflectedProperty(PathTracerNode, PropName_DenoiserType,
+						StaticEnum<EMoviePipelineBasicDenoiserType>()->GetNameStringByValue(static_cast<int64>(InConfig->PathTracedDenoiserType)));
+				}
 			}
 		}
 
@@ -478,10 +493,14 @@ void UMoviePipelineBasicConfig::SaveAsDefault(const UMoviePipelineBasicConfig* I
 		StaticDuplicateObject(InConfig, Package, TEXT("BasicConfigDefaults")));
 	DuplicatedConfig->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 
-	// Zero out all bOverride_ flags via reflection — these are only meaningful for shot overrides, not for default values.
+	// Zero out shot-only bOverride_ flags via reflection. Preserve flags that also have job-level meaning.
 	for (TFieldIterator<FBoolProperty> It(StaticClass()); It; ++It)
 	{
-		if (It->GetName().StartsWith(TEXT("bOverride_")))
+		if (It->GetName().StartsWith(TEXT("bOverride_"))
+			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_CustomStartFrame)
+			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_CustomEndFrame)
+			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_DeferredAntiAliasingMethod)
+			&& It->GetFName() != GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, bOverride_PathTracedDenoiserType))
 		{
 			It->SetPropertyValue_InContainer(DuplicatedConfig, false);
 		}
