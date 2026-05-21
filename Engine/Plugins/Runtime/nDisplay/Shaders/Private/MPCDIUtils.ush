@@ -89,6 +89,13 @@ float LightCardGamma;
 // Can only be combined in two ways: (UVLIGHTCARD_MERGE|UVLIGHTCARD_UNDER) or (UVLIGHTCARD_MERGE|UVLIGHTCARD_OVER)
 #define UVLIGHTCARD_MERGE (1 << 4)
 
+// The comment from PostProcessMaterialShaders.usf:327-331:
+// In Unreal, an alpha channel value of 0.0f means that the pixel is opaque and a value of 1.0f means that there is translucency.
+// This is the opposite of how the alpha channel is interpreted in formats like PNG. For this reason, rendered images that are exported
+// from the engine will have their alpha channel inverted to match the PNG convention. However, for consistency inside the rendering chain,
+// we need to stick to 0.0f as the default value.
+#define SCENE_ALPHA_OPAQUE 0.0f
+
 // Several flags in this parameter: LIGHTCARD_UNDER, LIGHTCARD_OVER, UVLIGHTCARD_UNDER, UVLIGHTCARD_OVER, UVLIGHTCARD_MERGE
 int LightCardMode;
 

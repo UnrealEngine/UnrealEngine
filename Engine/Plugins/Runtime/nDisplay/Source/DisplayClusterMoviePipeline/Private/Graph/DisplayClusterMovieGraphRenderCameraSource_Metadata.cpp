@@ -62,25 +62,51 @@ namespace UE::DisplayClusterMovieGraph
 	}
 
 	/**
-	 * Appends the nDisplay output path tokens contributed by this viewport.
-	 * Always adds {ndisplay_dcra}, {ndisplay_node}, {ndisplay_viewport};
-	 * Also adds {ndisplay_viewport_eye} for stereo viewports.
+	 * Selects the tokens that replace {camera_name} in the File Name Format.
 	 *
-	 * @param InCameraInfo         Camera info ref
-	 * @param OutCameraNameTokens  Array to append the token strings to.
+	 * @param InCameraInfo         Camera and cluster context for this view.
+	 * @param OutCameraNameTokens  Receives the token sequence; left empty when no disambiguation is needed.
 	 */
 	static void GetCameraNameTokenOverridesFromCameraInfo(
 		const UE::DisplayClusterMoviePipeline::FViewportCameraInfo& InCameraInfo,
 		TArray<FString>& OutCameraNameTokens)
 	{
-		OutCameraNameTokens.Append({
-			TEXT("{ndisplay_dcra}"),
-			TEXT("{ndisplay_node}"),
-			TEXT("{ndisplay_viewport}")
-			});
+		using namespace UE::DisplayClusterMoviePipeline;
 
+		switch (InCameraInfo.ClusterInfo.ClusterTopology)
+		{
+		// Multiple nodes, multiple viewports — use {ndisplay_node} and {ndisplay_viewport} to disambiguate across the cluster.
+		case EClusterTopology::PerNode:
+			OutCameraNameTokens = {
+				TEXT("{ndisplay_node}"),
+				TEXT("{ndisplay_viewport}")
+			};
+			break;
+
+		// One node, multiple viewports — use {ndisplay_viewport} to disambiguate within the node.
+		case EClusterTopology::PerViewport:
+			OutCameraNameTokens = {
+				TEXT("{ndisplay_viewport}")
+			};
+			break;
+
+		// One node, one viewport — no disambiguation needed; leave the user's File Name Format untouched.
+		case EClusterTopology::None:
+		default:
+			OutCameraNameTokens.Empty();
+			break;
+		}
+
+		// Stereo renders the same viewport twice (left + right eye); the eye token keeps the two outputs from colliding.
 		if (InCameraInfo.bStereoRendering)
 		{
+			if(OutCameraNameTokens.IsEmpty())
+			{
+				// None topology skipped tokens, but the eye suffix needs a viewport base to attach to —
+				// inject {ndisplay_viewport} so left/right eyes don't collide on the same output name.
+				OutCameraNameTokens.Add(TEXT("{ndisplay_viewport}"));
+			}
+			
 			OutCameraNameTokens.Add(TEXT("{ndisplay_viewport_eye}"));
 		}
 	}
