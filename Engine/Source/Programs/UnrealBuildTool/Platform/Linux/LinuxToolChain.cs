@@ -633,6 +633,55 @@ namespace UnrealBuildTool
 						TargetFileToSourceFile[SymbolizerTargetPath] = SymbolizerSourcePath;
 					}
 				}
+
+				// Stage the sanitizer runtime .so next to the binary for shared-libsan builds.
+				if (Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) && LinuxInfo.BaseLinuxPath != null)
+				{
+					string ArchSubDir = Architecture == UnrealArch.Arm64
+						? "linux"
+						: "x86_64-unknown-linux-gnu";
+					string ArchSuffix = Architecture == UnrealArch.Arm64
+						? "aarch64"
+						: "x86_64";
+
+					DirectoryReference RuntimeDir = DirectoryReference.Combine(
+						LinuxInfo.BaseLinuxPath, "lib", "clang",
+						Info.ClangVersion.Major.ToString(), "lib", ArchSubDir);
+
+					List<string> SanitizerNames = new();
+					if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
+					{
+						SanitizerNames.Add("asan");
+					}
+					if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
+					{
+						SanitizerNames.Add("ubsan_standalone");
+					}
+
+					foreach (string Sanitizer in SanitizerNames)
+					{
+						// Target filename always matches the SONAME the linker baked into DT_NEEDED.
+						string TargetName = $"libclang_rt.{Sanitizer}-{ArchSuffix}.so";
+						FileReference TargetLib = FileReference.Combine(ExeDir, TargetName);
+
+						// Source may live under either layout; prefer the arch-suffixed name when present.
+						FileReference ArchSuffixedSource = FileReference.Combine(RuntimeDir, TargetName);
+						FileReference UnsuffixedSource = FileReference.Combine(RuntimeDir, $"libclang_rt.{Sanitizer}.so");
+						FileReference? SourceLib = FileReference.Exists(ArchSuffixedSource) ? ArchSuffixedSource
+							: FileReference.Exists(UnsuffixedSource) ? UnsuffixedSource
+							: null;
+
+						if (SourceLib != null)
+						{
+							RuntimeDependencies.Add(new RuntimeDependency(TargetLib, StagedFileType.NonUFS));
+							TargetFileToSourceFile[TargetLib] = SourceLib;
+						}
+						else
+						{
+							Logger.LogWarning("Sanitizer runtime {Lib} not found in {Dir} - deployed binary will fail to load", TargetName, RuntimeDir);
+						}
+					}
+				}
 			}
 		}
 
