@@ -125,6 +125,13 @@ struct FSkinWeightReadbackData
 	TUniquePtr<FRHIGPUBufferReadback> BufferReadback;
 	TArray<uint8> ReadbackData;
 	uint32 ReadbackFinishedFrameIndex = std::numeric_limits<uint32>::max();
+
+	// Source VB size snapshotted at EnqueueCopy; mismatch vs ReadbackData.Num() means LOD restreamed mid-readback.
+	// 0 = no readback in flight.
+	uint32 CapturedSize = 0;
+
+	// Debug: incremented each time a readback was skipped + retried due to size mismatch; logged on next successful readback.
+	uint32 RetryCount = 0;
 };
 
 /** An identifier to identify a skin weight profile layer stack. 
