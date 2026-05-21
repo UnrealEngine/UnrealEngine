@@ -24,7 +24,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 		{
 			FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FRemoteControlMIDIDevice::StaticStruct()->GetFName());

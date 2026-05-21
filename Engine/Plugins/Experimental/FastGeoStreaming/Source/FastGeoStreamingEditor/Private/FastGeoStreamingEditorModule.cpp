@@ -26,12 +26,10 @@ void FFastGeoStreamingEditorModule::StartupModule()
 
 void FFastGeoStreamingEditorModule::ShutdownModule()
 {
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		if (FPropertyEditorModule* const PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
-		{
-			PropertyModule->UnregisterCustomPropertyTypeLayout(FFastGeoConversionButton::StaticStruct()->GetFName());
-		}
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FFastGeoConversionButton::StaticStruct()->GetFName());
 	}
 
 	USelection::SelectionChangedEvent.RemoveAll(this);

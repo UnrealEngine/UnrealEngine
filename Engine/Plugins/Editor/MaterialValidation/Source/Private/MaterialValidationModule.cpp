@@ -83,7 +83,7 @@ void FMaterialValidationModule::OnEditorPreExit()
 
 void FMaterialValidationModule::ShutdownModule()
 {
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 	{
 		FPropertyEditorModule& Module = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		Module.UnregisterCustomClassLayout(UDataValidationSettings::StaticClass()->GetFName());

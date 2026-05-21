@@ -76,11 +76,12 @@ namespace UE::Subsonic::Editor
 
 		virtual void ShutdownModule() override
 		{
-			if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+			if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 			{
-				PropertyModule->UnregisterCustomPropertyTypeLayout(
+				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FSubsonicParameterStore::StaticStruct()->GetFName());
-				PropertyModule->UnregisterCustomPropertyTypeLayout(
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceContext::StaticStruct()->GetFName());
 			}
 

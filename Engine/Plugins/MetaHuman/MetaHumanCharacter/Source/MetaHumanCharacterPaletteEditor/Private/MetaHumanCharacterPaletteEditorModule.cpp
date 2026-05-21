@@ -43,12 +43,13 @@ void FMetaHumanCharacterPaletteEditorModule::ShutdownModule()
 {
 	FMetaHumanCharacterPaletteEditorCommands::Unregister();
 
-	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		PropertyEditorModule->UnregisterCustomClassLayout(
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.UnregisterCustomClassLayout(
 			UMetaHumanCharacterPaletteItemWrapper::StaticClass()->GetFName());
 
-		PropertyEditorModule->UnregisterCustomClassLayout(
+		PropertyEditorModule.UnregisterCustomClassLayout(
 			UMetaHumanPaletteEditorCollectionInstanceParameters::StaticClass()->GetFName());
 	}
 }

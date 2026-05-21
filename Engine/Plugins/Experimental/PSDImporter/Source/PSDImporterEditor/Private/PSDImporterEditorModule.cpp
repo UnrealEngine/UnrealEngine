@@ -87,8 +87,13 @@ public:
 	
 	virtual void ShutdownModule() override
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FPSDFileLayer::StaticStruct()->GetFName());
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			PropertyModule.UnregisterCustomPropertyTypeLayout(FPSDFileLayer::StaticStruct()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(APSDQuadActor::StaticClass()->GetFName());
+			PropertyModule.UnregisterCustomClassLayout(APSDQuadMeshActor::StaticClass()->GetFName());
+		}
 
 		FPSDImporterContentBrowserIntegration::Get().Disintegrate();
 
