@@ -32,24 +32,44 @@ public class GalileoContentIdStore : IContentIdStore
 
 	public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
 	{
-		Task datastoreResolve = _settings.CurrentValue.WriteOnly ? Task.CompletedTask : _datastoreContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
-
-		BlobId[]? result = await _scyllaContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
-
-		try
+		Task<BlobId[]?> dataStoreBlobsTask = Task.FromResult<BlobId[]?>(null);
+		if (!_settings.CurrentValue.WriteOnly)
 		{
-			await datastoreResolve;
-		}
-		catch (InvalidContentIdException)
-		{
-			// ignore missing content ids
-		}
-		catch (Exception e)
-		{
-			_logger.LogError(e, "Unhandled exception from datastore content id store, this will be ignored.");
+			dataStoreBlobsTask = _datastoreContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
 		}
 
-		return result;
+		BlobId[]? scyllaBlobs  = await _scyllaContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
+
+		if (!_settings.CurrentValue.WriteOnly)
+		{
+			try
+			{
+				BlobId[] dataStoreBlobs = await dataStoreBlobsTask ?? Array.Empty<BlobId>();
+				bool hadScyllaBlobs = (scyllaBlobs?.Length ?? 0) != 0;
+				
+				if (scyllaBlobs != null && !scyllaBlobs.SequenceEqual(dataStoreBlobs))
+				{
+					_logger.LogWarning("Mismatching state for Content Id {ContentId} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", contentId, ns, scyllaBlobs, dataStoreBlobs);
+
+					if (_settings.CurrentValue.Repair && hadScyllaBlobs)
+					{
+						await foreach (ContentIdMapping mapping in _scyllaContentIdStore.GetContentIdMappingsAsync(ns, contentId, cancellationToken))
+						{
+							ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
+							await _datastoreContentIdStore.PutAsync(ns, contentId, mapping.ReferencedBlobs, (ulong)mapping.Weight, rawSize, cancellationToken);
+						}
+
+						_logger.LogInformation("Repaired {ContentId} in {Namespace}", contentId, ns);
+					}
+				}
+			}
+			catch (Exception e)
+			{
+				_logger.LogError(e, "Unhandled exception from datastore content id store, this will be ignored.");
+			}
+		}
+
+		return scyllaBlobs;
 	}
 
 	public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default)
