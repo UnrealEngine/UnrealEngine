@@ -3075,17 +3075,17 @@ void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPr
 		if (OuterObjects.Num() == 1 && PropertyPath.IsValid())
 		{
 			FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
-			HierarchyViewModel.Reset(Module.FindOrCreateHierarchyViewModel(HierarchyRoot.Get(), OuterObjects[0], PropertyPath.ToSharedRef(), PropUtils.ToSharedRef()));
+			HierarchyViewModelOwner = Module.AcquireHierarchyViewModel(HierarchyRoot.Get(), OuterObjects[0], PropertyPath.ToSharedRef(), PropUtils.ToSharedRef());
 		}
 	}
 	else
 	{
-		HierarchyViewModel.Reset();
+		HierarchyViewModelOwner.Reset();
 	}
 
 	FPropertyBagInstanceDataDetails::FConstructParams::FHierarchyParams HierarchyParams;
 	HierarchyParams.OnNavigateToHierarchyPropertyRequested = FPropertyBagInstanceDataDetails::FPropertyBagPropertyDelegate::CreateSP(this, &FPropertyBagDetails::NavigateToHierarchyProperty);
-	HierarchyParams.HierarchyViewModel = HierarchyViewModel.IsValid() ? HierarchyViewModel.Get() : nullptr;
+	HierarchyParams.HierarchyViewModel = HierarchyViewModelOwner.IsValid() ? HierarchyViewModelOwner->Get() : nullptr;
 	FPropertyBagInstanceDataDetails::FConstructParams Params
 	{
 		.BagStructProperty = StructProperty,
@@ -3152,7 +3152,10 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 		&& PropertyBagHierarchyEditor.IsValid()
 		&& PropertyBagHierarchyEditor.Pin()->GetHierarchyRoot() == HierarchyRoot)
 	{
-		Module.FindOrCreateHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+		// Refresh the property utilities on the existing view model so it stays bound to the
+		// current details panel. The returned owner is dropped immediately — the window widget
+		// already holds its own ref.
+		Module.AcquireHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
 
 		TSharedPtr<SWindow> ExistingWindow = PropertyBagHierarchyEditorWindow.Pin();
 		FWindowDrawAttentionParameters Parameters;
@@ -3187,9 +3190,9 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 	
 	Window->SetTitle(Title);
 
-	TNotNull<UPropertyBagHierarchyViewModel*> ViewModel = Module.FindOrCreateHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+	TSharedRef<FPropertyBagHierarchyViewModelOwner> ViewModelOwner = Module.AcquireHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
 
-	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, ViewModel)
+	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, ViewModelOwner)
 	.OnCloseRequested_Static(&FPropertyBagDetails::ClosePropertyBagHierarchyEditorWindow);
 	
 	PropertyBagHierarchyEditor = NewPropertyBagHierarchyEditor;
