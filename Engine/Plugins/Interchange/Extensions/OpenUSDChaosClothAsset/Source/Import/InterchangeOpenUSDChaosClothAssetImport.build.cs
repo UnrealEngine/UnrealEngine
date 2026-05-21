@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public InterchangeOpenUSDChaosClothAssetImport(ReadOnlyTargetRules Target) : base(Target)
 		{
+			ShortName = "IUSDCA";
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
