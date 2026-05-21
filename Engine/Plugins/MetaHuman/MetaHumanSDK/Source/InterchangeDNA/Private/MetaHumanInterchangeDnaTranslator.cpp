@@ -543,12 +543,20 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	Spine03.SetTranslation(FVector(6.75445, 0.0, 0.0));
 
 	// Convert the hard coded parent bones to the new destination coordinate system that was set on the DNA asset.
-	const FDNAConfig SrcDNAConfig;
-	if (DNAConfig.CoordinateSystem != SrcDNAConfig.CoordinateSystem ||
-		DNAConfig.RotationSequence != SrcDNAConfig.RotationSequence ||
-		DNAConfig.RotationSign != SrcDNAConfig.RotationSign ||
-		DNAConfig.FaceWindingOrder != SrcDNAConfig.FaceWindingOrder)
+	const FDNAConfig UEDNAConfig;
+	const FDNAConfig LegacyDNAConfig = FDNAConfig::Legacy();
+	const bool IsUEConfig = (DNAConfig.CoordinateSystem == UEDNAConfig.CoordinateSystem &&
+		DNAConfig.RotationSequence == UEDNAConfig.RotationSequence &&
+		DNAConfig.RotationSign == UEDNAConfig.RotationSign &&
+		DNAConfig.FaceWindingOrder == UEDNAConfig.FaceWindingOrder);
+	const bool IsLegacyConfig = (DNAConfig.CoordinateSystem == LegacyDNAConfig.CoordinateSystem &&
+		DNAConfig.RotationSequence == LegacyDNAConfig.RotationSequence &&
+		DNAConfig.RotationSign == LegacyDNAConfig.RotationSign &&
+		DNAConfig.FaceWindingOrder == LegacyDNAConfig.FaceWindingOrder);
+
+	if (!IsUEConfig && !IsLegacyConfig)
 	{
+		const FDNAConfig SrcDNAConfig = UEDNAConfig;
 		const auto AxisDir = [](EDirection Axis)
 			{
 				return static_cast<tdm::axis_dir>(Axis);
