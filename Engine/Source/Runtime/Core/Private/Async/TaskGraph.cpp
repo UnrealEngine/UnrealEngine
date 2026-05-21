@@ -109,6 +109,16 @@ static FAutoConsoleVariableRef CVarTaskDynamicPrioritization(
 	ECVF_ReadOnly
 );
 
+// Game-thread priority boost (for GT bound platforms): when a worker dequeues a foreground task from the game-thread local queue,
+// temporarily raise its OS thread priority for the duration of the task. Tasks reaching workers via stealing or via the global queue
+// are unaffected
+CORE_API int32 GTaskGraphGameThreadBoostWorkerThreadPriority = (int32)TPri_Num;
+static FAutoConsoleVariableRef CVarGameThreadBoostWorkerThreadPriorityLevel(
+	TEXT("TaskGraph.GameThreadPriorityBoost.WorkerThreadPriorityLevel"),
+	GTaskGraphGameThreadBoostWorkerThreadPriority,
+	TEXT("Takes an EThreadPriority value. Workers temporarily raise their OS thread priority to this level while executing a task dequeued from the game-thread local queue. TPri_Num (default) disables.")
+);
+
 CORE_API float GTaskGraphOversubscriptionRatio = 2.0f;
 static FAutoConsoleVariableRef CVarTaskOversubscriptionRatio(
 	TEXT("TaskGraph.OversubscriptionRatio"),

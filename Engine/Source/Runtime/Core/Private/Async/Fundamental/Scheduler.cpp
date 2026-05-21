@@ -18,6 +18,7 @@
 extern CORE_API bool GTaskGraphUseDynamicPrioritization;
 extern CORE_API float GTaskGraphOversubscriptionRatio;
 extern CORE_API bool GTaskGraphUseDynamicThreadCreation;
+extern CORE_API int32 GTaskGraphGameThreadBoostWorkerThreadPriority;
 
 CSV_DEFINE_CATEGORY(Scheduler, true);
 
@@ -391,7 +392,7 @@ namespace LowLevelTasks
 		return OversubscriptionLimitReachedEvent;
 	}
 
-	inline FTask* FScheduler::ExecuteTask(FTask* InTask)
+	inline FTask* FScheduler::ExecuteTask(FTask* InTask, FSchedulerTls::FLocalQueueType* FromQueue)
 	{
 		FTask* ParentTask = FTask::ActiveTask;
 		FTask::ActiveTask = InTask;
@@ -399,8 +400,30 @@ namespace LowLevelTasks
 
 		if (!InTask->IsBackgroundTask())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteForegroundTask);
-			OutTask = InTask->ExecuteTask();
+			// Game-thread priority boost: if enabled and this task was dequeued from the game-thread local queue, raise this worker's thread priority for the duration.
+			const int32 BoostPriorityLevel = GTaskGraphGameThreadBoostWorkerThreadPriority;
+			const bool bRaisePriorityForGTBoost = BoostPriorityLevel >= 0 && BoostPriorityLevel < (int32)TPri_Num && FromQueue == GameThreadLocalQueue.Get() && !ParentTask && GTaskGraphUseDynamicPrioritization && FSchedulerTls::IsWorkerThread() && !InTask->WasCanceledOrIsExpediting();
+
+			FRunnableThread* RunnableThread = nullptr;
+			if (bRaisePriorityForGTBoost)
+			{
+				RunnableThread = FRunnableThread::GetRunnableThread();
+				checkSlow(RunnableThread && RunnableThread->GetThreadPriority() == WorkerPriority);
+
+				TRACE_CPUPROFILER_EVENT_SCOPE(RaiseThreadPriorityForGTBoost);
+				RunnableThread->SetThreadPriority((EThreadPriority)BoostPriorityLevel);
+			}
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteForegroundTask);
+				OutTask = InTask->ExecuteTask();
+			}
+
+			if (bRaisePriorityForGTBoost)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(LowerThreadPriorityAfterGTBoost);
+				RunnableThread->SetThreadPriority(WorkerPriority);
+			}
 		}
 		else
 		{
@@ -476,7 +499,7 @@ namespace LowLevelTasks
 				{
 					while(Task)
 					{
-						if ((Task = ExecuteTask(Task)) != nullptr)
+						if ((Task = ExecuteTask(Task, /*FromQueue*/ nullptr)) != nullptr)
 						{
 							verifySlow(Task->TryPrepareLaunch());
 						}
@@ -624,7 +647,7 @@ namespace LowLevelTasks
 			FTask* TaskPtr = &Task;
 			while (TaskPtr)
 			{
-				if ((TaskPtr = ExecuteTask(TaskPtr)) != nullptr)
+				if ((TaskPtr = ExecuteTask(TaskPtr, /*FromQueue*/ nullptr)) != nullptr)
 				{
 					verifySlow(TaskPtr->TryPrepareLaunch());
 				}
@@ -677,6 +700,11 @@ namespace LowLevelTasks
 		bool AnyExecuted = false;
 
 		FTask* Task = (Queue->*DequeueFunction)(bPermitBackgroundWork);
+
+		// The specific local queue this task was dequeued from. Both the combined-queue path and the steal path
+		// expose this via GetLastDequeueSource(); only meaningful when Task is non-null.
+		FSchedulerTls::FLocalQueueType* FromQueue = Task ? Queue->GetLastDequeueSource() : nullptr;
+
 		while (Task)
 		{
 			checkSlow(FTask::ActiveTask == nullptr);
@@ -701,8 +729,10 @@ namespace LowLevelTasks
 			AnyExecuted = true;
 
 			// Executing a task can return a continuation.
-			if ((Task = ExecuteTask(Task)) != nullptr)
+			if ((Task = ExecuteTask(Task, FromQueue)) != nullptr)
 			{
+				// Continuations were not themselves dequeued from any queue.
+				FromQueue = nullptr;
 				verifySlow(Task->TryPrepareLaunch());
 			}
 		}
@@ -714,6 +744,7 @@ namespace LowLevelTasks
 	{
 		LocalQueueType* GameThreadLocalQueue;
 		LocalQueueType* WorkerLocalQueue;
+		LocalQueueType* LastDequeueSource = nullptr;
 	public:
 		TCombinedQueue(LocalQueueType* InGameThreadLocalQueue, LocalQueueType* InWorkerLocalQueue)
 			: GameThreadLocalQueue(InGameThreadLocalQueue)
@@ -721,8 +752,15 @@ namespace LowLevelTasks
 		{
 		}
 
+		LocalQueueType* GetLastDequeueSource() const
+		{
+			return LastDequeueSource;
+		}
+
 		FTask* Dequeue(bool bPermitBackgroundWork)
 		{
+			LastDequeueSource = nullptr;
+
 			const int32 MaxPriority = bPermitBackgroundWork ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
 
 			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
@@ -730,12 +768,14 @@ namespace LowLevelTasks
 				FTask* Item = GameThreadLocalQueue->StealLocal(PriorityIndex);
 				if (Item)
 				{
+					LastDequeueSource = GameThreadLocalQueue;
 					return Item;
 				}
 
 				Item = WorkerLocalQueue->Dequeue(PriorityIndex);
 				if (Item)
 				{
+					LastDequeueSource = WorkerLocalQueue;
 					return Item;
 				}
 			}
