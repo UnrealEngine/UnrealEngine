@@ -85,9 +85,9 @@ tsr_tensor_ushort EncodeThinGeometry(
 
 //------------------------------------------------------- COVERAGE ENCODE/DECODE
 // HadTranslucency bit resets to 0
-tsr_half EncodeCoverage(tsr_half Coverage, bool bHighContrastLine)
+tsr_half EncodeCoverage(tsr_half Coverage, bool bHighContrastLine, tsr_half Dither)
 {
-    tsr_ushort CoverageBits = tsr_ushort(saturate(Coverage) * kCoverageMaxValue);
+    tsr_ushort CoverageBits = tsr_ushort(clamp(saturate(Coverage) * kCoverageMaxValue + Dither, tsr_half(0.0), kCoverageMaxValue));
     tsr_ushort Packed = (CoverageBits << tsr_ushort(kCoverageShift))
 						| select(bHighContrastLine, kHighContrastLineBit, tsr_ushort(0));
     return tsr_half(Packed) * rcp(tsr_half(255.0));

@@ -592,12 +592,14 @@ void DetectThinGeometryCS(
 		
 		R8Output[uint3(OutputPixelPos,ThinGeometryTextureIndex)] = EncodedThinGeometryEdge.GetElement(ElementIndex);//uint(ThinGeometryFlag * tsr_half(255.0));
 		
+		tsr_half Dither = tsr_half(InterleavedGradientNoise(float2(OutputPixelPos), View.StateFrameIndex));
+
 		#if CONFIG_INTENSITY_LINE_DETECTION
 			tsr_half CoverageClamped = saturate(ReprojectedHistoryCoverage.GetElement(ElementIndex));
 			bool bHighContrastLine = IntensityLineEdge.GetElement(ElementIndex) > tsr_half(0);
-			HistoryCoverageOutput[uint3(OutputPixelPos, 0)] = EncodeCoverage(CoverageClamped, bHighContrastLine);
+			HistoryCoverageOutput[uint3(OutputPixelPos, 0)] = EncodeCoverage(CoverageClamped, bHighContrastLine, Dither);
 		#else
-			HistoryCoverageOutput[uint3(OutputPixelPos, 0)] = EncodeCoverage(ReprojectedHistoryCoverage.GetElement(ElementIndex), false);
+			HistoryCoverageOutput[uint3(OutputPixelPos, 0)] = EncodeCoverage(ReprojectedHistoryCoverage.GetElement(ElementIndex), false, Dither);
 		#endif
 	}
 	
