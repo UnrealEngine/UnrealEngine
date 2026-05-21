@@ -197,7 +197,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
         });
     });
 
-    let iconName: string = selectedFilterId === null ? "Upload" : "Edit";
+    let iconName: string = selectedFilterId === null ? "Save" : "Edit";
     let computedSelectedKey: string = selectedFilterId === null ? "empty" : selectedFilterId;
 
     const lowerFilter = filterText.toLowerCase();
@@ -245,13 +245,15 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
 
                         return (
                             <TooltipHost content={generateToolTip(castedOption)}
-                                calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
+                                calloutProps={{ directionalHint: DirectionalHint.rightCenter }}
+                                styles={{ root: { display: 'block', width: '100%', height: '100%' } }}>
                                 <div
                                     style={{
                                         display: 'block',
                                         overflow: 'hidden',
                                         textOverflow: 'ellipsis',
                                         whiteSpace: 'nowrap',
+                                        width: '100%',
                                         maxWidth: '280px',
                                     }}
                                 >
