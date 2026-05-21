@@ -133,19 +133,6 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		return true;
 	}
 
-	auto SleepUntilNextTick = [Context]()
-	{
-		Context->bIsPaused = true;
-		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
-		{
-			FPCGContext::FSharedContext<FPCGContext> SharedContext(ContextHandle);
-			if (FPCGContext* ContextPtr = SharedContext.Get())
-			{
-				ContextPtr->bIsPaused = false;
-			}
-		});
-	};
-
 	// Resolve the source mesh. Can be a static mesh or a preview mesh component.
 	if (!Context->bSourceMeshSelected)
 	{
@@ -182,7 +169,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 			if (Compiled->IsPlaceholder())
 			{
 				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Compiled section '%ls' is still a placeholder; deferring until built.", *Actor->GetName());
-				SleepUntilNextTick();
+				Context->PauseUntilNextFrame();
 				return false;
 			}
 #endif // WITH_EDITOR
@@ -228,7 +215,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		if (Mesh->IsCompiling())
 		{
 			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
-			SleepUntilNextTick();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 #endif
@@ -244,7 +231,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		if (Mesh->HasPendingInitOrStreaming())
 		{
 			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
-			SleepUntilNextTick();
+			Context->PauseUntilNextFrame();
 			return false;
 		}
 
@@ -254,7 +241,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 			if (CurrentFirstLOD != 0)
 			{
 				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
-				SleepUntilNextTick();
+				Context->PauseUntilNextFrame();
 				return false;
 			}
 		}
@@ -329,7 +316,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 			if (!PreviewSceneProxy)
 			{
 				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' preview mesh component has no scene proxy yet; deferring.", *Actor->GetName());
-				SleepUntilNextTick();
+				Context->PauseUntilNextFrame();
 				return false;
 			}
 		}

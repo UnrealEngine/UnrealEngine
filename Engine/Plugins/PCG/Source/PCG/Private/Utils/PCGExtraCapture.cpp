@@ -62,46 +62,51 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 		Timer.MinExecutionFrameTime = FMath::Min(Timer.MinExecutionFrameTime, ThisFrameTime);
 		break;
 	case EPCGExecutionPhase::PostExecute:
-		Timer.PostExecuteTime = ThisFrameTime;
+		// PostExecute may run across multiple ticks if the framework is polling something on the context (e.g. Context->GPUTimingFutures). Accumulate time so the wait ticks contribute,
+		// and only capture output memory on the tick where PostExecute() actually ran - that's the tick where the phase transitions to Done.
+		Timer.PostExecuteTime += ThisFrameTime;
 
-		if (InScopedCall.Context->GetInputSettings<UPCGGraphInputOutputSettings>())
+		if (InScopedCall.Context->CurrentPhase == EPCGExecutionPhase::Done)
 		{
-			// Ignore input/output nodes as they don't create any data and could count towards memory costs this way (not in totals, but locally).
-		}
-		else
-		{
-			ensure(!Timer.OutputCPUMemorySize.IsSet() && !Timer.OutputGPUMemorySize.IsSet());
-			// Count memory here
-			// FIXME / TODO: This is sensitive to representation of data. If/when we change data representation to separate data from metadata, this might not report memory accurately
-			auto VisitAllData = [](const FPCGDataCollection& InCollection, TSet<const UPCGData*>& OutData)
+			if (InScopedCall.Context->GetInputSettings<UPCGGraphInputOutputSettings>())
 			{
-				for (const FPCGTaggedData& Data : InCollection.TaggedData)
-				{
-					if (Data.Data)
-					{
-						Data.Data->VisitDataNetwork([&OutData](const UPCGData* VisitedData) { OutData.Add(VisitedData); });
-					}
-				}
-			};
-
-			TSet<const UPCGData*> InputData;
-			TSet<const UPCGData*> OutputData;
-			VisitAllData(InScopedCall.Context->InputData, InputData);
-			VisitAllData(InScopedCall.Context->OutputData, OutputData);
-
-			TSet<const UPCGData*> NewData = OutputData.Difference(InputData);
-
-			uint64 CPUMemorySize = 0;
-			uint64 GPUMemorySize = 0;
-			for (const UPCGData* Data : NewData)
-			{
-				FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
-				const_cast<UPCGData*>(Data)->GetResourceSizeEx(ResSize);
-				CPUMemorySize += ResSize.GetDedicatedSystemMemoryBytes();
-				GPUMemorySize += ResSize.GetDedicatedVideoMemoryBytes();
+				// Ignore input/output nodes as they don't create any data and could count towards memory costs this way (not in totals, but locally).
 			}
-			Timer.OutputCPUMemorySize = CPUMemorySize;
-			Timer.OutputGPUMemorySize = GPUMemorySize;
+			else
+			{
+				ensure(!Timer.OutputCPUMemorySize.IsSet() && !Timer.OutputGPUMemorySize.IsSet());
+				// Count memory here
+				// FIXME / TODO: This is sensitive to representation of data. If/when we change data representation to separate data from metadata, this might not report memory accurately
+				auto VisitAllData = [](const FPCGDataCollection& InCollection, TSet<const UPCGData*>& OutData)
+				{
+					for (const FPCGTaggedData& Data : InCollection.TaggedData)
+					{
+						if (Data.Data)
+						{
+							Data.Data->VisitDataNetwork([&OutData](const UPCGData* VisitedData) { OutData.Add(VisitedData); });
+						}
+					}
+				};
+
+				TSet<const UPCGData*> InputData;
+				TSet<const UPCGData*> OutputData;
+				VisitAllData(InScopedCall.Context->InputData, InputData);
+				VisitAllData(InScopedCall.Context->OutputData, OutputData);
+
+				TSet<const UPCGData*> NewData = OutputData.Difference(InputData);
+
+				uint64 CPUMemorySize = 0;
+				uint64 GPUMemorySize = 0;
+				for (const UPCGData* Data : NewData)
+				{
+					FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
+					const_cast<UPCGData*>(Data)->GetResourceSizeEx(ResSize);
+					CPUMemorySize += ResSize.GetDedicatedSystemMemoryBytes();
+					GPUMemorySize += ResSize.GetDedicatedVideoMemoryBytes();
+				}
+				Timer.OutputCPUMemorySize = CPUMemorySize;
+				Timer.OutputGPUMemorySize = GPUMemorySize;
+			}
 		}
 
 		break;

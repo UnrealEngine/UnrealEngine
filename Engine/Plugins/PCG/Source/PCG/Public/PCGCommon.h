@@ -5,6 +5,7 @@
 #include "PCGPointPropertiesTraits.h"
 
 #include "PerQualityLevelProperties.h"
+#include "RHIDefinitions.h"
 #include "Async/LockTags.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
@@ -975,6 +976,14 @@ namespace PCGLevelToAssetConstants
 #else
 #define PCG_PROFILING_ENABLED 0
 #endif
+#endif
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+/** GPU timing payload fulfilled by FPCGGPUTimingStat::OnTimingResults from the GPU profiler's end-of-pipe callback. */
+struct FPCGGPUTimingData
+{
+	double BusyMs = 0.0;
+};
 #endif
 
 #undef UE_API

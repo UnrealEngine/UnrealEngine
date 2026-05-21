@@ -284,6 +284,16 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 				TRACE_CPUPROFILER_EVENT_SCOPE(EPCGExecutionPhase::PostExecute);
 				PCG_ELEMENT_EXECUTION_BREAKPOINT();
 
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				// Make sure we've collected any timing data from GPU before continuing.
+				if (!Context->TryCollectGPUTimingFutures())
+				{
+					Context->PauseUntilNextFrame();
+					bExecutionPostponed = true;
+					break;
+				}
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
 				PostExecute(Context);
 				break;
 			}

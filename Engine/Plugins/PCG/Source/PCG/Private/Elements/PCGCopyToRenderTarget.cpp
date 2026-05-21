@@ -5,8 +5,13 @@
 #include "Data/PCGTextureData.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "RenderGraphBuilder.h"
 #include "TextureResource.h"
 #include "Engine/TextureRenderTarget2D.h"
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+#include "Compute/PCGGPUTimingStat.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCopyToRenderTarget)
 
@@ -167,13 +172,28 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 			// Pause execution until the render command has been scheduled.
 			Context->bIsPaused = true;
 
-			ENQUEUE_RENDER_COMMAND(CopyTextureDataToRenderTargets)([ContextHandle = Context->GetOrCreateHandle()](FRHICommandListImmediate& RHICmdList)
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+			TUniquePtr<TPromise<FPCGGPUTimingData>> TimingPromise = Context->CreateGPUTimingPromise();
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+			ENQUEUE_RENDER_COMMAND(CopyTextureDataToRenderTargets)([
+				ContextHandle = Context->GetOrCreateHandle()
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				, TimingPromise = MoveTemp(TimingPromise)
+#endif
+			](FRHICommandListImmediate& RHICmdList)
 			{
 				FPCGContext::FSharedContext<FPCGCopyToRenderTargetContext> SharedContext(ContextHandle);
 				FPCGCopyToRenderTargetContext* Context = SharedContext.Get();
 
 				if (!Context)
 				{
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+					if (TimingPromise)
+					{
+						TimingPromise->SetValue(FPCGGPUTimingData{});
+					}
+#endif
 					return;
 				}
 
@@ -241,19 +261,48 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 				if (SourceTransitionInfos.IsEmpty() || SourceTransitionInfos.Num() != TargetTransitionInfos.Num())
 				{
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+					if (TimingPromise)
+					{
+						TimingPromise->SetValue(FPCGGPUTimingData{});
+					}
+#endif
 					return;
 				}
 
-				// Batch transition textures to CopySrc and CopyDst
-				RHICmdList.Transition(MakeArrayView(SourceTransitionInfos));
-				RHICmdList.Transition(MakeArrayView(TargetTransitionInfos));
-
-				// Copy source textures into target textures.
-				for (const auto& [SourceTexture, TargetTexture] : TexturesToCopy)
+				// Wrap the original RHI commands in a single RDG pass so an RDG event scope can be opened around them for GPU timing.
+				FRDGBuilder GraphBuilder(RHICmdList);
 				{
-					FRHICopyTextureInfo CopyInfo;
-					RHICmdList.CopyTexture(SourceTexture, TargetTexture, CopyInfo);
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+					UE::RHI::GPUProfiler::FGPUStat* GPUStat = nullptr;
+					if (TimingPromise)
+					{
+						GPUStat = new FPCGGPUTimingStat(TEXT("PCGCopyToRenderTarget"), TEXT("PCG Copy To Render Target"), MoveTemp(*TimingPromise));
+					}
+					const ERDGScopeFlags ScopeFlags = GPUStat ? ERDGScopeFlags::Stat : ERDGScopeFlags::None;
+					RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, ScopeFlags, GPUStat, TEXT("PCGCopyToRenderTarget"), nullptr);
+#else
+					RDG_EVENT_SCOPE(GraphBuilder, "PCGCopyToRenderTarget");
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+					GraphBuilder.AddPass(
+						RDG_EVENT_NAME("PCGCopyToRenderTarget"),
+						ERDGPassFlags::None,
+						[SourceTransitionInfos = MoveTemp(SourceTransitionInfos), TargetTransitionInfos = MoveTemp(TargetTransitionInfos), TexturesToCopy = MoveTemp(TexturesToCopy)](FRHICommandList& InnerRHICmdList)
+						{
+							// Batch transition textures to CopySrc and CopyDst
+							InnerRHICmdList.Transition(MakeArrayView(SourceTransitionInfos));
+							InnerRHICmdList.Transition(MakeArrayView(TargetTransitionInfos));
+
+							// Copy source textures into target textures.
+							for (const auto& [SourceTexture, TargetTexture] : TexturesToCopy)
+							{
+								FRHICopyTextureInfo CopyInfo;
+								InnerRHICmdList.CopyTexture(SourceTexture, TargetTexture, CopyInfo);
+							}
+						});
 				}
+				GraphBuilder.Execute();
 			});
 
 			Context->bEnqueuedCopyCommand = true;

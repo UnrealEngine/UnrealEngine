@@ -158,21 +158,6 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 	const UPCGSaveTextureToAssetSettings* Settings = Context->GetInputSettings<UPCGSaveTextureToAssetSettings>();
 	check(Settings);
 
-	auto SleepUntilNextFrame = [Context]()
-	{
-		Context->bIsPaused = true;
-		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
-		{
-			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
-			{
-				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
-				{
-					ContextPtr->bIsPaused = false;
-				}
-			}
-		});
-	};
-
 	if (!Context->InputTextureData)
 	{
 		const TArray<FPCGTaggedData> Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
@@ -199,7 +184,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 	// Poll readback of input texture. Sleep each tick until readback is complete.
 	if (!ReadbackInputTexture(Context))
 	{
-		SleepUntilNextFrame();
+		Context->PauseUntilNextFrame();
 		return false;
 	}
 
@@ -255,7 +240,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	if (Context->ExportedTexture->HasPendingInitOrStreaming())
 	{
-		SleepUntilNextFrame();
+		Context->PauseUntilNextFrame();
 		return false;
 	}
 

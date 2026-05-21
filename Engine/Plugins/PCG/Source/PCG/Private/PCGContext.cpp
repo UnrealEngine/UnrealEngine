@@ -6,6 +6,7 @@
 #include "PCGGraph.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
+#include "PCGProfilingLog.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGPointData.h"
@@ -737,5 +738,65 @@ FPCGContextScope::~FPCGContextScope()
 	checkf(PCGContext::ThisThreadContext == ThisContext, TEXT("Multiple scope are destroyed in the wrong order"));
 	PCGContext::ThisThreadContext = PreviousContext;
 }
+
+void FPCGContext::PauseUntilNextFrame()
+{
+	if (ensure(!bIsPaused))
+	{
+		bIsPaused = true;
+
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = GetOrCreateHandle()]()
+		{
+			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+			{
+				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+				{
+					ContextPtr->bIsPaused = false;
+				}
+			}
+		});
+	}
+}
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+TUniquePtr<TPromise<FPCGGPUTimingData>> FPCGContext::CreateGPUTimingPromise()
+{
+	if (GIsAutomationTesting)
+	{
+		return nullptr;
+	}
+#if !WITH_EDITOR
+	if (!PCGProfilingLog::IsEnabled())
+	{
+		return nullptr;
+	}
+#endif
+
+	TUniquePtr<TPromise<FPCGGPUTimingData>> Promise = MakeUnique<TPromise<FPCGGPUTimingData>>();
+	GPUTimingFutures.Add(Promise->GetFuture());
+	return Promise;
+}
+
+bool FPCGContext::TryCollectGPUTimingFutures()
+{
+	for (const TSharedFuture<FPCGGPUTimingData>& Future : GPUTimingFutures)
+	{
+		if (!Future.IsReady())
+		{
+			return false;
+		}
+	}
+
+	double TotalSeconds = 0.0;
+	for (const TSharedFuture<FPCGGPUTimingData>& Future : GPUTimingFutures)
+	{
+		TotalSeconds += Future.Get().BusyMs / 1000.0;
+	}
+
+	Timer.GPUTime = TotalSeconds;
+	GPUTimingFutures.Reset();
+	return true;
+}
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
 
 #undef LOCTEXT_NAMESPACE

@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGData.h"
+#include "Compute/PCGGPUTimingStat.h"
 #include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
 
@@ -74,6 +75,15 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Context->bSubmittedRenderCommands)
 	{
+		// Collect per-input dispatch info on the game thread, then submit a single ENQUEUE_RENDER_COMMAND that builds one FRDGBuilder containing all downsamples.
+		struct FDispatchInfo
+		{
+			TRefCountPtr<IPooledRenderTarget> InputTextureHandle;
+			FRDGTextureDesc OutputDesc;
+			int32 OutputIndex = INDEX_NONE;
+		};
+		TArray<FDispatchInfo, TInlineAllocator<1>> Dispatches;
+
 		for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 		{
 			const UPCGTexture2DBaseData* InputTexture2D = Cast<UPCGTexture2DBaseData>(Input.Data);
@@ -120,32 +130,78 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 
 			OutputTextureDesc.NumMips = FMath::FloorLog2(FMath::Max(Resolution.X, Resolution.Y)) + 1;
 
-			++Context->NumSubmittedRenderCommands;
+			FDispatchInfo& Dispatch = Dispatches.Emplace_GetRef();
+			Dispatch.InputTextureHandle = InputTextureHandle;
+			Dispatch.OutputDesc = OutputTextureDesc;
+			Dispatch.OutputIndex = OutputIndex;
+		}
 
-			ENQUEUE_RENDER_COMMAND(PCGDownsampleTexture)([ContextHandle=Context->GetOrCreateHandle(), InputTextureHandle, OutputTextureDesc, OutputIndex, Mode=Settings->GetMode()](FRHICommandListImmediate& RHICmdList)
+		if (Dispatches.IsEmpty())
+		{
+			// No valid inputs - fall through; subsequent phases will be no-ops.
+			return true;
+		}
+
+		Context->bSubmittedRenderCommands = true;
+
+		const EPCGTextureDownsampleMode Mode = Settings->GetMode();
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+		TUniquePtr<TPromise<FPCGGPUTimingData>> TimingPromise = Context->CreateGPUTimingPromise();
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+		ENQUEUE_RENDER_COMMAND(PCGDownsampleTexture)([
+			ContextHandle = Context->GetOrCreateHandle(),
+			Dispatches = MoveTemp(Dispatches),
+			Mode
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+			, TimingPromise = MoveTemp(TimingPromise)
+#endif
+		](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			LLM_SCOPE_BYTAG(PCG);
+
+			FPCGContext::FSharedContext<FPCGDownsampleTextureContext> SharedContext(ContextHandle);
+			FPCGDownsampleTextureContext* ContextInner = SharedContext.Get();
+			if (!ContextInner)
 			{
-				LLM_SCOPE_BYTAG(PCG);
-
-				FPCGContext::FSharedContext<FPCGDownsampleTextureContext> SharedContext(ContextHandle);
-				FPCGDownsampleTextureContext* ContextInner = SharedContext.Get();
-				if (!ContextInner)
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				if (TimingPromise)
 				{
-					return;
+					TimingPromise->SetValue(FPCGGPUTimingData{});
 				}
+#endif
+				return;
+			}
 
-				FRDGBuilder GraphBuilder(RHICmdList);
-				TRefCountPtr<IPooledRenderTarget> OutputTextureExported;
+			FRDGBuilder GraphBuilder(RHICmdList);
 
+			TArray<TRefCountPtr<IPooledRenderTarget>> ExportedTextures;
+			ExportedTextures.SetNum(Dispatches.Num());
+
+			{
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				UE::RHI::GPUProfiler::FGPUStat* GPUStat = nullptr;
+				if (TimingPromise)
 				{
-					RDG_EVENT_SCOPE(GraphBuilder, "PCGDownsampleTexture");
+					GPUStat = new FPCGGPUTimingStat(TEXT("PCGDownsampleTexture"), TEXT("PCG Downsample Texture"), MoveTemp(*TimingPromise));
+				}
+				const ERDGScopeFlags ScopeFlags = GPUStat ? ERDGScopeFlags::Stat : ERDGScopeFlags::None;
+				RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, ScopeFlags, GPUStat, TEXT("PCGDownsampleTexture"), nullptr);
+#else
+				RDG_EVENT_SCOPE(GraphBuilder, "PCGDownsampleTexture");
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
 
 #if !UE_BUILD_SHIPPING
-					RenderCaptureInterface::FScopedCapture RenderCapture(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex > 0, GraphBuilder, TEXT("PCGDownsampleTexture"));
-					PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex - 1, 0);
+				RenderCaptureInterface::FScopedCapture RenderCapture(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex > 0, GraphBuilder, TEXT("PCGDownsampleTexture"));
+				PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex - 1, 0);
 #endif // !UE_BUILD_SHIPPING
 
-					FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(InputTextureHandle);
-					FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputTextureDesc, TEXT("PCGDownsampledTexture"));
+				for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
+				{
+					const FDispatchInfo& Dispatch = Dispatches[DispatchIndex];
+
+					FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(Dispatch.InputTextureHandle);
+					FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(Dispatch.OutputDesc, TEXT("PCGDownsampledTexture"));
 
 					// Populate mip 0
 					{
@@ -155,7 +211,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 						CopyInfo.NumMips = 1;
 						CopyInfo.SourceSliceIndex = 0;
 						CopyInfo.DestSliceIndex = 0;
-						CopyInfo.NumSlices = OutputTextureDesc.ArraySize;
+						CopyInfo.NumSlices = Dispatch.OutputDesc.ArraySize;
 
 						AddCopyTexturePass(GraphBuilder, InputTexture, OutputTexture, CopyInfo);
 					}
@@ -166,45 +222,35 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 						Params.Texture = OutputTexture;
 						Params.Sampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 						Params.SliceIndex = 0;
-						Params.NumSlices = OutputTextureDesc.ArraySize;
+						Params.NumSlices = Dispatch.OutputDesc.ArraySize;
 						Params.Mode = Mode;
 
 						PCGTextureDownsample::DownsampleTexture(GraphBuilder, Params);
 					}
 
-					OutputTextureExported = GraphBuilder.ConvertToExternalTexture(OutputTexture);
+					ExportedTextures[DispatchIndex] = GraphBuilder.ConvertToExternalTexture(OutputTexture);
 					GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVCompute);
 				}
+			}
 
-				GraphBuilder.Execute();
+			GraphBuilder.Execute();
 
-				// Pass exported buffer back to game thread and wake up this element.
-				ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, OutputTextureExported, OutputIndex]()
+			// Pass exported buffer back to game thread and wake up this element.
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, ExportedTextures = MoveTemp(ExportedTextures), Dispatches = MoveTemp(Dispatches)]() mutable
+			{
+				LLM_SCOPE_BYTAG(PCG);
+
+				FPCGContext::FSharedContext<FPCGDownsampleTextureContext> SharedContext(ContextHandle);
+				if (FPCGDownsampleTextureContext* Context = SharedContext.Get())
 				{
-					LLM_SCOPE_BYTAG(PCG);
-
-					FPCGContext::FSharedContext<FPCGDownsampleTextureContext> SharedContext(ContextHandle);
-					if (FPCGDownsampleTextureContext* Context = SharedContext.Get())
+					for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
 					{
-						Context->TextureOutputInfo[OutputIndex].OutputHandle = OutputTextureExported;
-						++Context->NumCompletedRenderCommands;
-
-						if (Context->NumCompletedRenderCommands >= Context->NumSubmittedRenderCommands)
-						{
-							Context->bIsPaused = false;
-						}
+						Context->TextureOutputInfo[Dispatches[DispatchIndex].OutputIndex].OutputHandle = MoveTemp(ExportedTextures[DispatchIndex]);
 					}
-				});
+					Context->bIsPaused = false;
+				}
 			});
-		}
-
-		if (Context->NumSubmittedRenderCommands == 0)
-		{
-			// No valid data, nothing to be done, finish execution.
-			return true;
-		}
-
-		Context->bSubmittedRenderCommands = true;
+		});
 
 		// Render command will wake this task up after completing.
 		Context->bIsPaused = true;
