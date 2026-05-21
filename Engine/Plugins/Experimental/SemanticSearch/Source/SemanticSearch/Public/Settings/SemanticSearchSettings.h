@@ -12,6 +12,12 @@ enum class ESemanticSearchIndexType : uint8
 	PQ      UMETA(DisplayName = "PQ (Compressed)")
 };
 
+UENUM()
+enum class ESemanticSearchEmbeddingProvider : uint8
+{
+	OpenAI  UMETA(DisplayName = "OpenAI-compatible API")
+};
+
 UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, MinimalAPI, meta = (DisplayName = "Semantic Search"))
 class USemanticSearchSettings : public UDeveloperSettings
 {
@@ -30,7 +36,8 @@ public:
 	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
-		meta = (ToolTip = "Content browser paths to include in the semantic search index.", ContentDir, LongPackageName))
+		meta = (ToolTip = "Content browser paths to include in the semantic search index.",
+			ContentDir, LongPackageName, ForceShowEngineContent, ForceShowPluginContent))
 	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/")} };
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
@@ -44,6 +51,75 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "When true, assets are automatically re-indexed when saved or updated on disk."))
 	bool bAutoIndexOnSave = true;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (ToolTip = "Which embedding/captioning backend to use. Changes take effect immediately; the vector index is rebuilt as Flat at the new dimension."))
+	ESemanticSearchEmbeddingProvider Provider = ESemanticSearchEmbeddingProvider::OpenAI;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				ToolTip = "Base URL for the captioning endpoint. Provider appends '/chat/completions'. Defaults to OpenAI; can point at any OpenAI-compatible server like LiteLLM or Ollama."))
+	FString CaptioningBaseUrl = TEXT("https://api.openai.com/v1");
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				PasswordField,
+				ToolTip = "API key for the captioning endpoint. Sent as 'Authorization: Bearer <key>'."))
+	FString CaptioningApiKey;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				ToolTip = "Vision-capable chat completions model used to generate tags + caption for an asset."))
+	FString CaptioningModel = TEXT("gpt-5.4-mini");
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				ToolTip = "Base URL for the embedding endpoint. Provider appends '/embeddings'. Can differ from the captioning base URL (e.g., embeddings on a local server, captions on OpenAI)."))
+	FString EmbeddingBaseUrl = TEXT("https://api.openai.com/v1");
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				PasswordField,
+				ToolTip = "API key for the embedding endpoint. Sent as 'Authorization: Bearer <key>'."))
+	FString EmbeddingApiKey;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				ToolTip = "Embedding model used to embed the asset caption returned from the captioning model."))
+	FString EmbeddingModel = TEXT("text-embedding-3-small");
+
+	UPROPERTY(EditAnywhere, Config, Category = "Provider",
+		meta = (EditCondition = "Provider == ESemanticSearchEmbeddingProvider::OpenAI",
+				EditConditionHides,
+				ClampMin = "1", ClampMax = "3072",
+				ToolTip = "Embedding vector dimension. Sent as the 'dimensions' parameter to OpenAI embeddings endpoint."))
+	int32 EmbeddingDimension = 512;
+
+	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
+		meta = (ClampMin = "0", ClampMax = "10",
+				ToolTip = "Number of times to retry an HTTP request on a retryable failure (429, 5xx)."))
+	int32 MaxRetries = 1;
+
+	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
+		meta = (ClampMin = "1.0", ClampMax = "3600.0",
+				ToolTip = "Maximum total wall-clock seconds the retry manager will keep retrying a single request before giving up."))
+	float RetryTimeoutSeconds = 300.0f;
+
+	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
+		meta = (ClampMin = "1", ClampMax = "10000",
+				ToolTip = "Maximum concurrent caption HTTP requests in flight. Excess requests are queued."))
+	int32 MaxConcurrentCaptionRequests = 256;
+
+	UPROPERTY(EditAnywhere, Config, Category = "HTTP",
+		meta = (ClampMin = "1", ClampMax = "10000",
+				ToolTip = "Maximum concurrent embedding HTTP requests in flight. Excess requests are queued."))
+	int32 MaxConcurrentEmbedRequests = 256;
 
 	UPROPERTY(VisibleAnywhere, Config, Category = "Vector Index",
 		meta = (ToolTip = "Index type is managed via Tools > Semantic Search."))

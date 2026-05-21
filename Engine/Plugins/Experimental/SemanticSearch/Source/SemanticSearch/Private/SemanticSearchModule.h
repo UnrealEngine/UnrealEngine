@@ -32,7 +32,7 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
+	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) override;
 	virtual void Initialize() override;
 	virtual bool IsInitialized() const override { return bIsInitialized; }
 	virtual void IndexAsset(const FAssetData& AssetData) override;

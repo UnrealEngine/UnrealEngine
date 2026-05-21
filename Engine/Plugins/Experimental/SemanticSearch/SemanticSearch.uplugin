@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1",
 	"FriendlyName": "Semantic Search",
-	"Description": "Very early work in progress of a semantic search system for assets. Currently requires a custom Remote Embedding Provider setup to be usable.",
+	"Description": "Very early work in progress of a semantic search system for assets.",
 	"Category": "Other",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
