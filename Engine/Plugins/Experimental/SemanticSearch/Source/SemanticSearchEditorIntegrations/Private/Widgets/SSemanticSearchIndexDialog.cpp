@@ -122,7 +122,7 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	AddRow(LOCTEXT("Trained", "Trained"), FText::FromString(CachedStats.bIsTrained ? TEXT("Yes") : TEXT("No")));
 	AddRow(LOCTEXT("SupportedAssets",        "Supported Assets"),    FText::AsNumber(CachedStats.SupportedAssetCount));
 	AddRow(LOCTEXT("IndexedCount",           "Indexed"),             FText::AsNumber(CachedStats.VectorCount));
-	AddRow(LOCTEXT("PreProcessorFailCount",  "Pre-Processor Error"), FText::AsNumber(CachedStats.PreProcessorFailedCount));
+	AddRow(LOCTEXT("PreProcessorFailCount",  "Skipped (ineligible)"), FText::AsNumber(CachedStats.PreProcessorFailedCount));
 	AddRow(LOCTEXT("FailedCount",            "Failed (retryable)"),  FText::AsNumber(CachedStats.FailedCount));
 
 	// Separator
