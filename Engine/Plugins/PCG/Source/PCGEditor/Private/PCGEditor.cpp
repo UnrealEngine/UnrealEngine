@@ -1247,13 +1247,7 @@ void FPCGEditor::OnAutoLayoutNodes_Clicked()
 {
 	if (MainGraph)
 	{
-		FScopedTransaction NodeMoveTransaction(LOCTEXT("MoveNodesAction", "Auto-Layout Nodes"));
-		
-		if (!AutoLayoutFullGraph())
-		{
-			// Do not spam the undo buffer if the graph was already well positioned.
-			NodeMoveTransaction.Cancel();
-		}
+		AutoLayoutFullGraph();
 	}
 }
 
@@ -3853,6 +3847,8 @@ TSharedPtr<SPCGEditorViewport> FPCGEditor::GetViewportWidget(int32 Index) const
 
 bool FPCGEditor::AutoLayoutFullGraph()
 {
+	FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorAutoLayout", "PCG Editor: Auto Layout"), nullptr);
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	check(FocusedGraphWidget.IsValid());
 
@@ -3934,6 +3930,7 @@ bool FPCGEditor::AutoLayoutFullGraph()
 			Node->SetNodePosition(NewPositionX, NewPositionY);
 			if (UPCGEditorGraphNodeBase* EditorNode = GetEditorNode(Node))
 			{
+				EditorNode->Modify();
 				EditorNode->SetNodePosX(NewPositionX);
 				EditorNode->SetNodePosY(NewPositionY);
 			}
@@ -4055,6 +4052,12 @@ bool FPCGEditor::AutoLayoutFullGraph()
 	{
 		SetNodePosition(LonelyNode, LonelyLayerPosX, MaxPositionY);
 		LonelyLayerPosX += FPCGEditor_private::DefaultFixedNodeWidth + FPCGEditor_private::NodeLayoutHorizontalGap;
+	}
+	
+	if (!bNodeMovementOccurred)
+	{
+		// Do not spam the undo buffer if the graph was already well positioned.
+		Transaction.Cancel();
 	}
 	
 	return bNodeMovementOccurred;
