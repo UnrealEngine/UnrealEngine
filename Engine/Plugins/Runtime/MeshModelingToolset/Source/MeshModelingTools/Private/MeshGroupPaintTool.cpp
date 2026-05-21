@@ -1477,29 +1477,37 @@ void UMeshGroupPaintTool::OnDynamicMeshComponentChanged()
 
 void UMeshGroupPaintTool::PrecomputeFilterData()
 {
-	const FDynamicMesh3* Mesh = GetSculptMesh();
-	
-	TriNormals.SetNum(Mesh->MaxTriangleID());
-	ParallelFor(Mesh->MaxTriangleID(), [&](int32 tid)
+	if (const FDynamicMesh3* Mesh = GetSculptMesh())
 	{
-		if (Mesh->IsTriangle(tid))
+		TriNormals.SetNum(Mesh->MaxTriangleID());
+		ParallelFor(Mesh->MaxTriangleID(), [&](int32 tid)
 		{
-			TriNormals[tid] = Mesh->GetTriNormal(tid);
-		}
-	});
+			if (Mesh->IsTriangle(tid))
+			{
+				TriNormals[tid] = Mesh->GetTriNormal(tid);
+			}
+		});
 
-	const FDynamicMeshNormalOverlay* Normals = Mesh->Attributes()->PrimaryNormals();
-	const FDynamicMeshUVOverlay* UVs = Mesh->Attributes()->PrimaryUV();
-	UVSeamEdges.SetNum(Mesh->MaxEdgeID());
-	NormalSeamEdges.SetNum(Mesh->MaxEdgeID());
-	ParallelFor(Mesh->MaxEdgeID(), [&](int32 eid)
-	{
-		if (Mesh->IsEdge(eid))
+		UVSeamEdges.SetNum(Mesh->MaxEdgeID());
+		NormalSeamEdges.SetNum(Mesh->MaxEdgeID());
+
+		if (const FDynamicMeshAttributeSet* Attributes = Mesh->Attributes())
 		{
-			UVSeamEdges[eid] = UVs->IsSeamEdge(eid);
-			NormalSeamEdges[eid] = Normals->IsSeamEdge(eid);
+			const FDynamicMeshNormalOverlay* Normals = Attributes->PrimaryNormals();
+			const FDynamicMeshUVOverlay* UVs = Attributes->PrimaryUV();
+			if (Normals || UVs)
+			{
+				ParallelFor(Mesh->MaxEdgeID(), [&](int32 eid)
+				{
+					if (Mesh->IsEdge(eid))
+					{
+						UVSeamEdges[eid] = UVs ? UVs->IsSeamEdge(eid) : 0;
+						NormalSeamEdges[eid] = Normals ? Normals->IsSeamEdge(eid) : 0;
+					}
+				});
+			}
 		}
-	});
+	}
 }
 
 int32 UMeshGroupPaintTool::GetGroup(const int32 TriangleID) const
