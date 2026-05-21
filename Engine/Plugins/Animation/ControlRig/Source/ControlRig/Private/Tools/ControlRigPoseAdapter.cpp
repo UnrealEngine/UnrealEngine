@@ -165,9 +165,21 @@ void FControlRigPoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 	LLM_SCOPE_BYTAG(ControlRig_PoseAdapter);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	// Cached indices reference the storage of the hierarchy we are about to unlink from;
-	// drop them so the unlinked-state footprint is empty. PostLinked rebuilds from scratch.
+	// All cached storage indices reference the hierarchy we are about to unlink from.
+	// Clearing them ensures IsUpdateToDate returns false on relink, forcing the next
+	// UpdateInputOutputMappingIfRequired to rebuild against the new hierarchy. Without
+	// this, a fresh URigHierarchy (e.g. after Blueprint reinstance) inherits the old
+	// hierarchy's storage indices and CopyLocalBones* reads/writes the wrong slots.
+	// Pre-refactor PreUnlinked cleared ElementIndexToPoseIndex/PoseIndexToElementIndex
+	// via UnlinkTransformStorage; the storage-index caches below are new post CL 54137747.
 	Dependents.Reset();
+	LocalPoseIndices.Reset();
+	GlobalPoseIndices.Reset();
+	MappedPoseBoneIndices.Reset();
+	SortedLocalStorageIndices.Reset();
+	SortedGlobalStorageIndices.Reset();
+	ElementIndexToPoseIndex.Reset();
+	PoseIndexToElementIndex.Reset();
 
 	FRigHierarchyPoseAdapter::PreUnlinked(InHierarchy);
 }

@@ -3164,6 +3164,15 @@ void URigHierarchyController::InitializeElementTransforms(URigHierarchy* Hierarc
 	{
 		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::InitialGlobal, bAffectChildren, bNoUndo);
 		Hierarchy->SetTransform(InNewElement, InInitialTransform, ERigTransformType::CurrentGlobal, bAffectChildren, bNoUndo);
+
+		// SetTransform on a Global slot marks the opposed Local dirty. If the parent's Global
+		// changes before anything reads this element's Local, the dirty-Local resolver derives
+		// Local from our Global divided by the NEW parent Global, baking in a phantom delta
+		// rotation that then propagates via any read-modify-write caller (e.g. SetTranslation).
+		// Materialize Local now, while parent state is still consistent with the Global we
+		// just wrote, so the pair is locked clean and immune to subsequent parent moves.
+		Hierarchy->GetTransform(InNewElement, ERigTransformType::InitialLocal);
+		Hierarchy->GetTransform(InNewElement, ERigTransformType::CurrentLocal);
 	}
 	else
 	{
