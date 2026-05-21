@@ -528,7 +528,7 @@ bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAsse
 
 bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& InAssetData)
 {
-	if (InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
+	if (!bBodyTracking && InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
 	{
 		return false;
 	}
