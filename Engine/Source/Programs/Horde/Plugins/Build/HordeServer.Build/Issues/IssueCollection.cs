@@ -740,7 +740,8 @@ namespace HordeServer.Issues
 			List<MongoIndex<IssueDocument>> issueIndexes = new List<MongoIndex<IssueDocument>>();
 			issueIndexes.Add(keys => keys.Ascending(x => x.ResolvedAt));
 			issueIndexes.Add(keys => keys.Ascending(x => x.VerifiedAt));
-			_issues = mongoService.GetCollection<IssueDocument>("IssuesV2");
+			issueIndexes.Add(keys => keys.Ascending(x => x.OwnerId));
+			_issues = mongoService.GetCollection<IssueDocument>("IssuesV2", issueIndexes);
 
 			List<MongoIndex<IssueSpanDocument>> issueSpanIndexes = new List<MongoIndex<IssueSpanDocument>>();
 			issueSpanIndexes.Add(keys => keys.Ascending(x => x.IssueId));
