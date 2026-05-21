@@ -4,6 +4,7 @@
 #include "Engine/ChildConnection.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/ScriptViewportClient.h"
 #include "Misc/FileHelper.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/WorldSettings.h"
@@ -239,6 +240,18 @@ ULocalPlayer::ULocalPlayer(FVTableHelper& Helper)
 	: Super(Helper)
 	, SlateOperations(FReply::Unhandled())
 {
+}
+
+UScriptViewportClient* ULocalPlayer::GetViewportClient() const
+{
+	return ViewportClientOverride
+		? ViewportClientOverride.Get()
+		: ViewportClient.Get();
+}
+
+void ULocalPlayer::OverrideViewportClient(UScriptViewportClient* InViewportClient)
+{
+	ViewportClientOverride = InViewportClient;
 }
 
 void ULocalPlayer::PlayerAdded(UGameViewportClient* InViewportClient, int32 InControllerID)
@@ -708,7 +721,7 @@ void ULocalPlayer::GetViewPoint(FMinimalViewInfo& OutViewInfo) const
 		}
 	}
 
-	if (ViewportClient != nullptr)
+	if (ViewportClient != nullptr && ViewportClientOverride == nullptr)
 	{
 		FSceneViewExtensionContext SceneViewExtensionContext(ViewportClient->Viewport);
 		SceneViewExtensionContext.bStereoEnabled = true;
@@ -743,19 +756,8 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 	class FViewElementDrawer* ViewDrawer,
 	int32 StereoViewIndex)
 {
-	return CalcSceneViewInitOptions(ViewInitOptions, Viewport, Origin, Size, ViewDrawer, StereoViewIndex);
-}
-
-bool ULocalPlayer::CalcSceneViewInitOptions(
-	FSceneViewInitOptions& ViewInitOptions,
-	FViewport* Viewport,
-	FVector2D InOrigin,
-	FVector2D InSize,
-	FViewElementDrawer* ViewDrawer,
-	int32 StereoViewIndex)
-{
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CalcSceneViewInitOptions);
-	if ((PlayerController == nullptr) || (InSize.X <= 0.f) || (InSize.Y <= 0.f) || (Viewport == nullptr))
+	if ((PlayerController == nullptr) || (Size.X <= 0.f) || (Size.Y <= 0.f) || (Viewport == nullptr))
 	{
 		return false;
 	}
@@ -773,16 +775,16 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 		switch (EmulateSplitscreenMode)
 		{
 			case 1:	// Horizontal
-				InOrigin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.5f, 0.0f);
-				InSize = FVector2D(0.5f, 1.0f);
+				Origin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.5f, 0.0f);
+				Size = FVector2D(0.5f, 1.0f);
 				break;
 			case 2:	// Vertical
-				InOrigin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.0f, 0.5f);
-				InSize = FVector2D(1.0f, 0.5f);
+				Origin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.0f, 0.5f);
+				Size = FVector2D(1.0f, 0.5f);
 				break;
 			case 3:	// Diagonal
-				InOrigin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.5f, 0.5f);
-				InSize = FVector2D(0.5f, 0.5f);
+				Origin = bBaseView ? FVector2D(0.0f, 0.0f) : FVector2D(0.5f, 0.5f);
+				Size = FVector2D(0.5f, 0.5f);
 				break;
 			default:
 				checkNoEntry();
@@ -791,7 +793,7 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 	}
 
 	// get the projection data
-	if (GetProjectionData(Viewport, /*inout*/ ViewInitOptions, StereoViewIndex, InOrigin, InSize) == false)
+	if (GetProjectionData(Viewport, /*inout*/ ViewInitOptions, StereoViewIndex) == false)
 	{
 		// Return NULL if this we didn't get back the info we needed
 		return false;
@@ -891,23 +893,11 @@ FSceneView* ULocalPlayer::CalcSceneView( class FSceneViewFamily* ViewFamily,
 	class FViewElementDrawer* ViewDrawer,
 	int32 StereoViewIndex)
 {
-	return CalcSceneView(ViewFamily, OutViewLocation, OutViewRotation, Viewport, Origin, Size, ViewDrawer, StereoViewIndex);
-}
-
-FSceneView* ULocalPlayer::CalcSceneView( class FSceneViewFamily* ViewFamily,
-	FVector& OutViewLocation,
-	FRotator& OutViewRotation,
-	FViewport* Viewport,
-	FVector2D InOrigin,
-	FVector2D InSize,
-	FViewElementDrawer* ViewDrawer,
-	int32 StereoViewIndex)
-{
 	SCOPE_CYCLE_COUNTER(STAT_CalcSceneView);
 
 	FSceneViewInitOptions ViewInitOptions;
 
-	if (!CalcSceneViewInitOptions(ViewInitOptions, Viewport, InOrigin, InSize, ViewDrawer, StereoViewIndex))
+	if (!CalcSceneViewInitOptions(ViewInitOptions, Viewport, ViewDrawer, StereoViewIndex))
 	{
 		return nullptr;
 	}
@@ -1156,25 +1146,20 @@ bool ULocalPlayer::GetPixelPoint(const FSceneViewProjectionData& ProjectionData,
 
 bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex) const
 {
-	return GetProjectionData(Viewport, ProjectionData, StereoViewIndex, Origin, Size);
-}
-
-bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex, FVector2D InOrigin, FVector2D InSize) const
-{
 	// If the actor
-	if ((Viewport == NULL) || (PlayerController == NULL) || (Viewport->GetSizeXY().X == 0) || (Viewport->GetSizeXY().Y == 0) || (InSize.X == 0) || (InSize.Y == 0))
+	if ((Viewport == nullptr) || (PlayerController == nullptr) || (Viewport->GetSizeXY().X == 0) || (Viewport->GetSizeXY().Y == 0) || (Size.X == 0) || (Size.Y == 0))
 	{
 		return false;
 	}
 
-	int32 X = FMath::TruncToInt(InOrigin.X * Viewport->GetSizeXY().X);
-	int32 Y = FMath::TruncToInt(InOrigin.Y * Viewport->GetSizeXY().Y);
+	int32 X = FMath::TruncToInt(Origin.X * Viewport->GetSizeXY().X);
+	int32 Y = FMath::TruncToInt(Origin.Y * Viewport->GetSizeXY().Y);
 
 	X += Viewport->GetInitialPositionXY().X;
 	Y += Viewport->GetInitialPositionXY().Y;
 
-	uint32 SizeX = FMath::TruncToInt(InSize.X * Viewport->GetSizeXY().X);
-	uint32 SizeY = FMath::TruncToInt(InSize.Y * Viewport->GetSizeXY().Y);
+	uint32 SizeX = FMath::TruncToInt(Size.X * Viewport->GetSizeXY().X);
+	uint32 SizeY = FMath::TruncToInt(Size.Y * Viewport->GetSizeXY().Y);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 

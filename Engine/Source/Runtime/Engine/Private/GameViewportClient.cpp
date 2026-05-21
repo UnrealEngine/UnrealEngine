@@ -1761,7 +1761,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	for (FLocalPlayerIterator Iterator(GEngine, MyWorld); Iterator; ++Iterator)
 	{
 		ULocalPlayer* LocalPlayer = *Iterator;
-		if (LocalPlayer)
+		if (LocalPlayer && LocalPlayer->GetViewportClient() == this)
 		{
 			APlayerController* PlayerController = LocalPlayer->PlayerController;
 
@@ -2825,7 +2825,15 @@ ULocalPlayer* UGameViewportClient::SetupInitialLocalPlayer(FString& OutError)
 void UGameViewportClient::UpdateActiveSplitscreenType()
 {
 	ESplitScreenType::Type SplitType = ESplitScreenType::None;
-	const int32 NumPlayers = GEngine->GetNumGamePlayers(GetWorld());
+
+	int32 NumPlayers = 0;
+	for (ULocalPlayer* LocalPlayer : GEngine->GetGamePlayers(this))
+	{
+		if (LocalPlayer && LocalPlayer->GetViewportClient() == this)
+		{
+			++NumPlayers;
+		}
+	}
 	const UGameMapsSettings* Settings = GetDefault<UGameMapsSettings>();
 
 	const bool bAllowSplitScreen = !bDisableSplitScreenOverride;
@@ -2940,6 +2948,11 @@ void UGameViewportClient::LayoutPlayers()
 
 	for ( int32 PlayerIdx = 0; PlayerIdx < PlayerList.Num(); PlayerIdx++ )
 	{
+		if (!PlayerList[PlayerIdx] || PlayerList[PlayerIdx]->GetViewportClient() != this)
+		{
+			continue;
+		}
+
 		if ( SplitType < SplitscreenInfo.Num() && PlayerIdx < SplitscreenInfo[SplitType].PlayerData.Num() )
 		{
 			PlayerList[PlayerIdx]->Size.X =	SplitscreenInfo[SplitType].PlayerData[PlayerIdx].SizeX;
