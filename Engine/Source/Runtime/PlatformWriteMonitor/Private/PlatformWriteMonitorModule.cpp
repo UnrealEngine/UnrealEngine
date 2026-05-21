@@ -78,31 +78,31 @@ private:
 		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
 			CachedStats = Provider->GetLatestWriteInfo();
-		}
 
-		if (GPlatformWriteMonitorCollectStats)
-		{
-			if (CachedStats.ByteLimit > 0)
+			if (GPlatformWriteMonitorCollectStats)
 			{
-				const uint32 BudgetRemainingMiB = (uint32)(CachedStats.BytesRemaining / (1024 * 1024));
-				const uint32 BytesWrittenMiB    = (uint32)(FMath::Max<int64>(0, (int64)CachedStats.ByteLimit - (int64)CachedStats.BytesRemaining) / (1024 * 1024));
+				if (CachedStats.ByteLimit > 0)
+				{
+					const uint32 BudgetRemainingMiB = (uint32)(CachedStats.BytesRemaining / (1024 * 1024));
+					const uint32 BytesWrittenMiB    = (uint32)(FMath::Max<int64>(0, (int64)CachedStats.ByteLimit - (int64)CachedStats.BytesRemaining) / (1024 * 1024));
 
-				SET_DWORD_STAT(STAT_DiskWriteBytesWrittenMiB,    BytesWrittenMiB);
-				SET_DWORD_STAT(STAT_DiskWriteBudgetRemainingMiB, BudgetRemainingMiB);
+					SET_DWORD_STAT(STAT_DiskWriteBytesWrittenMiB,    BytesWrittenMiB);
+					SET_DWORD_STAT(STAT_DiskWriteBudgetRemainingMiB, BudgetRemainingMiB);
 
-				CSV_CUSTOM_STAT_DEFINED(BytesWrittenMiB,    (int32)BytesWrittenMiB,    ECsvCustomStatOp::Set);
-				CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)BudgetRemainingMiB, ECsvCustomStatOp::Set);
-			}
+					CSV_CUSTOM_STAT_DEFINED(BytesWrittenMiB,    (int32)BytesWrittenMiB,    ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)BudgetRemainingMiB, ECsvCustomStatOp::Set);
+				}
 
-			if (CachedStats.OpsLimit > 0)
-			{
-				const uint32 OpsCount = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
+				if (CachedStats.OpsLimit > 0)
+				{
+					const uint32 OpsCount = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
 
-				SET_DWORD_STAT(STAT_DiskWriteOpsCount,     OpsCount);
-				SET_DWORD_STAT(STAT_DiskWriteOpsRemaining, CachedStats.OpsRemaining);
+					SET_DWORD_STAT(STAT_DiskWriteOpsCount,     OpsCount);
+					SET_DWORD_STAT(STAT_DiskWriteOpsRemaining, CachedStats.OpsRemaining);
 
-				CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,                  ECsvCustomStatOp::Set);
-				CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)CachedStats.OpsRemaining,  ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,                  ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)CachedStats.OpsRemaining,  ECsvCustomStatOp::Set);
+				}
 			}
 		}
 	}
