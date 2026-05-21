@@ -2243,7 +2243,7 @@ void FIOSPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
 
 bool FIOSPlatformMisc::HasSeparateChannelForDebugOutput()
 {
-#if UE_BUILD_SHIPPING
+#if UE_BUILD_SHIPPING && !ENABLE_PGO_PROFILE
     return false;
 #else
     // We should not just check if we are being debugged because you can use the Xcode log even for
@@ -2254,6 +2254,15 @@ bool FIOSPlatformMisc::HasSeparateChannelForDebugOutput()
 
 void FIOSPlatformMisc::RequestExit(bool Force, const TCHAR* CallSite)
 {
+#if ENABLE_PGO_PROFILE
+	if (!GIsCriticalError)
+	{
+		// Write the PGO profiling file on a clean shutdown.
+		extern void PGO_WriteFile();
+		PGO_WriteFile();
+	}
+#endif
+
 	if (Force)
 	{
 		FApplePlatformMisc::RequestExit(Force, CallSite);

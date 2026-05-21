@@ -99,7 +99,12 @@ class FIOSCommandLineHelper
 #else
 			bool bIsTestFlightOrInternal = YES;
 #endif
-			
+
+#if ENABLE_PGO_PROFILE
+			// We need to be able to override command-line for PGO profiling builds.
+			bIsTestFlightOrInternal = YES;
+#endif
+
 			bool bFoundDocumentsCommandLine = bIsTestFlightOrInternal && TryReadCommandLineFile(DocumentsCommandLineFilePath);
 			if (!bFoundDocumentsCommandLine)
 			{
@@ -126,7 +131,7 @@ class FIOSCommandLineHelper
 				FCommandLine::Append(TEXT(" "));
 				FCommandLine::Append(*AdditionalCommandArgs);
 			}
-			
+
 			// now merge the GSavedCommandLine with the rest
 			FCommandLine::Append(TEXT(" "));
 			FCommandLine::Append(*GSavedCommandLine);
