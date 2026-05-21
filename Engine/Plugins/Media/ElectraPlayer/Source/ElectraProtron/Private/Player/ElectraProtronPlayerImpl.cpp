@@ -165,6 +165,9 @@ uint32 FElectraProtronPlayer::FImpl::Run()
 						VideoDecoderThread.StartThread(open.Param, SharedPlayParams);
 						AudioDecoderThread.StartThread(open.Param, SharedPlayParams);
 
+						// Ensure the track selection is reset to initial values
+						TrackSelection = FTrackSelection();
+
 						// Select the first video and audio track by default (if they exist).
 						SelectTrack(EMediaTrackType::Video, 0);
 						SelectTrack(EMediaTrackType::Audio, 0);

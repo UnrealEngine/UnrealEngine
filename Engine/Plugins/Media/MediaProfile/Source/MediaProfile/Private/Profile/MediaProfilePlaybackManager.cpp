@@ -8,6 +8,7 @@
 #include "MediaCapture.h"
 #include "MediaOutput.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerFacade.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "TimerManager.h"
@@ -689,6 +690,11 @@ bool UMediaProfilePlaybackManager::IsSourceOpenFromIndex(int32 InMediaSourceInde
 	}
 
 	const TObjectPtr<UMediaPlayer>& MediaPlayer = MediaSourcePlayers[InMediaSourceIndex];
+	if (!MediaPlayer->GetPlayerFacade()->GetPlayer().IsValid())
+	{
+		return false;
+	}
+
 	const bool bIsOpen = !MediaPlayer->IsClosed();
 
 	if (InConsumer != nullptr)
