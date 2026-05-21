@@ -1493,6 +1493,8 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			Ar << bUseBulkDataForLoad;
 		}
 
+		bool bBoneDataLoadSuccessful = true;
+
 		TArray<uint8> SerializedData;
 		if (bUseBulkDataForLoad)
 		{
@@ -1511,20 +1513,39 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 
 			FOwnedBulkDataPtr* OwnedPtr = OptionalBulk.StealFileMapping();
 
-			// Decompression will crash later if the data failed to load so assert now to make it easier to debug in the future.
-			checkf(OwnedPtr->GetPointer() != nullptr || Size == 0, TEXT("Compressed animation data failed to load")); 
-
-#if WITH_EDITOR
-			check(!bUseMapping && !OwnedPtr->GetMappedHandle());
-			CompressedByteStream.Empty(Size);
-			CompressedByteStream.AddUninitialized(Size);
-			if (Size)
+			bool bIsDataPresent;
+			if (Size == 0)
 			{
-				FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), Size);
+				// If we have no bone data, there is nothing to load
+				bIsDataPresent = true;
 			}
+			else
+			{
+				// We expect some data
+				bIsDataPresent = OwnedPtr->GetPointer() != nullptr;
+			}
+
+			if (ensureMsgf(bIsDataPresent, TEXT("Compressed animation data failed to load")))
+			{
+#if WITH_EDITOR
+				check(!bUseMapping && !OwnedPtr->GetMappedHandle());
+				CompressedByteStream.Empty(Size);
+				CompressedByteStream.AddUninitialized(Size);
+				if (Size)
+				{
+					FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), Size);
+				}
 #else
-			CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, Size);
+				CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, Size);
 #endif
+			}
+			else
+			{
+				// Memory mapping failed, this is unexpected
+				// We'll clear everything and output a warning below
+				bBoneDataLoadSuccessful = false;
+			}
+
 			delete OwnedPtr;
 		}
 		else
@@ -1578,7 +1599,7 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find curve compression codec for codec path '%ls'. Compressed curve data will not be available.", *DataOwner->GetPathName(), *CurveCodecPath);
 		}
 
-		if (BoneCompressionCodec != nullptr)
+		if (BoneCompressionCodec != nullptr && bBoneDataLoadSuccessful)
 		{
 			CompressedDataStructure = BoneCompressionCodec->AllocateAnimData();
 			CompressedDataStructure->SerializeCompressedData(DataOwner, Ar);
@@ -1596,6 +1617,34 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		}
 
 		RebuildCurveIndexTable();
+
+		if (!bBoneDataLoadSuccessful)
+		{
+			{
+				// Still consume the codec-side archive bytes to keep Ar position correct.
+				TUniquePtr<ICompressedAnimData> Throwaway(BoneCompressionCodec->AllocateAnimData());
+				Throwaway->SerializeCompressedData(DataOwner, Ar);
+			}
+
+			CompressedDataStructure = nullptr;
+			BoneCompressionCodec = nullptr;
+			CompressedByteStream.Empty(0);
+			CompressedTrackToSkeletonMapTable.Empty(0);
+
+#if !NO_LOGGING
+			// Warn once per process so the failure is visible without spamming every frame.
+			static bool bHasWarnedMissingCompressedData = false;
+			if (!bHasWarnedMissingCompressedData)
+			{
+				bHasWarnedMissingCompressedData = true;
+				UE_LOG(LogAnimation, Error,
+					TEXT("Failed to serialize bone data on load for AnimSequence '%s'; returning ref pose. ")
+					TEXT("Likely cause: a memory-mapped bulk-data chunk failed to install (IoStore On-Demand). ")
+					TEXT("Subsequent occurrences this session will be suppressed."),
+					*DataOwner->GetPathName());
+			}
+#endif
+		}
 
 #if WITH_EDITOR
 		// Mark as containing valid compressed data. Covers all deserialization paths (cooked load, DDC fetch, duplication).
