@@ -1588,6 +1588,10 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 			AtlasUpload.Allocate(GraphBuilder.RHICmdList, NumBrickUploads, DistanceField::BrickSize);
 		}
 
+		// Refresh the snapshot used by HasPendingStreaming() before the AsyncUpdate task below appends NewReadRequests into ReadRequests on a worker thread.
+		// Render-thread callers running in parallel with that task (e.g. ComputeUpdateRegionsAndUpdateViewState) read the cached value to avoid racing with the append.
+		bHasPendingStreaming = (ReadRequests.Num() + NewReadRequests.Num()) > 0;
+
 		if (NewReadRequests.Num() || ReadRequestsToUpload.Num() || ReadRequestsToCleanUp.Num())
 		{
 			UpdateParameters.NewReadRequests = MoveTemp(NewReadRequests);
