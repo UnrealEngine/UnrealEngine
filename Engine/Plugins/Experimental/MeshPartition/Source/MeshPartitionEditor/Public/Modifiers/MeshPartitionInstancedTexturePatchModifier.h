@@ -11,7 +11,7 @@
 
 namespace UE::MeshPartition
 {
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "HeightDisplacement", "WeightChannels", "AdaptiveTessellation", "Instance"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UInstancedTexturePatchModifier : public MeshPartition::UTexturePatchModifier
 	, public ICodeReusableModifier
 {

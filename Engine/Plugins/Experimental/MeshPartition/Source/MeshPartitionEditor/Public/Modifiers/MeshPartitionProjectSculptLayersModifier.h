@@ -82,7 +82,7 @@ struct FSculptLayerModifierWeightAttributeEntry
 /**
 * Modifier to manage layers of custom mesh detail, and project them onto a partitioned mesh
 */
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, DisplayName = "BrushModifier", MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories=("Modifier","MeshLayers","AttributeWeights","Projection"), meta = (BlueprintSpawnableComponent, DisplayName = "BrushModifier", MegaMeshClassVersion = "1"))
 class UProjectMeshLayersModifier : public MeshPartition::UEditableModifierBase
 	, public IMeshSculptLayersManager
 	, public ICodeReusableModifier

@@ -359,7 +359,7 @@ class UTexturePatchWeightEntry : public MeshPartition::UTexturePatchEntry
 * A modifier that reads from a given texture and moves vertices in the megamesh in some "vertical"
 *  direction (where vertical is determined by the Z direction of this component).
 */
-UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "HeightDisplacement", "WeightChannels", "Tessellation", "Visualization", "Tags", "MeshPartition"), meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "HeightDisplacement", "WeightChannels", "AdaptiveTessellation"), meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UTexturePatchModifier : public MeshPartition::UModifierComponent
 {
 	GENERATED_BODY()

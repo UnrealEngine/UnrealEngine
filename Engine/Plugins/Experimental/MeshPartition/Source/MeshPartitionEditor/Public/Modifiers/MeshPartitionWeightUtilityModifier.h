@@ -18,7 +18,7 @@ namespace MegaMeshWeightUtilityModifierLocals
 /**
 * A simple modifier that will write a radial profile with falloff to a weight channel. 
 */
-UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Profile"), meta=(BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UWeightUtilityModifier : public MeshPartition::UModifierComponent
 {
 	GENERATED_BODY()

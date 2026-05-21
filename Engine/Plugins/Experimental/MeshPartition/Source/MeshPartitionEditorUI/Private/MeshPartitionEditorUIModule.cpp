@@ -33,11 +33,6 @@
 #include "MeshPartitionEditorUIStyle.h"
 #include "MeshPartitionModifiersCustomizations.h"
 #include "PropertyEditorModule.h"
-#include "UI/MeshPartitionSettingsWidget.h"
-#include "MeshPartitionEditorUIStyle.h"
-#include "MeshPartitionModifiersCustomizations.h"
-#include "PropertyEditorModule.h"
-#include "MeshPartitionModifierActor.h"
 
 #define LOCTEXT_NAMESPACE "FMegaMeshEditorUIModule"
 
@@ -126,119 +121,50 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 	PropertiesToUnregisterOnShutdown.Add(MeshPartition::FPriorityLayerName::StaticStruct()->GetFName());
 
 	// ModifierComponent Sections
+	// All modifier are registered on the base class so that the "Mesh Partition" section button works when the actor is selected (it doesn't drill down to subclasses)
 	{
 		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("ModifierComponent", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
+		// Base class categories (from UModifierComponent - includes Modifier|* subcategories)
 		Section->AddCategory("Modifier");
-	}
-		
-	// Boolean Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("BooleanModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("MeshSource");
+		Section->AddCategory("ModifierSettings");
+		Section->AddCategory("Advanced");
+		Section->AddCategory("Visualization");
+		Section->AddCategory("Extent");
+		Section->AddCategory("Transform");
+		Section->AddCategory("Tags");
+		// Subclass categories (scraped from Modifiers/*.h headers and detail customizations)
+		Section->AddCategory("AdaptiveTessellation");
+		Section->AddCategory("AlphaBlending");
+		Section->AddCategory("AttributeWeights");
 		Section->AddCategory("Boolean");
-		Section->AddCategory("WeightChannels");
-	}
-
-	// Instanced Patch Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("InstancedPatchModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-	}
-
-	// Instanced Projection Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("InstancedProjectionModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-	}
-
-	// Lattice Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("LatticeModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
+		Section->AddCategory("Channels");
 		Section->AddCategory("Coverage");
-		Section->AddCategory("Lattice");
-	}
-
-	// Mesh Project Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("MeshProjectModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("MeshSource");
-		Section->AddCategory("WeightChannels");
-	}
-
-	// Mesh Provider Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("MeshProviderModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-	}
-
-	// Noise Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("NoiseModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("Noise");
-		Section->AddCategory("WeightChannels");
-	}
-
-	// Patch Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("PatchModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("Patch");
-		Section->AddCategory("WeightChannels");
-
-	}
-
-	// Project Sculpt Layers Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("ProjectSculptLayersModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("SculptLayers");
-		Section->AddCategory("WeightChannels");
-	}
-
-	// Remesh Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("RemeshModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("RemeshOperation");
-		Section->AddCategory("Remesh");
-		Section->AddCategory("Tessellate");
+		Section->AddCategory("CurveAdjustment");
 		Section->AddCategory("DensityWeightChannel");
-	}
-
-	// Simple Write Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("SimpleWriteModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-	}
-
-	// Spline Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("SplineModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("Spline");
 		Section->AddCategory("EdgeFalloff");
+		Section->AddCategory("Falloff");
+		Section->AddCategory("HeightDisplacement");
+		Section->AddCategory("Instance");
 		Section->AddCategory("Interior");
-	}
-
-	// Texture Patch Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("TexturePatchModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("Height");
-		Section->AddCategory("WeightChannels");
-		Section->AddCategory("Tessellation");		
-	}
-
-	// Spline Remesh Modifier Sections
-	{
-		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("SplineRemeshModifier", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
-		Section->AddCategory("Coverage");
-		Section->AddCategory("Spline");
-		Section->AddCategory("RemeshOperation");
+		Section->AddCategory("Interpolation");
+		Section->AddCategory("Lattice");
+		Section->AddCategory("Mesh");
+		Section->AddCategory("MeshLayers");
+		Section->AddCategory("Noise");
+		Section->AddCategory("NoiseTransform");
+		Section->AddCategory("Patch");
+		Section->AddCategory("Profile");
+		Section->AddCategory("Projection");
 		Section->AddCategory("Remesh");
+		Section->AddCategory("RemeshOperation");
+		Section->AddCategory("Settings");
+		Section->AddCategory("Spline");
 		Section->AddCategory("Tessellate");
-		Section->AddCategory("DensityWeightChannel");
+		Section->AddCategory("Visualize");
+		Section->AddCategory("Weight");
+		Section->AddCategory("WeightAttribute");
+		Section->AddCategory("WeightChannels");
 	}
-
 }
 
 void FMegaMeshEditorUIModule::RegisterTabSpawners(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup)

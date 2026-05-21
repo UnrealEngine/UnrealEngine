@@ -62,7 +62,7 @@ enum class ENoiseParameterization : uint8
 /**
 * A simple modifier that will deform a MegaMesh by pulling all vertices within `Radius` units to the same Z position of the patch component.
 */
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Noise", "NoiseTransform", "Channels"), meta = (BlueprintSpawnableComponent))
 class UNoiseModifier : public MeshPartition::UModifierComponent
 {
 	GENERATED_BODY()

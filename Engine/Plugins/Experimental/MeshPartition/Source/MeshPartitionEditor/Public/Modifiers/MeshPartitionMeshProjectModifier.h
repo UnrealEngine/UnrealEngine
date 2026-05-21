@@ -15,7 +15,7 @@
 
 namespace UE::MeshPartition
 {
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
+UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "Mesh", "Settings", "Visualize"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UMeshProjectModifier : public MeshPartition::UMeshBasedModifierBase
 {
 	GENERATED_BODY()
