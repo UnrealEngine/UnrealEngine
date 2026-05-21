@@ -99,8 +99,7 @@ UEdGraphNodeBinding::UEdGraphNodeBinding(TCustomSpecifier<Ids, NumMembers>& Spec
 
 void UEdGraphNodeBinding::Save(FMemberBuilder& Dst, const UEdGraphNode& Src, const UEdGraphNode* Default, const FSaveContext& Ctx) const
 {
-	// Super::Serialize(Ar);
-	Dst.AddStruct(MemberIds[M::Schema], FBindId(SchemaId), SaveStruct(&Src, FBindId(SchemaId), Ctx));
+	Dst.AddStruct(MemberIds[M::Schema], FBindId(SchemaId), SaveStructDelta(&Src, FBaseline(Default), FBindId(SchemaId), Ctx));
 	if (Src.Pins.Num())
 	{
 		// see UEdGraphPin::SerializeAsOwningNode()/UEdGraphPin::SerializePinArray()
@@ -192,7 +191,7 @@ UEdGraphPinBinding::UEdGraphPinBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 
 void UEdGraphPinBinding::Save(FMemberBuilder& Dst, const UEdGraphPin& Src, const UEdGraphPin* Default, const FSaveContext& Ctx) const
 {
-	Dst.AddStruct(MemberIds[M::Schema], FBindId(SchemaId), SaveStruct(&Src, FBindId(SchemaId), Ctx));
+	Dst.AddStruct(MemberIds[M::Schema], FBindId(SchemaId), SaveStructDelta(&Src, FBaseline(Default), FBindId(SchemaId), Ctx));
 	if (Src.ParentPin)
 	{
 		FEdGraphPinReference PinRef(Src.ParentPin);
@@ -328,7 +327,7 @@ UK2Node_EditablePinBaseBinding::UK2Node_EditablePinBaseBinding(TCustomSpecifier<
 
 void UK2Node_EditablePinBaseBinding::Save(FMemberBuilder& Dst, const UK2Node_EditablePinBase& Src, const UK2Node_EditablePinBase* Default, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(EdGraphNodeId), Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), FBindId(EdGraphNodeId), Ctx);
 	Dst.Add(MemberIds[M::bIsEditable], (bool)Src.bIsEditable);
 	if (Src.UserDefinedPins.Num())
 	{
@@ -369,6 +368,14 @@ namespace PlainProps::UE
 void CustomBindBlueprintTypes(EBindMode Mode)
 {
 	using namespace Blueprint;
+
+	// Todo: Ownership / memory leak
+	GUE.Defaults.BindZeroes<TEnumAsByte<EEdGraphPinDirection>>(GetStructBindId<FRuntimeIds, TEnumAsByte<EEdGraphPinDirection>>());
+	UEdGraphPin* DefaultPin = UEdGraphPin::CreatePin(static_cast<UEdGraphNode*>(UEdGraphNode::StaticClass()->GetDefaultObject(false)));
+	DefaultPin->SetOwningNode(nullptr);
+	GUE.Defaults.BindStatic(IndexSchemaEdGraphPin(), DefaultPin);
+	GUE.Defaults.BindStatic(GetStructBindId<FRuntimeIds, UEdGraphPin>(), DefaultPin);
+
 	// temp: create a custom UEdGraphPin (not-a-UClass) binding with a nested UEdGraphPin.Schema ctti binding
 	new TScopedStructBinding<UEdGraphPin, FDefaultRuntime, void>(IndexSchemaEdGraphPin());
 	new TScopedStructBinding<UEdGraphPin, FDefaultRuntime, UEdGraphPinBinding>();

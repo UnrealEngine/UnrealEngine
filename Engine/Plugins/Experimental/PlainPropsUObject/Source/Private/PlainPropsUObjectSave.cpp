@@ -70,10 +70,12 @@ FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UStruct* Class, const UObj
 void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 {
 	FBuiltStruct* Built;
-	if (Arch && ShouldBind(Arch->GetClass()))
+	if (Arch)
 	{
 		const UStruct* Class = SkipEmptyBases(Object->GetClass());
 		const UStruct* ArchClass = SkipEmptyBases(Arch->GetClass());
+		Arch = ArchClass ? Arch : nullptr;
+		check(Class);
 		Built = SaveImpl(Id, Class, Object, ArchClass, Arch);
 	}
 	else
@@ -86,9 +88,7 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 
 void FBatchSaver::SaveMeta(FBindId Id, const UStruct* Struct)
 {
-	FBuiltStruct* Built = SaveStruct(Struct, Id, DeltaCtx);
-	ObjectMap.Add(SavedObjects.Num());
-	SavedObjects.Emplace(Id, Built); 
+	Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
 	MetaSchemas.Add(Id);
 }
 

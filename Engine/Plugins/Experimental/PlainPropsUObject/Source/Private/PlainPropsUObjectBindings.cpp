@@ -274,14 +274,12 @@ const void* FDefaultStructs::Find(FBindId Id)
 	{
 		return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
 	}
-#if 0 // todo: Flip on for DO_CHECK when fixing up defaults for meta bindings
 	static TSet<FBindId> MissingDefaults;
 	if (!MissingDefaults.Contains(Id))
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "'{Struct}' lacks default", *GUE.Debug.Print(Id));
 		MissingDefaults.Add(Id);
 	}
-#endif
 	return nullptr;
 }
 
@@ -4740,21 +4738,6 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 	}
 }
 
-static void InitPropertiesMeta()
-{
-	GUE.Defaults.BindZeroes(GUE.Properties.Property, sizeof(FProperty), alignof(FProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.EnumProperty, sizeof(FEnumProperty), alignof(FEnumProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.BoolProperty, sizeof(FBoolProperty), alignof(FBoolProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.ByteProperty, sizeof(FByteProperty), alignof(FByteProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.StructProperty, sizeof(FStructProperty), alignof(FStructProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.ClassProperty, sizeof(FClassProperty), alignof(FClassProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.ObjectPropertyBase, sizeof(FObjectPropertyBase), alignof(FObjectPropertyBase));
-	GUE.Defaults.BindZeroes(GUE.Properties.ArrayProperty, sizeof(FArrayProperty), alignof(FArrayProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.SetProperty, sizeof(FSetProperty), alignof(FSetProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.MapProperty, sizeof(FMapProperty), alignof(FMapProperty));
-	GUE.Defaults.BindZeroes(GUE.Properties.OptionalProperty, sizeof(FOptionalProperty), alignof(FOptionalProperty));
-}
-
 static void InitBatchedProperties(EBatchType BatchType)
 {
 	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
@@ -4985,6 +4968,17 @@ struct FPlainPropsBindingScope
 	: public FPlainPropsBindingCapture
 {
 	inline static const FTransform DefaultTransform;
+	const FIntProperty DefaultProperty{FFieldVariant{}, FName{}};			// FProperty is abstract in client config
+	const FEnumProperty DefaultEnumProperty{FFieldVariant{}, FName{}};
+	const FBoolProperty DefaultBoolProperty{FFieldVariant{}, FName{}};
+	const FByteProperty DefaultByteProperty{FFieldVariant{}, FName{}};
+	const FStructProperty DefaultStructProperty{FFieldVariant{}, FName{}};
+	const FClassProperty DefaultClassProperty{FFieldVariant{}, FName{}};
+	const FObjectProperty DefaultObjectProperty{FFieldVariant{}, FName{}};	// FObjectPropertyBase is abstract in client config
+	const FArrayProperty DefaultArrayProperty{FFieldVariant{}, FName{}};
+	const FSetProperty DefaultSetProperty{FFieldVariant{}, FName{}};
+	const FMapProperty DefaultMapProperty{FFieldVariant{}, FName{}};
+	const FOptionalProperty DefaultOptionalProperty{FFieldVariant{}, FName{}};
 
 	FPlainPropsBindingScope()
 		: Transform()
@@ -5025,6 +5019,18 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStructContainer>(InstancedStructContainer.BindId);
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId); 
+
+		GUE.Defaults.BindStatic(GUE.Properties.Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.EnumProperty, &DefaultEnumProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.BoolProperty, &DefaultBoolProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.ByteProperty, &DefaultByteProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.StructProperty, &DefaultStructProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.ClassProperty, &DefaultClassProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.ObjectPropertyBase, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.ArrayProperty, &DefaultArrayProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.SetProperty, &DefaultSetProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.MapProperty, &DefaultMapProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.OptionalProperty, &DefaultOptionalProperty);
 	}
 
 	~FPlainPropsBindingScope()
@@ -5036,6 +5042,18 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(InstancedStruct.BindId);
 		GUE.Defaults.Drop(InstancedStructContainer.BindId);
 		GUE.Defaults.Drop(InlineMulticast.BindId);
+
+		GUE.Defaults.Drop(GUE.Properties.Property);
+		GUE.Defaults.Drop(GUE.Properties.EnumProperty);
+		GUE.Defaults.Drop(GUE.Properties.BoolProperty);
+		GUE.Defaults.Drop(GUE.Properties.ByteProperty);
+		GUE.Defaults.Drop(GUE.Properties.StructProperty);
+		GUE.Defaults.Drop(GUE.Properties.ClassProperty);
+		GUE.Defaults.Drop(GUE.Properties.ObjectPropertyBase);
+		GUE.Defaults.Drop(GUE.Properties.ArrayProperty);
+		GUE.Defaults.Drop(GUE.Properties.SetProperty);
+		GUE.Defaults.Drop(GUE.Properties.MapProperty);
+		GUE.Defaults.Drop(GUE.Properties.OptionalProperty);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
@@ -5099,7 +5117,6 @@ void FPlainPropsUObjectModule::StartupModule()
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
 	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
 
-	InitPropertiesMeta();
 	InitBatchedProperties(BatchType);
 	GDontBind = GetPropertiesToSkip(BindMode);
 }
