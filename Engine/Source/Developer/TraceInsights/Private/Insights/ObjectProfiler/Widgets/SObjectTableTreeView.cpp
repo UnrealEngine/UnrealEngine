@@ -6,6 +6,7 @@
 #include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
 #include "SlateOptMacros.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
@@ -50,6 +51,63 @@ static FAutoConsoleVariableRef CVarMaskAssetNames(
 	TEXT("If enabled, internal asset names and paths are masked in the Object Insights tree view (UEFN simplified mode only)."),
 	ECVF_Default
 );
+
+static bool GSkipScriptPackageActorAttribution = true;
+static FAutoConsoleVariableRef CVarSkipScriptPackageActorAttribution(
+	TEXT("Insights.MemorySnapshot.SkipScriptPackageActorAttribution"),
+	GSkipScriptPackageActorAttribution,
+	TEXT("If enabled, script packages (/Script/*) are excluded from actor attribution.")
+	TEXT(" Script packages contain native C++ reflection metadata (UClass, UScriptStruct, UEnum)")
+	TEXT(" which is matched at the package level, losing the individual type information.")
+	TEXT(" Most actors reference these packages, producing expensive and uninformative reference chain searches."),
+	ECVF_Default
+);
+
+static bool GSkipTransientPackageActorAttribution = true;
+static FAutoConsoleVariableRef CVarSkipTransientPackageActorAttribution(
+	TEXT("Insights.MemorySnapshot.SkipTransientPackageActorAttribution"),
+	GSkipTransientPackageActorAttribution,
+	TEXT("If enabled, engine transient packages (/Engine/Transient) are excluded from actor attribution.")
+	TEXT(" The transient package contains a large number of temporary objects in memory,")
+	TEXT(" few of which will match between the profiled target and the local target,")
+	TEXT(" producing massive and unreliable reference chain searches."),
+	ECVF_Default
+);
+
+static bool GSkipVersePackageActorAttribution = true;
+static FAutoConsoleVariableRef CVarSkipVersePackageActorAttribution(
+	TEXT("Insights.MemorySnapshot.SkipVersePackageActorAttribution"),
+	GSkipVersePackageActorAttribution,
+	TEXT("If enabled, Verse packages (/_Verse/*) are excluded from actor attribution.")
+	TEXT(" Verse packages are generally referenced from entities rather than actors,")
+	TEXT(" making actor attribution ineffective and expensive for these packages."),
+	ECVF_Default
+);
+
+static bool ShouldSkipActorAttribution(const FAssetData& Data)
+{
+	if (Data.PackageName.IsNone())
+	{
+		return false;
+	}
+
+	FNameBuilder PackageNameView(Data.PackageName);
+
+	if (GSkipScriptPackageActorAttribution && FPackageName::IsScriptPackage(PackageNameView))
+	{
+		return true;
+	}
+	if (GSkipTransientPackageActorAttribution && FPackageName::IsInEngineTransientPackages(PackageNameView))
+	{
+		return true;
+	}
+	if (GSkipVersePackageActorAttribution && FPackageName::IsVersePackage(PackageNameView))
+	{
+		return true;
+	}
+
+	return false;
+}
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -1316,7 +1374,10 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								}
 								if (Data.IsValid() && !Data.PackageName.IsNone())
 								{
-									PackageNamesSet.Add(Data.PackageName);
+									if (!ShouldSkipActorAttribution(Data))
+									{
+										PackageNamesSet.Add(Data.PackageName);
+									}
 									NodePtr->SetMatchedAsset(MoveTemp(Data));
 								}
 							}
@@ -1324,12 +1385,17 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 						TMap<FName, TSharedRef<FActorSet>> NameToActorMap;
 
+						FStopwatch MatchStopwatch;
+						MatchStopwatch.Start();
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_MatchNamesToActors);
-
 							TArray<FName> PackageNames = PackageNamesSet.Array();
 							NameToActorMap = AssetInfoProvider->MatchNamesToActors(PackageNames);
 						}
+						MatchStopwatch.Stop();
+						UE_LOGF(LogObjectProfiler, Log,
+							"[Obj] MatchNamesToActors: %d packages, %d actors matched in %.4fs",
+							PackageNamesSet.Num(), NameToActorMap.Num(), MatchStopwatch.GetAccumulatedTime());
 
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateMatchedActors);
