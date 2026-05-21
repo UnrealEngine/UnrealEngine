@@ -311,6 +311,7 @@ void FChooserTableViewModel::RemoveDisabledData()
 
 	Chooser->Modify(true);
 	Chooser->RemoveDisabledData();
+	Chooser->PostEditChange();
 	RefreshAll();
 }
 
@@ -348,6 +349,7 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 
 	Chooser->ColumnsStructs.Insert(MoveTemp(ColumnData), TargetIndex);
 
+	Chooser->PostEditChange();
 	RefreshAll();
 
 	return TargetIndex;
@@ -410,6 +412,7 @@ void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)
 		Chooser->ColumnsStructs.Insert(MoveTemp(NewColumn), InsertIndex);
 	}
 
+	Chooser->PostEditChange();
 	UpdateTableColumns();
 	UpdateTableRows();
 
@@ -499,6 +502,7 @@ void FChooserTableViewModel::DeleteColumn(int32 Index)
 	{
 		Chooser->Modify(true);
 		Chooser->ColumnsStructs.RemoveAt(Index);
+		Chooser->PostEditChange();
 		UpdateTableColumns();
 	}
 }
@@ -546,7 +550,8 @@ int32 FChooserTableViewModel::DeleteRowsInternal(TConstArrayView<int32> InRowsTo
 			}
 		}
 
-		
+
+		Chooser->PostEditChange();
 		UpdateTableRows();
 	}
 
@@ -570,6 +575,7 @@ void FChooserTableViewModel::AutoPopulateColumn(int32 ColumnIndex)
 			const FScopedTransaction Transaction(LOCTEXT("Autopopulate Column", "Autopopulate Column"));
 			Chooser->Modify();
 			AutoPopulateColumn(Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>());
+			Chooser->PostEditChange();
 		}
 	}
 }
@@ -599,11 +605,13 @@ void FChooserTableViewModel::AutoPopulateRows(TConstArrayView<int32> RowIndices)
 	{
 		const FScopedTransaction Transaction(LOCTEXT("Auto Populate Selection", "Auto Populate Selection"));
 		Chooser->Modify();
-		
+
 		for(int32 RowIndex : RowIndices)
 		{
 			AutoPopulateRow(RowIndex);
 		}
+
+		Chooser->PostEditChange();
 	}
 }
 
@@ -677,6 +685,7 @@ void FChooserTableViewModel::AutoPopulateAll()
 			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
 			AutoPopulateColumn(Column);
 		}
+		Chooser->PostEditChange();
 	}
 }
 
@@ -739,6 +748,8 @@ void FChooserTableViewModel::ToggleDisableColumn(int32 ColumnIndex)
 			FChooserColumnBase& Column = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
 			Column.bDisabled = !Column.bDisabled;
 		}
+
+		Chooser->PostEditChange();
 	}
 }
 
@@ -757,6 +768,7 @@ void FChooserTableViewModel::ToggleDisableRows(TConstArrayView<int32> RowIndices
 				Chooser->DisabledRows[Row] = !bDisabled;
 			}
 		}
+		Chooser->PostEditChange();
 		RefreshRowSelectionDetails();
 	}
 }
@@ -772,6 +784,7 @@ void FChooserTableViewModel::DuplicateColumn(int32 ColumnIndex)
 		Chooser->ColumnsStructs.Insert(Column,ColumnIndex);
 		// technically unnecessary, but let the column know that it needs to be initialized since it got duplicated
 		Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>().Initialize(Chooser);
+		Chooser->PostEditChange();
 	}
 
 	UpdateTableColumns();
@@ -1366,6 +1379,8 @@ void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 P
 
 		SelectRows(SelectedIndices);
 	}
+
+	Chooser->PostEditChange();
 }
 
 void FChooserTableViewModel::Paste()
