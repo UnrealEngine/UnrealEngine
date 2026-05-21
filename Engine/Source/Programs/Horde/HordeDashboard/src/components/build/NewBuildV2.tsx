@@ -150,6 +150,7 @@ class BuildOptions {
       }
 
       this.advJobPriority = jobDetails?.jobData?.priority;
+      this.advJobName = jobDetails?.jobData?.name;
 
       if (query.get("autosubmit") === "true") {
          this.autoSubmit = true;
