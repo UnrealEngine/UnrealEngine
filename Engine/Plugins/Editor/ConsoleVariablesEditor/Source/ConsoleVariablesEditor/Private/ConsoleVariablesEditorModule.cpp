@@ -368,67 +368,97 @@ void FConsoleVariablesEditorModule::OnConsoleVariableChanged(FConsoleVariablesEd
 		return;
 	}
 
-	check(EditingPresetAsset);
-
+	auto HandleConsoleVariableChanged = [this](const FString& CommandKey, const bool IsCurrentValueDifferentFromInputValue, const FString& ChangedVariableString, EConsoleVariableFlags ChangedVariableFlags)
 	{
-		const FString& Key = CommandInfo.Command;
+		check(EditingPresetAsset);
 
-		FConsoleVariablesEditorAssetSaveData FoundData;
-		bool bIsVariableCurrentlyTracked = EditingPresetAsset->FindSavedDataByCommandString(Key, FoundData, ESearchCase::IgnoreCase);
-
-		const UConsoleVariablesEditorProjectSettings* Settings = GetDefault<UConsoleVariablesEditorProjectSettings>();
-		check(Settings);
-
-		if (!bIsVariableCurrentlyTracked)
 		{
-			// If not yet tracked and we want to track variable changes from outside the dialogue,
-			// Check if the changed value differs from the startup value before tracking it
-			if (Settings->bAddAllChangedConsoleVariablesToCurrentPreset &&
-				!Settings->ChangedConsoleVariableSkipList.Contains(Key) &&
-				CommandInfo.IsCurrentValueDifferentFromInputValue(CommandInfo.StartupValueAsString))
+			FConsoleVariablesEditorAssetSaveData FoundData;
+			bool bIsVariableCurrentlyTracked = EditingPresetAsset->FindSavedDataByCommandString(CommandKey, FoundData, ESearchCase::IgnoreCase);
+
+			const UConsoleVariablesEditorProjectSettings* Settings = GetDefault<UConsoleVariablesEditorProjectSettings>();
+			check(Settings);
+
+			if (!bIsVariableCurrentlyTracked)
+			{
+				// If not yet tracked and we want to track variable changes from outside the dialogue,
+				// Check if the changed value differs from the startup value before tracking it
+				if (Settings->bAddAllChangedConsoleVariablesToCurrentPreset &&
+					!Settings->ChangedConsoleVariableSkipList.Contains(CommandKey) &&
+					IsCurrentValueDifferentFromInputValue)
+				{
+					if (MainPanel.IsValid())
+					{
+						MainPanel->AddConsoleObjectToCurrentPreset(
+							CommandKey,
+							// If we're not in preset mode then pass empty value
+							// This forces the row to get the current value at the time it's generated
+							MainPanel->GetEditorListMode() ==
+							FConsoleVariablesEditorList::EConsoleVariablesEditorListMode::Preset ?
+							ChangedVariableString : "",
+							true
+						);
+
+						bIsVariableCurrentlyTracked = true;
+					}
+				}
+			}
+
+			if (MainPanel.IsValid())
+			{
+				MainPanel->RefreshList();
+			}
+
+			// If the variable is already tracked or was just added to tracking, run the following code
+			if (bIsVariableCurrentlyTracked)
 			{
 				if (MainPanel.IsValid())
 				{
-					MainPanel->AddConsoleObjectToCurrentPreset(
-						Key,
-						// If we're not in preset mode then pass empty value
-						// This forces the row to get the current value at the time it's generated
-						MainPanel->GetEditorListMode() ==
-						FConsoleVariablesEditorList::EConsoleVariablesEditorListMode::Preset ?
-						ChangedVariable->GetString() : "",
-						true
-					);
+					MainPanel->UpdateCachedValue(CommandKey, ChangedVariableString);
+				}
 
-					bIsVariableCurrentlyTracked = true;
+				/**
+				 * Here we check the map of recently received variables from other nodes
+				 * If the command is in the map and the value is similar, we won't send the value to other nodes
+				 * because we can assume that this value came from another node.
+				 * This prevents a feedback loop.
+				 */
+				if (!CommandsReceivedFromMultiUser.Find(CommandKey))
+				{
+					SendMultiUserConsoleVariableChange(ERemoteCVarChangeType::Update, CommandKey, ChangedVariableString, ChangedVariableFlags);
 				}
 			}
 		}
+	};
 
-		if (MainPanel.IsValid())
-		{
-			MainPanel->RefreshList();
-		}
+	const FString ChangedVariableString = ChangedVariable->GetString();
+	const EConsoleVariableFlags ChangedVariableFlags = ChangedVariable->GetFlags();
 
-		// If the variable is already tracked or was just added to tracking, run the following code
-		if (bIsVariableCurrentlyTracked)
-		{
-			if (MainPanel.IsValid())
-			{
-				MainPanel->UpdateCachedValue(Key, ChangedVariable->GetString());
-			}
+	const FString& CommandKey = CommandInfo.Command;
+	const bool IsCurrentValueDifferentFromInputValue = CommandInfo.IsCurrentValueDifferentFromInputValue(CommandInfo.StartupValueAsString);
 
-			/**
-			 * Here we check the map of recently received variables from other nodes
-			 * If the command is in the map and the value is similar, we won't send the value to other nodes
-			 * because we can assume that this value came from another node.
-			 * This prevents a feedback loop.
-			 */
-			if (!CommandsReceivedFromMultiUser.Find(Key))
-			{
-				SendMultiUserConsoleVariableChange(ERemoteCVarChangeType::Update, Key, ChangedVariable->GetString(), ChangedVariable->GetFlags());
-			}
-		}
+	if (IsInGameThread())
+	{
+		HandleConsoleVariableChanged(CommandKey, IsCurrentValueDifferentFromInputValue, ChangedVariableString, ChangedVariableFlags);
+		return;
 	}
+
+	AsyncTask(ENamedThreads::GameThread, [this, WeakAlive = TWeakPtr<uint8>(AliveToken), HandleConsoleVariableChanged, CommandKey, IsCurrentValueDifferentFromInputValue, ChangedVariableString, ChangedVariableFlags]()
+	{
+		// Bail if the module has been unloaded while this task was queued; 'this' would be dangling.
+		if (!WeakAlive.IsValid())
+		{
+			return;
+		}
+
+		// Note: We disable tracking during automation tests to prevent FindConsoleObject() related performance warnings.
+		if (IsEngineExitRequested() || GIsAutomationTesting)
+		{
+			return;
+		}
+
+		HandleConsoleVariableChanged(CommandKey, IsCurrentValueDifferentFromInputValue, ChangedVariableString, ChangedVariableFlags);
+	});
 }
 
 void FConsoleVariablesEditorModule::OnConsoleObjectUnregistered(const TCHAR* InName, IConsoleObject* InConsoleObject)

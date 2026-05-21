@@ -156,4 +156,7 @@ private:
 	TMap<FString, int32> CommandsReceivedFromMultiUser;
 
 	FDelegateHandle OnConsoleObjectUnregisteredHandle;
+
+	/** Sentinel used by async tasks to detect that the module has been unloaded. Destroyed with the module. */
+	TSharedRef<uint8> AliveToken = MakeShared<uint8>(0);
 };
