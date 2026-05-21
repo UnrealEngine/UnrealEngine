@@ -7,6 +7,7 @@
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolAnalytics.h"
 
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Misc/Base64.h"
 #include "HttpServerModule.h"
@@ -855,50 +856,67 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 	TWeakPtr<bool> WeakAlive = AliveGuard;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
-	Tool->RunAsync(ToolRequestId, ToolArguments,
-		/*OnComplete*/[this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolCallStartTime, OnComplete](const FModelContextProtocolToolResult& Result)
+	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
+	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolCallStartTime, OnComplete](const FModelContextProtocolToolResult& Result)
+	{
+		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
+
+		if (!WeakAlive.IsValid())
 		{
-			if (!WeakAlive.IsValid())
+			return;
+		}
+
+		FJsonDomBuilder::FObject ResponseObject;
+		ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
+		ResponseObject.Set(TEXT("id"), RequestId);
+
+		TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
+
+		if (!Session.IsValid() || !Session->ActiveRequests.Contains(ToolRequestId))
+		{
+			// Request was cancelled or session was destroyed — silently discard per MCP spec.
+			// Skip analytics too: a cancelled request should not report a Success/Error outcome.
+			return;
+		}
+
+		const double ToolCallDuration = FPlatformTime::Seconds() - ToolCallStartTime;
+		const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
+		UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
+
+		FString PrettyResultJson;
+		if (UE_LOG_ACTIVE(LogModelContextProtocol, VeryVerbose) && Result.JsonObject.IsValid()
+			&& FJsonSerializer::Serialize(Result.JsonObject.ToSharedRef(), TJsonWriterFactory<>::Create(&PrettyResultJson)))
+		{
+			UE_LOGF(LogModelContextProtocol, VeryVerbose, "'%ls' result:\n%ls", *ToolName, *PrettyResultJson);
+		}
+
+		TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
+		ResponseObject.Set(TEXT("result"), ResultValue);
+		Session->ActiveRequests.Remove(ToolRequestId);
+
+		FUtf8String ResponseStr;
+		TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> JsonWriter = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&ResponseStr);
+		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
+
+		TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(UE::ModelContextProtocol::Private::FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
+		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
+
+		OnComplete(MoveTemp(ServerResponse));
+	};
+
+	Tool->RunAsync(ToolRequestId, ToolArguments,
+		[HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
+		{
+			if (IsInGameThread())
 			{
+				HandleToolResult(Result);
 				return;
 			}
 
-			FJsonDomBuilder::FObject ResponseObject;
-			ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
-			ResponseObject.Set(TEXT("id"), RequestId);
-
-			TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-
-			if (!Session.IsValid() || !Session->ActiveRequests.Contains(ToolRequestId))
+			AsyncTask(ENamedThreads::GameThread, [HandleToolResult, Result]()
 			{
-				// Request was cancelled or session was destroyed — silently discard per MCP spec.
-				// Skip analytics too: a cancelled request should not report a Success/Error outcome.
-				return;
-			}
-
-			const double ToolCallDuration = FPlatformTime::Seconds() - ToolCallStartTime;
-			const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
-			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
-
-			FString PrettyResultJson;
-			if (UE_LOG_ACTIVE(LogModelContextProtocol, VeryVerbose) && Result.JsonObject.IsValid()
-				&& FJsonSerializer::Serialize(Result.JsonObject.ToSharedRef(), TJsonWriterFactory<>::Create(&PrettyResultJson)))
-			{
-				UE_LOGF(LogModelContextProtocol, VeryVerbose, "'%ls' result:\n%ls", *ToolName, *PrettyResultJson);
-			}
-
-			TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
-			ResponseObject.Set(TEXT("result"), ResultValue);
-			Session->ActiveRequests.Remove(ToolRequestId);
-
-			FUtf8String ResponseStr;
-			TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> JsonWriter = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&ResponseStr);
-			FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
-
-			TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(UE::ModelContextProtocol::Private::FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
-			EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
-
-			OnComplete(MoveTemp(ServerResponse));
+				HandleToolResult(Result);
+			});
 		});
 
 	return true;
