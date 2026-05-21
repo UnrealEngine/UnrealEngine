@@ -43,11 +43,15 @@ struct FText3DFontFaceCache
 	void UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
-	/** 
+	/**
 	 * Loads the glyph contours and allocates the cached meshes the BuildGlyphMesh will be using (across multiple threads)
 	 * This happens in the game thread.
+	 * @param InGlyphIndex the glyph index to get the hash for
+	 * @param InParameters the mesh parameters for the glyph
+	 * @param bOutAlreadyCached is set to true if the glyph mesh is already cached
+	 * @return the glyph mesh desc if a new mesh was prepared. Unset otherwise (if already cached, or if glyph outline load failed).
 	 */
-	TOptional<FText3DBuildGlyphMeshDesc> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	TOptional<FText3DBuildGlyphMeshDesc> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters, bool& bOutAlreadyCached);
 
 	/** Data that does not change for a batch build */
 	struct FBuildGlyphMeshSharedDesc
