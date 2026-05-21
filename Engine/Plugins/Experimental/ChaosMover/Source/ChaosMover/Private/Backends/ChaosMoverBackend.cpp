@@ -665,7 +665,7 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosM
 	TArray<FScheduledInstantMovementEffect> Effects = Simulation->ConsumeQueuedInstantMovementEffects();
 	if (!Effects.IsEmpty())
 	{
-		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions)
+		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions && NetworkPhysicsComponent)
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
@@ -771,7 +771,7 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSim
 	TArray<FScheduledLayeredMove> Moves = Simulation->ConsumeQueuedLayeredMoves();
 	if (!Moves.IsEmpty())
 	{
-		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
+		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && NetworkPhysicsComponent)
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
@@ -957,7 +957,7 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMov
 	}
 
 	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
-	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
+	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && NetworkPhysicsComponent)
 	{
 		// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 		// the same action with Proposed style. Server-authoritative and cheat-resistant.
