@@ -4,6 +4,7 @@
  
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
+#include "Editor.h"
 #include "EditorSupportDelegates.h"
 #include "EngineAnalytics.h"
 #include "IAssetTools.h"
@@ -17,6 +18,7 @@
 #include "Params/PVExportParams.h"
 #include "PVWindSettings.h"
 #include "RenderUtils.h"
+#include "Selection.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "UDynamicMesh.h"
@@ -60,6 +62,8 @@
 #include "ProceduralVegetation/Private/Helpers/PVDistributionHelper.h"
 #include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
  
+#include "Subsystems/AssetEditorSubsystem.h"
+
 #include "UObject/Package.h"
  
 #define LOCTEXT_NAMESPACE "PVExportHelper"
@@ -325,12 +329,52 @@ namespace PV::Export::Internal
 		);
 		for (UObject* ExistingObject : PackageObjects)
 		{
-			const FString NewName = MakeUniqueObjectName(GetTransientPackage(), ExistingObject->GetClass(), *(ExistingObject->GetName() + "_DEADOBJECT")).ToString();
-			ExistingObject->Rename(*NewName, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
-			ExistingObject->MarkAsGarbage();
+			// Mimic ObjectTools::DeleteSingleObject. 
+			// Deselect the old asset, close any open editors for the asset,
+			// notify the asset registry, and clear relevant flags on object.
+			//
+			// Additionally call ObjectTools::ForceReplaceReferences to ensure
+			// references to ExistingObject gets updated in the engine, and finally
+			// rename the object so that we can rename the NewObject to the same location
+			// as the old asset.
+
+			if (GEditor)
+			{
+				GEditor->GetSelectedObjects()->Deselect(ExistingObject);
+
+				if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+				{
+					AssetEditorSubsystem->CloseAllEditorsForAsset(ExistingObject);
+				}
+			}
+
+			// Technically shouldn't be possible for ExistingObject class to differ from NewObject class.
+			// However, we check here as ObjectTools::ForceReplaceReferences only makes sense for objects of the same type.
+			// We want to delete all other objects regardless.
+			if (ExistingObject->IsA(NewObject->GetClass())) 
+			{
+				TArray<UObject*> ObjectsToReplace = { ExistingObject };
+				ObjectTools::ForceReplaceReferences(NewObject, ObjectsToReplace);
+			}
+
+			ExistingObject->MarkPackageDirty();
 			IAssetRegistry::Get()->AssetDeleted(ExistingObject);
+			ExistingObject->ClearFlags(RF_Standalone | RF_Public);
+
+			// Remove the deleted object out of the package and mark as garbage
+			const FString NewName = MakeUniqueObjectName(GetTransientPackage(), ExistingObject->GetClass(), *(ExistingObject->GetName() + "_DEADOBJECT")).ToString();
+			ExistingObject->Rename(*NewName, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+			ExistingObject->MarkAsGarbage();
 		}
+
 		NewObject->Rename(*ObjectName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+
+		// If this is a newly created asset then the asset registry will be notified by ExportCollectionAsMesh.
+		// If not then we notify asset registry manually here to ensure it's aware of the swapped in asset.
+		if (!Package->HasAnyPackageFlags(PKG_NewlyCreated)) 
+		{
+			IAssetRegistry::Get()->AssetCreated(NewObject);
+		}
 	}
  
 	TObjectPtr<UDynamicMesh> CollectionToDynamicMesh(const FManagedArrayCollection& Collection)
