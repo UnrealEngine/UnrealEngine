@@ -24,6 +24,9 @@ void FJsonTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
+	// Capture the Unix epoch timestamp at which recording started
+	Builder.RouteEvent(RouteId_NewTrace, "$Trace", "NewTrace");
+
 	// Always subscribe to diagnostics and frame events for metadata/structure
 	Builder.RouteEvent(RouteId_DiagSession, "Diagnostics", "Session");
 	Builder.RouteEvent(RouteId_DiagSession2, "Diagnostics", "Session2");
@@ -61,6 +64,32 @@ void FJsonTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 
 void FJsonTraceAnalyzer::OnAnalysisEnd()
 {
+	// Emit the session record now that both $Trace.NewTrace (startTime) and
+	// Diagnostics.Session2 (metadata) are guaranteed to have been processed.
+	if (PendingSession.IsSet())
+	{
+		const FPendingSessionInfo& S = PendingSession.GetValue();
+		FString Line = FString::Printf(
+			TEXT("{")
+			TEXT("\"type\":\"session\",")
+			TEXT("\"startTime\":%.3f,")
+			TEXT("\"platform\":\"%s\",")
+			TEXT("\"appName\":\"%s\",")
+			TEXT("\"projectName\":\"%s\",")
+			TEXT("\"branch\":\"%s\",")
+			TEXT("\"buildVersion\":\"%s\",")
+			TEXT("\"engineVersion\":\"%s\",")
+			TEXT("\"changelist\":%u,")
+			TEXT("\"configuration\":\"%s\",")
+			TEXT("\"targetType\":\"%s\"")
+			TEXT("}"),
+			StartTimeSinceEpoch,
+			*JsonEscape(S.Platform), *JsonEscape(S.AppName), *JsonEscape(S.ProjectName),
+			*JsonEscape(S.Branch), *JsonEscape(S.BuildVersion), *JsonEscape(S.EngineVersion), S.Changelist,
+			*JsonEscape(S.Configuration), *JsonEscape(S.TargetType));
+		EmitJsonLine(TCHAR_TO_UTF8(*Line));
+	}
+
 	// Flush buffered frame groups as grouped JSONL
 	static const char* FrameTypeNames[] = { "game", "render" };
 	for (TPair<uint8, TArray<double>>& Pair : FrameGroups)
@@ -187,6 +216,36 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// NewTrace / Diagnostics
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FJsonTraceAnalyzer::OnNewTrace(const FOnEventContext& Context)
+{
+	StartTimeSinceEpoch = Context.EventData.GetValue<double>("StartDateTime");
+}
+
+void FJsonTraceAnalyzer::OnDiagnosticsSession2(const FOnEventContext& Context)
+{
+	const FEventData& EventData = Context.EventData;
+
+	static const char* ConfigNames[] = { "Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test" };
+	static const char* TargetNames[] = { "Unknown", "Game", "Server", "Client", "Editor", "Program" };
+	uint8 ConfigurationType = EventData.GetValue<uint8>("ConfigurationType");
+	uint8 TargetType        = EventData.GetValue<uint8>("TargetType");
+
+	FPendingSessionInfo& S = PendingSession.Emplace();
+	EventData.GetString("Platform",     S.Platform);
+	EventData.GetString("AppName",      S.AppName);
+	EventData.GetString("ProjectName",  S.ProjectName);
+	EventData.GetString("Branch",         S.Branch);
+	EventData.GetString("BuildVersion",   S.BuildVersion);
+	EventData.GetString("EngineVersion",  S.EngineVersion);
+	S.Changelist     = EventData.GetValue<uint32>("Changelist", 0);
+	S.Configuration  = ANSI_TO_TCHAR((ConfigurationType < UE_ARRAY_COUNT(ConfigNames)) ? ConfigNames[ConfigurationType] : "Unknown");
+	S.TargetType     = ANSI_TO_TCHAR((TargetType       < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType]        : "Unknown");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // Stats
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -230,39 +289,6 @@ void FJsonTraceAnalyzer::OnTraceCounterValue(const FTraceCounterValue& CounterVa
 		break;
 	}
 	
-	EmitJsonLine(TCHAR_TO_UTF8(*Line));
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// Diagnostics
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FJsonTraceAnalyzer::OnDiagnosticsSession2(const FOnEventContext& Context)
-{
-	const FEventData& EventData = Context.EventData;
-
-	FString Platform, AppName, ProjectName, Branch, BuildVersion, CommandLine;
-	EventData.GetString("Platform", Platform);
-	EventData.GetString("AppName", AppName);
-	EventData.GetString("ProjectName", ProjectName);
-	EventData.GetString("Branch", Branch);
-	EventData.GetString("BuildVersion", BuildVersion);
-	EventData.GetString("CommandLine", CommandLine);
-	uint32 Changelist = EventData.GetValue<uint32>("Changelist", 0);
-	uint8 ConfigurationType = EventData.GetValue<uint8>("ConfigurationType");
-	uint8 TargetType = EventData.GetValue<uint8>("TargetType");
-
-	static const char* ConfigNames[] = { "Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test" };
-	static const char* TargetNames[] = { "Unknown", "Game", "Server", "Client", "Editor", "Program" };
-
-	const char* ConfigName = (ConfigurationType < UE_ARRAY_COUNT(ConfigNames)) ? ConfigNames[ConfigurationType] : "Unknown";
-	const char* TargetName = (TargetType < UE_ARRAY_COUNT(TargetNames)) ? TargetNames[TargetType] : "Unknown";
-
-	FString Line = FString::Printf(
-		TEXT("{\"type\":\"session\",\"platform\":\"%s\",\"appName\":\"%s\",\"projectName\":\"%s\",\"branch\":\"%s\",\"buildVersion\":\"%s\",\"changelist\":%u,\"configuration\":\"%s\",\"targetType\":\"%s\"}"),
-		*JsonEscape(Platform), *JsonEscape(AppName), *JsonEscape(ProjectName),
-		*JsonEscape(Branch), *JsonEscape(BuildVersion), Changelist,
-		ANSI_TO_TCHAR(ConfigName), ANSI_TO_TCHAR(TargetName));
 	EmitJsonLine(TCHAR_TO_UTF8(*Line));
 }
 

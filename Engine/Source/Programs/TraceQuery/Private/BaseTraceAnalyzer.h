@@ -92,6 +92,7 @@ protected:
 
 	enum : uint16
 	{
+		RouteId_NewTrace,
 		RouteId_StatsSpec,
 		RouteId_StatsEventBatch,
 		RouteId_StatsEventBatch2,
@@ -110,6 +111,7 @@ protected:
 	virtual void OnStatsEventBatch(const FOnEventContext& Context, bool bV2);
 
 	// Handlers for specific Analyzer Events routed from OnEvent (no base implementation)
+	virtual void OnNewTrace(const FOnEventContext& Context) {}
 	virtual void OnDiagnosticsSession2(const FOnEventContext& Context) {}
 	virtual void OnBeginFrame(const FOnEventContext& Context) {}
 	virtual void OnEndFrame(const FOnEventContext& Context) {}

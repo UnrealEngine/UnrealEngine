@@ -83,12 +83,30 @@ private:
 	virtual void OnProcessedStatsEventBatch(const FStatEventValue& Event) override;
 
 	// Simple event handlers
+	virtual void OnNewTrace(const FOnEventContext& Context) override;
 	virtual	void OnDiagnosticsSession2(const FOnEventContext& Context) override;
 	virtual void OnBeginFrame(const FOnEventContext& Context) override;
 
 	// Buffered frame timestamps -- flushed as grouped JSONL in OnAnalysisEnd
 	// Key: frameType (0=game, 1=render)
 	TMap<uint8, TArray<double>> FrameGroups;
+
+	// Session record is deferred until OnAnalysisEnd so both $Trace.NewTrace
+	// (startTime) and Diagnostics.Session2 (metadata) are guaranteed available.
+	double StartTimeSinceEpoch = 0.0;
+	struct FPendingSessionInfo
+	{
+		FString Platform;
+		FString AppName;
+		FString ProjectName;
+		FString Branch;
+		FString BuildVersion;
+		FString EngineVersion;
+		uint32  Changelist = 0;
+		FString Configuration;
+		FString TargetType;
+	};
+	TOptional<FPendingSessionInfo> PendingSession;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

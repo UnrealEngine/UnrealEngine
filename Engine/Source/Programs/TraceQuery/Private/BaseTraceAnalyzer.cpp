@@ -37,6 +37,9 @@ bool FBaseTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 
 	switch (RouteId)
 	{
+	case RouteId_NewTrace:
+		OnNewTrace(Context);
+		break;
 	case RouteId_StatsSpec:
 		OnStatsSpec(Context);
 		break;
