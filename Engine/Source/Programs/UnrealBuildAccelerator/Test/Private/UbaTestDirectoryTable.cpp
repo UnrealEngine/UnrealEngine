@@ -107,10 +107,6 @@ namespace uba
 		CHECK_TRUE(snap.table != nullptr);
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory       = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize   = covered.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize  = 0;
 
 		CHECK_TRUE(consumer.EntryExists(alphaFile) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(gammaFile) == DirectoryTable::Exists_Yes);
@@ -123,7 +119,7 @@ namespace uba
 		CHECK_TRUE(findIt != consumer.m_lookup.end());
 		CHECK_TRUE(findIt->second.files.size() == 2);
 
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshot"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshot"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshot"));
 		return true;
 	}
@@ -155,10 +151,6 @@ namespace uba
 		CHECK_TRUE(coveredNow.main > coveredAtSnapshot.main);
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory     = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize = coveredAtSnapshot.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize   = 0;
 
 		CHECK_TRUE(consumer.EntryExists(oneFile)   == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(twoFile)   == DirectoryTable::Exists_Yes);
@@ -171,7 +163,7 @@ namespace uba
 		CHECK_TRUE(consumer.EntryExists(threeFile) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(fourFile)  == DirectoryTable::Exists_Yes);
 
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshotTail"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotTail"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotTail"));
 		return true;
 	}
@@ -205,10 +197,6 @@ namespace uba
 		CHECK_TRUE(CreateDirectoryTableSnapshot(snap2, TestSnapshotMappingSize, snap1.memory, snap1.size, holder.GetDirectoryTableMemory(), coveredAtSnap2.main, nullptr, 0, TC("TestSnapIncr_2"), logger));
 
 		DirectoryTable& consumer = *snap2.table;
-		consumer.m_memory     = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize = coveredAtSnap2.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize   = 0;
 
 		CHECK_TRUE(consumer.EntryExists(aFile) == DirectoryTable::Exists_No);
 		CHECK_TRUE(consumer.EntryExists(bFile) == DirectoryTable::Exists_Yes);
@@ -258,10 +246,6 @@ namespace uba
 		CHECK_TRUE(CreateDirectoryTableSnapshot(snap, TestSnapshotMappingSize, nullptr, 0, holder.GetDirectoryTableMemory(), covered.main, nullptr, 0, TC("TestSnapshotSubdir"), logger));
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory        = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize    = covered.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize   = 0;
 
 		CHECK_TRUE(consumer.EntryExists(rootFile) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(innerOne) == DirectoryTable::Exists_Yes);
@@ -282,7 +266,7 @@ namespace uba
 		CHECK_TRUE(subIt->second.files.size() == 2);
 		CHECK_TRUE(subIt->second.populatedOffset == subIt->second.latestOffset);
 
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshotSubdir"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotSubdir"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotSubdir"));
 		return true;
 	}
@@ -315,10 +299,6 @@ namespace uba
 		CHECK_TRUE(CreateDirectoryTableSnapshot(snap, TestSnapshotMappingSize, nullptr, 0, holder.GetDirectoryTableMemory(), covered.main, nullptr, 0, TC("TestSnapshotDelDir"), logger));
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory        = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize    = covered.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize   = 0;
 
 		StringBuffer<> rootForLookup(StringView(testRootDir.data, testRootDir.count - 1));
 		if (CaseInsensitiveFs) rootForLookup.MakeLower();
@@ -333,7 +313,7 @@ namespace uba
 		if (CaseInsensitiveFs) killDirForLookup.MakeLower();
 		CHECK_TRUE(rootIt->second.files.find(ToStringKey(killDirForLookup)) == rootIt->second.files.end());
 
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshotDelDir"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotDelDir"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotDelDir"));
 		return true;
 	}
@@ -374,10 +354,6 @@ namespace uba
 		CHECK_TRUE(CreateDirectoryTableSnapshot(snap, TestSnapshotMappingSize, nullptr, 0, holder.GetDirectoryTableMemory(), covered.main, overlay.memory, covered.overlay, TC("TestSnapshotSymlink"), logger));
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory        = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize    = covered.main;
-		consumer.m_overlayMemory = overlay.memory;
-		consumer.m_overlaySize   = covered.overlay;
 
 		DirTableOffset symOffset;
 		CHECK_TRUE(consumer.EntryExists(symlinkPath, false, &symOffset) == DirectoryTable::Exists_Yes);
@@ -393,7 +369,7 @@ namespace uba
 		CHECK_TRUE(consumer.EntryExists(plainFile) == DirectoryTable::Exists_Yes);
 
 		holder.DestroyOverlay(overlay);
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshotSymlink"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotSymlink"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotSymlink"));
 		return true;
 	}
@@ -446,10 +422,6 @@ namespace uba
 		DirTableSize coveredNow = holder.GetDirectoryTableSize(nullptr);
 
 		DirectoryTable& consumer = *snap.table;
-		consumer.m_memory     = holder.GetDirectoryTableMemory();
-		consumer.m_memorySize = coveredAtSnapshot.main;
-		consumer.m_overlayMemory = nullptr;
-		consumer.m_overlaySize   = 0;
 
 		consumer.ParseDirectoryTable(coveredNow);
 
@@ -468,7 +440,7 @@ namespace uba
 		CHECK_TRUE(rootIt != consumer.m_lookup.end());
 		CHECK_TRUE(rootIt->second.files.size() == 1 + NumExtraFiles + NumExtraSubdirs);
 
-		FileMapping_Unmap(logger, snap.memory, snap.size, TC("TestSnapshotRehash"), false);
+		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotRehash"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotRehash"));
 		return true;
 	}

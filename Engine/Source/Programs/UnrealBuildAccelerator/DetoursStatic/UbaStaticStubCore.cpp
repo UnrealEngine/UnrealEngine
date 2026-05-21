@@ -3190,6 +3190,9 @@ static void send_init_rpc(void)
         g_mappedFileTableHandle = reader.ReadU64();
         g_mappedFileTableSize   = reader.ReadU32();
         g_mappedFileTableCount  = reader.ReadU32();
+        reader.ReadU64(); // directoryTableSnapshotHandle  (unused in stub)
+        reader.ReadU64(); // directoryTableSnapshotAddress (unused in stub)
+        reader.ReadU32(); // directoryTableSnapshotSize    (unused in stub)
         g_overlayTableHandle    = reader.ReadU64();
         // Trailing u16 vfsSize + bytes. We read the length so a future Log
         // RPC writer starts at the correct offset; the blob itself is
@@ -3935,13 +3938,20 @@ void uba_detour_core(char** envp)
             }
         }
         DEBUG_LOG(TC("WorkingDir: %s"), g_virtualWorkingDir.data);
-        // Always emit Remote: (matches LogHeader); missing line vs (local) marker are distinguishable.
+        DEBUG_LOG(TC("ExeDir: %s"), g_virtualApplicationDir.data);
+        DEBUG_LOG(TC("ExeDir (actual): %s"), g_exeDir.data);
+        DEBUG_LOG(TC("SystemTemp: %s"), g_systemTemp.data);
+        // Stub can't link GetApplicationRules (drags in the full rules table); emit index only.
+        if (g_rules)
+            DEBUG_LOG(TC("Rules: %u"), g_rules->index);
         {
             struct { char sysname[65]; char nodename[65]; char release[65]; char version[65]; char machine[65]; char domain[65]; } uts;
             if (raw_syscall1(63 /*SYS_uname*/, (s64)&uts) == 0)
-                DEBUG_LOG(TC("Remote: %s%s"), uba::g_runningRemote ? TC("") : TC("(local) "), uts.nodename);
+                DEBUG_LOG(TC("Host: %s"), uts.nodename);
         }
+        DEBUG_LOG(TC("HostType: %s"), uba::g_runningRemote ? TC("Remote") : TC("Local"));
         DEBUG_LOG(TC(""));
+        DEBUG_LOG(TC("Detouring enabled"));
 
         // "DirectoryTable init" diagnostic elided for the same reason as
         // "tables mapped" above.

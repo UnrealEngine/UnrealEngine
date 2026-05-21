@@ -45,6 +45,7 @@ namespace uba
 		bool useFakeVolumeSerial = true;		// Fake volume serials reduce the directory table size since serials end up being compressed down to one byte
 		bool allowDiscardVirtualMemory = false;	// Set to true to use DiscardVirtualMemory around map/unmap views of file mappings. This seems to speed up perf quite a lot
 		bool allowLinkDependencyCrawler = true;	// Enable crawler that reads ahead to find needed obj files for linker
+		bool dirTableSnapshotEnabled = false;	// Creates a snapshot of the dir table when everytime it grows by 200kb or more
 		int linkCrawlerMaxParallel = -2;		// If allowLinkDependencyCrawler is set, this controls number of decompress in parallel. If negative it is max cores - value
 		u64 deleteSessionsOlderThanSeconds = 12 * 60 * 60; // Delete session folders older than 12 hours by default . Set to 0 to not delete or 1 to delete all
 		u64 keepOutputFileMemoryMapsThreshold = 256 * 1024; // If allowMemoryMaps is true, output files will be kept in memory if smaller than this size

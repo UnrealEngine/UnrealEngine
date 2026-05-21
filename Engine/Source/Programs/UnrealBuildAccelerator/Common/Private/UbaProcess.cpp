@@ -1088,12 +1088,17 @@ namespace uba
 		writer.WriteString(m_startInfo.workingDir);
 		writer.WriteU64(response.sharedMemoryAllocatorHandle.ToU64());
 		writer.WriteU64(response.permanentFilesHandle.ToU64());
-		writer.WriteU64(response.directoryTableHandle);
+		writer.WriteU64(response.directoryTableHandle.ToU64());
 		writer.WriteU64(ToU64(response.directoryTableSize));
 		writer.WriteU32(response.directoryTableCount);
-		writer.WriteU64(response.mappedFileTableHandle);
+		writer.WriteU64(response.mappedFileTableHandle.ToU64());
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
+
+		writer.WriteU64(response.directoryTableSnapshotHandle.ToU64());
+		writer.WriteU64(response.directoryTableSnapshotAddress);
+		writer.WriteU32(response.directoryTableSnapshotSize);
+
 		writer.WriteU64(m_shared.overlay.handle.ToU64());
 		// TODO: We should also send overlay count to make a good prediction of size.. we never want to rehash
 

@@ -1139,6 +1139,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	FileMappingHandle mappedFileTableHandle;
 	u32 mappedFileTableSize;
 	u32 mappedFileTableCount;
+	FileMappingHandle directoryTableSnapshotHandle;
+	u64 directoryTableSnapshotAddress;
+	u32 directoryTableSnapshotSize;
 	FileMappingHandle overlayFilesHandle;
 
 	{
@@ -1160,6 +1163,11 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
+
+		directoryTableSnapshotHandle = FileMappingHandle::FromU64(reader.ReadU64());
+		directoryTableSnapshotAddress = reader.ReadU64();
+		directoryTableSnapshotSize = reader.ReadU32();
+
 		overlayFilesHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 		if (u16 vfsSize = reader.ReadU16())
@@ -1217,6 +1225,13 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	u8* mappedFileTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
 	g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 	ts1.Leave();
+
+	if (directoryTableSnapshotHandle.IsValid())
+	{
+		u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite, (void*)directoryTableSnapshotAddress, "FileTable");
+		auto ptr = (DirectoryTable*)directoryTableSnapshotMem;
+		(void)ptr;
+	}
 
 	TimerScope ts2(g_stats.dirTable);
 	u8* directoryTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");

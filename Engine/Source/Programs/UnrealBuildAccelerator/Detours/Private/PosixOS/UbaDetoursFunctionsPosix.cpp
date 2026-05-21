@@ -4658,6 +4658,9 @@ namespace uba
 			mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
+			reader.ReadU64(); // directoryTableSnapshotHandle (Windows-only feature; host writes it unconditionally)
+			reader.ReadU64(); // directoryTableSnapshotAddress
+			reader.ReadU32(); // directoryTableSnapshotSize
 			overlayTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 			if (u16 vfsSize = reader.ReadU16())

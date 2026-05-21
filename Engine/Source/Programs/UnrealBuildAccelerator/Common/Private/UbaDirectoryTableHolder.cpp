@@ -1283,23 +1283,6 @@ namespace uba
 		return fa.Close();
 	}
 
-	#pragma pack(push, 8)
-	struct DirSnapshotMappingHeader
-	{
-		DirTableSize covered;
-		u64 magic;
-		u64 baseAddress;
-		u32 version;
-		u32 mappingSize;
-		u32 memoryBlockOffset;
-		u32 directoryTableOffset;
-		u32 allocPoolOffset;
-	};
-	#pragma pack(pop)
-
-	static constexpr u64 DirSnapshotMagic = 0x504E535444414255ull; // 'UBADTSNP'
-	static constexpr u32 DirSnapshotVersion = 2;
-
 	bool CreateDirectoryTableSnapshot(DirSnapshotResult& out, u64 mappingSize,
 		const u8* prevSnapshot, u64 prevSnapshotSize,
 		const u8* mainMem, u32 mainSize,
@@ -1307,33 +1290,20 @@ namespace uba
 		const tchar* hint, Logger& logger)
 	{
 		out = {};
+		(void)prevSnapshotSize;
 
 		auto AlignUpU32 = [](u32 v, u32 a) { return (v + a - 1) & ~(a - 1); };
-		u32 memoryBlockOffset    = AlignUpU32(u32(sizeof(DirSnapshotMappingHeader)), 64);
-		u32 directoryTableOffset = AlignUpU32(memoryBlockOffset + u32(sizeof(MemoryBlock)), 64);
-		u32 allocPoolOffset      = AlignUpU32(directoryTableOffset + u32(sizeof(DirectoryTable)), 64);
+		u32 memoryBlockOffset = AlignUpU32(u32(sizeof(DirectoryTable)), 64);
+		u32 allocPoolOffset   = AlignUpU32(memoryBlockOffset + u32(sizeof(MemoryBlock)), 64);
 
 		if (mappingSize < u64(allocPoolOffset) + 64*1024)
 			return logger.Error(TC("CreateDirectoryTableSnapshot: mappingSize %llu too small (need %u)"), mappingSize, allocPoolOffset + 64*1024);
 		if (mappingSize > u64(~u32(0)))
 			return logger.Error(TC("CreateDirectoryTableSnapshot: mappingSize %llu exceeds 4 GB"), mappingSize);
 
-		const DirSnapshotMappingHeader* prev = nullptr;
-		const DirectoryTable* prevTable = nullptr;
-		if (prevSnapshot && prevSnapshotSize >= sizeof(DirSnapshotMappingHeader))
-		{
-			prev = reinterpret_cast<const DirSnapshotMappingHeader*>(prevSnapshot);
-			if (prev->magic != DirSnapshotMagic)
-				return logger.Error(TC("CreateDirectoryTableSnapshot: prev bad magic (got 0x%llx)"), prev->magic);
-			if (prev->version != DirSnapshotVersion)
-				return logger.Error(TC("CreateDirectoryTableSnapshot: prev version %u unsupported"), prev->version);
-			if (prev->mappingSize > prevSnapshotSize)
-				return logger.Error(TC("CreateDirectoryTableSnapshot: prev truncated (mappingSize=%u given=%llu)"), prev->mappingSize, prevSnapshotSize);
-			// Prev's m_lookup holds raw Node* — only valid when prev is mapped at its original VA.
-			if (reinterpret_cast<u64>(prevSnapshot) != prev->baseAddress)
-				return logger.Error(TC("CreateDirectoryTableSnapshot: prev mapped at 0x%llx but baseAddress was 0x%llx"), reinterpret_cast<u64>(prevSnapshot), prev->baseAddress);
-			prevTable = reinterpret_cast<const DirectoryTable*>(prevSnapshot + prev->directoryTableOffset);
-		}
+		// Prev's m_lookup holds raw Node* pointers — only valid if the caller kept prev mapped at
+		// the same VA it was created at. Layout is identical to what we build below.
+		auto* prevTable = reinterpret_cast<const DirectoryTable*>(prevSnapshot);
 
 		FileMappingHandle handle = FileMapping_Create(logger, PAGE_READWRITE, mappingSize, nullptr, hint ? hint : TC("DirSnapshot"));
 		if (!handle.IsValid())
@@ -1346,30 +1316,19 @@ namespace uba
 			return logger.Error(TC("CreateDirectoryTableSnapshot: FileMapping_Map failed (size=%llu)"), mappingSize);
 		}
 
-		auto* hdr = reinterpret_cast<DirSnapshotMappingHeader*>(base);
-		hdr->covered.main         = mainSize;
-		hdr->covered.overlay      = overlaySize;
-		hdr->magic                = DirSnapshotMagic;
-		hdr->baseAddress          = reinterpret_cast<u64>(base);
-		hdr->version              = DirSnapshotVersion;
-		hdr->mappingSize          = u32(mappingSize);
-		hdr->memoryBlockOffset    = memoryBlockOffset;
-		hdr->directoryTableOffset = directoryTableOffset;
-		hdr->allocPoolOffset      = allocPoolOffset;
-
-		// 2-arg ctor only stamps `memory`; we fill the size fields by hand so AllocateNoLock
-		// bumps inside the FileMapping without ever calling VirtualAlloc/mmap. This MemoryBlock
-		// must NEVER have its destructor called — Deinit would VirtualFree/munmap the FileMapping.
+		// 2-arg ctor only stamps `memory`; we fill the size fields by hand so AllocateNoLock bumps
+		// inside the FileMapping. This MemoryBlock must NEVER have its destructor called — Deinit
+		// would VirtualFree/munmap the FileMapping.
 		MemoryBlock* mb = new (base + memoryBlockOffset) MemoryBlock(TC("DirSnapshotMem"), base + allocPoolOffset);
 		mb->reserveSize    = mappingSize - allocPoolOffset;
 		mb->committedSize  = mappingSize - allocPoolOffset;
 		mb->writtenSize    = 0;
 
-		DirectoryTable* table = new (base + directoryTableOffset) DirectoryTable(*mb);
+		DirectoryTable* table = new (base) DirectoryTable(*mb);
 
 		u32 mainStart = 0;
 		u32 overlayStart = 0;
-		if (prevTable)
+		if (prevSnapshot)
 		{
 			for (auto& kv : prevTable->m_lookup)
 			{
@@ -1378,18 +1337,10 @@ namespace uba
 				d.latestOffset        = kv.second.latestOffset;
 				d.latestOverlayOffset = kv.second.latestOverlayOffset;
 			}
-			mainStart    = prev->covered.main;
-			overlayStart = prev->covered.overlay;
-			if (mainStart > mainSize)
-			{
-				logger.Warning(TC("CreateDirectoryTableSnapshot: prev covered.main %u > mainSize %u; clamping"), mainStart, mainSize);
-				mainStart = mainSize;
-			}
-			if (overlayStart > overlaySize)
-			{
-				logger.Warning(TC("CreateDirectoryTableSnapshot: prev covered.overlay %u > overlaySize %u; clamping"), overlayStart, overlaySize);
-				overlayStart = overlaySize;
-			}
+			mainStart    = prevTable->m_memorySize;
+			overlayStart = prevTable->m_overlaySize;
+			if (mainStart > mainSize) { logger.Warning(TC("CreateDirectoryTableSnapshot: prev m_memorySize %u > mainSize %u; clamping"), mainStart, mainSize); mainStart = mainSize; }
+			if (overlayStart > overlaySize) { logger.Warning(TC("CreateDirectoryTableSnapshot: prev m_overlaySize %u > overlaySize %u; clamping"), overlayStart, overlaySize); overlayStart = overlaySize; }
 		}
 
 		// Reserve m_lookup to exact final size so try_emplace below never rehashes (rehash leaks the
@@ -1567,8 +1518,8 @@ namespace uba
 			}
 		};
 
-		// GetReader needs m_memory/m_overlayMemory; null them out before publish so consumers
-		// can wire up their own VA pointers to the journal mappings.
+		// Stamped once; consumers mmap the snapshot + journals at the same VA and use the table
+		// directly, no per-process wiring.
 		table->m_memory        = mainMem;
 		table->m_memorySize    = mainSize;
 		table->m_overlayMemory = overlayMem;
@@ -1592,14 +1543,11 @@ namespace uba
 		ctx.Populate();
 		#endif
 
-		table->m_memory        = nullptr;
-		table->m_overlayMemory = nullptr;
-
 		out.handle      = handle;
 		out.memory      = base;
 		out.table       = table;
 		out.baseAddress = reinterpret_cast<u64>(base);
-		out.size        = u32(mappingSize);
+		out.size        = u32(allocPoolOffset + mb->writtenSize);
 		return true;
 	}
 }

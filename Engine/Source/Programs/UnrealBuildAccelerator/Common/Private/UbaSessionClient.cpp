@@ -702,7 +702,7 @@ namespace uba
 
 		{
 			auto& shared = process.m_shared;
-			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			SCOPED_FUTEX_READ(shared.writtenFilesLock, lock);
 			auto findIt = shared.writtenFiles.find(fileNameKey);
 			if (findIt != shared.writtenFiles.end())
 			{
@@ -2253,6 +2253,7 @@ namespace uba
 			u32 waitTimeoutMs = 3000;
 
 			FlushDeadProcesses(true);
+			UpdateDirTableSnapshot();
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
 			m_memAvail = memAvail;

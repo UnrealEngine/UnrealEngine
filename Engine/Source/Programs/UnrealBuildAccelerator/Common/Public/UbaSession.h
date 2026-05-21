@@ -123,6 +123,8 @@ namespace uba
 
 		void FlushDeadProcesses(bool reapZombies);
 
+		void UpdateDirTableSnapshot();
+
 		const tchar* FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId);
 		void SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode);
 
@@ -269,6 +271,7 @@ namespace uba
 		bool m_extractObjFilesSymbols;
 		bool m_allowLinkDependencyCrawler;
 		bool m_allowDiscardVirtualMemory;
+		bool m_dirTableSnapshotEnabled;
 		bool m_ownsTrace;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
@@ -395,6 +398,10 @@ namespace uba
 
 		SearchPathCache m_searchPathCache;
 
+		ReaderWriterLock m_dirTableSnapshotLock;
+		DirSnapshotResult* m_dirTableSnapshot = nullptr;
+		u32 m_dirTableSizeForSnapshot = 0;
+
 		#if PLATFORM_LINUX
 		Futex m_patchedBinariesLock;
 		struct PatchedBinary { CasKey key; Futex lock; bool handled = false; };
@@ -434,12 +441,15 @@ namespace uba
 		SharedMemoryAllocatorHandle sharedMemoryAllocatorHandle;
 		SharedMemoryHandle permanentFilesHandle;
 		u64 permanentFilesOffset = 0;
-		u64 directoryTableHandle = 0;
+		FileMappingHandle directoryTableHandle = 0;
 		DirTableSize directoryTableSize;
 		u32 directoryTableCount = 0;
-		u64 mappedFileTableHandle = 0;
+		FileMappingHandle mappedFileTableHandle = 0;
 		u32 mappedFileTableSize = 0;
 		u32 mappedFileTableCount = 0;
+		FileMappingHandle directoryTableSnapshotHandle = 0;
+		u64 directoryTableSnapshotAddress = 0;
+		u32 directoryTableSnapshotSize = 0;
 	};
 
 	struct CreateFileMessage
