@@ -76,19 +76,17 @@ FRigVMStructUpgradeInfo FRigUnit_AddPhysicsSolver::GetUpgradeInfo() const
 	// Sub-pin connections from the old monolithic SimulationSpaceSettings pin need to follow into
 	// the new SpaceMotion / TeleportDetection / nested Drag / nested InertialForces sub-pins.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.LinearMotionScale.Z"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
-	// SimulationSpaceSettings.MaxLinearVelocity (float) cannot map cleanly to SpaceMotion.MaxLinearVelocity
-	// (FVector) - the leaf type changed. Old overrides are dropped; users see the new default.
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
-	// SimulationSpaceSettings.MaxLinearAcceleration (float) -> SpaceMotion.MaxLinearAcceleration
-	// (FVector): same type-mismatch problem as MaxLinearVelocity. Old overrides are dropped.
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearDragMultiplier"),                   TEXT("SpaceMotion.Drag.LinearDampingMultiplier"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularDragMultiplier"),                  TEXT("SpaceMotion.Drag.AngularDampingMultiplier"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearDragMultiplier"),                   TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularDragMultiplier"),                  TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalLinearDrag"),                     TEXT("SpaceMotion.Drag.ExternalLinearDrag"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalLinearVelocity"),                 TEXT("SpaceMotion.Drag.ExternalLinearVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalAngularVelocity"),                TEXT("SpaceMotion.Drag.ExternalAngularVelocity"));

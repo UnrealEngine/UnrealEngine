@@ -18,8 +18,6 @@ struct FRigPhysicsObjectVersion
 		EvaluationIntervalReset,      // bResetFromEvaluationInterval + EvaluationIntervalThresholdForReset
 		BodyDampingScaleByInverseMass,// bScaleDampingByInverseMass added to FRigPhysicsDynamics
 		WorldCollisionExpiryFramesRemoved, // FRigPhysicsSolverSettings::WorldCollisionExpiryFrames removed
-		MotionScalingAndPerAxisClamps,     // VerticalMotionScale -> per-axis scale + space; per-axis FVector clamps; ExternalVelocitySpace
-		AngularClampsInDegrees,            // MaxAngularVelocity/Acceleration in FRigPhysicsSimulationSpaceMotion stored in deg/s, deg/s/s
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

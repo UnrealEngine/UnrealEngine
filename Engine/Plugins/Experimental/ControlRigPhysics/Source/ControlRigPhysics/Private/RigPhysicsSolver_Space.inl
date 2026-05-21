@@ -15,7 +15,7 @@ FORCEINLINE FTransform FRigPhysicsSolver::GetSpaceTransform(
 	{
 	case ERigPhysicsSimulationSpace::Component: return ComponentTM;
 	case ERigPhysicsSimulationSpace::World: return FTransform::Identity;
-	case ERigPhysicsSimulationSpace::ReferenceBone: return BoneTM * ComponentTM;
+	case ERigPhysicsSimulationSpace::SpaceBone: return BoneTM * ComponentTM;
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return FTransform::Identity;
 	}
 }
@@ -27,7 +27,7 @@ FORCEINLINE FTransform FRigPhysicsSolver::GetSimulationSpaceTransform(const FRig
 	{
 	case ERigPhysicsSimulationSpace::Component: return SimulationSpaceState.ComponentTM;
 	case ERigPhysicsSimulationSpace::World: return FTransform::Identity;
-	case ERigPhysicsSimulationSpace::ReferenceBone: return 
+	case ERigPhysicsSimulationSpace::SpaceBone: return 
 		SimulationSpaceState.BoneRelComponentTM * SimulationSpaceState.ComponentTM;
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return FTransform::Identity;
 	}
@@ -41,7 +41,7 @@ FORCEINLINE FTransform FRigPhysicsSolver::ConvertComponentSpaceTransformToSimSpa
 	{
 	case ERigPhysicsSimulationSpace::Component: return TM;
 	case ERigPhysicsSimulationSpace::World: return TM * SimulationSpaceState.ComponentTM;
-	case ERigPhysicsSimulationSpace::ReferenceBone: return TM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM);
+	case ERigPhysicsSimulationSpace::SpaceBone: return TM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return TM;
 	}
 }
@@ -54,7 +54,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertComponentSpacePositionToSimSpace(
 	{
 	case ERigPhysicsSimulationSpace::Component: return P;
 	case ERigPhysicsSimulationSpace::World:  return SimulationSpaceState.ComponentTM.TransformPositionNoScale(P);
-	case ERigPhysicsSimulationSpace::ReferenceBone: return SimulationSpaceState.BoneRelComponentTM.InverseTransformPositionNoScale(P);
+	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.InverseTransformPositionNoScale(P);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return P;
 	}
 }
@@ -67,7 +67,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertComponentSpaceVectorToSimSpace(
 	{
 	case ERigPhysicsSimulationSpace::Component: return V;
 	case ERigPhysicsSimulationSpace::World: return SimulationSpaceState.ComponentTM.TransformVectorNoScale(V);
-	case ERigPhysicsSimulationSpace::ReferenceBone: 
+	case ERigPhysicsSimulationSpace::SpaceBone: 
 		return SimulationSpaceState.BoneRelComponentTM.InverseTransformVectorNoScale(V);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return V;
 	}
@@ -81,7 +81,7 @@ FORCEINLINE FTransform FRigPhysicsSolver::ConvertSimSpaceTransformToComponentSpa
 	{
 	case ERigPhysicsSimulationSpace::Component: return TM;
 	case ERigPhysicsSimulationSpace::World: return TM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
-	case ERigPhysicsSimulationSpace::ReferenceBone: return TM * SimulationSpaceState.BoneRelComponentTM;
+	case ERigPhysicsSimulationSpace::SpaceBone: return TM * SimulationSpaceState.BoneRelComponentTM;
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return TM;
 	}
 }
@@ -94,7 +94,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertSimSpacePositionToComponentSpace(
 	{
 	case ERigPhysicsSimulationSpace::Component: return Position;
 	case ERigPhysicsSimulationSpace::World: return SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(Position);
-	case ERigPhysicsSimulationSpace::ReferenceBone: return SimulationSpaceState.BoneRelComponentTM.TransformPositionNoScale(Position);
+	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.TransformPositionNoScale(Position);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return Position;
 	}
 }
@@ -107,7 +107,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertSimSpaceVectorToComponentSpace(
 	{
 	case ERigPhysicsSimulationSpace::Component: return Vector;
 	case ERigPhysicsSimulationSpace::World: return SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(Vector);
-	case ERigPhysicsSimulationSpace::ReferenceBone: return SimulationSpaceState.BoneRelComponentTM.TransformVectorNoScale(Vector);
+	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.TransformVectorNoScale(Vector);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return Vector;
 	}
 }
@@ -121,7 +121,7 @@ FORCEINLINE FVector ConvertWorldVectorToSimSpaceNoScale(
 	{
 	case ERigPhysicsSimulationSpace::Component: return ComponentTM.InverseTransformVectorNoScale(WorldVector);
 	case ERigPhysicsSimulationSpace::World: return WorldVector;
-	case ERigPhysicsSimulationSpace::ReferenceBone:
+	case ERigPhysicsSimulationSpace::SpaceBone:
 		return BoneTM.InverseTransformVectorNoScale(ComponentTM.InverseTransformVectorNoScale(WorldVector));
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldVector;
 	}
@@ -136,7 +136,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertWorldVectorToSimSpaceNoScale(
 	case ERigPhysicsSimulationSpace::Component: 
 		return SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(WorldVector);
 	case ERigPhysicsSimulationSpace::World: return WorldVector;
-	case ERigPhysicsSimulationSpace::ReferenceBone:
+	case ERigPhysicsSimulationSpace::SpaceBone:
 		return SimulationSpaceState.BoneRelComponentTM.InverseTransformVectorNoScale(
 			SimulationSpaceState.ComponentTM.InverseTransformVectorNoScale(WorldVector));
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldVector;
@@ -152,7 +152,7 @@ FORCEINLINE FVector FRigPhysicsSolver::ConvertWorldPositionToSimSpaceNoScale(
 	case ERigPhysicsSimulationSpace::Component: 
 		return SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(WorldPosition);
 	case ERigPhysicsSimulationSpace::World: return WorldPosition;
-	case ERigPhysicsSimulationSpace::ReferenceBone:
+	case ERigPhysicsSimulationSpace::SpaceBone:
 		return SimulationSpaceState.BoneRelComponentTM.InverseTransformPositionNoScale(
 			SimulationSpaceState.ComponentTM.InverseTransformPositionNoScale(WorldPosition));
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldPosition;
@@ -167,7 +167,7 @@ FORCEINLINE FTransform FRigPhysicsSolver::ConvertWorldTransformToSimSpace(
 	{
 	case ERigPhysicsSimulationSpace::Component: return WorldTM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
 	case ERigPhysicsSimulationSpace::World: return WorldTM;
-	case ERigPhysicsSimulationSpace::ReferenceBone:
+	case ERigPhysicsSimulationSpace::SpaceBone:
 		return WorldTM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM * SimulationSpaceState.ComponentTM);
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldTM;
 	}
