@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Logger.LogInformation("Found Apple portable toolchain: {Version}", SDKVersion);
+			Log.TraceInformationOnce("Found Apple portable toolchain: {0}", SDKVersion);
 
 			ClangPath = Clang;
 			OSSHeadersPath = OssHeaders;
@@ -108,8 +108,6 @@ namespace UnrealBuildTool
 			ClangBuiltinIncludePath = ClangBuiltinInclude;
 			IsValid = true;
 		}
-
-		private static bool s_hasLoggedMapping = false; 
 
 		public static string? ResolveVersion(DirectoryReference AppleToolchainDir, ILogger Logger)
 		{
@@ -174,12 +172,7 @@ namespace UnrealBuildTool
 				if (Version.TryParse(Parts[0], out Version? MappingVersion) && XcodeVersion >= MappingVersion)
 				{
 					ToolchainPrefix = Parts[1];
-					if (!s_hasLoggedMapping)
-					{
-						// We only need to log this once, as the installed Xcode version isn't going to change within one run.
-						Logger.LogInformation("Xcode {XcodeVersion} mapped to toolchain prefix {Prefix}", XcodeVersion, ToolchainPrefix);
-						s_hasLoggedMapping = true;
-					}
+					Log.TraceInformationOnce("Xcode {0} mapped to toolchain prefix {1}", XcodeVersion, ToolchainPrefix);
 					break;
 				}
 			}

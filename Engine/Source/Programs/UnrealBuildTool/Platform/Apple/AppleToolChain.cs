@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			if (ToolChainInfo.IsValid)
 			{
 				PortableToolchain = ToolChainInfo;
-				Logger.LogInformation("Portable toolchain initialized: {Version}", ToolChainInfo.SDKVersion);
+				Log.TraceInformationOnce("Portable toolchain initialized: {0}", ToolChainInfo.SDKVersion);
 				RegisterUBAPathsForDistribution();
 			}
 		}
