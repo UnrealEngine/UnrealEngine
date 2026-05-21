@@ -827,7 +827,15 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 	// Create a new UFunction and add it the class's field list and function map
 	UClass* UeClass = GetUETypeChecked<UClass>();
 	FName FunctionName = Verse::Names::VerseFuncToUEFName(FString(Name->AsStringView()));
-	ensure(!StaticFindObjectFast(UVerseFunction::StaticClass(), UeClass, FunctionName));
+
+	// If two Verse functions have names which differ only in case (e.g. Foo and FOO), they would
+	// mangle to FNames that collide. We can't do NewObject<UVerseFunction> with an overlapping name
+	// as this clobbers the existing Verse function and leaves us in a bad state.
+	if (StaticFindObjectFast(UVerseFunction::StaticClass(), UeClass, FunctionName) != nullptr)
+	{
+		return nullptr;
+	}
+
 	UVerseFunction* CalleeFunction = NewObject<UVerseFunction>(UeClass, FunctionName);
 	CalleeFunction->FunctionFlags |= FUNC_Public | FUNC_Native;
 	CalleeFunction->InitializeDerivedMembers();
