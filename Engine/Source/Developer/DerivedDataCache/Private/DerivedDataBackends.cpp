@@ -447,6 +447,10 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 		CandidateGraphs.Add(GetDefaultCacheGraphName());
 	}
 
+	// Fail immediately if there are no candidates.
+	UE_CLOGFMT(CandidateGraphs.IsEmpty(), LogDerivedDataCache, Fatal,
+		"No candidate graphs to consider. Remove -DDC-NoDefaultGraph or specify a graph using -DDC= or the DDC.Graph CVar.");
+
 	// Try to construct candidate graphs in the order they were added until one is valid.
 	bool bCreatedGraph = false;
 	FStringView GraphNameOrConfig;
@@ -459,8 +463,8 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 		{
 			ICacheStoreOwner* Owner = Factory.GetOwner();
 			const ANSICHAR* MissingTypes =
-				Owner && Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-				Owner && Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+				Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
+				Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
 			UE_LOGFMT(LogDerivedDataCache, Warning,
 				"Failed to create graph '{Graph}' because it has no {MissingTypes} nodes available. "
 				"Attempting to create graph '{NextGraph}'...",
@@ -487,8 +491,8 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 
 	ICacheStoreOwner* Owner = Factory.GetOwner();
 	const ANSICHAR* MissingTypes =
-		Owner && Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-		Owner && Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+		Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
+		Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DDC-ForceMemoryCache")))
 	{
