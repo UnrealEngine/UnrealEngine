@@ -174,7 +174,7 @@ public:
 
 	/** Add post load work here.
 	 * When called, it is guaranteed that all nodes in this graph will have executed the BackwardsCompatibleFixup function.
-	 * Notice that no compatibility code should not go here. Use BackwardsCompatibleFixup instead. */
+	 * Notice that no compatibility code should go here. Use BackwardsCompatibleFixup instead. */
 	virtual void PostBackwardsCompatibleFixup() {}
 
 	/** Virtual implementation of RemovePin. Allows to do work before removing a pin.

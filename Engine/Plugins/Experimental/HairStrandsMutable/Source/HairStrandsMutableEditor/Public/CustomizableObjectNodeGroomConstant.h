@@ -15,11 +15,12 @@ class UCustomizableObjectNodeGroomConstant : public UCustomizableObjectNodeExten
 	GENERATED_BODY()
 
 public:
+	UCustomizableObjectNodeGroomConstant();
+	
 	/** EdGraphNode interface */
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
-	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** UCustomizableObjectNode interface */
@@ -30,13 +31,15 @@ public:
 	/** ICustomizableObjectExtensionNode interface */
 	virtual UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const override;
 
+private:
 	/** Own interface */
 	void CopyCompiledData();
-	
+
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FGroomPinData GroomData;
 	
 	UPROPERTY()
 	TObjectPtr<UGroomCompiledData> CompiledData;
+	
 };
 
