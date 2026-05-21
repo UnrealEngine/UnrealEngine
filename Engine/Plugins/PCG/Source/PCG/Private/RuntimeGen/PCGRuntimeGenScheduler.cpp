@@ -461,8 +461,21 @@ bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 	// same behaviour as other things).
 	if (!Context.World->IsGameWorld())
 	{
-		FViewport* Viewport = GEditor ? GEditor->GetActiveViewport() : nullptr;
-		FEditorViewportClient* ViewportClient = Viewport ? static_cast<FEditorViewportClient*>(Viewport->GetClient()) : nullptr;
+		FViewport* ActiveViewport = GEditor ? GEditor->GetActiveViewport() : nullptr;
+
+		// The active viewport's client may not be a FEditorViewportClient, so look it up in the editor's registered client list to be safe.
+		FEditorViewportClient* ViewportClient = nullptr;
+		if (ActiveViewport && GEditor)
+		{
+			for (FEditorViewportClient* Candidate : GEditor->GetAllViewportClients())
+			{
+				if (Candidate && Candidate->Viewport == ActiveViewport)
+				{
+					ViewportClient = Candidate;
+					break;
+				}
+			}
+		}
 
 		if (!ViewportClient || !ViewportClient->IsVisible())
 		{
