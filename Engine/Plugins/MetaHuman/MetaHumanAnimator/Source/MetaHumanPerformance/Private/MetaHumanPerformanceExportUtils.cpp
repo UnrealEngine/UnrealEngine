@@ -781,6 +781,16 @@ bool UMetaHumanPerformanceExportAnimationSettings::IsBodyTrackerEnabled() const
 	return IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 }
 
+bool UMetaHumanPerformanceExportAnimationSettings::ShouldFilterTargetAsset(const FAssetData& InAssetData) const
+{
+	const bool bIsSkeleton = (InAssetData.AssetClassPath == USkeleton::StaticClass()->GetClassPathName());
+	const bool bFiltered = (bExportBody && bIsSkeleton);
+
+	// When exporting body animation, only Skeletal Meshes are valid targets (the retargeter needs a mesh, not a skeleton).
+	return bFiltered;
+}
+
+
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportUtils
 
@@ -2763,15 +2773,17 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, InExportSettings->BodyRetargeter))
 				{
 					TMap<FString, FTransform> RetargetedFrame;
+					const float RetargetDeltaTime = static_cast<float>(1.0 / FrameRate.AsDecimal());
+
 					BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
-						[&Retargeter, &RetargetedFrame](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
+						[&Retargeter, &RetargetedFrame, RetargetDeltaTime](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
 						{
 							if (FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty())
 							{
 								return nullptr;
 							}
 							RetargetedFrame.Reset();
-							Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame);
+							Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame, RetargetDeltaTime);
 							return &RetargetedFrame;
 						}, SolvedFlags);
 				}

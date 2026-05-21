@@ -5,7 +5,9 @@
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/IKRetargetProfile.h"
+#include "Retargeter/IKRetargetOps.h"
 #include "Engine/SkeletalMesh.h"
+#include "Algo/AnyOf.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanBodyAnimRetargeter, Log, All);
 
@@ -37,12 +39,26 @@ bool FMetaHumanBodyAnimRetargeter::Initialize(
 		return false;
 	}
 
+	// Populate the retarget profile from the asset so per-chain settings (rotation/translation alphas, etc.) apply at runtime. Matches IKRetargetBatchOperation::RunRetarget.
+	Profile = FRetargetProfile();
+	Profile.FillProfileWithAssetSettings(InRetargeter);
+
+	if (Algo::AnyOf(Processor.GetRetargetOps(), [](const FInstancedStruct& OpStruct)
+		{
+			const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+			return Op.IsEnabled() && !Op.IsInitialized();
+		}))
+	{
+		UE_LOGF(LogMetaHumanBodyAnimRetargeter, Warning, "Retargeter '%ls' is not fully configured and may produce incorrect animation", *InRetargeter->GetName());
+	}
+
 	return true;
 }
 
 void FMetaHumanBodyAnimRetargeter::RetargetFrame(
 	const TMap<FString, FTransform>& InBodyAnimationData,
-	TMap<FString, FTransform>& OutBodyAnimationData)
+	TMap<FString, FTransform>& OutBodyAnimationData,
+	float InDeltaTime)
 {
 	check(IsInGameThread());
 
@@ -91,6 +107,8 @@ void FMetaHumanBodyAnimRetargeter::RetargetFrame(
 
 	FRetargetRunParameters RunParams;
 	RunParams.SourceGlobalPose = &SourceGlobalPose;
+	RunParams.Profile = &Profile;
+	RunParams.DeltaTime = InDeltaTime;
 	const TArray<FTransform>& TargetGlobalPose = Processor.RunRetargeter(RunParams);
 
 	const FReferenceSkeleton& TargetRefSkeleton = TargetMesh->GetRefSkeleton();
