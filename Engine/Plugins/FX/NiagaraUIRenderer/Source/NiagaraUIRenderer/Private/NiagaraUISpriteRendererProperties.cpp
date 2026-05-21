@@ -5,30 +5,10 @@
 #include "NiagaraConstants.h"
 #include "NiagaraEmitterInstance.h"
 
-#include "Modules/ModuleManager.h"
 #include "Widgets/Text/STextBlock.h"
 #include "MaterialDomain.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraUIRenderer"
-
-namespace NiagaraUISpriteRendererPropertiesPrivate
-{
-	static TArray<TWeakObjectPtr<UNiagaraUISpriteRendererProperties>> UISpriteRendererPropertiesToDeferredInit;
-} //namespace NiagaraUISpriteRendererPropertiesPrivate
-
-void UNiagaraUISpriteRendererProperties::ProcessDeferredInit()
-{
-	using namespace NiagaraUISpriteRendererPropertiesPrivate;
-
-	for (TWeakObjectPtr<UNiagaraUISpriteRendererProperties>& Weak : UISpriteRendererPropertiesToDeferredInit)
-	{
-		if (UNiagaraUISpriteRendererProperties* Props = Weak.Get())
-		{
-			Props->InitBindings();
-		}
-	}
-	UISpriteRendererPropertiesToDeferredInit.Empty();
-}
 
 UNiagaraUISpriteRendererProperties::UNiagaraUISpriteRendererProperties()
 {
@@ -44,23 +24,6 @@ UNiagaraUISpriteRendererProperties::UNiagaraUISpriteRendererProperties()
 		&RendererVisibilityTagBinding,
 	};
 };
-
-void UNiagaraUISpriteRendererProperties::PostInitProperties()
-{
-	using namespace NiagaraUISpriteRendererPropertiesPrivate;
-
-	Super::PostInitProperties();
-
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (!FModuleManager::Get().IsModuleLoaded("Niagara"))
-		{
-			UISpriteRendererPropertiesToDeferredInit.Add(this);
-			return;
-		}
-		InitBindings();
-	}
-}
 
 void UNiagaraUISpriteRendererProperties::PostLoad()
 {

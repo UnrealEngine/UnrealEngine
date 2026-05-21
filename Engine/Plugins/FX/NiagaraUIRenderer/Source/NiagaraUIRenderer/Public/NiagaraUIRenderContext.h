@@ -30,8 +30,11 @@ public:
 	// Get scratch buffers for generating vertex data into
 	FNiagaraUIRendererScratchBuffers GetScratchBuffers(int32 NumVertices, int32 NumInidices) const;
 
-	// Genrate an indirection table for particles both sorting and culling particles
+	// Generate an indirection table for particles both sorting and culling particles
 	TConstArrayView<int32> CreateParticleOrderTable(int32 NumInstances, ENiagaraSortMode SortMode, FNiagaraDataSetReaderFloat<FNiagaraPosition> PositionReader, FNiagaraDataSetReaderFloat<float> SortOrderReader, int32 RendererVisibility, FNiagaraDataSetReaderInt32<int32> VisTagReader) const;
+
+	// Generate an indirection table for particles, this is local scratch data and can be mutated
+	TArrayView<int32> CreateCulledParticleIndices(int32 NumInstances, int32 RendererVisibility, FNiagaraDataSetReaderInt32<int32> VisTagReader) const;
 
 	// Draw the vertices build in the scratch buffer, will clear the buffer post draw
 	void DrawCustomVerts(const UMaterialInterface* Material) const;

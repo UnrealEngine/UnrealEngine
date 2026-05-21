@@ -3,9 +3,47 @@
 #include "NiagaraUIRendererProperties.h"
 #include "NiagaraUIDebugRenderer.h"
 
+#include "Modules/ModuleManager.h"
+
+namespace NiagaraUIRendererPropertiesPrivate
+{
+	static TArray<TWeakObjectPtr<UNiagaraUIRendererProperties>> PropertiesPendingInit;
+}
+
+void UNiagaraUIRendererProperties::PostInitProperties()
+{
+	using namespace NiagaraUIRendererPropertiesPrivate;
+
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (!FModuleManager::Get().IsModuleLoaded("Niagara"))
+		{
+			PropertiesPendingInit.Add(this);
+			return;
+		}
+		InitBindings();
+	}
+}
+
+void UNiagaraUIRendererProperties::ProcessDeferredInit()
+{
+	using namespace NiagaraUIRendererPropertiesPrivate;
+
+	for (TWeakObjectPtr<UNiagaraUIRendererProperties>& WeakProperties : PropertiesPendingInit)
+	{
+		if (UNiagaraUIRendererProperties* Properties = WeakProperties.Get())
+		{
+			Properties->InitBindings();
+		}
+	}
+	PropertiesPendingInit.Empty();
+}
+
 FNiagaraRenderer* UNiagaraUIRendererProperties::CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController)
 {
-#if WITH_NIAGARA_RENDERER_DEBUGDRAW 
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
 	return new FNiagaraUIDebugRenderer(FeatureLevel, this, Emitter);
 #else
 	return nullptr;

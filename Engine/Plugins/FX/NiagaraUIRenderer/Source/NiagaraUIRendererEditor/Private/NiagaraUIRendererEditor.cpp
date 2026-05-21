@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NiagaraUIRendererEditorSettings.h"
+#include "NiagaraUIRibbonRendererProperties.h"
 #include "NiagaraUISpriteRendererProperties.h"
 #include "NiagaraEditorModule.h"
+#include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 
 class FNiagaraUIRendererEditorModule : public IModuleInterface
@@ -17,7 +20,22 @@ public:
 			UNiagaraUISpriteRendererProperties::StaticClass()->GetClassPathName(),
 			FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 			{
-				return NewObject<UNiagaraUISpriteRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
+				UNiagaraUISpriteRendererProperties* NewRenderer = NewObject<UNiagaraUISpriteRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
+				const UNiagaraUIRendererEditorSettings* Settings = GetDefault<UNiagaraUIRendererEditorSettings>();
+				NewRenderer->Material = Cast<UMaterialInterface>(Settings->DefaultSpriteRendererMaterial.TryLoad());
+				return NewRenderer;
+			})));
+
+		NiagaraEditor.RegisterRendererCreationInfo(FNiagaraRendererCreationInfo(
+			UNiagaraUIRibbonRendererProperties::StaticClass()->GetDisplayNameText(),
+			FText::FromString(UNiagaraUIRibbonRendererProperties::StaticClass()->GetDescription()),
+			UNiagaraUIRibbonRendererProperties::StaticClass()->GetClassPathName(),
+			FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
+			{
+				UNiagaraUIRibbonRendererProperties* NewRenderer = NewObject<UNiagaraUIRibbonRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
+				const UNiagaraUIRendererEditorSettings* Settings = GetDefault<UNiagaraUIRendererEditorSettings>();
+				NewRenderer->Material = Cast<UMaterialInterface>(Settings->DefaultRibbonRendererMaterial.TryLoad());
+				return NewRenderer;
 			})));
 	}
 

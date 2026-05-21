@@ -18,6 +18,7 @@ public class NiagaraUIRendererEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"DeveloperSettings",
 			"NiagaraEditor",
 			"UnrealEd",
 			"PropertyEditor",

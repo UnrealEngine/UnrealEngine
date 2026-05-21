@@ -99,6 +99,34 @@ TConstArrayView<int32> FNiagaraUIRenderContext::CreateParticleOrderTable(int32 N
 	return ParticleOrderTable;
 }
 
+TArrayView<int32> FNiagaraUIRenderContext::CreateCulledParticleIndices(int32 NumInstances, int32 RendererVisibility, FNiagaraDataSetReaderInt32<int32> VisTagReader) const
+{
+	ParticleOrderTable.SetNumUninitialized(NumInstances, EAllowShrinking::No);
+
+	if (VisTagReader.IsValid())
+	{
+		int32 NumCulledInstances = 0;
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			if (VisTagReader.GetSafe(i, RendererVisibility) == RendererVisibility)
+			{
+				ParticleOrderTable[NumCulledInstances] = i;
+				++NumCulledInstances;
+			}
+		}
+		ParticleOrderTable.SetNumUninitialized(NumCulledInstances, EAllowShrinking::No);
+	}
+	else
+	{
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			ParticleOrderTable[i] = i;
+		}
+	}
+
+	return ParticleOrderTable;
+}
+
 void FNiagaraUIRenderContext::DrawCustomVerts(const UMaterialInterface* Material) const
 {
 	DrawCustomVerts(Material, ScratchVertices, ScratchIndices);
