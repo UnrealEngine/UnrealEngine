@@ -4526,9 +4526,11 @@ FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer)
 
 FArchive& operator<<(FArchive& Ar, FShaderCodeResource& Resource)
 {
+	// SymbolFiles intentionally not serialized here: this operator only runs on the non-cache (cooked) path
+	// via FShaderMapResourceCode::Serialize. Symbol files travel exclusively through the cache context's
+	// SerializeCode / ReadFromRecord path and must never appear in cooked data.
 	Ar << Resource.Header;
 	Ar << Resource.Code;
-	Ar << Resource.SymbolFiles;
 	return Ar;
 }
 

@@ -1032,14 +1032,6 @@ FNiagaraShaderMap::~FNiagaraShaderMap()
 	check(!bRegistered);
 }
 
-
-bool FNiagaraShaderMap::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked)
-{
-	FShaderSerializeContext Ctx(Ar);
-	Ctx.bLoadingCooked = bLoadingCooked;
-	return Serialize(Ctx);
-}
-
 bool FNiagaraShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {
 	// Note: This is saved to the DDC, not into packages (except when cooked)

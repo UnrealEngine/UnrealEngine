@@ -177,8 +177,9 @@ struct FShaderCacheLoadContext : public FShaderCacheSerializeContext
 	RENDERCORE_API virtual void SerializeCode(FShaderCodeResource& Resource, int32 Index) override;
 
 #if WITH_EDITOR
-	/* Helper function to populate the internal state (FSharedBuffers defined on FShaderCacheSerializeContext) from a DDC record. */
-	RENDERCORE_API void ReadFromRecord(const UE::DerivedData::FCacheRecord& CacheRecord, bool bIsPersistent = false);
+	/* Populates this load context from a DDC record: extracts the main object buffer, per-shader code buffers
+	 * and (when present) per-shader symbol files, and prepares the internal archive for subsequent Serialize() calls. */
+	RENDERCORE_API void ReadFromRecord(const UE::DerivedData::FCacheRecord& CacheRecord);
 #endif
 
 	/* FArchive passed to the base class; this will be used to read data from the FShaderCacheSerializeContext::ShaderObjectData shared buffer */

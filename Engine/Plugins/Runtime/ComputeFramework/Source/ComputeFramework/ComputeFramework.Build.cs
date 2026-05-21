@@ -31,6 +31,11 @@ namespace UnrealBuildTool.Rules
 					"DerivedDataCache",
 				}
 			);
+
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
 		}
 	}
 }

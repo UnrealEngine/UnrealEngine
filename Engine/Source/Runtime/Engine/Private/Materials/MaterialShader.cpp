@@ -2205,7 +2205,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 						{
 							if (Response.Status == EStatus::Ok)
 							{
-								Result->LoadContext.ReadFromRecord(Response.Record, /* bIsPersisent */ true);
+								Result->LoadContext.ReadFromRecord(Response.Record);
 							}
 
 							// This callback might hold the last reference to Result, which owns RequestOwner, so

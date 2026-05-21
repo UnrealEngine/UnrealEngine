@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheRecord.h"
 #include "Tasks/Task.h"
 #include "DerivedDataRequestOwner.h"
 #include "NiagaraCompiler.h"
@@ -158,7 +159,10 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 		UE::DerivedData::FCacheKey DataCacheGetKey;
 		TArray< UE::DerivedData::FCacheKey> DataCachePutKeys;
+		// Populated for script data records
 		FUniqueBuffer PendingDDCData;
+		// Populated for shader compile records
+		UE::DerivedData::FOptionalCacheRecord PendingShaderCacheRecord;
 		bool bFromDerivedDataCache = false;
 	};
 

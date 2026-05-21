@@ -30,6 +30,7 @@ class FOpenColorIOTransformResource;
 class FOpenColorIOShaderMap;
 class FOpenColorIOPixelShader;
 class FOpenColorIOShaderMapId;
+struct FShaderSerializeContext;
 
 
 /** Stores outputs from the color transform compile that need to be saved. */
@@ -217,7 +218,10 @@ public:
 #endif // WITH_EDITOR
 
 	/** Serializes the shader map. */
+	UE_DEPRECATED(5.9, "Use overload taking a FShaderSerializeContext")
 	bool Serialize(FArchive& Ar);
+
+	bool Serialize(FShaderSerializeContext& Ctx);
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */

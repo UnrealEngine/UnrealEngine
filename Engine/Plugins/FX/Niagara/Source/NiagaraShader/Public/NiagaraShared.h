@@ -590,10 +590,6 @@ public:
 	static const FNiagaraShaderMap* GetShaderMapBeingCompiled(const FNiagaraShaderScript* Script);
 #endif // WITH_EDITOR
 
-	/** Serializes the shader map. */
-	UE_DEPRECATED(5.5, "Use overload taking a FShaderSerializeContext")
-	NIAGARASHADER_API bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false);
-
 	NIAGARASHADER_API bool Serialize(FShaderSerializeContext& Ctx);
 
 #if WITH_EDITOR

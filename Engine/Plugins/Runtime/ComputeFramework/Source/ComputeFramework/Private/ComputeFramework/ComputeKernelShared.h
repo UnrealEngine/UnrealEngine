@@ -23,6 +23,7 @@ class FComputeKernelShaderMapId;
 class UComputeKernelSource;
 class FShaderParametersMetadata;
 struct FShaderParametersMetadataAllocations;
+struct FShaderSerializeContext;
 
 /** Stores outputs from the  kernel compile that need to be saved. */
 class FComputeKernelCompilationOutput
@@ -208,7 +209,10 @@ public:
 #endif
 
 	/** Serializes the shader map. */
+	UE_DEPRECATED(5.9, "Use overload taking a FShaderSerializeContext")
 	bool Serialize(FArchive& Ar);
+
+	bool Serialize(FShaderSerializeContext& Ctx);
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */

@@ -15,6 +15,7 @@
 #include "OpenColorIOShaderCompilationManager.h"
 #include "RendererInterface.h"
 #include "ShaderCompiler.h"
+#include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "TextureResource.h"
 #include "UObject/CoreObjectVersion.h"
@@ -176,7 +177,8 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 
 			if (bValid)
 			{
-				GameThreadShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				GameThreadShaderMap->Serialize(Ctx);
 			}
 			//else if (GameThreadShaderMap != nullptr && !GameThreadShaderMap->CompiledSuccessfully())
 			//{
@@ -193,7 +195,10 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 			if (bValid)
 			{
 				TRefCountPtr<FOpenColorIOShaderMap> LoadedShaderMap = new FOpenColorIOShaderMap();
-				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				Ctx.bLoadingCooked = true;
+				Ctx.SerializingAsset = AssetPath;
+				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ctx);
 
 				// Toss the loaded shader data if this is a server only instance (@todo - don't cook it in the first place) or if it's for a different RHI than the current one
 				if (bSuccessfullyLoaded && FApp::CanEverRender())

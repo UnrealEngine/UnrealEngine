@@ -293,46 +293,6 @@ namespace NiagaraCompilationTasksImpl
 		return FSharedBuffer();
 	}
 
-	static FSharedBuffer ShaderMapToBinaryData(FNiagaraShaderMap* ShaderMap)
-	{
-		if (!UNiagaraScript::ShouldUseDDC())
-		{
-			return FSharedBuffer();
-		}
-
-		TArray<uint8> BinaryData;
-		FMemoryWriter Ar(BinaryData, true);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
-
-		if (!BinaryData.IsEmpty() && !Ar.IsError())
-		{
-			return MakeSharedBufferFromArray(MoveTemp(BinaryData));
-		}
-
-		return FSharedBuffer();
-	}
-
-	static FNiagaraShaderMapRef BinaryDataToShaderMap(FSharedBuffer SharedBuffer)
-	{
-		if (!UNiagaraScript::ShouldUseDDC() || SharedBuffer.GetSize() == 0)
-		{
-			return nullptr;
-		}
-
-		FMemoryReaderView Ar(SharedBuffer.GetView(), true);
-		FNiagaraShaderMapRef ShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
-
-		if (Ar.IsError())
-		{
-			return nullptr;
-		}
-
-		return ShaderMap;
-	}
-
 	static TArray<FNiagaraVariable> ExtractInputVariablesFromHistory(const TNiagaraParameterMapHistory<FNiagaraCompilationDigestBridge>& History, const FNiagaraCompilationGraph* FunctionGraph)
 	{
 		TArray<FNiagaraVariable> InputVariables;
@@ -1381,12 +1341,17 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 			if (DDCTaskInfo && Response.Status == EStatus::Ok)
 			{
-				const FValueWithId& ValueWithId = Response.Record.GetValue(NiagaraCompilationTasksImpl::ScriptDataValue);
-				DDCTaskInfo->PendingDDCData = ValueWithId.GetData().Decompress().MoveToUnique();
-
-				if (NiagaraCompilationTasksImpl::GDebugParseCompileMetaDataOnGet)
+				if (Index.bShaderCompileTask)
 				{
-					if (!Index.bShaderCompileTask)
+					// Shader maps are reconstructed via FShaderCacheLoadContext::ReadFromRecord on the game thread queued function below
+					DDCTaskInfo->PendingShaderCacheRecord = MoveTemp(Response.Record);
+				}
+				else
+				{
+					const FValueWithId& ValueWithId = Response.Record.GetValue(NiagaraCompilationTasksImpl::ScriptDataValue);
+					DDCTaskInfo->PendingDDCData = ValueWithId.GetData().Decompress().MoveToUnique();
+
+					if (NiagaraCompilationTasksImpl::GDebugParseCompileMetaDataOnGet)
 					{
 						NiagaraCompilationTasksImpl::ParseScriptCompileMetaData(Response.Record.GetMeta());
 					}
@@ -1424,9 +1389,19 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 					for (FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
 					{
-						if (!CompileTask.DDCTaskInfo.PendingDDCData.IsNull())
+						if (CompileTask.DDCTaskInfo.PendingShaderCacheRecord && UNiagaraScript::ShouldUseDDC())
 						{
-							CompileTask.ShaderMap = NiagaraCompilationTasksImpl::BinaryDataToShaderMap(CompileTask.DDCTaskInfo.PendingDDCData.MoveToShared());
+							FShaderCacheLoadContext LoadCtx;
+							LoadCtx.ReadFromRecord(CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Get());
+							check(LoadCtx.HasData());
+
+							FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
+							const bool bSerialized = LoadedShaderMap->Serialize(LoadCtx);
+							check(bSerialized);
+							check(!LoadCtx.GetMainArchive().IsError());
+
+							CompileTask.ShaderMap = LoadedShaderMap;
+							CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Reset();
 						}
 
 						if (CompileTask.DDCTaskInfo.ResolveGet(CompileTask.ShaderMap.IsValid()))
@@ -1491,23 +1466,21 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 
 	for (const FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
 	{
-		if (CompileTask.ShaderMap.IsValid() && CompileTask.ShaderMap->IsValid() && !CompileTask.DDCTaskInfo.DataCachePutKeys.IsEmpty())
+		if (CompileTask.ShaderMap.IsValid() && CompileTask.ShaderMap->IsValid() && !CompileTask.DDCTaskInfo.DataCachePutKeys.IsEmpty() && UNiagaraScript::ShouldUseDDC())
 		{
 			const FNiagaraSystemCompilationTask::FCompileTaskInfo& ParentCompileTask = SystemCompileTask->CompileTasks[CompileTask.ParentCompileTaskIndex];
 
-			if (FSharedBuffer SharedBuffer = NiagaraCompilationTasksImpl::ShaderMapToBinaryData(CompileTask.ShaderMap.GetReference()))
-			{
-				FValue PutValue = FValue::Compress(SharedBuffer);
-				for (const FCacheKey& CachePutKey : CompileTask.DDCTaskInfo.DataCachePutKeys)
-				{
-					FCacheRecordBuilder RecordBuilder(CachePutKey);
-					RecordBuilder.AddValue(NiagaraCompilationTasksImpl::ScriptDataValue, PutValue);
+			// serialize once, build unique cache record objects per key (serialize is more expensive, and fcacherecord requires the key baked in at construction time)
+			FShaderCacheSaveContext SaveCtx;
+			CompileTask.ShaderMap->Serialize(SaveCtx);
+			check(!SaveCtx.GetMainArchive().IsError());
 
-					FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
-					PutRequest.Name = ParentCompileTask.AssetPath;
-					PutRequest.Record = RecordBuilder.Build();
-					PutRequest.Policy = ECachePolicy::Default;
-				}
+			for (const FCacheKey& CachePutKey : CompileTask.DDCTaskInfo.DataCachePutKeys)
+			{
+				FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
+				PutRequest.Name = ParentCompileTask.AssetPath;
+				PutRequest.Record = SaveCtx.BuildCacheRecord(CachePutKey);
+				PutRequest.Policy = ECachePolicy::Default;
 			}
 		}
 	}

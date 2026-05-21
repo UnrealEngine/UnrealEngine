@@ -374,6 +374,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 				FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap();
 				FShaderSerializeContext Ctx(Ar);
 				Ctx.bLoadingCooked = true;
+				Ctx.SerializingAsset = GetOwnerFName();
 				bool bLoaded = LoadedShaderMap->Serialize(Ctx);
 
 				// Toss the loaded shader data if this is a server only instance

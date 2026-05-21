@@ -16,6 +16,7 @@
 #include "RHIShaderFormatDefinitions.inl"
 #include "ShaderCompiler.h"
 #include "ShaderParameterMetadataBuilder.h"
+#include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "TextureResource.h"
 #include "UObject/CoreObjectVersion.h"
@@ -209,7 +210,8 @@ void FComputeKernelResource::SerializeShaderMap(FArchive& Ar)
 			{
 				GameThreadShaderMap->AssociateWithAsset(AssetPath);
 
-				GameThreadShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				GameThreadShaderMap->Serialize(Ctx);
 			}
 #endif
 		}
@@ -221,7 +223,10 @@ void FComputeKernelResource::SerializeShaderMap(FArchive& Ar)
 			if (bValid)
 			{
 				TRefCountPtr<FComputeKernelShaderMap> LoadedShaderMap = new FComputeKernelShaderMap();
-				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ar);
+				FShaderSerializeContext Ctx(Ar);
+				Ctx.bLoadingCooked = true;
+				Ctx.SerializingAsset = AssetPath;
+				bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ctx);
 
 				// Toss the loaded shader data if this is a server only instance or if it's for a different RHI than the current one.
 				// todo[CF] Don't cook it in the first place

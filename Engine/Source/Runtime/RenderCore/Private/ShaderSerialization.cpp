@@ -71,7 +71,7 @@ void FShaderCacheSaveContext::Reset()
 	ShaderObjectData.Reset();
 	OwnedShaderCode.Reset();
 	OwnedShaderSymbolFiles.Reset();
-	Writer = MakeUnique<FMemoryWriter64>(ShaderObjectRawData);
+	Writer = MakeUnique<FMemoryWriter64>(ShaderObjectRawData, /*bIsPersistent=*/ true);
 	Ar = Writer.Get();
 }
 
@@ -152,7 +152,7 @@ void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView
 
 	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
 
-	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData);
+	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, /*bIsPersistent=*/ true);
 	Ar = Reader.Get();
 }
 
@@ -169,13 +169,13 @@ void FShaderCacheLoadContext::Reuse()
 }
 
 #if WITH_EDITOR
-void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord& Record, bool bIsPersistent)
+void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord& Record)
 {
 	ShaderObjectData = Record.GetValue(ShaderObjectDataValue).GetData().Decompress();
 
 	// Must initialize a memory reader (and the base class archive pointer) after reading the base shadermap data buffer
 	// from the DDC record
-	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, bIsPersistent);
+	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, /*bIsPersistent=*/ true);
 	Ar = Reader.Get();
 
 	int32 CodeCount = Record.GetMeta()[CodeCountMetaField].AsInt32();
