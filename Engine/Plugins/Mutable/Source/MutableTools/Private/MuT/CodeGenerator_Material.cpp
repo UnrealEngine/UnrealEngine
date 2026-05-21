@@ -444,8 +444,6 @@ namespace UE::Mutable::Private
 		MaterialOp->SlotName = InNode->SlotName;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
-		SkeletalMeshOptions.NumLODs = UINT8_MAX; // TODO GMT For now are generating all LODs. In reality we are only interested in the Material Slots.
-		
 		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
 		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);
 		MaterialOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
