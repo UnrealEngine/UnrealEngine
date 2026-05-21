@@ -275,7 +275,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 	SetLastError(ERROR_SUCCESS);
 	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
@@ -315,23 +315,25 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 		return false;
 	}
 
-	SCOPED_READ_LOCK(g_directoryTable.m_lookupLock, lookLock);
-	auto findIt = g_directoryTable.m_lookup.find(dirPathKey);
-	UBA_ASSERT(findIt != g_directoryTable.m_lookup.end());
+	auto& dirTable = *g_directoryTable;
+
+	SCOPED_READ_LOCK(dirTable.m_lookupLock, lookLock);
+	auto findIt = dirTable.m_lookup.find(dirPathKey);
+	UBA_ASSERT(findIt != dirTable.m_lookup.end());
 	auto& dir = findIt->second;
 	lookLock.Leave();
 
 	SCOPED_WRITE_LOCK(dir.lock, dirLock);
-	if (!g_directoryTable.IsDirectoryUpToDate(dir))
+	if (!dirTable.IsDirectoryUpToDate(dir))
 	{
 		StringBuffer<> dirPathLower(dirPath);
 		dirPathLower.MakeLower();
 		DirHash hash(dirPathLower);
-		g_directoryTable.PopulateDirectoryNoLock(hash.open, dir);
+		dirTable.PopulateDirectoryNoLock(hash.open, dir);
 	}
 	for (auto& f : dir.files)
 	{
-		if (g_directoryTable.GetAttributes(f.second) == 0)
+		if (dirTable.GetAttributes(f.second) == 0)
 			continue;
 
 		SetLastError(ERROR_DIR_NOT_EMPTY);
@@ -345,9 +347,9 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 	writer.WriteString(dirPath);
 	BinaryReader reader = writer.Flush();
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
-	RPC_MESSAGE_END
+	RPC_MESSAGE_END;
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	dirTable.ParseDirectoryTable(directoryTableSize);
 
 	SetLastError(ERROR_SUCCESS);
 	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
@@ -542,7 +544,7 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 			;
 		}
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+		g_directoryTable->GetEntryInformation(entryInfo, entryOffset);
 		if (lpVolumeSerialNumber)
 			*lpVolumeSerialNumber = entryInfo.volumeSerial;
 		if (lpFileSystemNameBuffer)
@@ -1221,7 +1223,7 @@ BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFi
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END;
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 	if (closeId == ~0u) // Copy was made server side
 	{
@@ -1342,7 +1344,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	}
 	DEBUG_LOG_DETOURED(L"DeleteFileW", L"(%ls) -> %ls (%u)", lpFileName, ToString(result), errorCode);
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	g_directoryTable->ParseDirectoryTable(directoryTableSize);
 	g_mappedFileTable.SetDeleted(fileNameKey, lpFileName, true);
 	SetLastError(errorCode);
 	return result;
@@ -1467,7 +1469,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 
 	if (result)
 	{
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.SetDeleted(sourceKey, source.data, true);
 		g_mappedFileTable.SetDeleted(destKey, dest.data, false);
 	}
@@ -1525,7 +1527,7 @@ bool Shared_GetNextFile(WIN32_FIND_DATA& outData, ListDirectoryHandle& listHandl
 
 		DirectoryTable::EntryInformation info;
 		DirTableOffset fileTableOffset = listHandle.fileTableOffsets[listHandle.it++];
-		g_directoryTable.GetEntryInformation(info, fileTableOffset, outData.cFileName, maxLen);
+		g_directoryTable->GetEntryInformation(info, fileTableOffset, outData.cFileName, maxLen);
 		if (info.attributes == 0) // File was deleted
 			continue;
 
@@ -1599,22 +1601,24 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 
 	DirHash hash(StringView(buf, bufChars));
 
-	SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+	auto& dirTable = *g_directoryTable;
+
+	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
+	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second)
 	{
 		CHECK_PATH(StringView(buf, bufChars));
-		if (g_directoryTable.EntryExistsNoLock(hash.key, StringView(buf, bufChars)) != DirectoryTable::Exists_No)
+		if (dirTable.EntryExistsNoLock(hash.key, StringView(buf, bufChars)) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
 	if (dir.latestOffset != InvalidTableOffset || dir.latestOverlayOffset != InvalidTableOffset)
 	{
 		DirTableOffset entryOffset;
-		g_directoryTable.GetLatestOffset(entryOffset, dir);
+		dirTable.GetLatestOffset(entryOffset, dir);
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+		dirTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
 	}
 
@@ -1647,9 +1651,7 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	UBA_ASSERT(lpSearchFilter == nullptr);
 	//UBA_ASSERT(dwAdditionalFlags == 0);
 
-	g_directoryTable.PopulateDirectory(hash.open, dir);
-
-
+	dirTable.PopulateDirectory(hash.open, dir);
 
 	auto listHandle = new ListDirectoryHandle{ hash.key, dir };
 
@@ -1794,9 +1796,11 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 
 	DirTableOffset entryOffset;
 
-#if UBA_DEBUG_VALIDATE
+	#if UBA_DEBUG_VALIDATE
 	const wchar_t* originalName = nullptr;
-#endif
+	#endif
+
+	auto& dirTable = *g_directoryTable;
 
 	u64 fileSize = InvalidValue;
 
@@ -1884,7 +1888,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		}
 
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (!g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir))
+		if (!dirTable.GetLatestOffset(entryOffset, listHandle.dir))
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
@@ -1892,7 +1896,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 	if (IsValidEntry(entryOffset))
 	{
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+		dirTable.GetEntryInformation(entryInfo, entryOffset);
 
 		UBA_ASSERT(entryInfo.attributes);
 
@@ -1989,7 +1993,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 		if (IsValidEntry(dirTableOffset))
 		{
 			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+			g_directoryTable->GetEntryInformation(entryInfo, dirTableOffset);
 			lpFileInformation->dwFileAttributes = entryInfo.attributes;
 			(u64&)lpFileInformation->ftCreationTime = entryInfo.lastWrite;
 			(u64&)lpFileInformation->ftLastAccessTime = entryInfo.lastWrite;
@@ -2511,7 +2515,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 
 			// Unfortunately casing can be wrong here.. and we need to fix that. Let's use the directory table for that
 			// Note, this really only matters when building linux target from windows.. then there is path validation that errors if this is not properly fixed
-			g_directoryTable.GetFinalPath(buffer.Clear(), fileName);
+			g_directoryTable->GetFinalPath(buffer.Clear(), fileName);
 			VirtualizePath(buffer);
 			buffer.data[0] = ToUpper(buffer.data[0]);
 			if (dwFlags == 2)

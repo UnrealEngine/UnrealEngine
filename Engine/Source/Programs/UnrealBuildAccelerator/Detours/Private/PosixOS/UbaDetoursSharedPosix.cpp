@@ -290,7 +290,7 @@ namespace uba
 						if (Rpc_GetEntryOffset(offset, key, devirtualized, false))
 						{
 							StringBuffer<MaxPath> target;
-							if (g_directoryTable.GetEntrySymlink(target, offset))
+							if (g_directoryTable->GetEntrySymlink(target, offset))
 								return copyOut(target.data, target.count);
 						}
 					}
@@ -372,7 +372,7 @@ namespace uba
 			directoryTableSize = FromU64(reader.ReadU64());
 		}
 
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.SetDeleted(fileNameKey, fixedName.data, true);
 
 		DEBUG_LOG_DETOURED(funcName, "%s (%s) -> 0", pathname, fixedName.data);
@@ -462,7 +462,7 @@ namespace uba
 			DirTableOffset off = dirInfo->fileTableOffsets[next];
 
 			DirectoryTableEntryInformation info;
-			g_directoryTable.GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
+			g_directoryTable->GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
 			if (info.attributes == 0) // deleted
 			{
 				dirInfo->it = next;

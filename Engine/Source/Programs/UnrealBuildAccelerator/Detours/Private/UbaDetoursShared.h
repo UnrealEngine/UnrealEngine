@@ -84,7 +84,6 @@ namespace uba
 	extern KernelStats& g_kernelStats;
 	extern Futex& g_communicationLock;
 	extern MemoryBlock& g_memoryBlock;
-	extern DirectoryTable& g_directoryTable;
 	extern MappedFileTable& g_mappedFileTable;
 #endif
 	// Stub-build declarations follow further down (after VariableMem is defined).
@@ -123,6 +122,7 @@ namespace uba
 	inline constexpr bool g_allowFindFileDetour = true;
 	inline constexpr bool g_allowListDirectoryHandle = true;
 
+	extern DirectoryTable* g_directoryTable;
 	extern u32 g_processId;
 	extern u32 g_rulesIndex;
 	extern ApplicationRules* g_rules;
@@ -185,7 +185,6 @@ namespace uba
 	void* g_kernelStatsStorage();
 	void* g_communicationLockStorage();
 	void* g_memoryBlockStorage();
-	void* g_directoryTableStorage();
 	void* g_mappedFileTableStorage();
 	void* g_trackInputsLockStorage();
 	void* g_vfsLockStorage();
@@ -207,7 +206,6 @@ namespace uba
 	#define g_kernelStats            (*static_cast<::uba::KernelStats*>(::uba::g_kernelStatsStorage()))
 	#define g_communicationLock      (*static_cast<::uba::Futex*>(::uba::g_communicationLockStorage()))
 	#define g_memoryBlock            (*static_cast<::uba::MemoryBlock*>(::uba::g_memoryBlockStorage()))
-	#define g_directoryTable         (*static_cast<::uba::DirectoryTable*>(::uba::g_directoryTableStorage()))
 	#define g_mappedFileTable        (*static_cast<::uba::MappedFileTable*>(::uba::g_mappedFileTableStorage()))
 	#define g_trackInputsLock        (*static_cast<::uba::Futex*>(::uba::g_trackInputsLockStorage()))
 	#define g_vfsLock                (*static_cast<::uba::ReaderWriterLock*>(::uba::g_vfsLockStorage()))

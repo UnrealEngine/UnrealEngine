@@ -170,14 +170,15 @@ namespace uba
 			#endif
 				DirHash hash(dirName);
 
-				SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
-				auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+				auto& dirTable = *g_directoryTable;
+				SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
+				auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 				DirectoryTable::Directory& dir = insres.first->second;
 				if (insres.second)
-					if (g_directoryTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
+					if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 						Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 				DirTableOffset dirTableOffset2;
-				if (!g_directoryTable.GetLatestOffset(dirTableOffset2, dir))
+				if (!dirTable.GetLatestOffset(dirTableOffset2, dir))
 				{
 					prep.err = ENOENT;
 					DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOENT)", prep.fileName.data);
@@ -510,13 +511,14 @@ namespace uba
 
 		DirInfo* newDirInfo = new DirInfo();
 		{
-			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-			auto dirInsres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			auto& dirTable = *g_directoryTable;
+			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
+			auto dirInsres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = dirInsres.first->second;
 			if (dirInsres.second)
-				if (g_directoryTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
+				if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, prep.fileName.data, prep.fileName.count, false);
-			g_directoryTable.PopulateDirectory(hash.open, dir);
+			dirTable.PopulateDirectory(hash.open, dir);
 
 			SCOPED_READ_LOCK(dir.lock, dirLock);
 			newDirInfo->fileTableOffsets.resize(dir.files.size());
@@ -705,6 +707,8 @@ namespace uba
 			return -1;
 		}
 
+		auto& dirTable = *g_directoryTable;
+
 		// Empty-dir pre-check: only send the RemoveDirectory RPC when we're
 		// confident the operation will succeed. Mirror Detoured_RemoveDirectoryW
 		// (Windows: UbaDetoursFunctionsKernelBase.inl): look up the directory
@@ -728,21 +732,21 @@ namespace uba
 				dirNameForHash.MakeLower();
 			DirHash hash(dirNameForHash);
 
-			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-			auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
+			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = insres.first->second;
 			if (insres.second)
-				if (g_directoryTable.EntryExistsNoLock(hash.key, fixedPath) != DirectoryTable::Exists_No)
+				if (dirTable.EntryExistsNoLock(hash.key, fixedPath) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, fixedPath.data, fixedPath.count, false);
 			lookLock.Leave();
 
-			if (!g_directoryTable.IsDirectoryUpToDate(dir))
-				g_directoryTable.PopulateDirectory(hash.open, dir);
+			if (!dirTable.IsDirectoryUpToDate(dir))
+				dirTable.PopulateDirectory(hash.open, dir);
 
 			SCOPED_READ_LOCK(dir.lock, fileLock);
 			for (auto& f : dir.files)
 			{
-				u32 attrs = g_directoryTable.GetAttributes(f.second);
+				u32 attrs = dirTable.GetAttributes(f.second);
 				if (attrs == 0)
 					continue;
 				error = ENOTEMPTY;
@@ -758,7 +762,7 @@ namespace uba
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		RPC_MESSAGE_END;
 
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		dirTable.ParseDirectoryTable(directoryTableSize);
 
 		DEBUG_LOG_DETOURED(funcName, "%s -> 0", fixedPath.data);
 		return 0;
@@ -875,7 +879,7 @@ namespace uba
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		RPC_MESSAGE_END
 
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		DEBUG_LOG_DETOURED(funcName, "%s -> 0", path);
 		return 0;
 	}
@@ -931,7 +935,7 @@ namespace uba
 		{
 			DirTableOffset offset;
 			if (Rpc_GetEntryOffset(offset, oldKey, fixedOldPath, false))
-				g_directoryTable.GetEntrySymlink(symlinkContent, offset);
+				g_directoryTable->GetEntrySymlink(symlinkContent, offset);
 		}
 		#endif
 
@@ -1044,7 +1048,7 @@ namespace uba
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		RPC_MESSAGE_END
 
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 		// Copy oldKey's backed name into newKey so same-process read of newpath sees the renamed
 		// bytes. Repro: Python NamedTemporaryFile + os.replace — stale info.name → empty .pyc.

@@ -2316,19 +2316,21 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 		forHash.MakeLower();
 	DirHash hash(forHash);
 
-	SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+	auto& dirTable = *g_directoryTable;
+
+	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
+	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second)
-		if (g_directoryTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
+		if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 
 	bool exists = false;
 	DirTableOffset entryOffset;
-	if (g_directoryTable.GetLatestOffset(entryOffset, dir))
+	if (dirTable.GetLatestOffset(entryOffset, dir))
 	{
 		DirectoryTableEntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+		dirTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
 	}
 
@@ -2339,7 +2341,7 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 		return nullptr;
 	}
 
-	g_directoryTable.PopulateDirectory(hash.open, dir);
+	dirTable.PopulateDirectory(hash.open, dir);
 
 	auto dirInfo = new DirInfo();
 
@@ -2410,7 +2412,7 @@ dirent* Shared_readdir(const char* func, DIR* dirp)
 		DirTableOffset fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
 
 		DirectoryTableEntryInformation info;
-		g_directoryTable.GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
+		g_directoryTable->GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
 		if (info.attributes == 0) // File was deleted
 			continue;
 
@@ -3007,7 +3009,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* syml
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 	errno = error;
 	int res = success ? 0 : -1;
@@ -3103,7 +3105,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END;
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 	UBA_ASSERT(closeId != ~0u);
 	UBA_ASSERT(closeId != 0);
@@ -4709,8 +4711,9 @@ namespace uba
 		TimerScope ts2(g_stats.dirTable);
 		u8* dirTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
 		u8* overlayTableMem = FileMapping_MapFromHost(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
-		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
-		g_directoryTable.InitOverlay(overlayTableMem , directoryTableSize.overlay);
+		g_directoryTable = new DirectoryTable(g_memoryBlock);
+		g_directoryTable->Init(dirTableMem, directoryTableCount, directoryTableSize.main);
+		g_directoryTable->InitOverlay(overlayTableMem , directoryTableSize.overlay);
 		ts2.Leave();
 
 		if (trackInputs)
@@ -4922,15 +4925,16 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
-			const u8* overlayMemory = g_directoryTable.m_overlayMemory;
-			g_directoryTable.DeinitOverlay();
-			g_directoryTable.m_overlayMemory = overlayMemory;
+			auto& dirTable = *g_directoryTable;
+			const u8* overlayMemory = dirTable.m_overlayMemory;
+			dirTable.DeinitOverlay();
+			dirTable.m_overlayMemory = overlayMemory;
 
 			if (u32 overlaySize = directoryTableSize.overlay)
 			{
 				directoryTableSize.overlay = 0; // Want to just parse normal directory first
-				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMemory, overlaySize);
+				dirTable.ParseDirectoryTableNoLock(directoryTableSize);
+				dirTable.InitOverlay(overlayMemory, overlaySize);
 			}
 		}
 

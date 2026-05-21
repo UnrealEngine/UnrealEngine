@@ -1102,6 +1102,12 @@ static u8* g_directoryTableMem  = 0;
 static u8* g_mappedFileTableMem = 0;
 static u8* g_overlayTableMem    = 0;
 
+// Backing storage for the DirectoryTable instance that uba::g_directoryTable points at.
+// LD_PRELOAD heap-allocates this with `new DirectoryTable(g_memoryBlock)` (see
+// UbaDetoursFunctionsPosix.cpp Rpc_Init). The stub has no glibc operator new, so we
+// placement-new into a VariableMem slot baked into the blob.
+static VariableMem<DirectoryTable> s_directoryTableObj;
+
 // MemoryBlock / DirectoryTable / MappedFileTable / ProcessStats /
 // g_communicationLock storage is provided by UbaDetoursShared.cpp via the
 // VARIABLE_MEM macro — which gives us both the underlying u64 storage
@@ -3820,17 +3826,17 @@ void uba_detour_core(char** envp)
         uba::g_isDetouring       = true;
         uba::g_isUsingLocalBinary = true;
 
-        // `g_directoryTable` etc. are macros in stub builds (see
-        // UbaDetoursShared.h) that expand to
-        //   (*static_cast<T*>(uba::g_XStorage()))
-        // where g_XStorage() is a non-inline function returning &g_XMem. The
-        // storage sits in the stub's .text blob; the compiler emits RIP-rel
-        // leas for both the call and the cast, so no R_X86_64_RELATIVE is
-        // needed.
+        // Construct the DirectoryTable in stub-local storage and publish the pointer that the
+        // shared detour code reads as uba::g_directoryTable. Pointer access from the stub stays
+        // RIP-relative (hidden visibility + same module), so no R_X86_64_RELATIVE is needed —
+        // see the no-GOT rule in CLAUDE.md.
+        s_directoryTableObj.Create(g_memoryBlock);
+        g_directoryTable = (DirectoryTable*)s_directoryTableObj.data;
+
         if (g_directoryTableMem)
-            g_directoryTable.Init(g_directoryTableMem, g_directoryTableCount, g_directoryTableSizeMain);
+            g_directoryTable->Init(g_directoryTableMem, g_directoryTableCount, g_directoryTableSizeMain);
         if (g_overlayTableMem && g_directoryTableSizeOverlay)
-            g_directoryTable.InitOverlay(g_overlayTableMem, g_directoryTableSizeOverlay);
+            g_directoryTable->InitOverlay(g_overlayTableMem, g_directoryTableSizeOverlay);
 
         if (g_mappedFileTableMem)
             g_mappedFileTable.Init(g_mappedFileTableMem, g_mappedFileTableCount, g_mappedFileTableSize);

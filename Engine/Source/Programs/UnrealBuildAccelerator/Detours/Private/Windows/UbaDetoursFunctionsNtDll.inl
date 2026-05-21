@@ -206,7 +206,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 			auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
 			UBA_ASSERT(IsValidEntry(entryOffset));
 			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+			g_directoryTable->GetEntryInformation(entryInfo, entryOffset);
 			UBA_ASSERT(entryInfo.attributes != 0);
 			info.VolumeCreationTime.QuadPart = 123;
 			info.VolumeSerialNumber = entryInfo.volumeSerial;
@@ -247,7 +247,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		if (FsInformationClass == FileFsVolumeInformation)
 		{
 			DirTableOffset tableOffset;
-			g_directoryTable.GetLatestOffset(tableOffset, listHandle.dir);
+			g_directoryTable->GetLatestOffset(tableOffset, listHandle.dir);
 			return runDefaultFsVolumeInfo(tableOffset);
 		}
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
@@ -279,9 +279,9 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			if (listHandle.dir.latestOffset != InvalidTableOffset || listHandle.dir.latestOverlayOffset != InvalidTableOffset)
 			{
 				DirTableOffset entryOffset;
-				g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir);
+				g_directoryTable->GetLatestOffset(entryOffset, listHandle.dir);
 				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+				g_directoryTable->GetEntryInformation(entryInfo, entryOffset);
 				info.VolumeSerialNumber = entryInfo.volumeSerial;
 				u64* id = (u64*)&info.FileId;
 				id[0] = 0;
@@ -447,7 +447,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		if (!IsValidEntry(dh.dirTableOffset))
 			return runTrue();
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		g_directoryTable->GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
 		setBasicInformation(*(FILE_BASIC_INFORMATION*)FileInformation, entryInfo);
 		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileBasicInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
@@ -462,7 +462,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		UBA_ASSERT(dh.type == HandleType_File);
 
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		g_directoryTable->GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
 		FileInfo& fi = *dh.fileObject->fileInfo;
 
@@ -487,7 +487,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		if (!IsValidEntry(dh.dirTableOffset))
 			return runTrue();
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		g_directoryTable->GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
 		FileInfo& fi = *dh.fileObject->fileInfo;
 
@@ -562,13 +562,13 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 		{
 			// Check so directory has not changed since this handle was opened.. RestartScan means that it needs to be up-to-date
 			auto& dir = listHandle.dir;
-			if (!g_directoryTable.IsDirectoryUpToDate(dir))
+			if (!g_directoryTable->IsDirectoryUpToDate(dir))
 			{
 				StringBuffer<> fileNameLower(listHandle.originalName);
 				fileNameLower.MakeLower();
 				DirHash hash(fileNameLower);
 				SCOPED_READ_LOCK(dir.lock, lock);
-				g_directoryTable.PopulateDirectoryNoLock(hash.open, dir);
+				g_directoryTable->PopulateDirectoryNoLock(hash.open, dir);
 				listHandle.fileTableOffsets.resize(dir.files.size());
 				u32 it = 0;
 				for (auto& pair : dir.files)
@@ -615,7 +615,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 
 			DirectoryTable::EntryInformation entryInfo;
 			wchar_t fileName[512];
-			g_directoryTable.GetEntryInformation(entryInfo, fileOffset, fileName, sizeof_array(fileName));
+			g_directoryTable->GetEntryInformation(entryInfo, fileOffset, fileName, sizeof_array(fileName));
 			if (entryInfo.attributes == 0) // File was deleted
 				continue;
 
@@ -1442,13 +1442,14 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	StringKey fileNameKey = ToStringKey(fileNameLower);
 
 	DirTableOffset dirTableOffset;
+	auto& dirTable = *g_directoryTable;
 
 	// All NtCreateFile that needs existing file is checked first
 	if (CreateDisposition == FILE_OPEN || CreateDisposition == FILE_OVERWRITE)
 	{
 		DirectoryTable::EntryInformation entryInfo;
 		if (Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
-			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+			dirTable.GetEntryInformation(entryInfo, dirTableOffset);
 		if (!entryInfo.attributes)
 		{
 			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
@@ -1462,17 +1463,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		StringView dirName(fileNameLower.data, u32(lastSeparator - fileNameLower.data));
 		DirHash hash(dirName);
 
-		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
-		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
+		auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 		DirectoryTable::Directory& dir = insres.first->second;
 		if (insres.second)
-			if (g_directoryTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
+			if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 				Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 		DirTableOffset parentDirTableOffset;
 
 		DirectoryTable::EntryInformation parentEntryInfo;
-		if (g_directoryTable.GetLatestOffset(parentDirTableOffset, dir))
-			g_directoryTable.GetEntryInformation(parentEntryInfo, parentDirTableOffset);
+		if (dirTable.GetLatestOffset(parentDirTableOffset, dir))
+			dirTable.GetEntryInformation(parentEntryInfo, parentDirTableOffset);
 		if (parentEntryInfo.attributes == 0)
 		{
 			IoStatusBlock->Status = STATUS_OBJECT_PATH_NOT_FOUND;
@@ -1481,7 +1482,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			return STATUS_OBJECT_PATH_NOT_FOUND;
 		}
 
-		if (CreateDisposition == FILE_CREATE && g_directoryTable.ContainsFile(hash.open, dir, fileNameKey))
+		if (CreateDisposition == FILE_CREATE && dirTable.ContainsFile(hash.open, dir, fileNameKey))
 		{
 			IoStatusBlock->Information = FILE_EXISTS;
 			IoStatusBlock->Status = STATUS_OBJECT_NAME_COLLISION;
@@ -1510,7 +1511,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		UBA_ASSERT(IsValidEntry(dirTableOffset));
 		DirectoryTable::EntryInformation entryInfo;
-		g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+		dirTable.GetEntryInformation(entryInfo, dirTableOffset);
 
 		// File/directory has been deleted
 		if (entryInfo.attributes == 0)
@@ -1573,16 +1574,16 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
 			DirHash hash(fileNameLower);
 			UBA_ASSERT(!isDeleteOnClose);
-			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
-			auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = insres.first->second;
 			if (insres.second)
 			{
-				auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
+				auto existsResult = dirTable.EntryExistsNoLock(hash.key, fileNameLower);
 				if (existsResult != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
 			}
-			g_directoryTable.PopulateDirectory(hash.open, dir);
+			dirTable.PopulateDirectory(hash.open, dir);
 
 			auto listHandle = new ListDirectoryHandle{ hash.key, dir };
 			listHandle->dirTableOffset = dirTableOffset;
@@ -2651,7 +2652,7 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 
 				StringBuffer<> buffer;
 
-				g_directoryTable.GetFinalPath(buffer, fixedPath.data);
+				g_directoryTable->GetFinalPath(buffer, fixedPath.data);
 				VirtualizePath(buffer);
 
 				// Remote machines will just use the native exe dir drive information

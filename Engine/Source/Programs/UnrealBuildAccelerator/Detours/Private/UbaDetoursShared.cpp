@@ -30,7 +30,6 @@ namespace uba
 	VARIABLE_MEM(StringBuffer<128>, g_systemRoot);
 	VARIABLE_MEM(StringBuffer<256>, g_systemTemp);
 	VARIABLE_MEM(MemoryBlock, g_memoryBlock);
-	VARIABLE_MEM(DirectoryTable, g_directoryTable);
 	VARIABLE_MEM(MappedFileTable, g_mappedFileTable);
 	VARIABLE_MEM(ReaderWriterLock, g_consoleStringCs);
 	VARIABLE_MEM(ReaderWriterLock, g_vfsLock);
@@ -41,6 +40,7 @@ namespace uba
 	VARIABLE_MEM(Futex, g_debugLogMutex);
 	#endif
 
+	DirectoryTable* g_directoryTable;
 	bool g_conEnabled[2];
 	u32 g_rulesIndex;
 	ApplicationRules* g_rules;
@@ -68,7 +68,6 @@ namespace uba
 	void* g_kernelStatsStorage()            { return g_kernelStatsMem.data; }
 	void* g_communicationLockStorage()      { return g_communicationLockMem.data; }
 	void* g_memoryBlockStorage()            { return g_memoryBlockMem.data; }
-	void* g_directoryTableStorage()         { return g_directoryTableMem.data; }
 	void* g_mappedFileTableStorage()        { return g_mappedFileTableMem.data; }
 	void* g_trackInputsLockStorage()        { return g_trackInputsLockMem.data; }
 	void* g_vfsLockStorage()                { return g_vfsLockMem.data; }
@@ -103,7 +102,6 @@ namespace uba
 
 		u64 reserveSizeMb = IsWindows ? 256 : 1024; // The sync primitives on linux/macos is much bigger
 		g_memoryBlockMem.Create(TC("GlobalDetour"), reserveSizeMb * 1024 * 1024);
-		g_directoryTableMem.Create(g_memoryBlock);
 		g_mappedFileTableMem.Create(g_memoryBlock);
 		g_consoleStringCsMem.Create();
 		g_vfsLockMem.Create();

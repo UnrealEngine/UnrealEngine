@@ -862,8 +862,8 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 
 int DetourDetachFunctions()
 {
-	if (g_directoryTable.m_memory)
-		True_UnmapViewOfFile(g_directoryTable.m_memory);
+	if (g_directoryTable->m_memory)
+		True_UnmapViewOfFile(g_directoryTable->m_memory);
 
 	if (g_mappedFileTable.m_mem)
 		True_UnmapViewOfFile(g_mappedFileTable.m_mem);
@@ -1233,11 +1233,12 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		(void)ptr;
 	}
 
+	g_directoryTable = new DirectoryTable(g_memoryBlock);
 	TimerScope ts2(g_stats.dirTable);
 	u8* directoryTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
 	u8* overlayTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
-	g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
-	g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
+	g_directoryTable->Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+	g_directoryTable->InitOverlay(overlayTableMem, directoryTableSize.overlay);
 	ts2.Leave();
 
 	if (permanentFilesHandle.IsValid())
@@ -1384,15 +1385,16 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
-			const u8* overlayMemory = g_directoryTable.m_overlayMemory;
-			g_directoryTable.DeinitOverlay();
-			g_directoryTable.m_overlayMemory = overlayMemory;
+			auto& dirTable = *g_directoryTable;
+			const u8* overlayMemory = dirTable.m_overlayMemory;
+			dirTable.DeinitOverlay();
+			dirTable.m_overlayMemory = overlayMemory;
 
 			if (u32 overlaySize = directoryTableSize.overlay)
 			{
 				directoryTableSize.overlay = 0; // Want to just parse normal directory first
-				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMemory, overlaySize);
+				dirTable.ParseDirectoryTableNoLock(directoryTableSize);
+				dirTable.InitOverlay(overlayMemory, overlaySize);
 			}
 		}
 

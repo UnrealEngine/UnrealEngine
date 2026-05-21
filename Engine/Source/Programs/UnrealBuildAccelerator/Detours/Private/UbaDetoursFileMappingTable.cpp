@@ -118,7 +118,7 @@ namespace uba
 			g_mappedFileTable.Parse(mappedFileTableSize);
 		else
 			g_mappedFileTable.ParseNoLock(mappedFileTableSize);
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 	}
 
 	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey)
@@ -131,7 +131,7 @@ namespace uba
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"RegisterFileForWrite", L"(%ls)", fileName.data);
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
 		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
 		auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
@@ -189,9 +189,9 @@ namespace uba
 			DEBUG_LOG_PIPE(L"ListDirectory", L"(%ls)", dirName);
 		}
 		if (lockDirTable)
-			g_directoryTable.ParseDirectoryTable(directoryTableSize);
+			g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		else
-			g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
+			g_directoryTable->ParseDirectoryTableNoLock(directoryTableSize);
 		return tableOffset != InvalidTableOffset;
 	}
 
@@ -205,7 +205,7 @@ namespace uba
 			checkIfDir = true;
 
 		CHECK_PATH(entryNameForKey);
-		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &out);
+		DirectoryTable::Exists exists = g_directoryTable->EntryExists(entryNameKey, entryNameForKey, checkIfDir, &out);
 		if (exists == DirectoryTable::Exists_No)
 			return false;
 		if (exists == DirectoryTable::Exists_Yes)
@@ -221,6 +221,7 @@ namespace uba
 		}
 
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
+		auto& dirTable = *g_directoryTable;
 
 #if UBA_SUPPORT_SYMLINKS
 		// Symlinked parent: return false so caller falls through to GetRealPath. Host's
@@ -230,9 +231,9 @@ namespace uba
 			StringView parentView(entryNameForKey.data, dirNameLen);
 			// GetPath returns empty for "/sbin"-style parents; that maps to root's files map.
 			StringKey grandparentKey = ToStringKey(parentView.GetPath());
-			SCOPED_READ_LOCK(g_directoryTable.m_lookupLock, gpLookLock);
-			auto gpIt = g_directoryTable.m_lookup.find(grandparentKey);
-			if (gpIt != g_directoryTable.m_lookup.end())
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, gpLookLock);
+			auto gpIt = dirTable.m_lookup.find(grandparentKey);
+			if (gpIt != dirTable.m_lookup.end())
 			{
 				DirectoryTable::Directory& gpDir = gpIt->second;
 				gpLookLock.Leave();
@@ -240,7 +241,7 @@ namespace uba
 				auto pIt = gpDir.files.find(hash.key);
 				if (pIt != gpDir.files.end() && IsValidEntry(pIt->second))
 				{
-					BinaryReader reader = g_directoryTable.GetReader(pIt->second.internal);
+					BinaryReader reader = dirTable.GetReader(pIt->second.internal);
 					reader.SkipString();
 					if (IsSymlink(reader.ReadFileAttributes()))
 						return false;
@@ -252,18 +253,18 @@ namespace uba
 		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))
 			return false;
 
-		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-		auto dirFindIt = g_directoryTable.m_lookup.find(hash.key);
-		if (dirFindIt == g_directoryTable.m_lookup.end())
+		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
+		auto dirFindIt = dirTable.m_lookup.find(hash.key);
+		if (dirFindIt == dirTable.m_lookup.end())
 			return false;
 		auto& dir = dirFindIt->second;
 
 		if (checkIfDir)
 		{
-			g_directoryTable.GetLatestOffset(out, dir);
+			dirTable.GetLatestOffset(out, dir);
 			return true;
 		}
-		g_directoryTable.PopulateDirectory(hash.open, dir);
+		dirTable.PopulateDirectory(hash.open, dir);
 
 		SCOPED_READ_LOCK(dir.lock, lock);
 		auto findIt = dir.files.find(entryNameKey);
@@ -275,13 +276,14 @@ namespace uba
 
 	bool Rpc_GetEntryInformation(DirectoryTableEntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir, bool followSymlink, StringBufferBase* outResolvedPath, StringKey* outResolvedKey)
 	{
+		auto& dirTable = *g_directoryTable;
 #if !UBA_SUPPORT_SYMLINKS
 		DirTableOffset dirTableOffset;
 		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
 			return false;
 		out.dirTableOffset = dirTableOffset;
 
-		g_directoryTable.GetEntryInformation(out, dirTableOffset);
+		dirTable.GetEntryInformation(out, dirTableOffset);
 		if (outResolvedPath) outResolvedPath->Clear().Append(entryName);
 		if (outResolvedKey) *outResolvedKey = entryNameKey;
 		return out.attributes != 0;
@@ -303,7 +305,7 @@ namespace uba
 				if (realpathRetries-- == 0)
 					return false;
 				StringBuffer<MaxPath> raw;
-				if (!g_directoryTable.GetRealPath(raw, originalEntryName.data))
+				if (!dirTable.GetRealPath(raw, originalEntryName.data))
 					return false;
 				path.Clear();
 				FixPath(path, raw); // GetRealPath leaves `..` unresolved; normalize for the key
@@ -316,7 +318,7 @@ namespace uba
 				entryNameKey = ToStringKey(entryName);
 				continue;
 			}
-			g_directoryTable.GetEntryInformation(out, out.dirTableOffset);
+			dirTable.GetEntryInformation(out, out.dirTableOffset);
 			if (!IsSymlink(out.attributes) || !followSymlink)
 			{
 				if (outResolvedPath) outResolvedPath->Clear().Append(entryName);
@@ -331,7 +333,7 @@ namespace uba
 				workDir.Append(PathSeparator);
 
 			StringBuffer<MaxPath> symlinkContent;
-			UBA_FOR_ASSERT(bool gotContent =) g_directoryTable.GetEntrySymlink(symlinkContent, out.dirTableOffset);
+			UBA_FOR_ASSERT(bool gotContent =) dirTable.GetEntrySymlink(symlinkContent, out.dirTableOffset);
 			UBA_ASSERT(gotContent);
 			UBA_FOR_ASSERT(bool fixed =) FixPath(path.Clear(), symlinkContent, workDir);
 			UBA_ASSERT(fixed);
@@ -396,7 +398,7 @@ namespace uba
 			pcs.Leave();
 			DEBUG_LOG_PIPE(L"CloseFile", L"(%ls%ls%ls)", handleName, (newName && *newName) ? L" -> " : L"", (newName && *newName) ? newName : L"");
 		}
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 	}
 
 	// Returns true if done (no overflow)
@@ -497,7 +499,7 @@ namespace uba
 
 		pcs.Leave();
 
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.Parse(fileMappingTableSize);
 	}
 
