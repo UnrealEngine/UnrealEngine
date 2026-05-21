@@ -67,6 +67,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsWavePermute : 1;
 	uint32 MinimumWaveSize : 8;
 	uint32 MaximumWaveSize : 8;
+	uint32 ThreadGroupSizeMode : 1; // Used by some shaders to set platform specific thread group sizes
 	uint32 bSupportsIntrinsicWaveOnce : 1;
 	uint32 bSupportsConservativeRasterization : 1;
 	uint32 bStripNaniteVertexShaders : 1;
@@ -490,6 +491,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaximumWaveSize;
+	}
+
+	static inline const uint32 GetThreadGroupSizeMode(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].ThreadGroupSizeMode;
 	}
 
 	static inline const bool GetSupportsTemporalHistoryUpscale(const FStaticShaderPlatform Platform)

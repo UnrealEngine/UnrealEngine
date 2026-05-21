@@ -377,17 +377,33 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		return EShaderPermutationPrecacheRequest::Precached;
 	}
 
-	static int32 GetGroupSize() 
+	static FIntPoint GetGroupSize(const FPermutationDomain& PermutationVector, EShaderPlatform ShaderPlatform) 
 	{
 		// Sanity check
 		static_assert(8 == SUBSTRATE_TILE_SIZE);
-		return 8;
+
+		if (PermutationVector.Get<FOverflow>())
+		{
+			return SUBSTRATE_TILE_SIZE;
+		}
+
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		case 1:
+			return FIntPoint(16, 8);
+		case 0:
+		default:
+			return FIntPoint(8, 8);
+		}
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FIntPoint GroupSize = GetGroupSize(PermutationVector, Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 };
@@ -540,13 +556,15 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			}
 			else
 			{
+				const FIntPoint GroupSize = FScreenSpaceShortRangeAOCS::GetGroupSize(PermutationVector, View.GetShaderPlatform());
+
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ShortRange%s_ScreenSpace%s(Rays=%u, Steps=%u, DownsampleFactor:%d, BentNormal:%d)", bShortRangeGI ? TEXT("GI") : TEXT("AO"), (bHorizonSearch ? (bVisibilityBitmask ? TEXT("_VisibilityBitmask") : TEXT("_HorizonSearch")) : TEXT("_StochasticHemisphere")), bHorizonSearch ? (uint32)PassParameters->SliceCount : NumPixelRays, bHorizonSearch ? (bShortRangeGI ? (uint32)PassParameters->StepsPerSliceForGI : (uint32)PassParameters->StepsPerSliceForAO) : 4, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(ShortRangeAOViewSize, FScreenSpaceShortRangeAOCS::GetGroupSize()));
+					FComputeShaderUtils::GetGroupCount(ShortRangeAOViewSize, GroupSize));
 			}
 		};
 

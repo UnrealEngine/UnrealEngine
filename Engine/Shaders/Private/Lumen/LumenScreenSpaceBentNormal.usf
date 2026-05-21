@@ -640,7 +640,7 @@ Texture2D<UNORM float3> DownsampledWorldNormal;
 uint2 ShortRangeAOViewMin;
 uint2 ShortRangeAOViewSize;
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void ScreenSpaceShortRangeAOCS(
 	uint2 GroupId : SV_GroupID,
 	uint2 DispatchThreadId : SV_DispatchThreadID,

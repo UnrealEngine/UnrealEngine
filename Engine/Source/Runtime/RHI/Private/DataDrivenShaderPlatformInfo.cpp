@@ -260,6 +260,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWavePermute);
 	GET_SECTION_INT_HELPER(MinimumWaveSize);
 	GET_SECTION_INT_HELPER(MaximumWaveSize);
+	GET_SECTION_INT_HELPER(ThreadGroupSizeMode);
 	GET_SECTION_BOOL_HELPER(bRequiresExplicit128bitRT);
 	GET_SECTION_BOOL_HELPER(bSupportsGen5TemporalAA);
 	GET_SECTION_BOOL_HELPER(bTargetsTiledGPU);
@@ -575,6 +576,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				// Settings that need to match the runtime
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSpecializationConstants);
 				PREVIEW_USE_RUNTIME_VALUE(MaxMeshShaderThreadGroupSize);
+				PREVIEW_USE_RUNTIME_VALUE(ThreadGroupSizeMode);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSceneDataCompressedTransforms);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsVertexShaderSRVs);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsVertexShaderUAVs);
