@@ -1999,13 +1999,9 @@ void UModelStreamableData::PostLoad()
 
 	if (StreamingData)
 	{
-		const FString OutermostName = GetOutermost()->GetName();
-		FString PackageFilename = FPackageName::LongPackageNameToFilename(OutermostName);
-		FPaths::MakeStandardFilename(PackageFilename);
-		StreamingData->FullFilePath = PackageFilename;
+		StreamingData->FullFilePath = GetOutermost()->GetLoadedPath().GetLocalBaseFilenameWithPath();
 	}
 }
-
 
 void UCustomizableObjectPrivate::PostLoad()
 {
