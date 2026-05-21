@@ -315,7 +315,17 @@ public:
 		BatchAddElementToEntities(InOutEntityHandles, T::StaticStruct(), OutAddedElements);
 	}
 
+	/**
+	 * Copy-adds the i-th element of FragmentPayload to InEntityHandles[i]. FragmentPayload.Num() must
+	 * equal InEntityHandles.Num() and the payload's script struct determines the element type added.
+	 */
 	void BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, const FStructArrayView& FragmentPayload);
+	/**
+	 * Move-adds the i-th element of FragmentPayload to InEntityHandles[i] - prefer this overload when
+	 * the caller owns the payload and won't reuse it. FragmentPayload's elements are left in a
+	 * moved-from state. Same Num() and type rules as the const& overload.
+	 */
+	void BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, FStructArrayView&& FragmentPayload);
 	/**
 	 * Adds FragmentInstance (type and values) to each entity indicated by InEntityHandles
 	 */

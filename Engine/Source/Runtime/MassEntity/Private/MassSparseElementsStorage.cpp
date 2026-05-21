@@ -287,6 +287,20 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	}
 }
 
+void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, FStructArrayView&& FragmentPayload)
+{
+	checkf(InEntityHandles.Num() == FragmentPayload.Num(), TEXT("%hs: Payload size is expected to match number of entity handles"), __FUNCTION__);
+	const UScriptStruct* ElementType = FragmentPayload.GetScriptStruct();
+	CA_ASSUME(ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
+
+	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
+	{
+		TypePool.AddMove(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
+	}
+}
+
 void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, const FConstStructView FragmentInstance)
 {
 	check(FragmentInstance.IsValid());
