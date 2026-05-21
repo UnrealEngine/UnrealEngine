@@ -889,7 +889,7 @@ public:
 
 	bool HasPendingStreaming() const
 	{
-		return ReadRequests.Num() > 0;
+		return bHasPendingStreaming;
 	}
 
 	inline bool CanUse16BitObjectIndices() const
@@ -947,6 +947,7 @@ public:
 	FReadBuffer BrickUploadDataBuffer;
 
 	TArray<FDistanceFieldReadRequest> ReadRequests;
+	bool bHasPendingStreaming = false;
 
 	/** Stores the primitive and instance index of every entry in the object buffer. */
 	TArray<FPrimitiveAndInstance> PrimitiveInstanceMapping;
