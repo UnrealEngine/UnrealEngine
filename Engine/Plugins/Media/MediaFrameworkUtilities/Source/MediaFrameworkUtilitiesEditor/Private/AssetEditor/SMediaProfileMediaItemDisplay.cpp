@@ -93,15 +93,20 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 	}
 
 	UMediaProfilePlaybackManager* PlaybackManager = MediaProfile->GetPlaybackManager();
-
+	UMediaTexture* MediaTexture = PlaybackManager->GetSourceMediaTextureFromIndex(MediaItemIndex);
+	
 	// Setup the tile visibility provider before opening the media source so that first video frame has correct tile selection. 
-	if (UMediaTexture* PreOpenTexture = PlaybackManager->GetSourceMediaTextureFromIndex(MediaItemIndex))
+	if (MediaTexture)
 	{
-		SetupTileVisibilityProvider(PreOpenTexture);
+		SetupTileVisibilityProvider(MediaTexture);
 	}
 
-	// Open the media source, registering the media profile editor as a consumer
-	UMediaTexture* MediaTexture = PlaybackManager->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
+	// Only attempt to open the media source if it is closed. If it needs a full refresh (e.g. from a property change) the root media profile editor will handle it
+	if (!PlaybackManager->IsSourceOpenFromIndex(MediaItemIndex))
+	{
+		// Open the media source, registering the media profile editor as a consumer
+		PlaybackManager->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
+	}
 
 	if (!MediaTexture)
 	{

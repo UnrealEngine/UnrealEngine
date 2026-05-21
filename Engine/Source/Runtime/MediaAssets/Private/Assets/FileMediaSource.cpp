@@ -52,11 +52,19 @@ void UFileMediaSource::SetFilePath(const FString& Path)
 #if WITH_EDITOR
 void UFileMediaSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
+	// Update the full path before resuming the PostEditChangeProperty pipeline in case something else needs to consume the full path
+	// as part of the property update
+	bool bGenerateThumbnail = false;
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UFileMediaSource, FilePath))
 	{
 		ClearResolvedFullPath();
+		bGenerateThumbnail = true;
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (bGenerateThumbnail)
+	{
 		GenerateThumbnail();
 	}
 }
