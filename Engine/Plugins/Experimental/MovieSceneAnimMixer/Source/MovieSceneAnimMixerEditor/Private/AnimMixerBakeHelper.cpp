@@ -131,15 +131,15 @@ bool ExportMixerToAnimSequence(
 		}
 	}
 
-	// Check whether any frame carries mixer-evaluated root motion we'll composite
-	// onto the root bone. We'll use this to flip bEnableRootMotion on the asset so
-	// tracks that reference it automatically extract the motion.
+	// Flip bEnableRootMotion when the mixer produced motion. Anim-space ignores any
+	// component-level transform on the binding so we don't claim root motion that was
+	// really the actor moving.
 	bool bHasRootMotion = false;
 	if (!Filter.bSkipRootMotionConversion)
 	{
 		for (const FBakeResult& Result : BakeResults)
 		{
-			if (Result.IsValid() && !Result.RootMotionTransform.Equals(FTransform::Identity))
+			if (Result.IsValid() && !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
 			{
 				bHasRootMotion = true;
 				break;
@@ -205,13 +205,14 @@ bool ExportMixerToAnimSequence(
 						LocalTransform = RefSkeleton.GetRawRefBonePose()[BoneIdx];
 					}
 
-					// Composite mixed root motion onto the root bone so the exported AnimSequence is self-contained.
+					// Composite anim-space root motion onto bone 0. World-space would fold in
+					// the binding's component transform and double-apply on playback.
 					if (BoneIdx == 0
 						&& !Filter.bSkipRootMotionConversion
 						&& Result.IsValid()
-						&& !Result.RootMotionTransform.Equals(FTransform::Identity))
+						&& !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
 					{
-						LocalTransform = LocalTransform * Result.RootMotionTransform;
+						LocalTransform = LocalTransform * Result.AnimationSpaceRootMotion;
 					}
 
 					PosKeys.Add(FVector3f(LocalTransform.GetTranslation()));
