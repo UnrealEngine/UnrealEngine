@@ -775,7 +775,21 @@ TSharedPtr<FEditorViewportClient> FMetaHumanPerformanceEditorToolkit::CreateEdit
 	// Setting the components as attributes allows them to be changed without the need to be reset in the client
 	PerformanceViewportClient->SetRigComponent(TAttribute<USkeletalMeshComponent*>::CreateLambda([this]
 	{
-		return GetFaceSkeletalMeshComponent(); // JGC Check this
+		// The mesh return from this function goes into some quite complex logic for the A/B split
+		// window to, amongst other things, set its visibility to different scene capture components.
+		// These operations are introducing rendering artifacts when applied to a MetaHuman visualization
+		// object used in body tracking. When body tracking is enabled A/B is not really relevant, although
+		// its not disabled. Returning nothing prevents artefacts and does no harm since BPs are not
+		// part of A/B split anyway.
+		if (Performance->bBodyTracking)
+		{
+			USkeletalMeshComponent* NullSkeletalMeshComponent = nullptr;
+			return NullSkeletalMeshComponent;
+		}
+		else
+		{
+			return GetFaceSkeletalMeshComponent();
+		}
 	}));
 
 	PerformanceViewportClient->SetFootageComponent(TAttribute<UMetaHumanFootageComponent*>::CreateLambda([this]
