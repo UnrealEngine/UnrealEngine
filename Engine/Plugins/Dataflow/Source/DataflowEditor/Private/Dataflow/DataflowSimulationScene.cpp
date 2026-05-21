@@ -405,15 +405,6 @@ void FDataflowSimulationScene::CreateSimulationScene()
 				AddSceneObject(ActorComponent, false);
 			});
 			AddSceneObject(PreviewActor, false);
-
-			// Notify a freshly spawned preview actor (the simulation Blueprint) of the current simulation enabled state
-			if (PreviewWorld)
-			{
-				if (const UDataflowSimulationManager* const SimulationManager = PreviewWorld->GetSubsystem<UDataflowSimulationManager>())
-				{
-					SimulationManager->NotifyActorOfCurrentSimulationEnabled(PreviewActor);
-				}
-			}
 		}
 		AddSceneObject(RootSceneActor, false);
 
@@ -971,7 +962,6 @@ void UDataflowSimulationSceneDescription::UpdateBlueprintVariables(UBlueprint* B
 	BlueprintVariables.Reset();
 	if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Blueprint ? Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass) : nullptr)
 	{
-		const UObject* const ClassDefaultObject = BlueprintGeneratedClass->GetDefaultObject();
 		for (const FBPVariableDescription& BPVariableDescription : Blueprint->NewVariables)
 		{
 			if (BPVariableDescription.HasMetaData("BlueprintPrivate") &&
@@ -984,11 +974,6 @@ void UDataflowSimulationSceneDescription::UpdateBlueprintVariables(UBlueprint* B
 			{
 				const FName VarGuidAsName(BPVariableDescription.VarGuid.ToString());  // VarGuid instead of the VarName, because the variable name can change and FInstancedPropertyBag::SanitizePropertyName
 				BlueprintVariables.AddProperty(VarGuidAsName, Property);
-				// Seed the bag with the blueprint class default
-				if (ClassDefaultObject)
-				{
-					BlueprintVariables.SetValue(VarGuidAsName, Property, ClassDefaultObject);
-				}
 			}
 		}
 	}
