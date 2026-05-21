@@ -5,7 +5,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 
 // @todo: remove this include and move common data into a separate header
@@ -15,7 +15,7 @@
 
 namespace UE::UAF
 {
-struct FUAFStrafeWarpingData;
+struct FUAFStrafeWarpingNodeDesc;
 
 USTRUCT()
 struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
@@ -71,11 +71,11 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 	// Internal orientation warping angle
 	float OrientationAngleForPoseWarpRad = 0.f;
 
-	const FUAFStrafeWarpingData* SharedData = nullptr;
+	const FUAFStrafeWarpingNodeDesc* SharedData = nullptr;
 };
 
 USTRUCT(DisplayName = "Strafe Warping")
-struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
+struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
@@ -166,7 +166,7 @@ struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
 // This node modifies an animation pose to orientate towards a desired move direction 
 struct FUAFStrafeWarpingNode : FUAFModifierAnimNode
 {
-	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingData& InData);
+	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingNodeDesc& InData);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 

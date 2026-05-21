@@ -6,7 +6,7 @@
 #include "IUAFLayerNode.h"
 #include "UAFLayeringCommonTypes.h"
 #include "UAFLayerNodeDesc.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
@@ -38,7 +38,7 @@ namespace UE::UAF::Layering
 		
 		// The anim node desc representing the content of this layer 
 		UPROPERTY(EditAnywhere, Category = Layering)
-		TInstancedStruct<FUAFAnimNodeData> ContentNodeDesc;
+		TInstancedStruct<FUAFAnimNodeDesc> ContentNodeDesc;
 		
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
@@ -72,10 +72,10 @@ namespace UE::UAF::Layering
 	};
 	
 	// A layer node that performs a simple two-way blend between its child nodes output and the topmost entry on the eval stack
-	class FUAFBlendLayerAnimNode : public FUAFLayerAnimNode
+	class FUAFBlendLayerNode : public FUAFLayerAnimNode
 	{
 	public:
-		UE_API FUAFBlendLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
+		UE_API FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
@@ -84,10 +84,10 @@ namespace UE::UAF::Layering
 	};
 	
 	// A layer node that performs a per value blend between its child nodes output and the topmost entry on the eval stack
-	class FUAFBlendPerValueLayerAnimNode : public FUAFLayerAnimNode
+	class FUAFBlendPerValueLayerNode : public FUAFLayerAnimNode
 	{
 	public:
-		UE_API FUAFBlendPerValueLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
+		UE_API FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
@@ -96,10 +96,10 @@ namespace UE::UAF::Layering
 	};
 	
 	// A layer node that applies the output of its child node as an additive to the topmost entry on the eval stack  
-	class FUAFAdditiveLayerAnimNode : public FUAFLayerAnimNode
+	class FUAFAdditiveLayerNode : public FUAFLayerAnimNode
 	{
 	public:
-		UE_API FUAFAdditiveLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
+		UE_API FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
@@ -109,10 +109,10 @@ namespace UE::UAF::Layering
 	
 	// A layer node that caches its child nodes output and does not blend it together with previous inputs 
 	// TODO: Caching not implemented yet, so it just pops the topmost entry of the eval stack 
-	class FUAFCacheOnlyLayerAnimNode : public FUAFLayerAnimNode
+	class FUAFCacheOnlyLayerNode : public FUAFLayerAnimNode
 	{
 	public:
-		UE_API FUAFCacheOnlyLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
+		UE_API FUAFCacheOnlyLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
 	
 	private:
 		FUAFCachePoseAnimOp CacheAnimOp;

@@ -9,8 +9,7 @@
 #include "AssetThumbnail.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
-#include "UAFAnimNodeDataFactory.h"
-#include "UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeDescFactory.h"
 #include "UAFLayeringUtils.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
@@ -21,7 +20,7 @@
 #include "Traits/BlendStackTrait.h"
 #include "Traits/LayerAssetDataTraitData.h"
 #include "UAF/UAFAssetFactory.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
@@ -81,7 +80,7 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
-bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData)
+bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData)
 {
 	if (!AnimNodeAssetData.IsValid() && LayerAsset)
 	{
@@ -206,7 +205,7 @@ void FUAFLayerAssetProvider::PostSerialize(const FArchive& Ar)
 			}
 			else if (AnimNodeAssetData.IsValid())
 			{
-				if (const UE::UAF::IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeAssetData->GetInterface<UE::UAF::IUAFAnimNodeDataHasAsset>())
+				if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeAssetData->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
 				{
 					if (UObject* Asset = HasAsset->GetAsset())
 					{

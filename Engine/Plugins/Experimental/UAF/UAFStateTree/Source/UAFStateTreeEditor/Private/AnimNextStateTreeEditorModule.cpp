@@ -29,7 +29,7 @@
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorWorkspaceTabHost.h"
 #include "UAFStateTreeEditorSchema.h"
-#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 #include "AnimNode/UAFStateTreeNode.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
@@ -367,10 +367,10 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	StateTreeEditorModule.RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());
 	StateTreeEditorModule.RegisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass(), UUAFStateTreeEditorSchema::StaticClass());
 
-	StateTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFStateTreeNodeData, UAnimNextStateTree>(
+	StateTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFStateTreeNodeDesc, UAnimNextStateTree>(
 	[](UAnimNextStateTree* StateTree)
 		{
-			FUAFStateTreeNodeData StateTreeNode;
+			FUAFStateTreeNodeDesc StateTreeNode;
 			StateTreeNode.SetStateTree(StateTree);
 			return StateTreeNode;
 		});

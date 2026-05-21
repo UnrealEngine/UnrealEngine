@@ -6,7 +6,7 @@
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -43,7 +43,7 @@ struct FRigUnit_RunAnimNode_v2 : public FRigUnit_AnimNextBase
 
 	// The anim node to run
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
-	UE::UAF::FUAFAnimNodeDataEx AnimNode;
+	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
 	// The name of the attribute set to execute with, if 'None' will include everything
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))

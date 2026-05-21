@@ -5,7 +5,7 @@
 #include "AlphaBlend.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 
 #include "UAFLayeringCommonTypes.generated.h"

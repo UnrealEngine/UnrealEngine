@@ -7,12 +7,12 @@
 
 namespace UE::UAF
 {
-FUAFAnimNodePtr FUAFSteeringNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFSteeringNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFSteeringNode>(Context, *this);
 }
 
-FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeData& InData)
+FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
 	, Data(&InData)
 {
@@ -43,7 +43,7 @@ FString FUAFSteeringNode::GetDebugName() const
 
 UStruct* FUAFSteeringNode::GetDebugStruct() const
 {
-	return FUAFSteeringNodeData::StaticStruct();
+	return FUAFSteeringNodeDesc::StaticStruct();
 }
 #endif // UAF_TRACE_ENABLED
 

@@ -13,8 +13,8 @@
 #include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
 #include "Component/AnimNextComponent.h"
 #include "TraceServices/Model/Frames.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
-#include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "IAnimationProvider.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Misc/PackageName.h"
@@ -28,12 +28,12 @@ namespace UE::UAF::Editor
 
 FName FUAFAnimNodeTrackCreator::GetTargetTypeNameInternal() const
 {
-	return FUAFAnimNodeData::StaticStruct()->GetFName();
+	return FUAFAnimNodeDesc::StaticStruct()->GetFName();
 }
 
 FName FUAFTransitionTrackCreator::GetTargetTypeNameInternal() const
 {
-	return FUAFTransitionNodeData::StaticStruct()->GetFName();
+	return FUAFTransitionDesc::StaticStruct()->GetFName();
 }
 
 FText FUAFAnimNodeTrack::GetDisplayNameInternal() const

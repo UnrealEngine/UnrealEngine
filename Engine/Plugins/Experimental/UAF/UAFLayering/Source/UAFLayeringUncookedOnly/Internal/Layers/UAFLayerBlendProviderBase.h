@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "UAFLayeringCommonTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "Widgets/SNullWidget.h"
 #include "UAFLayerBlendProviderBase.generated.h"
 

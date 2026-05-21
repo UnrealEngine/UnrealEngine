@@ -3,7 +3,7 @@
 #include "UAFStateTreeNodeContext.h"
 #include "AnimNode/UAFStateTreeNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
-#include "UAF/AnimNodes/UAFSimpleTransition.h"
+#include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 
 namespace UE::UAF::StateTree
 {

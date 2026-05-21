@@ -631,7 +631,7 @@ void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 
 ///////////////////////////////////////////////////////////
 // FUAFStrafeWarpingNode
-FUAFStrafeWarpingNode::FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingData& Data)
+FUAFStrafeWarpingNode::FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingNodeDesc& Data)
 	: FUAFModifierAnimNode(Context)
 {
 	InitializeAs<FUAFStrafeWarpingNode>(Context);
@@ -666,11 +666,11 @@ FString FUAFStrafeWarpingNode::GetDebugName() const
 
 UStruct* FUAFStrafeWarpingNode::GetDebugStruct() const
 {
-	return FUAFStrafeWarpingData::StaticStruct();
+	return FUAFStrafeWarpingNodeDesc::StaticStruct();
 }
 #endif
 
-FUAFAnimNodePtr FUAFStrafeWarpingData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFStrafeWarpingNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFStrafeWarpingNode>(Context, *this);
 }

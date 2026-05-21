@@ -2,7 +2,7 @@
 
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 namespace UE::UAF
 {
@@ -21,7 +21,7 @@ namespace UE::UAF
 
 	UStruct* FUAFNullPoseNode::GetDebugStruct() const
 	{
-		return FUAFAnimNodeData::StaticStruct();
+		return FUAFAnimNodeDesc::StaticStruct();
 	}
 #endif
 }

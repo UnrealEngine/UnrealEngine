@@ -29,14 +29,14 @@ namespace UE::UAF::Layering
 		
 		// We copy the generated layers into the layer stack anim node to avoid accessing invalid memory e.g. if the layer stack is 
 		// recompiled while the anim node is still running 
-		return MakeAnimNode<FUAFLayerStackAnimNode>(Context, LayerStack->GeneratedLayers);
+		return MakeAnimNode<FUAFLayerStackNode>(Context, LayerStack->GeneratedLayers);
 	}
 
-	FUAFLayerStackAnimNode::FUAFLayerStackAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers)
+	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers)
 		: FUAFAnimNode(Context) 
 		, LayerConfig(InLayers)
 	{
-		InitializeAs<FUAFLayerStackAnimNode>(Context);
+		InitializeAs<FUAFLayerStackNode>(Context);
 		
 		if (LayerConfig.BaseNodeDesc.IsValid())
 		{
@@ -75,7 +75,7 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFLayerStackAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFLayerStackNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FUAFAnimNode::PreUpdate(GraphContext);
 		
@@ -122,19 +122,19 @@ namespace UE::UAF::Layering
 		}
 	}
 
-	void FUAFLayerStackAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	void FUAFLayerStackNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
-		FUAFLayerStackAnimNode* That = static_cast<FUAFLayerStackAnimNode*>(This);
+		FUAFLayerStackNode* That = static_cast<FUAFLayerStackNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFLayerConfig::StaticStruct(), &That->LayerConfig);
 	}
 
 #if UAF_TRACE_ENABLED	
-	FString FUAFLayerStackAnimNode::GetDebugName() const
+	FString FUAFLayerStackNode::GetDebugName() const
 	{
 		return TEXT("Layer Stack");
 	}
 
-	UStruct* FUAFLayerStackAnimNode::GetDebugStruct() const
+	UStruct* FUAFLayerStackNode::GetDebugStruct() const
 	{
 		return FUAFLayerStackAnimNodeDesc::StaticStruct();
 	}

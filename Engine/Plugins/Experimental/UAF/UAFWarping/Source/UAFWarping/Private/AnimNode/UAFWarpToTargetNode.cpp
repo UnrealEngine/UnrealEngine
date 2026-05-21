@@ -79,7 +79,7 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 
 ///////////////////////////////////////////////////////////
 // FUAFWarpToTargetNode
-FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetData& InData)
+FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
 {
 	InitializeAs<FUAFWarpToTargetNode>(Context);
@@ -111,11 +111,11 @@ FString FUAFWarpToTargetNode::GetDebugName() const
 
 UStruct* FUAFWarpToTargetNode::GetDebugStruct() const
 {
-	return FUAFWarpToTargetData::StaticStruct();
+	return FUAFWarpToTargetNodeDesc::StaticStruct();
 }
 #endif
 
-FUAFAnimNodePtr FUAFWarpToTargetData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFWarpToTargetNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFWarpToTargetNode>(Context, *this);
 }

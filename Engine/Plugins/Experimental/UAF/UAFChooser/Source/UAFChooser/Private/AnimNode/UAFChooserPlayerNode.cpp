@@ -13,7 +13,7 @@
 
 namespace UE::UAF::Chooser
 {
-FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency, const TInstancedStruct<FUAFTransitionDesc>* TransitionData)
 	: FUAFAnimNode(Context), BlendStack(Context)
 {
 	InitializeAs<FUAFChooserPlayerNode>(Context);
@@ -34,7 +34,7 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 #endif
 }
 
-FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc* InData)
 	: FUAFAnimNode(Context), BlendStack(Context)
 {
 	InitializeAs<FUAFChooserPlayerNode>(Context);
@@ -67,7 +67,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	}
 	else if (CurrentSelectionNodeData)
 	{
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = CurrentSelectionNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = CurrentSelectionNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			Settings.PlayingAsset = HasAsset->GetAsset();
 		}
@@ -198,14 +198,14 @@ FString FUAFChooserPlayerNode::GetDebugName() const
 	
 UStruct* FUAFChooserPlayerNode::GetDebugStruct() const
 {
-	return FUAFChooserPlayerNodeData::StaticStruct();
+	return FUAFChooserPlayerNodeDesc::StaticStruct();
 }
 #endif
 
 FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context,
     		TObjectPtr<const UUAFAnimChooserTable> Chooser,
     		EChooserEvaluationFrequency EvaluationFrequency,
-    		const TInstancedStruct<FUAFTransitionNodeData>* Transition)
+    		const TInstancedStruct<FUAFTransitionDesc>* Transition)
 {
 	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant )
 	{
@@ -263,24 +263,24 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 	return MakeAnimNode<FUAFChooserPlayerNode>(Context, Chooser, EvaluationFrequency, Transition);
 }
 
-FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFChooserPlayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return FUAFChooserPlayerNode::CreateInstance(Context, Chooser, EvaluationFrequency, &Transition);
 
 }
 
-void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
+void* FUAFChooserPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
 {
-	if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
+	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{
-		return static_cast<IUAFAnimNodeDataHasAsset*>(this);
+		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 	}
 	return nullptr;
 }
 
 UObject* FAnimNodeResult::ChooseObject(FChooserEvaluationContext& Context) const
 {
-	if (const FUAFAnimNodeData* NodeDataPtr = NodeData.Get().GetPtr())
+	if (const FUAFAnimNodeDesc* NodeDataPtr = NodeData.Get().GetPtr())
 	{
 		if (Context.Params.Num() >= 2)
 		{
@@ -290,7 +290,7 @@ UObject* FAnimNodeResult::ChooseObject(FChooserEvaluationContext& Context) const
 			}
 		}
 		
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeDataPtr->GetInterface<const IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeDataPtr->GetInterface<const IUAFAnimNodeDescHasAsset>())
 		{
 			return HasAsset->GetAsset();
 		}
@@ -313,7 +313,7 @@ FAnimNodeResult::EIteratorStatus FAnimNodeResult::IterateObjects(FChooserEvaluat
 	}
 	if (NodeData.IsValid())
 	{
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			return Callback.Execute(HasAsset->GetAsset());
 		}

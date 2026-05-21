@@ -222,7 +222,7 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	(void)Evaluator.GetOrCreateStack<FPoseHistoryEvaluationHelper>(POSE_HISTORY_STACK_NAME).Pop();
 }
 	
-FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData& InData)
+FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
 	, Data(&InData)
 {
@@ -280,7 +280,7 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	PostAnimOp.DeltaTime = GraphContext.GetDeltaTime();
 }
 
-FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFPoseHistoryNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFPoseHistoryNode>(Context, *this);
 }
@@ -294,7 +294,7 @@ FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateConte
 
 	UStruct* FUAFPoseHistoryNode::GetDebugStruct() const
 	{
-		return FUAFPoseHistoryNodeData::StaticStruct();
+		return FUAFPoseHistoryNodeDesc::StaticStruct();
 	}
 #endif	
 }

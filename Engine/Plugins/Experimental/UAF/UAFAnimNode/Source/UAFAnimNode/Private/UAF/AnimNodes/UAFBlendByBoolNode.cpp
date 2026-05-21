@@ -8,8 +8,8 @@
 
 namespace UE::UAF
 {
-FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeData* InData)
-	: FUAFBlendStack(Context)
+FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc* InData)
+	: FUAFBlendStackNode(Context)
 	, Data(InData)
 {
 	InitializeAs<FUAFBlendByBoolNode>(Context);
@@ -35,7 +35,7 @@ FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, co
 
 void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	FUAFBlendStack::PreUpdate(Context);
+	FUAFBlendStackNode::PreUpdate(Context);
 
 	bool bNewValue = Data->BoolValue.GetValue(Context.GetVariablesOwner());
 
@@ -73,13 +73,13 @@ FString FUAFBlendByBoolNode::GetDebugName() const
 
 UStruct* FUAFBlendByBoolNode::GetDebugStruct() const
 {
-	return FUAFBlendByBoolNodeData::StaticStruct();
+	return FUAFBlendByBoolNodeDesc::StaticStruct();
 }
 
 #endif
 
 
-FUAFAnimNodePtr FUAFBlendByBoolNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFBlendByBoolNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	if (EvaluationFrequency == EBlendByBoolEvaluationFrequency::OnCreate || !BoolValue.HasBinding())
 	{

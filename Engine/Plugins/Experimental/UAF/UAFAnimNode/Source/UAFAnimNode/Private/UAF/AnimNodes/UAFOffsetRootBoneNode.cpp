@@ -5,12 +5,12 @@
 namespace UE::UAF
 {
 
-FUAFAnimNodePtr FUAFOffsetRootBoneNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFOffsetRootBoneNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FUAFOffsetRootBoneNode>(Context, *this);
 }
 
-FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeData& InData)
+FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
 	, Data(&InData)
 {
@@ -37,7 +37,7 @@ FString FUAFOffsetRootBoneNode::GetDebugName() const
 
 UStruct* FUAFOffsetRootBoneNode::GetDebugStruct() const
 {
-	return FUAFOffsetRootBoneNodeData::StaticStruct();
+	return FUAFOffsetRootBoneNodeDesc::StaticStruct();
 }
 #endif // UAF_TRACE_ENABLED
 

@@ -8,7 +8,7 @@
 #include "IAnimNextEditorModule.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "IWorkspaceEditor.h"
-#include "UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeDescFactory.h"
 #include "UAFLayeringEditorMode.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "ObjectTrace.h"
 
 namespace UE::UAF
@@ -478,7 +478,7 @@ namespace UE::UAF
 
 	UStruct* FUAFAnimNode::GetDebugStruct() const
 	{
-		return FUAFAnimNodeData::StaticStruct();
+		return FUAFAnimNodeDesc::StaticStruct();
 	} 
 #endif
 }

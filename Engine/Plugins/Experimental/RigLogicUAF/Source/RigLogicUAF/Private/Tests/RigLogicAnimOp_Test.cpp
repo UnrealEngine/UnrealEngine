@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-#include "RigLogicAnimOp.h"
+#include "UAFRigLogicAnimOp.h"
 #include "Misc/AutomationTest.h"
 
 #include "Animation/AnimData/AttributeIdentifier.h"
@@ -603,7 +603,7 @@ namespace UE::UAF::Tests
 			return;
 		}
 
-		FRigLogicAnimOp Op;
+		FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -653,7 +653,7 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -765,7 +765,7 @@ bool FRigLogicAnimOp_Fixtures_AnimMapCurvesAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -804,7 +804,7 @@ bool FRigLogicAnimOp_Fixtures_BlendShapeCurvesAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -846,7 +846,7 @@ bool FRigLogicAnimOp_Fixtures_JointsAtZero::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -959,7 +959,7 @@ bool FRigLogicAnimOp_Fixtures_SingleControlAtRB1::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1014,7 +1014,7 @@ bool FRigLogicAnimOp_Fixtures_RawControlScalesLinearly::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& NeutralIn = TopBundle(*Fixture.Evaluator);
@@ -1169,7 +1169,7 @@ bool FRigLogicAnimOp_Fixtures_MultiControlPSDActivation::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1235,7 +1235,7 @@ bool FRigLogicAnimOp_Fixtures_ConditionalAtNonZeroInput::RunTest(const FString&)
 		return false;
 	}
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1306,7 +1306,7 @@ bool FRigLogicAnimOp_Config_LoadJointsFalseSkipsJoints::RunTest(const FString&)
 
 		OverrideRigLogicConfig(Fixture.DNA.Get(), ConfigMutator);
 
-		FRigLogicAnimOp Op;
+		FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -1392,7 +1392,7 @@ bool FRigLogicAnimOp_Config_LoadBlendShapesFalseSkipsMorphs::RunTest(const FStri
 		Cfg.LoadBlendShapes = false;
 	});
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1434,7 +1434,7 @@ bool FRigLogicAnimOp_Config_LoadAnimatedMapsFalseSkipsAnimMaps::RunTest(const FS
 		Cfg.LoadAnimatedMaps = false;
 	});
 
-	FRigLogicAnimOp Op;
+	FUAFRigLogicAnimOp Op;
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(Input, Fixture);
@@ -1480,7 +1480,7 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 	// clamping is happening.
 	auto MaBb = [&](float ControlValue) -> float
 	{
-		FRigLogicAnimOp Op;
+			FUAFRigLogicAnimOp Op;
 		PushIdentityPose(*Fixture.Evaluator);
 		FPoseValueBundle& Input = TopBundle(*Fixture.Evaluator);
 		SeedAllRawControlsZero(Input, Fixture);
@@ -1501,7 +1501,7 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 // =============================================================================
 // LOD switching - TODO
 //
-// FRigLogicAnimOp picks the LOD via Evaluator.GetCurrentLOD(); the test fixture
+// FUAFRigLogicAnimOp picks the LOD via Evaluator.GetCurrentLOD(); the test fixture
 // constructs the evaluator with LOD=0. A proper LOD test would parameterize the
 // LOD, drive an evaluation at LOD 1, confirm that joints {4, 5, 7} are not
 // written, and confirm that joint 0 still gets its full delta.

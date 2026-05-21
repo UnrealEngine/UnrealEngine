@@ -9,33 +9,33 @@
 #include "ChooserTypes.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
-#include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
-#include "UAF/AnimNodes/UAFBlendStack.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
 
 #include "UAFChooserPlayerNode.generated.h"
 
 namespace UE::UAF::Chooser
 {
 	
-struct FUAFChooserPlayerNodeData;
+struct FUAFChooserPlayerNodeDesc;
 	
 USTRUCT(BlueprintType)
 struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 {
 	GENERATED_BODY()
 
-	const FUAFAnimNodeData* AnimNodeData = nullptr;
+	const FUAFAnimNodeDesc* AnimNodeData = nullptr;
 };
 
 class FUAFChooserPlayerNode : public FUAFAnimNode
 {
 public:
-	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData = nullptr);
-	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData);
+	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionDesc>* TransitionData = nullptr);
+	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc* InData);
 
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	UAFCHOOSER_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
@@ -45,7 +45,7 @@ public:
 	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context,
 		TObjectPtr<const UUAFAnimChooserTable> Chooser,
 		EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate,
-		const TInstancedStruct<FUAFTransitionNodeData>* Transition = nullptr);
+		const TInstancedStruct<FUAFTransitionDesc>* Transition = nullptr);
 		
 #if UAF_TRACE_ENABLED
 	virtual FString GetDebugName() const override;
@@ -56,7 +56,7 @@ private:
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
 	// properties for determining if a new selection is actually new
-	const FUAFAnimNodeData* CurrentSelectionNodeData = nullptr;
+	const FUAFAnimNodeDesc* CurrentSelectionNodeData = nullptr;
 	const FUAFGraphFactoryAsset* CurrentSelectionAssetData = nullptr;
 	const UObject* CurrentSelectionObject = nullptr;
 	float CurrentStartTime = 0;
@@ -66,9 +66,9 @@ private:
 	float CachedCurrentTime = 0;
 	TObjectPtr<const UUAFAnimChooserTable> Chooser;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
-	TInstancedStruct<FUAFTransitionNodeData> Transition;
+	TInstancedStruct<FUAFTransitionDesc> Transition;
 
-	TUAFInlineAnimNode<FUAFBlendStack> BlendStack;
+	TUAFInlineAnimNode<FUAFBlendStackNode> BlendStack;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	TUAFAnimNodeInterfaceCache<IUAFAnimNodeTimeline> CachedTimelineInterface;
@@ -76,9 +76,9 @@ private:
 };
 
 USTRUCT(DisplayName="Chooser Player")
-struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
+struct FUAFChooserPlayerNodeDesc : public FUAFAnimNodeDesc
 #if CPP
-, public IUAFAnimNodeDataHasAsset
+, public IUAFAnimNodeDescHasAsset
 #endif
 {
 	GENERATED_BODY()
@@ -92,12 +92,12 @@ struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
 
 	// How to transition between animations
 	UPROPERTY(EditAnywhere, Category = "Chooser")
-	TInstancedStruct<FUAFTransitionNodeData> Transition;
+	TInstancedStruct<FUAFTransitionDesc> Transition;
 
 	virtual UObject* GetAsset() const override { return Chooser; }
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
+	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId) override;
 };
 
 USTRUCT()
@@ -106,7 +106,7 @@ struct FAnimNodeResult : public FObjectChooserBase
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (ExcludeBaseStruct))
-	FUAFAnimNodeDataEx NodeData;
+	FUAFAnimNodeDescEx NodeData;
 
 	// FObjectChooserBase interface
 	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
@@ -117,7 +117,7 @@ struct FAnimNodeResult : public FObjectChooserBase
 	{
 		if (NodeData.IsValid())
 		{
-			if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDataHasAsset>())
+			if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDescHasAsset>())
 			{
 				return HasAsset->GetAsset();
 			}

@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
 
 #include "UAFMirrorNode.generated.h"
@@ -19,9 +19,9 @@ namespace UE::UAF
 {
 	// Anim node shared data to mirror a pose (and related info)
 	USTRUCT(DisplayName = "Mirror")
-	struct FUAFMirrorNodeData : public FUAFModifierAnimNodeData
+	struct FUAFMirrorNodeDesc : public FUAFModifierAnimNodeDesc
 #if CPP
-	, public IUAFAnimNodeDataHasAsset
+	, public IUAFAnimNodeDescHasAsset
 #endif
 	{
 		GENERATED_BODY()
@@ -52,7 +52,7 @@ namespace UE::UAF
 		
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
 		
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
@@ -63,7 +63,7 @@ namespace UE::UAF
 	{
 	public:
 
-		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeData& InData);
+		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeDesc& InData);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -80,7 +80,7 @@ namespace UE::UAF
 		FUAFMirrorAnimOp MirrorAnimOp;
 		
 		// Instanced node data
-		const FUAFMirrorNodeData* Data = nullptr;
+		const FUAFMirrorNodeDesc* Data = nullptr;
 	};
 	
 } // namespace UE::UAF

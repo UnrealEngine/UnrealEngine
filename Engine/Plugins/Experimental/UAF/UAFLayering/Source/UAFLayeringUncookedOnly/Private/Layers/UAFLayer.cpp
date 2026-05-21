@@ -47,7 +47,7 @@ URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTra
 	return ContentOutputPin;
 }
 
-bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData)
+bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData)
 {
 	if (LayerContentProvider.IsValid())
 	{

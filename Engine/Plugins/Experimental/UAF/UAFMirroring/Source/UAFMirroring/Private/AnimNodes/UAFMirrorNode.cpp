@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNodes/UAFMirrorNode.h"
 
@@ -9,24 +9,24 @@
 namespace UE::UAF
 {
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	// FUAFMirrorNodeData
+	// FUAFMirrorNodeDesc
 
-	FUAFAnimNodePtr FUAFMirrorNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	FUAFAnimNodePtr FUAFMirrorNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		return MakeAnimNode<FUAFMirrorNode>(Context, *this);
 	}
 
-	void* FUAFMirrorNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
+	void* FUAFMirrorNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
 	{
-		if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
+		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 		{
-			return static_cast<IUAFAnimNodeDataHasAsset*>(this);
+			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 		}
 		
-		return FUAFModifierAnimNodeData::GetInterface(Id);
+		return FUAFModifierAnimNodeDesc::GetInterface(Id);
 	}
 
-	UObject* FUAFMirrorNodeData::GetAsset() const
+	UObject* FUAFMirrorNodeDesc::GetAsset() const
 	{
 		return MirrorDataTable; 
 	}
@@ -34,7 +34,7 @@ namespace UE::UAF
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// FUAFMirrorNode
 
-	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeData& InData)
+	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeDesc& InData)
 		: FUAFModifierAnimNode(GraphContext)
 		, Data(&InData)
 	{
@@ -98,7 +98,7 @@ namespace UE::UAF
 
 	UStruct* FUAFMirrorNode::GetDebugStruct() const
 	{
-		return FUAFMirrorNodeData::StaticStruct();
+		return FUAFMirrorNodeDesc::StaticStruct();
 	}
 #endif
 	

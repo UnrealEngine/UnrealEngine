@@ -9,20 +9,20 @@
 #include "StateTreeLinker.h"
 
 #include "UAF/UAFAssetData.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
-#include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
-#include "UAF/AnimNodes/UAFBlendStack.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
 
 #include "UAFStateTreeNode.generated.h"
 
 namespace UE::UAF::StateTree
 {
 	
-struct FUAFStateTreeNodeData;
+struct FUAFStateTreeNodeDesc;
 
 // Anim Node for playing a State tree
-class FUAFStateTreeNode : public FUAFBlendStack
+class FUAFStateTreeNode : public FUAFBlendStackNode
 {
 public:
 	FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UStateTree> StateTree);
@@ -30,7 +30,7 @@ public:
 	UAFSTATETREE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	UAFSTATETREE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
-	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionNodeData* TransitionBlend = nullptr);
+	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend = nullptr);
 
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
@@ -45,15 +45,15 @@ private:
 };
 
 USTRUCT(DisplayName = "State Tree")
-struct FUAFStateTreeNodeData : public FUAFAnimNodeData
+struct FUAFStateTreeNodeDesc : public FUAFAnimNodeDesc
 #if CPP
-, public IUAFAnimNodeDataHasAsset
+, public IUAFAnimNodeDescHasAsset
 #endif
 {
 	GENERATED_BODY()
 	
 	UAFSTATETREE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	UAFSTATETREE_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
+	UAFSTATETREE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
 
 	// HasAsset interface
 	virtual UObject* GetAsset() const override

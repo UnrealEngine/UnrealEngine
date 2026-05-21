@@ -5,7 +5,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 
 #include "UAFWarpToTargetNode.generated.h"
@@ -28,7 +28,7 @@ struct FUAFWarpToTargetPostAnimOp : public FUAFAnimOp
 };
 
 USTRUCT(DisplayName = "Warp To Target")
-struct FUAFWarpToTargetData : public FUAFModifierAnimNodeData
+struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
@@ -46,7 +46,7 @@ struct FUAFWarpToTargetData : public FUAFModifierAnimNodeData
 
 struct FUAFWarpToTargetNode : FUAFModifierAnimNode
 {
-	FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetData& InData);
+	FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetNodeDesc& InData);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -56,7 +56,7 @@ struct FUAFWarpToTargetNode : FUAFModifierAnimNode
 #endif
 private:
 	FUAFWarpToTargetPostAnimOp PostAnimOp;
-	const FUAFWarpToTargetData* Data = nullptr;
+	const FUAFWarpToTargetNodeDesc* Data = nullptr;
 };
 
 } // namespace UE::UAF

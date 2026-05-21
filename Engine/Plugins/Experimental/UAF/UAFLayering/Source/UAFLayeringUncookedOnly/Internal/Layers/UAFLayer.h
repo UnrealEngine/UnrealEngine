@@ -13,7 +13,7 @@
 
 namespace UE::UAF
 {
-	struct FUAFAnimNodeData;
+	struct FUAFAnimNodeDesc;
 }
 namespace UE::UAF::Layering
 {
@@ -43,7 +43,7 @@ public:
 	virtual URigVMPin* CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext);
 	
 	// Creates the anim node desc for this layer's content (e.g. the animation asset it plays).
-	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData);
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData);
 	
 	// Creates the full anim node desc for this layer, combining blend and content data.
 	virtual bool CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData);

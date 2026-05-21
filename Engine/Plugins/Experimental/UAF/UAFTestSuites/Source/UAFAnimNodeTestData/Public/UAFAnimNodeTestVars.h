@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/TrajectoryTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAFAnimNodeTestVars.generated.h"
 
@@ -104,11 +104,11 @@ enum class EUAFAnimNodeTestEnum : uint8
 };
 
 USTRUCT(DisplayName = "Test Anim Node", meta=(Hidden))
-struct FUAFTestAnimNodeData : public FUAFAnimNodeData
+struct FUAFTestAnimNodeData : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	// FUAFAnimNodeData impl
+	// FUAFAnimNodeDesc impl
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override { return nullptr; }
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")

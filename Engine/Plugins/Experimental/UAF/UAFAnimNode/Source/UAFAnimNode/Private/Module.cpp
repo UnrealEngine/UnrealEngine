@@ -9,7 +9,7 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
-#include "UAF/AnimNodes/UAFSequencePlayer.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 
 namespace UE::UAF::AnimNode
 {
@@ -23,14 +23,14 @@ public:
 			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 				{
 					UAnimSequence* Sequence = CastChecked<UAnimSequence>(Object);
-					return MakeAnimNode<FUAFSequencePlayer>(Context, Sequence);
+					return MakeAnimNode<FUAFSequencePlayerNode>(Context, Sequence);
 				});
 		
 		SequenceStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Animation::StaticStruct() ,
 			[](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
 				{
 					const FUAFGraphFactoryAsset_Animation& Animation = Struct.Get<FUAFGraphFactoryAsset_Animation>();
-					return MakeAnimNode<FUAFSequencePlayer>(Context, Animation.AnimationSequence, Animation.LoopMode);
+					return MakeAnimNode<FUAFSequencePlayerNode>(Context, Animation.AnimationSequence, Animation.LoopMode);
 				});
 	}
 

@@ -9,7 +9,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
-#include "UAF/AnimNodes/UAFSimpleTransition.h"
+#include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "ObjectTrace.h"
 
@@ -21,7 +21,7 @@ namespace UE::UAF::StateTree
 {
 	
 FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UStateTree> InStateTree)
-	: FUAFBlendStack(Context)
+	: FUAFBlendStackNode(Context)
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
 	
@@ -152,7 +152,7 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(Controller_Update_StateTree, FColor::Blue);
 
-	FUAFBlendStack::PreUpdate(Context);
+	FUAFBlendStackNode::PreUpdate(Context);
 
 	if (StateTree)
 	{
@@ -208,7 +208,7 @@ void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceColle
 	Collector.AddReferencedObject(That->StateTree);
 }
 
-void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionNodeData* TransitionBlend)
+void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend)
 {
 	FUAFAnimNodePtr TargetInstance = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(AssetData, Context);
 	TransitionTo(Context, TargetInstance,  TransitionBlend);
@@ -229,11 +229,11 @@ FString FUAFStateTreeNode::GetDebugName() const
 
 UStruct* FUAFStateTreeNode::GetDebugStruct() const
 {
-	return FUAFStateTreeNodeData::StaticStruct();
+	return FUAFStateTreeNodeDesc::StaticStruct();
 }
 #endif
 
-FUAFAnimNodePtr  FUAFStateTreeNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr  FUAFStateTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	if (StateTree && StateTree->StateTree)
 	{
@@ -245,11 +245,11 @@ FUAFAnimNodePtr  FUAFStateTreeNodeData::CreateInstance(FUAFAnimGraphUpdateContex
 	}
 }
 
-void* FUAFStateTreeNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
+void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
 {
-	if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
+	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{
-		return static_cast<IUAFAnimNodeDataHasAsset*>(this);
+		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 	}
 
 	return nullptr;

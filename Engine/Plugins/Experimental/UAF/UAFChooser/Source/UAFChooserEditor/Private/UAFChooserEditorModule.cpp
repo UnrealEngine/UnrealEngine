@@ -23,7 +23,7 @@
 
 #include "ChooserOutlinerItemDetails.h"
 #include "ToolMenus.h"
-#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
 
@@ -69,10 +69,10 @@ void FModule::StartupModule()
 	RegisterChooserAnimNodeWidgets();
 	RegisterVariableMenus();
 	
-	ChooserClassPath = FUAFAnimNodeDataFactory::RegisterAsset<Chooser::FUAFChooserPlayerNodeData, UUAFAnimChooserTable>(
+	ChooserClassPath = FUAFAnimNodeDataFactory::RegisterAsset<Chooser::FUAFChooserPlayerNodeDesc, UUAFAnimChooserTable>(
 		[](UUAFAnimChooserTable* Chooser)
 			{
-				Chooser::FUAFChooserPlayerNodeData ChooserPlayer;
+				Chooser::FUAFChooserPlayerNodeDesc ChooserPlayer;
 				ChooserPlayer.Chooser = Chooser;
 				return ChooserPlayer;
 			});

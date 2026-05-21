@@ -9,8 +9,8 @@
 
 namespace UE::UAF
 {
-	struct FUAFAnimNodeData;
-	struct FUAFModifierAnimNodeData;
+	struct FUAFAnimNodeDesc;
+	struct FUAFModifierAnimNodeDesc;
 
 	/**
 	 * FUAFModifierAnimNode
@@ -29,8 +29,8 @@ namespace UE::UAF
 		UE_API explicit FUAFModifierAnimNode(FUAFAnimGraphUpdateContext& Context);
 
 		// Initializes the modifier with the specified child
-		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeData& ModifierData);
-		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeData>& Child);
+		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData);
+		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child);
 		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child);
 
 		// Sets the modifier child

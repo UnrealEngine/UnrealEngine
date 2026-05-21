@@ -4,12 +4,12 @@
 
 namespace UE::UAF
 {
-	FUAFAnimNodePtr FUAFBlendLayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	FUAFAnimNodePtr FUAFBlendLayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		return MakeAnimNode<FUAFBlendLayerNode>(Context, this);
 	}
 
-	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeData> InData)
+	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeDesc> InData)
 		: FUAFAnimNode(Context)
 		, Data(InData)
 	{
@@ -59,7 +59,7 @@ namespace UE::UAF
 	
     UStruct* FUAFBlendLayerNode::GetDebugStruct() const
     {
-    	return FUAFBlendLayerNodeData::StaticStruct();
+    	return FUAFBlendLayerNodeDesc::StaticStruct();
     }
     
 #endif // UAF_TRACE_ENABLED

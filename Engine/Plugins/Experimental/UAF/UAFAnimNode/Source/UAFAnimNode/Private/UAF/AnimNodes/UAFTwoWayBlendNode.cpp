@@ -21,7 +21,7 @@ namespace UE::UAF
 		AddChild(nullptr);
 	}
 
-	FUAFAnimNodePtr FUAFTwoWayBlendNode::CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeData* ChildData) const
+	FUAFAnimNodePtr FUAFTwoWayBlendNode::CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* ChildData) const
 	{
 		if (ChildData)
 		{

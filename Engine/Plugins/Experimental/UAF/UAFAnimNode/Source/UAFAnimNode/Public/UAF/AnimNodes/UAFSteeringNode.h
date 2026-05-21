@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFSteeringAnimOp.h"
 #include "UAFSteeringNode.generated.h"
 
@@ -15,7 +15,7 @@ namespace UE::UAF
 {
 
 USTRUCT(DisplayName = "Steering")
-struct FUAFSteeringNodeData : public FUAFModifierAnimNodeData
+struct FUAFSteeringNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
@@ -62,7 +62,7 @@ struct FUAFSteeringNodeData : public FUAFModifierAnimNodeData
 class FUAFSteeringNode : public FUAFModifierAnimNode
 {
 public:
-	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeData& InData);
+	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -73,7 +73,7 @@ public:
 #endif
 
 protected:
-	const FUAFSteeringNodeData* Data;
+	const FUAFSteeringNodeDesc* Data;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	TUAFAnimNodeInterfaceCache<IUAFRootMotionProvider> CachedRootMotionProviderInterface;

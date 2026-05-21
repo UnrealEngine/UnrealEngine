@@ -6,14 +6,14 @@
 #include "HistoryCollectorTraitData.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 
 #include "UAFPoseHistoryNode.generated.h"
 
 namespace UE::UAF
 {
 	
-struct FUAFPoseHistoryNodeData;
+struct FUAFPoseHistoryNodeDesc;
 
 USTRUCT()
 struct FUAFHistoryCollectorPreAnimOp : public FUAFAnimOp
@@ -55,7 +55,7 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 
 struct FUAFPoseHistoryNode : public FUAFModifierAnimNode
 {
-	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData& InData);
+	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeDesc& InData);
 
 	// FUAFAnimNode impl
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -71,12 +71,12 @@ private:
 	FUAFHistoryCollectorPreAnimOp PreAnimOp;
 	FUAFHistoryCollectorPostAnimOp PostAnimOp;
 
-	const FUAFPoseHistoryNodeData* Data = nullptr;
+	const FUAFPoseHistoryNodeDesc* Data = nullptr;
 };
 
 
 USTRUCT(DisplayName = "Pose History")
-struct FUAFPoseHistoryNodeData : public FUAFModifierAnimNodeData
+struct FUAFPoseHistoryNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 

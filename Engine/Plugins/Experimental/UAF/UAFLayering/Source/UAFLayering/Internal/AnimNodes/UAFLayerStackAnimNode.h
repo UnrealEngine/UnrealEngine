@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 #include "UAFLayerStackAnimNode.generated.h"
 
@@ -25,7 +25,7 @@ namespace UE::UAF::Layering
 	
 		// Base layer
 		UPROPERTY(EditAnywhere, Category = Layering)
-		TInstancedStruct<FUAFAnimNodeData> BaseNodeDesc;
+		TInstancedStruct<FUAFAnimNodeDesc> BaseNodeDesc;
 		
 		// All additional layers and their content
 		UPROPERTY(EditAnywhere, Category = Layering)
@@ -39,7 +39,7 @@ namespace UE::UAF::Layering
 	};
 	
 	USTRUCT(DisplayName = "Layer Stack")
-	struct FUAFLayerStackAnimNodeDesc : public FUAFAnimNodeData
+	struct FUAFLayerStackAnimNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 		
@@ -62,7 +62,7 @@ namespace UE::UAF::Layering
 	// Layer Stack Anim Node Hierarchy
 	// The layer stack builds a flat hierarchy of child nodes that allows to control the lifecycle of each layer branch more easily
 	//
-	// FUAFLayerStackAnimNode
+	// FUAFLayerStackNode
 	// ├── [Child 0] Base
 	// ├── [Child 1] Layer 1
 	// │               └── Layer 1 Content Node
@@ -70,10 +70,10 @@ namespace UE::UAF::Layering
 	// │               └── Layer 2 Content Node
 	// └── [Child 3] Layer 3
 	//                 └── Layer 3 Content Node
-	class FUAFLayerStackAnimNode : public FUAFAnimNode
+	class FUAFLayerStackNode : public FUAFAnimNode
 	{
 	public:
-		UE_API FUAFLayerStackAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
+		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		

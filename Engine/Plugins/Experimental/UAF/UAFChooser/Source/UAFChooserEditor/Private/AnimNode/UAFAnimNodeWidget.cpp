@@ -11,8 +11,8 @@
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
-#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeWidget"
 
@@ -25,13 +25,13 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 {
 	Chooser::FAnimNodeResult*  AnimNodeResult = static_cast<FAnimNodeResult*>(Value);
 
-	const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr();
+	const FUAFAnimNodeDesc* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr();
 
 	UObject* Asset = nullptr;
 
 	if (AnimNodeData)
 	{
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			Asset = HasAsset->GetAsset();
 		}
@@ -66,9 +66,9 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			)
 		.ObjectPath_Lambda([AnimNodeResult]()
 			{
-				if (const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
+				if (const FUAFAnimNodeDesc* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
 				{
-					if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+					if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
 					{
 						if (UObject* Asset = HasAsset->GetAsset())
 						{
@@ -91,7 +91,7 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			}
 			else
 			{
-				AnimNodeResult->NodeData.SetBase(TInstancedStruct<FUAFAnimNodeData>());
+				AnimNodeResult->NodeData.SetBase(TInstancedStruct<FUAFAnimNodeDesc>());
 			}
 				
 			ValueChanged.ExecuteIfBound();

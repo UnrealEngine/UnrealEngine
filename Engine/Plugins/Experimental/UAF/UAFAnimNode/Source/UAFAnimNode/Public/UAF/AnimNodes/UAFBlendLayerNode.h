@@ -4,7 +4,7 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 
@@ -17,7 +17,7 @@ class UUAFBlendMask;
 namespace UE::UAF
 {
 	USTRUCT(DisplayName = "Blend Layer")
-	struct FUAFBlendLayerNodeData : public FUAFAnimNodeData
+	struct FUAFBlendLayerNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 
@@ -26,10 +26,10 @@ namespace UE::UAF
 		FBindableFloat LayerNodeWeight = 1.0f;
 
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx BaseNode;
+		FUAFAnimNodeDescEx BaseNode;
 
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx LayerNode;
+		FUAFAnimNodeDescEx LayerNode;
 		
 		UPROPERTY(EditAnywhere, Category = "NodeData")
 		FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
@@ -37,14 +37,14 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "NodeData")
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
-		// FUAFAnimNodeData impl
+		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 	
 	// BlendLayer Instance
 	struct FUAFBlendLayerNode : public FUAFAnimNode
 	{
-		UE_API explicit FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeData> InData);
+		UE_API explicit FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeDesc> InData);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -58,7 +58,7 @@ namespace UE::UAF
 	private:
 		static constexpr int32 BaseChildIndex = 0;
 	
-		const FUAFBlendLayerNodeData* Data = nullptr;
+		const FUAFBlendLayerNodeDesc* Data = nullptr;
 		
 		FUAFBlendTwoPerValueAnimOp AnimOp;
 	};

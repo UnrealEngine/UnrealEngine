@@ -5,10 +5,10 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 #include "BindableValue/UAFBindableTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "UAFTwoWayBlendNode.generated.h"
 
@@ -18,17 +18,17 @@ namespace UE::UAF
 {
 	// TwoWayBlend Anim Node blends between two anim nodes continuously based on a float
 	USTRUCT(DisplayName = "Two Way Blend")
-	struct FUAFTwoWayBlendDesc : public FUAFAnimNodeData
+	struct FUAFTwoWayBlendDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 
 		// Child Node to play when Alpha is 0.0
 		UPROPERTY(EditAnywhere, Category = "Node")
-		FUAFAnimNodeDataEx A;
+		FUAFAnimNodeDescEx A;
 		
 		// Child Node to play when Alpha is 1.0
 		UPROPERTY(EditAnywhere, Category = "Node")
-		FUAFAnimNodeDataEx B;
+		FUAFAnimNodeDescEx B;
 
 		// Weight to use to blend between A and B (0: A 1: B)
 		UPROPERTY(EditAnywhere, Category = "Node")
@@ -38,7 +38,7 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "Node")
 		bool bSyncPhase = true;
 
-		// FUAFAnimNodeData impl
+		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
@@ -76,7 +76,7 @@ namespace UE::UAF
 		static constexpr int32 ChildAIndex = 0;
 		static constexpr int32 ChildBIndex = 1;
 		
-		FUAFAnimNodePtr CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeData* ChildData) const;
+		FUAFAnimNodePtr CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* ChildData) const;
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 
 		FUAFBlendTwoAnimOp BlendAnimOp;

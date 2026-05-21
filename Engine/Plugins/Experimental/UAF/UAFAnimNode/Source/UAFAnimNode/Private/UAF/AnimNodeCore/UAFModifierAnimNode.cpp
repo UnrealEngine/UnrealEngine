@@ -2,8 +2,8 @@
 
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF
@@ -16,14 +16,14 @@ namespace UE::UAF
 		SetIsModifier(true);
 	}
 
-	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeData& ModifierData)
+	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData)
 	{
 		InitializeModifier(Context, ModifierData.Child);
 	}
 
-	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeData>& Child)
+	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child)
 	{
-		if (const FUAFAnimNodeData* ChildData = Child.GetPtr())
+		if (const FUAFAnimNodeDesc* ChildData = Child.GetPtr())
 		{
 			if (FUAFAnimNodePtr ChildInstance = ChildData->CreateInstance(Context))
 			{

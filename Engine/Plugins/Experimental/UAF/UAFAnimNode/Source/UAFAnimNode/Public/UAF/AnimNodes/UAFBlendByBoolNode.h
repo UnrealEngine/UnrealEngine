@@ -3,9 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "BindableValue/UAFBindableTypes.h"
-#include "UAF/AnimNodes/UAFBlendStack.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
 
 #include "UAFBlendByBoolNode.generated.h"
 
@@ -24,7 +24,7 @@ namespace UE::UAF
 
 	// BlendByBool Anim Node selects between two child nodes based on a bool
 	USTRUCT(DisplayName = "Blend By Bool")
-	struct FUAFBlendByBoolNodeData : public FUAFAnimNodeData
+	struct FUAFBlendByBoolNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 
@@ -41,24 +41,24 @@ namespace UE::UAF
 
 		// Child Node to instantiate if input bool is true
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx TrueNode;
+		FUAFAnimNodeDescEx TrueNode;
 
 		// Child Node to instantiate if input bool is false
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		FUAFAnimNodeDataEx FalseNode;
+		FUAFAnimNodeDescEx FalseNode;
 
-		// Transition and blend data for transitioning between child nodes
+		// Transition and blend description for transitioning between child nodes
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		TInstancedStruct<FUAFTransitionNodeData> Transition;
+		TInstancedStruct<FUAFTransitionDesc> Transition;
 
-		// FUAFAnimNodeData impl
+		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
 	// BlendByBool Instance
-	struct FUAFBlendByBoolNode : public FUAFBlendStack
+	struct FUAFBlendByBoolNode : public FUAFBlendStackNode
 	{
-		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeData* InData);
+		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc* InData);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -69,7 +69,7 @@ namespace UE::UAF
     #endif
 
 	private:
-		const FUAFBlendByBoolNodeData* Data = nullptr;
+		const FUAFBlendByBoolNodeDesc* Data = nullptr;
 		bool bCurrentValue = false;
 	};
 }

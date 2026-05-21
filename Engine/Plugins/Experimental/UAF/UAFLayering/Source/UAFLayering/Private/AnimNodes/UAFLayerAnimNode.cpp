@@ -17,12 +17,12 @@ namespace UE::UAF::Layering
 		{
 		case EUAFLayerBlendMode::Blend:
 			return (LayerProperties.BlendMask.HasBinding() || LayerProperties.BlendMask.GetConstantValue())
-				? MakeAnimNode<FUAFBlendPerValueLayerAnimNode>(Context, *this)
-				: MakeAnimNode<FUAFBlendLayerAnimNode>(Context, *this);
+				? MakeAnimNode<FUAFBlendPerValueLayerNode>(Context, *this)
+				: MakeAnimNode<FUAFBlendLayerNode>(Context, *this);
 		case EUAFLayerBlendMode::Additive:
-			return MakeAnimNode<FUAFAdditiveLayerAnimNode>(Context, *this);
+			return MakeAnimNode<FUAFAdditiveLayerNode>(Context, *this);
 		case EUAFLayerBlendMode::CacheOnly:
-			return MakeAnimNode<FUAFCacheOnlyLayerAnimNode>(Context, *this);
+			return MakeAnimNode<FUAFCacheOnlyLayerNode>(Context, *this);
 		case EUAFLayerBlendMode::MAX:
 		default:
 			ensureMsgf(false, TEXT("Failed to create a valid layer blend node - unknown blend mode provided"));
@@ -104,10 +104,10 @@ namespace UE::UAF::Layering
 	}
 #endif
 
-	FUAFBlendLayerAnimNode::FUAFBlendLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
+	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
 		: FUAFLayerAnimNode(Context, InLayerData)
 	{
-		InitializeAs<FUAFBlendLayerAnimNode>(Context);
+		InitializeAs<FUAFBlendLayerNode>(Context);
 
 		// If the layer content node was created successfully, add our animOp
 		if (HasChild())
@@ -116,7 +116,7 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFBlendLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFBlendLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FUAFLayerAnimNode::PostUpdate(GraphContext);
 		
@@ -125,16 +125,16 @@ namespace UE::UAF::Layering
 		BlendOp.SetInterpolationAlpha(LayerBlendInstanceData.EffectiveLayerWeight);
 	}
 
-	void FUAFBlendLayerAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	void FUAFBlendLayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
-		FUAFBlendLayerAnimNode* That = static_cast<FUAFBlendLayerAnimNode*>(This);
+		FUAFBlendLayerNode* That = static_cast<FUAFBlendLayerNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFBlendTwoAnimOp::StaticStruct(), &That->BlendOp);
 	}
 
-	FUAFBlendPerValueLayerAnimNode::FUAFBlendPerValueLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
+	FUAFBlendPerValueLayerNode::FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
 		: FUAFLayerAnimNode(Context, InLayerData)
 	{
-		InitializeAs<FUAFBlendPerValueLayerAnimNode>(Context);
+		InitializeAs<FUAFBlendPerValueLayerNode>(Context);
 
 		// If the layer content node was created successfully, add our animOp
 		if (HasChild())
@@ -143,7 +143,7 @@ namespace UE::UAF::Layering
 		}
 	}
 
-	void FUAFBlendPerValueLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFBlendPerValueLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FUAFLayerAnimNode::PostUpdate(GraphContext);
 		
@@ -154,16 +154,16 @@ namespace UE::UAF::Layering
 		BlendOp.SetBlendMask(BlendMask);
 	}
 
-	void FUAFBlendPerValueLayerAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	void FUAFBlendPerValueLayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
-		FUAFBlendPerValueLayerAnimNode* That = static_cast<FUAFBlendPerValueLayerAnimNode*>(This);
+		FUAFBlendPerValueLayerNode* That = static_cast<FUAFBlendPerValueLayerNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFBlendTwoPerValueAnimOp::StaticStruct(), &That->BlendOp);
 	}
 
-	FUAFAdditiveLayerAnimNode::FUAFAdditiveLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
+	FUAFAdditiveLayerNode::FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
 		: FUAFLayerAnimNode(Context, InLayerData)
 	{
-		InitializeAs<FUAFAdditiveLayerAnimNode>(Context);
+		InitializeAs<FUAFAdditiveLayerNode>(Context);
 		
 		// If the layer content node was created successfully, add our animOp
 		if (HasChild())
@@ -172,7 +172,7 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFAdditiveLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFAdditiveLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FUAFLayerAnimNode::PostUpdate(GraphContext);
 		
@@ -183,16 +183,16 @@ namespace UE::UAF::Layering
 		AdditiveOp.SetBlendMask(BlendMask);
 	}
 
-	void FUAFAdditiveLayerAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	void FUAFAdditiveLayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
-		FUAFAdditiveLayerAnimNode* That = static_cast<FUAFAdditiveLayerAnimNode*>(This);
+		FUAFAdditiveLayerNode* That = static_cast<FUAFAdditiveLayerNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFApplyAdditiveAnimOp::StaticStruct(), &That->AdditiveOp);
 	}
 
-	FUAFCacheOnlyLayerAnimNode::FUAFCacheOnlyLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
+	FUAFCacheOnlyLayerNode::FUAFCacheOnlyLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
 		: FUAFLayerAnimNode(Context, InLayerData)
 	{
-		InitializeAs<FUAFCacheOnlyLayerAnimNode>(Context);
+		InitializeAs<FUAFCacheOnlyLayerNode>(Context);
 
 		if (HasChild())
 		{
