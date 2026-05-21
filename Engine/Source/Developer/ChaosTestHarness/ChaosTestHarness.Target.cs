@@ -9,6 +9,7 @@ public class ChaosTestHarnessTarget : TestTargetRules
 	{
 		bCompileAgainstEngine = true;
 		bCompileAgainstCoreUObject = true;
+		bCompileAgainstApplicationCore = true;
 		bMockEngineDefaults = true;
 		bUsePlatformFileStub = true;
 
