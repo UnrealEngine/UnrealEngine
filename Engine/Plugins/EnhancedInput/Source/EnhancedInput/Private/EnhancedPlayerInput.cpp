@@ -306,7 +306,24 @@ bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 			KeysPressedThisTick.FindOrAdd(Params.Key, FVector(1.0f, 0.0, 0.0));
 		}
 	}
-	
+	else if (Params.Event == IE_Released && UE::Input::bIgnoreHeldDigitalActionKeysOnFlush)
+	{
+		// Clear bShouldBeIgnored as soon as the release event arrives instead of waiting one full
+		// tick (the lifecycle check at the top of EvaluateInputDelegates only clears it after the
+		// next tick observes bDown=false && bWasJustFlushed=false). That one-tick lag is the window
+		// where a fast re-press lands in the "ignored" state and is silently consumed — the
+		// "must press twice to toggle" symptom users see when a UI mapping rebuild flushes the key
+		// during the same press that opened the UI.
+		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		{
+			if (Mapping.bShouldBeIgnored && Mapping.Key == Params.Key)
+			{
+				Mapping.bShouldBeIgnored = false;
+				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
+			}
+		}
+	}
+
 	return bResult;
 }
 
@@ -567,6 +584,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			else
 			{
 				Mapping.bShouldBeIgnored = false;
+				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
 			}
 		}
 		
@@ -1020,7 +1038,23 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 				const FKeyState* KeyState = GetKeyState(Mapping.Key);
 				if (KeyState && (KeyState->bDown || KeyState->RawValue.SizeSquared() > 0))
 				{
+					// Don't mark as ignored if a release event is already queued for this tick.
+					// This covers fast taps (mobile touch button injections, scripted Press+Release
+					// pairs) where the key transiently appears held but the release is in flight.
+					// EventCounts holds events already swapped in by ProcessInputStack this tick;
+					// EventAccumulator holds events not yet swapped. Checking both keeps the fix
+					// correct regardless of whether the flush runs before or after the input swap.
+					const bool bReleaseQueuedThisTick =
+						!KeyState->EventCounts[IE_Released].IsEmpty() ||
+						!KeyState->EventAccumulator[IE_Released].IsEmpty();
+
+					if (bReleaseQueuedThisTick)
+					{
+						continue;
+					}
+
 					Mapping.bShouldBeIgnored = true;
+					UE_LOGF(LogEnhancedInput, Verbose, "Key %ls mapped to Input Action %ls will be ignored until released", *Mapping.Key.ToString(), *GetNameSafe(Mapping.Action));
 				}
 			}
 		}
