@@ -25,6 +25,7 @@ class FFeedbackManager
 	FBufferState	NodeState;
 	FBufferState	CandidateClusterState;
 	FBufferState	VisibleClusterState;
+	FBufferState	VisibleAssemblyPartState;
 
 	// Must guard the (complex) data as the on-screen feedback delegate is called from the game thread.
 	FCriticalSection DelgateCallbackCS;

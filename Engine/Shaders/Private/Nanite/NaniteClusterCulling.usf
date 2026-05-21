@@ -1143,10 +1143,12 @@ void FeedbackStatus()
 	const uint PeakCandidateClusters	= max(OutQueueState[0].PassState[0].ClusterWriteOffset, OutQueueState[0].PassState[1].ClusterWriteOffset);
 	const uint PeakVisibleClusters		= max(	InMainRasterizerArgsSWHW[0] + InMainRasterizerArgsSWHW[HWClusterCounterIndex],
 												InPostRasterizerArgsSWHW[0] + InPostRasterizerArgsSWHW[HWClusterCounterIndex]);
+	const uint PeakVisibleAssemblyParts	= OutQueueState[0].AssemblyTransformsWriteOffset;
 												
-	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 3U);
+	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 4U);
 	GPUMessageWriteItem(Mw, PeakNodes);
 	GPUMessageWriteItem(Mw, PeakCandidateClusters);
 	GPUMessageWriteItem(Mw, PeakVisibleClusters);
+	GPUMessageWriteItem(Mw, PeakVisibleAssemblyParts);
 }
 

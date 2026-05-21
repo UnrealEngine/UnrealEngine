@@ -28,13 +28,15 @@ FFeedbackManager::FFeedbackManager()
 	StatusFeedbackSocket = GPUMessage::RegisterHandler(TEXT("Nanite.StatusFeedback"),
 		[this](GPUMessage::FReader Message)
 	{
-		const uint32 MaxNodes				= Nanite::FGlobalResources::GetMaxNodes();
-		const uint32 MaxCandidateClusters	= Nanite::FGlobalResources::GetMaxCandidateClusters();
-		const uint32 MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
+		const uint32 MaxNodes					= Nanite::FGlobalResources::GetMaxNodes();
+		const uint32 MaxCandidateClusters		= Nanite::FGlobalResources::GetMaxCandidateClusters();
+		const uint32 MaxVisibleClusters			= Nanite::FGlobalResources::GetMaxVisibleClusters();
+		const uint32 MaxVisibleAssemblyParts	= Nanite::FGlobalResources::GetMaxVisibleAssemblyParts();
 
-		const uint32 PeakNodes				= Message.Read<uint32>(0);
-		const uint32 PeakCandidateClusters	= Message.Read<uint32>(0);
-		const uint32 PeakVisibleClusters	= Message.Read<uint32>(0);
+		const uint32 PeakNodes					= Message.Read<uint32>(0);
+		const uint32 PeakCandidateClusters		= Message.Read<uint32>(0);
+		const uint32 PeakVisibleClusters		= Message.Read<uint32>(0);
+		const uint32 PeakVisibleAssemblyParts	= Message.Read<uint32>(0);
 
 		if (NodeState.Update(PeakNodes, MaxNodes))
 		{
@@ -53,6 +55,12 @@ FFeedbackManager::FFeedbackManager()
 			UE_LOGF(LogRenderer, Warning, "Nanite visible cluster buffer overflow detected. New high-water mark is %d / %d. "
 												"Increase r.Nanite.MaxVisibleClusters to prevent potential visual artifacts.", VisibleClusterState.HighWaterMark, MaxVisibleClusters);
 		}
+
+		if (VisibleAssemblyPartState.Update(PeakVisibleAssemblyParts, MaxVisibleAssemblyParts))
+		{
+			UE_LOGF(LogRenderer, Warning, "Nanite visible assembly part buffer overflow detected. New high-water mark is %d / %d. "
+												"Increase r.Nanite.MaxVisibleAssemblyParts to prevent potential visual artifacts.", VisibleAssemblyPartState.HighWaterMark, MaxVisibleAssemblyParts);
+		}
 	});
 
 
@@ -63,9 +71,10 @@ FFeedbackManager::FFeedbackManager()
 	ScreenMessageDelegate = FCoreDelegates::OnGetOnScreenMessages.AddLambda(	
 		[this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages)
 	{
-		const uint32 MaxNodes				= Nanite::FGlobalResources::GetMaxNodes();
-		const uint32 MaxCandidateClusters	= Nanite::FGlobalResources::GetMaxCandidateClusters();
-		const uint32 MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
+		const uint32 MaxNodes					= Nanite::FGlobalResources::GetMaxNodes();
+		const uint32 MaxCandidateClusters		= Nanite::FGlobalResources::GetMaxCandidateClusters();
+		const uint32 MaxVisibleClusters			= Nanite::FGlobalResources::GetMaxVisibleClusters();
+		const uint32 MaxVisibleAssemblyParts	= Nanite::FGlobalResources::GetMaxVisibleAssemblyParts();
 
 		const double ShowWarningSeconds = 5.0;
 		const double CurrentTime = FPlatformTime::Seconds();
@@ -95,6 +104,15 @@ FFeedbackManager::FFeedbackManager()
 					"Nanite visible cluster buffer overflow detected: {0} / {1}. High-water mark is {2}. "
 					"Increase r.Nanite.MaxVisibleClusters to prevent potential visual artifacts."),
 					VisibleClusterState.LatestOverflowPeak, MaxVisibleClusters, VisibleClusterState.HighWaterMark));
+		}
+
+		if (CurrentTime - VisibleAssemblyPartState.LatestOverflowTime < ShowWarningSeconds)
+		{
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning,
+				FText::Format(LOCTEXT("NaniteVisibleAssemblyPartOverflow",
+					"Nanite visible assembly part buffer overflow detected: {0} / {1}. High-water mark is {2}. "
+					"Increase r.Nanite.MaxVisibleAssemblyParts to prevent potential visual artifacts."),
+					VisibleAssemblyPartState.LatestOverflowPeak, MaxVisibleAssemblyParts, VisibleAssemblyPartState.HighWaterMark));
 		}
 
 		if (CVarEmitMaterialPerformanceWarnings.GetValueOnAnyThread() != 0)
