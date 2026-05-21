@@ -1775,6 +1775,23 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Redirect enabled by default and
 	HttpRequest->ProcessRequest();
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Cross-domain redirect caches effective URL correctly", HTTP_TAG)
+{
+	// Although it's same domain from client perspective, but webserver redirects with full url instead of partial url path
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	FString OriginalURL = FString::Format(TEXT("{0}/redirect_cross_domain_from"), { *UrlHttpTests() });
+	FString ExpectedURL = FString::Format(TEXT("{0}/redirect_cross_domain_to"), { *UrlHttpTests() });
+	HttpRequest->SetURL(OriginalURL);
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalURL, ExpectedURL](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetURL() == OriginalURL);
+		CHECK(HttpResponse->GetEffectiveURL() == ExpectedURL);
+	});
+	HttpRequest->ProcessRequest();
+}
+
 class FWaitUntilQuitFromTestFixture : public FWaitUntilCompleteHttpFixture
 {
 public:

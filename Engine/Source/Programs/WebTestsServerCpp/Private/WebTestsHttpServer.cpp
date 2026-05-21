@@ -272,6 +272,34 @@ static bool HandleRedirectTo(const FHttpServerRequest& Request, const FHttpResul
 	return true;
 }
 
+// GET /webtests/httptests/redirect_cross_domain_from
+// Returns a cross-domain redirect (absolute URL) for testing effective URL caching
+// The server redirects to itself using an absolute URL to test that cross-domain
+// redirects properly update the effective URL cache
+static bool HandleRedirectCrossDomainFrom(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	UE_LOGF(LogHttpServer, Display, "HandleRedirectCrossDomainFrom called!");
+	LogRequest(Request, 302);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Redirect;
+	// Extract the host from the original request and create an absolute URL
+	// The Host header contains the server address
+	const TArray<FString>* HostHeaders = Request.Headers.Find(TEXT("Host"));
+	FString HostValue = (HostHeaders && HostHeaders->Num() > 0) ? (*HostHeaders)[0] : TEXT("127.0.0.1:8000");
+	const FString RedirectURL = FString::Printf(TEXT("http://%s/webtests/httptests/redirect_cross_domain_to"), *HostValue);
+	Response->Headers.Add(TEXT("Location"), { RedirectURL });
+	OnComplete(MoveTemp(Response));
+	return true;
+}
+
+// GET /webtests/httptests/redirect_cross_domain_to
+static bool HandleRedirectCrossDomainTo(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	LogRequest(Request, 200);
+	OnComplete(JsonResponse(TEXT("{\"cross_domain\":true}")));
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Background runnable: sleeps N seconds, then enqueues response to game thread
 // ---------------------------------------------------------------------------
@@ -380,6 +408,12 @@ void StartHttpServer(uint32 Port)
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_to")),
 		EVerb::VERB_GET,
 		FHttpRequestHandler::CreateStatic(&HandleRedirectTo));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_cross_domain_from")),
+		EVerb::VERB_GET,
+		FHttpRequestHandler::CreateStatic(&HandleRedirectCrossDomainFrom));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/redirect_cross_domain_to")),
+		EVerb::VERB_GET,
+		FHttpRequestHandler::CreateStatic(&HandleRedirectCrossDomainTo));
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/mock_latency/:latency/")),
 		EVerb::VERB_GET,
 		FHttpRequestHandler::CreateStatic(&HandleMockLatency));

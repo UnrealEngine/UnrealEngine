@@ -89,6 +89,18 @@ def redirect_to(request):
     return JsonResponse({})
 
 @api_view(['GET'])
+def redirect_cross_domain_from(request):
+    # For cross-domain redirect testing, create an absolute URL that points back to ourselves
+    # This tests that effective URL caching works with absolute URLs (cross-domain redirects)
+    host = request.META.get('HTTP_HOST', '127.0.0.1:8000')
+    redirect_url = f'http://{host}/webtests/httptests/redirect_cross_domain_to'
+    return redirect(redirect_url)
+
+@api_view(['GET'])
+def redirect_cross_domain_to(request):
+    return JsonResponse({'cross_domain': True})
+
+@api_view(['GET'])
 def mock_latency(request, latency):
     time.sleep(latency)
     return JsonResponse({})
