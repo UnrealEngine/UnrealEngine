@@ -128,7 +128,10 @@ void USceneViewport::ShowCamera(const UCameraComponent& Camera)
 
 void USceneViewport::ShowPlayer(ULocalPlayer& Player)
 {
-	Client = MakeShared<UE::FPlayerViewportClient>(Player);
+	using namespace UE::Engine;
+
+	UPlayerViewportClient* const PlayerClient = UPlayerViewportClient::Create(Player, this);
+	Client = PlayerClient;
 	Bind();
 }
 

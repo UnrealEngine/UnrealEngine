@@ -6,28 +6,32 @@
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
 #include "SceneView.h"
-#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/GameInstance.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
-namespace UE::PlayerViewportClient
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerViewportClient)
+
+namespace UE::Private::PlayerViewportClient
 {
 	namespace
 	{
+		thread_local bool bConstructingViaCreate = false;
+
 		TUniquePtr<FSceneViewFamilyContext> BuildViewFamily(FViewport& Viewport, ULocalPlayer& Player, UWorld& World)
 		{
 			using namespace UE::Engine;
 
 			TUniquePtr<FSceneViewFamilyContext> ViewFamily = MakeGameplayViewFamily(Viewport, World);
 
-			// Use full viewport for this player regardless of any split-screen layout.
 			FVector ViewLocation;
 			FRotator ViewRotation;
-			FSceneView* View = Player.CalcSceneView(ViewFamily.Get(), ViewLocation, ViewRotation, &Viewport,
-				FVector2D::ZeroVector, FVector2D(1.0, 1.0));
+			FSceneView* View = Player.CalcSceneView(ViewFamily.Get(), ViewLocation, ViewRotation, &Viewport);
 
 			if (!View)
 			{
@@ -56,30 +60,77 @@ namespace UE::PlayerViewportClient
 	}
 }
 
-namespace UE
+namespace UE::Engine
 {
-	using namespace Engine;
-	using namespace PlayerViewportClient;
+	using namespace UE::Private::PlayerViewportClient;
 
-	FPlayerViewportClient::FPlayerViewportClient(ULocalPlayer& InPlayer)
-		: Player(&InPlayer)
-		, bFilterInputByPlayer(false)
+	UPlayerViewportClient::UPlayerViewportClient(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer)
 	{
+		if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			ensureMsgf(bConstructingViaCreate,
+				TEXT("UPlayerViewportClient must be constructed via UPlayerViewportClient::Create()."));
+		}
 	}
 
-	UWorld* FPlayerViewportClient::GetWorld() const
+	UPlayerViewportClient* UPlayerViewportClient::Create(ULocalPlayer& InPlayer, UObject* Outer)
 	{
-		if (ULocalPlayer* PlayerPtr = Player.Get())
+		if (UScriptViewportClient* const Existing = InPlayer.GetViewportClient();
+			!ensureMsgf(Existing == InPlayer.ViewportClient.Get(),
+				TEXT("ULocalPlayer %s already has an exclusive viewport client %s; PlayerInput requires a 1:1 viewport:player relationship."),
+				*InPlayer.GetName(), *Existing->GetName()))
 		{
-			if (APlayerController* Controller = PlayerPtr->PlayerController)
+			return nullptr;
+		}
+
+		UPlayerViewportClient* PlayerClient;
+		{
+			TGuardValue ConstructionGuard(bConstructingViaCreate, true);
+			PlayerClient = Outer
+				? NewObject<UPlayerViewportClient>(Outer)
+				: NewObject<UPlayerViewportClient>();
+		}
+
+		PlayerClient->Player = &InPlayer;
+
+		InPlayer.Origin = FVector2D::ZeroVector;
+		InPlayer.Size = FVector2D(1.0, 1.0);
+
+		InPlayer.OverrideViewportClient(PlayerClient);
+
+		return PlayerClient;
+	}
+
+	void UPlayerViewportClient::BeginDestroy()
+	{
+		if (ULocalPlayer* const PlayerPtr = Player.Get())
+		{
+			if (PlayerPtr->GetViewportClient() == this)
+			{
+				PlayerPtr->OverrideViewportClient(nullptr);
+			}
+		}
+
+		Super::BeginDestroy();
+	}
+
+	UWorld* UPlayerViewportClient::GetWorld() const
+	{
+		ULocalPlayer* PlayerPtr = Player.Get();
+		if (PlayerPtr)
+		{
+			APlayerController* Controller = PlayerPtr->PlayerController;
+			if (IsValid(Controller))
 			{
 				return Controller->GetWorld();
 			}
+			return PlayerPtr->ViewportClient ? PlayerPtr->ViewportClient->GetWorld() : nullptr;
 		}
 		return nullptr;
 	}
 
-	void FPlayerViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+	void UPlayerViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	{
 		check(Viewport);
 		check(Canvas);
@@ -118,7 +169,7 @@ namespace UE
 		}
 	}
 
-	EMouseCursor::Type FPlayerViewportClient::GetCursor(FViewport* Viewport, int32 X, int32 Y)
+	EMouseCursor::Type UPlayerViewportClient::GetCursor(FViewport* Viewport, int32 X, int32 Y)
 	{
 		if (Player.IsValid() && Player->PlayerController)
 		{
@@ -127,7 +178,7 @@ namespace UE
 		return FViewportClient::GetCursor(Viewport, X, Y);
 	}
 
-	bool FPlayerViewportClient::RequiresUncapturedAxisInput() const
+	bool UPlayerViewportClient::RequiresUncapturedAxisInput() const
 	{
 		if (Player.IsValid() && Player->PlayerController)
 		{
@@ -136,7 +187,7 @@ namespace UE
 		return false;
 	}
 
-	void FPlayerViewportClient::LostFocus(FViewport* Viewport)
+	void UPlayerViewportClient::LostFocus(FViewport* Viewport)
 	{
 		if (!Player.IsValid() || !Player->PlayerController)
 		{
@@ -151,7 +202,7 @@ namespace UE
 		}
 	}
 
-	bool FPlayerViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
+	bool UPlayerViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 	{
 		// Only filter gamepad keys. Mouse and keyboard can't be associated with one player or another by device ID.  If this is desired, you should
 		// re-route input to the viewport you want at the Slate level of abstraction, or to the Controller you want by subclassing this Viewport
@@ -175,7 +226,7 @@ namespace UE
 		return false;
 	}
 
-	bool FPlayerViewportClient::InputAxis(const FInputKeyEventArgs& Args)
+	bool UPlayerViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 	{
 		// Only filter gamepad axes. Mouse and keyboard axes can't be associated with one player or another by device ID.  If this is desired, you
 		// should re-route input to the viewport you want at the Slate level of abstraction, or to the Controller you want by subclassing this
@@ -192,7 +243,7 @@ namespace UE
 		return false;
 	}
 
-	bool FPlayerViewportClient::InputTouch(
+	bool UPlayerViewportClient::InputTouch(
 		FViewport* const InViewport,
 		const FTouchId TouchId,
 		const ETouchType::Type Type,
@@ -209,7 +260,7 @@ namespace UE
 		return false;
 	}
 
-	bool FPlayerViewportClient::InputMotion(
+	bool UPlayerViewportClient::InputMotion(
 		FViewport* InViewport,
 		const FInputDeviceId DeviceId,
 		const FVector& Tilt,
@@ -230,7 +281,7 @@ namespace UE
 		return false;
 	}
 
-	bool FPlayerViewportClient::InputGesture(
+	bool UPlayerViewportClient::InputGesture(
 		FViewport* InViewport,
 		const FInputDeviceId DeviceId,
 		EGestureEvent GestureType,
@@ -247,5 +298,4 @@ namespace UE
 		}
 		return false;
 	}
-
-} // namespace UE
+} // namespace UE::Engine

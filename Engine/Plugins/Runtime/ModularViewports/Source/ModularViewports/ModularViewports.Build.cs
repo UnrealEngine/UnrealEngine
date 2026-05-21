@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public ModularViewports(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PublicDependencyModuleNames.AddRange([
 				"Core",
 				"CoreUObject",
