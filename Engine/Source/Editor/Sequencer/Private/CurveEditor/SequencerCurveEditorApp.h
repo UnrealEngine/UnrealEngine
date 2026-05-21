@@ -46,6 +46,8 @@ public:
 	
 	/** Gets the curve editor view-model */
 	TSharedPtr<FCurveEditor> GetCurveEditor() const { return CurveEditor; }
+	/** Gets the filter area client used by the curve editor */
+	const FFilterAreaManager* GetFilterAreaClient() const { return &FilterAreaClient; }
 
 	/** Opens the curve editor */
 	void OpenCurveEditor() { WidgetOwner.OpenCurveEditor(); }

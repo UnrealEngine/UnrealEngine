@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerToolbarExtension.h"
+#include "CurveEditor/SequencerCurveEditorApp.h"
+#include "Filters/SequencerTrackFilterCommands.h"
 #include "ISequencer.h"
 #include "Menus/SequencerToolbarUtils.h"
 #include "Sequencer.h"
@@ -78,6 +80,47 @@ FSlateIcon GetIconForTimelineKeyDisplay(const TWeakPtr<FSimpleViewTimeline> InWe
 	default:
 		return FSlateIcon();
 	}
+}
+
+void BuildBaseCommandsSection(FToolMenuSection& InSection)
+{
+	const TSharedPtr<FSimpleViewTimeline> Timeline = GetTimelineFromContext(InSection.FindContext<UToolableTimelineMenuContext>());
+	if (!Timeline.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
+	if (!Sequencer.IsValid() || !Sequencer->GetHostCapabilities().bSupportsCurveEditor)
+	{
+		return;
+	}
+
+	const FSequencerCurveEditorApp* const CurveEditorApp = FSequencerCurveEditorApp::Get(*Sequencer);
+	if (!CurveEditorApp)
+	{
+		return;
+	}
+
+	const FFilterAreaManager* const FilterAreaClient = CurveEditorApp->GetFilterAreaClient();
+	if (!FilterAreaClient)
+	{
+		return;
+	}
+
+	const TWeakPtr<FSimpleViewTimeline> WeakTimeline = Timeline;
+
+	FToolMenuEntry ToggleLinkFilters = FToolMenuEntry::InitToolBarButton(
+		FSequencerTrackFilterCommands::Get().ToggleLinkedFiltering,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Link"))
+	);
+	ToggleLinkFilters.SetCommandList(FilterAreaClient->GetFilterAreaCommandList());
+	ToggleLinkFilters.StyleNameOverride = GSequencerToolbarStyleName;
+	ToggleLinkFilters.InsertPosition = FToolMenuInsert(TEXT("PlaybackOptions"), EToolMenuInsertType::After);
+	ToggleLinkFilters.Visibility = TAttribute<EVisibility>::CreateStatic(&Utils::GetSimpleViewVisibility, WeakTimeline);
+	InSection.AddEntry(ToggleLinkFilters);
 }
 
 TSharedRef<SWidget> MakeKeyDisplayMenu(const FToolMenuContext& InContext)
@@ -288,9 +331,16 @@ void FSequencerToolbarExtension::AddExtension()
 		return;
 	}
 
-	FToolMenuSection& Section = ToolMenu->FindOrAddSection(SimpleViewSectionName, LOCTEXT("SimpleViewSection", "Simple View"));
+	// Base commands section
+	FToolMenuSection& BaseCommandsSection = ToolMenu->FindOrAddSection(TEXT("BaseCommands"));
 
-	Section.AddDynamicEntry(TEXT("SimpleViewToolbarEntries"),
+	BaseCommandsSection.AddDynamicEntry(TEXT("SimpleViewBaseToolbarCommands"),
+		FNewToolMenuSectionDelegate::CreateStatic(&BuildBaseCommandsSection));
+
+	// Simple view section
+	FToolMenuSection& SimpleViewSection = ToolMenu->FindOrAddSection(SimpleViewSectionName, LOCTEXT("SimpleViewSection", "Simple View"));
+
+	SimpleViewSection.AddDynamicEntry(TEXT("SimpleViewToolbarCommands"),
 		FNewToolMenuSectionDelegate::CreateStatic(&BuildSimpleViewSection));
 }
 
