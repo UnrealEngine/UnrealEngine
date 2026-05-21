@@ -420,6 +420,18 @@ void FNiagaraRendererComponents::PostSystemTick_GameThread(const UNiagaraRendere
 	}
 
 	const double CurrentTime = AttachComponent->GetWorld()->GetRealTimeSeconds();
+
+	bool bSourceOnlyOwnerSee = false;
+	bool bSourceOwnerNoSee = false;
+	if (Properties->bInheritOwnerVisibility)
+	{
+		if (const UPrimitiveComponent* SourcePrim = Cast<UPrimitiveComponent>(AttachComponent))
+		{
+			bSourceOnlyOwnerSee = SourcePrim->bOnlyOwnerSee;
+			bSourceOwnerNoSee = SourcePrim->bOwnerNoSee;
+		}
+	}
+
 	const FNiagaraDataSet& Data = Emitter->GetParticleData();
 	const FNiagaraDataBuffer& ParticleData = Data.GetCurrentDataChecked();
 	FNiagaraDataSetReaderInt32<FNiagaraBool> EnabledAccessor = FNiagaraDataSetAccessor<FNiagaraBool>::CreateReader(Data, Properties->EnabledBinding.GetDataSetBindableVariable().GetName());
@@ -609,6 +621,15 @@ void FNiagaraRendererComponents::PostSystemTick_GameThread(const UNiagaraRendere
 		FComponentPoolEntry& PoolEntry = ComponentPool[PoolIndex];
 		FNiagaraLWCConverter LwcConverter = SystemInstance->GetLWCConverter(Emitter->IsLocalSpace());
 		TickPropertyBindings(Properties, SceneComponent, Data, ParticleIndex, PoolEntry, LwcConverter);
+
+		if (Properties->bInheritOwnerVisibility)
+		{
+			if (UPrimitiveComponent* SpawnedPrim = Cast<UPrimitiveComponent>(SceneComponent))
+			{
+				SpawnedPrim->SetOnlyOwnerSee(bSourceOnlyOwnerSee);
+				SpawnedPrim->SetOwnerNoSee(bSourceOwnerNoSee);
+			}
+		}
 
 		// Activate the component.
 		// If components are assigned by ID then we can optionally do this only on the first frame the component is acquired by a particle.
