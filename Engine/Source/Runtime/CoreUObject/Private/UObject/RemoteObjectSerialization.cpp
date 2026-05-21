@@ -1269,13 +1269,11 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	using namespace UE::RemoteObject::Handle;
 
 	TArray<FRemoteObjectHeader> ObjectHeaders;
-	int32 Version = 0;
 	int32 HeaderOffset = 0;
 
 	int32 OffsetOfHeaderOffset = 0;
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("Header"));
-		Ar << Version;
 		Ar << RequestedObjectId;
 		OffsetOfHeaderOffset = IntCastChecked<int32>(Ar.Tell());
 		Ar << HeaderOffset;
@@ -1378,13 +1376,6 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	return MoveTemp(ObjectData);
 }
 
-int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
-	FRemoteObjectData& ObjectData,
-	const FUObjectMigrationContext* MigrationContext,
-	TArray<FRemoteObjectId>& OutObjectRemoteIds,
-	TArray<UObject*>& OutObjects,
-	ERemoteObjectSerializationFlags DeserializeFlags);
-
 FORCENOINLINE void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResetRemoteObjects)
@@ -1418,7 +1409,6 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	using namespace UE::RemoteObject::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeObjectData);
 
-	int32 Version = 0;
 	FRemoteObjectId RequestedObjectId;
 	int32 HeaderOffset = 0;
 	TArray<FRemoteObjectHeader> ObjectHeaders;
@@ -1433,7 +1423,6 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("Header"));
-		Ar << Version;
 		Ar << RequestedObjectId;
 		Ar << HeaderOffset;
 	}
