@@ -198,6 +198,10 @@ public:
 			FDynamicMeshEditor Editor(ResultMesh.Get());
 			for (const TArray<int>& Polygon : Generator.FoundPolygroups)
 			{
+				if (Polygon.IsEmpty())
+				{
+					continue;
+				}
 				FVector3f Normal = (FVector3f)ResultMesh->GetTriNormal(Polygon[0]);
 				Editor.SetTriangleNormals(Polygon, Normal);
 			}
