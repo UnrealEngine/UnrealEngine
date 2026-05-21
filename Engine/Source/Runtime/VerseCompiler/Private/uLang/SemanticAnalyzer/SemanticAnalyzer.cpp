@@ -13353,7 +13353,10 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // Transform a CExprInvocation into a CExprGeneratorTypeFormer.
+    // Transform a CExprInvocation into a CExprGeneratorTypeFormer, or - below FNv29.30 - a
+    // CExprArrayTypeFormer. Low-FN packages cannot construct generator values and `for` iterates
+    // identically over generator(T) and []T, so the conversion is semantics-preserving and 
+    // removes the need for @available guards.
     TSPtr<CExpressionBase> AnalyzeGeneratorTypeFormer(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
     {
         if (Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets)
@@ -13362,7 +13365,16 @@ private:
                 Invocation,
                 EDiagnostic::ErrSemantic_IncompatibleFailure,
                 CUTF8String("`generator` uses round brackets / parentheses `generator(..)` rather than square or curly brackets."));
-            // Continue as generator to give additional context...
+            // Continue as generator/array to give additional context...
+        }
+
+        // Below FNv29.30, downgrade silently to plain `[]T`
+        if (!VerseFN::UploadedAtFNVersion::EnableGenerators(_Context._Package->_UploadedAtFNVersion))
+        {
+            TSRef<CExprArrayTypeFormer> ArrayAstRef = TSRef<CExprArrayTypeFormer>::New(Invocation.TakeArgument());
+            Invocation.GetMappedVstNode()->AddMapping(&*ArrayAstRef);
+            AnalyzeArrayTypeFormer(*ArrayAstRef, ExprCtx);
+            return ArrayAstRef;
         }
 
         // Convert the CExprInvocation to a CExprGeneratorTypeFormer.
@@ -14453,8 +14465,11 @@ private:
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-        // Separate out `generator(some_type)`
-        if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_generator) && VerseFN::UploadedAtFNVersion::EnableGenerators(_Context._Package->_UploadedAtFNVersion))
+        // Separate out `generator(some_type)`. AnalyzeGeneratorTypeFormer downgrades to `[]T`
+        // below FNv29.30. The data-definition routing site below still gates on the version
+        // so that user-defined parametric types named `generator` remain reachable in low-FN
+        // packages (they're only ReservedFuture there, not Reserved).
+        if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_generator))
         {
             return AnalyzeGeneratorTypeFormer(*Invocation, ExprCtx);
         }
@@ -18427,9 +18442,9 @@ private:
                 const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
                 // Version gates retained here (unlike in AnalyzeInvocation above): below each
                 // predicate's introduction version a user can legally define a parametric type
-                // named castable_subtype / concrete_subtype / castable_concrete_subtype (warning
-                // #2015 only, not error 3514). Routing such data-definitions to AnalyzeTypeDefinition
-                // would shadow the user's definition.
+                // named castable_subtype / concrete_subtype / castable_concrete_subtype / generator
+                // (warning #2015 only, not error 3514). Routing such data-definitions to
+                // AnalyzeTypeDefinition would shadow the user's definition.
                 if (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_subtype)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
