@@ -117,11 +117,6 @@ namespace UnrealBuildTool
 		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
 
 		/// <summary>
-		/// Map from file item to source file
-		/// </summary>
-		readonly ConcurrentDictionary<FileItem, SourceFile> FileToSourceFile = new ConcurrentDictionary<FileItem, SourceFile>();
-
-		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
 		/// </summary>
 		bool bModified;
@@ -427,34 +422,6 @@ namespace UnrealBuildTool
 		public string? GetFirstInclude(FileItem SourceFile)
 		{
 			return GetSourceFileInfo(SourceFile).IncludeText;
-		}
-
-		/// <summary>
-		/// Finds or adds a SourceFile class for the given file
-		/// </summary>
-		/// <param name="File">File to fetch the source file data for</param>
-		/// <returns>SourceFile instance corresponding to the given source file</returns>
-		public SourceFile GetSourceFile(FileItem File)
-		{
-			if (Parent != null && !File.Location.IsUnderDirectory(BaseDirectory))
-			{
-				return Parent.GetSourceFile(File);
-			}
-			else
-			{
-				return FileToSourceFile.AddOrUpdate(File, _ =>
-				{
-					return new SourceFile(File);
-				},
-				(k, v) =>
-				{
-					if (File.LastWriteTimeUtc.Ticks > v.LastWriteTimeUtc)
-					{
-						return new SourceFile(File);
-					}
-					return v;
-				});
-			}
 		}
 
 		/// <summary>
