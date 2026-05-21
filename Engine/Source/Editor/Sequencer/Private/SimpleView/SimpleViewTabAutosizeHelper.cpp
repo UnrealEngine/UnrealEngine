@@ -58,7 +58,24 @@ bool FSimpleViewTabAutosizeHelper::IsTabFloating(const TSharedRef<SDockTab>& InD
 
 	return bFloating;
 }
-	
+
+TOptional<bool> FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(const TSharedRef<SDockTab>& InDockTab)
+{
+	const TSharedPtr<SDockingTabStack> ParentDockTabStack = InDockTab->GetParentDockTabStack();
+	if (!ParentDockTabStack.IsValid())
+	{
+		return TOptional<bool>();
+	}
+
+	const TSlotlessChildren<SDockTab>& Tabs = ParentDockTabStack->GetTabs();
+	if (Tabs.Num() != 1 || Tabs[0] != InDockTab)
+	{
+		return TOptional<bool>();
+	}
+
+	return ParentDockTabStack->IsTabWellHidden();
+}
+
 void FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(const TSharedRef<SDockTab>& InDockTab, const bool bInHidden)
 {
 	const TSharedPtr<SDockingTabStack> ParentDockTabStack = InDockTab->GetParentDockTabStack();

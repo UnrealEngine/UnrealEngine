@@ -4,6 +4,8 @@
 
 #include "ToolableTimeline/ToolableTimeline.h"
 
+class SDockTab;
+
 namespace UE::Sequencer::SimpleView
 {
 
@@ -47,6 +49,9 @@ public:
 private:
 	void BindSimpleViewCommands();
 	void UnbindSimpleViewCommands();
+
+	void HandleEnterSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab);
+	void HandleExitSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab);
 
 	void HandleSimpleViewSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InEvent);
 

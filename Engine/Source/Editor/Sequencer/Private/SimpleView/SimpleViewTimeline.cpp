@@ -193,7 +193,10 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 
 			RequestRecacheChannels();
 
-			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTabRef, true);
+			if (!SequencerSettings->IsSimpleView())
+			{
+				HandleEnterSimpleViewTabWell(ExistingTabRef);
+			}
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
 		}
@@ -204,7 +207,10 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 			TabAutosizer.UnregisterAutoSizeTimer(ExistingTabRef);
 			TabAutosizer.UnregisterResetAutosizeTimer(ExistingTabRef);
 
-			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTab.ToSharedRef(), false);
+			if (SequencerSettings->IsSimpleView())
+			{
+				HandleExitSimpleViewTabWell(ExistingTabRef);
+			}
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::None);
 		}
@@ -216,6 +222,51 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 void FSimpleViewTimeline::ToggleSimpleView()
 {
 	EnableSimpleView(!IsInSimpleView());
+}
+
+void FSimpleViewTimeline::HandleEnterSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab)
+{
+	USequencerSimpleViewSettings* const SimpleViewSettings = GetMutableDefault<USequencerSimpleViewSettings>();
+	if (!SimpleViewSettings)
+	{
+		return;
+	}
+
+	if (const TOptional<bool> bFullViewTabWellHidden = FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab))
+	{
+		SimpleViewSettings->SetFullViewTabWellRestore(*bFullViewTabWellHidden);
+	}
+	else
+	{
+		SimpleViewSettings->ClearFullViewTabWellRestore();
+	}
+
+	FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab, SimpleViewSettings->IsTabWellHidden());
+}
+
+void FSimpleViewTimeline::HandleExitSimpleViewTabWell(const TSharedRef<SDockTab>& InSequencerTab)
+{
+	USequencerSimpleViewSettings* const SimpleViewSettings = GetMutableDefault<USequencerSimpleViewSettings>();
+	if (!SimpleViewSettings)
+	{
+		return;
+	}
+
+	const TOptional<bool> bCurrentSimpleViewTabWellHidden = FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab);
+	if (bCurrentSimpleViewTabWellHidden.IsSet())
+	{
+		SimpleViewSettings->SetTabWellHidden(bCurrentSimpleViewTabWellHidden.GetValue());
+	}
+
+	if (!SimpleViewSettings->HasFullViewTabWellRestore())
+	{
+		return;
+	}
+
+	const bool bRestoreTabWellHidden = SimpleViewSettings->GetFullViewTabWellRestoreHidden();
+	SimpleViewSettings->ClearFullViewTabWellRestore();
+
+	FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(InSequencerTab, bRestoreTabWellHidden);
 }
 
 void FSimpleViewTimeline::HandleSimpleViewSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InEvent)
