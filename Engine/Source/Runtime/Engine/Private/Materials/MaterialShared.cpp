@@ -67,10 +67,9 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Engine/NeuralProfile.h"
 
+#include "MaterialTranslator.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRModuleBuilder.h"
-#include "Materials/MIRToHLSLTranslator.h"
-#include "Materials/MaterialSourceTemplate.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
 
@@ -141,37 +140,6 @@ static bool ShouldEnableMobilePreviewHalfPrecision(EShaderPlatform ShaderPlatfor
 
 #endif
 
-static TAutoConsoleVariable<int32> CVarUsingUseNewMaterialTranslatorPrototype(
-	TEXT("r.Material.Translator.EnableNew"),
-	0,
-	TEXT("Controls whether to enable the new material translator prototype (WIP).\n")
-	TEXT(" 0: Fully disabled\n")
-	TEXT(" 1: Defaults to off unless overridden by material\n")
-	TEXT(" 2: Defaults to on unless overridden by material"),
-	ECVF_RenderThreadSafe);
-
-bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
-{
-	const int32 Mode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
-	if (bEnableRestrictiveMaterialMode || Mode == 0)
-	{
-		return false;
-	}
-	return bOverridden ? bIsEnabled : (Mode == 2);
-}
-
-static void OnNewMaterialTranslatorCVarChanged()
-{
-	static TOptional<int32> PreviousMode;
-	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
-	if (PreviousMode.Get(CurrentMode) != CurrentMode)
-	{
-		UMaterial::AllMaterialsCacheResourceShadersForRendering();
-	}
-	PreviousMode = CurrentMode;
-}
-
-static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
 
 static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT("r.Material.Translator.DefaultProfile"),
@@ -194,10 +162,6 @@ static TAutoConsoleVariable<int32> CVarMaterialUseShaderCompilationParameters(
 	TEXT("Controls whether the parameters used for determining which shaders to compile are based on translation output or conservative material data."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-bool IsUsingNewMaterialTranslatorPrototype()
-{
-	return CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread() != 0;
-}
 
 IMPLEMENT_TYPE_LAYOUT(FHashedMaterialParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FUniformExpressionSet);
@@ -3670,196 +3634,26 @@ void FMaterial::CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes
 	}
 }
 
-bool FMaterial::Translate_Legacy(const FMaterialShaderMapId& ShaderMapId,
-	const FStaticParameterSet& InStaticParameters,
-	const ITargetPlatform* InTargetPlatform,
-	FMaterialCompilationOutput& OutCompilationOutput,
-	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
+bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStaticParameterSet& InStaticParameters, const ITargetPlatform* InTargetPlatform, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	if (CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread() == 2)
-	{
-		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *GetMaterialInterface()->GetFullName());
-	}
+	FTranslateMaterialParams Params;
+	Params.Material = this;
+	Params.TargetPlatform = InTargetPlatform;
+	Params.FeatureLevel = InShaderMapId.FeatureLevel;
+	Params.QualityLevel = InShaderMapId.QualityLevel;
+	Params.StaticParameters = &InStaticParameters;
+	Params.PreviewExpression = GetMaterialGraphNodePreviewExpression();
+	Params.ShaderMapId = &InShaderMapId;
+	Params.OutCompileErrors = &CompileErrors;
+	Params.OutErrorExpressions = &ErrorExpressions;
 
-	FString MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
-	FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
-	EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
-
-	// If the DDC result was invalid we need to invoke translation again turning the DDC off.
-	if (Result == EHLSLMaterialTranslatorResult::RetryWithoutDDC)
-	{
-		// FHLSLMaterialTranslator is designed as single use. After a call to Translate() no other calls are allowed.
-		// Destruct the current instance and create a new one before translating the material again, forcing the translator
-		// to translate the material instead of accessing the DDC cache.
-		OutCompilationOutput = {};
-		MaterialTranslator.~FHLSLMaterialTranslator();
-		new (&MaterialTranslator) FHLSLMaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
-		Result = MaterialTranslator.Translate(true);
-	}
-
-	if (Result != EHLSLMaterialTranslatorResult::Success)
-	{
-		return false;
-	}
-
-	// Create a shader compiler environment for the material that will be shared by all jobs from this material
-	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment();
-	OutMaterialEnvironment->TargetPlatform = InTargetPlatform;
-	MaterialTranslator.GetMaterialEnvironment(GetShaderPlatform(), *OutMaterialEnvironment);
-
-	// Add generated HLSL shader code to virtual include map to be included by the respective base shader (e.g. BasePassPixelShader.usf)
-	FString MaterialShaderCode = MaterialTranslator.GetMaterialShaderCode();
-	OutMaterialEnvironment->IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/Material.ush"), MoveTemp(MaterialShaderCode));
-	
-	return true;
-}
-
-static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& ShaderCode)
-{
-	ShaderCode.Append("\n/* INSIGHTS\n");
-	ShaderCode.Append("Uniform Buffer Content:\n");
-
-	if (Insights.UniformParameterAllocationInsights.IsEmpty()) {
-		ShaderCode.Append(TEXT("\tNo uniform parameters used by the material\n"));
-	}
-	else {
-		for (auto& ParamInsight : Insights.UniformParameterAllocationInsights)
-		{
-			ShaderCode.Appendf(TEXT(" - UniformBuffer[%d]."), ParamInsight.BufferSlotIndex);
-
-			if (ParamInsight.ComponentType == FMaterialInsights::FUniformBufferSlotComponentType::CT_Bool)
-			{
-				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset]);
-				ShaderCode.Appendf(TEXT(" (bit %d) = %s\n"), ParamInsight.BitOffset, *ParamInsight.ParameterName.ToString());
-			}
-			else
-			{
-				for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
-				{
-					check(ParamInsight.BufferSlotOffset + i < 4);
-					ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset + i]);
-				}
-				ShaderCode.Appendf(TEXT(" = %s."), *ParamInsight.ParameterName.ToString());
-				for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
-				{
-					check(i < 4);
-					ShaderCode.AppendChar(TEXT("xyzw")[i]);
-				}
-				ShaderCode.AppendChar('\n');
-			}
-		}
-	}
-
-	ShaderCode.Append("*/\n");
-}
-
-bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
-	const FStaticParameterSet& InStaticParameters,
-	const ITargetPlatform* InTargetPlatform,
-	FMaterialCompilationOutput& OutCompilationOutput,
-	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
-{
-	if (CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread() == 1)
-	{
-		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use MIR for '%ls'.", *GetMaterialInterface()->GetFullName());
-	}
-
-	// Clear existing Material Errors.
-	CompileErrors.Empty();
-	ErrorExpressions.Empty();
-
-	// Build the material
-	MIR::FModuleBuildParams BuildParams = {
-		.MaterialInterface = GetMaterialInterface(),
-		.ShaderPlatform = GetShaderPlatform(),
-		.TargetPlatform = InTargetPlatform,
-		.FeatureLevel = InShaderMapId.FeatureLevel,
-		.QualityLevel = InShaderMapId.QualityLevel,
-		.BlendMode = GetBlendMode(),
-		.StaticParameters = &InStaticParameters,
-		.PreviewExpression = GetMaterialGraphNodePreviewExpression(),
-		.Profile = GetMaterialInterface()->GetTranslatorProfile(),
-		.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters
-	};
-
-	// If this is a preview material, tell the translator to generate the material insights
-	// metadata for the editor to display additional UI information (e.g. semantic edge
-	// coloring) and other debug facilities.
-	if (IsPreview())
-	{
-		BuildParams.TargetInsights = GetMaterialInterface()->MaterialInsight.Get();
-	}
-
-	MIR::FModuleBuilder Builder { BuildParams };
-
-	MIR::FModule Module;
-	if (!Builder.Build(&Module))
-	{
-		for (const MIR::FModule::FError& Error : Module.GetErrors())
-		{
-			ErrorExpressions.Push(Error.Expression);
-			CompileErrors.Push(Error.Message);
-		}
-
-		return false;
-	}
-	
-	// Copy over the compilation output
-	OutCompilationOutput = Module.GetCompilationOutput();
-	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment();
-
-	// Translate the material IR module to HLSL template string parameters and material environment
-	TMap<FString, FString> ShaderStringParameters;
-
-	FMaterialIRToHLSLTranslation Translation{
-		.Module = &Module,
-		.Material = this,
-		.StaticParameters = &InStaticParameters,
-		.TargetPlatform = InTargetPlatform,
-	};
-
-	Translation.Run(ShaderStringParameters, *OutMaterialEnvironment);
-
-	// Interpolate HLSL parameters with the material shader template to produce the final shader source
-	int32 LineNumber;
-	FStringTemplateResolver Resolver = FMaterialSourceTemplate::Get().BeginResolve(GetShaderPlatform(), &LineNumber);
-	ShaderStringParameters.Add({TEXT("line_number"), FString::Printf(TEXT("%u"), LineNumber)});
-	Resolver.SetParameterMap(&ShaderStringParameters);
-
-	// Interpolate the final material shader source string
-	FString MaterialShaderCode = Resolver.Finalize();
-
-	// Emit uniform data debug information to the end of the generated shader
-	EmitDebugInfoComment(*GetMaterialInterface()->MaterialInsight, MaterialShaderCode);
-
-	GetMaterialInterface()->MaterialInsight->New_ShaderStringParameters = ShaderStringParameters;
-
-	OutMaterialEnvironment->IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/Material.ush"), MoveTemp(MaterialShaderCode));
-	
-	return true;
-}
-
-bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId,
-	const FStaticParameterSet& InStaticParameters,
-	const ITargetPlatform* InTargetPlatform,
-	FMaterialCompilationOutput& OutCompilationOutput,
-	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
-{
-	// Reset the material insights instance if this is a valid material interface.
 	if (UMaterialInterface* Interface = GetMaterialInterface())
 	{
 		Interface->MaterialInsight.Reset(new FMaterialInsights);
+		Params.TargetInsights = Interface->MaterialInsight.Get();
 	}
 
-	// Use the new translator if the shader map uses it.
-	if (InShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
-	{
-		return Translate_New(InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
-	}
-	else
-	{
-		return Translate_Legacy(InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
-	}
+	return TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
 }
 
 /**
@@ -4938,7 +4732,14 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 				// Translate_Legacy will fill out FMaterialInsights::Legacy_ShaderStringParameters
 				FMaterialCompilationOutput LegacyNewCompilationOutput;
 				TRefCountPtr<FSharedShaderCompilerEnvironment> LegacyMaterialEnvironment;
-				Translate_Legacy(ShaderMapId, StaticParameterSet, TargetPlatform, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
+				FTranslateMaterialParams LegacyParams;
+				LegacyParams.Material = this;
+				LegacyParams.TargetPlatform = TargetPlatform;
+				LegacyParams.FeatureLevel = ShaderMapId.FeatureLevel;
+				LegacyParams.QualityLevel = GetQualityLevel();
+				LegacyParams.StaticParameters = &StaticParameterSet;
+				LegacyParams.ShaderMapId = &ShaderMapId;
+				TranslateMaterialToHLSL(LegacyParams, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
 			}
 
 			if (CVarMaterialEdPreshaderDumpToHLSL.GetValueOnGameThread())

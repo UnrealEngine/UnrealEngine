@@ -191,7 +191,6 @@ ENGINE_API bool IsAlphaCompositeBlendMode(const FMaterial& In);
 ENGINE_API bool IsAlphaCompositeBlendMode(const UMaterialInterface& In);
 ENGINE_API bool IsAlphaCompositeBlendMode(const FMaterialShaderParameters& In);
 
-ENGINE_API bool IsUsingNewMaterialTranslatorPrototype();
 
 /** Returns the project-wide default translator profile, controlled by r.Material.Translator.DefaultProfile. Per-asset overrides take precedence. */
 ENGINE_API EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile();
@@ -3176,18 +3175,6 @@ private:
 		const FStaticParameterSet &StaticParameterSet,
 		EMaterialShaderPrecompileMode PrecompileMode,
 		const ITargetPlatform* TargetPlatform = nullptr);
-
-	bool Translate_Legacy(const FMaterialShaderMapId& InShaderMapId,
-		const FStaticParameterSet& InStaticParameters,
-		const ITargetPlatform* InTargetPlatform,
-		FMaterialCompilationOutput& OutCompilationOutput,
-		TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
-
-	bool Translate_New(const FMaterialShaderMapId& InShaderMapId,
-		const FStaticParameterSet& InStaticParameters,
-		const ITargetPlatform* InTargetPlatform,
-		FMaterialCompilationOutput& OutCompilationOutput,
-		TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 	bool Translate(const FMaterialShaderMapId& InShaderMapId,
 		const FStaticParameterSet& InStaticParameters,
