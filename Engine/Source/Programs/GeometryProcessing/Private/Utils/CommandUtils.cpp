@@ -71,7 +71,7 @@ namespace UE::CommandUtils
 		}
 		else
 		{
-			UE_LOGF(LogGeometryProcessing, Error, "Must specify one of the following arguments to choose which algorithm to run:", *AlgName);
+			UE_LOGF(LogGeometryProcessing, Error, "Must specify one of the following arguments to choose which algorithm to run:");
 			for (const auto& It : Algorithms)
 			{
 				UE_LOGF(LogGeometryProcessing, Error, "  -alg %ls", *It.Key);
