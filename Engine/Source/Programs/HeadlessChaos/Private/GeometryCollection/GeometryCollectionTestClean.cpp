@@ -31,13 +31,13 @@ namespace GeometryCollectionTest
 
 		FGeometryCollection* Coll = Collection.Get();
 
-		GeometryCollectionAlgo::DeleteCoincidentVertices(Coll, 1e-2);
+		GeometryCollectionAlgo::DeleteCoincidentVertices(Coll, 1e-2f);
 
 		
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 24);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 36);
 
-		GeometryCollectionAlgo::DeleteZeroAreaFaces(Coll, 1e-4);
+		GeometryCollectionAlgo::DeleteZeroAreaFaces(Coll, 1e-4f);
 
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 24);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 36);
@@ -58,7 +58,7 @@ namespace GeometryCollectionTest
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 667);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 493);
 
-		GeometryCollectionAlgo::DeleteCoincidentVertices(Coll, 1e-2);
+		GeometryCollectionAlgo::DeleteCoincidentVertices(Coll, 1e-2f);
 
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 270);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 493);
@@ -80,7 +80,7 @@ namespace GeometryCollectionTest
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 667);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 493);
 
-		GeometryCollectionAlgo::DeleteZeroAreaFaces(Coll, 1e-4);
+		GeometryCollectionAlgo::DeleteZeroAreaFaces(Coll, 1e-4f);
 
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::VerticesGroup), 667);
 		EXPECT_EQ(Coll->NumElements(FGeometryCollection::FacesGroup), 493);
@@ -103,7 +103,7 @@ namespace GeometryCollectionTest
 		TArray<TArray<TArray<int32>>> BoundaryVertexIndices;
 		Coll->RemoveElements(FGeometryCollection::FacesGroup, { 0,1,2 });
 
-		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2, BoundaryVertexIndices);
+		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2f, BoundaryVertexIndices);
 
 		auto CountHoles = [](const TArray<TArray<TArray<int32>>> &InBoundaryVertexIndices)
 		{
@@ -138,13 +138,13 @@ namespace GeometryCollectionTest
 		EXPECT_EQ(CountTinyFaces(Coll), TinyFacesBefore);
 
 		BoundaryVertexIndices.Empty();
-		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2, BoundaryVertexIndices);
+		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2f, BoundaryVertexIndices);
 		EXPECT_EQ(CountHoles(BoundaryVertexIndices), 2);
 
 		GeometryCollectionAlgo::TriangulateBoundaries(Coll, BoundaryVertexIndices, true, 0);
 		BoundaryVertexIndices.Empty();
 
-		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2, BoundaryVertexIndices);
+		GeometryCollectionAlgo::FindOpenBoundaries(Coll, 1e-2f, BoundaryVertexIndices);
 		EXPECT_EQ(CountHoles(BoundaryVertexIndices), 0);
 		EXPECT_GT(CountTinyFaces(Coll), TinyFacesBefore);
 

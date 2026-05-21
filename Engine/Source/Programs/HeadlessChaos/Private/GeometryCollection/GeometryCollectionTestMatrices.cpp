@@ -59,8 +59,8 @@ namespace GeometryCollectionTest
 
 		Frame = GeometryCollectionAlgo::GlobalMatrix3f(Collection->Transform, Collection->Parent, 1);
 		FVector3f FrameRot = Frame.GetRotation().Euler();
-		EXPECT_TRUE(FrameRot.Equals(FVector3f(0, 0, -180), 0.0001) || FrameRot.Equals(FVector3f(0, 0, 180), 0.0001));
-		EXPECT_FVECTOR_NEAR(Frame.GetTranslation(), FVector3f(-10, 10, 0), 0.0001);
+		EXPECT_TRUE(FrameRot.Equals(FVector3f(0, 0, -180), 0.0001f) || FrameRot.Equals(FVector3f(0, 0, 180), 0.0001f));
+		EXPECT_FVECTOR_NEAR(Frame.GetTranslation(), FVector3f(-10, 10, 0), 0.0001f);
 	}
 
 	void ReparentingMatrices()

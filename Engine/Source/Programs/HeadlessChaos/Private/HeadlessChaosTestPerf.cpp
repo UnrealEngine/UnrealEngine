@@ -87,16 +87,16 @@ namespace ChaosTest {
 				auto BoxDynamic = DynamicParticles[DynamicParticleIndex++];
 				BoxDynamic->SetGeometry(Box);
 				BoxDynamic->SetX(Offset + FVec3(x * Interval, y * Interval, Height));
-				BoxDynamic->I() = TVec3<FRealSingle>(100000.);
-				BoxDynamic->InvI() = TVec3<FRealSingle>(1. / 100000.);
+				BoxDynamic->I() = TVec3<FRealSingle>(100000.f);
+				BoxDynamic->InvI() = TVec3<FRealSingle>(1.f / 100000.f);
 				Evolution.SetPhysicsMaterial(BoxDynamic, Material);
 				ParticleHandles.Add(BoxDynamic);
 
 				auto SphereDynamic = DynamicParticles[DynamicParticleIndex++];
 				SphereDynamic->SetGeometry(Sphere);
 				SphereDynamic->SetX(Offset + FVec3(x * Interval, y * Interval, Height * (FReal)0.5));
-				SphereDynamic->I() = TVec3<FRealSingle>(100000.);
-				SphereDynamic->InvI() = TVec3<FRealSingle>(1. / 100000.);
+				SphereDynamic->I() = TVec3<FRealSingle>(100000.f);
+				SphereDynamic->InvI() = TVec3<FRealSingle>(1.f / 100000.f);
 				Evolution.SetPhysicsMaterial(SphereDynamic, Material);
 				ParticleHandles.Add(SphereDynamic);
 
