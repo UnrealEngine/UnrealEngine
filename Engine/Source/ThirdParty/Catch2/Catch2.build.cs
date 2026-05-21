@@ -142,7 +142,12 @@ public class Catch2 : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, IsDebugConfig ? "debug" : "release", LibName);
+		string ConfigString = IsDebugConfig ? "debug" : "release";
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			ConfigString = IsDebugConfig ? "Debug" : "Release";
+		}
+		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, ConfigString, LibName);
 
 		PublicAdditionalLibraries.Add(Path.Combine(Catch2Root, Version, "lib", RelativeLibPath));
 		PublicSystemIncludePaths.Add(Path.Combine(Unreal.EngineDirectory.FullName, "Source", "ThirdParty", "Catch2", Version, "src"));
