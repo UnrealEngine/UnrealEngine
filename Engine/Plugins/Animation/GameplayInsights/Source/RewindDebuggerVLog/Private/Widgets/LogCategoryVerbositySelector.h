@@ -1,21 +1,24 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Widgets/SCompoundWidget.h"
-#include "Templates/SharedPointerFwd.h"
 #include "Internationalization/Text.h"
+#include "RewindDebuggerVLogRuntimeTypes.h"
 #include "Styling/SlateTypes.h"
+#include "Templates/FunctionFwd.h"
+#include "Templates/SharedPointerFwd.h"
 #include "Types/SlateEnums.h"
 #include "Types/SlateStructs.h"
 #include "UObject/NameTypes.h"
 #include "VisualLogger/VisualLoggerCategoryFilter.h"
-#include "RewindDebuggerVLogRuntimeTypes.h"
+#include "Widgets/SCompoundWidget.h"
 
 class ITableRow;
 class SWidgetSwitcher;
 class SSearchBox;
 class SHeaderRow;
 class STableViewBase;
+class UVisualLoggerUserSettings;
+struct FVisualLoggerCategoryDisplayState;
 template <typename ItemType> class SListView;
 namespace ELogVerbosity { enum Type : uint8; }
 
@@ -54,6 +57,22 @@ struct FLogCategoryFilterRow
 		const UE::VisualLogger::FCategoryFilterPackedState State(PackedState);
 		return State.ShouldRecord() ? State.GetRecordingMaxVerbosity() : ELogVerbosity::NoLogging;
 	}
+
+	/** Raw ShouldRecord bit; the Recording column's enable checkbox uses this so off/on cycles do not depend on GetRecordingVerbosity's collapse. */
+	bool IsRecording() const
+	{
+		return bSnapshotApplied && UE::VisualLogger::FCategoryFilterPackedState(PackedState).ShouldRecord();
+	}
+
+	/** Stored RecordingMaxVerbosity, independent of ShouldRecord. UnknownVerbosity until the first snapshot lands. */
+	ELogVerbosity::Type GetStoredRecordingVerbosity() const
+	{
+		if (!bSnapshotApplied)
+		{
+			return UnknownVerbosity;
+		}
+		return UE::VisualLogger::FCategoryFilterPackedState(PackedState).GetRecordingMaxVerbosity();
+	}
 };
 
 /**
@@ -82,12 +101,25 @@ private:
 	[[nodiscard]] TSharedRef<SWidget> BuildContent();
 	void BuildHeaderRow();
 	void BuildSwitcher();
+
+	/** Build the toolbar row above the category list: primary recording-filter toggle, display-filter toggle, selected-objects toggle, scalability submenu. */
+	[[nodiscard]] TSharedRef<SWidget> BuildToolbarRow();
+
 	void OnSearchTextChanged(const FText& InText);
+
 	void MeasureCategoryColumnWidth();
 	FOptionalSize GetTotalWidth() const;
 
 	void SetUseVerbosityLevelFiltering(bool bEnable);
 	void SetRecordingColumnVisibility(bool bVisible);
+
+	/**
+	 * Stamp the "pending response" flag on the session and (re)bind OnDataUpdated to ApplyDebuggerDataToRows.
+	 * Shared by every command site (snapshot fetch, primary-toggle, per-category) so the FSimpleDelegate single-slot semantics
+	 * cannot lead to a narrower callback silently swallowing a response that lands while it is bound.
+	 * Caller is responsible for the switcher state flip (Sync uses an ON_SCOPE_EXIT for early-return paths; other sites flip inline).
+	 */
+	void BeginPendingRefresh(struct FVLogExtensionSessionData& DebuggerData);
 
 	/**
 	 * Shared post-response handler used by every OnDataUpdated binding.
@@ -113,11 +145,8 @@ private:
 	/** Bulk enable / disable rendering across the currently filtered subset. */
 	void SetAllFilteredShouldRender(bool bShouldRender);
 
-	/**
-	 * Bulk enable / disable label rendering across the currently filtered subset.
-	 * @todo enable once immediate label rendering is implemented
-	 */
-	//void SetAllFilteredShouldRenderLabel(bool bShouldRenderLabel);
+	/** Bulk enable / disable label rendering across the currently filtered subset. */
+	void SetAllFilteredShouldRenderLabel(bool bShouldRenderLabel);
 
 	//~ Per-category recording-side control: remote-authoritative setters/getters paralleling SetCategoryRecordingVerbosity.
 	//~ The verbosity setter already toggles ShouldRecord implicitly (NoLogging clears it); SetCategoryShouldRecord is the explicit path used by the per-row checkbox and the bulk Enable/Disable buttons.
@@ -133,6 +162,9 @@ private:
 
 	/** @return aggregated display state for the filtered categories' subset. AllOn / AllOff are reached when every filtered row agrees; Mixed otherwise. An empty filtered set reports AllOff */
 	ECategoryGroupState ComputeFilteredDisplayTriState() const;
+
+	/** @return aggregated label rendering state for the filtered categories' subset. AllOn / AllOff are reached when every filtered row agrees; Mixed otherwise. An empty filtered set reports AllOff */
+	ECategoryGroupState ComputeFilteredDisplayLabelTriState() const;
 
 	/**
 	 * Build the scalability submenu populated from URewindDebuggerVLogSettings (Performance
@@ -154,10 +186,36 @@ private:
 	void SetCategoryRecordingVerbosity(FName InCategoryName, ELogVerbosity::Type InVerbosity) const;
 	ELogVerbosity::Type GetCategoryRecordingVerbosity(FName InCategoryName) const;
 
+	/**
+	 * Issue one per-category recording filter command.
+	 * 'Mutate' is invoked twice:
+	 * - once on the NewState that goes onto the wire
+	 * - once on the optimistic local mirror entry
+	 * Used by both single-row setters (SetCategoryShouldRecord / SetCategoryShouldRecordLabel) and the bulk apply below.
+	 */
+	void SendPerCategoryRecordingCommand(FName CategoryName, uint16 FieldMask, TFunctionRef<void(UE::VisualLogger::FCategoryFilterPackedState&)> Mutate) const;
+
+	/** Bulk counterpart to SendPerCategoryRecordingCommand: walks FilteredCategories and issues one command per category. */
+	void ApplyBulkPerCategoryRecordingCommand(uint16 FieldMask, TFunctionRef<void(UE::VisualLogger::FCategoryFilterPackedState&)> Mutate) const;
+
+	/** Display-side bulk apply. 'ApplyOne' writes the per-category bit on the settings object with bSaveConfig=false. */
+	void ApplyBulkDisplaySetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne);
+
+	/**
+	 * Aggregate BitPredicate output across FilteredCategories into a tri-state by looking each category up in the remote mirror.
+	 * A missing mirror or absent category counts as Off for tri-state purposes.
+	 */
+	ECategoryGroupState ComputeFilteredRemoteTriState(TFunctionRef<bool(const UE::VisualLogger::FCategoryFilterPackedState&)> BitPredicate) const;
+
+	/** Display-side counterpart to ComputeFilteredRemoteTriState; reads UVisualLoggerUserSettings::DisplayCategoryStates instead of the remote mirror. */
+	ECategoryGroupState ComputeFilteredDisplayTriStateImpl(TFunctionRef<bool(const FVisualLoggerCategoryDisplayState&)> StatePredicate) const;
+
 	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SListView<TSharedPtr<FLogCategoryFilterRow>>> ListView;
 	TSharedPtr<SWidgetSwitcher> Switcher;
 	TSharedPtr<SHeaderRow> HeaderRow;
+	/** Active watchdog handle. Re-armed on each SyncVerbosityLevels; the prior one is unregistered first to avoid stacking timers under rapid Retry clicks. */
+	TSharedPtr<FActiveTimerHandle> SnapshotTimeoutHandle;
 	FHeaderRowStyle HeaderRowStyle;
 	FTableRowStyle RowStyle;
 

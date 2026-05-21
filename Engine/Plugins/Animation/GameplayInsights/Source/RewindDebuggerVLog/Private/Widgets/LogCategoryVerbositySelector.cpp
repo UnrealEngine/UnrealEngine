@@ -23,6 +23,7 @@
 #include "SessionInfo.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Templates/Function.h"
 #include "Textures/SlateIcon.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Types/SlateEnums.h"
@@ -150,6 +151,40 @@ bool GetActiveRemoteSession(
 	OutSessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
 	return OutSessionInfo.IsValid() && OutSessionsManager.IsValid();
 }
+
+namespace Private
+{
+	/**
+	 * Build a PackedState via Mutate, optionally project the same bit change into the cumulative local mirror, and ship one FVisualLoggerPerCategoryFilterCommandMessage at Manager/Address.
+	 * Mutate is invoked twice when MirrorData is non-null (once on NewState, once on the mirror entry) so callers express the bit change once instead of duplicating it across NewState and Stored.
+	 * Pass MirrorData=nullptr for server-authoritative paths (e.g. SetCategoryRecordingVerbosity) that must wait for the remote echo before reflecting the change locally.
+	 */
+	static void SendPerCategoryCommand(
+		TraceBasedDebuggers::FRemoteSessionsManager& Manager,
+		const FMessageAddress& Address,
+		FVLogExtensionSessionData* MirrorData,
+		const FName CategoryName,
+		const uint16 FieldMask,
+		TFunctionRef<void(VisualLogger::FCategoryFilterPackedState&)> Mutate)
+	{
+		VisualLogger::FCategoryFilterPackedState NewState(0);
+		Mutate(NewState);
+
+		if (MirrorData)
+		{
+			uint32& StoredWord = MirrorData->VisualLoggerCategoryFiltersByName.FindOrAdd(CategoryName);
+			VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
+			Mutate(Stored);
+			StoredWord = Stored.Word;
+		}
+
+		FVisualLoggerPerCategoryFilterCommandMessage Command;
+		Command.Payload.CategoryName = CategoryName;
+		Command.Payload.PackedState = NewState.Word;
+		Command.FieldMask = FieldMask;
+		Manager.SendCommand(Address, Command);
+	}
+} // namespace Private
 #endif // WITH_TRACE_BASED_DEBUGGERS
 
 namespace TriState
@@ -383,8 +418,7 @@ FOptionalSize SLogCategoryFilter::GetTotalWidth() const
 	// The Recording side collapses entirely when the primary toggle is off; the Display side is always shown
 	// so its column widths are always counted.
 	const float RecordingWidth = bUsingVerbosityFilterWhenRecording ? (RecordingColumnWidth + RecordingLabelColumnWidth) : 0.f;
-	// DisplayLabelColumnWidth omitted: the column is not added to the header today (see BuildHeaderRow).
-	const float ColumnsWidth = CategoryColumnWidth + RecordingWidth + DisplayColumnWidth + ScrollbarAllowance;
+	const float ColumnsWidth = CategoryColumnWidth + RecordingWidth + DisplayColumnWidth + DisplayLabelColumnWidth + ScrollbarAllowance;
 
 	// Floor that covers the primary-toggle row (search box, "Use recording filters", "Use display filters",
 	// "Selected Objects Only", scalability button). When the recording column is hidden the column sum
@@ -677,12 +711,153 @@ void SLogCategoryFilter::BuildHeaderRow()
 						ApplyBulkRenderingVerbosity(InVerbosity);
 					})
 		]
+	]
+
+	// Display-label column - mirrors the RecordingLabel header layout (stacked icon + colored underline bar).
+	+ SHeaderRow::Column(ColumnIds::DisplayLabel)
+	.FixedWidth(DisplayLabelColumnWidth)
+	.HeaderContentPadding(FMargin(6.f, 3.f))
+	.HAlignHeader(HAlign_Center)
+	.HAlignCell(HAlign_Center)
+	[
+		MakeToggle(
+			FAppStyle::GetBrush("Icons.TextEditor"),
+			LOCTEXT("DisplayLabelColumnTooltip", "Display: per-category formatted-label render gate. Click to toggle for every filtered category."),
+			[this]()
+				{
+					return ComputeFilteredDisplayLabelTriState();
+				},
+			[this](const bool bEnable)
+				{
+					SetAllFilteredShouldRenderLabel(bEnable);
+				})
+	];
+}
+
+TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
+{
+	// One labeled-checkbox item: SCheckBox slot + adjacent STextBlock slot inside a nested SHorizontalBox.
+	// The 3 toolbar toggles below all use this skeleton; only the IsChecked/OnChanged callbacks, label, tooltip, and leading padding vary.
+	auto MakeLabeledCheckboxItem = [](
+		const FText& Label,
+		const FText& Tooltip,
+		TFunction<bool()> IsChecked,
+		TFunction<void(bool)> OnChanged,
+		const FMargin& CheckboxPadding) -> TSharedRef<SWidget>
+	{
+		return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.Padding(CheckboxPadding)
+		[
+			SNew(SCheckBox)
+			.ToolTipText(Tooltip)
+			.IsChecked_Lambda([IsChecked]()
+			{
+				return IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([OnChanged](const ECheckBoxState InCheckBoxState)
+			{
+				OnChanged(InCheckBoxState == ECheckBoxState::Checked);
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(Label)
+		];
+	};
+
+	TSharedRef<SHorizontalBox> Toolbar = SNew(SHorizontalBox);
+
+	Toolbar->AddSlot()
+	.AutoWidth()
+	[
+		MakeLabeledCheckboxItem(
+			LOCTEXT("FilteringEnabled", "Use recording filters"),
+			LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."),
+			[this]() { return bUsingVerbosityFilterWhenRecording; },
+			[this](const bool bChecked) { SetUseVerbosityLevelFiltering(bChecked); },
+			FMargin(2.f, 0.f))
 	];
 
-	// Display-label column intentionally not added to the header.
-	// IVisualLoggerImmediateRenderSink::Draw* virtuals have no label parameter today.
-	// The bit is preserved in the registry / wire / config so a future implementer can flip the column back.
-	// @todo: re-enable when IVisualLoggerImmediateRenderSink supports per-shape labels.
+#if UE_DEBUG_RENDERING_ENABLED
+	// "Use display filters" - local mirror of the recording checkbox above.
+	// Toggles whether the LOCAL FVisualLogger immediate-render path honors the per-category RenderingMaxVerbosity cap (the value the user picks in the Display column for each row).
+	// When off, every VLog shape is dispatched to sinks regardless of category state, matching the legacy "draw everything" behavior.
+	// Independent of the recording-side toggle: recording is remote, display is local.
+	Toolbar->AddSlot()
+	.AutoWidth()
+	[
+		MakeLabeledCheckboxItem(
+			LOCTEXT("UseDisplayFilters", "Use display filters"),
+			LOCTEXT("UseDisplayFiltersTooltip", "Whether the immediate-render path in this editor process honors the per-category Display verbosity cap.\n"
+				"When off, every VLog shape is drawn regardless of the Display column.\n"
+				"Local toggle - does not affect the remote recording session."),
+			[]() { return FVisualLogger::IsUsingVerbosityFilterWhenRendering(); },
+			// Route through UVisualLoggerUserSettings so the toggle persists to the user's EditorPerProjectUserSettings.ini and survives editor restarts.
+			// The setter also mirrors into the FVisualLogger runtime state (read by MatchCategoryFilters / ResolveAndCheckFilter via FVisualLogger::IsUsingVerbosityFilterWhenRendering()).
+			[](const bool bChecked) { GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(bChecked); },
+			FMargin(12.f, 0.f, 2.f, 0.f))
+	];
+
+	// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path), so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
+	// In a render-only build the recording UI above (verbosity filter rows) is hidden but this checkbox stays available.
+	Toolbar->AddSlot()
+	.AutoWidth()
+	[
+		MakeLabeledCheckboxItem(
+			LOCTEXT("SelectedObjectsOnly", "Selected Objects Only"),
+			LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only VLog entries whose owner is selected in the RewindDebugger track tree are rendered.\n"
+				"Disable to render every VLog entry regardless of selection.\n"
+				"Persists across editor sessions."),
+			[]() { return URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly; },
+			[](const bool bChecked) { LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, bChecked); },
+			FMargin(12.f, 0.f, 2.f, 0.f))
+	];
+
+	// HUD log-line toggle (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD) - gates the top-left FVisualLogLine text block.
+	// Read by both FVisualLogEntryRenderer::RenderLogEntry (trace-replay) and FRewindDebuggerVLog::OnShowDebugInfo (live PIE echo).
+	Toolbar->AddSlot()
+	.AutoWidth()
+	[
+		MakeLabeledCheckboxItem(
+			LOCTEXT("ShowHUDLogLines", "Show HUD Log Lines"),
+			LOCTEXT("ShowHUDLogLinesTooltip", "Draw VLog log line entries (UE_VLOG / UE_VLOG_UELOG) as a top-left HUD text block.\n"
+				"World-space shape primitives and per-shape descriptions are not affected.\n"
+				"Persists across editor sessions."),
+			[]() { return URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD; },
+			[](const bool bChecked) { LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD, bChecked); },
+			FMargin(12.f, 0.f, 2.f, 0.f))
+	];
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+	// Scalability submenu: opens a popup of toggles backed by URewindDebuggerVLogSettings
+	Toolbar->AddSlot()
+	.FillWidth(1.0f)
+	.HAlign(HAlign_Right)
+	.VAlign(VAlign_Center)
+	.Padding(FMargin(12.f, 0.f, 4.f, 0.f))
+	[
+		SNew(SComboButton)
+		.HasDownArrow(false)
+		.ContentPadding(FMargin(2.f))
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ToolTipText(LOCTEXT("ScalabilityMenuTooltip", "Visual log debug-shape scalability options."))
+		.OnGetMenuContent(this, &SLogCategoryFilter::BuildScalabilityMenu)
+		.ButtonContent()
+		[
+			SNew(SImage)
+			.ColorAndOpacity(FSlateColor::UseForeground())
+			.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability").GetIcon())
+		]
+	];
+
+	return Toolbar;
 }
 
 void SLogCategoryFilter::BuildSwitcher()
@@ -753,116 +928,7 @@ void SLogCategoryFilter::BuildSwitcher()
 		.AutoHeight()
 		.Padding(FMargin(4.f, 3.f))
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.Padding(FMargin(2.f, 0.f))
-			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."))
-				.IsChecked_Lambda([this]()
-					{
-						return bUsingVerbosityFilterWhenRecording ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([this](const ECheckBoxState InCheckBoxState)
-					{
-						SetUseVerbosityLevelFiltering(InCheckBoxState == ECheckBoxState::Checked);
-					})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("FilteringEnabled", "Use recording filters"))
-			]
-
-#if UE_DEBUG_RENDERING_ENABLED
-			// "Use display filters" - local mirror of the recording checkbox above.
-			// Toggles whether the LOCAL FVisualLogger immediate-render path honors the per-category RenderingMaxVerbosity cap (the value the user picks in the Display column for each row).
-			// When off, every VLog shape is dispatched to sinks regardless of category state, matching the legacy "draw everything" behavior.
-			// Independent of the recording-side toggle: recording is remote, display is local.
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.Padding(FMargin(12.f, 0.f, 2.f, 0.f))
-			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("UseDisplayFiltersTooltip", "Whether the immediate-render path in this editor process honors the per-category Display verbosity cap.\n"
-					"When off, every VLog shape is drawn regardless of the Display column.\n"
-					"Local toggle - does not affect the remote recording session."))
-				.IsChecked_Lambda([]()
-					{
-						return FVisualLogger::IsUsingVerbosityFilterWhenRendering() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([](const ECheckBoxState InCheckBoxState)
-					{
-						// Route through UVisualLoggerUserSettings so the toggle persists to the user's EditorPerProjectUserSettings.ini and survives editor restarts.
-						// The setter also mirrors into the FVisualLogger runtime state (read by MatchCategoryFilters / ResolveAndCheckFilter via FVisualLogger::IsUsingVerbosityFilterWhenRendering()).
-						GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(InCheckBoxState == ECheckBoxState::Checked);
-					})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("UseDisplayFilters", "Use display filters"))
-			]
-
-			// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path), so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
-			// In a render-only build the recording UI above (verbosity filter rows) is hidden but this checkbox stays available.
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.Padding(FMargin(12.f, 0.f, 2.f, 0.f))
-			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only VLog entries whose owner is selected in the RewindDebugger track tree are rendered.\n"
-					"Disable to render every VLog entry regardless of selection.\n"
-					"Persists across editor sessions."))
-				.IsChecked_Lambda([]()
-					{
-						return URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([](const ECheckBoxState InCheckBoxState)
-					{
-						LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, InCheckBoxState == ECheckBoxState::Checked);
-					})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("SelectedObjectsOnly", "Selected Objects Only"))
-			]
-#endif // UE_DEBUG_RENDERING_ENABLED
-
-			// Scalability submenu: opens a popup of toggles backed by URewindDebuggerVLogSettings
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(12.f, 0.f, 4.f, 0.f))
-			[
-				SNew(SComboButton)
-				.HasDownArrow(false)
-				.ContentPadding(FMargin(2.f))
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.ToolTipText(LOCTEXT("ScalabilityMenuTooltip", "Visual log debug-shape scalability options."))
-				.OnGetMenuContent(this, &SLogCategoryFilter::BuildScalabilityMenu)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability").GetIcon())
-				]
-			]
+			BuildToolbarRow()
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -900,12 +966,19 @@ static TSharedRef<SWidget> MakeVerbosityCell(
 	const TArray<TSharedPtr<ELogVerbosity::Type>>& VerbosityOptions,
 	const TFunction<ELogVerbosity::Type()>& GetVerbosity,
 	const TFunction<void(ELogVerbosity::Type)>& SetVerbosity,
+	const TFunction<bool()>& GetIsEnabled,
+	const TFunction<void(bool)>& SetIsEnabled,
 	const TFunction<bool()>& IsComboEnabled,
 	const TFunction<bool()>& IsCheckboxEnabled)
 {
 	using namespace LogCategoryFilterLayout;
-	return SNew(SHorizontalBox)
-	.Clipping(EWidgetClipping::ClipToBounds)
+	// Outer SBox.Padding aligns the per-row checkbox + combo with the column header content (HeaderContentPadding(6, 3) on the Recording/Display columns; the header's leftmost element starts 6 px from the column edge).
+	// Baking the padding into the helper avoids repeating the wrapper at every row call site.
+	return SNew(SBox)
+	.Padding(FMargin(6.f, 0.f, 6.f, 0.f))
+	[
+		SNew(SHorizontalBox)
+		.Clipping(EWidgetClipping::ClipToBounds)
 
 	// Enable/Disable checkbox.
 	// Wrapped in a fixed-width centered SBox so the checkbox shares the same on-screen envelope (HeaderButtonSize) as the column header's icon-button MakeToggle.
@@ -921,27 +994,28 @@ static TSharedRef<SWidget> MakeVerbosityCell(
 		[
 			SNew(SCheckBox)
 			.IsEnabled(IsCheckboxEnabled)
-			.IsChecked_Lambda([GetVerbosity]()
+			.IsChecked_Lambda([GetIsEnabled]()
 			{
-				const ELogVerbosity::Type Verbosity = GetVerbosity();
-				return (Verbosity != ELogVerbosity::NoLogging && Verbosity != UnknownVerbosity) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			}
-		)
-			.OnCheckStateChanged_Lambda([GetVerbosity, SetVerbosity](const ECheckBoxState InState)
+				return GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([GetVerbosity, SetVerbosity, SetIsEnabled](const ECheckBoxState InState)
+			{
+				// Toggle flips the enable bit only; preserves the stored verbosity across off/on cycles.
+				// Fallback to All when stored verbosity is unusable (never picked, or NoLogging carried over from the pre-fix code).
+				if (InState == ECheckBoxState::Checked)
 				{
-					if (InState == ECheckBoxState::Checked)
+					const ELogVerbosity::Type Current = GetVerbosity();
+					if (Current == ELogVerbosity::NoLogging || Current == UnknownVerbosity)
 					{
-						const ELogVerbosity::Type Current = GetVerbosity();
-						// Treat UnknownVerbosity the same as NoLogging: default to Warning when enabling
-						const bool bCurrentIsOff = (Current == ELogVerbosity::NoLogging || Current == UnknownVerbosity);
-						SetVerbosity(bCurrentIsOff ? ELogVerbosity::Warning : Current);
+						SetVerbosity(ELogVerbosity::All);
 					}
-					else
-					{
-						SetVerbosity(ELogVerbosity::NoLogging);
-					}
+					SetIsEnabled(true);
 				}
-			)
+				else
+				{
+					SetIsEnabled(false);
+				}
+			})
 		]
 	]
 
@@ -997,6 +1071,39 @@ static TSharedRef<SWidget> MakeVerbosityCell(
 				)
 			]
 		]
+	]
+	];
+}
+
+/**
+ * Build the per-row label-toggle cell shared by the RecordingLabel and DisplayLabel columns: a single SCheckBox wrapped in a centered SBox.
+ * RecordingLabel passes a real IsEnabled (gates on bSnapshotApplied + CanChange); DisplayLabel passes an empty TFunction to mean "always enabled" (local-authoritative path needs no gating).
+ */
+static TSharedRef<SWidget> MakeLabelCheckboxCell(
+	const FName CategoryName,
+	const TFunction<bool()>& IsEnabled,
+	const TFunction<bool(FName)>& Get,
+	const TFunction<void(FName, bool)>& Set)
+{
+	return SNew(SBox)
+	.HAlign(HAlign_Center)
+	[
+		SNew(SCheckBox)
+		.IsEnabled_Lambda([IsEnabled]()
+		{
+			return !IsEnabled || IsEnabled();
+		})
+		.IsChecked_Lambda([CategoryName, Get]()
+		{
+			return (Get && Get(CategoryName)) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		.OnCheckStateChanged_Lambda([CategoryName, Set](const ECheckBoxState InState)
+		{
+			if (Set)
+			{
+				Set(CategoryName, InState == ECheckBoxState::Checked);
+			}
+		})
 	];
 }
 
@@ -1007,9 +1114,14 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FLogCategoryFilterRow>, Item)
 		SLATE_ARGUMENT(TArray<TSharedPtr<ELogVerbosity::Type>>, VerbosityOptions)
 		SLATE_ARGUMENT(TFunction<void(FName, ELogVerbosity::Type)>, OnSetRecordingVerbosity)
+		// Decoupled from OnSetRecordingVerbosity so off/on cycles preserve the stored verbosity.
+		SLATE_ARGUMENT(TFunction<void(FName, bool)>, OnSetShouldRecord)
 		// Recording label column callbacks: remote-authoritative path, parallel to the verbosity callback above.
 		SLATE_ARGUMENT(TFunction<void(FName, bool)>, OnSetRecordingLabel)
 		SLATE_ARGUMENT(TFunction<bool(FName)>, GetRecordingLabel)
+		// Display label column callbacks: local-authoritative (UVisualLoggerUserSettings), parallel to the recording-label callbacks above.
+		SLATE_ARGUMENT(TFunction<void(FName, bool)>, OnSetDisplayLabel)
+		SLATE_ARGUMENT(TFunction<bool(FName)>, GetDisplayLabel)
 		// Race-prevention predicate: returns false when the session is mid-round-trip waiting on a remote response (FVLogExtensionSessionData::bPendingRefresh).
 		// The recording cells AND this predicate into their IsEnabled gates so clicks during pending refresh don't queue contradictory commands.
 		SLATE_ARGUMENT(TFunction<bool()>, CanChangeCategoryVerbosity)
@@ -1021,8 +1133,11 @@ public:
 		Item = InArgs._Item;
 		VerbosityOptions = InArgs._VerbosityOptions;
 		OnSetRecordingVerbosity = InArgs._OnSetRecordingVerbosity;
+		OnSetShouldRecord = InArgs._OnSetShouldRecord;
 		OnSetRecordingLabel = InArgs._OnSetRecordingLabel;
 		GetRecordingLabel = InArgs._GetRecordingLabel;
+		OnSetDisplayLabel = InArgs._OnSetDisplayLabel;
+		GetDisplayLabel = InArgs._GetDisplayLabel;
 		CanChangeCategoryVerbosity = InArgs._CanChangeCategoryVerbosity;
 
 		SMultiColumnTableRow::Construct(
@@ -1048,17 +1163,31 @@ public:
 
 		if (InColumnId == ColumnIds::Recording)
 		{
+			// Reads uncollapsed verbosity so the checkbox's on-toggle preserves the user's stored value.
 			auto GetRecordingVerbosity = [Item = Item]()
 			{
-				return Item->GetRecordingVerbosity();
+				return Item->GetStoredRecordingVerbosity();
 			};
 
 			auto SetRecordingVerbosity = [Item = Item, OnSet = OnSetRecordingVerbosity](const ELogVerbosity::Type InVerbosity)
 			{
-				// No optimistic local write — the row's verbosity is only updated once the server response arrives (via the Sync callback).
+				// No optimistic local write - the row's verbosity is only updated once the server response arrives (via the Sync callback).
 				if (OnSet)
 				{
 					OnSet(Item->CategoryName, InVerbosity);
+				}
+			};
+
+			auto GetRecordingEnabled = [Item = Item]()
+			{
+				return Item->IsRecording();
+			};
+
+			auto SetRecordingEnabled = [Item = Item, OnSet = OnSetShouldRecord](const bool bShouldRecord)
+			{
+				if (OnSet)
+				{
+					OnSet(Item->CategoryName, bShouldRecord);
 				}
 			};
 
@@ -1066,8 +1195,7 @@ public:
 			// The CanChange predicate gates against bPendingRefresh so a pending response cannot be raced by a fresh per-row click.
 			auto CategoryRecordingEnabled = [Item = Item, CanChange = CanChangeCategoryVerbosity]()
 			{
-				const bool bIsActive = Item->bSnapshotApplied && Item->GetRecordingVerbosity() != ELogVerbosity::NoLogging;
-				return bIsActive && (!CanChange || CanChange());
+				return Item->IsRecording() && Item->bSnapshotApplied && (!CanChange || CanChange());
 			};
 
 			auto IsCheckboxEnabled = [Item = Item, CanChange = CanChangeCategoryVerbosity]()
@@ -1075,74 +1203,46 @@ public:
 				return Item->bSnapshotApplied && (!CanChange || CanChange());
 			};
 
-			// Padding chosen to align the per-row checkbox + combo with the column header content:
-			// the header has HeaderContentPadding(6, 3) so its leftmost element starts 6px from the column edge,
-			// and the cell's internal Slot(checkbox) Padding(2, 0, 2, 0) places the checkbox another ~2px in.
-			return SNew(SBox)
-			.Padding(FMargin(6.f, 0.f, 6.f, 0.f))
-			[
-				MakeVerbosityCell(VerbosityOptions, GetRecordingVerbosity, SetRecordingVerbosity, CategoryRecordingEnabled, IsCheckboxEnabled)
-			];
+			return MakeVerbosityCell(VerbosityOptions, GetRecordingVerbosity, SetRecordingVerbosity, GetRecordingEnabled, SetRecordingEnabled, CategoryRecordingEnabled, IsCheckboxEnabled);
 		}
 
 		if (InColumnId == ColumnIds::RecordingLabel)
 		{
-			// Recording label cell: a single SCheckBox bound to the per-row RecordLabel bit on the remote.
 			// IsEnabled gates on category state being known AND not mid-pending-refresh; mirrors the recording-verbosity cell's enable rule.
-			auto IsCategoryKnown = [Item = Item, CanChange = CanChangeCategoryVerbosity]()
-			{
-				return Item->bSnapshotApplied && (!CanChange || CanChange());
-			};
-
-			// HAlignCell(HAlign_Center) on the column slot already centers this widget; an extra left padding here would offset 
-			// the checkbox away from the column center and break alignment with the centered header content above.
-			return SNew(SBox)
-			.HAlign(HAlign_Center)
-			[
-				SNew(SCheckBox)
-				.IsEnabled_Lambda(IsCategoryKnown)
-				.IsChecked_Lambda([CategoryName, Get = GetRecordingLabel]()
-				{
-					return (Get && Get(CategoryName)) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([CategoryName, OnSet = OnSetRecordingLabel](const ECheckBoxState InState)
-				{
-					if (OnSet)
-					{
-						OnSet(CategoryName, InState == ECheckBoxState::Checked);
-					}
-				})
-			];
+			// HAlignCell(HAlign_Center) on the column slot already centers the cell; MakeLabelCheckboxCell adds no extra padding to preserve that.
+			return MakeLabelCheckboxCell(
+				CategoryName,
+				[Item = Item, CanChange = CanChangeCategoryVerbosity]() { return Item->bSnapshotApplied && (!CanChange || CanChange()); },
+				GetRecordingLabel,
+				OnSetRecordingLabel);
 		}
 
 		if (InColumnId == ColumnIds::Display)
 		{
-			// UVisualLoggerUserSettings::DisplayCategoryStates is the persistent source of truth for both the trace-replay and immediate-render paths.
-			// The setter routes through the typed setter helpers, which write the struct field, persist via SaveConfig, and mirror the value into the FVisualLogger runtime registry.
-			// The getter checks bShouldRender to surface the "off" state.
+			// Uncollapsed verbosity. UnknownVerbosity when no entry exists; on-toggle then assigns All.
 			auto GetDisplayVerbosity = [CategoryName]()
 			{
 				if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
 				{
-					return State->bShouldRender ? State->GetRenderingMaxVerbosity() : ELogVerbosity::NoLogging;
+					return State->GetRenderingMaxVerbosity();
 				}
-				return ELogVerbosity::NoLogging;
+				return UnknownVerbosity;
 			};
 
 			auto SetDisplayVerbosity = [CategoryName](const ELogVerbosity::Type InVerbosity)
 			{
-				// Single SaveConfig per click: pass bSaveConfig=false on the first setter and let the second setter persist.
-				// (The NoLogging branch only calls one setter so the default save is fine.)
-				UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-				if (InVerbosity == ELogVerbosity::NoLogging)
-				{
-					VisLogSettings->SetCategoryShouldRender(CategoryName, false);
-				}
-				else
-				{
-					VisLogSettings->SetCategoryShouldRender(CategoryName, true, /*bSaveConfig=*/false);
-					VisLogSettings->SetCategoryRenderingVerbosity(CategoryName, InVerbosity);
-				}
+				GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRenderingVerbosity(CategoryName, InVerbosity);
+			};
+
+			auto GetDisplayEnabled = [CategoryName]()
+			{
+				const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName);
+				return State != nullptr && State->bShouldRender;
+			};
+
+			auto SetDisplayEnabled = [CategoryName](const bool bShouldRender)
+			{
+				GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRender(CategoryName, bShouldRender);
 			};
 
 			auto CategoryDisplayEnabled = [CategoryName]()
@@ -1156,17 +1256,14 @@ public:
 				return true;
 			};
 
-			// Padding mirrors the recording cell so both columns' rows line up under their headers.
-			return SNew(SBox)
-			.Padding(FMargin(6.f, 0.f, 6.f, 0.f))
-			[
-				MakeVerbosityCell(VerbosityOptions, GetDisplayVerbosity, SetDisplayVerbosity, CategoryDisplayEnabled, IsDisplayCheckboxEnabled)
-			];
+			return MakeVerbosityCell(VerbosityOptions, GetDisplayVerbosity, SetDisplayVerbosity, GetDisplayEnabled, SetDisplayEnabled, CategoryDisplayEnabled, IsDisplayCheckboxEnabled);
 		}
 
-		// ColumnIds::DisplayLabel cell intentionally omitted; the column header is not added today.
-		// See BuildHeaderRow for the rationale (sink interface lacks a label parameter).
-		// The cell branch needs to be restored together with the header column when re-enabling.
+		if (InColumnId == ColumnIds::DisplayLabel)
+		{
+			// Local-authoritative path (no remote round-trip), so the enable predicate is permissive (empty TFunction means always enabled) - distinct from the recording-label cell which gates on session readiness.
+			return MakeLabelCheckboxCell(CategoryName, /*IsEnabled=*/{}, GetDisplayLabel, OnSetDisplayLabel);
+		}
 
 		// Unknown column: return an empty placeholder so the table layout stays well-formed if a new column is added to the header but not yet wired here.
 		return SNullWidget::NullWidget;
@@ -1176,8 +1273,11 @@ private:
 	TSharedPtr<FLogCategoryFilterRow> Item;
 	TArray<TSharedPtr<ELogVerbosity::Type>> VerbosityOptions;
 	TFunction<void(FName, ELogVerbosity::Type)> OnSetRecordingVerbosity;
+	TFunction<void(FName, bool)> OnSetShouldRecord;
 	TFunction<void(FName, bool)> OnSetRecordingLabel;
 	TFunction<bool(FName)> GetRecordingLabel;
+	TFunction<void(FName, bool)> OnSetDisplayLabel;
+	TFunction<bool(FName)> GetDisplayLabel;
 	TFunction<bool()> CanChangeCategoryVerbosity;
 };
 
@@ -1191,6 +1291,10 @@ TSharedRef<ITableRow> SLogCategoryFilter::OnGenerateRow(TSharedPtr<FLogCategoryF
 		{
 			SetCategoryRecordingVerbosity(InName, InVerbosity);
 		})
+		.OnSetShouldRecord([this](const FName InName, const bool bShouldRecord)
+		{
+			SetCategoryShouldRecord(InName, bShouldRecord);
+		})
 		.OnSetRecordingLabel([this](const FName InName, const bool bRecordLabel)
 		{
 			SetCategoryShouldRecordLabel(InName, bRecordLabel);
@@ -1198,6 +1302,15 @@ TSharedRef<ITableRow> SLogCategoryFilter::OnGenerateRow(TSharedPtr<FLogCategoryF
 		.GetRecordingLabel([this](const FName InName)
 		{
 			return GetCategoryShouldRecordLabel(InName);
+		})
+		.OnSetDisplayLabel([](const FName InName, const bool bRenderLabel)
+		{
+			GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRenderLabel(InName, bRenderLabel);
+		})
+		.GetDisplayLabel([](const FName InName)
+		{
+			const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(InName);
+			return State != nullptr && State->bRenderLabel;
 		})
 		.CanChangeCategoryVerbosity([this]()
 		{
@@ -1329,8 +1442,10 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 		return;
 	}
 
-	// Mark session data as pending response
-	DebuggerData->bPendingRefresh = true;
+	BeginPendingRefresh(*DebuggerData);
+
+	// Snapshot-specific bookkeeping below: clear stale watchdog flags and stamp the request timestamp.
+	// (BeginPendingRefresh handles bPendingRefresh + OnDataUpdated bind shared with the per-category command path.)
 
 	// Clear any stale timeout from a previous sync attempt; the new request gets its own deadline.
 	DebuggerData->bSnapshotTimedOut = false;
@@ -1347,24 +1462,18 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 	// Hide the categories and display feedback for the waiting state
 	SwitcherStateIndex = SwitcherSlotIndexForWaitingState;
 
-	// Register callback when the response is received.
-	// The snapshot response carries the per-category PackedState for every registered VLog filter row plus the global bUseVerbosityFilterWhenRecording toggle,
-	// populated into FVLogExtensionSessionData::VisualLoggerCategoryFiltersByName by the controller handler in RewindDebuggerVLogRuntime.cpp.
-	// ApplyDebuggerDataToRows extracts the per-category data from the cumulative mirror;
-	// the helper is shared with SetUseVerbosityLevelFiltering so a primary-toggle rebind cannot silently swallow a snapshot response that lands in between.
-	DebuggerData->OnDataUpdated.BindSPLambda(this, [this]()
-		{
-			ApplyDebuggerDataToRows();
-		});
-
 	// Send the snapshot request - the response carries PackedState for every registered category
 	// plus the bUseVerbosityFilterWhenRecording toggle in a single round-trip.
 	RemoteSessionsManager->SendCommand(SessionInfo->Address, FVisualLoggerFilterSnapshotMessage{});
 
-	// Arm the timeout watchdog. If the remote runs without UE_DEBUG_RECORDING_ENABLED (older build, or stripped plugin),
-	// or if the response is lost in transport, the widget would otherwise stay in the Waiting slot forever.
-	// The ticker is auto-unregistered when the widget is destroyed; we additionally Stop early as soon as the response lands.
-	RegisterActiveTimer(SnapshotTimeoutTickInterval, FWidgetActiveTimerDelegate::CreateSP(this, &SLogCategoryFilter::TickSnapshotTimeout));
+	// Arm the timeout watchdog. Unregister any previously-armed one first so rapid Retry clicks do not stack
+	// parallel tickers; the prior one would self-stop on its next tick when bSnapshotReceived flips, but
+	// the brief overlap is wasteful.
+	if (SnapshotTimeoutHandle.IsValid())
+	{
+		UnRegisterActiveTimer(SnapshotTimeoutHandle.ToSharedRef());
+	}
+	SnapshotTimeoutHandle = RegisterActiveTimer(SnapshotTimeoutTickInterval, FWidgetActiveTimerDelegate::CreateSP(this, &SLogCategoryFilter::TickSnapshotTimeout));
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
@@ -1456,21 +1565,29 @@ void SLogCategoryFilter::ApplyDebuggerDataToRows()
 	}
 }
 
+#if WITH_TRACE_BASED_DEBUGGERS
+void SLogCategoryFilter::BeginPendingRefresh(FVLogExtensionSessionData& DebuggerData)
+{
+	// Mark session data as pending response so cells gate their interactivity until the remote echo lands.
+	DebuggerData.bPendingRefresh = true;
+
+	// Register the response callback. OnDataUpdated is a single-slot FSimpleDelegate: every command site (snapshot fetch, primary-toggle, per-category)
+	// binds the SAME ApplyDebuggerDataToRows helper so a narrower lambda from a later site cannot silently swallow an in-flight snapshot response.
+	// ApplyDebuggerDataToRows is idempotent across both response shapes (snapshot vs. per-category response).
+	DebuggerData.OnDataUpdated.BindSPLambda(this, [this]()
+	{
+		ApplyDebuggerDataToRows();
+	});
+}
+#endif // WITH_TRACE_BASED_DEBUGGERS
+
 void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 {
 #if WITH_TRACE_BASED_DEBUGGERS
-	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	if (RewindDebugger == nullptr)
+	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
+	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
+	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
 	{
-		return;
-	}
-
-	using namespace UE::TraceBasedDebuggers;
-	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
-	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
-	if (!SessionInfo.IsValid() || !RemoteSessionsManager.IsValid())
-	{
-		// Can't send request without a valid sessions managers and an active session
 		return;
 	}
 
@@ -1480,24 +1597,13 @@ void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 		return;
 	}
 
-	// Mark session data as pending response
-	DebuggerData->bPendingRefresh = true;
+	BeginPendingRefresh(*DebuggerData);
 
 	// Hide the categories and display feedback for the waiting state
 	if (Switcher)
 	{
 		Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForWaitingState);
 	}
-
-	// Register callback when the response is received.
-	// Both this rebind (primary-toggle command) and SyncVerbosityLevels (snapshot command) share ApplyDebuggerDataToRows:
-	// OnDataUpdated is a single-slot FSimpleDelegate, so if a snapshot response lands while this narrower primary-toggle binding
-	// is in place a non-shared narrower lambda would silently swallow the row data.
-	// The shared helper is idempotent across both response shapes (snapshot vs. primary-toggle response).
-	DebuggerData->OnDataUpdated.BindSPLambda(this, [this]()
-		{
-			ApplyDebuggerDataToRows();
-		});
 
 	// Send command to enable/disable the filtering
 	RemoteSessionsManager->SendCommand(SessionInfo->Address, FVerbosityFilteringStateChangeCommandMessage{ .bEnableFiltering = bEnable });
@@ -1523,34 +1629,13 @@ void SLogCategoryFilter::SetRecordingColumnVisibility(const bool bVisible)
 void SLogCategoryFilter::SetCategoryRecordingVerbosity(const FName InCategoryName, const ELogVerbosity::Type InVerbosity) const
 {
 #if WITH_TRACE_BASED_DEBUGGERS
-	// Persist the user override locally. NoLogging maps to "ShouldRecord = false" + leaves the verbosity cap alone (matching the message-bus encoding below).
-	{
-		UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-		if (InVerbosity == ELogVerbosity::NoLogging)
-		{
-			UserSettings->SetCategoryShouldRecord(InCategoryName, false);
-		}
-		else
-		{
-			// Single SaveConfig per click - first setter passes bSaveConfig=false, second persists.
-			UserSettings->SetCategoryShouldRecord(InCategoryName, true, /*bSaveConfig=*/false);
-			UserSettings->SetCategoryRecordingVerbosity(InCategoryName, InVerbosity);
-		}
-	}
+	// Verbosity-only; the ShouldRecord bit is owned by SetCategoryShouldRecord.
+	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRecordingVerbosity(InCategoryName, InVerbosity);
 
-	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	if (RewindDebugger == nullptr)
+	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
+	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
+	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
 	{
-		return;
-	}
-
-	using namespace UE::TraceBasedDebuggers;
-	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
-	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
-
-	if (!SessionInfo.IsValid() || !RemoteSessionsManager.IsValid())
-	{
-		// Can't send request without a valid sessions managers and an active session
 		return;
 	}
 
@@ -1569,30 +1654,16 @@ void SLogCategoryFilter::SetCategoryRecordingVerbosity(const FName InCategoryNam
 		Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForWaitingState);
 	}
 
-	// No custom OnDataUpdated binding here — the SyncVerbosityLevels callback installed on the last RefreshCategoryList
-	// remains bound and will faithfully apply whatever the server echoes back (including UnknownVerbosity for
-	// categories the remote did not find). This keeps the UI server-authoritative instead of masking not-found
-	// results with the user's requested value.
-
-	// Build the new filter PackedState.
-	// NoLogging means "off" - clear ShouldRecord; otherwise set ShouldRecord AND write the verbosity into the RecordingMaxVerbosity bits.
-	// The FieldMask scopes the apply to those two fields so other bits (rendering, labels, forced-off) are preserved.
-	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity)
-		| static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord);
-
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	if (InVerbosity != ELogVerbosity::NoLogging)
-	{
-		NewState.SetRecordingMaxVerbosity(InVerbosity);
-		NewState.SetShouldRecord(true);
-	}
-
-	FVisualLoggerPerCategoryFilterCommandMessage Command;
-	Command.Payload.CategoryName = InCategoryName;
-	Command.Payload.PackedState = NewState.Word;
-	Command.FieldMask = FieldMask;
-	RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
-
+	// No OnDataUpdated binding: the SyncVerbosityLevels callback bound on the last RefreshCategoryList stays
+	// authoritative for whatever the server echoes back.
+	// MirrorData=nullptr keeps the local mirror server-authoritative; FieldMask is verbosity-only so the
+	// ShouldRecord bit (owned by SetCategoryShouldRecord) is not touched.
+	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity);
+	Private::SendPerCategoryCommand(*RemoteSessionsManager, SessionInfo->Address, /*MirrorData=*/nullptr, InCategoryName, FieldMask,
+		[InVerbosity](VisualLogger::FCategoryFilterPackedState& State)
+		{
+			State.SetRecordingMaxVerbosity(InVerbosity);
+		});
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
@@ -1629,72 +1700,67 @@ bool SLogCategoryFilter::CanChangeCategoryVerbosity(const FName InCategoryName) 
 	return false;
 }
 
-void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, const bool bShouldRecord) const
+void SLogCategoryFilter::SendPerCategoryRecordingCommand(
+	const FName CategoryName,
+	const uint16 FieldMask,
+	TFunctionRef<void(VisualLogger::FCategoryFilterPackedState&)> Mutate) const
 {
 #if WITH_TRACE_BASED_DEBUGGERS
-	// Persist the user override locally first so future sessions hydrate this preference at PostInitProperties.
-	// The runtime mirror inside the setter only touches the local editor's FVisualLogger; the message below carries the change to the active remote.
-	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecord(InCategoryName, bShouldRecord);
-
 	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
 	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
 	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
 	{
 		return;
 	}
-
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	NewState.SetShouldRecord(bShouldRecord);
-
 	// Optimistic local-mirror update so the header tri-state reflects the click immediately, rather than waiting for the message-bus round-trip.
 	// The PerCategoryFilter response handler will overwrite this value on arrival, correcting if the remote disagreed.
-	if (FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData())
-	{
-		uint32& StoredWord = DebuggerData->VisualLoggerCategoryFiltersByName.FindOrAdd(InCategoryName);
-		VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
-		Stored.SetShouldRecord(bShouldRecord);
-		StoredWord = Stored.Word;
-	}
-
-	FVisualLoggerPerCategoryFilterCommandMessage Command;
-	Command.Payload.CategoryName = InCategoryName;
-	Command.Payload.PackedState = NewState.Word;
-	Command.FieldMask = static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord);
-	RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
+	Private::SendPerCategoryCommand(*RemoteSessionsManager, SessionInfo->Address, GetVLogExtensionData(), CategoryName, FieldMask, Mutate);
 #endif // WITH_TRACE_BASED_DEBUGGERS
+}
+
+void SLogCategoryFilter::ApplyBulkPerCategoryRecordingCommand(
+	const uint16 FieldMask,
+	TFunctionRef<void(VisualLogger::FCategoryFilterPackedState&)> Mutate) const
+{
+#if WITH_TRACE_BASED_DEBUGGERS
+	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
+	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
+	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
+	{
+		return;
+	}
+	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
+	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
+	{
+		if (!Item)
+		{
+			continue;
+		}
+		Private::SendPerCategoryCommand(*RemoteSessionsManager, SessionInfo->Address, DebuggerData, Item->CategoryName, FieldMask, Mutate);
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
+}
+
+void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, const bool bShouldRecord) const
+{
+	SendPerCategoryRecordingCommand(
+		InCategoryName,
+		static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord),
+		[bShouldRecord](VisualLogger::FCategoryFilterPackedState& State)
+		{
+			State.SetShouldRecord(bShouldRecord);
+		});
 }
 
 void SLogCategoryFilter::SetCategoryShouldRecordLabel(const FName InCategoryName, const bool bRecordLabel) const
 {
-#if WITH_TRACE_BASED_DEBUGGERS
-	// Persist the user override locally - see SetCategoryShouldRecord for the rationale.
-	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecordLabel(InCategoryName, bRecordLabel);
-
-	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
-	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
-	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
-	{
-		return;
-	}
-
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	NewState.SetShouldRecordLabel(bRecordLabel);
-
-	// Optimistic local-mirror update - see SetCategoryShouldRecord for the rationale.
-	if (FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData())
-	{
-		uint32& StoredWord = DebuggerData->VisualLoggerCategoryFiltersByName.FindOrAdd(InCategoryName);
-		VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
-		Stored.SetShouldRecordLabel(bRecordLabel);
-		StoredWord = Stored.Word;
-	}
-
-	FVisualLoggerPerCategoryFilterCommandMessage Command;
-	Command.Payload.CategoryName = InCategoryName;
-	Command.Payload.PackedState = NewState.Word;
-	Command.FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordLabel);
-	RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
-#endif // WITH_TRACE_BASED_DEBUGGERS
+	SendPerCategoryRecordingCommand(
+		InCategoryName,
+		static_cast<uint16>(VisualLogger::EFilterField::RecordLabel),
+		[bRecordLabel](VisualLogger::FCategoryFilterPackedState& State)
+		{
+			State.SetShouldRecordLabel(bRecordLabel);
+		});
 }
 
 bool SLogCategoryFilter::GetCategoryShouldRecordLabel(const FName InCategoryName) const
@@ -1712,237 +1778,147 @@ bool SLogCategoryFilter::GetCategoryShouldRecordLabel(const FName InCategoryName
 
 void SLogCategoryFilter::ApplyBulkRecordingVerbosity(const ELogVerbosity::Type InVerbosity)
 {
-#if WITH_TRACE_BASED_DEBUGGERS
-	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
-	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
-	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
-	{
-		return;
-	}
-
 	// Bulk verbosity also flips ShouldRecord so picking a verbosity always implies "enable for that verbosity", matching the per-row picker semantics.
 	// NoLogging here would not be a valid user pick (the bulk menu omits it), so we do not need a NoLogging branch.
 	//
 	// One per-category command is sent per filtered row rather than a single FVisualLoggerBulkFilterCommandMessage:
 	// the bulk message hits EVERY registered category on the remote, but this menu is scoped to the search-filtered subset visible in the widget.
 	// Sending N targeted commands preserves the "only what the user sees" semantic.
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	NewState.SetRecordingMaxVerbosity(InVerbosity);
-	NewState.SetShouldRecord(InVerbosity != ELogVerbosity::NoLogging);
 	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity)
 		| static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord);
-
-	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
-
-	// Persist user overrides locally - one SaveConfig at the end of the loop instead of 2N ini writes.
-	// Same pattern as ApplyBulkRenderingVerbosity below.
-	UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-
-	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
-	{
-		if (!Item)
+	ApplyBulkPerCategoryRecordingCommand(FieldMask,
+		[InVerbosity](VisualLogger::FCategoryFilterPackedState& State)
 		{
-			continue;
-		}
-		UserSettings->SetCategoryShouldRecord(Item->CategoryName, InVerbosity != ELogVerbosity::NoLogging, /*bSaveConfig=*/false);
-		UserSettings->SetCategoryRecordingVerbosity(Item->CategoryName, InVerbosity, /*bSaveConfig=*/false);
-
-		// Optimistic local-mirror update so the tri-state header indicator snaps to the new state
-		// without waiting for N message-bus round-trips. See SetCategoryShouldRecord for full rationale.
-		if (DebuggerData)
-		{
-			uint32& StoredWord = DebuggerData->VisualLoggerCategoryFiltersByName.FindOrAdd(Item->CategoryName);
-			VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
-			Stored.SetRecordingMaxVerbosity(InVerbosity);
-			Stored.SetShouldRecord(InVerbosity != ELogVerbosity::NoLogging);
-			StoredWord = Stored.Word;
-		}
-
-		FVisualLoggerPerCategoryFilterCommandMessage Command;
-		Command.Payload.CategoryName = Item->CategoryName;
-		Command.Payload.PackedState = NewState.Word;
-		Command.FieldMask = FieldMask;
-		RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
-	}
-	UserSettings->SaveConfig();
-#endif // WITH_TRACE_BASED_DEBUGGERS
+			State.SetRecordingMaxVerbosity(InVerbosity);
+			State.SetShouldRecord(InVerbosity != ELogVerbosity::NoLogging);
+		});
 }
 
 void SLogCategoryFilter::SetAllFilteredShouldRecord(const bool bShouldRecord)
 {
-#if WITH_TRACE_BASED_DEBUGGERS
-	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
-	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
-	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
-	{
-		return;
-	}
-
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	NewState.SetShouldRecord(bShouldRecord);
-	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord);
-
-	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
-
-	UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-
-	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
-	{
-		if (!Item)
+	ApplyBulkPerCategoryRecordingCommand(
+		static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord),
+		[bShouldRecord](VisualLogger::FCategoryFilterPackedState& State)
 		{
-			continue;
-		}
-		UserSettings->SetCategoryShouldRecord(Item->CategoryName, bShouldRecord, /*bSaveConfig=*/false);
-
-		// Optimistic local-mirror update - see SetCategoryShouldRecord for full rationale.
-		// Without this, the tri-state header indicator would not snap to AllOn/AllOff on a bulk click;
-		// per-row clicks already snap, so this preserves UI parity.
-		if (DebuggerData)
-		{
-			uint32& StoredWord = DebuggerData->VisualLoggerCategoryFiltersByName.FindOrAdd(Item->CategoryName);
-			VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
-			Stored.SetShouldRecord(bShouldRecord);
-			StoredWord = Stored.Word;
-		}
-
-		FVisualLoggerPerCategoryFilterCommandMessage Command;
-		Command.Payload.CategoryName = Item->CategoryName;
-		Command.Payload.PackedState = NewState.Word;
-		Command.FieldMask = FieldMask;
-		RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
-	}
-	UserSettings->SaveConfig();
-#endif // WITH_TRACE_BASED_DEBUGGERS
+			State.SetShouldRecord(bShouldRecord);
+		});
 }
 
 void SLogCategoryFilter::SetAllFilteredShouldRecordLabel(const bool bRecordLabel)
 {
-#if WITH_TRACE_BASED_DEBUGGERS
-	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
-	TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo;
-	if (!GetActiveRemoteSession(RemoteSessionsManager, SessionInfo))
-	{
-		return;
-	}
+	ApplyBulkPerCategoryRecordingCommand(
+		static_cast<uint16>(VisualLogger::EFilterField::RecordLabel),
+		[bRecordLabel](VisualLogger::FCategoryFilterPackedState& State)
+		{
+			State.SetShouldRecordLabel(bRecordLabel);
+		});
+}
 
-	VisualLogger::FCategoryFilterPackedState NewState(0);
-	NewState.SetShouldRecordLabel(bRecordLabel);
-	constexpr uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordLabel);
-
-	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
-
-	UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-
+void SLogCategoryFilter::ApplyBulkDisplaySetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne)
+{
+	// Display side is local-authoritative: UVisualLoggerUserSettings setters write the struct field, mirror to the FVisualLogger runtime registry,
+	// and (when bSaveConfig is true) persist to ini.
+	// Callers pass bSaveConfig=false on each ApplyOne invocation; this helper does the single trailing SaveConfig so the loop produces one ini write rather than N.
+	UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
 	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
 	{
 		if (!Item)
 		{
 			continue;
 		}
-		UserSettings->SetCategoryShouldRecordLabel(Item->CategoryName, bRecordLabel, /*bSaveConfig=*/false);
-
-		// Optimistic local-mirror update - see SetCategoryShouldRecord for full rationale.
-		if (DebuggerData)
-		{
-			uint32& StoredWord = DebuggerData->VisualLoggerCategoryFiltersByName.FindOrAdd(Item->CategoryName);
-			VisualLogger::FCategoryFilterPackedState Stored(StoredWord);
-			Stored.SetShouldRecordLabel(bRecordLabel);
-			StoredWord = Stored.Word;
-		}
-
-		FVisualLoggerPerCategoryFilterCommandMessage Command;
-		Command.Payload.CategoryName = Item->CategoryName;
-		Command.Payload.PackedState = NewState.Word;
-		Command.FieldMask = FieldMask;
-		RemoteSessionsManager->SendCommand(SessionInfo->Address, Command);
+		ApplyOne(*VisLogSettings, Item->CategoryName);
 	}
-	UserSettings->SaveConfig();
-#endif // WITH_TRACE_BASED_DEBUGGERS
+	VisLogSettings->SaveConfig();
+
+	if (ListView)
+	{
+		ListView->RequestListRefresh();
+	}
 }
 
 void SLogCategoryFilter::ApplyBulkRenderingVerbosity(const ELogVerbosity::Type InVerbosity)
 {
-	// Display side is local-authoritative: UVisualLoggerUserSettings setters write the struct field, mirror
-	// to the FVisualLogger runtime registry, and (when bSaveConfig is true) persist to ini.
-	// The bulk menu omits NoLogging so InVerbosity is always a real verbosity here; the verbosity setter implies
-	// "enable for that verbosity", matching the per-row picker semantics.
-	//
-	// Single SaveConfig at the end of the loop rather than 2N ini writes (one per setter call per row).
-	UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
+	// The bulk menu omits NoLogging so InVerbosity is always a real verbosity here; the verbosity setter implies "enable for that verbosity", matching the per-row picker semantics.
+	// Label rendering is controlled independently via SetAllFilteredShouldRenderLabel.
+	ApplyBulkDisplaySetting([InVerbosity](UVisualLoggerUserSettings& Settings, const FName CategoryName)
 	{
-		if (!Item)
-		{
-			continue;
-		}
-		VisLogSettings->SetCategoryShouldRender(Item->CategoryName, true, /*bSaveConfig=*/false);
-		VisLogSettings->SetCategoryRenderingVerbosity(Item->CategoryName, InVerbosity, /*bSaveConfig=*/false);
-	}
-	VisLogSettings->SaveConfig();
-
-	if (ListView)
-	{
-		ListView->RequestListRefresh();
-	}
+		Settings.SetCategoryShouldRender(CategoryName, true, /*bSaveConfig=*/false);
+		Settings.SetCategoryRenderingVerbosity(CategoryName, InVerbosity, /*bSaveConfig=*/false);
+	});
 }
 
 void SLogCategoryFilter::SetAllFilteredShouldRender(const bool bShouldRender)
 {
-	// See ApplyBulkRenderingVerbosity for the bSaveConfig batching rationale.
-	UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
-	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
+	ApplyBulkDisplaySetting([bShouldRender](UVisualLoggerUserSettings& Settings, const FName CategoryName)
 	{
-		if (!Item)
-		{
-			continue;
-		}
-		VisLogSettings->SetCategoryShouldRender(Item->CategoryName, bShouldRender, /*bSaveConfig=*/false);
-	}
-	VisLogSettings->SaveConfig();
-
-	if (ListView)
-	{
-		ListView->RequestListRefresh();
-	}
+		Settings.SetCategoryShouldRender(CategoryName, bShouldRender, /*bSaveConfig=*/false);
+	});
 }
 
-ECategoryGroupState SLogCategoryFilter::ComputeFilteredRecordingTriState() const
+void SLogCategoryFilter::SetAllFilteredShouldRenderLabel(const bool bShouldRenderLabel)
 {
-	// Recording state lives on the remote and is mirrored into VisualLoggerCategoryFiltersByName on
-	// snapshot/response. Categories absent from the mirror (or with no debugger data at all) count as Off.
+	// Local-authoritative setter parallel to SetAllFilteredShouldRecordLabel (which uses the remote command bus).
+	ApplyBulkDisplaySetting([bShouldRenderLabel](UVisualLoggerUserSettings& Settings, const FName CategoryName)
+	{
+		Settings.SetCategoryShouldRenderLabel(CategoryName, bShouldRenderLabel, /*bSaveConfig=*/false);
+	});
+}
+
+ECategoryGroupState SLogCategoryFilter::ComputeFilteredRemoteTriState(TFunctionRef<bool(const VisualLogger::FCategoryFilterPackedState&)> BitPredicate) const
+{
+	// Recording state lives on the remote and is mirrored into VisualLoggerCategoryFiltersByName on snapshot/response.
+	// Categories absent from the mirror (or with no debugger data at all) count as Off.
 	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
-	return TriState::Compute(FilteredCategories, [DebuggerData](const FName CategoryName)
+	return TriState::Compute(FilteredCategories, [DebuggerData, &BitPredicate](const FName CategoryName)
 	{
 		if (DebuggerData == nullptr)
 		{
 			return false;
 		}
 		const uint32* PackedState = DebuggerData->VisualLoggerCategoryFiltersByName.Find(CategoryName);
-		return PackedState != nullptr && VisualLogger::FCategoryFilterPackedState(*PackedState).ShouldRecord();
+		return PackedState != nullptr && BitPredicate(VisualLogger::FCategoryFilterPackedState(*PackedState));
+	});
+}
+
+ECategoryGroupState SLogCategoryFilter::ComputeFilteredDisplayTriStateImpl(TFunctionRef<bool(const FVisualLoggerCategoryDisplayState&)> StatePredicate) const
+{
+	const UVisualLoggerUserSettings* VisLogSettings = GetDefault<UVisualLoggerUserSettings>();
+	return TriState::Compute(FilteredCategories, [VisLogSettings, &StatePredicate](const FName CategoryName)
+	{
+		const FVisualLoggerCategoryDisplayState* State = VisLogSettings->FindCategoryDisplayState(CategoryName);
+		return State != nullptr && StatePredicate(*State);
+	});
+}
+
+ECategoryGroupState SLogCategoryFilter::ComputeFilteredRecordingTriState() const
+{
+	return ComputeFilteredRemoteTriState([](const VisualLogger::FCategoryFilterPackedState& State)
+	{
+		return State.ShouldRecord();
 	});
 }
 
 ECategoryGroupState SLogCategoryFilter::ComputeFilteredRecordLabelTriState() const
 {
-	FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData();
-	return TriState::Compute(FilteredCategories, [DebuggerData](const FName CategoryName)
+	return ComputeFilteredRemoteTriState([](const VisualLogger::FCategoryFilterPackedState& State)
 	{
-		if (DebuggerData == nullptr)
-		{
-			return false;
-		}
-		const uint32* PackedState = DebuggerData->VisualLoggerCategoryFiltersByName.Find(CategoryName);
-		return PackedState != nullptr && VisualLogger::FCategoryFilterPackedState(*PackedState).ShouldRecordLabel();
+		return State.ShouldRecordLabel();
 	});
 }
 
 ECategoryGroupState SLogCategoryFilter::ComputeFilteredDisplayTriState() const
 {
-	const UVisualLoggerUserSettings* VisLogSettings = GetDefault<UVisualLoggerUserSettings>();
-	return TriState::Compute(FilteredCategories, [VisLogSettings](const FName CategoryName)
+	return ComputeFilteredDisplayTriStateImpl([](const FVisualLoggerCategoryDisplayState& State)
 	{
-		const FVisualLoggerCategoryDisplayState* State = VisLogSettings->FindCategoryDisplayState(CategoryName);
-		return State != nullptr && State->bShouldRender;
+		return State.bShouldRender;
+	});
+}
+
+ECategoryGroupState SLogCategoryFilter::ComputeFilteredDisplayLabelTriState() const
+{
+	return ComputeFilteredDisplayTriStateImpl([](const FVisualLoggerCategoryDisplayState& State)
+	{
+		return State.bRenderLabel;
 	});
 }
 

@@ -771,6 +771,24 @@ public:
 	SLATECORE_API virtual int32 GetNumAtlasPages() const override;
 	SLATECORE_API virtual FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override;
 	SLATECORE_API virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override;
+
+	/**
+	 * Maps a combined virtual atlas-page index (the same kind GetAtlasPageResource accepts; spans
+	 * GrayscaleFontAtlasIndices, ColorFontAtlasIndices, and MsdfFontAtlasIndices concatenated in order)
+	 * into the raw AllFontTextures index that FSdfGlyphFontAtlasData::TextureIndex / FShapedGlyphFontAtlasData::TextureIndex use.
+	 *
+	 * AllFontTextures is the underlying flat array (defined in FontCache.cpp) that backs every atlas page across
+	 * grayscale, color, and MSDF kinds; the per-kind index arrays (GrayscaleFontAtlasIndices etc.) hold offsets into AllFontTextures.
+	 * A shaped or SDF glyph stores its TextureIndex in this raw AllFontTextures space.
+	 *
+	 * Use to invert: given a raw TextureIndex from a shaped or SDF glyph entry, iterate combined indices in
+	 * [0, GetNumAtlasPages()) and find the combined index whose mapping equals the raw value. The resulting
+	 * combined index can then be passed to GetAtlasPageResource(InIndex) to bind the corresponding texture.
+	 *
+	 * Without this exposure, external consumers cannot bind the correct atlas page for a given glyph's raw
+	 * TextureIndex - the raw value is not directly usable with GetAtlasPageResource.
+	 */
+	SLATECORE_API int32 ConvertCombinedAtlasIndexToAllFontTexturesIndex(int32 InCombinedIndex) const;
 #if WITH_ATLAS_DEBUGGING
 	virtual FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const override;
 #endif

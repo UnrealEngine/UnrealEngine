@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "VisualLogger/VisualLoggerDefines.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
+#include "VisualLogger/VisualLoggerDefines.h"
 
 #if UE_DEBUG_RECORDING_ENABLED
 #include "RewindDebuggerVLogRuntime.h"
@@ -30,5 +31,13 @@ private:
 	 * Owns the IVisualLoggerImmediateRenderSink registered with FVisualLogger so the immediate-render mode renders shapes via UE::DebugDraw in any target where this runtime module loads - including standalone game builds.
 	 */
 	UE::RewindDebugger::VLog::FVLogImmediateRenderSink ImmediateRenderSink;
+
+	/**
+	 * Drain hook for the immediate-render label pool.
+	 * Fires once per frame on the game thread: snapshots the pool, computes the distance / top-N culls anchored at the cached primary-view origin, and dispatches surviving labels through UE::DebugDraw::Text.
+	 */
+	FDelegateHandle EndFrameHandle;
+
+	void OnEndFrame_GameThread();
 #endif // UE_DEBUG_RENDERING_ENABLED
 };
