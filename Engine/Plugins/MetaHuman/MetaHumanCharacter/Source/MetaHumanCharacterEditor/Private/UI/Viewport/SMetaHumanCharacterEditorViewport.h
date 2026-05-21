@@ -10,7 +10,7 @@
 #include "SMetaHumanOverlayWidget.h"
 #include "STrackerImageViewer.h"
 #include "UObject/GCObject.h"
-
+ 
 struct FSlateBrush;
 class UInteractiveToolManager;
 
@@ -29,6 +29,9 @@ public:
 
 	/** Returns a reference to the STrackerImageViewer we are controlling */
 	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
+
+	/** Gets or creates a render target texture to be used for tracking the viewport in the 2D View Overlay widget */
+	UTextureRenderTarget2D* GetOrCreateTrackingTexture(UObject* WorldContextObject, UTexture* SourceTexture, const FIntPoint& SourceSize, const FIntPoint& TargetSize);
 
 	/** Sets the texture to be displayed in the tracker image viewer overlay */
 	void SetTrackerImageTexture(UTexture* InTexture, const FIntPoint& InImageSize);
@@ -72,6 +75,7 @@ public:
 	/** Delegate used to trigger when the visibility of the tracker image viewer changes, which is used to update the tracker image viewer */
 	FOnBooleanValueChanged OnTrackerImageVisibilityChangedDelegate;
 
+	/** A reference to the custom environment selection combo button in the viewport toolbar */
 	TSharedPtr<class SComboButton> CustomEnvironmentSelectionBox;
 
 private:
@@ -81,6 +85,9 @@ private:
 
 	/** Captures the current view of the viewport */
 	void CaptureCurrentView();
+
+	/** Computes the rectangle to fit the source texture into the target size while maintaining aspect ratio */
+	FBox2D ComputeTextureFitRect(const FIntPoint& SourceSize, const FIntPoint& TargetSize) const;
 
 	/* Returns a pointer to the InteractiveToolManager from the current ToolsContext, or nullptr if it is not available */
 	UInteractiveToolManager* GetToolManager() const;
@@ -123,6 +130,9 @@ private:
 
 	/** A pointer to the scene capture component used for tracking the viewport */
 	TObjectPtr<class USceneCaptureComponent2D> SceneCaptureComponent;
+
+	/** A pointer to the render target used to capture the viewport for the 2D View Overlay widget */
+	TObjectPtr<class UTextureRenderTarget2D> TrackingRenderTarget;
 
 	/** An attribute used to determine the visibility of the viewport mode toolbar buttons */
 	TAttribute<bool> IsViewportModeVisibleAttribute;

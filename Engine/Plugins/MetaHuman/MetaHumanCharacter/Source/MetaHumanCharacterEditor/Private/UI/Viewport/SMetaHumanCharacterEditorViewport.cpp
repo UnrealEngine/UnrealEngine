@@ -7,6 +7,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "EditorModeManager.h"
 #include "EditorViewportCommands.h"
+#include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GroomVisualizationMenuCommands.h"
 #include "GroomVisualizationData.h"
@@ -83,11 +84,58 @@ TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> SMetaHumanCharacterEdit
 	return TrackerImageViewer.ToSharedRef();
 }
 
+UTextureRenderTarget2D* SMetaHumanCharacterEditorViewport::GetOrCreateTrackingTexture(UObject* WorldContextObject, UTexture* SourceTexture, const FIntPoint& SourceSize, const FIntPoint& TargetSize)
+{
+	if (!WorldContextObject || !SourceTexture || SourceSize.X <= 0 || SourceSize.Y <= 0 || TargetSize.X <= 0 || TargetSize.Y <= 0)
+	{
+		return nullptr;
+	}
+
+	if (!TrackingRenderTarget)
+	{
+		TrackingRenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+		TrackingRenderTarget->RenderTargetFormat = RTF_RGBA8;
+		TrackingRenderTarget->ClearColor = FLinearColor::Black;
+		TrackingRenderTarget->InitAutoFormat(TargetSize.X, TargetSize.Y);
+		TrackingRenderTarget->UpdateResourceImmediate(true);
+	}
+	else
+	{
+		if (TrackingRenderTarget->SizeX != TargetSize.X || TrackingRenderTarget->SizeY != TargetSize.Y)
+		{
+			TrackingRenderTarget->ResizeTarget(TargetSize.X, TargetSize.Y);
+		}
+	}
+
+	// Clear to black first
+	UKismetRenderingLibrary::ClearRenderTarget2D(WorldContextObject, TrackingRenderTarget, FLinearColor::Black);
+
+	UCanvas* Canvas = nullptr;
+	FVector2D CanvasSize = FVector2D::ZeroVector;
+	FDrawToRenderTargetContext Context;
+
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(WorldContextObject, TrackingRenderTarget, Canvas, CanvasSize, Context);
+
+	if (Canvas)
+	{
+		const FBox2D FitRect = ComputeTextureFitRect(SourceSize, TargetSize);
+		const FVector2D DrawPosition = FitRect.Min;
+		const FVector2D DrawSize = FitRect.Max - FitRect.Min;
+
+		Canvas->K2_DrawTexture(SourceTexture, DrawPosition, DrawSize, FVector2D(0.0f, 0.0f), FVector2D(1.0f, 1.0f), FLinearColor::White, BLEND_Opaque, 0.0f, FVector2D::ZeroVector);
+	}
+
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(WorldContextObject, Context);
+
+	return TrackingRenderTarget;
+}
+
 void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTexture* InTexture, const FIntPoint& InImageSize)
 {
-	if (TrackerImageViewer.IsValid() && TrackerImageViewerBrush.IsValid() && InTexture)
+	if (TrackerImageViewer.IsValid() && InTexture)
 	{
-		UpdateTrackerImageBrush(InTexture, InImageSize);
+		const FVector2D ViewportSize = CurrentViewportGeometry.GetLocalSize();
+		UpdateTrackerImageBrush(InTexture, FIntPoint(ViewportSize.X, ViewportSize.Y));
 
 		TrackerImageViewer->SetTextures(InTexture, nullptr);
 		TrackerImageViewer->SetTrackerImageSize(InImageSize);
@@ -293,6 +341,7 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 void SMetaHumanCharacterEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(SceneCaptureComponent);
+	Collector.AddReferencedObject(TrackingRenderTarget);
 }
 
 FString SMetaHumanCharacterEditorViewport::GetReferencerName() const
@@ -308,6 +357,8 @@ SMetaHumanCharacterEditorViewport::~SMetaHumanCharacterEditorViewport()
 		SceneCaptureComponent->DestroyComponent();
 		SceneCaptureComponent = nullptr;
 	}
+
+	TrackingRenderTarget = nullptr;
 }
 
 void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
@@ -403,6 +454,58 @@ void SMetaHumanCharacterEditorViewport::CaptureCurrentView()
 	}
 
 	SceneCaptureComponent->CaptureScene();
+}
+
+FBox2D SMetaHumanCharacterEditorViewport::ComputeTextureFitRect(const FIntPoint& SourceSize, const FIntPoint& TargetSize) const
+{
+	if (SourceSize.X <= 0 || SourceSize.Y <= 0 || TargetSize.X <= 0 || TargetSize.Y <= 0)
+	{
+		return FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
+	}
+
+	const double SourceAspect = static_cast<double>(SourceSize.X) / static_cast<double>(SourceSize.Y);
+	const double TargetAspect = static_cast<double>(TargetSize.X) / static_cast<double>(TargetSize.Y);
+
+	double DrawWidth = 0.0;
+	double DrawHeight = 0.0;
+	const bool bIsExpanding = TargetSize.X > SourceSize.X || TargetSize.Y > SourceSize.Y;
+	if (!bIsExpanding)
+	{
+		// SHRINKING
+		if (TargetAspect > SourceAspect)
+		{
+			// Target is wider: fit height, black bands left/right.
+			DrawHeight = TargetSize.Y;
+			DrawWidth = DrawHeight * SourceAspect;
+		}
+		else
+		{
+			// Target is taller/narrower: fit width, black bands top/bottom.
+			DrawWidth = TargetSize.X;
+			DrawHeight = DrawWidth / SourceAspect;
+		}
+	}
+	else
+	{
+		// EXPANDING
+		if (TargetAspect > SourceAspect)
+		{
+			// Target is wider: fit width, crop top/bottom.
+			DrawWidth = TargetSize.X;
+			DrawHeight = DrawWidth / SourceAspect;
+		}
+		else
+		{
+			// Target is taller/narrower: fit height, crop left/right.
+			DrawHeight = TargetSize.Y;
+			DrawWidth = DrawHeight * SourceAspect;
+		}
+	}
+
+	const double OffsetX = (static_cast<double>(TargetSize.X) - DrawWidth) * 0.5;
+	const double OffsetY = (static_cast<double>(TargetSize.Y) - DrawHeight) * 0.5;
+
+	return FBox2D(FVector2D(OffsetX, OffsetY), FVector2D(OffsetX + DrawWidth, OffsetY + DrawHeight));
 }
 
 UInteractiveToolManager* SMetaHumanCharacterEditorViewport::GetToolManager() const

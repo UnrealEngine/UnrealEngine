@@ -136,6 +136,11 @@ struct FMetaHumanCharacterTargetTrackingResults
 
 	UPROPERTY(BlueprintReadWrite, Category = "Conform")
 	TArray<FColor> TrackedImage;
+
+	/** Control vertex positions per curve, saved after tracking so they can be restored exactly on
+	    reload without re-running the lossy shape-annotation fitting pass. */
+	UPROPERTY()
+	TMap<FString, FMetaHumanCharacterCurveTrackingPoints> ControlVertexPoints;
 };
 
 USTRUCT(BlueprintType)
