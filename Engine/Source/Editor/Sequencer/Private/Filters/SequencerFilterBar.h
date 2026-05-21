@@ -233,6 +233,13 @@ public:
 
 	const FSequencerFilterData& FilterNodes();
 
+	/**
+	 * Monotonically incrementing serial that bumps once per FilterNodes() invocation. Lets cached
+	 * views (e.g. SChannelView's key renderer) detect that filter state has been re-evaluated and
+	 * the set of filtered-in descendants may have changed, without subscribing to per-item events.
+	 */
+	uint32 GetFilterSerial() const { return FilterSerial; }
+
 	bool ShouldUpdateOnTrackValueChanged() const;
 
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
@@ -281,6 +288,9 @@ protected:
 	
 	/** Caches the applied filter state. */
 	FSequencerFilterData FilterData;
+
+	/** Bumped once per FilterNodes() call. See GetFilterSerial(). */
+	uint32 FilterSerial = 0;
 
 	/** Binds the commands that the filters handle. */
 	const TSharedRef<FUICommandList> CommandList;
