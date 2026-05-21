@@ -515,6 +515,20 @@ static void mi_detect_cpu_features(void) {
 
 // Initialize the process; called by thread_init or the process loader
 // BEGIN EPIC MOD
+#if defined(_WIN32)
+enum mi_process_init_enum
+{
+	mi_process_init_state_init_cs,
+	mi_process_init_state_wait_init_cs,
+	mi_process_init_state_invoke,
+	mi_process_init_state_done,
+};
+LONG mi_process_init_state = mi_process_init_state_init_cs;
+CRITICAL_SECTION mi_process_init_cs;
+#endif
+// END EPIC MOD
+
+// BEGIN EPIC MOD
 void mi_process_init_once(void) mi_attr_noexcept {
 // END EPIC MOD
   // ensure we are called once
@@ -541,38 +555,63 @@ void mi_process_init_once(void) mi_attr_noexcept {
     long ksize = mi_option_get(mi_option_reserve_os_memory);
     if (ksize > 0) mi_reserve_os_memory((size_t)ksize*KiB, true, true);
   }
+
+  // BEGIN EPIC MOD
+#if defined(_WIN32)
+  InterlockedExchange(&mi_process_init_state, mi_process_init_state_done);
+#endif
+  // END EPIC MOD
 }
 
 // BEGIN EPIC MOD
-#if defined(_WIN32)
-INIT_ONCE mi_process_init_once_flag = INIT_ONCE_STATIC_INIT;
-LONG mi_process_init_thread = 0;
-
-BOOL CALLBACK mi_process_init_once_wrapper(INIT_ONCE* init_once, void* parameter, void** context) {
-	mi_process_init_once();
-	return TRUE;
-}
-#endif
-
 void mi_process_init(void) mi_attr_noexcept {
 #if defined(_WIN32)
-	// We want to call mi_process_init exactly once no matter how many threads try to call it.
-	// While the first thread that wins the race is in the middle of executing it, all other threads should wait for it to finish,
-	// that behavior is provided by InitOnceExecuteOnce.
-	// mi_process_init tries to call itself, and that interior call is supposed to be a noop, so when called from the thread that
-	// is already in the middle of calling it we want to skip that second call immediately. We therefore have to skip the call
-	// to InitOnceExecuteOnce (which would stall and deadlock), when that call-within-a-call to mi_process_init is reached on the 
-	// same thread.
-	LONG my_thread = (LONG)GetCurrentThreadId();
-	LONG running_thread = InterlockedCompareExchange(&mi_process_init_thread, my_thread, 0);
-	if (running_thread != my_thread)
+	// This implementation is a more complicated form of a call_once (C language) pattern.
+	// Normally, call_once can not be called recursively, but in this case we have the pattern
+	// where mi_process_init calls mi_thread_init calls mi_process_init (there are more than just this one).
+	// This will cause a deadlock using the normal implementation of call_once.
+	//
+	// This implementation, uses a critical section (which can be locked recursively) to 
+	// prevent multiple threads from executing mi_process_init_once while forcing any
+	// caller other than the first to wait on the completion of the call.
+	//
+	// So why is this needed?  
+	//
+	// The build farm has enabled some process security feature on windows that is causing the
+	// normal execution of mi_process_init to not happen at image load before any C++ init vectors
+	// are executed.  Thus C++ init vectors are running in one thread at the same time as the "usr" 
+	// init vectors in the main thread.  This results in two threads invoking mi_process_init concurrently.  
+
+	LONG init_state = InterlockedCompareExchange(&mi_process_init_state, mi_process_init_state_wait_init_cs, mi_process_init_state_init_cs);
+
+	// We are the first thread to invoke mi_process_init, initialize the critical section
+	if (init_state == mi_process_init_state_init_cs)
 	{
-		InitOnceExecuteOnce(&mi_process_init_once_flag, mi_process_init_once_wrapper, NULL, NULL);
+		InitializeCriticalSection(&mi_process_init_cs);
+		InterlockedExchange(&mi_process_init_state, mi_process_init_state_invoke);
+		init_state = mi_process_init_state_invoke;
 	}
-	if (running_thread == 0)
+
+	// If we are a secondary thread that invokes mi_process_init prior to the first thread 
+	// initializing the critical section, do a simple spin lock waiting for the critical section.
+	if (init_state == mi_process_init_state_wait_init_cs)
 	{
-		InterlockedXor(&mi_process_init_thread, my_thread);
+		while (init_state == mi_process_init_state_wait_init_cs)
+		{
+			init_state = InterlockedCompareExchange(&mi_process_init_state, 0, 0); // fetch value
+		}
 	}
+
+	// If mi_process_init_once hasn't been invoked yet, then invoke it wrapped in the critical section.
+	if (init_state == mi_process_init_state_invoke)
+	{
+		EnterCriticalSection(&mi_process_init_cs);
+		mi_process_init_once();
+		LeaveCriticalSection(&mi_process_init_cs);
+	}
+
+	// If init_state is mi_process_init_state_done, then mi_process_init_once has been executed by
+	// another thread so there is no need to do anything.
 #else
 	mi_process_init_once();
 #endif
