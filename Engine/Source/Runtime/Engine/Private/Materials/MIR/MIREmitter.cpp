@@ -5,6 +5,7 @@
 #include "Algo/Count.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCollection.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
@@ -1396,6 +1397,137 @@ FValueRef FEmitter::TextureUniform(FName Name, USparseVolumeTexture* SparseVolum
 	check(SparseVolumeTexture);
 
 	return EmitTextureUniformPrototype(*this, Name, SparseVolumeTexture, FType::MakeSparseVolumeTexture(), SamplerType, /*VTLayerIndex*/ 0, /*VTPageTableIndex*/ 0);
+}
+
+// Returns whether the given FType is a member-texture kind that FTextureFromCollection can produce.
+// Matches the set of HLSL specializations of the TextureFromCollection_<T> macro family.
+static bool IsValidTextureCollectionMemberType(const FType& Type)
+{
+	switch (Type.GetKind())
+	{
+		case ETypeKind::Texture2D:
+		case ETypeKind::TextureCube:
+		case ETypeKind::Texture2DArray:
+		case ETypeKind::TextureCubeArray:
+		case ETypeKind::Texture3D:
+			return true;
+		default:
+			return false;
+	}
+}
+
+FValueRef FEmitter::TextureCollection(FName Name, UTextureCollection* InTextureCollection)
+{
+	if (!InTextureCollection)
+	{
+		Error(TEXT("Missing texture collection."));
+		return Poison();
+	}
+
+	const FMaterialParameterInfo ParameterInfo = FPrivate::MakeParameterInfo(*this, Name);
+
+	FTextureCollectionUniform Proto = MakePrototype<FTextureCollectionUniform>(FType::MakeTextureCollection());
+	Proto.TextureCollection = InTextureCollection;
+	Proto.ParameterName = FScriptName{ ParameterInfo.Name };
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
+	Proto.bIsVirtualCollection = InTextureCollection->IsVirtualCollection();
+	Proto.Analysis_UniformIndex = INDEX_NONE;
+	Proto.Analysis_TypePrefixIndex = INDEX_NONE;
+	Proto.SetFlags(EValueFlags::Uniform);
+
+	return EmitPrototype(*this, Proto);
+}
+
+// Strips SideEffect wrappers and returns the underlying FTextureCollectionUniform, or null.
+static const FTextureCollectionUniform* AsTextureCollectionUniform(FValueRef Value)
+{
+	const FValue* Current = Value;
+	while (const FSideEffect* SideEffect = MIR::As<FSideEffect>(Current))
+	{
+		Current = SideEffect->PassthroughValue;
+	}
+	return Current ? Current->As<FTextureCollectionUniform>() : nullptr;
+}
+
+FValueRef FEmitter::TextureFromCollection(FValueRef Collection, FValueRef Index, FType MemberType)
+{
+	if (IsAnyNull(Collection, Index))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Collection, Index))
+	{
+		return FPoison::Get();
+	}
+
+	if (!Collection->Type.IsTextureCollection())
+	{
+		Error(TEXT("TextureFromCollection requires a texture collection value as its first argument."));
+		return Poison();
+	}
+
+	if (!IsValidTextureCollectionMemberType(MemberType))
+	{
+		Errorf(TEXT("TextureFromCollection MemberType must be one of Texture2D/Cube/2DArray/CubeArray/3D; got '%s'."), *MemberType.GetSpelling());
+		return Poison();
+	}
+
+	FValueRef IndexScalar = CastToInt(Index, 1);
+	if (IndexScalar.IsPoison())
+	{
+		return FPoison::Get();
+	}
+
+	const FTextureCollectionUniform* CollectionUniform = AsTextureCollectionUniform(Collection);
+	const bool bIsVirtual = CollectionUniform && CollectionUniform->bIsVirtualCollection;
+
+	if (bIsVirtual)
+	{
+		CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM6);
+		if (IsInvalid())
+		{
+			return Poison();
+		}
+
+		if (!MemberType.Is(ETypeKind::Texture2D))
+		{
+			Error(TEXT("Virtual texture collection sampling only supports Texture2D members."));
+			return Poison();
+		}
+
+		FIndirectVTFromCollection Prototype = MakePrototype<FIndirectVTFromCollection>(FType::MakeVirtualTexture());
+		Prototype.Collection = Collection;
+		Prototype.Index = IndexScalar;
+		return EmitPrototype(*this, Prototype);
+	}
+
+	FTextureFromCollection Prototype = MakePrototype<FTextureFromCollection>(MemberType);
+	Prototype.Collection = Collection;
+	Prototype.Index = IndexScalar;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::TextureCollectionCount(FValueRef Collection)
+{
+	if (!Collection)
+	{
+		return {};
+	}
+	if (Collection.IsPoison())
+	{
+		return FPoison::Get();
+	}
+
+	if (!Collection->Type.IsTextureCollection())
+	{
+		Error(TEXT("TextureCollectionCount requires a texture collection value."));
+		return Poison();
+	}
+
+	FTextureCollectionCount Prototype = MakePrototype<FTextureCollectionCount>(FType::MakeIntScalar());
+	Prototype.Collection = Collection;
+	return EmitPrototype(*this, Prototype);
 }
 
 // Maps a sampler type from standard texture (ST) to virtual texture (VT).
@@ -4227,9 +4359,9 @@ static bool ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValue, ES
 		TextureValue = SideEffect->PassthroughValue;
 	}
 
-	if (SamplerSource == SSM_FromTextureAsset && TextureValue->IsA(MIR::VK_Extern))
+	if (SamplerSource == SSM_FromTextureAsset && (TextureValue->IsA(MIR::VK_Extern) || TextureValue->IsA(MIR::VK_IndirectVTFromCollection) || TextureValue->IsA(MIR::VK_TextureFromCollection)))
 	{
-		Em.Error(TEXT("Texture samples sourced from an extern have no per-asset sampler companion. Use a shared sampler source (Wrap_WorldGroupSettings / Clamp_WorldGroupSettings / TerrainWeightmapGroupSettings) instead."));
+		Em.Error(TEXT("Texture samples sourced from an extern or collection-derived value have no per-asset sampler companion. Use a shared sampler source (Wrap_WorldGroupSettings / Clamp_WorldGroupSettings / TerrainWeightmapGroupSettings) instead."));
 		return false;
 	}
 	return true;
@@ -4248,9 +4380,10 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 		{
 			return MapSamplerTypeForTexture(SideEffect->PassthroughValue, InSamplerType, ShaderPlatform);
 		}
-		else if (TextureValue->IsA(MIR::VK_Extern))
+		else if (TextureValue->IsA(MIR::VK_Extern) || TextureValue->IsA(MIR::VK_IndirectVTFromCollection) || TextureValue->IsA(MIR::VK_TextureFromCollection))
 		{
-			// FExtern-produced textures are opaque to MIR and carry no asset-bound sampler type. Default to Color when the caller didn't request one explicitly.
+			// Collection-derived and extern-produced textures carry no asset-bound sampler type.
+			// Default to Color when the caller didn't request one explicitly.
 			InSamplerType = SAMPLERTYPE_Color;
 		}
 	}
@@ -4292,6 +4425,8 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 	}
 	Prototype.AspectRatio = AspectRatio;
 
+	// Note: Indirect-VT-from-collection sources are recognized at analyze/lower time by checking
+	// TextureUniform->IsA(MIR::VK_IndirectVTFromCollection); no separate flag needs to be set here.
 	return EmitPrototype(Em, Prototype);
 }
 

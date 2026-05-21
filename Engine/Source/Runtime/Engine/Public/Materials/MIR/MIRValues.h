@@ -84,6 +84,7 @@ enum EValueKind
 	VK_ShadingModel,
 	VK_PrimitiveUniform,
 	VK_TextureUniform,
+	VK_TextureCollectionUniform,
 	VK_GetVertexInterpolator,
 
 	// Instructions
@@ -100,6 +101,9 @@ enum EValueKind
 	VK_Scalar,
 	VK_TextureRead,
 	VK_VTPageTableRead,
+	VK_TextureFromCollection,
+	VK_IndirectVTFromCollection,
+	VK_TextureCollectionCount,
 	VK_Extern,
 	VK_SubstrateDefaultSlab,
 	VK_SubstrateSlab,
@@ -511,6 +515,36 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 
 	// VT page-table index baked by the asset, paired with VTLayerIndex. Meaningful only when Type.IsRuntimeVirtualTexture().
 	uint16 VTPageTableIndex;
+};
+
+// A UTextureCollection uniform value. The Type is always ETypeKind::TextureCollection. Virtual
+// vs non-virtual collections are distinguished by bIsVirtualCollection — the former lowers to a slot in
+// Material.TextureCollection_<N> with associated indirect-VT machinery (Physical_/Sampler_/PageTable_/PackedUniforms_),
+// the latter to a plain FResourceCollection accessed via TextureFromCollection_<Type>(col, idx).
+struct FTextureCollectionUniform : TValue<VK_TextureCollectionUniform>
+{
+	// The texture collection asset bound by this uniform.
+	UTextureCollection* TextureCollection;
+
+	// A uniquely identifying parameter name (NAME_None for non-parameter literal references).
+	FScriptName ParameterName;
+
+	// Whether this parameter belongs to a layer, blend, or is global.
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+
+	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
+	int32 LayerIndex;
+
+	// Cached at emit time from TextureCollection->IsVirtualCollection() to drive analyze/lower without re-reading
+	// the asset.
+	bool bIsVirtualCollection;
+
+	// Index of this uniform in UniformExpressionSet.UniformTextureCollectionParameters. Set during Analyze.
+	int16 Analysis_UniformIndex;
+
+	// Per-kind 0-based slot index used to address Material.TextureCollection{Physical,Sampler,PageTable,_}_<N>.
+	// Virtual and non-virtual collections live in separate indexing namespaces. Set during Analyze.
+	int16 Analysis_TypePrefixIndex;
 };
 
 // A value that identifies a specific shading model
@@ -1062,6 +1096,41 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 
 	// Determines whether adaptive or regular VT page table loads will be emitted.
 	bool IsAdaptive() const { return TextureUniform && TextureUniform->Type.IsAdaptiveRuntimeVirtualTexture(); }
+};
+
+// Resolves a member texture from a non-virtual UTextureCollection at runtime. The instruction's Type encodes
+// the result texture kind (Texture2D, TextureCube, ...). Lowers to TextureFromCollection_<Type>(col, idx).
+// Virtual collections take a separate path (FIndirectVTFromCollection) since they require VT sampling.
+struct FTextureFromCollection : TInstruction<VK_TextureFromCollection, 2>
+{
+	// The FTextureCollectionUniform value being indexed into.
+	FValue* Collection;
+
+	// Runtime index (int scalar). Bounds are not validated; relies on the shader's runtime check.
+	FValue* Index;
+};
+
+// Resolves an indirect virtual texture entry from a virtual UTextureCollection at runtime. Lowers to
+// LoadIndirectVirtualTexture(col, GetIndirectVirtualTextureUniform(<packed-uniforms>), idx). The result value
+// has FType::MakeVirtualTexture(), and downstream Em.TextureSample* routes it through the indirect-VT
+// machinery (see FVTPageTableRead handling for VK_IndirectVTFromCollection sources). Requires SM6 and currently
+// only supports MemberType == Texture2D in the source collection.
+struct FIndirectVTFromCollection : TInstruction<VK_IndirectVTFromCollection, 2>
+{
+	// The (virtual) FTextureCollectionUniform value being indexed into.
+	FValue* Collection;
+
+	// Runtime index (int scalar) into the collection.
+	FValue* Index;
+};
+
+// Returns the number of entries in a UTextureCollection at runtime, as an int scalar. Lowers to
+// GetCountFromResourceCollection(col) for non-virtual collections, and
+// GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(<packed-uniforms>)) for virtual ones.
+struct FTextureCollectionCount : TInstruction<VK_TextureCollectionCount, 1>
+{
+	// The FTextureCollectionUniform value being queried.
+	FValue* Collection;
 };
 
 // Utility value for selecting a different value based on the execution stage.

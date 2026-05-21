@@ -92,10 +92,17 @@ struct FValueAnalyzer
 		float AspectRatio{ 1.0f };
 		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
 		MIR::ETypeKind TypeKind{ MIR::ETypeKind::Poison };
+		MIR::FValue* SourceTextureUniformIndirect{};
 	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	TArray<FVTStackEntry> VTStacks;
+
+	// Per-kind running counters for texture collection type-prefix indices. Each counter is incremented as a new
+	// collection uniform of that kind is registered, giving each collection its 0-based per-kind index without
+	// scanning the UniformExpressionSet retrospectively.
+	int32 NextVirtualCollectionTypePrefix{ 0 };
+	int32 NextNonVirtualCollectionTypePrefix{ 0 };
 };
 
 } // namespace MIR

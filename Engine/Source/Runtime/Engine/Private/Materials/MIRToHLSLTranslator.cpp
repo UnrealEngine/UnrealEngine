@@ -495,6 +495,9 @@ struct FEntryPointCodeGen
 			case MIR::VK_Scalar: LowerScalar(static_cast<const MIR::FScalar*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
+			case MIR::VK_TextureFromCollection: LowerTextureFromCollection(static_cast<const MIR::FTextureFromCollection*>(Instr)); break;
+			case MIR::VK_IndirectVTFromCollection: LowerIndirectVTFromCollection(static_cast<const MIR::FIndirectVTFromCollection*>(Instr)); break;
+			case MIR::VK_TextureCollectionCount: LowerTextureCollectionCount(static_cast<const MIR::FTextureCollectionCount*>(Instr)); break;
 			case MIR::VK_Extern: LowerExtern(static_cast<const MIR::FExtern*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_PartialDerivative: LowerPartialDerivative(static_cast<const MIR::FPartialDerivative*>(Instr)); break;
@@ -547,6 +550,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
+			case MIR::VK_TextureCollectionUniform: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 			case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
 			default: UE_MIR_UNREACHABLE();
@@ -658,6 +662,78 @@ struct FEntryPointCodeGen
 			return;
 		}
 		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
+	}
+
+	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniform* TextureCollectionUniform)
+	{
+		// Both virtual and non-virtual collections lower the value itself to the same Material.TextureCollection_<N>
+		// slot. Virtual-specific machinery (Physical/Sampler/PageTable/PackedUniforms) is emitted by downstream
+		// LowerIndirectVTFromCollection / LowerVirtualTextureRead / LowerVTPageTableRead using TypePrefixIndex.
+		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << TextureCollectionUniform->Analysis_UniformIndex;
+	}
+
+	void LowerTextureFromCollection(const MIR::FTextureFromCollection* TextureFromCollection)
+	{
+		// The instruction's Type drives the HLSL specialization (TextureFromCollection_Texture2D, _TextureCube, ...).
+		// FEmitter::TextureFromCollection validates the type is one of the supported member kinds before construction.
+		Printer << TEXTVIEW("TextureFromCollection_") << TextureFromCollection->Type << TEXT('(') << LowerValue(TextureFromCollection->Collection) << TEXTVIEW(", ") << LowerValue(TextureFromCollection->Index) << TEXT(')');
+	}
+
+	// Strips SideEffect wrappers and returns the underlying FTextureCollectionUniform. Asserts if not found.
+	static const MIR::FTextureCollectionUniform* ResolveCollectionUniform(const MIR::FValue* CollectionValue)
+	{
+		while (const MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(CollectionValue))
+		{
+			CollectionValue = SideEffect->PassthroughValue;
+		}
+		const MIR::FTextureCollectionUniform* Uniform = CollectionValue ? CollectionValue->As<MIR::FTextureCollectionUniform>() : nullptr;
+		checkf(Uniform, TEXT("Collection source must be reachable as an FTextureCollectionUniform."));
+		return Uniform;
+	}
+
+	// Returns the TypePrefixIndex of an FTextureCollectionUniform reachable through SideEffect wrappers.
+	static int32 ResolveCollectionTypePrefix(const MIR::FValue* CollectionValue)
+	{
+		return ResolveCollectionUniform(CollectionValue)->Analysis_TypePrefixIndex;
+	}
+
+	// Appends "<UBName>.TextureCollectionPackedUniforms[(IndirectVirtualTextureUniformDWord4Count * <TPI>) + i]" for i=0..3.
+	void PrintIndirectVTCollectionUniformArgs(int32 TypePrefixIndex)
+	{
+		const FStringView UB = GetMaterialUBName();
+		for (int32 i = 0; i < 4; ++i)
+		{
+			if (i > 0)
+			{
+				Printer << TEXTVIEW(", ");
+			}
+			Printer << UB << TEXTVIEW(".TextureCollectionPackedUniforms[(IndirectVirtualTextureUniformDWord4Count * ") << TypePrefixIndex << TEXTVIEW(") + ") << i << TEXT(']');
+		}
+	}
+
+	void LowerIndirectVTFromCollection(const MIR::FIndirectVTFromCollection* Indirect)
+	{
+		const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
+		// LoadIndirectVirtualTexture(<col>, GetIndirectVirtualTextureUniform(<packed-uniforms>), <runtime-index>)
+		Printer << TEXTVIEW("LoadIndirectVirtualTexture(") << LowerValue(Indirect->Collection) << TEXTVIEW(", GetIndirectVirtualTextureUniform(");
+		PrintIndirectVTCollectionUniformArgs(TPI);
+		Printer << TEXTVIEW("), ") << LowerValue(Indirect->Index) << TEXT(')');
+	}
+
+	void LowerTextureCollectionCount(const MIR::FTextureCollectionCount* Count)
+	{
+		const MIR::FTextureCollectionUniform* Uniform = ResolveCollectionUniform(Count->Collection);
+
+		if (Uniform->bIsVirtualCollection)
+		{
+			Printer << TEXTVIEW("GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(");
+			PrintIndirectVTCollectionUniformArgs(Uniform->Analysis_TypePrefixIndex);
+			Printer << TEXTVIEW("))");
+		}
+		else
+		{
+			Printer << TEXTVIEW("GetCountFromResourceCollection(") << LowerValue(Count->Collection) << TEXT(')');
+		}
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -1604,6 +1680,33 @@ struct FEntryPointCodeGen
 		// TextureVirtualSample(<physical>, <sampler>, <PageTableResult>, <LayerIndex>, <PackedUniform>)
 		Printer << TEXTVIEW("TextureVirtualSample") << BeginArgs << ListSeparator;
 
+		if (const MIR::FIndirectVTFromCollection* Indirect = TextureRead->TextureUniform->As<MIR::FIndirectVTFromCollection>())
+		{
+			// Indirect-VT collection sample: the physical texture, sampler, and packed-uniform source all come
+			// from Material.TextureCollection*_<TPI>, and the layer index is implicitly 0 (the runtime entry's
+			// LayerIndex is baked into the page-table-uniform unpacking).
+			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
+			const FStringView UB = GetMaterialUBName();
+
+			check(TextureRead->SamplerSourceMode != SSM_FromTextureAsset);
+			FStringView CollectionShared = TextureRead->bUseAnisoSampler
+				? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
+				: TEXTVIEW("View.SharedBilinearClampedSampler");
+			Printer << UB << TEXTVIEW(".TextureCollectionPhysical_") << TPI << TEXTVIEW(", ")
+				<< TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".TextureCollectionSampler_") << TPI
+				<< TEXTVIEW(", ") << CollectionShared << TEXTVIEW(")");
+
+			Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
+				<< ListSeparator << 0
+				<< ListSeparator
+				<< TEXTVIEW("VTUniform_Unpack(GetIndirectVirtualTextureUniform(");
+			PrintIndirectVTCollectionUniformArgs(TPI);
+			Printer << TEXTVIEW(").PackedUniform)");
+
+			Printer << EndArgs;
+			return;
+		}
+
 		switch (TextureRead->TextureUniform->Type.GetKind())
 		{
 			case MIR::ETypeKind::VirtualTexture:
@@ -1703,11 +1806,32 @@ struct FEntryPointCodeGen
 			default: UE_MIR_UNREACHABLE();
 		}
 
-		// Lower common parameters that are shared across all VT page table load functions
+		// Lower common parameters that are shared across all VT page table load functions.
+		// For indirect-VT samples, the page-table source and unpacking come from the source UTextureCollection's
+		// slot in Material.TextureCollectionPageTable_<TPI>/TextureCollectionPackedUniforms[...], using the runtime
+		// FIndirectVirtualTextureEntry value to redirect page boundaries.
+		Printer << BeginArgs << ListSeparator;
+		if (const MIR::FIndirectVTFromCollection* Indirect = VTPageTableRead->TextureUniform->As<MIR::FIndirectVTFromCollection>())
+		{
+			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
+			const FStringView UB = GetMaterialUBName();
+
+			Printer << UB << TEXTVIEW(".TextureCollectionPageTable_") << TPI
+				<< ListSeparator << TEXTVIEW("UnpackIndirectVirtualTexturePageTableUniform(")
+				<< LowerValue(VTPageTableRead->TextureUniform)
+				<< TEXTVIEW(", GetIndirectVirtualTextureUniform(");
+			PrintIndirectVTCollectionUniformArgs(TPI);
+			Printer << TEXTVIEW(").PackedPageTableUniform[0], GetIndirectVirtualTextureUniform(");
+			PrintIndirectVTCollectionUniformArgs(TPI);
+			Printer << TEXTVIEW(").PackedPageTableUniform[1])");
+		}
+		else
+		{
+			Printer
+				<< TEXTVIEW("VIRTUALTEXTURE_PAGETABLE_") << VTPageTableRead->VTStackIndex
+				<< ListSeparator << TEXTVIEW("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_") << VTPageTableRead->VTStackIndex << TEXTVIEW(")");
+		}
 		Printer
-			<< BeginArgs
-			<< ListSeparator << TEXTVIEW("VIRTUALTEXTURE_PAGETABLE_") << VTPageTableRead->VTStackIndex
-			<< ListSeparator << TEXTVIEW("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_") << VTPageTableRead->VTStackIndex << TEXTVIEW(")")
 			<< ListSeparator << LowerValue(VTPageTableRead->TexCoord)
 			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressU) }
 			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressV) }
@@ -1832,16 +1956,43 @@ struct FEntryPointCodeGen
 
 	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
 	{
-		// FExtern-produced textures are opaque to MIR and have no <X>Sampler companion. The emitter
-		// rejects SSM_FromTextureAsset for these upstream, so we are guaranteed to be using a shared sampler here.
+		// FExtern-produced textures and collection-derived values (FIndirectVTFromCollection, FTextureFromCollection)
+		// have no <X>Sampler companion. The emitter rejects SSM_FromTextureAsset for these upstream.
 		MIR::FValue* UnwrappedTexture = TextureValue;
 		while (const MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(UnwrappedTexture))
 		{
 			UnwrappedTexture = SideEffect->PassthroughValue;
 		}
-		const bool bFromExtern = UnwrappedTexture && UnwrappedTexture->IsA(MIR::VK_Extern);
-		if (bFromExtern)
+		if (MIR::As<MIR::FExtern>(UnwrappedTexture))
 		{
+			check(SamplerSource != SSM_FromTextureAsset);
+			switch (SamplerSource)
+			{
+				case SSM_Wrap_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearWrapedSampler"); break;
+				case SSM_Clamp_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearClampedSampler"); break;
+				case SSM_TerrainWeightmapGroupSettings: Printer << TEXTVIEW("View.LandscapeWeightmapSampler"); break;
+				default: checkNoEntry(); break;
+			}
+			return NoOp;
+		}
+		if (const MIR::FIndirectVTFromCollection* Indirect = MIR::As<MIR::FIndirectVTFromCollection>(UnwrappedTexture))
+		{
+			// Virtual collections have a per-collection TextureCollectionSampler_<TPI> slot in the material UB.
+			check(SamplerSource != SSM_FromTextureAsset);
+			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
+			const FStringView UB = GetMaterialUBName();
+			FStringView Shared = (SamplerSource == SSM_Clamp_WorldGroupSettings)
+				? TEXTVIEW("View.MaterialTextureBilinearClampedSampler")
+				: (SamplerSource == SSM_TerrainWeightmapGroupSettings)
+				? TEXTVIEW("View.LandscapeWeightmapSampler")
+				: TEXTVIEW("View.MaterialTextureBilinearWrapedSampler");
+			Printer << TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".TextureCollectionSampler_") << TPI
+				<< TEXTVIEW(", ") << Shared << TEXTVIEW(")");
+			return NoOp;
+		}
+		if (const MIR::FTextureFromCollection* FromCollection = MIR::As<MIR::FTextureFromCollection>(UnwrappedTexture))
+		{
+			// Non-virtual collections have no per-collection sampler slot; use the View shared sampler directly.
 			check(SamplerSource != SSM_FromTextureAsset);
 			switch (SamplerSource)
 			{

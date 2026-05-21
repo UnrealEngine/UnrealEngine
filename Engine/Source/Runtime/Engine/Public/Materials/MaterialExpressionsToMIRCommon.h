@@ -57,17 +57,6 @@ UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Ind
 // This is equivalent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
 UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index);
 
-// Emits a texture collection uniform reference. Registers the collection as a uniform parameter at analysis time
-// and lowers to Material.TextureCollection_<N> at HLSL emission. Returns a value with FType::MakeTextureCollection().
-UE_API MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection);
-
-// Resolves a texture from a collection at the given runtime index. Lowers to TextureFromCollection_<Type>(col, idx).
-// The result type matches the requested member type (Texture2D, TextureCube, ...). Virtual collections are not yet supported.
-UE_API MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef CollectionValue, MIR::FValueRef Index, ETextureCollectionMemberType MemberType);
-
-// Returns the number of entries in a texture collection at runtime as an int scalar.
-UE_API MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef CollectionValue);
-
 } // MaterialToMIR
 
 #undef UE_API

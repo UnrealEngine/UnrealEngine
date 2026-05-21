@@ -30,6 +30,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
 		case VK_TextureUniform: return TEXT("TextureUniform");
+		case VK_TextureCollectionUniform: return TEXT("TextureCollectionUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
@@ -41,6 +42,9 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
+		case VK_TextureFromCollection: return TEXT("TextureFromCollection");
+		case VK_IndirectVTFromCollection: return TEXT("IndirectVTFromCollection");
+		case VK_TextureCollectionCount: return TEXT("TextureCollectionCount");
 		case VK_Extern: return TEXT("Extern");
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
@@ -128,6 +132,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
 		case VK_TextureUniform: return sizeof(FTextureUniform);
+		case VK_TextureCollectionUniform: return sizeof(FTextureCollectionUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
 		case VK_SideEffect: return sizeof(FSideEffect);
@@ -139,6 +144,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
+		case VK_TextureFromCollection: return sizeof(FTextureFromCollection);
+		case VK_IndirectVTFromCollection: return sizeof(FIndirectVTFromCollection);
+		case VK_TextureCollectionCount: return sizeof(FTextureCollectionCount);
 		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
@@ -233,6 +241,24 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FVTPageTableRead*>(this);
 			return { &This->TextureUniform, FVTPageTableRead::NumStaticUses };
+		}
+
+		case VK_TextureFromCollection:
+		{
+			auto This = static_cast<const FTextureFromCollection*>(this);
+			return { &This->Collection, FTextureFromCollection::NumStaticUses };
+		}
+
+		case VK_IndirectVTFromCollection:
+		{
+			auto This = static_cast<const FIndirectVTFromCollection*>(this);
+			return { &This->Collection, FIndirectVTFromCollection::NumStaticUses };
+		}
+
+		case VK_TextureCollectionCount:
+		{
+			auto This = static_cast<const FTextureCollectionCount*>(this);
+			return { &This->Collection, FTextureCollectionCount::NumStaticUses };
 		}
 
 		case VK_Extern:

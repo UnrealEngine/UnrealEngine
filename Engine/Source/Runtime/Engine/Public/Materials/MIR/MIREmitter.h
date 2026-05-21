@@ -618,6 +618,21 @@ public:
 	// own GetAdaptivePageTable() flag and surfaces as the MIR Type's ETypeKind.
 	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
 
+	// Emits a UTextureCollection uniform value. The result has Type=MakeTextureCollection(); virtual vs non-virtual
+	// is captured from the asset and threaded through analysis and lowering. Errors and returns Poison if Texture is null.
+	UE_API FValueRef TextureCollection(FName Name, UTextureCollection* Texture);
+
+	// Resolves a member texture from a collection at the runtime Index. MemberType is the MIR type of the member
+	// being read (must be one of MakeTexture2D / TextureCube / Texture2DArray / TextureCubeArray / Texture3D).
+	// For non-virtual collections, returns a value of that kind. For virtual collections, returns a virtual-texture
+	// value backed by an indirect VT entry, suitable for downstream Em.TextureSample*. Virtual sampling requires SM6
+	// and currently only supports a Texture2D member.
+	UE_API FValueRef TextureFromCollection(FValueRef Collection, FValueRef Index, FType MemberType);
+
+	// Returns the runtime entry count of a collection as an int scalar. Picks the virtual vs non-virtual path
+	// based on the source collection's bIsVirtualCollection flag.
+	UE_API FValueRef TextureCollectionCount(FValueRef Collection);
+
 	// Emits a preshader parameter value with given opcode.
 	UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
 

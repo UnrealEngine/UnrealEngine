@@ -2179,9 +2179,16 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	MIR::FTextureSampleAttributes Attrs{ PrecisionFlags, Expr->SamplerSource };
 	if (!Texture->GetTextureObject())
 	{
-		// Textures with no backing UObject (e.g. FExtern-produced from a UTextureCollection, or mesh-paint VT) have
-		// no asset-bound sampler type, so propagate the expression's SamplerType explicitly.
+		// Textures with no backing UObject (e.g. FExtern-produced, collection-derived) have no asset-bound
+		// sampler type, so propagate the expression's SamplerType explicitly.
 		Attrs.SamplerType = Expr->SamplerType;
+		
+		// SSM_FromTextureAsset is meaningless for externs (e.g. mesh-paint VT) since they have no companion
+		// sampler asset. Silently fall back to a shared sampler.
+		if (Attrs.SamplerSourceMode == SSM_FromTextureAsset && Texture->IsA(MIR::VK_Extern))
+		{
+			Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
+		}
 	}
 
 	FValueRef TextureRead{};
@@ -2458,11 +2465,11 @@ void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
 // Output 0 is the collection value, output 1 is its runtime element count.
 static void EmitTextureCollectionOutputs(MIR::FEmitter& Em, FName ParameterName, UTextureCollection* TextureCollection)
 {
-	FValueRef CollectionValue = MaterialToMIR::EmitTextureCollection(Em, ParameterName, TextureCollection);
+	FValueRef CollectionValue = Em.TextureCollection(ParameterName, TextureCollection);
 	UE_MIR_CHECKPOINT(Em);
 
 	Em.Output(0, CollectionValue);
-	Em.Output(1, MaterialToMIR::EmitTextureCollectionCount(Em, CollectionValue));
+	Em.Output(1, Em.TextureCollectionCount(CollectionValue));
 }
 
 void UMaterialExpressionTextureCollection::Build(MIR::FEmitter& Em)
@@ -2475,12 +2482,28 @@ void UMaterialExpressionTextureCollectionParameter::Build(MIR::FEmitter& Em)
 	EmitTextureCollectionOutputs(Em, ParameterName, TextureCollection);
 }
 
+// Maps the front-end ETextureCollectionMemberType to the MIR FType expected by Em.TextureFromCollection.
+// Keeps the enum confined to the material-graph adapter layer; MIR speaks only in FType.
+static MIR::FType MIRTypeForCollectionMember(ETextureCollectionMemberType MemberType)
+{
+	switch (MemberType)
+	{
+		case ETextureCollectionMemberType::Texture2D:        return MIR::FType::MakeTexture2D();
+		case ETextureCollectionMemberType::TextureCube:      return MIR::FType::MakeTextureCube();
+		case ETextureCollectionMemberType::Texture2DArray:   return MIR::FType::MakeTexture2DArray();
+		case ETextureCollectionMemberType::TextureCubeArray: return MIR::FType::MakeTextureCubeArray();
+		case ETextureCollectionMemberType::TextureVolume:    return MIR::FType::MakeTexture3D();
+	}
+	checkNoEntry();
+	return MIR::FType::MakeTexture2D();
+}
+
 void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
 {
 	FValueRef CollectionValue = Em.TryInput(&TextureCollection);
 	if (!CollectionValue)
 	{
-		CollectionValue = MaterialToMIR::EmitTextureCollection(Em, NAME_None, TextureCollectionObject);
+		CollectionValue = Em.TextureCollection(NAME_None, TextureCollectionObject);
 	}
 	UE_MIR_CHECKPOINT(Em);
 
@@ -2491,7 +2514,7 @@ void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
 	}
 	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, MaterialToMIR::EmitTextureFromCollection(Em, CollectionValue, IndexValue, TextureType));
+	Em.Output(0, Em.TextureFromCollection(CollectionValue, IndexValue, MIRTypeForCollectionMember(TextureType)));
 }
 
 void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)

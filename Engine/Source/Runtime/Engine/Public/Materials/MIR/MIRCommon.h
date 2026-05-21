@@ -29,6 +29,8 @@ class UMaterialInterface;
 class URuntimeVirtualTexture;
 class USparseVolumeTexture;
 class UTexture;
+class UTextureCollection;
+
 struct FExpressionInput;
 struct FExpressionOutput;
 struct FMaterialAggregateAttribute;
