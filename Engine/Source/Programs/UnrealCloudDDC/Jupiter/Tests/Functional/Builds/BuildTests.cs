@@ -805,6 +805,9 @@ namespace Jupiter.FunctionalTests.Builds
 
 				Assert.AreEqual("samplePart", foundPartName.ToString());
 				Assert.AreEqual(objectId, partId);
+
+				Assert.AreNotEqual(CbField.Empty, o["isFinalized"]);
+				Assert.AreEqual(true, o["isFinalized"].AsBool());
 			}
 
 			// fetch the copied build part

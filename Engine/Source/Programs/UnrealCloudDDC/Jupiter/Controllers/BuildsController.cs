@@ -369,6 +369,8 @@ namespace Jupiter.Controllers
 					newObjectWriter.WriteField(field);
 				}
 
+				newObjectWriter.WriteBool("isFinalized", buildRecord.IsFinalized);
+
 				// inject the build parts into the object
 				// we know the object fields will all have the same type so make it a uniform object to please compact binary validation
 				newObjectWriter.BeginUniformObject("parts", CbFieldType.ObjectId | CbFieldType.HasFieldName);
@@ -717,7 +719,7 @@ namespace Jupiter.Controllers
 
 			if (targetBucket.Equals(bucket) && targetNamespace.Equals(ns))
 			{
-				return BadRequest("You need to set at least one of newNamespace or newBucket when copying a build");
+				return BadRequest("You need to set at least one of newNamespace or newBucket when copying a build and at least one of them needs to be different from the original build");
 			}
 			ActionResult? accessResultTarget = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(targetNamespace, targetBucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResultTarget != null)
@@ -911,6 +913,7 @@ namespace Jupiter.Controllers
 					await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
 				}
 
+				await _buildStore.FinalizeBuildAsync(targetNamespace, targetBucket, newBuildId, ttl);
 				return Ok(new CopyBuildResponse {BuildId = newBuildId});
 			}
 			catch (RemoteServiceException e)
