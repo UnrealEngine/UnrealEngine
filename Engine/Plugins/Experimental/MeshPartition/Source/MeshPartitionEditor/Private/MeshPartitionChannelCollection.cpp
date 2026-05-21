@@ -79,7 +79,7 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
 	-1,
 	TEXT("Override for the UV unwrap method. -1 (default): use the value from the MeshPartitionDefinition asset. ")
-	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project."),
+	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project. 5: Keep Source."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -117,7 +117,7 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 {
 	const int32 UVMethodCVar = CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread();
 	if (UVMethodCVar >= static_cast<int32>(EChannelCollectionUVLayoutMethod::FastBoxProject) &&
-		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::PlaneProject))
+		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::KeepSource))
 	{
 		return static_cast<EChannelCollectionUVLayoutMethod>(UVMethodCVar);
 	}

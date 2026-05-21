@@ -458,6 +458,122 @@ namespace MegaMeshChannelCollectionLocals
 		OutIslandTriangles = MoveTemp(IslandTriangles);
 	}
 
+	void CreateUVLayout_KeepSourceUVs(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_KeepSourceUVs);
+
+		// Copy first source UVs over to channel UVs
+		const bool bHasSourceUVs = InOutSectionMesh.GetNumSourceUVChannels() > 0;
+		if (bHasSourceUVs)
+		{
+			const int32 NumVertices = InOutSectionMesh.MaxVertexID();
+			ParallelFor(NumVertices, [&InOutSectionMesh](int32 VertexID)
+			{
+				if (InOutSectionMesh.IsVertex(VertexID))
+				{
+					InOutSectionMesh.SetChannelUV(VertexID, InOutSectionMesh.GetVertexUV(VertexID, 0));
+				}
+			});
+		}
+
+		// Collect any 'orphan' triangles w/ no valid base or no UVs, so we can box-project them
+		TArray<int32> ToUnwrapTIDs;
+		int32 MaxAssignedBaseID = INDEX_NONE;
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID == INDEX_NONE || !bHasSourceUVs)
+			{
+				ToUnwrapTIDs.Add(TriangleID);
+			}
+			else
+			{
+				MaxAssignedBaseID = FMath::Max(MaxAssignedBaseID, BaseID);
+			}
+		}
+
+		// Do the box projection if needed
+		const bool bHasOrphanIsland = !ToUnwrapTIDs.IsEmpty();
+		const int32 OrphanIslandBaseID = bHasOrphanIsland ? (MaxAssignedBaseID + 1) : INDEX_NONE;
+		if (bHasOrphanIsland)
+		{
+			CreateUVLayout_PerformThroughDynamicMesh(InOutSectionMesh, ToUnwrapTIDs,
+													 [&InSectionDomainMapping](Geometry::FDynamicMesh3& Mesh)
+				{
+					TArray<int32> AllMeshTIDs;
+					AllMeshTIDs.Reserve(Mesh.TriangleCount());
+					for (int32 MeshTID : Mesh.TriangleIndicesItr())
+					{
+						AllMeshTIDs.Add(MeshTID);
+					}
+
+					Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
+					UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
+					PackUVOverlayPreservingScale(Mesh.Attributes()->GetUVLayer(0), InSectionDomainMapping);
+					UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001f);
+				},
+				OrphanIslandBaseID
+			);
+		}
+
+		// Bin all other triangles into islands, so we can set one BaseID per UV island as the downstream packer expects
+		TBitArray<> KeptSourceBaseIDUsed(false, MaxAssignedBaseID + 1);
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID != OrphanIslandBaseID)
+			{
+				KeptSourceBaseIDUsed[BaseID] = true;
+			}
+		}
+
+		FSizedDisjointSet UF;
+		UF.Init(MaxAssignedBaseID + 1, [&KeptSourceBaseIDUsed](int32 i) { return KeptSourceBaseIDUsed[i]; });
+
+		// Union non-orphan BaseIDs by tri connectivity
+		TArray<int32> VertexFirstBaseID; // track the first base ID we see associated to each vertex
+		VertexFirstBaseID.Init(INDEX_NONE, InOutSectionMesh.MaxVertexID());
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			if (BaseID == OrphanIslandBaseID)
+			{
+				continue;
+			}
+			const FIndex3i Tri = InOutSectionMesh.GetTriangle(TriangleID);
+			for (int32 j = 0; j < 3; ++j)
+			{
+				int32& First = VertexFirstBaseID[Tri[j]];
+				if (First == INDEX_NONE)
+				{
+					First = BaseID;
+				}
+				else
+				{
+					UF.Union(First, BaseID);
+				}
+			}
+		}
+
+		// Compact the unioned base IDs into islands
+		TArray<int32> BaseIDToIslandID;
+		const int32 NumKeptSourceIslands = UF.CompactedGroupIndexToGroupID(nullptr, &BaseIDToIslandID, 1);
+		const int32 OrphanIslandID = NumKeptSourceIslands;
+		const int32 NumIslands = NumKeptSourceIslands + (bHasOrphanIsland ? 1 : 0);
+
+		TArray<TArray<int32>> IslandTriangles;
+		IslandTriangles.SetNum(NumIslands);
+		for (int32 TriangleID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			const int32 BaseID = InOutSectionMesh.GetBaseID(TriangleID);
+			const int32 IslandID = (BaseID == OrphanIslandBaseID) ? OrphanIslandID : BaseIDToIslandID[UF.Find(BaseID)];
+			InOutSectionMesh.SetBaseID(TriangleID, IslandID);
+			IslandTriangles[IslandID].Add(TriangleID);
+		}
+
+		OutIslandTriangles = MoveTemp(IslandTriangles);
+	}
+
 	void CreateUVLayout_SetTriangleUVsFromPlaneProjection(FMeshData& InOutSectionMesh, const FPlaneProjectionLayoutOptions& InOptions, TArray<TArray<int32>>& OutIslandTriangles)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_SetTriangleUVsFromPlaneProjection);
@@ -1301,6 +1417,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	case EChannelCollectionUVLayoutMethod::PlaneProject:
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromPlaneProjection(InOutSectionMesh, GenerationOptions.PlaneProjection, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
+		break;
+
+	case EChannelCollectionUVLayoutMethod::KeepSource:
+		MegaMeshChannelCollectionLocals::CreateUVLayout_KeepSourceUVs(DomainMapping, InOutSectionMesh, IslandTriangles);
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;
 

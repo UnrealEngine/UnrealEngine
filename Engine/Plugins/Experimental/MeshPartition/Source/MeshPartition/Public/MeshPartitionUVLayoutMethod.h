@@ -20,6 +20,8 @@ enum class EChannelCollectionUVLayoutMethod : uint8
 	VolumeEncoded			= 3		UMETA(DisplayName = "Volume Encoded (VEUV)"),
 	// Project all triangles onto a single plane.
 	PlaneProject			= 4		UMETA(DisplayName = "Plane Project"),
+	// Use the input mesh's source UVs as-is. Falls back to box projection for procedurally-added triangles or if source UVs are absent.
+	KeepSource				= 5		UMETA(DisplayName = "Keep Source"),
 };
 
 // Source of the projection-plane normal for the PlaneProject UV layout method.
