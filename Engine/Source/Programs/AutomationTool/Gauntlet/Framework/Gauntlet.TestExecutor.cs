@@ -42,6 +42,14 @@ namespace Gauntlet
 		public int TestIterationCooldownSeconds;
 
 		/// <summary>
+		/// Optional one-shot delay in seconds to wait once, before the first test iteration, to allow the device
+		/// to dissipate heat accumulated from prior pipeline steps (install, login, etc.). Default is 0.
+		/// Sibling of TestIterationCooldownSeconds; this one fires before iteration 0, that one fires between iterations.
+		/// </summary>
+		[AutoParam(0)]
+		public int TestPreFlightCooldownSeconds;
+
+		/// <summary>
 		/// Maximum number of seconds to wait for test start threads to join when a cancel is signalled
 		/// If this time elapses, the thread is abandoned and expected to close on it's own.
 		/// The most common case of this happening is during an installation to a devkit in UnrealSession
@@ -189,6 +197,16 @@ namespace Gauntlet
 			if (Directory.Exists(ProcessUtils.LocalLogsPath))
 			{
 				SystemHelpers.Delete(new DirectoryInfo(ProcessUtils.LocalLogsPath), true, true);
+			}
+
+			// Cooldown before the first iteration
+			const int MaxPreFlightCooldownSeconds = 9999;
+			int PreFlightCooldownSeconds = Math.Clamp(Options.TestPreFlightCooldownSeconds, 0, MaxPreFlightCooldownSeconds);
+			if (PreFlightCooldownSeconds > 0)
+			{
+				Log.Info("Pre-flight cooldown for {Seconds} seconds before first iteration", PreFlightCooldownSeconds);
+				Thread.Sleep(PreFlightCooldownSeconds * 1000);
+				Log.Info("Pre-flight cooldown complete; starting iterations");
 			}
 
 			for (CurrentTestPass = 0; CurrentTestPass < Options.TestIterations; CurrentTestPass++)
