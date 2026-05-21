@@ -2813,11 +2813,15 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SkeletonView(const FSpawnT
 	SkeletonTreeArgs.ContextName = GetToolkitFName();
 
 	TSharedPtr<ISkeletonTree> SkeletonEditor = SkeletonEditorView->CreateEditor(SkeletonTreeArgs);
-	return SNew(SDockTab)
+	TSharedRef<SDockTab> DockableTab = SNew(SDockTab)
 		.Label(LOCTEXT("DataflowEditor_SkeletonTree_TabTitle", "Skeleton Tree"))
 		[
 			SkeletonEditor.ToSharedRef()
 		];
+
+	DockableTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FDataflowEditorToolkit::OnTabClosed));
+
+	return DockableTab;
 }
 
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_OutlinerView(const FSpawnTabArgs& Args)
@@ -2831,11 +2835,16 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_OutlinerView(const FSpawnT
 
 	TSharedPtr<ISceneOutliner> DataflowOutliner = DataflowOutlinerView->CreateWidget();
 	
-	return SNew(SDockTab)
+	TSharedRef<SDockTab> DockableTab = SNew(SDockTab)
 		.Label(LOCTEXT("DataflowEditor_SceneOutliner_TabTitle", "Scene Outliner"))
 		[
 			DataflowOutliner.ToSharedRef()
+
 		];
+
+	DockableTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FDataflowEditorToolkit::OnTabClosed));
+
+	return DockableTab;
 }
 
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SelectionView(const FSpawnTabArgs& Args)
@@ -3256,6 +3265,10 @@ void FDataflowEditorToolkit::OnTabClosed(TSharedRef<SDockTab> Tab)
 	else if (Tab->GetTabLabel().EqualTo(FText::FromString("Skeleton Tree")))
 	{
 		ViewListeners.Remove(SkeletonEditorView.Get());
+	}
+	else if (Tab->GetTabLabel().EqualTo(FText::FromString("Scene Outliner")))
+	{
+		ViewListeners.Remove(DataflowOutlinerView.Get());
 	}
 }
 
