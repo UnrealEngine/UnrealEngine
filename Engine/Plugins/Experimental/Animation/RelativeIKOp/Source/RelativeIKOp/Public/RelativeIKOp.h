@@ -311,6 +311,7 @@ struct FRelativeIKNodeDeltaData
 	// TODO: Should we use target vs source loc?
 	FVector PrevSourceLocation = FVector::ZeroVector;
 	double PrevAttachScale = 1.0;
+	FVector PrevPropDeltaPos = FVector::ZeroVector;
 };
 
 struct FRelativeIKPinBoneData
@@ -733,6 +734,10 @@ private:
 	
 	// TEMP: Old cache data structure for computing new frame data
 	FRelativeIKCacheNotifyData CacheNotifyData;
+	
+	
+	// Prop Damping usage
+	bool bPropDampingInitialized=false;
 };
 
 /* The blueprint/python API for editing a Relative IK Op */

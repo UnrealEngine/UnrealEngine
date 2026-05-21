@@ -1398,6 +1398,10 @@ void FIKRetargetRelativeIKOp::SetupNodeRuntimeData(FIKRetargetProcessor& Process
 			{
 				const FQuat SourceRot = SourceInitPose->GlobalPose[SourceBoneIdx].GetRotation();
 				const FQuat TargetInvRot = TargetInitPose->GlobalPose[TargetBoneIdx].GetRotation().Inverse();
+				if (SourceRot.ContainsNaN() || TargetInvRot.ContainsNaN())
+				{
+					continue;
+				}
 				NodeRuntimeData[NodeIdx].TargetDeltaRot = TargetInvRot * SourceRot;
 			}
 			
@@ -1444,6 +1448,8 @@ void FIKRetargetRelativeIKOp::SetupNodeRuntimeData(FIKRetargetProcessor& Process
 			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
 			NodeDeltaData[NodeIdx].PrevAttachScale = NodeRuntimeData[NodeIdx].FixedAttachScale;
 		}
+		
+		bPropDampingInitialized = false;
 	}
 	
 	// Force-reset PrevAttachScale (always fixed scale) if not prop scale solving
@@ -1579,10 +1585,32 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 		KeepWeights[Index] = Weights(Index, Index);
 	}
 	
+	if (Settings.bSolveWithPropDamping)
+	{
+		// Damp position update for 
+		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+		{
+			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			{
+				continue;
+			}
+    			
+			// damping prop motion
+			const FVector& PrevPropDeltaPos = NodeDeltaData[NodeIdx].PrevPropDeltaPos;
+			for (int32 Dim = 0; Dim < 3; ++Dim)
+			{
+				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
+				Offsets(AttachIdx) += Settings.PropBoneRegularization*PrevPropDeltaPos[Dim];
+			}
+		}
+	}
+	
 	// Solve full (possibly coupled matrix
 	Eigen::MatrixXd Deltas(3*NumTargets+NumScales, 1);
 	Eigen::LLT<Eigen::MatrixXd> MatrixSolver = Weights.selfadjointView<Eigen::Lower>().llt();
 	Deltas = MatrixSolver.solve(Offsets);
+	bool bNeedSolveAgain = false;
 	
 	if (NumScales > 0)
 	{
@@ -1604,53 +1632,79 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 			const double ScaleDeltaMax = Settings.PropScalarLearningRate*AttachScale;
 			const double ScaleDelta = FMath::Clamp(Deltas(ScaleRowIdx), -ScaleDeltaMax,ScaleDeltaMax);
 			const double ScaleLimit = Settings.PropScalarRange * FixedAttachScale;
-			const double NewScale = FMath::Clamp(AttachScale + ScaleDelta, FixedAttachScale-ScaleLimit, FixedAttachScale+ScaleLimit);
-			const double ApplyScaleDelta = NewScale - AttachScale;
+			const double NewScale = FMath::Clamp(FixedAttachScale + ScaleDelta, FixedAttachScale-ScaleLimit, FixedAttachScale+ScaleLimit);
+			const double ApplyScaleDelta = NewScale - FixedAttachScale;
 			
 			// Save Applied delta for the target
 			SolveDeltas[ScaleTargetIdx].ScaleDelta = ApplyScaleDelta;
 			// Update the position offsets with "fixed" scale deltas
 			Offsets -= Weights.row(ScaleRowIdx).transpose() * ApplyScaleDelta;
+			Weights.col(ScaleRowIdx).setZero();
+			Weights.row(ScaleRowIdx).setZero();
+			Weights(ScaleRowIdx,ScaleRowIdx) = 1.0;
+			
+			bNeedSolveAgain = true;
 		}
-		
-		// Solve again for fixed scales
-		Eigen::LLT<Eigen::MatrixXd> SubmatrixSolver = Weights.topLeftCorner(3*NumTargets, 3*NumTargets).selfadjointView<Eigen::Lower>().llt();
-		Deltas.topRows(3*NumTargets) = SubmatrixSolver.solve(Offsets.topRows(3*NumTargets));
 	}
 	
 	if (Settings.bSolveWithPropDamping)
 	{
-		// Damp position update for 
-		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
+		if (!bPropDampingInitialized)
 		{
-			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
-			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
 			{
-				continue;
+				const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+				if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+				{
+					continue;
+				}
+				for (int32 Dim = 0; Dim < 3; ++Dim)
+				{
+					const int32 AttachIdx = Dim*NumTargets + TargetIdx;
+					NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] = Deltas(AttachIdx);
+				}
 			}
-			
-			// Clamp prop motion
-			const FVector& PropVel = InVelocity[NodeIdx];
-			for (int32 Dim = 0; Dim < 3; ++Dim)
+			bPropDampingInitialized = true;
+		}
+		else
+		{
+			// Damp position update for 
+			for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
 			{
-				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
-				// Attempt to make old range constant work with frame-rate agnostic velocity
-				// const double VRef = 30.0f;
-				// TODO: Think about better fps-agnostic params
-				const double ClampRange = Settings.PropDampingRange * (1 + FMath::Abs(PropVel[Dim]));
-				const double DampedDelta = FMath::Clamp(Deltas(AttachIdx), -ClampRange, ClampRange);
+				const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+				if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+				{
+					continue;
+				}
+			
+				// Clamp prop motion
+				const FVector& PropVel = InVelocity[NodeIdx];
+				for (int32 Dim = 0; Dim < 3; ++Dim)
+				{
+					const int32 AttachIdx = Dim*NumTargets + TargetIdx;
+					// Attempt to make old range constant work with frame-rate agnostic velocity
+					// const double VRef = 30.0f;
+					// TODO: Think about better fps-agnostic params
+					const double ClampRange = Settings.PropDampingRange * (1 + FMath::Abs(PropVel[Dim]));
+					const double DampedDelta = FMath::Clamp(Deltas(AttachIdx), -ClampRange, ClampRange);
 				
-				Offsets -= Weights.row(AttachIdx).transpose() * DampedDelta;
-				Weights.col(AttachIdx).setZero();
-				Weights.row(AttachIdx).setZero();
+					Offsets -= Weights.row(AttachIdx).transpose() * DampedDelta;
+					Weights.col(AttachIdx).setZero();
+					Weights.row(AttachIdx).setZero();
 				
-				Offsets(AttachIdx) = DampedDelta;
-				Weights(AttachIdx,AttachIdx) = 1.0;
+					Offsets(AttachIdx) = DampedDelta;
+					Weights(AttachIdx,AttachIdx) = 1.0;
+					bNeedSolveAgain = true;
+					
+					NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] = DampedDelta;
+				}
 			}
 		}
-		
-		// Solve again for damped prop motion (always only solve positions, scales already dealt with either way)
-		// TODO: Could row-select even smaller submatrix if we want to
+	}
+	
+	if (bNeedSolveAgain)
+	{
+		// Solve again for fixed scales
 		Eigen::LLT<Eigen::MatrixXd> SubmatrixSolver = Weights.topLeftCorner(3*NumTargets, 3*NumTargets).selfadjointView<Eigen::Lower>().llt();
 		Deltas.topRows(3*NumTargets) = SubmatrixSolver.solve(Offsets.topRows(3*NumTargets));
 	}
@@ -1755,7 +1809,8 @@ void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights,
 				}
 				
 				int32 OffsetIdx = NumTargets * Dim;
-				Weights(TargetIdx+OffsetIdx, EffectTargetIdx+OffsetIdx) -= BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
+				Weights(TargetIdx+OffsetIdx, EffectTargetIdx+OffsetIdx) -= 0.5*BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
+				Weights(EffectTargetIdx+OffsetIdx, TargetIdx+OffsetIdx) -= 0.5*BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
 			}
 		}
 		
@@ -1885,7 +1940,7 @@ void FIKRetargetRelativeIKOp::ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TA
 		
 		if (!FMath::IsNearlyZero(ScaleDelta))
 		{
-			double AttachScale = NodeDeltaData[TargetNodeIdx].PrevAttachScale + ScaleDelta;
+			double AttachScale = NodeRuntimeData[TargetNodeIdx].FixedAttachScale + ScaleDelta;
 			NodeDeltaData[TargetNodeIdx].PrevAttachScale = AttachScale;
 			UpdateTfm.SetScale3D(FVector(AttachScale));
 		}
