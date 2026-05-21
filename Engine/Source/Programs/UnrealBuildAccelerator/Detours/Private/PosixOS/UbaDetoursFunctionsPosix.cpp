@@ -4639,6 +4639,9 @@ namespace uba
 		FileMappingHandle mappedFileTableHandle;
 		u32 mappedFileTableSize;
 		u32 mappedFileTableCount;
+		FileMappingHandle directoryTableSnapshotHandle;
+		u64 directoryTableSnapshotAddress;
+		u32 directoryTableSnapshotSize;
 		FileMappingHandle overlayTableHandle;
 
 		{
@@ -4660,9 +4663,11 @@ namespace uba
 			mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
-			reader.ReadU64(); // directoryTableSnapshotHandle (Windows-only feature; host writes it unconditionally)
-			reader.ReadU64(); // directoryTableSnapshotAddress
-			reader.ReadU32(); // directoryTableSnapshotSize
+
+			directoryTableSnapshotHandle = FileMappingHandle::FromU64(reader.ReadU64());
+			directoryTableSnapshotAddress = reader.ReadU64();
+			directoryTableSnapshotSize = reader.ReadU32();
+
 			overlayTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 			if (u16 vfsSize = reader.ReadU16())
@@ -4700,21 +4705,44 @@ namespace uba
 		if (g_runningRemote && g_virtualApplicationDir.StartsWith(g_exeDir)) // Check if we are using local binary (which means dlopen should also stay local)
 			g_isUsingLocalBinary = true;
 
-
 		LogHeader();
+
+		TimerScope ts2(g_stats.dirTable);
+		u8* directoryTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
+		u8* overlayTableMem = FileMapping_MapFromHost(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
+		if (directoryTableSnapshotHandle.IsValid())
+		{
+			u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite, (void*)directoryTableSnapshotAddress, "FileTable");
+
+			RPC_MESSAGE(SnapshotDuplicated, init);
+			writer.Flush();
+			RPC_MESSAGE_END;
+
+			if (u64(directoryTableSnapshotMem) == directoryTableSnapshotAddress)
+			{
+				g_directoryTable = (DirectoryTable*)directoryTableSnapshotMem;
+				g_directoryTable->m_memory = directoryTableMem;
+				g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
+				DEBUG_LOG("Using dir table snapshot with size %u", g_directoryTable->m_memorySize);
+			}
+			else
+			{
+				DEBUG_LOG("Failed to map snapshot (Needed address 0x%llx but got 0x%llx)", directoryTableSnapshotAddress, u64(directoryTableSnapshotMem));
+			}
+		}
+
+		if (!g_directoryTable)
+		{
+			g_directoryTable = new DirectoryTable(g_memoryBlock);
+			g_directoryTable->Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+		}
+		g_directoryTable->InitOverlay(overlayTableMem, directoryTableSize.overlay);
+		ts2.Leave();
 
 		TimerScope ts1(g_stats.fileTable);
 		u8* mappedFileTableMem = FileMapping_MapFromHost(mappedFileTableHandle, FileMappingTableMaxSize,0, false, "FileTable");
 		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 		ts1.Leave();
-
-		TimerScope ts2(g_stats.dirTable);
-		u8* dirTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
-		u8* overlayTableMem = FileMapping_MapFromHost(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
-		g_directoryTable = new DirectoryTable(g_memoryBlock);
-		g_directoryTable->Init(dirTableMem, directoryTableCount, directoryTableSize.main);
-		g_directoryTable->InitOverlay(overlayTableMem , directoryTableSize.overlay);
-		ts2.Leave();
 
 		if (trackInputs)
 			InitTrackInput();
