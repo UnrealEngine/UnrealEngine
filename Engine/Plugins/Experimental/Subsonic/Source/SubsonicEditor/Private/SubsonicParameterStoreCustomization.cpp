@@ -16,6 +16,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicParameterStoreCustomization"
@@ -183,14 +184,34 @@ namespace UE::Subsonic::Editor
 
 	void FSubsonicParameterStoreCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils)
 	{
+		// Place the property-bag Add/Remove-All buttons directly on the struct's
+		// header row (mirroring FPropertyBagDetails::CustomizeHeader) so they sit
+		// next to the struct name instead of taking up a dedicated child row.
+		const TSharedPtr<IPropertyHandle> ParametersHandle = PropertyHandle->GetChildHandle(
+			FSubsonicParameterStore::GetParametersPropertyName());
+
+		TSharedRef<SHorizontalBox> ValueWidget = SNew(SHorizontalBox);
+		if (ParametersHandle.IsValid() && ParametersHandle->IsValidHandle())
+		{
+			ValueWidget->AddSlot()
+				.AutoWidth()
+				[
+					FPropertyBagDetails::MakeAddPropertyWidget(
+						ParametersHandle,
+						Utils.GetPropertyUtilities(),
+						EPropertyBagPropertyType::Float).ToSharedRef()
+				];
+		}
+
 		HeaderRow
 		.NameContent()
 		[
 			PropertyHandle->CreatePropertyNameWidget()
 		]
 		.ValueContent()
+		.VAlign(VAlign_Center)
 		[
-			PropertyHandle->CreatePropertyValueWidget()
+			ValueWidget
 		];
 	}
 
@@ -205,24 +226,10 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const TSharedPtr<IPropertyUtilities> PropertyUtils = Utils.GetPropertyUtilities();
-
-		// Mirror FPropertyBagDetails' header: surface the Add-Property button as the
-		// first child row so users can still add parameters to the underlying bag.
-		ChildBuilder.AddCustomRow(LOCTEXT("AddParameter", "Add Parameter"))
-		.WholeRowContent()
-		.HAlign(HAlign_Left)
-		[
-			FPropertyBagDetails::MakeAddPropertyWidget(
-				ParametersHandle,
-				PropertyUtils,
-				EPropertyBagPropertyType::Float).ToSharedRef()
-		];
-
 		FPropertyBagInstanceDataDetails::FConstructParams InstanceParams
 		{
 			.BagStructProperty = ParametersHandle,
-			.PropUtils = PropertyUtils,
+			.PropUtils = Utils.GetPropertyUtilities(),
 			.bAllowContainers = true,
 			.ChildRowFeatures = EPropertyBagChildRowFeatures::Default
 		};
