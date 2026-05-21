@@ -278,7 +278,7 @@ void FGetDataflowVariableNode::OnPropertyChanged(UE::Dataflow::FContext& Context
 	const FName CategoryMemberName = GET_MEMBER_NAME_CHECKED(FGetDataflowVariableNode, Category);
 	const FName DescriptionMemberName = GET_MEMBER_NAME_CHECKED(FGetDataflowVariableNode, Description);
 
-	if (PropertyName == VariablePropertyBagMemberName || MemberPropertyName == VariablePropertyBagMemberName)
+	if (PropertyName == VariablePropertyBagMemberName || MemberPropertyName == VariablePropertyBagMemberName || PropertyName == VariableName || MemberPropertyName == VariableName)
 	{
 		// update the variable value in the dataflow asset
 		if (const TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin())

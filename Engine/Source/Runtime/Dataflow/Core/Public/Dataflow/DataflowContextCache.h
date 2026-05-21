@@ -30,11 +30,69 @@ namespace UE::Dataflow
 		static constexpr bool Value = (std::is_pointer_v<Type> && std::is_convertible_v<Type, const UObjectBase*>) || TIsTObjectPtr_V<Type>;
 	};
 
+	namespace Private
+	{
+		// True if TBaseStructure<T> provides a Get() (USTRUCT or explicit TBaseStructure specialization).
+		template <typename T, typename = void>
+		struct THasTBaseStructureGet { static constexpr bool Value = false; };
+		template <typename T>
+		struct THasTBaseStructureGet<T, std::void_t<decltype(&TBaseStructure<T>::Get)>> { static constexpr bool Value = true; };
+
+		// True if T is reflected via a TVariantStructure specialization (LWC float/double core variant types).
+		// we need to explicitly list them ( like in many other place in the engine ) because TVariantStructure will static assert in its default implementation 
+		// IMPORTANT : Keep in sync with UE_DECLARE_CORE_VARIANT_TYPE invocations in CoreUObject/Public/UObject/Class.h.
+		template <typename T> struct TIsReflectedCoreVariant { static constexpr bool Value = false; };
+		template <> struct TIsReflectedCoreVariant<FVector2f>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FVector2d>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FVector3f>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FVector3d>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FVector4f>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FVector4d>    { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FPlane4f>     { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FPlane4d>     { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FQuat4f>      { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FQuat4d>      { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FRotator3f>   { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FRotator3d>   { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FTransform3f> { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FTransform3d> { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FMatrix44f>   { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FMatrix44d>   { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FBox2f>       { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FBox2d>       { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FRay3f>       { static constexpr bool Value = true; };
+		template <> struct TIsReflectedCoreVariant<FRay3d>       { static constexpr bool Value = true; };
+
+		// Resolves to TBaseStructure<T>::Get() when available, otherwise to TVariantStructure<T>::Get()
+		// (covers LWC float/double variants like FVector3f, FQuat4f, FTransform3d, ...).
+		template <typename T>
+		UScriptStruct* GetReflectedScriptStruct()
+		{
+			using FStruct = typename TDecay<T>::Type;
+			if constexpr (THasTBaseStructureGet<FStruct>::Value)
+			{
+				return TBaseStructure<FStruct>::Get();
+			}
+			else if constexpr (TIsReflectedCoreVariant<FStruct>::Value)
+			{
+				return TVariantStructure<FStruct>::Get();
+			}
+			else
+			{
+				static_assert(sizeof(FStruct) == 0, "T is not reflected via TBaseStructure or TVariantStructure");
+				return nullptr;
+			}
+		}
+	}
+
 	/** Trait used to select the UStruct cache element path code. */
-	template <typename T, typename = void>
-	struct TIsReflectedStruct { static constexpr bool Value = false; };
 	template <typename T>
-	struct TIsReflectedStruct<T, std::void_t<decltype(&TBaseStructure<typename TDecay<T>::Type>::Get)>> { static constexpr bool Value = true; };
+	struct TIsReflectedStruct
+	{
+		static constexpr bool Value =
+			Private::THasTBaseStructureGet<typename TDecay<T>::Type>::Value ||
+			Private::TIsReflectedCoreVariant<typename TDecay<T>::Type>::Value;
+	};
 
 	struct FTimestamp
 	{
@@ -502,15 +560,38 @@ namespace UE::Dataflow
 		explicit FContextCacheElementUStruct(FGuid InNodeGuid, const FProperty* InProperty, T&& InStruct, uint32 InNodeHash, FTimestamp Timestamp)
 			: FContextCacheElementBase(EType::CacheElementUStruct, InNodeGuid, InProperty, InNodeHash, Timestamp)
 		{
-			InstancedStruct.InitializeAs<typename TDecay<T>::Type>(Forward<T>(InStruct));
+			using FStruct = typename TDecay<T>::Type;
+			if constexpr (Private::THasTBaseStructureGet<FStruct>::Value)
+			{
+				InstancedStruct.InitializeAs<FStruct>(Forward<T>(InStruct));
+			}
+			else
+			{
+				// LWC variant types (FVector3f, FQuat4f, ...) are specialized in TVariantStructure, not TBaseStructure,
+				// so FInstancedStruct::InitializeAs<T> can't be used; fall back to the raw (UScriptStruct*, memory) overload.
+				static_assert(Private::TIsReflectedCoreVariant<FStruct>::Value, "T is not reflected via TBaseStructure or TVariantStructure");
+				InstancedStruct.InitializeAs(TVariantStructure<FStruct>::Get(), reinterpret_cast<const uint8*>(&InStruct));
+			}
 		}
 
 		explicit FContextCacheElementUStruct(const FContextCacheElementUStruct& Other);
 
 		template<typename T>
-		inline const T& GetData(const IContextCacheStore& /*Context*/, const FProperty* /*PropertyIn*/, const T& /*Default*/) const
+		inline const T& GetData(const IContextCacheStore& /*Context*/, const FProperty* /*PropertyIn*/, const T& Default) const
 		{
-			return InstancedStruct.Get<T>();
+			using FStruct = typename TDecay<T>::Type;
+			if constexpr (Private::THasTBaseStructureGet<FStruct>::Value)
+			{
+				return InstancedStruct.Get<T>();
+			}
+			else 
+			{
+				if (ensure(InstancedStruct.GetScriptStruct() == TVariantStructure<FStruct>::Get()))
+				{
+					return *reinterpret_cast<const T*>(InstancedStruct.GetMemory());
+				}
+				return Default;
+			}
 		}
 
 		DATAFLOWCORE_API virtual const void* GetUntypedData(const IContextCacheStore& /*Context*/, const FProperty* /*PropertyIn*/) const override;
@@ -559,7 +640,7 @@ namespace UE::Dataflow
 		template<typename T>
 		explicit FContextCacheElementUStructArray(FGuid InNodeGuid, const FProperty* InProperty, TArray<T>&& InStructArray, uint32 InNodeHash, FTimestamp Timestamp)
 			: FContextCacheElementBase(EType::CacheElementUStructArray, InNodeGuid, InProperty, InNodeHash, Timestamp)
-			, InstancedStructArray(TBaseStructure<T>::Get())
+			, InstancedStructArray(Private::GetReflectedScriptStruct<T>())
 		{
 			InstancedStructArray.Get<T>() = Forward<TArray<T>>(InStructArray);
 		}
@@ -629,14 +710,14 @@ namespace UE::Dataflow
 			template<typename T>
 			const TArray<T>& Get() const
 			{
-				check(!ScriptStruct || TBaseStructure<T>::Get() == ScriptStruct);
+				check(!ScriptStruct || Private::GetReflectedScriptStruct<T>() == ScriptStruct);
 				return reinterpret_cast<const TArray<T>&>(*this);
 			}
 
 			template<typename T>
 			TArray<T>& Get()
 			{
-				check(!ScriptStruct || TBaseStructure<T>::Get() == ScriptStruct);
+				check(!ScriptStruct || Private::GetReflectedScriptStruct<T>() == ScriptStruct);
 				return reinterpret_cast<TArray<T>&>(*this);
 			}
 		private:
