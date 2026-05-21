@@ -50,6 +50,9 @@ struct FChannelViewKeyCachedState
 	/** The value of FSequencerSelectionPreview::GetSelectionHash when this cache was created */
 	uint32 SelectionPreviewHash;
 
+	/** The value of FSequencerFilterBar::GetFilterSerial from the active filter bar when this cache was created */
+	uint32 FilterSerial;
+
 	/** Whether to draw a visual representation of the curve on this track as well */
 	bool bShowCurve;
 

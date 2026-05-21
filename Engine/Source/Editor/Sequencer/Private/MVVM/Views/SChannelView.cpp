@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/Views/SChannelView.h"
+
+#include "Filters/SequencerFilterBar.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Selection/Selection.h"
-
 #include "IKeyArea.h"
 #include "Misc/InputState.h"
 #include "MovieScene.h"
@@ -113,6 +116,7 @@ FChannelViewKeyCachedState::FChannelViewKeyCachedState()
 	, KeySizePx(12, 12)
 	, SelectionSerial(0)
 	, SelectionPreviewHash(0)
+	, FilterSerial(0)
 	, bShowCurve(false)
 	, bShowKeyBars(true)
 	, bCollapseChildren(false)
@@ -142,6 +146,8 @@ FChannelViewKeyCachedState::FChannelViewKeyCachedState(TRange<FFrameTime> InVisi
 	KeySizePx = FVector2D(12, 12);
 	SelectionSerial = Sequencer->GetViewModel()->GetSelection()->GetSerialNumber();
 	SelectionPreviewHash = Sequencer->GetSelectionPreview().GetSelectionHash();
+	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = Sequencer->GetViewModelImpl()->GetLinkedFilterViewModelImpl();
+	FilterSerial = LinkedFilterViewModel ? LinkedFilterViewModel->GetActiveFilterBarImpl()->GetFilterSerial() : 0;
 	bShowCurve = Channel && Channel->GetKeyArea()->ShouldShowCurve();
 	bShowKeyBars = Sequencer->GetSequencerSettings()->GetShowKeyBars();
 	bCollapseChildren = Outliner && Outliner->GetLinkedOutlinerItem() && Outliner->GetLinkedOutlinerItem()->IsExpanded() == false;
@@ -190,6 +196,14 @@ EViewDependentCacheFlags FChannelViewKeyCachedState::CompareTo(const FChannelVie
 	{
 		// Selection states have changed
 		Flags |= EViewDependentCacheFlags::KeyStateChanged;
+	}
+
+	if (FilterSerial != Other.FilterSerial)
+	{
+		// Filters have re-run since the last paint, so the set of filtered-in descendants the
+		// key renderer collapses into this section may have changed. Force CacheKeyExtensions
+		// to walk the descendants again.
+		Flags |= EViewDependentCacheFlags::DataChanged;
 	}
 
 	if (VisibleRange != Other.VisibleRange)

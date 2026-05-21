@@ -1459,6 +1459,8 @@ void FSequencerFilterBar::PreFilter() const
 
 const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 {
+	++FilterSerial;
+
 	EvaluateFilters();
 
 	// Always filter in spacer node
@@ -1469,7 +1471,7 @@ const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 			ChangeOutlinerExtensionFilterStateEvent.Broadcast(SpacerNode, false);
 		}
 	}
-	
+
 	return FilterData;
 }
 
