@@ -4,6 +4,9 @@
 
 #include "PCGParamData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Elements/PCGCopyAttributes.h"
+#include "Elements/PCGCopyPoints.h"
+#include "Elements/PCGMergeElement.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
@@ -494,4 +497,108 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::AddToCR
 	{
 		CHECK_EQUAL(MakeAndCrc(FSoftClassPath{}, TArray<FSoftClassPath>{FSoftClassPath{TEXT("/Script/Engine.AActor")}, FSoftClassPath{TEXT("/Script/Engine.APawn")}}), 0x53e344b3);
 	}
+}
+
+/**
+ * Edge case discovered when we try to copy attributes on the same data, when those were coming from 2 different hierarchies.
+ * Mimic this graph:
+ * - 2 Create Points, into an Add Attribute, same name different values for both
+ * - Merge Points
+ * - Copy Points on another Create Points
+ * - Copy Attribute, original attribute into another one
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::EdgeCase::CopyAttributeOnMergedPoints", "[PCG][Metadata]")
+{
+	UPCGBasePointData* FirstPointData = FPCGContext::NewPointData_AnyThread(GetContext());
+	UPCGBasePointData* SecondPointData = FPCGContext::NewPointData_AnyThread(GetContext());
+	
+	FirstPointData->SetNumPoints(1);
+	SecondPointData->SetNumPoints(1);
+	
+	const FName AttributeName = "Attr";
+	const FName CopyAttributeName = "CopyAttr";
+	FirstPointData->MutableMetadata()->CreateAttribute<double>(AttributeName, 0.0, false, false);
+	SecondPointData->MutableMetadata()->CreateAttribute<double>(AttributeName, 1.0, false, false);
+	
+	auto RunElement = [this](FPCGDataCollection& InputData, const UPCGSettings* Settings) -> TUniquePtr<FPCGContext>
+	{
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = Settings, .Pin = "Settings"});
+		TUniquePtr<FPCGContext> ElementContext;
+		ElementContext.Reset(Settings->GetElement()->Initialize(FPCGInitializeElementParams(&InputData, /*ExecutionSource=*/nullptr, /*Node=*/nullptr)));
+		REQUIRE(ElementContext);
+		ElementContext->InitializeSettings();
+		ElementContext->AsyncState.NumAvailableTasks = 1;
+			
+		FPCGElementPtr Element = Settings->GetElement();
+			
+		while (!Element->Execute(ElementContext.Get())){}
+			
+		return ElementContext;
+	};
+	
+	// Merge
+	const UPCGData* MergeResult = nullptr; 
+	{
+		FPCGDataCollection InputData;
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = FirstPointData, .Pin = PCGPinConstants::DefaultInputLabel});
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = SecondPointData, .Pin = PCGPinConstants::DefaultInputLabel});
+		UPCGMergeSettings* MergeSettings = FPCGContext::NewObject_AnyThread<UPCGMergeSettings>(GetContext());
+		TUniquePtr<FPCGContext> MergeContext = RunElement(InputData, MergeSettings);
+		REQUIRE(MergeContext);
+		TArray<FPCGTaggedData> OutData = MergeContext->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+		REQUIRE(OutData.Num() == 1);
+		MergeResult = OutData[0].Data;
+	}
+	
+	REQUIRE(MergeResult);
+	
+	// Copy Points
+	const UPCGData* CopyPointsResult = nullptr;
+	{
+		UPCGBasePointData* TargetPointData = FPCGContext::NewPointData_AnyThread(GetContext());
+		TargetPointData->SetNumPoints(1);
+		
+		FPCGDataCollection InputData;
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = MergeResult, .Pin = PCGCopyPointsConstants::SourcePointsLabel });
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = TargetPointData, .Pin = PCGCopyPointsConstants::TargetPointsLabel});
+		UPCGCopyPointsSettings* CopyPointsSettings = FPCGContext::NewObject_AnyThread<UPCGCopyPointsSettings>(GetContext());
+		TUniquePtr<FPCGContext> CopyPointsContext = RunElement(InputData, CopyPointsSettings);
+		REQUIRE(CopyPointsContext);
+		TArray<FPCGTaggedData> OutData = CopyPointsContext->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+		REQUIRE(OutData.Num() == 1);
+		CopyPointsResult = OutData[0].Data;
+	}
+	
+	REQUIRE(CopyPointsResult);
+	
+	// Copy Attributes
+	const UPCGData* CopyAttributesResult = nullptr;
+	{
+		FPCGDataCollection InputData;
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = CopyPointsResult, .Pin = PCGCopyPointsConstants::SourcePointsLabel });
+		InputData.TaggedData.Emplace(FPCGTaggedData{.Data = CopyPointsResult, .Pin = PCGCopyPointsConstants::TargetPointsLabel});
+		UPCGCopyAttributesSettings* CopyAttributesSettings = FPCGContext::NewObject_AnyThread<UPCGCopyAttributesSettings>(GetContext());
+		CopyAttributesSettings->InputSource.SetAttributeName(AttributeName);
+		CopyAttributesSettings->OutputTarget.SetAttributeName(CopyAttributeName);
+		TUniquePtr<FPCGContext> CopyAttributesContext = RunElement(InputData, CopyAttributesSettings);
+		REQUIRE(CopyAttributesContext);
+		TArray<FPCGTaggedData> OutData = CopyAttributesContext->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+		REQUIRE(OutData.Num() == 1);
+		CopyAttributesResult = OutData[0].Data;
+	}
+
+	// Verify that the attributes are copied correctly
+	const UPCGBasePointData* CopyAttributesResultPoints = Cast<UPCGBasePointData>(CopyAttributesResult);
+	REQUIRE(CopyAttributesResultPoints);
+	REQUIRE(CopyAttributesResultPoints->GetNumPoints() == 2);
+	
+	const FPCGMetadataAttribute<double>* CopyAttribute = CopyAttributesResultPoints->ConstMetadata()->GetConstDefaultMetadataDomain()->GetConstTypedAttribute<double>(CopyAttributeName);
+	REQUIRE(CopyAttribute);
+	
+	TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys = CopyAttributesResultPoints->GetConstMetadataEntryValueRange();
+	REQUIRE(EntryKeys.Num() == 2);
+	
+	
+	REQUIRE_EQUAL(CopyAttribute->GetValueFromItemKey(EntryKeys[0]), 0.0);
+	REQUIRE_EQUAL(CopyAttribute->GetValueFromItemKey(EntryKeys[1]), 1.0);
 }
