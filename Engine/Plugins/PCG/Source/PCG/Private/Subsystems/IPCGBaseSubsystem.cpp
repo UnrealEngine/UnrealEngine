@@ -355,8 +355,16 @@ void IPCGBaseSubsystem::FlushCache()
 
 #if WITH_EDITOR
 	// Garbage collection is very seldom run in the editor, but we currently can consume a lot of memory in the cache.
+	// When running the GC while it is in a reconstruction script we actually destroy the old components that are being
+	// reconstructed before the on object replaced broadcast is even called. Therefore it is not safe to run the GC while we are running a construction
+	// script.
 	const UWorld* World = GetSubsystemWorld();
-	if (!World || !World->IsGameWorld())
+	const bool bIsRunningConstructionScript = GIsReconstructingBlueprintInstances || (World && World->bIsRunningConstructionScript);
+	if (GEngine && bIsRunningConstructionScript)
+	{
+		GEngine->ForceGarbageCollection(/*bPerformFullPurge=*/true);
+	}
+	else if (!bIsRunningConstructionScript && (!World || !World->IsGameWorld()))
 	{
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge=*/true);
 	}
