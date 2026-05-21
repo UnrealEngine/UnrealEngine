@@ -23,9 +23,12 @@ public class GameFeaturesToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"GameFeatures",
+				"Json",
+				"JsonUtilities",
 				"Kismet",
 				"PluginUtils",
 				"Projects",
+				"SourceControl",
 				"ToolsetRegistry",
 				"UnrealEd",
 			}

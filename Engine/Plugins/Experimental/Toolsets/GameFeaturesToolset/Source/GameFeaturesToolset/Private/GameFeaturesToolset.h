@@ -23,7 +23,40 @@ enum class EPluginToolsetGFPState : uint8
 	Unknown
 };
 
-/// Provides tools for listing, activating, and deactivating Game Feature Plugins.
+/// Mirror of the engine's EBuiltInAutoState (which is not BlueprintType-tagged),
+/// suitable for use as a UFUNCTION parameter / return value.
+UENUM(BlueprintType)
+enum class EPluginToolsetGFPAutoState : uint8
+{
+	Invalid,
+	Installed,
+	Registered,
+	Loaded,
+	Active
+};
+
+/// AI-facing projection of FGameFeaturePluginDetails covering the fields the
+/// metadata edit tools support (BuiltInAutoState and AdditionalMetadata).
+/// PluginDependencies and bHotfixable are intentionally omitted.
+USTRUCT(BlueprintType)
+struct FGameFeaturePluginDetailsToolsetInfo
+{
+	GENERATED_BODY()
+
+	/// Plugin's BuiltInInitialFeatureState from the .uplugin (mirror enum).
+	UPROPERTY(BlueprintReadOnly, Category = "GameFeatures")
+	EPluginToolsetGFPAutoState BuiltInAutoState = EPluginToolsetGFPAutoState::Invalid;
+
+	/// Configured AdditionalPluginMetadataKeys mapped to their JSON-literal
+	/// values (e.g. "true", "\"v1.0\"", "{\"Major\":1}"). Keys come from
+	/// UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys; values
+	/// the .uplugin does not specify round-trip as the empty string, matching
+	/// the engine parser's default.
+	UPROPERTY(BlueprintReadOnly, Category = "GameFeatures")
+	TMap<FString, FString> AdditionalMetadata;
+};
+
+/// Provides tools for listing, activating, and deactivating, and editing Game Feature Plugins.
 UCLASS(BlueprintType, Hidden)
 class UGameFeaturesToolset : public UToolsetDefinition
 {
@@ -100,5 +133,60 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static bool RequestDeactivateGameFeature(const FString& PluginName);
+
+	/**
+	 * Reads the editable metadata on a Game Feature Plugin's .uplugin descriptor.
+	 * Returns the BuiltInInitialFeatureState and the configured additional metadata keys
+	 * (UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys) with their values
+	 * rendered as JSON literals.
+	 * @param PluginName Name of the GFP.
+	 * @return Current details (BuiltInAutoState + AdditionalMetadata).
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	static FGameFeaturePluginDetailsToolsetInfo GetGameFeaturePluginDetails(const FString& PluginName);
+
+	/**
+	 * Lists the additional metadata keys the GameFeatures subsystem is configured to read
+	 * from each .uplugin (UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys),
+	 * sorted. These are the only keys SetGameFeaturePluginMetadataValue and
+	 * RemoveGameFeaturePluginMetadataValue will accept.
+	 * @return Sorted list of configured additional metadata keys.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	static TArray<FString> GetConfiguredAdditionalMetadataKeys();
+
+	/**
+	 * Sets the BuiltInInitialFeatureState on the GFP's .uplugin descriptor and writes the
+	 * descriptor back to disk. EPluginToolsetGFPAutoState::Invalid is not accepted.
+	 * @param PluginName Name of the GFP.
+	 * @param NewState New BuiltInInitialFeatureState (must not be Invalid).
+	 * @return Re-parsed plugin details reflecting the new state.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	static FGameFeaturePluginDetailsToolsetInfo SetGameFeaturePluginBuiltInAutoState(const FString& PluginName, EPluginToolsetGFPAutoState NewState);
+
+	/**
+	 * Writes a value for one of the configured additional metadata keys to the GFP's
+	 * .uplugin. JsonValueLiteral must be a valid JSON literal (e.g. true, 42, "hello",
+	 * {"Major":1}); booleans and numbers are stored as native JSON types rather than
+	 * strings.
+	 * @param PluginName Name of the GFP.
+	 * @param Key Metadata key (must appear in UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys).
+	 * @param JsonValueLiteral JSON literal text for the new value.
+	 * @return Re-parsed plugin details reflecting the write.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	static FGameFeaturePluginDetailsToolsetInfo SetGameFeaturePluginMetadataValue(const FString& PluginName, const FString& Key, const FString& JsonValueLiteral);
+
+	/**
+	 * Removes one of the configured additional metadata keys from the GFP's .uplugin.
+	 * After removal the key round-trips through AdditionalMetadata as an empty string --
+	 * that is the engine parser's default for missing keys, surfaced honestly.
+	 * @param PluginName Name of the GFP.
+	 * @param Key Metadata key (must appear in UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys).
+	 * @return Re-parsed plugin details reflecting the removal.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	static FGameFeaturePluginDetailsToolsetInfo RemoveGameFeaturePluginMetadataValue(const FString& PluginName, const FString& Key);
 
 };

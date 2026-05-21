@@ -236,7 +236,8 @@ enum class EBuiltInAutoState : uint8
 	Installed,
 	Registered,
 	Loaded,
-	Active
+	Active,
+	Count // Do not use, here to static assert dependent code is updated when new states are added.
 };
 const FString GAMEFEATURES_API LexToString(const EBuiltInAutoState BuiltInAutoState);
 

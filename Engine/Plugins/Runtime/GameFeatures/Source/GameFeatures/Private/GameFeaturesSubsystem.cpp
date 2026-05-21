@@ -354,6 +354,8 @@ const FString LexToString(const EBuiltInAutoState BuiltInAutoState)
 			check(false);
 			return TEXT("Unknown");
 	}
+
+	static_assert((uint8)EBuiltInAutoState::Count == 5, "Update LexToString to include new EBuiltInAutoState");
 }
 
 const FString LexToString(const EGameFeatureTargetState GameFeatureTargetState)
