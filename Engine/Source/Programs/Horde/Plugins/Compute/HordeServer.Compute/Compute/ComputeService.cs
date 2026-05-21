@@ -514,6 +514,11 @@ namespace HordeServer.Compute
 				}
 				throw new NoComputeResourcesException(NoComputeResourcesException.AllResourcesInUse);
 			}
+			catch (NoRelayAgentsAvailableException nrae)
+			{
+				_logger.LogInformation("No relay agents available for cluster {ClusterId}", nrae.ClusterId);
+				throw new NoComputeResourcesException(nrae.Message, nrae);
+			}
 			catch (AgentRelayException are)
 			{
 				_logger.LogError(are, "Agent relay error while allocating compute resource for cluster {ClusterId}: {Message}", arp.ClusterId, are.Message);

@@ -37,6 +37,26 @@ public class AgentRelayException : Exception
 }
 
 /// <summary>
+/// Exception thrown when no relay agents are available for a cluster.
+/// Expected condition when a cluster has no relays deployed; callers should treat this as a soft failure.
+/// </summary>
+public class NoRelayAgentsAvailableException : AgentRelayException
+{
+	/// <summary>
+	/// Cluster that had no available relay agents
+	/// </summary>
+	public ClusterId ClusterId { get; }
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public NoRelayAgentsAvailableException(ClusterId clusterId) : base($"No relay agents available for cluster {clusterId}")
+	{
+		ClusterId = clusterId;
+	}
+}
+
+/// <summary>
 /// Result of a requested port forward for a specific agent
 /// </summary>
 public class PortMappingResult
@@ -315,7 +335,7 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 		List<RelayAgentInfo> agents = await GetAvailableRelayAgentsAsync(clusterId);
 		if (agents.Count == 0)
 		{
-			throw new AgentRelayException($"No relay agents available for cluster {clusterId}");
+			throw new NoRelayAgentsAvailableException(clusterId);
 		}
 
 		PortMapping portMapping = await AddPortMappingAsync(clusterId, leaseId, clientIp, agentIp, ports);
