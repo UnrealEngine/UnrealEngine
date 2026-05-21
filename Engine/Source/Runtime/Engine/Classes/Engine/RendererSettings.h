@@ -98,7 +98,7 @@ namespace EVelocityOutputPass
 * Enumerates available options for Single Layer Water velocity pass.
 */
 UENUM()
-namespace ESingleLayerWaterVelocityOutputPass
+namespace ESingleLayerWaterVelocityOutputPassOption
 {
 	enum Type : int
 	{
@@ -964,7 +964,7 @@ class URendererSettings : public UDeveloperSettings
 		DisplayName = "Single Layer Water Velocity Pass",
 		ToolTip = "When to write velocity for Single Layer Water. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
-	TEnumAsByte<ESingleLayerWaterVelocityOutputPass::Type> SingleLayerWaterVelocityOutputPass;
+	TEnumAsByte<ESingleLayerWaterVelocityOutputPassOption::Type> SingleLayerWaterVelocityOutputPassOption;
 
 	UPROPERTY(config, EditAnywhere, Category=Optimizations, meta=(
 		DisplayName="Output velocities due to vertex deformation",
