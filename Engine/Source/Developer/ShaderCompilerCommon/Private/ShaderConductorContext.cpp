@@ -470,6 +470,9 @@ namespace CrossCompiler
 			case ETargetEnvironment::Vulkan_1_1:
 				DxcArguments.Add("-fspv-target-env=vulkan1.1");
 				break;
+			case ETargetEnvironment::Vulkan_1_1_Spirv_1_4:
+				DxcArguments.Add("-fspv-target-env=vulkan1.1spirv1.4");
+				break;
 			case ETargetEnvironment::Vulkan_1_2:
 				DxcArguments.Add("-fspv-target-env=vulkan1.2");
 				break;

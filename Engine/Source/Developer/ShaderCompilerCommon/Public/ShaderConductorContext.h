@@ -112,6 +112,7 @@ namespace CrossCompiler
 		{
 			Vulkan_1_0,
 			Vulkan_1_1,
+			Vulkan_1_1_Spirv_1_4,
 			Vulkan_1_2,
 			Vulkan_1_3,
 		};
