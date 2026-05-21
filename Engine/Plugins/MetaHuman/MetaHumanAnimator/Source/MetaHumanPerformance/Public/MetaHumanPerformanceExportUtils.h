@@ -13,6 +13,9 @@
 
 #define UE_API METAHUMANPERFORMANCE_API
 
+struct FAssetData;
+
+
 UENUM()
 enum class EPerformanceExportRange : uint8
 {
@@ -99,7 +102,7 @@ public:
 
 	// The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
-			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)", EditConditionHides))
+			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", GetAssetFilter = "ShouldFilterTargetAsset", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)", EditConditionHides))
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
 
 	// The retargeter to use when exporting body anim onto an existing skeleton
@@ -156,6 +159,11 @@ public:
 
 	UFUNCTION()
 	bool IsBodyTrackerEnabled() const;
+
+	/** Asset picker filter for TargetSkeletonOrSkeletalMesh. When exporting body, only Skeletal Meshes are valid targets. */
+	UFUNCTION()
+	bool ShouldFilterTargetAsset(const FAssetData& InAssetData) const;
+
 };
 
 /////////////////////////////////////////////////////

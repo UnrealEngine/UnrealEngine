@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Retargeter/IKRetargetProcessor.h"
+#include "Retargeter/IKRetargetProfile.h"
 
 class UIKRetargeter;
 class USkeletalMesh;
@@ -15,11 +16,13 @@ public:
 
 	bool IsInitialized() const { return Processor.IsInitialized(); }
 
-	void RetargetFrame(const TMap<FString, FTransform>& InBodyAnimationData, TMap<FString, FTransform>& OutBodyAnimationData);
+	void RetargetFrame(const TMap<FString, FTransform>& InBodyAnimationData, TMap<FString, FTransform>& OutBodyAnimationData, float InDeltaTime);
 
 private:
 
 	FIKRetargetProcessor Processor;
+
+	FRetargetProfile Profile;
 
 	TStrongObjectPtr<const USkeletalMesh> SourceMesh = nullptr;
 	TStrongObjectPtr<const USkeletalMesh> TargetMesh = nullptr;
