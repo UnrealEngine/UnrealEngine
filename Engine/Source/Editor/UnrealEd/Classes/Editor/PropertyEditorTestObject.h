@@ -164,6 +164,12 @@ struct FPropertyEditorTestBasicStruct
 
 	UPROPERTY(EditAnywhere, Category=InnerStructCategoryWithPushedOutProps)
 	FPropertyEditorTestSubStruct InnerStruct;
+
+	uint32 friend GetTypeHash(const FPropertyEditorTestBasicStruct& Element)
+	{
+		return FCrc::MemCrc32(&Element, sizeof(FPropertyEditorTestBasicStruct));
+	}
+	
 }; 
 
 USTRUCT()
@@ -558,6 +564,9 @@ class UPropertyEditorTestObject : public UObject
 
 	UPROPERTY(EditAnywhere, Category="TSet Tests")
 	TSet<FName> NameSet;
+
+	UPROPERTY(EditAnywhere, Category="TSet Tests", meta = (TitleProperty = "IntPropertyInsideAStruct"))
+	TSet<FPropertyEditorTestBasicStruct> StructSet;
 
 	UPROPERTY(EditAnywhere, Category="TMap Tests")
 	TMap<int32, FString> Int32ToStringMap;

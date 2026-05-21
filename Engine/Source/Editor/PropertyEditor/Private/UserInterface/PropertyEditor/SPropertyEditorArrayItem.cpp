@@ -138,6 +138,11 @@ bool SPropertyEditorArrayItem::Supports( const TSharedRef< class FPropertyEditor
 		{
 			return true;
 		}
+
+		if (Property->GetOwner<FSetProperty>())
+		{
+			return true;
+		}
 	}
 	return false;
 }
