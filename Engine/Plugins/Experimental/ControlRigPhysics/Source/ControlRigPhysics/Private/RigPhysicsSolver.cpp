@@ -2109,23 +2109,32 @@ void FRigPhysicsSolver::StepSimulation(
 	ChaosJointSolverSettings.bSolvePositionLast = SolverSettings.bSolveJointPositionsLast;
 	ChaosJointSolverSettings.bSortEnabled = true;
 
-	// Simulation space
+	// Simulation space. The Chaos sim-space mechanism feeds both the inertial pseudo-forces and the
+	// "ether wind" used by drag (LinearVelocityAlpha / AngularVelocityAlpha / ExternalLinearEtherDrag).
+	// The InertialForces.Amount master gate must only attenuate the pseudo-forces, not the drag, so:
+	//   - bEnabled stays true unconditionally; zero Alphas / zero drag inputs already short-circuit
+	//     inside Chaos.
+	//   - Amount is folded into the four inertial-only Alphas (LinearAcceleration / Euler / Centrifugal /
+	//     Coriolis) instead of pre-scaling the velocity/acceleration inputs to UpdateSimulationSpace.
+	//     Pre-scaling those inputs would have also zeroed the wind that the damping multipliers and
+	//     ExternalLinearEtherDrag pull against.
+	const float InertialAmount = SpaceMotion.InertialForces.Amount;
 	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings = Simulation->GetSimulationSpaceSettings();
-	ChaosSimulationSpaceSettings.bEnabled = (SpaceMotion.InertialForces.Amount > 0.0f);
+	ChaosSimulationSpaceSettings.bEnabled = true;
 	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SpaceMotion.Drag.ExternalLinearDrag;
-	ChaosSimulationSpaceSettings.LinearVelocityAlpha = SpaceMotion.Drag.LinearDragMultiplier;
-	ChaosSimulationSpaceSettings.AngularVelocityAlpha = SpaceMotion.Drag.AngularDragMultiplier;
-	ChaosSimulationSpaceSettings.LinearAccelerationAlpha = SpaceMotion.InertialForces.LinearEulerAmount;
-	ChaosSimulationSpaceSettings.EulerAlpha = SpaceMotion.InertialForces.AngularEulerAmount;
-	ChaosSimulationSpaceSettings.CentrifugalAlpha = SpaceMotion.InertialForces.CentrifugalAmount;
-	ChaosSimulationSpaceSettings.CoriolisAlpha = SpaceMotion.InertialForces.CoriolisAmount;
+	ChaosSimulationSpaceSettings.LinearVelocityAlpha = SpaceMotion.Drag.LinearDampingMultiplier;
+	ChaosSimulationSpaceSettings.AngularVelocityAlpha = SpaceMotion.Drag.AngularDampingMultiplier;
+	ChaosSimulationSpaceSettings.LinearAccelerationAlpha = InertialAmount * SpaceMotion.InertialForces.LinearEulerAmount;
+	ChaosSimulationSpaceSettings.EulerAlpha             = InertialAmount * SpaceMotion.InertialForces.AngularEulerAmount;
+	ChaosSimulationSpaceSettings.CentrifugalAlpha       = InertialAmount * SpaceMotion.InertialForces.CentrifugalAmount;
+	ChaosSimulationSpaceSettings.CoriolisAlpha          = InertialAmount * SpaceMotion.InertialForces.CoriolisAmount;
 	Simulation->SetSimulationSpaceSettings(ChaosSimulationSpaceSettings);
 	Simulation->UpdateSimulationSpace(
 		SimulationSpaceState.SimulationSpaceTM,
-		SpaceMotion.InertialForces.Amount * SimulationSpaceData.LinearVelocity,
-		SpaceMotion.InertialForces.Amount * SimulationSpaceData.AngularVelocity,
-		SpaceMotion.InertialForces.Amount * SimulationSpaceData.LinearAcceleration,
-		SpaceMotion.InertialForces.Amount * SimulationSpaceData.AngularAcceleration);
+		SimulationSpaceData.LinearVelocity,
+		SimulationSpaceData.AngularVelocity,
+		SimulationSpaceData.LinearAcceleration,
+		SimulationSpaceData.AngularAcceleration);
 
 	UpdateWorldObjectsPrePhysics(SolverSettings);
 
