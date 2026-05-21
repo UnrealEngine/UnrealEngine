@@ -2037,6 +2037,11 @@ bool FSlateFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceDa
 }
 #endif
 
+int32 FSlateFontCache::ConvertCombinedAtlasIndexToAllFontTexturesIndex(const int32 InCombinedIndex) const
+{
+	return GetAllFontTexturesIndex(InCombinedIndex);
+}
+
 int32 FSlateFontCache::GetAllFontTexturesIndex(const int32 InIndex) const
 {
 	int32 Index = InIndex;

@@ -17,17 +17,46 @@
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerCategoryFilter.h"
 #if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
-// VisualLoggerSettings owns the project-wide policy bits:
-//   - bUseVerbosityFilterWhenRecording (recording).
-//   - DefaultRecordingStates per-category project-default map (recording).
 // Always included alongside UVisualLoggerUserSettings below because both sides need to read the project map.
 #include "VisualLogger/VisualLoggerSettings.h"
-// VisualLoggerUserSettings owns the per-user persisted state:
-//   - DisplayCategoryStates (render).
-//   - RecordingCategoryStates (record-side per-user override layered on UVisualLoggerSettings::DefaultRecordingStates).
-// Per-user state lives in EditorPerProjectUserSettings.ini so each developer's filter toggles stay local instead of being committed via DefaultVisualLogger.ini.
 #include "VisualLogger/VisualLoggerUserSettings.h"
 #endif
+
+// =============================================================================
+// vislog.* console variables and commands - quick reference
+// =============================================================================
+// Primary toggles defined in this file:
+//   vislog.ImmediateRender                          CVar.    Forward shape macros to IVisualLoggerImmediateRenderSink subscribers.
+//   vislog.ActivateVerbosityFilterWhenRendering     Command. Honor per-category RenderingMaxVerbosity in the immediate-render path.
+//   vislog.DeactivateVerbosityFilterWhenRendering   Command. Inverse.
+//   vislog.ActivateVerbosityFilterWhenRecording     Command. Recording-side equivalent.
+//   vislog.DeactivateVerbosityFilterWhenRecording   Command. Inverse.
+//
+// vislog.filter.* commands (per-category and bulk filter surface, defined in the namespace below):
+//   vislog.filter.record           <Cat> <bool>     Per-category recording on/off (user-persisted override).
+//   vislog.filter.render           <Cat> <bool>     Per-category rendering on/off (user-persisted override).
+//   vislog.filter.recordVerbosity  <Cat> <V>        Per-category recording verbosity cap.
+//   vislog.filter.renderVerbosity  <Cat> <V>        Per-category rendering verbosity cap.
+//   vislog.filter.recordLabels     <Cat> <bool>     Per-category record-labels bit.
+//   vislog.filter.renderLabels     <Cat> <bool>     Per-category render-labels bit.
+//   vislog.filter.recordReset      <Cat>            Drop a single user override (returns to project default).
+//   vislog.filter.recordResetAll                    Drop every user override.
+//   vislog.filter.setAllRecord          <bool>      Bulk on/off for every category (recording).
+//   vislog.filter.setAllRender          <bool>      Bulk on/off for every category (rendering).
+//   vislog.filter.setAllRecordLabels    <bool>      Bulk on/off for every category (record-label bit).
+//   vislog.filter.setAllRenderLabels    <bool>      Bulk on/off for every category (render-label bit).
+//   vislog.filter.setAllRecordVerbosity <V>         Bulk verbosity cap across every category (recording).
+//   vislog.filter.setAllRenderVerbosity <V>         Bulk verbosity cap across every category (rendering).
+//   vislog.filter.reset                             Clear the runtime registry (project defaults preserved).
+//   vislog.filter.dump [substring]                  Print the current category snapshot (filtered by substring).
+//
+// Related CVars defined elsewhere:
+//   vislog.LabelsEnabled           VisualLoggerRenderingActorBase   Primary switch for debug-shape labels.
+//   vislog.MaxLabelsPerFrame
+//   vislog.LabelPool.MaxSlots
+//   vislog.LabelPool.LogStats      RewindDebuggerVLogRuntime        Runtime label render-path tuning + telemetry.
+//   UE.DebugDraw.Text.MaxDistance  DebugDrawModule                  Shared distance ceiling for both DebugDraw::Text callers and the VLog label early-cull.
+// =============================================================================
 
 // Top-level VLog console variables and commands.
 // The vislog.filter.* sub-namespace below owns the per-category and bulk filter surface; this section owns the legacy and per-output toggles.
@@ -271,7 +300,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryBool(Args, Ar, TEXT("vislog.filter.record"),
-					[](FName Category, bool bShouldRecord)
+					[](const FName Category, const bool bShouldRecord)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecord(Category, bShouldRecord);
 					});
@@ -289,7 +318,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryBool(Args, Ar, TEXT("vislog.filter.render"),
-					[](FName Category, bool bShouldRender)
+					[](const FName Category, const bool bShouldRender)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRender(Category, bShouldRender);
 					});
@@ -305,7 +334,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryVerbosity(Args, Ar, TEXT("vislog.filter.recordVerbosity"),
-					[](FName Category, ELogVerbosity::Type MaxVerbosity)
+					[](const FName Category, const ELogVerbosity::Type MaxVerbosity)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRecordingVerbosity(Category, MaxVerbosity);
 					});
@@ -321,7 +350,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryVerbosity(Args, Ar, TEXT("vislog.filter.renderVerbosity"),
-					[](FName Category, ELogVerbosity::Type MaxVerbosity)
+					[](const FName Category, const ELogVerbosity::Type MaxVerbosity)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRenderingVerbosity(Category, MaxVerbosity);
 					});
@@ -336,7 +365,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryBool(Args, Ar, TEXT("vislog.filter.recordLabels"),
-					[](FName Category, bool bRecordLabel)
+					[](const FName Category, const bool bRecordLabel)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecordLabel(Category, bRecordLabel);
 					});
@@ -378,7 +407,7 @@ AUTORTFM_DISABLE_BEGIN
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				SetCategoryBool(Args, Ar, TEXT("vislog.filter.renderLabels"),
-					[](FName Category, bool bRenderLabel)
+					[](const FName Category, const bool bRenderLabel)
 					{
 						GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRenderLabel(Category, bRenderLabel);
 					});
@@ -510,6 +539,42 @@ AUTORTFM_DISABLE_BEGIN
 				UserSettings->SaveConfig();
 				Ar.Logf(ELogVerbosity::Log, TEXT("vislog.filter.setAllRecord: every category recording = %s (persisted)"), *Parsed ? TEXT("true") : TEXT("false"));
 			}));
+
+	// Record-side label bulk enable/disable.
+	// Independent of setAllRecord: the label bit controls whether the formatted description string is appended to the recorded FVisualLogEntry,
+	// while ShouldRecord controls whether the entry is recorded at all. Use this when you want shapes recorded but their label strings suppressed (or vice versa).
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSetAllRecordLabels(
+		TEXT("vislog.filter.setAllRecordLabels"),
+		TEXT("Usage: vislog.filter.setAllRecordLabels <0|1>\nEnable or disable label recording on every currently-registered category."
+		" Persisted per-user via UVisualLoggerUserSettings::RecordingCategoryStates."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
+			{
+				if (Args.Num() != 1)
+				{
+					Ar.Logf(ELogVerbosity::Warning, TEXT("Usage: vislog.filter.setAllRecordLabels <0|1>"));
+					return;
+				}
+				const TOptional<bool> Parsed = ParseBool(Args[0]);
+				if (!Parsed.IsSet())
+				{
+					Ar.Logf(ELogVerbosity::Warning, TEXT("vislog.filter.setAllRecordLabels: cannot parse '%s' as a boolean."), *Args[0]);
+					return;
+				}
+				FCategoryFilterPackedState NewState(0);
+				NewState.SetShouldRecordLabel(*Parsed);
+				FVisualLogger::ApplyFilterToAllCategories(NewState.Word, static_cast<uint16>(EFilterField::RecordLabel));
+
+				UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
+				TArray<TPair<FName, uint32>> Snapshot;
+				FVisualLogger::SnapshotCategoryFilters(Snapshot);
+				for (const TPair<FName, uint32>& Row : Snapshot)
+				{
+					FVisualLoggerCategoryRecordingState& State = UserSettings->RecordingCategoryStates.FindOrAdd(Row.Key);
+					State.bRecordLabel = *Parsed;
+				}
+				UserSettings->SaveConfig();
+				Ar.Logf(ELogVerbosity::Log, TEXT("vislog.filter.setAllRecordLabels: every category record-label = %s (persisted)"), *Parsed ? TEXT("true") : TEXT("false"));
+			}));
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
@@ -546,6 +611,42 @@ AUTORTFM_DISABLE_BEGIN
 				}
 				UserSettings->SaveConfig();
 				Ar.Logf(ELogVerbosity::Log, TEXT("vislog.filter.setAllRender: every category rendering = %s (persisted)"), *Parsed ? TEXT("true") : TEXT("false"));
+			}));
+
+	// Render-side label bulk enable/disable.
+	// Independent of setAllRender: the label bit controls whether the formatted description string is dispatched to IVisualLoggerImmediateRenderSink::DrawLabel,
+	// while ShouldRender controls whether the shape itself is dispatched. Use this when you want shapes visible but their labels suppressed (or vice versa).
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSetAllRenderLabels(
+		TEXT("vislog.filter.setAllRenderLabels"),
+		TEXT("Usage: vislog.filter.setAllRenderLabels <0|1>\nEnable or disable the immediate-render label emission on every currently-registered category."
+		" Persisted per-user via UVisualLoggerUserSettings::DisplayCategoryStates."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
+			{
+				if (Args.Num() != 1)
+				{
+					Ar.Logf(ELogVerbosity::Warning, TEXT("Usage: vislog.filter.setAllRenderLabels <0|1>"));
+					return;
+				}
+				const TOptional<bool> Parsed = ParseBool(Args[0]);
+				if (!Parsed.IsSet())
+				{
+					Ar.Logf(ELogVerbosity::Warning, TEXT("vislog.filter.setAllRenderLabels: cannot parse '%s' as a boolean."), *Args[0]);
+					return;
+				}
+				FCategoryFilterPackedState NewState(0);
+				NewState.SetShouldRenderLabel(*Parsed);
+				FVisualLogger::ApplyFilterToAllCategories(NewState.Word, static_cast<uint16>(EFilterField::RenderLabel));
+
+				UVisualLoggerUserSettings* UserSettings = GetMutableDefault<UVisualLoggerUserSettings>();
+				TArray<TPair<FName, uint32>> Snapshot;
+				FVisualLogger::SnapshotCategoryFilters(Snapshot);
+				for (const TPair<FName, uint32>& Row : Snapshot)
+				{
+					FVisualLoggerCategoryDisplayState& State = UserSettings->DisplayCategoryStates.FindOrAdd(Row.Key);
+					State.bRenderLabel = *Parsed;
+				}
+				UserSettings->SaveConfig();
+				Ar.Logf(ELogVerbosity::Log, TEXT("vislog.filter.setAllRenderLabels: every category render-label = %s (persisted)"), *Parsed ? TEXT("true") : TEXT("false"));
 			}));
 #endif // UE_DEBUG_RENDERING_ENABLED
 

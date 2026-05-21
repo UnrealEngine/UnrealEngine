@@ -84,11 +84,8 @@ void UVisualLoggerUserSettings::ApplyRenderSettings(const TArray<TPair<FName, ui
 	// Push the primary toggle into the runtime atomic so the saved value wins over the runtime default (false) at editor startup.
 	FVisualLogger::SetUseVerbosityFilterWhenRenderingState(bUseVerbosityFilterWhenRendering);
 
-	// Hydrate the LOCAL FVisualLogger registry from persisted display state so the immediate-render path honors
-	// the saved per-category gates from the first frame, before any user UI interaction.
-	// Without this, the runtime registry boots from FCategoryFilterPackedState::DefaultWord whose render side
-	// defaults to OFF by design (see VisualLoggerCategoryFilter.h for the asymmetric record/render rationale).
-	// Any user-configured render override in DisplayCategoryStates would then silently differ from the registry until the user re-touches each row.
+	// Hydrate the runtime registry from persisted display state so saved gates apply from frame 0,
+	// before the registry's DefaultWord (both arms on) can diverge from a user override.
 	for (const TPair<FName, FVisualLoggerCategoryDisplayState>& Entry : DisplayCategoryStates)
 	{
 		PushRenderStateToRegistry(Entry.Key, Entry.Value);

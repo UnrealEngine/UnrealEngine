@@ -37,6 +37,7 @@ public:
 	virtual void DrawArrow(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, float Mag) override;
 	virtual void DrawDisc(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, float Radius, const FColor& Color, float Thickness, bool bWireframe) override;
 	virtual void DrawCoordinateSystem(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, float Scale, const FColor& Color, float Thickness) override;
+	virtual void DrawLabel(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& WorldLocation, FStringView Description, const FColor& Color) override;
 };
 
 } // UE::RewindDebugger::VLog

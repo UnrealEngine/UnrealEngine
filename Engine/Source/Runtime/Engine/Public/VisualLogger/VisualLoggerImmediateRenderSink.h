@@ -8,6 +8,7 @@
 #if UE_DEBUG_RENDERING_ENABLED
 
 #include "Containers/Array.h"
+#include "Containers/StringView.h"
 #include "Logging/LogVerbosity.h"
 #include "Math/Vector.h"
 #include "UObject/NameTypes.h"
@@ -41,8 +42,10 @@ public:
 
 	virtual ~IVisualLoggerImmediateRenderSink() = default;
 
-	// Thickness / Mag are float on the sink path even though FVisualLogShapeElement quantizes to uint16 for the recorded format.
-	// The asymmetry is intentional: the recorded path is binary-stable, but the immediate path has no on-disk format and can carry the full DrawDebugLine-style float precision.
+	/**
+	 * Thickness / Mag are float on the sink path even though FVisualLogShapeElement quantizes to uint16 for the recorded format.
+	 * The asymmetry is intentional: the recorded path is binary-stable, but the immediate path has no on-disk format and can carry the full DrawDebugLine-style float precision.
+	 */
 	virtual void DrawSegment(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& /*Start*/, const FVector& /*End*/, const FColor& /*Color*/, float /*Thickness*/)
 	{
 	}
@@ -80,6 +83,18 @@ public:
 	{
 	}
 	virtual void DrawCoordinateSystem(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& /*AxisLoc*/, const FRotator& /*AxisRot*/, float /*Scale*/, const FColor& /*Color*/, float /*Thickness*/)
+	{
+	}
+
+	/**
+	 * Label dispatch for the immediate-render path.
+	 *
+	 * Each shape *LogfImpl computes a canonical anchor (matching the FVisualLogEntryRenderer replay formula for that shape) and calls DrawLabel when FEmitFlags.bRenderLabel is true.
+	 * The description is the formatted Fmt + Args from the macro, materialized into a stack TStringBuilder shared with the recording path both paths see the same string without double-formatting.
+	 *
+	 * The view of Description is valid only for the duration of the call - implementers must copy if they intend to defer the draw.
+	 */
+	virtual void DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& /*WorldLocation*/, FStringView /*Description*/, const FColor& /*Color*/)
 	{
 	}
 };

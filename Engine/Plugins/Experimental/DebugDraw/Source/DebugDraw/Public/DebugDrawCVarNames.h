@@ -25,4 +25,12 @@ namespace UE::DebugDraw::CVarNames
 	inline constexpr const TCHAR* TransparencyEnabled = TEXT("UE.DebugDraw.TransparencyEnabled");
 	inline constexpr const TCHAR* WorldDepthEnabled = TEXT("UE.DebugDraw.WorldDepthEnabled");
 	inline constexpr const TCHAR* SolidOutline = TEXT("UE.DebugDraw.SolidOutline");
+
+	// Shader text pipeline (DebugDrawModule.cpp).
+	inline constexpr const TCHAR* TextMaxGlyphs = TEXT("UE.DebugDraw.Text.MaxGlyphs");
+	inline constexpr const TCHAR* TextEnabled = TEXT("UE.DebugDraw.Text.Enabled");
+	inline constexpr const TCHAR* TextMaxDistance = TEXT("UE.DebugDraw.Text.MaxDistance");
+	inline constexpr const TCHAR* TextFontSize = TEXT("UE.DebugDraw.Text.FontSize");
+	inline constexpr const TCHAR* TextWdTrSortThreshold = TEXT("UE.DebugDraw.Text.WdTrSortThreshold");
+	inline constexpr const TCHAR* TextLogStats = TEXT("UE.DebugDraw.Text.LogStats");
 }
