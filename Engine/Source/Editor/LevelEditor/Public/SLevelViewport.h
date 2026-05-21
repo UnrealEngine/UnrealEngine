@@ -33,6 +33,7 @@ class ILevelEditor;
 class SActionableMessageViewportWidget;
 class SActorPreview;
 class SCaptureRegionWidget;
+class SDebugCanvas;
 class UFoliageType;
 enum class EMapChangeType : uint8;
 enum ELabelAnchorMode : int;
@@ -920,6 +921,9 @@ private:
 	 * If this is valid there is a pie viewport and this is the previous level viewport scene viewport 
 	 */
 	TSharedPtr<class FSceneViewport> InactiveViewport;
+
+	/** Debug canvas overlay for editor (non-PIE) mode; swapped out for SGameLayerManager during PIE */
+	TSharedPtr<SDebugCanvas> EditorDebugCanvas;
 
 	/**
 	 * When in PIE this will contain the editor content for the viewport widget (toolbar). It was swapped

@@ -72,6 +72,7 @@
 #include "SActorPilotViewportToolbar.h"
 #include "Engine/LocalPlayer.h"
 #include "Slate/SGameLayerManager.h"
+#include "Slate/DebugCanvas.h"
 #include "FoliageType.h"
 #include "IVREditorModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -370,8 +371,14 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 
 void SLevelViewport::ConstructViewportOverlayContent()
 {
-	// SlotIndex starts at 1 to reserve ZOrder 0 for the game layer manager, which is added dynamically when PIE-in-viewport begins (via Bind).
-	int32 SlotIndex = 1;
+	int32 SlotIndex = 0;
+
+	// Editor debug canvas (swapped for SGameLayerManager during PIE).
+	SAssignNew(EditorDebugCanvas, SDebugCanvas).SceneViewport(ActiveViewport.Get());
+	ViewportOverlay->AddSlot(SlotIndex++)
+	[
+		EditorDebugCanvas.ToSharedRef()
+	];
 
 	// Add widget to show viewport warnings from the ActionableMessageSubsystem.
 	{
@@ -4977,6 +4984,10 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	// Focus will be set when the game viewport is registered
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
 
+	// Unregister the editor debug canvas from slot 0 before AddAssociation inserts SGameLayerManager there.
+	EditorDebugCanvas->SetSceneViewport(nullptr);
+	ViewportOverlay->RemoveSlot(0);
+
 	ActiveViewport = FSceneViewport::Create(PlayClient.Get(), ViewportWidget.ToSharedRef());
 	ActiveViewport->SetPlayInEditorViewport( true );
 
@@ -5208,6 +5219,13 @@ void SLevelViewport::EndPlayInEditorSession()
 	{
 		ViewportOverlay->RemoveSlot(0);
 	}
+
+	// Restore the editor debug canvas now that ActiveViewport is back to the level editor viewport.
+	EditorDebugCanvas->SetSceneViewport(ActiveViewport.Get());
+	ViewportOverlay->AddSlot(0)
+	[
+		EditorDebugCanvas.ToSharedRef()
+	];
 
 	// Reset the inactive viewport
 	InactiveViewport.Reset();
