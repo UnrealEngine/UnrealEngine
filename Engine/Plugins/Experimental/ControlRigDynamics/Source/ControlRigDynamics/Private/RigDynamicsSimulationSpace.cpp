@@ -208,6 +208,8 @@ void FRigDynamicsSimulationSpaceState::RecomputeCompositeTransforms()
 //======================================================================================================================
 RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::CalculateMotion(
 	const FRigDynamicsSimulationSpaceMotion& SpaceMotion,
+	const FTransform&                        ScaleAndClampingSpaceTM,
+	const FTransform&                        ExternalVelocitySpaceTM,
 	const double                             AbsoluteTime) const
 {
 	using RigParticleSimulation::FSimVector;
@@ -220,40 +222,73 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	FVector WorldLinAccel = LinearAcceleration;
 	FVector WorldAngAccel = AngularAcceleration;
 
-	WorldLinVel.Z *= SpaceMotion.VerticalMotionScale;
-	WorldLinAccel.Z *= SpaceMotion.VerticalMotionScale;
+	// Rotate world-space vel/accel into ScaleAndClampingSpace so the per-axis scales and clamps are
+	// interpreted in that local frame.
+	const FQuat WorldToScaleSpaceRot = ScaleAndClampingSpaceTM.GetRotation().Inverse();
+	FVector ScaleLinVel   = WorldToScaleSpaceRot.RotateVector(WorldLinVel);
+	FVector ScaleAngVel   = WorldToScaleSpaceRot.RotateVector(WorldAngVel);
+	FVector ScaleLinAccel = WorldToScaleSpaceRot.RotateVector(WorldLinAccel);
+	FVector ScaleAngAccel = WorldToScaleSpaceRot.RotateVector(WorldAngAccel);
+
+	// Scale (componentwise for linear, scalar for angular). Defaults (1,1,1) / 1.0 = no-op.
+	ScaleLinVel   *= SpaceMotion.LinearMotionScale;
+	ScaleLinAccel *= SpaceMotion.LinearMotionScale;
+	ScaleAngVel   *= SpaceMotion.AngularMotionScale;
+	ScaleAngAccel *= SpaceMotion.AngularMotionScale;
 
 	if (SpaceMotion.bClampLinearVelocity)
 	{
-		WorldLinVel = WorldLinVel.GetClampedToMaxSize(SpaceMotion.MaxLinearVelocity);
+		// Per-axis cube clamp: each component bounded to +/-MaxLinearVelocity[axis].
+		const FVector& M = SpaceMotion.MaxLinearVelocity;
+		ScaleLinVel.X = FMath::Clamp(ScaleLinVel.X, -M.X, M.X);
+		ScaleLinVel.Y = FMath::Clamp(ScaleLinVel.Y, -M.Y, M.Y);
+		ScaleLinVel.Z = FMath::Clamp(ScaleLinVel.Z, -M.Z, M.Z);
 	}
 	if (SpaceMotion.bClampAngularVelocity)
 	{
-		// Stored angular velocity is rad/s; MaxAngularVelocity is authored in deg/s.
-		WorldAngVel = WorldAngVel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularVelocity));
+		// Rotation magnitude is just a magnitude clamp. Stored angular velocity is rad/s;
+		// MaxAngularVelocity is authored in deg/s.
+		ScaleAngVel = ScaleAngVel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularVelocity));
 	}
 	if (SpaceMotion.bClampLinearAcceleration)
 	{
-		WorldLinAccel = WorldLinAccel.GetClampedToMaxSize(SpaceMotion.MaxLinearAcceleration);
+		const FVector& M = SpaceMotion.MaxLinearAcceleration;
+		ScaleLinAccel.X = FMath::Clamp(ScaleLinAccel.X, -M.X, M.X);
+		ScaleLinAccel.Y = FMath::Clamp(ScaleLinAccel.Y, -M.Y, M.Y);
+		ScaleLinAccel.Z = FMath::Clamp(ScaleLinAccel.Z, -M.Z, M.Z);
 	}
 	if (SpaceMotion.bClampAngularAcceleration)
 	{
-		// Stored angular acceleration is rad/s/s; MaxAngularAcceleration is authored in deg/s/s.
-		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularAcceleration));
+		// Stored angular acceleration is rad/s/s. MaxAngularAcceleration is authored in deg/s/s.
+		ScaleAngAccel = ScaleAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularAcceleration));
 	}
 
-	// External air/ether velocity: user-authored wind / vortex / turbulence. Kept separate from the
-	// sim-space motion above so the drag multipliers only scale the sim-space contribution.
-	FVector WorldExtLinVel = Drag.ExternalLinearVelocity;
-	FVector WorldExtAngVel = FMath::DegreesToRadians(Drag.ExternalAngularVelocity);
+	// Rotate back to world. There will subsequently be a world -> simulation space conversion.
+	const FQuat ScaleSpaceToWorldRot = WorldToScaleSpaceRot.Inverse();
+	WorldLinVel   = ScaleSpaceToWorldRot.RotateVector(ScaleLinVel);
+	WorldAngVel   = ScaleSpaceToWorldRot.RotateVector(ScaleAngVel);
+	WorldLinAccel = ScaleSpaceToWorldRot.RotateVector(ScaleLinAccel);
+	WorldAngAccel = ScaleSpaceToWorldRot.RotateVector(ScaleAngAccel);
+
+	// External velocity, treated as additional motion of the simulation space (for wind / podium
+	// rotation / turbulence), matching the ControlRigPhysics interpretation. It folds into the
+	// sim-space velocity contribution in StepParticleDynamic with the same sign and damping
+	// scaling, so it does not need to be kept separate here. Authored in ExternalVelocitySpace;
+	// turbulence is composed in that frame so per-axis amplitudes map to the space's local axes,
+	// then the result is rotated into world for the final space conversion.
+	FVector ExtLinVelLocal = Drag.ExternalLinearVelocity;
+	FVector ExtAngVelLocal = FMath::DegreesToRadians(Drag.ExternalAngularVelocity);
 	if (!Drag.ExternalTurbulenceVelocity.IsNearlyZero())
 	{
 		const FVector T(
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
-		WorldExtLinVel += T * Drag.ExternalTurbulenceVelocity;
+		ExtLinVelLocal += T * Drag.ExternalTurbulenceVelocity;
 	}
+	const FQuat ExternalSpaceToWorldRot = ExternalVelocitySpaceTM.GetRotation();
+	FVector WorldExtLinVel = ExternalSpaceToWorldRot.RotateVector(ExtLinVelLocal);
+	FVector WorldExtAngVel = ExternalSpaceToWorldRot.RotateVector(ExtAngVelLocal);
 
 	// Transform everything into simulation space
 	RigParticleSimulation::FSimulationSpaceMotion Result;
@@ -269,8 +304,8 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	Result.AngularEulerAmount  = SpaceMotion.InertialForces.AngularEulerAmount;
 	Result.CentrifugalAmount   = SpaceMotion.InertialForces.CentrifugalAmount;
 	Result.CoriolisAmount      = SpaceMotion.InertialForces.CoriolisAmount;
-	Result.LinearDragMultiplier = FMath::Clamp(Drag.LinearDragMultiplier, 0.0f, 1.0f);
-	Result.AngularDragMultiplier = FMath::Clamp(Drag.AngularDragMultiplier, 0.0f, 1.0f);
+	Result.LinearDampingMultiplier = FMath::Max(Drag.LinearDampingMultiplier, 0.0f);
+	Result.AngularDampingMultiplier = FMath::Max(Drag.AngularDampingMultiplier, 0.0f);
 	Result.AdditionalDamping = FMath::Max(Drag.AdditionalDamping, 0.0f);
 	Result.bAccelerationsValid = UpdatesSinceReset >= 2;
 

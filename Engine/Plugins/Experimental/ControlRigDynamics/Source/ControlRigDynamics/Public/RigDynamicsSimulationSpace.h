@@ -31,9 +31,15 @@ public:
 
 	// Calculates the simulation space motion data from the current state and SpaceMotion (which
 	// holds the conditioning, the inertial-force amount, and the nested air/ether drag settings),
-	// ready to be passed to RigParticleSimulation::Simulate.
+	// ready to be passed to RigParticleSimulation::Simulate. ScaleAndClampingSpaceTM is the world-space
+	// transform of SpaceMotion.ScaleAndClampingSpace; the linear scales/clamps are applied componentwise
+	// in that space. ExternalVelocitySpaceTM is the world-space transform of
+	// SpaceMotion.Drag.ExternalVelocitySpace; the authored external linear/angular/turbulence
+	// velocities are interpreted in that space. Identity = world.
 	RigParticleSimulation::FSimulationSpaceMotion CalculateMotion(
 		const FRigDynamicsSimulationSpaceMotion& SpaceMotion,
+		const FTransform& ScaleAndClampingSpaceTM,
+		const FTransform& ExternalVelocitySpaceTM,
 		double AbsoluteTime) const;
 
 	// Convert a position from component space (where the hierarchy lives) into simulation
