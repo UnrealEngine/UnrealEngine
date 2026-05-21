@@ -76,11 +76,14 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 		return false;
 	}
 
-	const TArray<FString>& EnabledTags = Candidate->GetEnableTags();
+	const FString InternalTag = Candidate->GetInternalTag();
+	ensure(!InternalTag.IsEmpty());			// We expect this string to never be empty
+	
+	TArray<FString> EnabledTags = Candidate->GetEnableTags();
+	EnabledTags.Add(InternalTag);
+	
 	if (EnabledTags.Num())
 	{
-		FString InternalTag = Candidate->GetInternalTag();
-
 		switch ( MultipleTagPolicy )
 		{
 		case EMutableMultipleTagPolicy::OnlyOneRequired:
