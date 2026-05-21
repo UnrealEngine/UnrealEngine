@@ -9,7 +9,7 @@ struct FDerivedDataCacheVerificationStats;
 namespace UE::DerivedData
 {
 
-class IVerifyCacheStore : public ICache
+class IVerifyCacheStore : public ICacheEx
 {
 public:
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;

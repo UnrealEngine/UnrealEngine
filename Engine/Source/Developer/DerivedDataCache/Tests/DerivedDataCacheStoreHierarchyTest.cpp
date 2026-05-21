@@ -12,7 +12,7 @@ namespace UE::DerivedData
 {
 
 class IMemoryCacheStore;
-ICache* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 
 static FValue CreateHierarchyTestValue(uint32 Value)
 {

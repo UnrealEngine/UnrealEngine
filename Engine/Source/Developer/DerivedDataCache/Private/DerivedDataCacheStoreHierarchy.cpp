@@ -39,7 +39,7 @@ namespace UE::DerivedData
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreHierarchy final : public ICache, public ICacheStoreOwner, public ICacheStoreMaintainer
+class FCacheStoreHierarchy final : public ICacheEx, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
 	explicit FCacheStoreHierarchy(
@@ -102,6 +102,10 @@ public:
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreMaintainer& GetMaintainer() final { return *this; }
+
+	// ICacheEx Interface
+
+	ICacheStoreOwner& GetCacheStoreOwner() final { return *this; }
 
 	template <typename PutRequestType, typename GetRequestType> struct TBatchParams;
 	using FCacheRecordBatchParams = TBatchParams<FCachePutRequest, FCacheGetRequest>;
@@ -1731,7 +1735,7 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ICache* CreateCacheStoreHierarchy(
+ICacheEx* CreateCacheStoreHierarchy(
 	ICacheStoreOwner*& OutOwner,
 	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {

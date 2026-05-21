@@ -19,11 +19,13 @@ namespace UE::DerivedData
  *
  * Puts can be stored in a memory cache while they are in flight.
  */
-class FCacheStoreAsync final : public ICache
+class FCacheStoreAsync final : public ICacheEx
 {
 public:
-	FCacheStoreAsync(ICacheStoreOwner& StoreOwner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+	FCacheStoreAsync(ICacheStoreOwner& StoreOwner, ICacheEx* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 	~FCacheStoreAsync() final;
+
+	// ICache Interface
 
 	virtual void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -96,6 +98,10 @@ public:
 	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
 	void WaitForIdle() final { InnerCache->WaitForIdle(); }
 
+	// ICacheEx Interface
+
+	ICacheStoreOwner& GetCacheStoreOwner() final { return InnerCache->GetCacheStoreOwner(); }
+
 private:
 	template <typename RequestType, typename OnCompleteType, typename OnExecuteType>
 	void Execute(
@@ -105,12 +111,12 @@ private:
 		OnExecuteType&& OnExecute);
 
 	ICacheStoreOwner& StoreOwner;
-	ICache* InnerCache;
+	ICacheEx* InnerCache;
 	IMemoryCacheStore* MemoryCache;
 	bool bDeleteInnerCache;
 };
 
-FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner& InStoreOwner, ICache* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
+FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner& InStoreOwner, ICacheEx* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
 	: StoreOwner(InStoreOwner)
 	, InnerCache(InInnerCache)
 	, MemoryCache(InMemoryCache)
@@ -168,7 +174,7 @@ void FCacheStoreAsync::Execute(
 		});
 }
 
-ICache* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
+ICacheEx* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICacheEx* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
 {
 	return new FCacheStoreAsync(Owner, InnerCache, MemoryCache, bDeleteInnerCache);
 }

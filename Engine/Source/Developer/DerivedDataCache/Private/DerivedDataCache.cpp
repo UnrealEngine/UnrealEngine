@@ -15,6 +15,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
+#include "DerivedDataCacheStoreVerify.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataPluginInterface.h"
 #include "DerivedDataPrivate.h"
@@ -58,8 +59,10 @@ namespace UE::DerivedData::CookStats
 	// See https://developercommunity.visualstudio.com/content/problem/576913/c6244-regression-in-new-lambda-processorpermissive.html
 	static void AddCookStats(FCookStatsManager::AddStatFuncRef AddStat)
 	{
+		FDerivedDataCacheInterface& Cache = GetDerivedDataCacheRef();
+
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TSharedRef<FDerivedDataCacheStatsNode> RootNode = GetDerivedDataCacheRef().GatherUsageStats();
+		TSharedRef<FDerivedDataCacheStatsNode> RootNode = Cache.GatherUsageStats();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		{
@@ -168,7 +171,7 @@ namespace UE::DerivedData::CookStats
 			const int64 RootPutTotal = RootPutHits + RootPutMisses;
 
 			AddStat(TEXT("DDC.Summary"), FCookStatsManager::CreateKeyValueArray(
-				TEXT("BackEnd"), FDerivedDataBackend::GetStatic().GetGraphName(),
+				TEXT("BackEnd"), Cache.GetGraphName(),
 				TEXT("HasLocalCache"), LocalNode || ZenLocalNode,
 				TEXT("HasSharedCache"), SharedNode || ZenRemoteNode,
 				TEXT("HasCloudCache"), !!CloudNode,
@@ -265,12 +268,14 @@ class FLegacyFetchOrBuildTask
 {
 public:
 	FLegacyFetchOrBuildTask(
-		FDerivedDataBackend* InBackend,
+		ICache& InCache,
+		ICacheStoreOwner& InStoreOwner,
 		FStringView InDebugContext,
 		const TCHAR* InCacheKey,
 		FDerivedDataPluginInterface* InDataDeriver,
 		EPriority InPriority)
-		: Backend(InBackend)
+		: Cache(InCache)
+		, StoreOwner(InStoreOwner)
 		, DebugContext(InDebugContext)
 		, CacheKey(InCacheKey)
 		, DataDeriver(InDataDeriver)
@@ -288,7 +293,7 @@ public:
 	/** Start an async fetch and build. Call WaitAsync() before accessing any outputs. */
 	void StartAsync()
 	{
-		Backend->AddToAsyncCompletionCounter(1);
+		StoreOwner.AddToAsyncTaskCounter(1);
 		BeginGet();
 	}
 
@@ -341,7 +346,7 @@ private:
 			FCacheGetValueRequest Request;
 			Request.Name = DebugContext;
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
-			Backend->GetRoot().GetValue({Request}, Owner,
+			Cache.GetValue({Request}, Owner,
 				[this](FCacheGetValueResponse&& Response)
 				{
 					const uint64 RawSize = Response.Value.GetRawSize();
@@ -501,7 +506,7 @@ private:
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
 			Request.Value = FValue::Compress(FSharedBuffer::Clone(Data.GetData(), Data.Num()));
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().PutValue({Request}, AsyncOwner, [](auto&&) {});
+			Cache.PutValue({Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime, Owner.GetPriority() == EPriority::Blocking ? (float)ThisTime : 0.0f);
@@ -513,10 +518,11 @@ private:
 		{
 			Data.Empty();
 		}
-		Backend->AddToAsyncCompletionCounter(-1);
+		StoreOwner.AddToAsyncTaskCounter(-1);
 	}
 
-	FDerivedDataBackend* Backend;
+	ICache& Cache;
+	ICacheStoreOwner& StoreOwner;
 	FSharedString DebugContext;
 	FString CacheKey;
 	FDerivedDataPluginInterface* DataDeriver;
@@ -530,6 +536,9 @@ private:
 	std::atomic<uint8> ContinueCounter = 0;
 };
 
+const TCHAR* GetDefaultCacheGraphName();
+ICacheEx* CreateStaticCache(ICacheStoreOwner*& OutOwner, IVerifyCacheStore*& OutVerify, FSharedString& OutGraphName);
+
 /**
  * Implementation of the derived data cache
  * This API is fully threadsafe
@@ -541,7 +550,7 @@ public:
 	FDerivedDataCache()
 		: CurrentHandle(19248) // we will skip some potential handles to catch errors
 	{
-		Backend = FDerivedDataBackend::CreateStatic();
+		Cache = CreateStaticCache(Owner, Verify, GraphName);
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
@@ -554,7 +563,7 @@ public:
 		WaitForQuiescence(true);
 		FScopeLock ScopeLock(&SynchronizationObject);
 		PendingTasks.Empty();
-		delete Backend;
+		delete Cache;
 	}
 
 	virtual bool GetSynchronous(FDerivedDataPluginInterface* DataDeriver, TArray<uint8>& OutData, bool* bDataWasBuilt) override
@@ -563,7 +572,7 @@ public:
 		check(DataDeriver);
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%ls'", *CacheKey, *DataDeriver->GetDebugContextString());
-		FLegacyFetchOrBuildTask PendingTask(Backend, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
+		FLegacyFetchOrBuildTask PendingTask(*Cache, *Owner, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = TArray<uint8>(MoveTemp(PendingTask.GetData()));
 		if (bDataWasBuilt)
@@ -579,7 +588,7 @@ public:
 		const uint32 Handle = NextHandle();
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%ls', Handle %d", *CacheKey, *DataDeriver->GetDebugContextString(), Handle);
-		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(Backend, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
+		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, *Owner, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
 		check(!PendingTasks.Contains(Handle));
@@ -667,7 +676,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetSynchronous_Data);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%.*ls'", CacheKey, DebugContext.Len(), DebugContext.GetData());
-		FLegacyFetchOrBuildTask PendingTask(Backend, DebugContext, CacheKey, nullptr, EPriority::Blocking);
+		FLegacyFetchOrBuildTask PendingTask(*Cache, *Owner, DebugContext, CacheKey, nullptr, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = DataType(MoveTemp(PendingTask.GetData()));
 		return PendingTask.GetStatus() == EStatus::Ok;
@@ -688,7 +697,7 @@ public:
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetAsynchronous_Handle);
 		const uint32 Handle = NextHandle();
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%.*ls', Handle %d", CacheKey, DebugContext.Len(), DebugContext.GetData(), Handle);
-		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(Backend, DebugContext, CacheKey, nullptr, EPriority::Normal);
+		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, *Owner, DebugContext, CacheKey, nullptr, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
 		check(!PendingTasks.Contains(Handle));
@@ -709,8 +718,9 @@ public:
 			Request.Name = DebugContext;
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
 			Request.Value = FValue::Compress(FSharedBuffer::Clone(MakeMemoryView(Data)));
+			Request.Policy = bPutEvenIfExists ? ECachePolicy::Store : ECachePolicy::Default;
 			FRequestOwner AsyncOwner(EPriority::Normal);
-			Backend->GetRoot().PutValue({Request}, AsyncOwner, [](auto&&) {});
+			Cache->PutValue({Request}, AsyncOwner, [](auto&&) {});
 			AsyncOwner.KeepAlive();
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_PutTime,(float)ThisTime);
@@ -734,7 +744,7 @@ public:
 			Request.Key = ConvertLegacyCacheKey(CacheKey);
 			Request.Policy = ECachePolicy::Query | ECachePolicy::SkipData;
 			FRequestOwner BlockingOwner(EPriority::Blocking);
-			Backend->GetRoot().GetValue({Request}, BlockingOwner,
+			Cache->GetValue({Request}, BlockingOwner,
 				[&bResult](FCacheGetValueResponse&& Response) { bResult = Response.Status == EStatus::Ok; });
 			BlockingOwner.Wait();
 		}
@@ -765,7 +775,7 @@ public:
 					++Index;
 				}
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Backend->GetRoot().GetValue(Requests, BlockingOwner,
+				Cache->GetValue(Requests, BlockingOwner,
 					[&Result, &ResultMutex](FCacheGetValueResponse&& Response)
 					{
 						// Lock because it is not safe to write bits in the same word from different threads.
@@ -805,7 +815,7 @@ public:
 			}
 			std::atomic<bool> bOk = true;
 			FRequestOwner BlockingOwner(EPriority::Blocking);
-			Backend->GetRoot().GetValue(Requests, BlockingOwner,
+			Cache->GetValue(Requests, BlockingOwner,
 				[&bOk](FCacheGetValueResponse&& Response)
 				{
 					if (Response.Status != EStatus::Ok)
@@ -821,46 +831,50 @@ public:
 
 	void AddToAsyncCompletionCounter(int32 Addend) override
 	{
-		Backend->AddToAsyncCompletionCounter(Addend);
+		Owner->AddToAsyncTaskCounter(Addend);
 	}
 
 	bool AnyAsyncRequestsRemaining() const override
 	{
-		return Backend->AnyAsyncRequestsRemaining();
+		return Owner->AddToAsyncTaskCounter(0) > 0;
 	}
 
 	void WaitForQuiescence(bool bShutdown) override
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_WaitForQuiescence);
-		Backend->WaitForQuiescence(bShutdown);
+		if (bShutdown)
+		{
+			Owner->SetShuttingDown();
+		}
+		Owner->WaitForIdle();
 	}
 
 	/** Get whether a Shared Data Cache is in use */
 	virtual bool GetUsingSharedDDC() const override
 	{		
-		return Backend->GetUsingSharedDDC();
+		return false;
 	}
 
 	virtual const TCHAR* GetGraphName() const override
 	{
-		return Backend->GetGraphName();
+		return *GraphName;
 	}
 
 	virtual const TCHAR* GetDefaultGraphName() const override
 	{
-		return Backend->GetDefaultGraphName();
+		return GetDefaultCacheGraphName();
 	}
 
 	virtual bool IsFinished() const override
 	{
-		return Backend->GetMaintainer().IsIdle();
+		return Cache->GetMaintainer().IsIdle();
 	}
 
 	virtual void WaitBetweenDeletes(bool bWait) override
 	{
 		if (!bWait)
 		{
-			Backend->GetMaintainer().BoostPriority();
+			Cache->GetMaintainer().BoostPriority();
 		}
 	}
 
@@ -872,13 +886,15 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
-		return Backend->GatherUsageStats();
+		TSharedRef<FDerivedDataCacheStatsNode> Stats = MakeShared<FDerivedDataCacheStatsNode>();
+		Owner->LegacyStats(Stats.Get());
+		return Stats;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const override
 	{
-		Backend->GatherResourceStats(DDCResourceStats);
+		Owner->LegacyResourceStats(DDCResourceStats);
 	}
 
 	virtual void GatherSummaryStats(FDerivedDataCacheSummaryStats& DDCSummaryStats) const override
@@ -888,7 +904,10 @@ public:
 
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
 	{
-		Backend->GatherVerificationStats(OutStats);
+		if (Verify)
+		{
+			Verify->GatherVerificationStats(OutStats);
+		}
 	}
 
 	/** Get event delegate for data cache notifications */
@@ -901,7 +920,7 @@ public:
 
 	ICache* GetCache() const
 	{
-		return Backend;
+		return Cache;
 	}
 
 protected:
@@ -924,7 +943,11 @@ private:
 		return Result;
 	}
 
-	FDerivedDataBackend*		Backend;
+	ICache* Cache = nullptr;
+	ICacheStoreOwner* Owner = nullptr;
+	IVerifyCacheStore* Verify = nullptr;
+	FSharedString GraphName;
+
 	/** Counter used to produce unique handles **/
 	FThreadSafeCounter			CurrentHandle;
 	/** Object used for synchronization via a scoped lock **/

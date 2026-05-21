@@ -68,17 +68,19 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreReplay final : public ICache
+class FCacheStoreReplay final : public ICacheEx
 {
 public:
 	FCacheStoreReplay(
-		ICache* InnerCache,
+		ICacheEx* InnerCache,
 		FCacheKeyFilter KeyFilter,
 		FCacheMethodFilter MethodFilter,
 		FString&& ReplayPath,
 		uint64 CompressionBlockSize = 0);
 
 	~FCacheStoreReplay();
+
+	// ICache Interface
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -106,12 +108,18 @@ public:
 	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
 	void WaitForIdle() final { InnerCache->WaitForIdle(); }
 
+	// ICacheEx Interface
+
+	ICacheStoreOwner& GetCacheStoreOwner() final { return InnerCache->GetCacheStoreOwner(); }
+
+	// FCacheStoreReplay Interface
+
 	void SetReader(FCacheReplayReader&& Reader)
 	{
 		ReplayReader = MoveTemp(Reader);
 	}
 
-	ICache* GetInnerCache() const
+	ICacheEx* GetInnerCache() const
 	{
 		return InnerCache;
 	}
@@ -128,7 +136,7 @@ private:
 	void WriteToArchive(FCbWriter& Writer);
 	void FlushToArchive();
 
-	ICache* InnerCache;
+	ICacheEx* InnerCache;
 	FCacheKeyFilter KeyFilter;
 	FCacheMethodFilter MethodFilter;
 	FString ReplayPath;
@@ -220,7 +228,7 @@ struct TCacheStoreReplayBatch
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCacheStoreReplay::FCacheStoreReplay(
-	ICache* InInnerCache,
+	ICacheEx* InInnerCache,
 	FCacheKeyFilter InKeyFilter,
 	FCacheMethodFilter InMethodFilter,
 	FString&& InReplayPath,
@@ -1144,7 +1152,7 @@ static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheRep
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner)
+ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owner)
 {
 	const TCHAR* const CommandLine = FCommandLine::Get();
 	const bool bHasReplayLoad = String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) != INDEX_NONE;
@@ -1155,7 +1163,7 @@ ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner)
 		return nullptr;
 	}
 
-	ICache* ReplayTarget = InnerCache;
+	ICacheEx* ReplayTarget = InnerCache;
 	FCacheStoreReplay* ReplayCache = nullptr;
 
 	const FCacheKeyFilter KeyFilter = ParseReplayKeyFilter(CommandLine);

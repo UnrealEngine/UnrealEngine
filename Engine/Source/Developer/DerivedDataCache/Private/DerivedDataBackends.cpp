@@ -54,12 +54,13 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 namespace UE::DerivedData
 {
 
-ICache* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICache* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
-ICache* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICacheEx* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICacheEx* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owner);
+IVerifyCacheStore* CreateCacheStoreVerify(ICacheEx* InnerCache, bool bPutOnError);
+
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-IVerifyCacheStore* CreateCacheStoreVerify(ICache* InnerCache, bool bPutOnError);
-ICache* TryCreateCacheStoreReplay(ICache* InnerCache, ICacheStoreOwner& Owner);
 
 ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -70,57 +71,56 @@ ICacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheS
 
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
+} // UE::DerivedData
+
+namespace UE::DerivedData::Private
+{
+
 /**
- * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
- * ideally this would be data driven and the backends would be plugins...
+ * A factory for constructing a cache graph from a graph name or inline config.
+ *
+ * After a successful TryCreateGraph, the caller takes ownership of the created
+ * cache by calling DetachCache().
+ *
+ * GetOwner() and GetVerify() expose the owner and verify cache from the new cache.
+ *
+ * After a failed TryCreateGraph, GetOwner() returns any partially-constructed owner
+ * from the failed attempt for diagnostic use.
  */
-class FDerivedDataBackendGraph : public FDerivedDataBackend
+class FCacheFactory
 {
 public:
-	using FParsedNode = ICacheStore*;
-	using FParsedNodeMap = TMap<FString, FParsedNode>;
-
-	FDerivedDataBackendGraph()
+	FCacheFactory()
 	{
-		// Needs to be initialized from the main thread because it uses config and console variables
+		// Needs to be initialized from the main thread because it uses config and console variables.
 		check(IsInGameThread());
 		check(GConfig && GConfig->IsReadyForUse());
 	}
 
-	static FDerivedDataBackendGraph* TryCreate(FStringView GraphNameOrConfig)
+	~FCacheFactory()
 	{
-		FDerivedDataBackendGraph* Graph = new FDerivedDataBackendGraph();
-		if (Graph->CreateGraph(GraphNameOrConfig))
-		{
-			Graph->PostCreateGraph();
-			return Graph;
-		}
-		delete Graph;
-		return nullptr;
+		delete Cache;
 	}
 
-protected:
-	bool CreateGraph(FStringView GraphNameOrConfig)
+	bool TryCreateGraph(FStringView GraphNameOrConfig)
 	{
-		ActiveGraphName = GraphNameOrConfig;
-		FParsedNodeMap ParsedNodes;
-		return ParseGraph(ActiveGraphName, ParsedNodes) && Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
-	}
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheFactory::TryCreateGraph);
 
-	void ResetGraph()
-	{
-		delete RootCache;
-		RootCache = nullptr;
+		// Reset from any previous attempt to create a graph.
+		delete Cache;
+		Cache = nullptr;
+		Owner = nullptr;
 		VerifyCache = nullptr;
 		MemoryCache = nullptr;
-		Hierarchy = nullptr;
-		ActiveGraphName.Empty();
+		ActiveGraphNameOrConfig = GraphNameOrConfig;
+
+		return ParseGraph() && Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
 	}
 
-	void PostCreateGraph()
+	ICacheEx* DetachCache()
 	{
 		// Async must exist in the graph.
-		RootCache = CreateCacheStoreAsync(*Hierarchy, RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
+		Cache = CreateCacheStoreAsync(*Owner, Cache, MemoryCache, /*bDeleteInnerCache*/ true);
 
 		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]] or -DDC-VerifyKeys=Key1[+Key2...].
 		if (FString VerifyArg;
@@ -132,30 +132,38 @@ protected:
 			{
 				IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("VerifyDDC/")), /*bRequireExists*/ false, /*bTree*/ true);
 			}
-			VerifyCache = CreateCacheStoreVerify(RootCache, /*bPutOnError*/ false);
-			RootCache = VerifyCache;
+			VerifyCache = CreateCacheStoreVerify(Cache, /*bPutOnError*/ false);
+			Cache = VerifyCache;
 		}
 
 		// Create a Replay node when requested on the command line.
-		if (ICache* ReplayNode = TryCreateCacheStoreReplay(RootCache, *Hierarchy))
+		if (ICacheEx* ReplayNode = TryCreateCacheStoreReplay(Cache, *Owner))
 		{
-			RootCache = ReplayNode;
+			Cache = ReplayNode;
 		}
+
+		ON_SCOPE_EXIT { Cache = nullptr; };
+		return Cache;
 	}
 
+	ICacheStoreOwner* GetOwner() const { return Owner; }
+	IVerifyCacheStore* GetVerify() const { return VerifyCache; }
+
 private:
+	using FParsedNode = ICacheStore*;
+	using FParsedNodeMap = TMap<FString, FParsedNode>;
+
 	/**
-	 * Parses backend graph node from ini settings
+	 * Parses cache store node from a config.
 	 *
-	 * @param NodeName Name of the node to parse
-	 * @param IniFilename Ini filename
-	 * @param IniSection Section in the ini file containing the graph definition
-	 * @param InParsedNodes Map of parsed nodes and their names to be able to find already parsed nodes
-	 * @return Derived data backend interface instance created from ini settings
+	 * @param StoreName   Name of the cache store node being parsed.
+	 * @param GraphNameOrConfig   Name of the containing graph or its inline config.
+	 * @param ParsedNodes   Map of store name to parsed nodes to find nodes that have been parsed previously.
+	 * @return True if the node was parsed successfully, otherwise false.
 	 */
-	bool ParseNode(FString StoreName, FStringView GraphNameOrConfig, FParsedNodeMap& InParsedNodes)
+	bool ParseNode(FString StoreName, FStringView GraphNameOrConfig, FParsedNodeMap& ParsedNodes)
 	{
-		if (const FParsedNode* ParsedNode = InParsedNodes.Find(StoreName))
+		if (const FParsedNode* ParsedNode = ParsedNodes.Find(StoreName))
 		{
 			UE_LOGFMT(LogDerivedDataCache, Display, "Node '{Store}' was referenced more than once in cache graph '{Graph}'. Nodes may not be shared.", StoreName, GraphNameOrConfig);
 			return false;
@@ -174,7 +182,7 @@ private:
 			Entry.RemoveFromStart(TEXT("("));
 			Entry.RemoveFromEnd(TEXT(")"));
 
-			ICacheStoreOwner* NodeOwner = Hierarchy;
+			ICacheStoreOwner* NodeOwner = Owner;
 
 			// Create a throttle owner if throttle options are specified for this cache store.
 			ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *Entry, *NodeOwner);
@@ -192,7 +200,7 @@ private:
 
 			ON_SCOPE_EXIT
 			{
-				if (!InParsedNodes.Contains(StoreName))
+				if (!ParsedNodes.Contains(StoreName))
 				{
 					delete DebugOwner;
 					delete ThrottleOwner;
@@ -204,9 +212,9 @@ private:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					if (ICacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, InParsedNodes))
+					if (ICacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, ParsedNodes))
 					{
-						InParsedNodes.Add(StoreName, CacheStore);
+						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
 					}
 				}
@@ -214,7 +222,7 @@ private:
 				{
 					if (ICacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						InParsedNodes.Add(StoreName, CacheStore);
+						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
 					}
 				}
@@ -222,7 +230,7 @@ private:
 				{
 					if (ICacheStore* PakStore = CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						InParsedNodes.Add(StoreName, PakStore);
+						ParsedNodes.Add(StoreName, PakStore);
 						return true;
 					}
 				}
@@ -230,7 +238,7 @@ private:
 				{
 					if (ICacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						InParsedNodes.Add(StoreName, CacheStore);
+						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
 					}
 				}
@@ -238,7 +246,7 @@ private:
 				{
 					if (ICacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						InParsedNodes.Add(StoreName, CacheStore);
+						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
 					}
 				}
@@ -246,7 +254,7 @@ private:
 				{
 					if (ICacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
-						InParsedNodes.Add(StoreName, CacheStore);
+						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
 					}
 				}
@@ -256,43 +264,42 @@ private:
 		return false;
 	}
 
-	bool ParseGraph(FStringView GraphNameOrConfig, FParsedNodeMap& InParsedNodes)
+	bool ParseGraph()
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FDerivedDataBackendGraph::ParseGraph);
+		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", ActiveGraphNameOrConfig);
 
-		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", GraphNameOrConfig);
-
-		RootCache = CreateCacheStoreHierarchy(Hierarchy, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
+		Cache = CreateCacheStoreHierarchy(Owner, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
 
 		TStringBuilder<256> GraphConfig;
-		if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
+		if (!TryFindCacheGraphConfig(ActiveGraphNameOrConfig, GraphConfig))
 		{
 			return false;
 		}
 
 		bool bParsed = false;
+		FParsedNodeMap ParsedNodes;
 		Config::FConfigIterator It(GraphConfig);
 		for (; It; ++It)
 		{
-			bParsed |= ParseNode(FString(It.GetValue()), GraphNameOrConfig, InParsedNodes);
+			bParsed |= ParseNode(FString(It.GetValue()), ActiveGraphNameOrConfig, ParsedNodes);
 		}
 
 		if (It.HasError())
 		{
-			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to parse cache graph '{Graph}'.", GraphNameOrConfig);
+			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to parse cache graph '{Graph}'.", ActiveGraphNameOrConfig);
 			return false;
 		}
 
 		if (!bParsed)
 		{
-			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to create at least one cache store for cache graph '{Graph}'.", GraphNameOrConfig);
+			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to create at least one cache store for cache graph '{Graph}'.", ActiveGraphNameOrConfig);
 			return false;
 		}
 
 		return true;
 	}
 
-	ICacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner, FParsedNodeMap& InParsedNodes)
+	ICacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& NodeOwner, FParsedNodeMap& ParsedNodes)
 	{
 		FString RedirectionFileName;
 		FString RedirectionKeyName;
@@ -348,15 +355,15 @@ private:
 						{
 							UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Found redirection to '{Target}'", NodeName, TargetName);
 
-							if (const FParsedNode* ExistingNode = InParsedNodes.Find(TargetName))
+							if (const FParsedNode* ExistingNode = ParsedNodes.Find(TargetName))
 							{
 								UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
 								return *ExistingNode;
 							}
 
-							if (ParseNode(TargetName, ActiveGraphName, InParsedNodes))
+							if (ParseNode(TargetName, ActiveGraphNameOrConfig, ParsedNodes))
 							{
-								if (const FParsedNode* ParsedNode = InParsedNodes.Find(TargetName))
+								if (const FParsedNode* ParsedNode = ParsedNodes.Find(TargetName))
 								{
 									UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
 									return *ParsedNode;
@@ -370,7 +377,7 @@ private:
 			}
 		}
 
-		return CreateFileSystemCacheStore(NodeName, Config, Owner);
+		return CreateFileSystemCacheStore(NodeName, Config, NodeOwner);
 	}
 
 	void GetMemoryCache(IMemoryCacheStore*& OutCache)
@@ -382,108 +389,174 @@ private:
 		else
 		{
 			// This is unconditionally added to the hierarchy and will be deleted by the hierarchy.
-			check(Hierarchy);
-			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *Hierarchy);
+			check(Owner);
+			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *Owner);
 			MemoryCache = OutCache;
 		}
 	}
 
-protected:
-	virtual ~FDerivedDataBackendGraph()
-	{
-		delete RootCache;
-	}
-
-	bool HasRoot() const
-	{
-		return !!RootCache;
-	}
-
-	ICache& GetRoot() final
-	{
-		check(RootCache);
-		return *RootCache;
-	}
-
-	ICacheStoreOwner* GetOwner() const
-	{
-		return Hierarchy;
-	}
-
 private:
-	virtual void WaitForQuiescence(bool bShutdown) override
+	ICacheEx* Cache = nullptr;
+	ICacheStoreOwner* Owner = nullptr;
+	IVerifyCacheStore* VerifyCache = nullptr;
+	IMemoryCacheStore* MemoryCache = nullptr;
+	FString ActiveGraphNameOrConfig;
+};
+
+const TCHAR* GetDefaultCacheGraphName()
+{
+	return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
+}
+
+/**
+ * Try to create the global cache graph that will exist for the lifetime of the process.
+ *
+ * The graph(s) to try to construct can be configured by -DDC= on the command line or by the DDC.Graph CVar.
+ * If none of the candidate graphs can be constructed, considers -DDC-ForceMemoryCache or -DDC-AllowNoActiveStores
+ * to allow proceeding despite the failure, otherwise terminates with a fatal error.
+ */
+static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& OutGraphName)
+{
+	TArray<FString> CandidateGraphs;
+
+	// Gather graphs from the command line as candidates.
 	{
-		check(Hierarchy);
-		if (bShutdown)
+		FString GraphNameOrConfig;
+		for (const TCHAR* Remaining = FCommandLine::Get(); FParse::Value(Remaining, TEXT("-DDC="), GraphNameOrConfig, /*bShouldStopOnSeparator*/ false, &Remaining);)
 		{
-			Hierarchy->SetShuttingDown();
-		}
-		Hierarchy->WaitForIdle();
-	}
-
-	/** Get whether a shared cache is in use */
-	virtual bool GetUsingSharedDDC() const override
-	{
-		return false;
-	}
-
-	virtual void AddToAsyncCompletionCounter(int32 Addend) override
-	{
-		check(Hierarchy);
-		verify(Hierarchy->AddToAsyncTaskCounter(Addend) + Addend >= 0);
-	}
-
-	virtual bool AnyAsyncRequestsRemaining() override
-	{
-		check(Hierarchy);
-		return Hierarchy->AddToAsyncTaskCounter(0) > 0;
-	}
-
-	bool IsShuttingDown() final
-	{
-		check(Hierarchy);
-		return Hierarchy->IsShuttingDown();
-	}
-
-protected:
-	virtual const TCHAR* GetGraphName() const override
-	{
-		return *ActiveGraphName;
-	}
-
-	virtual const TCHAR* GetDefaultGraphName() const final
-	{
-		return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
-	}
-
-private:
-	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
-	{
-		TSharedRef<FDerivedDataCacheStatsNode> Stats = MakeShared<FDerivedDataCacheStatsNode>();
-		if (Hierarchy)
-		{
-			Hierarchy->LegacyStats(Stats.Get());
-		}
-		return Stats;
-	}
-
-	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const override
-	{
-		if (Hierarchy)
-		{
-			Hierarchy->LegacyResourceStats(DDCResourceStats);
+			CandidateGraphs.Add(MoveTemp(GraphNameOrConfig));
 		}
 	}
 
-	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
+	// Add the graph from the CVar as a candidate.
+	if (FString GraphNameOrConfig = GDerivedDataCacheGraphName.GetValueOnGameThread(); !GraphNameOrConfig.IsEmpty())
 	{
-		if (VerifyCache)
+		CandidateGraphs.Add(MoveTemp(GraphNameOrConfig));
+	}
+
+	// Add the default graph as a candidate unless it has been suppressed.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("DDC-NoDefaultGraph")))
+	{
+		// UE_DEPRECATED(5.8, "Remove the legacy default block after the standard deprecation period.")
+		const TCHAR* const LegacyDefaultGraphName = FApp::IsEngineInstalled() ? TEXT("InstalledDerivedDataBackendGraph") : TEXT("DerivedDataBackendGraph");
+		if (GConfig->DoesSectionExist(LegacyDefaultGraphName, GEngineIni))
 		{
-			VerifyCache->GatherVerificationStats(OutStats);
+			CandidateGraphs.Add(LegacyDefaultGraphName);
+		}
+
+		CandidateGraphs.Add(GetDefaultCacheGraphName());
+	}
+
+	// Try to construct candidate graphs in the order they were added until one is valid.
+	bool bCreatedGraph = false;
+	FStringView GraphNameOrConfig;
+	for (const FString& CandidateGraph : CandidateGraphs)
+	{
+		const FStringView FailedGraphNameOrConfig = GraphNameOrConfig;
+		GraphNameOrConfig = CandidateGraph;
+
+		if (!FailedGraphNameOrConfig.IsEmpty())
+		{
+			ICacheStoreOwner* Owner = Factory.GetOwner();
+			const ANSICHAR* MissingTypes =
+				Owner && Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
+				Owner && Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+			UE_LOGFMT(LogDerivedDataCache, Warning,
+				"Failed to create graph '{Graph}' because it has no {MissingTypes} nodes available. "
+				"Attempting to create graph '{NextGraph}'...",
+				FailedGraphNameOrConfig, MissingTypes, GraphNameOrConfig);
+		}
+
+		if (Factory.TryCreateGraph(CandidateGraph))
+		{
+			OutGraphName = GraphNameOrConfig;
+			return Factory.DetachCache();
 		}
 	}
 
-	// ICache Interface
+	// All candidate graphs failed. Try to diagnose, then apply a fallback if configured, otherwise terminate.
+	{
+		TStringBuilder<256> GraphConfig;
+		if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
+		{
+			UE_LOGFMT(LogDerivedDataCache, Fatal,
+				"Failed to create cache graph '{Graph}' because its config is missing in the '{Config}' config.",
+				GraphNameOrConfig, GEngineIni);
+		}
+	}
+
+	ICacheStoreOwner* Owner = Factory.GetOwner();
+	const ANSICHAR* MissingTypes =
+		Owner && Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
+		Owner && Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("DDC-ForceMemoryCache")))
+	{
+		UE_LOGFMT(LogDerivedDataCache, Error,
+			"Unable to use cache graph '{Graph}' because it has no {MissingTypes} nodes available. "
+			"Creating a memory cache as a fallback to avoid crashing immediately.",
+			GraphNameOrConfig, MissingTypes);
+		IMemoryCacheStore* Memory = nullptr;
+		CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), *Owner);
+		check(Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store));
+		return Factory.DetachCache();
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("DDC-AllowNoActiveStores")))
+	{
+		return Factory.DetachCache();
+	}
+
+#if WITH_EDITOR
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	{
+		const FString StoreId = TEXT("Epic Games");
+		const FString SectionName = TEXT("GlobalDataCachePath");
+		const FString KeyName = TEXT("UE-LocalDataCachePath");
+
+		// Offer to reset the local data cache path if it has been set.
+		if (FString LocalDataCachePath; FPlatformMisc::GetStoredValue(StoreId, SectionName, KeyName, LocalDataCachePath))
+		{
+			const FText ErrorTitle = LOCTEXT("DDC_NoActiveStore_ErrorMsgTitle", "Derived Data Cache Error");
+			const FText ErrorMessage = FText::Format(LOCTEXT("DDC_NoActiveStore_ErrorMsgText",
+				"Unable to use cache graph '{Graph}'.\n\n"
+				"The local cache path is currently overridden by the setting\nUE-LocalDataCachePath: {LocalDataCachePath}\n\n"
+				"Do you want to reset this setting and restart the editor?"),
+						FText::FromStringView(GraphNameOrConfig), FText::FromString(LocalDataCachePath));
+			const EAppReturnType::Type Result = FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *ErrorMessage.ToString(), *ErrorTitle.ToString());
+			if (Result == EAppReturnType::Yes)
+			{
+				UE_LOGFMT(LogDerivedDataCache, Error,
+					"Unable to use default cache graph '{Graph}' because it has no {MissingTypes} nodes available."
+					"'UE-LocalDataCachePath' setting will be reset.",
+							GraphNameOrConfig, MissingTypes);
+
+				FPlatformMisc::DeleteStoredValue(StoreId, SectionName, KeyName);
+				FPlatformProcess::CreateProc(FPlatformProcess::ExecutablePath(), FCommandLine::GetOriginal(),
+					/*bLaunchDetached*/true, /*bLaunchHidden*/false, /*bLaunchReallyHidden*/false,
+					/*OutProcessId*/nullptr, /*PriorityModifier*/0, /*OptionalWorkingDirectory*/nullptr, /*PipeWriteChild*/nullptr);
+				FPlatformMisc::RequestExit(/*Force*/false);
+				return nullptr;
+			}
+		}
+	}
+#endif
+
+	UE_LOGFMT(LogDerivedDataCache, Fatal,
+		"Unable to use cache graph '{Graph}' because it has no {MissingTypes} nodes available. "
+		"Add -DDC-ForceMemoryCache to the command line to bypass this if you need access "
+		"to the editor settings to fix the cache configuration.",
+		GraphNameOrConfig, MissingTypes);
+	return nullptr;
+}
+
+/** A temporary wrapper for a cache that ensures any completion callbacks are callable. */
+class FRequireOnCompleteProxy : public ICacheEx
+{
+public:
+	explicit FRequireOnCompleteProxy(TNotNull<ICacheEx*> InInnerCache)
+		: InnerCache(NotNullGet(InInnerCache))
+	{
+	}
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -491,7 +564,7 @@ private:
 		FOnCachePutComplete&& OnComplete) final
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Put);
-		return RootCache->Put(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutComplete([](auto&&) {}));
+		return InnerCache->Put(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutComplete([](auto&&) {}));
 	}
 
 	void Get(
@@ -500,7 +573,7 @@ private:
 		FOnCacheGetComplete&& OnComplete) final
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Get);
-		return RootCache->Get(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetComplete([](auto&&) {}));
+		return InnerCache->Get(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetComplete([](auto&&) {}));
 	}
 
 	void PutValue(
@@ -509,7 +582,7 @@ private:
 		FOnCachePutValueComplete&& OnComplete) final
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_PutValue);
-		return RootCache->PutValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutValueComplete([](auto&&) {}));
+		return InnerCache->PutValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutValueComplete([](auto&&) {}));
 	}
 
 	void GetValue(
@@ -518,7 +591,7 @@ private:
 		FOnCacheGetValueComplete&& OnComplete) final
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetValue);
-		return RootCache->GetValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetValueComplete([](auto&&) {}));
+		return InnerCache->GetValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetValueComplete([](auto&&) {}));
 	}
 
 	void GetChunks(
@@ -527,193 +600,38 @@ private:
 		FOnCacheGetChunkComplete&& OnComplete) final
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetChunks);
-		return RootCache->GetChunks(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetChunkComplete([](auto&&) {}));
+		return InnerCache->GetChunks(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetChunkComplete([](auto&&) {}));
 	}
 
 	ICacheStoreMaintainer& GetMaintainer() final
 	{
-		check(RootCache);
-		return RootCache->GetMaintainer();
+		return InnerCache->GetMaintainer();
 	}
 
 	void SetShuttingDown() final
 	{
-		check(Hierarchy);
-		Hierarchy->SetShuttingDown();
+		InnerCache->SetShuttingDown();
 	}
 
 	void WaitForIdle() final
 	{
-		check(Hierarchy);
-		Hierarchy->WaitForIdle();
+		InnerCache->WaitForIdle();
 	}
 
-	FString											ActiveGraphName;
+	ICacheStoreOwner& GetCacheStoreOwner() final
+	{
+		return InnerCache->GetCacheStoreOwner();
+	}
 
-	/** Root of the graph */
-	ICache* RootCache = nullptr;
-	IVerifyCacheStore* VerifyCache = nullptr;
-
-	/** Instances of backend interfaces which exist in only one copy */
-	IMemoryCacheStore* MemoryCache = nullptr;
-	ICacheStoreOwner* Hierarchy = nullptr;
+protected:
+	TUniquePtr<ICacheEx> InnerCache;
 };
 
-class FDerivedDataBackendStaticGraph final : public FDerivedDataBackendGraph
+/** A temporary wrapper that adds the replay command(s) for the lifetime of the cache. */
+class FReplayCommandProxy : public FRequireOnCompleteProxy
 {
 public:
-	FDerivedDataBackendStaticGraph()
-		: LoadReplayCommand(
-			TEXT("DDC.LoadReplay"),
-			*LOCTEXT("CommandText_DDCLoadReplay", "Loads a cache replay file created by -DDC-ReplaySave=<Path>").ToString(),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FDerivedDataBackendStaticGraph::LoadReplayCommandHandler))
-	{
-		check(!StaticGraph);
-		StaticGraph = this;
-
-		TArray<FString> CandidateGraphs;
-
-		// Gather graphs from the command line as candidates.
-		{
-			FString GraphNameOrConfig;
-			for (const TCHAR* Remaining = FCommandLine::Get(); FParse::Value(Remaining, TEXT("-DDC="), GraphNameOrConfig, /*bShouldStopOnSeparator*/ false, &Remaining);)
-			{
-				CandidateGraphs.Add(MoveTemp(GraphNameOrConfig));
-			}
-		}
-
-		// Add the graph from the CVar as a candidate.
-		if (FString GraphNameOrConfig = GDerivedDataCacheGraphName.GetValueOnGameThread(); !GraphNameOrConfig.IsEmpty())
-		{
-			CandidateGraphs.Add(MoveTemp(GraphNameOrConfig));
-		}
-
-		// Add the default graph as a candidate unless it has been suppressed.
-		if (!FParse::Param(FCommandLine::Get(), TEXT("DDC-NoDefaultGraph")))
-		{
-			// UE_DEPRECATED(5.8, "Remove the legacy default block after the standard deprecation period.")
-			const TCHAR* const LegacyDefaultGraphName = FApp::IsEngineInstalled() ? TEXT("InstalledDerivedDataBackendGraph") : TEXT("DerivedDataBackendGraph");
-			if (GConfig->DoesSectionExist(LegacyDefaultGraphName, GEngineIni))
-			{
-				CandidateGraphs.Add(LegacyDefaultGraphName);
-			}
-
-			CandidateGraphs.Add(GetDefaultGraphName());
-		}
-
-		// Construct candidate graphs in the order they were added until one is valid.
-		bool bCreatedGraph = false;
-		FStringView GraphNameOrConfig;
-		for (const FString& CandidateGraph : CandidateGraphs)
-		{
-			const FStringView FailedGraphNameOrConfig = GraphNameOrConfig;
-			GraphNameOrConfig = CandidateGraph;
-
-			if (!FailedGraphNameOrConfig.IsEmpty())
-			{
-				ICacheStoreOwner* Owner = GetOwner();
-				const ANSICHAR* MissingTypes = 
-					Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-					Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
-				UE_LOGFMT(LogDerivedDataCache, Warning,
-					"Failed to create graph '{Graph}' because it has no {MissingTypes} nodes available. "
-					"Attempting to create graph '{NextGraph}'...",
-					FailedGraphNameOrConfig, MissingTypes, GraphNameOrConfig);
-				ResetGraph();
-			}
-
-			bCreatedGraph = CreateGraph(GraphNameOrConfig);
-			if (bCreatedGraph)
-			{
-				break;
-			}
-		}
-
-		if (!bCreatedGraph)
-		{
-			ICacheStoreOwner* Owner = GetOwner();
-			TStringBuilder<256> GraphConfig;
-			if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
-			{
-				UE_LOGFMT(LogDerivedDataCache, Fatal,
-					"Failed to create cache graph '{Graph}' because its config is missing in the '{Config}' config.",
-					GraphNameOrConfig, GEngineIni);
-			}
-
-			const ANSICHAR* MissingTypes = 
-				Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-				Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
-
-			if (FParse::Param(FCommandLine::Get(), TEXT("DDC-ForceMemoryCache")))
-			{
-				UE_LOGFMT(LogDerivedDataCache, Error,
-					"Unable to use cache graph '{Graph}' because it has no {MissingTypes} nodes available. "
-					"Creating a memory cache as a fallback to avoid crashing immediately.",
-					GraphNameOrConfig, MissingTypes);
-				IMemoryCacheStore* Memory = nullptr;
-				CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), *Owner);
-				check(Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store));
-			}
-			else if (!FParse::Param(FCommandLine::Get(), TEXT("DDC-AllowNoActiveStores")))
-			{
-			#if WITH_EDITOR
-				if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
-				{
-					const FString StoreId = TEXT("Epic Games");
-					const FString SectionName = TEXT("GlobalDataCachePath");
-					const FString KeyName = TEXT("UE-LocalDataCachePath");
-
-					// Offer to reset the local data cache path if it has been set.
-					if (FString LocalDataCachePath; FPlatformMisc::GetStoredValue(StoreId, SectionName, KeyName, LocalDataCachePath))
-					{
-						const FText ErrorTitle = LOCTEXT("DDC_NoActiveStore_ErrorMsgTitle", "Derived Data Cache Error");
-						const FText ErrorMessage = FText::Format(LOCTEXT("DDC_NoActiveStore_ErrorMsgText",
-							"Unable to use cache graph '{Graph}'.\n\n"
-							"The local cache path is currently overridden by the setting\nUE-LocalDataCachePath: {LocalDataCachePath}\n\n"
-							"Do you want to reset this setting and restart the editor?"),
-							FText::FromStringView(GraphNameOrConfig), FText::FromString(LocalDataCachePath));
-						const EAppReturnType::Type Result = FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *ErrorMessage.ToString(), *ErrorTitle.ToString());
-						if (Result == EAppReturnType::Yes)
-						{
-							UE_LOGFMT(LogDerivedDataCache, Error,
-								"Unable to use default cache graph '{Graph}' because it has no {MissingTypes} nodes available."
-								"'UE-LocalDataCachePath' setting will be reset.",
-								GraphNameOrConfig, MissingTypes);
-
-							FPlatformMisc::DeleteStoredValue(StoreId, SectionName, KeyName);
-							FPlatformProcess::CreateProc(FPlatformProcess::ExecutablePath(), FCommandLine::GetOriginal(),
-								/*bLaunchDetached*/true, /*bLaunchHidden*/false, /*bLaunchReallyHidden*/false,
-								/*OutProcessId*/nullptr, /*PriorityModifier*/0, /*OptionalWorkingDirectory*/nullptr, /*PipeWriteChild*/nullptr);
-							FPlatformMisc::RequestExit(/*Force*/false);
-							return;
-						}
-					}
-				}
-			#endif
-
-				UE_LOGFMT(LogDerivedDataCache, Fatal,
-					"Unable to use cache graph '{Graph}' because it has no {MissingTypes} nodes available. "
-					"Add -DDC-ForceMemoryCache to the command line to bypass this if you need access "
-					"to the editor settings to fix the cache configuration.",
-					GraphNameOrConfig, MissingTypes);
-			}
-		}
-
-		PostCreateGraph();
-	}
-
-	~FDerivedDataBackendStaticGraph() final
-	{
-		check(StaticGraph == this);
-		StaticGraph = nullptr;
-		Replays.Empty();
-	}
-
-	static FORCEINLINE FDerivedDataBackendGraph& GetStatic()
-	{
-		check(StaticGraph);
-		return *StaticGraph;
-	}
+	using FRequireOnCompleteProxy::FRequireOnCompleteProxy;
 
 private:
 	void LoadReplayCommandHandler(const TArray<FString>& Args)
@@ -734,7 +652,7 @@ private:
 		TStringBuilder<512> JoinedArgs;
 		JoinedArgs.Join(MakeArrayView(Args).RightChop(1), TEXT(' '));
 
-		FCacheReplayReader Replay(&GetRoot());
+		FCacheReplayReader Replay(InnerCache.Get());
 
 		// Parse Key Filter
 		const bool bDefaultMatch = String::FindFirst(*JoinedArgs, TEXT("Types="), ESearchCase::IgnoreCase) == INDEX_NONE;
@@ -793,40 +711,37 @@ private:
 			Replay.SetPriorityOverride(Priority);
 		}
 
-		Replay.ReadFromFileAsync(*Args[0], *GetOwner());
+		Replay.ReadFromFileAsync(*Args[0], InnerCache->GetCacheStoreOwner());
 		Replays.Add(MoveTemp(Replay));
 	}
 
 private:
-	inline static FDerivedDataBackendStaticGraph* StaticGraph;
-
-	FAutoConsoleCommand LoadReplayCommand;
+	FAutoConsoleCommand LoadReplayCommand{TEXT("DDC.LoadReplay"),
+		*LOCTEXT("CommandText_DDCLoadReplay", "Loads a cache replay file created by -DDC-ReplaySave=<Path>").ToString(),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FReplayCommandProxy::LoadReplayCommandHandler)};
 	TArray<FCacheReplayReader> Replays;
 };
 
-} // UE::DerivedData
-
-namespace UE::DerivedData
+ICacheEx* CreateStaticCache(ICacheStoreOwner*& OutOwner, IVerifyCacheStore*& OutVerify, FSharedString& OutGraphName)
 {
-
-FDerivedDataBackend* FDerivedDataBackend::CreateStatic()
-{
-	return new FDerivedDataBackendStaticGraph();
+	FCacheFactory Factory;
+	if (ICacheEx* Cache = TryCreateStaticGraph(Factory, OutGraphName))
+	{
+		OutOwner = Factory.GetOwner();
+		OutVerify = Factory.GetVerify();
+		return new Private::FReplayCommandProxy(Cache);
+	}
+	return nullptr;
 }
-
-FDerivedDataBackend& FDerivedDataBackend::GetStatic()
-{
-	return FDerivedDataBackendStaticGraph::GetStatic();
-}
-
-} // UE::DerivedData
-
-namespace UE::DerivedData::Private
-{
 
 ICache* TryCreateCache(FStringView GraphNameOrConfig)
 {
-	return FDerivedDataBackendGraph::TryCreate(GraphNameOrConfig);
+	FCacheFactory Factory;
+	if (Factory.TryCreateGraph(GraphNameOrConfig))
+	{
+		return new FRequireOnCompleteProxy(Factory.DetachCache());
+	}
+	return nullptr;
 }
 
 } // UE::DerivedData::Private

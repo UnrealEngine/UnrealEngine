@@ -20,6 +20,7 @@
 #define UE_API DERIVEDDATACACHE_API
 
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
+namespace UE::DerivedData { class ICacheStoreOwner; }
 namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FCacheGetChunkRequest; }
 namespace UE::DerivedData { struct FCacheGetChunkResponse; }
@@ -386,6 +387,20 @@ UE_API ICache& GetCache();
 
 /** Returns a pointer to the cache. Null if not available or not created. */
 UE_API ICache* TryGetCache();
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Extended interface to the cache.
+ *
+ * Provides extra control over cache behavior than what is exposed for the global cache.
+ */
+class ICacheEx : public ICache
+{
+public:
+	/** Returns the cache store owner for the cache. */
+	UE_INTERNAL virtual ICacheStoreOwner& GetCacheStoreOwner() = 0;
+};
 
 /**
  * Creates a cache from a graph name or graph config.

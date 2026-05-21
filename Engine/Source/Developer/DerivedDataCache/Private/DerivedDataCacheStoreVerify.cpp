@@ -34,7 +34,7 @@ namespace UE::DerivedData
 class FCacheStoreVerify final : public IVerifyCacheStore
 {
 public:
-	FCacheStoreVerify(ICache* InInnerCache, bool bInPutOnError)
+	FCacheStoreVerify(ICacheEx* InInnerCache, bool bInPutOnError)
 		: InnerCache(InInnerCache)
 		, bPutOnError(bInPutOnError)
 	{
@@ -77,6 +77,8 @@ public:
 		delete InnerCache;
 	}
 
+	// ICache Interface
+
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
@@ -106,6 +108,10 @@ public:
 
 	void SetShuttingDown() final { InnerCache->SetShuttingDown(); }
 	void WaitForIdle() final { InnerCache->WaitForIdle(); }
+
+	// ICacheEx Interface
+
+	ICacheStoreOwner& GetCacheStoreOwner() final { return InnerCache->GetCacheStoreOwner(); }
 
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const final;
 
@@ -173,7 +179,7 @@ private:
 
 private:
 	FTrackedEntryStats BucketStats;
-	ICache* InnerCache;
+	ICacheEx* InnerCache;
 	FCriticalSection AlreadyTestedLock;
 	TSet<FCacheKey> AlreadyTested;
 	FCacheKeyFilter KeyFilter;
@@ -789,7 +795,7 @@ void FCacheStoreVerify::GatherVerificationStats(FDerivedDataCacheVerificationSta
 	}
 }
 
-IVerifyCacheStore* CreateCacheStoreVerify(ICache* InnerCache, bool bPutOnError)
+IVerifyCacheStore* CreateCacheStoreVerify(ICacheEx* InnerCache, bool bPutOnError)
 {
 	return new FCacheStoreVerify(InnerCache, bPutOnError);
 }
