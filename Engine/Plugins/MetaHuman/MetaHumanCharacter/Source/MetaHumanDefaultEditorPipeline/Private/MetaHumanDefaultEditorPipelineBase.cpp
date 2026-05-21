@@ -566,7 +566,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 
 	const FString TextureOutputFolder = FPackageName::GetLongPackagePath(Params.Collection->GetUnpackFolder() / TEXT("Textures"));
 
-	ProcessGroomAndClothSlots(
+	if (!ProcessGroomAndClothSlots(
 		Params.Collection,
 		*BuiltData,
 		Params.SortedPinnedSlotSelections,
@@ -574,7 +574,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 		Quality,
 		Params.OuterForGeneratedAssets,
 		TextureOutputFolder,
-		CharacterPipelineData);
+		CharacterPipelineData))
+	{
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+		return;
+	}
 
 	// Process Character slots
 	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
@@ -1196,7 +1200,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	return true;
 }
 
-void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
+bool UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	TNotNull<const UMetaHumanCollection*> CharacterCollection, 
 	FMetaHumanCollectionBuiltData& BuiltData,
 	TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
@@ -1312,16 +1316,28 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = GetDefault<UMetaHumanGroomPipeline>();
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("GroomItemPipelineUnresolved", "No item pipeline found for groom item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
 			if (!ItemEditorPipeline)
 			{
 				// Can't build this item without an editor pipeline
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
 
-				// TODO: Log
-				continue;
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("GroomItemEditorPipelineMissing", "No editor pipeline found for groom item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			// TODO: Do this validation at the start of the build
@@ -1538,16 +1554,28 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			if (!ItemPipeline)
 			{
-				ItemPipeline = GetDefault<UMetaHumanOutfitPipeline>();
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("OutfitItemPipelineUnresolved", "No item pipeline found for outfit item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
 			if (!ItemEditorPipeline)
 			{
 				// Can't build this item without an editor pipeline
-				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to build item containing {PrincipalAsset}: No item editor pipeline found for {ItemPipeline}", 
-					GetFullNameSafe(PrincipalAsset), GetFullNameSafe(ItemPipeline));
-				continue;
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("OutfitItemEditorPipelineMissing", "No editor pipeline found for outfit item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
@@ -1639,16 +1667,28 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = GetDefault<UMetaHumanSkeletalMeshPipeline>();
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("SkelMeshItemPipelineUnresolved", "No item pipeline found for skeletal mesh item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
 			if (!ItemEditorPipeline)
 			{
 				// Can't build this item without an editor pipeline
-				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to build item containing {PrincipalAsset}: No item editor pipeline found for {ItemPipeline}", 
-					GetFullNameSafe(PrincipalAsset), GetFullNameSafe(ItemPipeline));
-				continue;
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Item"), FText::FromString(ItemPath.ToDebugString()));
+				Arguments.Add(TEXT("Asset"), FText::FromString(GetFullNameSafe(PrincipalAsset)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("SkelMeshItemEditorPipelineMissing", "No editor pipeline found for skeletal mesh item {Item} (asset: {Asset}). Assign a suitable pipeline on the Wardrobe Item asset."), Arguments)));
+
+				return false;
 			}
 
 			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
@@ -1945,6 +1985,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			CharacterPair.Value.PreBakedGroomTextures = GeneratedTextures;
 		}
 	}
+
+	return true;
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::CanResizeOutfits() const

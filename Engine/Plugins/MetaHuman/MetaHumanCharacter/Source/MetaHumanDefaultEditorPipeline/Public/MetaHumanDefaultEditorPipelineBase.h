@@ -671,7 +671,7 @@ private:
 	 */
 	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, TObjectPtr<UMaterialInterface>>& OutRemovedMaterialSlots) const;
 
-	void ProcessGroomAndClothSlots(
+	[[nodiscard]] bool ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
 		FMetaHumanCollectionBuiltData& BuiltData,
 		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
