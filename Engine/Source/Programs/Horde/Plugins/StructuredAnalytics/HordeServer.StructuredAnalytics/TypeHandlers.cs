@@ -517,7 +517,7 @@ namespace HordeServer.Analytics
 		/// <inheritdoc/>
 		public override void SetValue(IDbDataParameter parameter, FailureInfoTelemetry? value)
 		{
-			parameter.Value = JsonSerializer.Serialize(value ?? new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), ObjectId.Empty));
+			parameter.Value = JsonSerializer.Serialize(value ?? new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), new JobStepId(0), ObjectId.Empty));
 		}
 
 		internal static FailureInfoTelemetry ParseCore(object value)
@@ -528,7 +528,7 @@ namespace HordeServer.Analytics
 				FailureInfoDto? dto = JsonSerializer.Deserialize<FailureInfoDto>(json, s_jsonOptions);
 				if (dto == null)
 				{
-					return new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), ObjectId.Empty);
+					return new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), new JobStepId(0), ObjectId.Empty);
 				}
 
 				// Parse JobId
@@ -545,24 +545,35 @@ namespace HordeServer.Analytics
 					change = new CommitIdWithOrder(dto.Change.Name ?? String.Empty, dto.Change.Order);
 				}
 
-				// Parse StepId (ObjectId)
-				ObjectId stepId = ObjectId.Empty;
-				if (!String.IsNullOrEmpty(dto.StepId))
+				// Parse StepId (JobStepId)
+				JobStepId stepId = new JobStepId(0);
+				try
 				{
-					stepId = ObjectId.Parse(dto.StepId);
+					if (!String.IsNullOrEmpty(dto.StepId))
+					{
+						stepId = JobStepId.Parse(dto.StepId);
+					}
+				}
+				catch { }
+
+				// Parse SpanId (ObjectId)
+				ObjectId spanId = ObjectId.Empty;
+				if (!String.IsNullOrEmpty(dto.SpanId))
+				{
+					spanId = ObjectId.Parse(dto.SpanId);
 				}
 
-				return new FailureInfoTelemetry(jobId, dto.JobName ?? String.Empty, change, stepId);
+				return new FailureInfoTelemetry(jobId, dto.JobName ?? String.Empty, change, stepId, spanId);
 			}
 			catch
 			{
-				return new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), ObjectId.Empty);
+				return new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), new JobStepId(0), ObjectId.Empty);
 			}
 		}
 
 		/// <inheritdoc/>
 		public override FailureInfoTelemetry Parse(object? value)
-			=> TypeHandlers.IsNullOrEmpty(value) ? new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), ObjectId.Empty) : ParseCore(value!);
+			=> TypeHandlers.IsNullOrEmpty(value) ? new FailureInfoTelemetry(JobId.Empty, String.Empty, new CommitIdWithOrder(String.Empty, 0), new JobStepId(0), ObjectId.Empty) : ParseCore(value!);
 
 		private class FailureInfoDto
 		{
@@ -577,6 +588,9 @@ namespace HordeServer.Analytics
 
 			[System.Text.Json.Serialization.JsonPropertyName(HordeServer_Issues_FailureInfoTelemetryGen.StepId)]
 			public string? StepId { get; set; }
+
+			[System.Text.Json.Serialization.JsonPropertyName(HordeServer_Issues_FailureInfoTelemetryGen.SpanId)]
+			public string? SpanId { get; set; }
 		}
 
 		private class CommitIdWithOrderDto
