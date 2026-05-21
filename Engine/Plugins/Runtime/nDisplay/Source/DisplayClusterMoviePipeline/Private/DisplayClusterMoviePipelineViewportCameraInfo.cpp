@@ -48,40 +48,46 @@ namespace UE::DisplayClusterMoviePipeline
 	}
 
 	/**
-	 * Builds a unique MRG camera name for the given viewport context.
-	 * Format (mono):   "{dcra}_{node}_{viewport}"
-	 * Format (stereo): "{dcra}_{node}_{viewport}_{eye}"
+	 * Builds a unique camera name for the given viewport context.
 	 * 
 	 * @param InRenderSettings Render settings (multi-layer EXR output requires a distinct extended name format.)
-	 * @param InClusterInfo    Cluster-level info used to resolve the root actor name segment.
+	 * @param InClusterInfo    Cluster-level info; its topology selects the name layout ({node}_{viewport} for PerNode, {viewport} otherwise).
 	 * @param InViewport       Viewport supplying the node ID and base viewport ID segments.
 	 * @param InContextNum     Stereo context index (0 = mono/left eye, 1 = right eye).
 	 */
 	static FString MakeUniqueCameraName(
 		const FRenderSettings& InRenderSettings,
 		const FClusterInfo& InClusterInfo,
-		const TSharedRef<IDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport, const int32 InContextNum)
+		const TSharedRef<IDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport,
+		const int32 InContextNum)
 	{
 		// TODO: Use InRenderSettings to generate the extended camera name format required for multi-layer EXR output nodes (not yet implemented).
-		
-		const bool bStereoRendering = InViewport->GetContexts().Num() > 1;
 
-		if (bStereoRendering)
+		FString OutCameraName;
+		switch (InClusterInfo.ClusterTopology)
 		{
-			// {dcra}_{node}_{viewport}_{eye}
-			return FString::Printf(TEXT("%s_%s_%s_%s"),
-				*InClusterInfo.RootActorName,
-				*InViewport->GetClusterNodeId(),
-				*InViewport->GetBaseId(),
-				GetStereoEyeNameImpl(InContextNum, bStereoRendering));
+		case EClusterTopology::PerNode: // {node}_{viewport}
+			OutCameraName = FString::Printf(TEXT("%s_%s"), *InViewport->GetClusterNodeId(), *InViewport->GetBaseId());
+			break;
+
+		case EClusterTopology::PerViewport:  // viewport name can be used as a camera name
+		case EClusterTopology::None:
+		default:
+			OutCameraName = InViewport->GetBaseId();
+			break;
 		}
 
-		// {dcra}_{node}_{viewport}
-		return FString::Printf(TEXT("%s_%s_%s"),
-			*InClusterInfo.RootActorName,
-			*InViewport->GetClusterNodeId(),
-			*InViewport->GetBaseId());
+		const bool bStereoRendering = InViewport->GetContexts().Num() > 1;
+		if (bStereoRendering)
+		{
+			// ..._{eye}
+			OutCameraName += TEXT("_");
+			OutCameraName += GetStereoEyeNameImpl(InContextNum, bStereoRendering);
+		}
+
+		return OutCameraName;
 	}
+
 } // namespace UE::DisplayClusterMoviePipeline
 
 //////////////////////////////////////////////////////////////////////////

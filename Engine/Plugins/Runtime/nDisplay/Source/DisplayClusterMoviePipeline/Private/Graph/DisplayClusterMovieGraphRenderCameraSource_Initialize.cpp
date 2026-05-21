@@ -153,7 +153,20 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 		}
 	}
 
-	// Create cluster nodes
+	/** One renderable view: an nDisplay viewport paired with a stereo context index (one eye of one viewport). */
+	struct FViewToRender 
+	{
+		/** nDisplay viewport. */
+		TSharedRef<IDisplayClusterViewport, ESPMode::ThreadSafe> ViewportRef;
+
+		/** Stereo context index (0 = mono or left eye, 1 = right eye). */
+		int32 ContextNum = 0;
+	};
+
+	// All views to render across every cluster node — one entry per viewport per stereo eye.
+	TArray<FViewToRender> PendingViews;
+
+	// Create cluster nodes and collect viewports
 	for (const FString& ClusterNodeId : GetClusterNodeIds(*RootActor))
 	{
 		if (!CanUseClusterNode(InRenderPassNode, ClusterNodeId))
@@ -170,7 +183,7 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 		}
 
 		// Collect viewports from this node
-		int32 NumViewports = 0;
+		int32 NumRenderableViewports = 0;
 		for (const TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt :
 			RenderDeviceContext->ViewportManagerRef->GetCurrentRenderFrameViewports())
 		{
@@ -190,6 +203,7 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 			}
 
 			// Render all contexts of this viewport
+			int32 NumRenderableContexts = 0;
 			for (int32 ContextNum = 0; ContextNum < ViewportIt->GetContexts().Num(); ContextNum++)
 			{
 				if (SingleEyeContextIndex != INDEX_NONE && ContextNum != SingleEyeContextIndex)
@@ -200,10 +214,11 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 
 				const FDisplayClusterViewport_Context& SrcContext = ViewportIt->GetContexts()[ContextNum];
 
-				// COllect only viewports that can be rendered
+				// Collect only viewports that can be rendered
 				if (SrcContext.bValidData && SrcContext.bCalculated)
 				{
-					CameraViewports.Add({ RenderSettings, ClusterInfo, ViewportIt.ToSharedRef(), ContextNum });
+					PendingViews.Add({ ViewportIt.ToSharedRef(), ContextNum });
+					NumRenderableContexts++;
 				}
 				else
 				{
@@ -212,14 +227,40 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 				}
 			}
 
-			NumViewports++;
+			// Count this viewport only if it contributed at least one renderable context;
+			// viewports whose contexts were all invalid don't add to the topology count.
+			if (NumRenderableContexts > 0)
+			{
+				NumRenderableViewports++;
+			}
 		}
 
-		// Render cluster node only at least 1 viewport exist
-		if (NumViewports > 0)
+		// Keep the node's RenderDeviceContext alive only when it has work to do — empty nodes
+		// would otherwise inflate ClusterNodes.Num() and skew the topology classification.
+		if (NumRenderableViewports > 0)
 		{
 			ClusterNodes.Emplace(ClusterNodeId, RenderDeviceContext);
 		}
+	}
+
+	// Classify the cluster topology.
+	{
+		using namespace UE::DisplayClusterMoviePipeline;
+
+		ClusterInfo.ClusterTopology =
+			  PendingViews.Num() <= 1 ? EClusterTopology::None         // single view — no disambiguation needed
+			: ClusterNodes.Num() <= 1 ? EClusterTopology::PerViewport  // multiple views on one node
+			:                           EClusterTopology::PerNode;     // views span multiple nodes
+	}
+
+	// Emit one camera entry per pending view; CameraViewports drives the actual render loop.
+	for (const FViewToRender& ViewIt : PendingViews)
+	{
+		CameraViewports.Add({
+			RenderSettings,
+			ClusterInfo,
+			ViewIt.ViewportRef,
+			ViewIt.ContextNum });
 	}
 
 	return !CameraViewports.IsEmpty();

@@ -10,6 +10,21 @@ class IDisplayClusterViewport;
 
 namespace UE::DisplayClusterMoviePipeline
 {
+	/**
+	 * Classifies the nDisplay cluster topology by the arrangement of viewports across nodes.
+	 */
+	enum class EClusterTopology : uint8
+	{
+		// One node, one viewport.
+		None = 0,
+
+		// One node, multiple viewports.
+		PerViewport,
+
+		// Multiple nodes, multiple viewports.
+		PerNode
+	};
+
 	/** General information about the nDisplay cluster. Captured during Initialize(). */
 	struct FClusterInfo
 	{
@@ -18,6 +33,9 @@ namespace UE::DisplayClusterMoviePipeline
 
 		/** Root actor class name. */
 		FString RootActorClassName;
+
+		/** nDisplay cluster topology. */
+		EClusterTopology ClusterTopology = EClusterTopology::None;
 	};
 
 	/** Information about the cluster node that owns a viewport. Captured during Initialize(). */
@@ -29,7 +47,7 @@ namespace UE::DisplayClusterMoviePipeline
 		/** Cluster node host address. */
 		FString Host;
 	};
-	
+
 	/**
 	 * Maps a MRG camera index to a specific nDisplay viewport and stereo context.
 	 * One entry is created per viewport context (mono = 1, stereo = 2 per viewport).

@@ -48,7 +48,7 @@ OutputPS WarpPS(OutputVS IN)
 #if VIEWPORT_INPUT_ALPHA
 	float4 OutColor = float4(InputTexture.Sample(InputSampler, ViewportUV));
 #else
-	float4 OutColor = float4(InputTexture.Sample(InputSampler, ViewportUV).rgb, 1.0f);
+	float4 OutColor = float4(InputTexture.Sample(InputSampler, ViewportUV).rgb, SCENE_ALPHA_OPAQUE);
 #endif
 
 	//@todo: add LUT here
