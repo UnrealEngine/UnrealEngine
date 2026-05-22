@@ -88,6 +88,12 @@ void UQueuedActorChannel::Tick()
 		ReliableBunchQueue.PopNoCheck();
 	}
 
+	// Free queue if it's empty.
+	if (ReliableBunchQueue.IsEmpty())
+	{
+		ReliableBunchQueue.Empty();
+	}
+
 	if (bPausedUntilReliableACK)
 	{
 		if (ReliableBunchQueue.IsEmpty() && NumOutRec == 0)
@@ -217,12 +223,8 @@ FPacketIdRange UQueuedActorChannel::QueueOrSendBunch(FOutBunch* Bunch, bool bMer
 
 		if (ReliableBunchQueue.IsEmpty())
 		{
+			// Need to start ticking this channel to be able to send the queued bunches.
 			Connection->StartTickingChannel(this);
-			if (ReliableBunchQueue.AllocatedCapacity() == 0)
-			{
-				// There's no public SetCapacity method so we construct it instead.
-				ReliableBunchQueue = TResizableCircularQueue<FBunchQueueEntry>(128);
-			}
 		}
 
 		ReliableBunchQueue.Enqueue_GetRef() = MoveTemp(QueueEntry);
