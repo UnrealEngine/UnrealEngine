@@ -19,6 +19,13 @@ void UAuxiliaryGameViewportClient::AddAssociation(FViewport& InViewport)
 		return;
 	}
 
+	// Restore the WorldContext->GameViewport back-pointer if UEngine::CleanupGameViewport cleared it
+	// during a previous detach. SetupInitialLocalPlayer below uses this back-pointer to find the WorldContext.
+	if (FWorldContext* WorldContext = OwningGameInstance->GetWorldContext())
+	{
+		WorldContext->GameViewport = this;
+	}
+
 	FString Error;
 	ULocalPlayer* LocalPlayer = OwningGameInstance->GetFirstGamePlayer();
 	if (!LocalPlayer)
