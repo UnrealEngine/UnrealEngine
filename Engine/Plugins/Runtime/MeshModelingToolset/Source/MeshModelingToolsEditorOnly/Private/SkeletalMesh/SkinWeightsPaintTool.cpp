@@ -35,6 +35,8 @@
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ContextObjectStore.h"
 #include "Drawing/MeshElementsVisualizer.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 
 #include "MeshDescription.h"
 #include "MeshModelingToolsEditorOnly.h"
@@ -900,10 +902,10 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 
 	// replace the dynamic mesh contained in the preview mesh
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(SourcePreviewMesh, SourceTarget);
-	SourcePreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	const EMeshLODIdentifier SourceLODId = GetLODId(ToolProperties->SourceLOD);
 	const FGetMeshParameters SourceParams(true, SourceLODId);
 	SourcePreviewMesh->ReplaceMesh(UE::ToolTarget::GetDynamicMeshCopy(SourceTarget, SourceParams));
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(SourcePreviewMesh->GetRootComponent()));
 
 	// setup materials and visibility of the preview mesh
 	const FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(SourceTarget);
@@ -2387,7 +2389,7 @@ void USkinWeightsPaintTool::Setup()
 	PendingCurrentBone = CurrentBone = RefSkeleton.IsValidIndex(0)? RefSkeleton.GetBoneName(0) : NAME_None;
 
 	// configure preview mesh
-	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
 	PreviewMesh->SetShadowsEnabled(false);
 
 	// create the transfer manager

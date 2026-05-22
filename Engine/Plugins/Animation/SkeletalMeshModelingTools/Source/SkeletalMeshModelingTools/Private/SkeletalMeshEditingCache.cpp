@@ -11,6 +11,8 @@
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "UnrealClient.h"
@@ -97,6 +99,8 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 		FDynamicMesh3 PreviewMeshObject = ReadMesh;
 		PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));
 	});
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
 
 	PreviewMesh->SetMaterials(Materials);
 
@@ -912,7 +916,6 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	constexpr bool bColors = false;
 	constexpr bool bUVs = false;
 	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormals, bColors, bUVs);
-
 	Delegates.OnPreviewMeshDeformedEvent.Broadcast();
 }
 

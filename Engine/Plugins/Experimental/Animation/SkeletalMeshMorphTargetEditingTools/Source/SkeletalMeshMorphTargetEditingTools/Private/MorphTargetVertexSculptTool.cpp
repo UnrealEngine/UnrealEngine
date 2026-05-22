@@ -26,6 +26,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -224,6 +225,8 @@ void UMorphTargetVertexSculptTool::Setup()
 	ToggleBoneManipulation(true);
 
 	PoseChangeDetector.GetNotifier().AddUObject(this, &UMorphTargetVertexSculptTool::HandlePoseChangeDetectorEvent);
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(GetSculptMeshComponent()));
 }
 
 namespace MorphTargetVertexSculptTool::Private

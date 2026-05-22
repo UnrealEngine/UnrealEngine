@@ -8,6 +8,8 @@
 
 #define UE_API MESHMODELINGTOOLSEDITORONLY_API
 
+class UDynamicMeshComponent;
+
 namespace UE::Geometry
 {
 	class FDynamicMesh3;
@@ -23,6 +25,10 @@ namespace SkeletalMeshToolsHelper
 		int32 VertArrayIndex;
 		int32 VertID;
 	};
+
+
+	// Sets tangent mode for the provided preview mesh based on if there is a valid tangent overlay.
+	UE_API void SetupPreviewTangentMode(UDynamicMeshComponent* Component);
 
 	// Unposes a mesh: for each SourceMesh vertex (or those in VertArray), reads the posed position
 	// via GetPosedVertexFunc, removes skin transform, removes morph contributions in MorphTargetWeights

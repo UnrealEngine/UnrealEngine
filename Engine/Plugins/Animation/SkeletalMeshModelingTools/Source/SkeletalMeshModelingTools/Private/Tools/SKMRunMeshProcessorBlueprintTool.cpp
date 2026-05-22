@@ -13,6 +13,7 @@
 #include "PreviewMesh.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+#include "Components/DynamicMeshComponent.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/DynamicMeshProvider.h"
 #include "TargetInterfaces/MaterialProvider.h"
@@ -146,6 +147,8 @@ void USkeletalMeshRunMeshProcessorBlueprintTool::Setup()
 
 	RebuildProcessorInstance(Settings->ProcessorBlueprintClass);
 	RunProcessorAndUpdatePreview();
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
 
 	PoseChangeDetector.GetNotifier().AddUObject(
 		this, &USkeletalMeshRunMeshProcessorBlueprintTool::HandlePoseChangeDetectorEvent);

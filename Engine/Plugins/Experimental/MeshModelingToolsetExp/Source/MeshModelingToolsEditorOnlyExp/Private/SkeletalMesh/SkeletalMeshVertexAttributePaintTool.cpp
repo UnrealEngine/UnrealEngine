@@ -224,6 +224,8 @@ void USkeletalMeshVertexAttributePaintTool::Setup()
 		[this]() { return AttribProps->GetSelectedAttributeIndex(); },
 		[this](int32 NewAttributeIndex) { SetAttributeToPaint(NewAttributeIndex); },
 		AttribProps->GetSelectedAttributeIndex());
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(GetSculptMeshComponent()));
 }
 
 void USkeletalMeshVertexAttributePaintTool::Shutdown(EToolShutdownType ShutdownType)
