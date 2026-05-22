@@ -43,16 +43,6 @@ namespace UE::VisualLogger::Private
 	// Kept a bit below the 64 KB trace-event uint8[] ceiling to leave headroom for trace-event framing.
 	static constexpr uint32 GSmallEntryThreshold = 60u * 1024u;
 
-	// Runtime A/B switch for the small-entry fast path.
-	// When true, payloads up to GSmallEntryThreshold are emitted as a single VisualLogEntrySmall event.
-	// When false, every entry goes through the Header + N Chunk path regardless of size, so a single
-	// profiling session can compare both paths by toggling this CVar.
-	static TAutoConsoleVariable<bool> CVarUseSmallEntryFastPath(
-		TEXT("vislog.Record.UseSmallEntryFastPath"),
-		true,
-		TEXT("Toggle the single-event VisualLogEntrySmall emission for payloads <= 60 KB. Set to false to force the legacy Header + Chunk path for A/B profiling."),
-		ECVF_Default);
-
 	// Per-thread scratch buffer reused across FVisualLoggerTraceDevice::Serialize calls.
 	// The previous stack-local FBufferArchive incurred a fresh heap allocation (and grow) on every call;
 	// keeping the storage alive and resetting between uses amortizes that away.
@@ -125,8 +115,7 @@ void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName&
 		const double RecordingTime = FObjectTrace::GetWorldElapsedTime(InLogOwner->GetWorld());
 		const uint64 OwnerID = FObjectTrace::GetObjectId(InLogOwner);
 
-		const bool bUseSmallEntryFastPath = UE::VisualLogger::Private::CVarUseSmallEntryFastPath.GetValueOnAnyThread();
-		if (bUseSmallEntryFastPath && DataSize <= UE::VisualLogger::Private::GSmallEntryThreshold)
+		if (DataSize <= UE::VisualLogger::Private::GSmallEntryThreshold)
 		{
 			// Common case: emit the whole payload in a single event. No entry-ID needed; analyzer does not need to reassemble.
 			UE_TRACE_MINIMAL_LOG(VisualLogger, VisualLogEntrySmall, VisualLoggerChannel)
