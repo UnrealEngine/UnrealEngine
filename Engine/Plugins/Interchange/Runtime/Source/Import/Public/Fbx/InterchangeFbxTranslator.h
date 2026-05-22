@@ -60,7 +60,7 @@ public:
 	bool bConsiderClusterBeforePoseForMeshBindPose = false;
 
 	/** Whether to use the uFBX parser. */
-	UPROPERTY(EditAnywhere, Category = "FBX Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use uFBX Translator", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK."))
+	UPROPERTY(EditAnywhere, Category = "FBX Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use uFBX Translator (Experimental)", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK."))
 	bool bUseUfbxParser = false;
 
 	/* Use to enable or not the UEFN UI */
