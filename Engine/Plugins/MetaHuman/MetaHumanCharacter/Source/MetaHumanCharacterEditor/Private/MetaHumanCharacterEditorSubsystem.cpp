@@ -582,7 +582,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
 		{
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(),
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All & ~FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh,
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All,
 				FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
 		}
 	}
@@ -639,15 +639,26 @@ void UMetaHumanCharacterEditorSubsystem::SetupEditorDataSKMsFromCharacter(TNotNu
 		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
 	}
 
-	// Updates face from state with updates from body state applied
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
-
-	// Apply the head model data to the character
-	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
-		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
-	USkelMeshDNAUtils::RebuildRenderData(CharacterData->FaceMesh);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->FaceMesh);
+	if (InCharacter->HasFaceDNA())
+	{
+		// Already loaded mesh in CreateEditorDataSKMsFromCharacter
+		// Update face state form body but don't update render data
+		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		CharacterData->FaceState->SetBodyJointsAndBodyFaceVertices(CharacterData->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+		CharacterData->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, CharacterData->BodyState->GetNumVerticesPerLOD());
+	}
+	else
+	{
+		// Updates face from state with updates from body state applied
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
+		
+		// Apply the head model data to the character
+		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
+			/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
+		USkelMeshDNAUtils::RebuildRenderData(CharacterData->FaceMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->FaceMesh);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::GenerateCharacterTextures(

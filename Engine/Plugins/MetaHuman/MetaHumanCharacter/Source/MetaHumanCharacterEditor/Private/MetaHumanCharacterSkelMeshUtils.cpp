@@ -356,24 +356,24 @@ namespace UE::MetaHuman
 		InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
 	}
 
-	static FVector3f GetOrientatedPosition(const FVector& InPosition, EMetaHumanCharacterOrientation InCharacterOrientation)
+	static FVector3f GetOrientatedPositionOrNormal(const FVector& InVector, EMetaHumanCharacterOrientation InCharacterOrientation)
 	{
-		FVector3f OutPosition;
+		FVector3f OutVector;
 		if (InCharacterOrientation == EMetaHumanCharacterOrientation::Y_UP)
 		{
-			OutPosition = FVector3f{ InPosition };
+			OutVector = FVector3f{ InVector };
 		}
 		else if (InCharacterOrientation == EMetaHumanCharacterOrientation::Z_UP)
 		{
-			OutPosition[0] = InPosition.X;
-			OutPosition[1] = -InPosition.Z;
-			OutPosition[2] = InPosition.Y;
+			OutVector[0] = InVector.X;
+			OutVector[1] = -InVector.Z;
+			OutVector[2] = InVector.Y;
 		}
 		else
 		{
 			check(false);
 		}
-		return OutPosition;
+		return OutVector;
 	}
 
 	static void UpdateBaseMesh(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap, ELodUpdateOption InUpdateOption, EMetaHumanCharacterOrientation InCharacterOrientation)
@@ -404,6 +404,24 @@ namespace UE::MetaHuman
 			{
 				int32& DNAMeshIndex = InDNAToSkelMeshMap->ImportVtxToDNAMeshIndex[LODIndex][Section.GetVertexBufferIndex()];
 
+				// Build a mapping from DNA position index to DNA normal index for this mesh,
+				// using the vertex layouts (each layout entry binds a position index to a normal index).
+				TArray<int32> DNAPositionToNormalIndex;
+				if (DNAMeshIndex >= 0)
+				{
+					const int32 NumPositions = static_cast<int32>(InDNAReader->GetVertexPositionCount(DNAMeshIndex));
+					DNAPositionToNormalIndex.Init(INDEX_NONE, NumPositions);
+					const int32 NumLayouts = static_cast<int32>(InDNAReader->GetVertexLayoutCount(DNAMeshIndex));
+					for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+					{
+						const FVertexLayout Layout = InDNAReader->GetVertexLayout(DNAMeshIndex, LayoutIndex);
+						if (Layout.Position >= 0 && Layout.Position < NumPositions && Layout.Normal >= 0)
+						{
+							DNAPositionToNormalIndex[Layout.Position] = Layout.Normal;
+						}
+					}
+				}
+
 				const int32 NumSoftVertices = Section.GetNumVertices();
 				auto& OverlappingMap = InDNAToSkelMeshMap->OverlappingVertices[LODIndex][SectionIndex];
 				int32 VertexBufferIndex = Section.GetVertexBufferIndex();
@@ -415,7 +433,18 @@ namespace UE::MetaHuman
 					{
 						const FVector Position = InDNAReader->GetVertexPosition(DNAMeshIndex, DNAVertexIndex);
 						FSoftSkinVertex& Vertex = Section.SoftVertices[VertexIndex];
-						Vertex.Position = GetOrientatedPosition(Position, InCharacterOrientation);
+						Vertex.Position = GetOrientatedPositionOrNormal(Position, InCharacterOrientation);
+
+						if (DNAPositionToNormalIndex.IsValidIndex(DNAVertexIndex))
+						{
+							const int32 NormalIndex = DNAPositionToNormalIndex[DNAVertexIndex];
+							if (NormalIndex != INDEX_NONE)
+							{
+								const FVector Normal = InDNAReader->GetVertexNormal(DNAMeshIndex, NormalIndex);
+								const FVector3f NormalUE = GetOrientatedPositionOrNormal(Normal, InCharacterOrientation);
+								Vertex.TangentZ = FVector4f(NormalUE.GetSafeNormal(), /*Handedness*/-1.0f);
+							}
+						}
 
 						// Check if the current vertex has overlapping vertices, and then update them as well.
 						TArray<int32>& OverlappedIndices = OverlappingMap[VertexIndex];
@@ -424,7 +453,8 @@ namespace UE::MetaHuman
 						{
 							int32 OverlappingVertexIndex = OverlappedIndices[OverlappingIndex];
 							FSoftSkinVertex& OverlappingVertex = Section.SoftVertices[OverlappingVertexIndex];
-							OverlappingVertex.Position = GetOrientatedPosition(Position, InCharacterOrientation);
+							OverlappingVertex.Position = Vertex.Position;
+							OverlappingVertex.TangentZ = Vertex.TangentZ;
 						}
 					}
 					VertexBufferIndex++;

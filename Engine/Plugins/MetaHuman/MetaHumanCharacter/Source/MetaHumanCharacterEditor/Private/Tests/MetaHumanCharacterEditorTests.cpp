@@ -1113,6 +1113,18 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 			if (!FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex].IsEmpty())
 			{
 				const int32 VertexCount = UpdatedDNAReader->GetVertexPositionCount(MeshIndex);
+				// Build position-to-normal index mapping for this mesh (mirrors UpdateBaseMesh).
+				TArray<int32> DNAPositionToNormalIndex;
+				DNAPositionToNormalIndex.Init(INDEX_NONE, VertexCount);
+				const int32 NumLayouts = static_cast<int32>(UpdatedDNAReader->GetVertexLayoutCount(MeshIndex));
+				for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+				{
+					const FVertexLayout Layout = UpdatedDNAReader->GetVertexLayout(MeshIndex, LayoutIndex);
+					if (Layout.Position >= 0 && Layout.Position < VertexCount && Layout.Normal >= 0)
+					{
+						DNAPositionToNormalIndex[Layout.Position] = Layout.Normal;
+					}
+				}
 				for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
 				{
 					int32 VertexIndex = FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex][DNAVertexIndex];
@@ -1121,6 +1133,12 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 					UTEST_TRUE("Skeletal mesh vertex index valid", Vertices.IsValidIndex(VertexIndex));
 					const FVector UpdatedPosition = UpdatedDNAReader->GetVertexPosition(MeshIndex, DNAVertexIndex);
 					UTEST_EQUAL_TOLERANCE("Skeletal mesh vertex correct position", FVector{ Vertices[VertexIndex].Position }, UpdatedPosition, UE_KINDA_SMALL_NUMBER);
+					if (DNAPositionToNormalIndex.IsValidIndex(DNAVertexIndex) && DNAPositionToNormalIndex[DNAVertexIndex] != INDEX_NONE)
+					{
+						const int32 NormalIndex = DNAPositionToNormalIndex[DNAVertexIndex];
+						const FVector UpdatedNormal = UpdatedDNAReader->GetVertexNormal(MeshIndex, NormalIndex);
+						UTEST_EQUAL_TOLERANCE("Skeletal mesh vertex correct normal", FVector{ Vertices[VertexIndex].TangentZ }, UpdatedNormal, UE_KINDA_SMALL_NUMBER);
+					}
 				}
 			}
 		}
