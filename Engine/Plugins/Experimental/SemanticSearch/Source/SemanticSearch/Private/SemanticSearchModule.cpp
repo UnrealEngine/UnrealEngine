@@ -10,7 +10,8 @@
 #include "VectorIndex/VectorIndexFactory.h"
 
 #include "Modules/ModuleManager.h"
-#include "RemoteEmbeddingProvider.h"
+#include "EmbeddingProviders/LociEmbeddingProvider.h"
+#include "EmbeddingProviders/OpenAIEmbeddingProvider.h"
 #include "Async/Async.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
@@ -83,15 +84,63 @@ static void ApplyHttpOverrides()
 	GHttpSettingsOverridden = true;
 }
 
+/** Construct the embedding provider that matches the current settings. */
+static TUniquePtr<UE::SemanticSearch::IEmbeddingProvider> CreateConfiguredEmbeddingProvider()
+{
+	using namespace UE::SemanticSearch;
+	using namespace UE::SemanticSearch::Private;
+
+	const ESemanticSearchEmbeddingProvider ProviderType = USemanticSearchSettings::Get()
+		? USemanticSearchSettings::Get()->Provider
+		: ESemanticSearchEmbeddingProvider::Loci;
+	switch (ProviderType)
+	{
+		case ESemanticSearchEmbeddingProvider::OpenAI:
+			return MakeUnique<FOpenAIEmbeddingProvider>();
+		case ESemanticSearchEmbeddingProvider::Loci:
+		default:
+			return MakeUnique<FLociEmbeddingProvider>();
+	}
+}
+
 void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	if (PropertyChangedEvent.MemberProperty
-		&& PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, IndexedPaths))
+	if (!PropertyChangedEvent.MemberProperty)
+	{
+		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
+		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
+		return;
+	}
+
+	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, IndexedPaths))
 	{
 		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingModel)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingDimension))
+	{
+		// Re-register provider and invalidate index
+		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
+		UE_LOGF(LogSemanticSearch, Log, "Re-registered embedding provider after settings change (%ls).",
+			PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
+				? TEXT("provider switched")
+				: TEXT("config field edited"));
+	}
+	else if (PropertyChangedEvent.MemberProperty->GetMetaData(TEXT("Category")) == TEXT("Provider")
+		|| PropertyChangedEvent.MemberProperty->GetMetaData(TEXT("Category")) == TEXT("HTTP"))
+	{
+		// Re-register provider but keep current index
+		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), false);
+		UE_LOGF(LogSemanticSearch, Log, "Re-registered embedding provider after settings change (%ls).",
+			PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
+				? TEXT("provider switched")
+				: TEXT("config field edited"));
+	}
 }
+
 
 bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(FStringView PackagePath)
 {
@@ -160,7 +209,9 @@ static FAutoConsoleVariableRef CVarSemanticSearchDelayInitialization(
 void FSemanticSearchModule::StartupModule()
 {
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module starting up");
-	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
+	TUniquePtr<IEmbeddingProvider> Provider = CreateConfiguredEmbeddingProvider();
+	RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(Provider.Release());
+	RegisterDefaultAssetProcessors();
 
 	if (!GSemanticSearchDelayInitialization)
 	{
@@ -528,7 +579,7 @@ TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetEmbeddingProvider() con
 	return RegisteredEmbeddingProvider;
 }
 
-void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider)
+void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex)
 {
 	check(IsInGameThread());
 
@@ -548,7 +599,7 @@ void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvi
 		const int32 OldDimension = FHybridSearchIndex::Get().GetCachedIndexStats().Dimension;
 		RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
 
-		if (bIsInitialized)
+		if (bIsInitialized && bRebuildIndex)
 		{
 			RebuildVectorIndexAsFlat(NewDimension);
 			UE_LOGF(LogSemanticSearch, Log,

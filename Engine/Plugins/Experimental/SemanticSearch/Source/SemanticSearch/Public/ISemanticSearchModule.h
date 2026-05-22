@@ -21,8 +21,8 @@ namespace UE::SemanticSearch
 			static const FName ModuleName = "SemanticSearch";
 			return FModuleManager::LoadModuleChecked<ISemanticSearchModule>(ModuleName);
 		}
-
-		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) = 0;
+		
+		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) = 0;
 
 		/** Returns the active embedding provider, or nullptr if none has been registered. */
 		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;

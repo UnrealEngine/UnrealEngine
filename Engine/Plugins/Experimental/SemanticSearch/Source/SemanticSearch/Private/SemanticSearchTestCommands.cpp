@@ -5,7 +5,7 @@
 #include "AssetProcessorManager.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "ISemanticSearchModule.h"
-#include "RemoteEmbeddingProvider.h"
+#include "Interfaces/IEmbeddingProvider.h"
 #include "HAL/ConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -14,8 +14,6 @@
 
 namespace UE::SemanticSearch::Private
 {
-
-static TSharedPtr<FRemoteEmbeddingProvider> GTestProvider;
 
 // Returns all assets in the folders configured in Semantic Search settings.
 static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistry)
@@ -48,13 +46,10 @@ static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistr
 	return Result;
 }
 
-static TSharedPtr<FRemoteEmbeddingProvider> GetOrCreateProvider()
+/** Test commands run against the module's configured provider so they reflect the user's settings. */
+static TSharedPtr<IEmbeddingProvider> GetOrCreateProvider()
 {
-	if (!GTestProvider.IsValid())
-	{
-		GTestProvider = MakeShared<FRemoteEmbeddingProvider>();
-	}
-	return GTestProvider;
+	return ISemanticSearchModule::Get().GetEmbeddingProvider();
 }
 
 // SemanticSearch.IndexStats
@@ -176,7 +171,12 @@ static FAutoConsoleCommand TestSearchCommand(
 			IDToPath.Add(GetAssetIndexID(AssetData), AssetData.GetObjectPathString());
 		}
 
-		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
+		TSharedPtr<IEmbeddingProvider> Provider = GetOrCreateProvider();
+		if (!Provider.IsValid())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "No embedding provider registered.");
+			return;
+		}
 		Provider->GenerateEmbeddingAsync(QueryText,
 			[K, QueryText, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
 			{
@@ -246,7 +246,12 @@ static FAutoConsoleCommand TestCaptionCommand(
 
 		UE_LOGF(LogSemanticSearch, Log, "Sending caption request (%ls, %d bytes)...", *MimeType, Request.AssetMedia[0].Data.Num());
 
-		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
+		TSharedPtr<IEmbeddingProvider> Provider = GetOrCreateProvider();
+		if (!Provider.IsValid())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "No embedding provider registered.");
+			return;
+		}
 		Provider->GenerateCaptionAsync(MoveTemp(Request),
 			[](const FCaptionResponse& Response)
 			{
@@ -283,7 +288,12 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 
 		UE_LOGF(LogSemanticSearch, Log, "Generating embedding for: \"%ls\"", *Text);
 
-		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
+		TSharedPtr<IEmbeddingProvider> Provider = GetOrCreateProvider();
+		if (!Provider.IsValid())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "No embedding provider registered.");
+			return;
+		}
 		Provider->GenerateEmbeddingAsync(Text,
 			[](const FEmbeddingResponse& Response)
 			{
