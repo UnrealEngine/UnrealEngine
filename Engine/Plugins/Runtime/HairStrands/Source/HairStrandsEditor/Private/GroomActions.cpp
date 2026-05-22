@@ -586,77 +586,6 @@ void ExecuteCreateStrandsTextures(const FToolMenuContext& InContext)
 	}
 }
 
-	
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Dataflow Asset
-
-bool CanCreateDataflowAsset(const FToolMenuContext& InContext)
-{
-	const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-	for (const FAssetData& SelectedAsset : CBContext->SelectedAssets)
-	{
-		if (SelectedAsset.IsValid())
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-void ExecuteCreateDataflowAsset(const FToolMenuContext& InContext)
-{
-	FString GroomDataflowTemplate;
-	auto OnButtonClicked = [&GroomDataflowTemplate](FString TemplatePath)
-		{
-			GroomDataflowTemplate = TemplatePath;
-		};
-
-	TArray<SMessageDialog::FButton> Buttons = UE::Groom::BuildGroomDataflowTemplateButtons(OnButtonClicked);
-	
-	// Select the template
-	TSharedRef<SMessageDialog> SelectTemplateMessageDialog = SNew(SMessageDialog)
-		.Title(FText(LOCTEXT("SelectTemplateTitle", "Select a Groom Dataflow Template")))
-		.Message(LOCTEXT("SelectTemplateMessage", "Select a template for this groom asset:"))
-		.Buttons(Buttons);
-
-	// result will be set in GroomDataflowTemplate
-	SelectTemplateMessageDialog->ShowModal();
-	UDataflow* const Template = GroomDataflowTemplate.IsEmpty() ? nullptr : LoadObject<UDataflow>(nullptr, *GroomDataflowTemplate);
-	
-	const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-	for (UGroomAsset* GroomAsset : CBContext->LoadSelectedObjects<UGroomAsset>())
-	{
-		if (GroomAsset && GroomAsset->IsValid())
-		{
-			// Create a new Dataflow asset
-			const FString DataflowPath = FPackageName::GetLongPackagePath(GroomAsset->GetOutermost()->GetName());
-			const FString GroomAssetName = GroomAsset->GetName();
-			FString DataflowName = FString(TEXT("DF_")) + (GroomAssetName.StartsWith(TEXT("GA_")) ? GroomAssetName.RightChop(3) : GroomAssetName);
-			FString DataflowPackageName = FPaths::Combine(DataflowPath, DataflowName);
-			if (FindPackage(nullptr, *DataflowPackageName))
-			{
-				// If a Dataflow asset already exists with this name, make a unique name from it to avoid clobbering it
-				DataflowPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(DataflowPackageName)).ToString();
-				DataflowName = FPaths::GetBaseFilename(DataflowPackageName);
-			}
-			UPackage* const DataflowPackage = CreatePackage(*DataflowPackageName);
-
-			// Load the dataflow template into the groom asset
-			
-			if (UDataflow* const Dataflow = Template ? DuplicateObject(Template, DataflowPackage, FName(DataflowName)) : nullptr)
-			{
-				Dataflow->MarkPackageDirty();
-
-				// Notify the asset registry
-				FAssetRegistryModule::AssetCreated(Dataflow);
-
-				// Set the Dataflow to the groom asset
-				GroomAsset->GetDataflowSettings().SetDataflowAsset(Dataflow);
-			}
-		}
-	}
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Actions registration
 
@@ -711,17 +640,6 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateStrandsTextures);
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanCreateStrandsTextures);
 				InSection.AddMenuEntry("GroomAsset_CreateStrandsTextures", Label, ToolTip, Icon, UIAction);
-			}
-
-			{
-				const TAttribute<FText> Label = LOCTEXT("CreateDataflowAsset", "Create Dataflow Asset");
-				const TAttribute<FText> ToolTip = LOCTEXT("CreateDataflowAssetooltip", "Create a Dataflow asset from a list of templates");
-				const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.AssetActions");
-
-				FToolUIAction UIAction;
-				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateDataflowAsset);
-				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanCreateDataflowAsset);
-				InSection.AddMenuEntry("GroomAsset_CreateDataflowAsset", Label, ToolTip, Icon, UIAction);					
 			}
 		}));
 	}));
