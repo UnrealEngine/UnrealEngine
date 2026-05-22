@@ -1395,7 +1395,7 @@ TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 TEST_CASE("Abort.Language.ErrorHints.Atomic")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	std::atomic<int> Counter{0};
 
@@ -1407,7 +1407,7 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
-		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("CompareExchange")
@@ -1419,7 +1419,7 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
-		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("FetchAddInOpen")
@@ -1434,14 +1434,14 @@ TEST_CASE("Abort.Language.ErrorHints.Atomic")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
-		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 }
 
 TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	int32 Counter = 0;
 
@@ -1453,7 +1453,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
-		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("InterlockedCompareExchange")
@@ -1464,7 +1464,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
-		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("AtomicStore")
@@ -1475,7 +1475,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByLanguage);
-		REQUIRE(WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("AtomicRead")
@@ -1488,7 +1488,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
-		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 
 	SECTION("InterlockedIncrementInOpen")
@@ -1503,7 +1503,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 		});
 
 		REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
-		REQUIRE(!WarningContext.HasWarningSubstring("An atomic memory operation was attempted while inside an AutoRTFM transaction."));
+		REQUIRE(!WarningContext.HasWarningSubstring(TEXT("An atomic memory operation was attempted while inside an AutoRTFM transaction.")));
 	}
 }
 
