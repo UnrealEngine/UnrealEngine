@@ -590,8 +590,8 @@ namespace UE::DebugDraw::Private
 	static FSdfGlyphFontAtlasData GPlaceholderGlyph{};
 	// Strong refs to the runtime UFont / UFontFace built by the bake.
 	// AddToRoot keeps them alive for the module's lifetime; ShutdownModule calls RemoveFromRoot.
-	static TObjectPtr<UFont> GRuntimeSdfFont = nullptr;
-	static TObjectPtr<UFontFace> GRuntimeSdfFace = nullptr;
+	static TObjectPtr<UFont> GRuntimeBitmapFont = nullptr;
+	static TObjectPtr<UFontFace> GRuntimeBitmapFace = nullptr;
 
 	const FSdfGlyphFontAtlasData& GetGlyphTableEntry(const TCHAR Codepoint)
 	{
@@ -672,8 +672,7 @@ namespace UE::DebugDraw::Private
 		// bEnableDistanceFieldRendering off. Trades SDF crispness at variable display sizes for a synchronous
 		// bake path that does not depend on Slate's MSDF project gates (UUserInterfaceSettings + per-face flags
 		// + UI.SlateSDFText.RasterizationMode); none default to enabled on shipped engine fonts.
-		// The "Sdf" suffix on GRuntimeSdfFont / GRuntimeSdfFace is historical - both objects are bitmap-mode.
-		if (!GRuntimeSdfFont)
+		if (!GRuntimeBitmapFont)
 		{
 			// 1. Source face: load Roboto Regular to grab its TTF data.
 			UObject* SourceFaceObj = LoadObject<UObject>(nullptr, TEXT("/Engine/EngineFonts/Faces/RobotoRegular.RobotoRegular"));
@@ -690,39 +689,36 @@ namespace UE::DebugDraw::Private
 			// the atlas is sized at the configured pixel size and text aliases / blurs when the on-screen size
 			// differs from the bake size. For variable-distance debug labels this is a visible quality hit but
 			// the atlas is guaranteed to be populated when we sample.
-			GRuntimeSdfFace = NewObject<UFontFace>(GetTransientPackage(), TEXT("DebugDrawBitmapFace"));
-			GRuntimeSdfFace->SourceFilename = SourceFace->SourceFilename;
-			GRuntimeSdfFace->Hinting = SourceFace->Hinting;
-			GRuntimeSdfFace->LoadingPolicy = SourceFace->LoadingPolicy;
-			GRuntimeSdfFace->LayoutMethod = SourceFace->LayoutMethod;
+			GRuntimeBitmapFace = NewObject<UFontFace>(GetTransientPackage(), TEXT("DebugDrawBitmapFace"));
+			GRuntimeBitmapFace->SourceFilename = SourceFace->SourceFilename;
+			GRuntimeBitmapFace->Hinting = SourceFace->Hinting;
+			GRuntimeBitmapFace->LoadingPolicy = SourceFace->LoadingPolicy;
+			GRuntimeBitmapFace->LayoutMethod = SourceFace->LayoutMethod;
 			// Copy the raw TTF bytes into a fresh non-const FFontFaceData. Source returns FFontFaceDataConstRef
 			// which is not assignable to the non-const FFontFaceDataRef member; copying lets us own a writable
 			// reference, and the underlying TTF bytes are small (<300 KB for Roboto Regular).
 			{
 				TArray<uint8> CopiedData = SourceFace->GetFontFaceData()->GetData();
-				GRuntimeSdfFace->FontFaceData = FFontFaceData::MakeFontFaceData(MoveTemp(CopiedData));
+				GRuntimeBitmapFace->FontFaceData = FFontFaceData::MakeFontFaceData(MoveTemp(CopiedData));
 			}
-			GRuntimeSdfFace->bEnableDistanceFieldRendering = false; // Bitmap mode.
-			GRuntimeSdfFace->PostLoad();
+			GRuntimeBitmapFace->bEnableDistanceFieldRendering = false; // Bitmap mode.
+			GRuntimeBitmapFace->PostLoad();
 
 			// 3. Wrap the runtime face in a transient UFont configured as a runtime composite.
-			// Object name reflects the actual bake mode (matches "DebugDrawBitmapFace" above).
-			// The "Sdf" suffix on the GRuntimeSdfFont C++ global is the historical naming acknowledged at the
-			// global's declaration (search for "// The \"Sdf\" suffix on GRuntimeSdfFont / GRuntimeSdfFace").
-			GRuntimeSdfFont = NewObject<UFont>(GetTransientPackage(), TEXT("DebugDrawBitmapFont"));
-			GRuntimeSdfFont->FontCacheType = EFontCacheType::Runtime;
-			FCompositeFont& CompositeFont = GRuntimeSdfFont->GetMutableInternalCompositeFont();
+			GRuntimeBitmapFont = NewObject<UFont>(GetTransientPackage(), TEXT("DebugDrawBitmapFont"));
+			GRuntimeBitmapFont->FontCacheType = EFontCacheType::Runtime;
+			FCompositeFont& CompositeFont = GRuntimeBitmapFont->GetMutableInternalCompositeFont();
 			CompositeFont.DefaultTypeface.Fonts.Reset();
 			FTypefaceEntry& Entry = CompositeFont.DefaultTypeface.Fonts.AddDefaulted_GetRef();
 			Entry.Name = TEXT("Default");
-			Entry.Font = FFontData(GRuntimeSdfFace.Get(), /*SubFaceIndex*/ 0);
+			Entry.Font = FFontData(GRuntimeBitmapFace.Get(), /*SubFaceIndex*/ 0);
 
 			// Root the runtime objects so GC cannot collect them; ShutdownModule pairs the RemoveFromRoot calls.
-			GRuntimeSdfFont->AddToRoot();
-			GRuntimeSdfFace->AddToRoot();
+			GRuntimeBitmapFont->AddToRoot();
+			GRuntimeBitmapFace->AddToRoot();
 		}
 
-		const FSlateFontInfo FontInfo(GRuntimeSdfFont.Get(), GTextFontSize);
+		const FSlateFontInfo FontInfo(GRuntimeBitmapFont.Get(), GTextFontSize);
 		const FFontOutlineSettings OutlineSettings;
 
 		// Re-bake: unpublish before mutating so concurrent Text() readers do not observe partial table state.
@@ -793,9 +789,7 @@ namespace UE::DebugDraw::Private
 			Entry.Metrics.Height = static_cast<float>(BitmapData.VSize);
 			Entry.EmOuterSpread = 0.0f;
 			Entry.EmInnerSpread = 0.0f;
-			// We bake a bitmap atlas, not an SDF.
-			Entry.bSupportsSdf = false;
-			Entry.bPendingRespawn = false;
+			// bSupportsSdf / bPendingRespawn are SDF-domain fields; leave them at the FSdfGlyphFontAtlasData{} default (false) above.
 			Entry.Valid = true;
 			GGlyphAdvanceX[Codepoint] = Glyphs[0].XAdvance;
 
@@ -2305,9 +2299,10 @@ namespace UE::DebugDraw
 			// Typographic advance from FShapedGlyphEntry::XAdvance (captured at bake).
 			// Falls back to BearingX + Width when the bake did not produce an advance (degenerate glyph).
 			// Kerning pairs are not captured by the single-character bake; that is a follow-up if spacing is visibly tight.
-			// Out-of-range codepoints index slot 0 (NUL) which the bake never populates; the AdvanceX == 0 fallback path then picks up Glyph.Metrics.
-			// Anyone pre-populating GGlyphAdvanceX[0] would break this assumption.
-			const TCHAR AdvanceLookup = (Ch >= 0 && Ch < static_cast<TCHAR>(GlyphTableSize)) ? Ch : TCHAR(0);
+			// Out-of-range codepoints route to OutOfRangeAdvanceSlot (NUL) which the bake never populates; the AdvanceX == 0 fallback path then picks up Glyph.Metrics.
+			// The NUL slot must stay zero - anyone pre-populating GGlyphAdvanceX[OutOfRangeAdvanceSlot] would silently disable the fallback.
+			constexpr TCHAR OutOfRangeAdvanceSlot = TCHAR(0);
+			const TCHAR AdvanceLookup = (Ch >= 0 && Ch < static_cast<TCHAR>(GlyphTableSize)) ? Ch : OutOfRangeAdvanceSlot;
 			const int16 AdvanceX = GGlyphAdvanceX[AdvanceLookup];
 			const float Advance = AdvanceX != 0 ? static_cast<float>(AdvanceX) : (Glyph.Metrics.BearingX + Glyph.Metrics.Width);
 			CursorX += Advance * SizeScale;
@@ -2807,15 +2802,15 @@ void FDebugDrawModule::ShutdownModule()
 	// clearing our pointers without touching the objects is the safe behavior.
 	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
-		if (GRuntimeSdfFont)
+		if (GRuntimeBitmapFont)
 		{
-			GRuntimeSdfFont->RemoveFromRoot();
+			GRuntimeBitmapFont->RemoveFromRoot();
 		}
-		if (GRuntimeSdfFace)
+		if (GRuntimeBitmapFace)
 		{
-			GRuntimeSdfFace->RemoveFromRoot();
+			GRuntimeBitmapFace->RemoveFromRoot();
 		}
 	}
-	GRuntimeSdfFont = nullptr;
-	GRuntimeSdfFace = nullptr;
+	GRuntimeBitmapFont = nullptr;
+	GRuntimeBitmapFace = nullptr;
 }

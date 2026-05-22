@@ -69,6 +69,8 @@ void MainVS(
 	// The GT-side cull (FFrameContext::IsInFrustum) is stricter but the per-glyph submission path lets W <= 0 through expecting the GPU to clip, so this check has to live in the VS.
 	if (AnchorClip.w <= 0.0)
 	{
+		// Only OutPosition matters - the off-NDC value clips the entire quad before rasterization, so the remaining outputs are never sampled.
+		// The zeros below are filler to satisfy the VS contract.
 		OutPosition = float4(2.0, 2.0, 2.0, 1.0);  // outside NDC clip volume on every axis
 		OutUV = float2(0.0, 0.0);
 		OutShadowUvOffset = float2(0.0, 0.0);
@@ -148,8 +150,9 @@ void MainPS(
 	// neighbor glyphs and avoids the AM_Clamp sampler returning the cell edge as a hard fringe.
 	// Threshold matches roughly an alpha of 4/255 - guards against callers passing FColor(0,0,0,1) which would
 	// produce a nearly invisible 0.4% shadow yet still pay the extra atlas sample below.
+	const float ShadowAlphaEpsilon = 4.0 / 255.0;
 	float ShadowAlpha = 0.0;
-	if (InShadowColor.a > 0.015)
+	if (InShadowColor.a > ShadowAlphaEpsilon)
 	{
 		const float2 ShadowUv = InUV - InShadowUvOffset;
 		const bool bShadowInRect = all(ShadowUv >= InGlyphUvRect.xy) && all(ShadowUv <= InGlyphUvRect.zw);

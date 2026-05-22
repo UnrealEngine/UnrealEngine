@@ -31,6 +31,8 @@ struct FLabelEntry
 	FVector WorldLocation = FVector::ZeroVector;
 	FColor Color = FColor::White;
 	int32 DescriptionLen = 0;
+	// Per-entry footprint depends on TCHAR width: 512 B on Windows (TCHAR = wchar_t = 2 B), 1024 B on Linux (TCHAR = wchar_t = 4 B).
+	// Sizing notes in VLogLabelPool.cpp ("~528 B each") use the Windows figure.
 	static constexpr int32 InlineDescriptionMax = 256;
 	TCHAR Description[InlineDescriptionMax] = {};
 };
