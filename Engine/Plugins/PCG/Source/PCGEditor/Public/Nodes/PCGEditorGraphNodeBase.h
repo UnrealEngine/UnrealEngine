@@ -100,6 +100,12 @@ public:
 	void SetAppliedDataOverrides(const bool bInAppliedDataOverrides) { bAppliedDataOverrides = bInAppliedDataOverrides; }
 	bool GetAppliedDataOverrides() const { return bAppliedDataOverrides; }
 
+	void SetHasDefinedOverrides(const bool bInHasDefinedOverrides) { bHasDefinedOverrides = bInHasDefinedOverrides; }
+	bool GetHasDefinedOverrides() const { return bHasDefinedOverrides; }
+
+	void SetHasOrphanedOverrides(const bool bInHasOrphanedOverrides) { bHasOrphanedOverrides = bInHasOrphanedOverrides; }
+	bool GetHasOrphanedOverrides() const { return bHasOrphanedOverrides; }
+
 	/** Increase deferred reconstruct counter, calls to ReconstructNode will flag reconstruct to happen when count hits zero */
 	void EnableDeferredReconstruct();
 	/** Decrease deferred reconstruct counter, ReconstructNode will be called if counter hits zero and the node is flagged for reconstruction  */
@@ -225,6 +231,8 @@ protected:
 	bool bTriggeredGPUUpload = false;
 	bool bTriggeredGPUReadback = false;
 	bool bAppliedDataOverrides = false;
+	bool bHasDefinedOverrides = false;
+	bool bHasOrphanedOverrides = false;
 
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 InactiveOutputPinMask = 0;

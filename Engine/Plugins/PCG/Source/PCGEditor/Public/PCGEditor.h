@@ -302,8 +302,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	PCGEDITOR_API virtual void OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode);
 	PCGEDITOR_API virtual void OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode);
-	
+
 	void OnGraphPreSave(const UPCGGraph* InGraph);
+
+	/** Brings focus to the Data Overrides tab and sets it to inspect the given node. */
+	PCGEDITOR_API void OpenDataOverridesAndInspect(UPCGEditorGraphNodeBase* InNode);
+
+	/** Selects the owner actor of the currently inspected PCG component and brings focus to the level viewport. */
+	PCGEDITOR_API void FocusOwningActorInLevelViewport() const;
+
+	/** Selects the given node in the level viewport's manual edit panel. */
+	PCGEDITOR_API void SelectManualEditNode(UPCGEditorGraphNodeBase* InNode);
+
 protected:
 	PCGEDITOR_API virtual void CreateEditorModeManager() override;
 
@@ -412,7 +422,10 @@ private:
 	void OnPermissionChanged(EPCGEditorPermissionMode InPermissionMode);
 
 	void UpdateAfterInspectedStackChanged(const FPCGStack& FullStack);
-	
+
+	/** Refresh visualization on every editor node in the main graph and its embedded subgraphs. */
+	void RefreshEditorNodeVisualization(const IPCGGraphExecutionSource* InSource, const FPCGStack* InStack, EPCGChangeType InitialChangeType) const;
+
 	/** Toggle node enabled state for selected nodes */
 	void OnToggleEnabled();
 	/** Whether selected nodes are enabled or not */

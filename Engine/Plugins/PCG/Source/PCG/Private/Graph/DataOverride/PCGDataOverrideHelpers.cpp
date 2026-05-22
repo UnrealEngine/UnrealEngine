@@ -92,7 +92,7 @@ namespace PCG::DataOverride
 		}
 
 #if WITH_EDITOR
-		TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, IPCGGraphExecutionSource* InExecutionSource)
+		TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, const IPCGGraphExecutionSource* InExecutionSource)
 		{
 			TArray<FPCGSourceDataStorageKey> Keys;
 			if (!InNode || !InExecutionSource)

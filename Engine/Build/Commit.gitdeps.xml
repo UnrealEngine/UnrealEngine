@@ -100532,6 +100532,8 @@
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_SD_SC_OUT.svg" Hash="22e15640a03640c46f46193084f991e633554e41" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_SD_SC_OUT_Unplugged.svg" Hash="7fab2ab6fb4544704ce64a1043dfa59bd3818295" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_To.svg" Hash="1fc5b0440c8c4a59b5b593f2d936c80bee2f40cd" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Node_DataOverride.svg" Hash="b26d19894600efb6143d0f31e9f508e667bfb590" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Node_ManualEdit.svg" Hash="48ecd2a0dfa997aba54712960ee3db008ecbe58a" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Node_Overlay_Inactive.svg" Hash="7675aef8515c2561d0f4621fc299ca00c27d8278" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Node_ViewportToolStart.svg" Hash="c4b533613b772c4ca4fda223ea56390b6415aa97" />
     <File Name="Engine/Plugins/PCG/Content/Subgraphs/CutSplines.uasset" Hash="bb3160d3df3792c9ca84ddcca1eeb6c3792a343e" />

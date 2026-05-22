@@ -41,6 +41,7 @@
 #include "Schema/PCGEditorGraphSchema.h"
 #include "Schema/PCGEditorGraphSchemaActions.h"
 
+#include "SPCGManualEditPanel.h" // @todo_pcg: To be moved into Widgets/
 #include "Widgets/SPCGCodeEditor.h"
 #include "Widgets/SPCGEditorGraphActionWidget.h"
 #include "Widgets/SPCGEditorGraphAttributeListView.h"
@@ -470,21 +471,43 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 		MainGraph->DisableInspection();
 	}
 
-	check(GetMainEditorGraph());
-	for (UEdGraphNode* Node : GetMainEditorGraph()->Nodes)
-	{
-		if (UPCGEditorGraphNodeBase* PCGNode = Cast<UPCGEditorGraphNodeBase>(Node))
-		{
-			// Update now that component has changed. Will fire OnNodeChanged if necessary.
-			EPCGChangeType ChangeType = PCGNode->UpdateErrorsAndWarnings();
-			ChangeType |= PCGNode->UpdateStructuralVisualization(Source, &FullStack);
-			ChangeType |= PCGNode->UpdateGPUVisualization(Source, &FullStack);
-			ChangeType |= PCGNode->UpdateOverrideVisualization(Source, &FullStack);
+	RefreshEditorNodeVisualization(Source, &FullStack, EPCGChangeType::None);
+}
 
-			if (ChangeType != EPCGChangeType::None)
+void FPCGEditor::RefreshEditorNodeVisualization(const IPCGGraphExecutionSource* InSource, const FPCGStack* InStack, EPCGChangeType InitialChangeType) const
+{
+	const auto RefreshNodes = [InSource, InStack, InitialChangeType](UPCGEditorGraph* EditorGraph)
+	{
+		if (!EditorGraph)
+		{
+			return;
+		}
+		for (UEdGraphNode* Node : EditorGraph->Nodes)
+		{
+			if (UPCGEditorGraphNodeBase* PCGNode = Cast<UPCGEditorGraphNodeBase>(Node))
 			{
-				PCGNode->ReconstructNode();
+				EPCGChangeType ChangeType = InitialChangeType;
+				ChangeType |= PCGNode->UpdateErrorsAndWarnings();
+				ChangeType |= PCGNode->UpdateStructuralVisualization(InSource, InStack);
+				ChangeType |= PCGNode->UpdateGPUVisualization(InSource, InStack);
+				ChangeType |= PCGNode->UpdateOverrideVisualization(InSource, InStack);
+
+				if (ChangeType != EPCGChangeType::None)
+				{
+					PCGNode->ReconstructNode();
+				}
 			}
+		}
+	};
+
+	check(GetMainEditorGraph());
+	RefreshNodes(GetMainEditorGraph());
+
+	if (MainGraph)
+	{
+		for (const UPCGGraph* EmbeddedSubgraph : MainGraph->GetEmbeddedSubgraphs())
+		{
+			RefreshNodes(EmbeddedSubgraph ? EmbeddedSubgraph->PCGEditorGraph.Get() : nullptr);
 		}
 	}
 }
@@ -4063,6 +4086,55 @@ bool FPCGEditor::AutoLayoutFullGraph()
 	return bNodeMovementOccurred;
 }
 
+void FPCGEditor::OpenDataOverridesAndInspect(UPCGEditorGraphNodeBase* InNode)
+{
+	if (!InNode)
+	{
+		return;
+	}
+
+	if (!InNode->GetInspected())
+	{
+		SetNodeInspected(InNode, true);
+	}
+
+	GetOrCreateDataOverridesWidget()->SetNodeBeingInspected(InNode);
+
+	BringFocusToPanel(PCGEditorTabs::DataOverridesID);
+}
+
+void FPCGEditor::FocusOwningActorInLevelViewport() const
+{
+	const UPCGComponent* PCGComponent = Cast<UPCGComponent>(GetPCGSourceBeingInspected());
+	AActor* Actor = PCGComponent ? PCGComponent->GetOwner() : nullptr;
+	if (!Actor || !GEditor || !GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
+	{
+		return;
+	}
+
+	GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true, /*WarnAboutManyActors=*/false);
+	GEditor->SelectActor(Actor, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+	GEditor->MoveViewportCamerasToActor(*Actor, /*bActiveViewportOnly=*/false);
+
+	FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LevelEditor"));
+}
+
+void FPCGEditor::SelectManualEditNode(UPCGEditorGraphNodeBase* InNode)
+{
+	if (!InNode)
+	{
+		return;
+	}
+
+	if (const FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor"))
+	{
+		if (const TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+		{
+			Panel->SelectNodeInList(InNode->GetPCGNode());
+		}
+	}
+}
+
 void FPCGEditor::CreateEditorModeManager()
 {
 	// Create a shared FAssetEditorModeManager for viewport 0.
@@ -4494,26 +4566,9 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 
 	const bool CacheDebuggingEnabled = Subsystem && Subsystem->IsGraphCacheDebuggingEnabled();
 
-	// Refresh nodes to report any errors/warnings, and to display culling state after execution.
-	check(GetMainEditorGraph());
-	for (UEdGraphNode* Node : GetMainEditorGraph()->Nodes)
-	{
-		if (UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node))
-		{
-			// If we are debugging the graph cache then we need to refresh the cache count displayed in the title after every generation.
-			EPCGChangeType ChangeType = CacheDebuggingEnabled ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
-
-			ChangeType |= PCGEditorGraphNode->UpdateErrorsAndWarnings();
-			ChangeType |= PCGEditorGraphNode->UpdateStructuralVisualization(PCGSourceBeingInspected, &StackBeingInspected);
-			ChangeType |= PCGEditorGraphNode->UpdateGPUVisualization(PCGSourceBeingInspected, &StackBeingInspected);
-			ChangeType |= PCGEditorGraphNode->UpdateOverrideVisualization(PCGSourceBeingInspected, &StackBeingInspected);
-
-			if (ChangeType != EPCGChangeType::None)
-			{
-				PCGEditorGraphNode->ReconstructNode();
-			}
-		}
-	}
+	// If we are debugging the graph cache then we need to refresh the cache count displayed in the title after every generation.
+	const EPCGChangeType InitialChangeType = CacheDebuggingEnabled ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
+	RefreshEditorNodeVisualization(PCGSourceBeingInspected, &StackBeingInspected, InitialChangeType);
 }
 
 IPCGBaseSubsystem* FPCGEditor::GetSubsystem() const

@@ -34,7 +34,7 @@ namespace PCG::DataOverride
 
 #if WITH_EDITOR
 		/** Returns every storage key (pin-level and node-level) that could host overrides for the node across executed stacks. */
-		PCG_API TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, IPCGGraphExecutionSource* InExecutionSource);
+		PCG_API TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, const IPCGGraphExecutionSource* InExecutionSource);
 #endif
 
 		/** Returns the const data container for the execution source, or nullptr if either is missing. */

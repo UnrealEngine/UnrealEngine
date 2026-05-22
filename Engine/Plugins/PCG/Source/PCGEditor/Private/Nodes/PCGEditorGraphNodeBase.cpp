@@ -15,6 +15,7 @@
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGReroute.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "Helpers/PCGMetadataHelpers.h"
 #include "Metadata/PCGDefaultValueInterface.h"
 
@@ -135,6 +136,68 @@ namespace PCGEditorGraphNodeBase
 		}
 
 		return true;
+	}
+
+	// @todo_pcg: Factorize the storage collection iteration into a templated ForEachStorageCollection helper.
+	bool NodeHasDataOverrides(const UPCGNode* InNode, const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		const FPCGSourceDataContainer* DataContainer = PCG::DataOverride::Helpers::GetSourceDataContainer(InExecutionSource);
+		if (!InNode || !DataContainer)
+		{
+			return false;
+		}
+
+		const TArray<FPCGSourceDataStorageKey> StorageKeys = PCG::DataOverride::Helpers::CollectNodeStorageKeys(InNode, InExecutionSource);
+		for (const FPCGSourceDataStorageKey& StorageKey : StorageKeys)
+		{
+			const FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
+			const FPCGDeltaCollection* DeltaCollection = SharedStruct.GetPtr<const FPCGDeltaCollection>();
+			if (DeltaCollection && !DeltaCollection->IsEmpty())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool NodeHasOrphanedDeltas(const UPCGNode* InNode, const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		const FPCGSourceDataContainer* DataContainer = PCG::DataOverride::Helpers::GetSourceDataContainer(InExecutionSource);
+		if (!InNode || !DataContainer)
+		{
+			return false;
+		}
+
+		const FPCGGraphExecutionInspection& Inspection = InExecutionSource->GetExecutionState().GetInspection();
+
+		const TArray<FPCGSourceDataStorageKey> StorageKeys = PCG::DataOverride::Helpers::CollectNodeStorageKeys(InNode, InExecutionSource);
+		for (const FPCGSourceDataStorageKey& StorageKey : StorageKeys)
+		{
+			const FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
+			const FPCGDeltaCollection* DeltaCollection = SharedStruct.GetPtr<const FPCGDeltaCollection>();
+			if (!DeltaCollection || DeltaCollection->IsEmpty())
+			{
+				continue;
+			}
+
+			bool bFoundOrphan = false;
+			DeltaCollection->ForEachDelta(
+				[&Inspection, &StorageKey, &bFoundOrphan](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& /*Delta*/) -> bool
+				{
+					if (!Inspection.IsDeltaResolved(StorageKey, DeltaKey))
+					{
+						bFoundOrphan = true;
+						return false;
+					}
+					return true;
+				});
+
+			if (bFoundOrphan)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	namespace Constants
@@ -947,6 +1010,21 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateOverrideVisualization(const IPCGGr
 	if (bOverridesApplied != GetAppliedDataOverrides())
 	{
 		SetAppliedDataOverrides(bOverridesApplied);
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	const bool bHasOverrides = PCGEditorGraphNodeBase::NodeHasDataOverrides(Node, InSourceBeingDebugged);
+	const bool bHasOrphaned = bHasOverrides && PCGEditorGraphNodeBase::NodeHasOrphanedDeltas(Node, InSourceBeingDebugged);
+
+	if (bHasOverrides != GetHasDefinedOverrides())
+	{
+		SetHasDefinedOverrides(bHasOverrides);
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	if (bHasOrphaned != GetHasOrphanedOverrides())
+	{
+		SetHasOrphanedOverrides(bHasOrphaned);
 		ChangeType |= EPCGChangeType::Cosmetic;
 	}
 
