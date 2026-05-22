@@ -578,9 +578,9 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 				if (Settings->Location[0].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.X = Val; }
 				if (Settings->Location[1].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.Y = Val; }
 				if (Settings->Location[2].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.Z = Val; }
-				if (Settings->Rotation[0].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Pitch = Val; }
-				if (Settings->Rotation[1].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Yaw = Val; }
-				if (Settings->Rotation[2].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Roll = Val; }
+				if (Settings->Rotation[0].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Roll  = Val; }
+				if (Settings->Rotation[1].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Pitch = Val; }
+				if (Settings->Rotation[2].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Yaw   = Val; }
 
 				if (!OffsetLocation.IsZero() || !OffsetRotation.IsZero())
 				{
