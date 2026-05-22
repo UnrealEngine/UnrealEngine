@@ -97,7 +97,7 @@ public:
     /**
      * Derive a workspace desc from a source project
      **/
-    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir);
+    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath);
 
 private:
 

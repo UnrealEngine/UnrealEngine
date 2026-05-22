@@ -383,7 +383,7 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
     return ProjectDesc;
 }
 
-SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir)
+SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath)
 {
     SWorkspaceDesc WorkspaceDesc;
 
@@ -403,12 +403,7 @@ SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Proj
                                         ._VersePath = PackageSettings._VersePath});
         }
     }
-    // TODO: (yiliang.siew) Just use `FVersePackagePaths::GetDefaultVerseDigestDir` and move the entirety of that API out of `VerseNative` and into `Core`.
-    if (!DigestsDir.IsEmpty())
-    {
-        WorkspaceDesc._Folders.Add({._Name = "Built-in Digests", ._DirPath = DigestsDir});
-    }
-    
+
     if (ULANG_ENSUREF(ProjectFilePath.IsFilled(), "An invalid project file path was passed when trying to create the workspace descriptor!"))
     {
         WorkspaceDesc._Folders.Add({
