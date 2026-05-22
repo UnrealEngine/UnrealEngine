@@ -140,9 +140,7 @@ public:
 	EMovieSceneRootMotionDestination RootDestination;
 
 	FTransform ActorTransform;
-
-	// Inv(MeshRelToRoot); identity when the mesh is the root component.
-	FTransform RigCompensationTransform;
+	FTransform ComponentToActorTransform;
 
 private:
 
@@ -182,16 +180,18 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 		AnimationToWorld = 1 << 0,
 		/** Convert the root motion from transform origin space to world space (used when there is no transform track in Sequencer) */
 		TransformOriginToWorld = 1 << 1,
-		/** Premultiply by Inv(MeshRelToRoot) so the rendered mesh lands at the authored target regardless of the mesh's offset from the root component */
-		RigCompensation = 1 << 2,
+		/** Convert the root motion from component -> actor space using the inverse component rotation only */
+		ComponentToActorRotation = 1 << 2,
+		/** Compensate for component rotation and translation offsets when applying root motion in world space */
+		WorldSpaceComponentTransformCompensation = 1 << 3,
 		/** Apply RootBaseTransform as an offset around RootOffsetOrigin where Root = Root * RootBaseTransform */
-		RootTransformOffset = 1 << 3,
+		RootTransformOffset = 1 << 4,
 		/** Completely override the root transform with RootTransform */
-		RootTransformOverride = 1 << 4,
+		RootTransformOverride = 1 << 5,
 		/** Pre-apply accumulated offset as starting position */
-		AccumulatedOffset = 1 << 5,
+		AccumulatedOffset = 1 << 6,
 		/** Apply bone-match-derived offset to align a specific bone with the underlying pose */
-		BoneMatchOffset = 1 << 6,
+		BoneMatchOffset = 1 << 7,
 	};
 
 	FAnimNextConvertRootMotionToWorldSpaceTask() = default;
