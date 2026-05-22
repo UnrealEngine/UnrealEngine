@@ -306,12 +306,12 @@ void UPCGManualEditTool::EnableSpawnersOnComponent(UPCGComponent* InComponent)
 	for (UPCGNode* Node : Spawners)
 	{
 		UPCGSettingsInterface* SettingsInterface = Node ? Node->GetSettingsInterface() : nullptr;
-		if (!SettingsInterface || SettingsInterface->bTemporaryManualEditingEnabled)
+		if (!SettingsInterface || SettingsInterface->IsTemporaryManualEditingEnabled())
 		{
 			continue;
 		}
 
-		SettingsInterface->bTemporaryManualEditingEnabled = true;
+		SettingsInterface->SetTemporaryManualEditingEnabled(true);
 		Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
 		EnabledSpawnerNodes.Add(Node);
 	}
@@ -323,12 +323,12 @@ void UPCGManualEditTool::RestoreEnabledSpawners()
 	{
 		UPCGNode* Node = WeakNode.Get();
 		UPCGSettingsInterface* SettingsInterface = Node ? Node->GetSettingsInterface() : nullptr;
-		if (!SettingsInterface || !SettingsInterface->bTemporaryManualEditingEnabled)
+		if (!SettingsInterface || !SettingsInterface->IsTemporaryManualEditingEnabled())
 		{
 			continue;
 		}
 
-		SettingsInterface->bTemporaryManualEditingEnabled = false;
+		SettingsInterface->SetTemporaryManualEditingEnabled(false);
 		Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
 	}
 

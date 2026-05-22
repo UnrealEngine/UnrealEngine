@@ -2862,7 +2862,7 @@ void FPCGEditor::OnEditInViewport()
 		return;
 	}
 
-	if (!SelectedSettingsInterface->bTemporaryManualEditingEnabled)
+	if (!SelectedSettingsInterface->IsTemporaryManualEditingEnabled())
 	{
 		// Only one node can have the temporary viewport editing active at a time
 		for (UEdGraphNode* Node : FocusedEditorGraph->Nodes)
@@ -2870,14 +2870,14 @@ void FPCGEditor::OnEditInViewport()
 			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
 			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
 			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-			if (PCGSettingsInterface && PCGSettingsInterface != SelectedSettingsInterface && PCGSettingsInterface->bTemporaryManualEditingEnabled)
+			if (PCGSettingsInterface && PCGSettingsInterface != SelectedSettingsInterface && PCGSettingsInterface->IsTemporaryManualEditingEnabled())
 			{
-				PCGSettingsInterface->bTemporaryManualEditingEnabled = false;
+				PCGSettingsInterface->SetTemporaryManualEditingEnabled(false);
 				PCGEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
 			}
 		}
 
-		SelectedSettingsInterface->bTemporaryManualEditingEnabled = true;
+		SelectedSettingsInterface->SetTemporaryManualEditingEnabled(true);
 		SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
 
 		NotifyModuleManualEditStateChanged();
@@ -2949,7 +2949,7 @@ void FPCGEditor::OnMarkForViewportEditing()
 		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorMarkForViewportEditingTransactionMessage", "PCG Editor: Mark for Viewport Editing"), nullptr);
 
 		SelectedSettingsInterface->Modify();
-		SelectedSettingsInterface->bMarkedForManualEditing = !SelectedSettingsInterface->bMarkedForManualEditing;
+		SelectedSettingsInterface->SetMarkedForManualEditing(!SelectedSettingsInterface->IsMarkedForManualEditing());
 	}
 
 	SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
@@ -2968,7 +2968,7 @@ ECheckBoxState FPCGEditor::GetMarkForViewportEditingCheckState() const
 	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
 	const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
 
-	if (PCGSettingsInterface && PCGSettingsInterface->bMarkedForManualEditing)
+	if (PCGSettingsInterface && PCGSettingsInterface->IsMarkedForManualEditing())
 	{
 		return ECheckBoxState::Checked;
 	}

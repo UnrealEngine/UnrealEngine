@@ -198,6 +198,20 @@ public:
 	 */
 	UE_API bool SetDebugged(bool bInDebugged);
 
+#if WITH_EDITOR
+	/** Whether this node has manual edit access in the viewport. */
+	bool IsTemporaryManualEditingEnabled() const { return bTemporaryManualEditingEnabled; }
+
+	/** Whether this node is persistently marked for manual editing. */
+	bool IsMarkedForManualEditing() const { return bMarkedForManualEditing; }
+
+	/** Marks the node for a one-shot pass of manual edit in the viewport. */
+	UE_API void SetTemporaryManualEditingEnabled(bool bInEnabled);
+
+	/** Marks the node for permanent access to manual edit in the viewport. */
+	UE_API void SetMarkedForManualEditing(bool bInMarked);
+#endif // WITH_EDITOR
+
 	/** Whether this element can be disabled. */
 	UFUNCTION()
 	virtual bool CanBeDisabled() const { return true; }
@@ -222,14 +236,17 @@ public:
 	bool bDebug = false;
 
 #if WITH_EDITORONLY_DATA
+
+private:
 	/** Set while the user is actively viewport-editing this node. */
-	UPROPERTY(Transient, DuplicateTransient, EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(Transient, DuplicateTransient, meta = (PCGNoHash))
 	bool bTemporaryManualEditingEnabled = false;
 
 	/** Saved to the graph asset so viewport editing markers survive across sessions. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle, PCGNoHash))
+	UPROPERTY(meta = (PCGNoHash))
 	bool bMarkedForManualEditing = false;
 
+public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (ShowOnlyInnerProperties, PCGNoHash))
 	FPCGDebugVisualizationSettings DebugSettings;
 

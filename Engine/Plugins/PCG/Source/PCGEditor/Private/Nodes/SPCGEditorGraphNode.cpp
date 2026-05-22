@@ -553,12 +553,12 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 
 		if (const UPCGSettingsInterface* SettingsInterface = PCGNode->GetSettingsInterface())
 		{
-			if (SettingsInterface->bMarkedForManualEditing)
+			if (SettingsInterface->IsMarkedForManualEditing())
 			{
 				AddOverlayBrush(TEXT("PCG.NodeOverlay.MarkedForEditing"));
 			}
 
-			if (SettingsInterface->bTemporaryManualEditingEnabled)
+			if (SettingsInterface->IsTemporaryManualEditingEnabled())
 			{
 				AddOverlayBrush(TEXT("PCG.NodeOverlay.ManualEditing"));
 			}

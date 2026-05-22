@@ -160,8 +160,8 @@ void SPCGManualEditPanel::RefreshNodeList()
 			return true;
 		}
 
-		const bool bIsMarked = Settings->bMarkedForManualEditing;
-		const bool bIsTemporarilyMarked = Settings->bTemporaryManualEditingEnabled;
+		const bool bIsMarked = Settings->IsMarkedForManualEditing();
+		const bool bIsTemporarilyMarked = Settings->IsTemporaryManualEditingEnabled();
 
 		// Only show nodes that are marked for editing or currently V-key activated
 		if (!bIsMarked && !bIsTemporarilyMarked)
@@ -173,7 +173,7 @@ void SPCGManualEditPanel::RefreshNodeList()
 		Entry->Node = Node;
 		Entry->bIsMarked = bIsMarked;
 		Entry->bIsTemporary = bIsTemporarilyMarked && !bIsMarked;
-		Entry->bIsActive = Settings->bTemporaryManualEditingEnabled;
+		Entry->bIsActive = bIsTemporarilyMarked;
 
 		// Prefix the display name with the containing subgraph name so users can tell apart inner nodes from top-level ones.
 		const UPCGGraph* OuterGraph = Node->GetTypedOuter<UPCGGraph>();
@@ -265,7 +265,7 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 		{
 			if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
 			{
-				Settings->bTemporaryManualEditingEnabled = false;
+				Settings->SetTemporaryManualEditingEnabled(false);
 			}
 
 			return true;
