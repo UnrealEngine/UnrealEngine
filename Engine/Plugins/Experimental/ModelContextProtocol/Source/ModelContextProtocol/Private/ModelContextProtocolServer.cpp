@@ -500,27 +500,13 @@ uint32 FModelContextProtocolServer::GetServerPort() const
 	return ActiveServerPort;
 }
 
-void FModelContextProtocolServer::BroadcastToolsListChanged()
+void FModelContextProtocolServer::ScheduleToolsListChangedBroadcast()
 {
-	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
-	{
-		if (!Session.IsValid() || Session->Status != EModelContextProtocolSessionStatus::Initialized)
-		{
-			continue;
-		}
-
-		for (auto& [RequestId, Context] : Session->ActiveRequests)
-		{
-			if (Context.EventStreamWrite.IsSet())
-			{
-				Context.EventStreamWrite(UE::ModelContextProtocol::Private::CreateJsonRpcNotificationResponse(TEXT("notifications/tools/list_changed")));
-				// Only need to send once per session — all active SSE streams share the same client.
-				break;
-			}
-		}
-	}
-
-	UE_LOGF(LogModelContextProtocol, Log, "Broadcast notifications/tools/list_changed to active sessions");
+	// Defer the actual SSE write until the next Tick. Without this hop, a caller running on the
+	// stack of an in-flight tool handler (e.g. `FLoadToolsetTool::Run` invoking `RegisterToolset`)
+	// would reenter the HTTP connection state machine mid-write and trip the
+	// `AwaitingProcessing == State` assertion in `FHttpConnection::CompleteRead`.
+	bToolsListChangedBroadcastScheduled = true;
 }
 
 bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
@@ -996,6 +982,34 @@ bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServ
 
 void FModelContextProtocolServer::Tick(float DeltaTime)
 {
+	if (bToolsListChangedBroadcastScheduled)
+	{
+		bToolsListChangedBroadcastScheduled = false;
+
+		// Delivery is gated on at least one in-flight `tools/call` per session: this server returns
+		// `BadMethod` on GET (see `ProcessGetRequest`), so there is no persistent server-push channel.
+		// Quiet sessions miss this notification until they initiate the next request and open a new SSE stream.
+		for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
+		{
+			if (!Session.IsValid() || Session->Status != EModelContextProtocolSessionStatus::Initialized)
+			{
+				continue;
+			}
+
+			for (auto& [RequestId, Context] : Session->ActiveRequests)
+			{
+				if (Context.EventStreamWrite.IsSet())
+				{
+					Context.EventStreamWrite(UE::ModelContextProtocol::Private::CreateJsonRpcNotificationResponse(TEXT("notifications/tools/list_changed")));
+					// One write per session: every active SSE stream within a session belongs to the same MCP client.
+					break;
+				}
+			}
+		}
+
+		UE_LOGF(LogModelContextProtocol, Log, "Broadcast notifications/tools/list_changed to active sessions");
+	}
+
 	if (UE::ModelContextProtocol::ProgressIntervalSeconds > 0.0f)
 	{
 		const double NowSeconds = FPlatformTime::Seconds();

@@ -218,7 +218,7 @@ void FModelContextProtocolModule::StartServer(uint32 Port, const FString& UrlPat
 	if (!Server)
 	{
 		Server = MakeUnique<FModelContextProtocolServer>();
-		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::BroadcastToolsListChanged);
+		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::ScheduleToolsListChangedBroadcast);
 	}
 	Server->StartServer(Port, UrlPath);
 }
