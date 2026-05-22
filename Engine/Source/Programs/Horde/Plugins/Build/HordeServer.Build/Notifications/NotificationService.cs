@@ -377,8 +377,14 @@ namespace HordeServer.Notifications
 		}
 
 		/// <summary>
-		/// Enqueues an async task
+		/// Enqueues an async task to run in the background via <see cref="Task.Run(Func{Task})"/>.
 		/// </summary>
+		/// <remarks>
+		/// The captured <c>Activity.Current</c> is typically already disposed by the time the lambda
+		/// runs, so sinks that want a correlated trace should open their own root span at the entry
+		/// point of the handler. The caller's <see cref="CancellationToken"/> is intentionally not
+		/// propagated; the lambda runs with <see cref="CancellationToken.None"/>.
+		/// </remarks>
 		/// <param name="taskFunc">Function to generate an async task</param>
 		void EnqueueTask(Func<CancellationToken, Task> taskFunc)
 		{
@@ -410,9 +416,10 @@ namespace HordeServer.Notifications
 		}
 
 		/// <summary>
-		/// Enqueues an async task
+		/// Fans the same async task out to every registered notification sink via <see cref="EnqueueTask"/>.
 		/// </summary>
-		/// <param name="taskFunc">Function to generate an async task</param>
+		/// <remarks>See <see cref="EnqueueTask"/> for tracing/cancellation implications.</remarks>
+		/// <param name="taskFunc">Function invoked per sink to generate an async task</param>
 		void EnqueueTasks(Func<INotificationSink, CancellationToken, Task> taskFunc)
 		{
 			foreach (INotificationSink sink in _sinks)

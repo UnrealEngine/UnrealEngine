@@ -46,6 +46,7 @@ using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 using HordeServer.RCA;
@@ -259,6 +260,7 @@ namespace HordeServer.Notifications.Sinks
 		readonly BackgroundTask _backgroundTask;
 		readonly IServerInfo _serverInfo;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly IReadOnlyList<ISlackActionHandler> _actionHandlers;
 
@@ -282,7 +284,7 @@ namespace HordeServer.Notifications.Sinks
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, IEnumerable<ISlackActionHandler> actionHandlers, ILogger<SlackNotificationSink> logger)
+		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, IEnumerable<ISlackActionHandler> actionHandlers, Tracer tracer, ILogger<SlackNotificationSink> logger)
 		{
 			_redisService = redisService;
 			_issueService = issueService;
@@ -297,6 +299,7 @@ namespace HordeServer.Notifications.Sinks
 			_backgroundTask = new BackgroundTask(ExecuteAsync);
 			_serverInfo = serverInfo;
 			_buildConfig = buildConfig;
+			_tracer = tracer;
 			_logger = logger;
 			_actionHandlers = actionHandlers.ToList();
 
@@ -871,6 +874,11 @@ namespace HordeServer.Notifications.Sinks
 
 		async Task NotifyIssueUpdatedInternalAsync(BuildConfig buildConfig, int issueId, CancellationToken cancellationToken)
 		{
+			// Root span: work is dispatched via NotificationService.EnqueueTask (Task.Run), so the
+			// originating Activity is detached/disposed by the time we run.
+			using TelemetrySpan tracerSpan = _tracer.StartRootSpan($"{nameof(SlackNotificationSink)}.{nameof(NotifyIssueUpdatedInternalAsync)}");
+			tracerSpan.SetAttribute("horde.issue_id", issueId);
+
 			using IDisposable? scope = _logger.BeginScope("Slack notifications for issue {IssueId}", issueId);
 			_logger.LogInformation("Updating Slack notifications for issue {IssueId}", issueId);
 
