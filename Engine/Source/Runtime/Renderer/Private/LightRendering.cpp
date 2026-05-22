@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LightRendering.h"
+#include "ShadowRendering.h"
 #include "LogRenderer.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
@@ -640,7 +641,7 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 
 	const bool bIsRayTracedLight = ShouldRenderRayTracingShadowsForLight(*View.Family, *LightSceneInfo.Proxy);
 
-	const FVector2D FadeParams = LightSceneInfo.Proxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), !bIsRayTracedLight && LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
+	const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(LightSceneInfo, View.GetFeatureLevel(), !bIsRayTracedLight && LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
 	
 	// use MAD for efficiency in the shader
 	Out.DistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);

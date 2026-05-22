@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "Engine/Level.h"
 #include "Engine/TextureLightProfile.h"
+#include "ShadowDepthCaptureView.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/PlatformFileManager.h"
 #include "Stats/Stats.h"
@@ -3545,6 +3547,42 @@ void FScene::UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightScene
 				UpdateLightInternal_RenderThread(LightSceneProxy, FUpdateLightInvalidateGPUState{});
 			});
 	}
+}
+
+void FScene::SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View)
+{
+	FLightSceneProxy* LightSceneProxy = Light ? Light->SceneProxy : nullptr;
+	if (!LightSceneProxy)
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(SetShadowDepthCaptureView)(
+		[this, LightSceneProxy, View](FRHICommandListBase&)
+		{
+			if (const FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo())
+			{
+				GetExtension<FCSMSceneExtension>().SetCapturedView(LightSceneInfo->Id, View);
+			}
+		});
+}
+
+void FScene::ClearShadowDepthCaptureView(ULightComponent* Light)
+{
+	FLightSceneProxy* LightSceneProxy = Light ? Light->SceneProxy : nullptr;
+	if (!LightSceneProxy)
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(ClearShadowDepthCaptureView)(
+		[this, LightSceneProxy](FRHICommandListBase&)
+		{
+			if (const FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo())
+			{
+				GetExtension<FCSMSceneExtension>().ClearCapturedView(LightSceneInfo->Id);
+			}
+		});
 }
 
 void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)

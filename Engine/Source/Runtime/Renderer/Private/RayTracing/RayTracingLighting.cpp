@@ -9,6 +9,7 @@
 #include "LightFunctionRendering.h"
 #include "LightRendering.h"
 #include "LightSceneProxy.h"
+#include "ShadowRendering.h"
 #include "SceneRendering.h"
 #include "RayTracingMaterialHitShaders.h"
 #include "RayTracingTypes.h"
@@ -415,8 +416,8 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 			LightDataElement.LightColor = FVector3f(LightParameters.Color) * LightParameters.GetLightExposureScale(View.GetLastEyeAdaptationExposure());
 			LightDataElement.Tangent = LightParameters.Tangent;
 
-			// Ray tracing should compute fade parameters ignoring lightmaps
-			const FVector2D FadeParams = Light.LightSceneInfo->Proxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), false, View.MaxShadowCascades);
+			// Ray tracing should compute fade parameters ignoring lightmaps.
+			const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*Light.LightSceneInfo, View.GetFeatureLevel(), false, View.MaxShadowCascades);
 			
 			LightDataElement.SpotAngles = LightParameters.SpotAngles;
 			LightDataElement.DistanceFadeMAD = PackRG16(FadeParams.Y, -FadeParams.X * FadeParams.Y);
