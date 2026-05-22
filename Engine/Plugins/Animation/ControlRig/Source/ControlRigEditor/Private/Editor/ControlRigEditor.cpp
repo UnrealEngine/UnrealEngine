@@ -3394,7 +3394,15 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
 	FControlRigAssetInterfacePtr Blueprint = GetControlRigAssetInterface();
 	// For backwards compatibility, we cannot assume the runtime asset interface is a IControlRigRuntimeAssetInterface (older assets created URigVMBlueprintGeneratedClass instead 
 	// of UControlRigBlueprintGeneratedClass)
-	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Blueprint->GetRuntimeAssetInterface().GetObject())
+	TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Blueprint->GetRuntimeAssetInterface().GetObject();
+	if (!RuntimeAsset)
+	{
+		if (UControlRigBlueprint* CRBP = Cast<UControlRigBlueprint>(Blueprint.GetObject()))
+		{
+			RuntimeAsset = CRBP->GetRigVMBlueprintGeneratedClass();
+		}
+	}
+	if (RuntimeAsset)
 	{
 		UControlRigSkeletalMeshComponent* EditorSkelComp = Cast<UControlRigSkeletalMeshComponent>(GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent());
 		UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(EditorSkelComp->GetAnimInstance());
