@@ -58,7 +58,9 @@ namespace UE::USDPregenInterchangeEditor::Private
 			return false;
 		}
 
-		OutSelectedFile = OpenedFiles[0];
+		// IDesktopPlatform::OpenFileDialog on Windows produces a path relative to
+		// FPlatformProcess::BaseDir() when the selected file is on the same drive		
+		OutSelectedFile = FPaths::ConvertRelativePathToFull(OpenedFiles[0]);
 		LastDirectory = FPaths::GetPath(OutSelectedFile);
 		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_IMPORT, LastDirectory);
 		return true;
