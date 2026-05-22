@@ -243,7 +243,8 @@ namespace uba
 			while (activeClient->IsConnected())
 			{
 				Sleep(500);
-				activeClient->SendKeepAlive();
+				if (!activeClient->SendKeepAlive())
+					break;
 			}
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Disconnected..."));
 
