@@ -267,6 +267,7 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
 #include "Materials/MaterialExpressionBindlessSwitch.h"
@@ -6031,6 +6032,12 @@ void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
 	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+}
+
+void UMaterialExpressionTemporalResponsivenessOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
+	Em.SetCustomOutputs(TEXTVIEW("TemporalResponsivenessOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
