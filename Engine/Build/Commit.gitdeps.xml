@@ -89628,8 +89628,6 @@
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/BaseMaterials/SVBRDF_Alpha.uasset" Hash="e9fac395bed3fff992ab8be7e76cf1bcc8663d6c" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/BaseMaterials/SVBRDF_Alpha_POM.uasset" Hash="419352d4602c5f2e2803136773d640b7ff236bd8" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/BaseMaterials/SVBRDF_POM.uasset" Hash="fe95a9362d98224284168f41adfba967edc07547" />
-    <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/AnisotropyComponent.uasset" Hash="78affc3b5bacbad724fb08a79eba71784836428f" />
-    <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/InvertMultipleScatteringGGX.uasset" Hash="d7aee25b858598d3b0758f36b8e5ba1a9fb0ca3a" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_AnisotropyComponent.uasset" Hash="84c607b54bc0c741bf17b643276dabd1bc9e52e0" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_AnisotropyTangent.uasset" Hash="042aebb64267aaa1502f1a6df0c2c5ff4e551531" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_AxFMakeCoordinatesTP.uasset" Hash="48b8bd3ef4611aff884bbdf530572d863a194075" />
@@ -89660,7 +89658,6 @@
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_ViewTaceLength_TP.uasset" Hash="5ce2cc8778f6150202ee771b78b1dc24bbd98664" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_ViewTraceLength_TC.uasset" Hash="3af953f05f729b69fc378ce2f9e09bca4ad5ce9e" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/MF_smin.uasset" Hash="75ad5129aed95c40abfe5eaf1b524119dcde8ce4" />
-    <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/MaterialFunctions/SheenRoughnessComponent.uasset" Hash="568f6809c0cc4763c6dc75fd63b7a83f5ec73510" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/Meshes/SM_MatPreviewMesh_01.uasset" Hash="3d3bc66fe44dd599ff492a5001d08c92d706828a" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Assets/Content/Textures/GGX_ReflectionEnergy.uasset" Hash="2d5c17e4dae15124f8b5b13c46bef000b69bf1e6" />
     <File Name="Engine/Plugins/Experimental/InterchangeAxF/Runtime/Content/AxFInterchangePipeline.uasset" Hash="dc2d5428041d3839a1dcb74831ad7a16f80e1fc8" />
@@ -164433,7 +164430,6 @@
     <Blob Hash="568cdabbe80db9b7c63943148637be5196527614" Size="795" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="1726021" />
     <Blob Hash="568d883ca3c843cb9c1f91868fdd0cb0677a6e66" Size="12009" PackHash="bf0552e36ee49fb61044ea50c02ac8a050155da2" PackOffset="1311353" />
     <Blob Hash="568ec76025bcfbd7a5587755353b3e41dfa10f05" Size="390" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="531123" />
-    <Blob Hash="568f6809c0cc4763c6dc75fd63b7a83f5ec73510" Size="1473" PackHash="aca28d374c6720db462e21683e9dfbb059873d03" PackOffset="2005729" />
     <Blob Hash="568fa05316eaa565ff8617ab377582a213774c1c" Size="9286" PackHash="cbba739f09008d3496f8b88c66e642b22ff69067" PackOffset="2061660" />
     <Blob Hash="568fef8751a078f192e6ddd42aadbadcdca74f2f" Size="166152" PackHash="8e4c810923b6927edb96b9be4689fdfe5606d22b" PackOffset="454680" />
     <Blob Hash="569029a6cc56934a5645fd51f5fb236aceb6db65" Size="57561179" PackHash="6b41181ad070af72e88e9787d6a172db267af703" PackOffset="8" />
@@ -176140,7 +176136,6 @@
     <Blob Hash="78af6bf711360627af950b36690dd5acbbc2dca5" Size="1107" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="77016" />
     <Blob Hash="78af6e84b7dd56ceed551580d6634ff40d0b9aca" Size="2843" PackHash="02e5cbee35a51c65406b9f4a4318818398a008d2" PackOffset="769121" />
     <Blob Hash="78afdea2b59fa7ca96acd28862037946602c6a48" Size="592" PackHash="cad61347c358061da5305274c2933f0a24826359" PackOffset="744051" />
-    <Blob Hash="78affc3b5bacbad724fb08a79eba71784836428f" Size="1473" PackHash="aca28d374c6720db462e21683e9dfbb059873d03" PackOffset="1398801" />
     <Blob Hash="78b073347eab3eb1a14e12e2a3ca05a5c80115d0" Size="337" PackHash="7c44d736fcfff0e380e0a428174cdb6cccea7f56" PackOffset="2095589" />
     <Blob Hash="78b0f8b74ccf229a7b3dcb7bf75e46d9c2ff085a" Size="1054" PackHash="7467a8c6436b8fe85d7e9b8d55c4d76dcfa8ef86" PackOffset="29000" />
     <Blob Hash="78b18e44216848442d1f3960cbd9526fe19cf0a0" Size="34838" PackHash="3586faec0cc4ca97b3e6ed2e62626ca56e3a1510" PackOffset="8" />
@@ -209025,7 +209020,6 @@
     <Blob Hash="d7ae2a5edc32c7d7089b0e1b8200f796365c2ebc" Size="7333" PackHash="1a78376cac1ee6e49c2e9ed8547d868ee9d6d7e7" PackOffset="161770" />
     <Blob Hash="d7ae5b6d722d51fb0eef0742c663dc747b6ef8b0" Size="152" PackHash="506608b8a3d46b14cc711cc425db8fd2a300aa6f" PackOffset="495085" />
     <Blob Hash="d7ae92ffa9b724867bfcc855f61d9ec1c64354c3" Size="33544" PackHash="d92d74f4dda5db80d9e770b008507b1a0c36c475" PackOffset="466216" />
-    <Blob Hash="d7aee25b858598d3b0758f36b8e5ba1a9fb0ca3a" Size="1545" PackHash="a80ed0bf24d1370bb1402b7344b8d7b49d994f11" PackOffset="667253" />
     <Blob Hash="d7af7266c92c1e144d3ec856f2ab521571906be0" Size="1291" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1427792" />
     <Blob Hash="d7afa14ad953e466803c9d0ffdc4254b2651dc40" Size="550" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1662104" />
     <Blob Hash="d7afbc7183d460b406ab12effeff42be89b69d8c" Size="2469995" PackHash="f3782139e346ab2a9c25d166a55eebba59647f00" PackOffset="8" />
