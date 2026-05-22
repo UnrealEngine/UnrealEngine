@@ -33,8 +33,7 @@ class UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
 		float StartingPosition = 0.f,
 		FName StartingSection = NAME_None,
 		bool bShouldStopAllMontages = true,
-		float BlendOutOverride = -1.f,
-		EMoveMixMode MixMode = EMoveMixMode::OverrideAll);
+		float BlendOutOverride = -1.f);
 
 public:
 	//~ Begin UObject Interface

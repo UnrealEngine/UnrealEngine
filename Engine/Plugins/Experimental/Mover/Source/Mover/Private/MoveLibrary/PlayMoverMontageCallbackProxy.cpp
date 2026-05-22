@@ -27,8 +27,7 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	float StartingPosition,
 	FName StartingSection,
 	bool bShouldStopAllMontages,
-	float BlendOutOverride,
-	EMoveMixMode MixMode)
+	float BlendOutOverride)
 {
 	USkeletalMeshComponent* SkelMeshComp = nullptr; 
 	
@@ -44,7 +43,7 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride, MixMode);
+	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride, EMoveMixMode::OverrideAll);
 
 	return Proxy;
 }

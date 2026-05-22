@@ -681,6 +681,14 @@ namespace UE::ChaosMover
 						MoveStep.PreferredMode = NAME_None;
 					}
 
+					// Some modes may handle vertical movement themselves (e.g. falling) during anim root motion
+					if (MoveStep.MixMode == EMoveMixMode::OverrideAll
+						&& ActiveMove->HasGameplayTag(Mover_AnimRootMotion, /*exact?*/false) 
+						&& GetLastKnownGameplayTags().HasTag(Mover_SkipVerticalAnimRootMotion))
+					{
+						MoveStep.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
+					}
+
 					bHasLayeredMoveContributions = true;
 					MovementMixer->MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
 				}
