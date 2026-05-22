@@ -1056,7 +1056,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 					}
 				}
 
-				AppendProperty(Property, PropertyNameStack.FindChecked(PropertyNames[Index].GetContainerName()));
+				AppendProperty(Property, PropertyNameStack.FindChecked(PropertyNames[Index]));
 			}
 		}
 		else
