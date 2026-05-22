@@ -3,6 +3,7 @@
 #include "MuCO/CustomizableObjectInstance.h"
 
 #include "Algo/Find.h"
+#include "Algo/Transform.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
@@ -103,6 +104,16 @@ UTexture2D* CreateTexture(const FName& TextureName)
 void UCustomizableInstancePrivate::InvalidateGeneratedData()
 {
 	SkeletalMeshStatus = ESkeletalMeshStatus::NotGenerated;
+
+#if WITH_EDITOR
+	if (const ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+	{
+		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& SkeletalMeshEntry : SkeletalMeshes)
+		{
+			EditorModule->EvictSkeletalMeshThumbnailScene(SkeletalMeshEntry.Value);
+		}
+	}
+#endif
 
 	SkeletalMeshes.Empty();
 	Materials.Empty();
@@ -1614,7 +1625,7 @@ void SetMeshUVChannelDensity(FMeshUVChannelInfo& UVChannelInfo, float Density = 
 bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomizableObjectInstance* Instance, const TSharedRef<FUpdateContextPrivate>& Context)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0)
-	
+
 	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
 	if (!CustomizableObject)
@@ -1628,7 +1639,33 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	SkeletalMeshes.Reset();
-	
+
+#if WITH_EDITOR
+	// TODO: This is a workaround to prevent the SkeletalMesh thumbnail renderer scene cache to consumer vasts amounts of
+	// video memory address space when generating a lot of transient SkeletalMesh with different path name.
+	// The SkeletalMesh thumbnail scene cache evict policy should be revisited, once this is done, this workaround can 
+	// be removed alongside the custom thumbnail render that allows external eviction. 
+	ON_SCOPE_EXIT
+	{
+		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+		{
+			TArray<TObjectPtr<USkeletalMesh>, TInlineAllocator<32>> CurrentSkeletalMeshes;
+			Algo::Transform(SkeletalMeshes, CurrentSkeletalMeshes, &TPair<FName, TObjectPtr<USkeletalMesh>>::Value);
+
+			for (const TPair<FName, TObjectPtr<USkeletalMesh>>& OldSkeletalMeshEntry : OldSkeletalMeshes)
+			{
+				const int32 FoundIndex = CurrentSkeletalMeshes.Find(OldSkeletalMeshEntry.Value);
+
+				// Evict thumbnail scenes for not reused SkeletalMeshes.
+				if (FoundIndex == INDEX_NONE)
+				{
+					EditorModule->EvictSkeletalMeshThumbnailScene(OldSkeletalMeshEntry.Value);
+				}
+			}
+		}
+	};
+#endif
+
 	const int32 NumComponents = Context->InstanceUpdateData.Components.Num();
 	
 	Context->MeshChangedPerInstanceComponent.Init(false, NumComponents);
