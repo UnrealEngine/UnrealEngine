@@ -306,6 +306,27 @@ struct FTestConstSharedFragment_Instanced : public FMassConstSharedFragment
 	FInstancedStruct Instance;
 };
 
+/** Empty payload struct used by FTestSharedFragment_TypedInstanced below. Mirrors the licensee
+ *  reproducer (an empty USTRUCT used as the BaseStructT of a TInstancedStruct<>). */
+USTRUCT()
+struct FTestStruct_Empty
+{
+	GENERATED_BODY()
+};
+
+/** (Non-const) shared fragment wrapping a TInstancedStruct<> member. Used to reproduce a
+ *  licensee-reported crash in StructuredArchive.cpp ("Cannot change scope until having written
+ *  a value to the current slot") triggered by GetOrCreateSharedFragment when the shared fragment
+ *  contains a TInstancedStruct<> property whose payload type has been initialized. */
+USTRUCT()
+struct FTestSharedFragment_TypedInstanced : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TInstancedStruct<FTestStruct_Empty> Struct;
+};
+
 USTRUCT()
 struct FTestSharedFragment_Float : public FMassSharedFragment
 {
