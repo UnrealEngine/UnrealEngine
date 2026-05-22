@@ -8,6 +8,7 @@
 #include "Containers/Set.h"
 #include "Hash/Blake3.h"
 #include "Implementations/SemanticSearchImplementationUtils.h"
+#include "SemanticSearchModule.h"
 #include "Templates/SharedPointer.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -431,6 +432,18 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::DeserializeCodebook(TConstArrayView<u
 
 	const int32 LoadedM = static_cast<int32>(PQ->M);
 	const int32 LoadedNBits = static_cast<int32>(PQ->nbits);
+
+	// Defend against partially-written or version-mismatched codebooks where M is zero, negative
+	// (from uint64→int32 truncation of a junk value), or doesn't cleanly divide the dimension.
+	// A freshly-trained PQ enforces d % M == 0 and M >= 1, but read_index never re-validates.
+	if (LoadedM <= 0 || ExpectedDimension % LoadedM != 0)
+	{
+		UE_LOGF(LogSemanticSearch, Warning,
+			"PQ codebook rejected: invalid M=%d for dimension=%d (corrupt or version-mismatched)",
+			LoadedM, ExpectedDimension);
+		delete PQ;
+		return nullptr;
+	}
 	const int32 LoadedSubvectorSize = ExpectedDimension / LoadedM;
 
 	faiss::IndexPQ* PQIndex = new faiss::IndexPQ(ExpectedDimension, LoadedM, LoadedNBits);
@@ -460,6 +473,18 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::Deserialize(TConstArrayView<uint8> Da
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IDMapIndex->index);
 	const int32 LoadedM = static_cast<int32>(PQIndex->pq.M);
 	const int32 LoadedNBits = static_cast<int32>(PQIndex->pq.nbits);
+
+	// Same defense as DeserializeCodebook — catches files where the wrapper byte says PQ but the
+	// inner faiss index is actually a different type (e.g., IndexFlat saved with a PQ label),
+	// which makes the static_cast above UB and reads garbage from PQIndex->pq.M.
+	if (LoadedM <= 0 || ExpectedDimension % LoadedM != 0)
+	{
+		UE_LOGF(LogSemanticSearch, Warning,
+			"PQ index rejected: invalid M=%d for dimension=%d (likely a mis-labeled or corrupt file)",
+			LoadedM, ExpectedDimension);
+		delete LoadedIndex;
+		return nullptr;
+	}
 	const int32 LoadedSubvectorSize = ExpectedDimension / LoadedM;
 
 	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedSubvectorSize, LoadedNBits, IDMapIndex));

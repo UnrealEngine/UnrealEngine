@@ -1636,13 +1636,21 @@ TArray64<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoH
 	bool bWriteInitialized = bInitialized.load(std::memory_order_relaxed);
 	Ar << bWriteInitialized;
 
-	// Vector index type + codebook hash
+	// Vector index type + codebook hash.
+	// IMPORTANT: derive the type byte from the *actual* VectorIndex, not from Settings->IndexType.
+	// Settings is a UI/preference value and can drift from the live VectorIndex (e.g., if a switch
+	// is mid-flight or a previous version of this code wrote the wrong byte). Writing a label that
+	// doesn't match the faiss payload produces files that crash the typed deserializers.
 	const bool bInit = bInitialized.load(std::memory_order_relaxed);
 	{
-		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-		uint8 IndexType = (bInit && VectorIndex && Settings)
-			? static_cast<uint8>(Settings->IndexType)
-			: static_cast<uint8>(ESemanticSearchIndexType::Flat);
+		ESemanticSearchIndexType ActualType = ESemanticSearchIndexType::Flat;
+		if (bInit && VectorIndex && VectorIndex->SupportsQuantization())
+		{
+			// PQ is the only quantized type today; if more get added (IVF, etc.) replace this with
+			// a typed accessor on IVectorIndex.
+			ActualType = ESemanticSearchIndexType::PQ;
+		}
+		uint8 IndexType = static_cast<uint8>(ActualType);
 		Ar << IndexType;
 
 		FIoHash CodebookHash;

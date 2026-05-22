@@ -944,7 +944,6 @@ void FSemanticSearchModule::OnFilesLoaded()
 	if (Settings && Settings->ShouldAutoIndexCachedOnStartup())
 	{
 		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->ShouldAutoIndexUncachedOnStartup());
-		IndexAllAssets(/*bForceBuild=*/false);
 		if (Settings->IndexType == ESemanticSearchIndexType::Flat)
 		{
 			SwitchToQuantizedIndex(
@@ -953,6 +952,10 @@ void FSemanticSearchModule::OnFilesLoaded()
 				/*bFailIfNoCodebook=*/true,
 				/*bForceBuild=*/false
 			);
+		}
+		else
+		{
+			IndexAllAssets(/*bForceBuild=*/false);
 		}
 	}
 }
