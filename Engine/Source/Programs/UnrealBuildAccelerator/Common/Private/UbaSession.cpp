@@ -1610,6 +1610,8 @@ namespace uba
 
 		delete &m_processMessageThreads;
 
+		while (m_dirTableSnapshotInProgress)
+			Sleep(1);
 		ReleaseDirTableSnapshot(m_dirTableSnapshot);
 
 		m_fileMappingGcThread.Wait();
@@ -4001,13 +4003,11 @@ namespace uba
 
 		auto snapshot = new DirTableSnapshot;
 
-		u64 startTime = GetTime();
 		if (!CreateDirectoryTableSnapshot(*snapshot, DirTableSnapshotMaxSize, prevSnapshot, prevSnapshotSize, mainMem, mainSize, overlayMem, overlaySize, TC("DirTableSnapshot"), m_logger))
 		{
 			delete snapshot;
 			return false;
 		}
-		m_logger.Info(TC("CREATED SNAPSHOT WITH SIZE %u from dirtable size %u in %s"), snapshot->mappedSize, currSize, TimeToText(GetTime() - startTime).str);
 
 		snapshot->refCount = 1;
 		auto oldSnapshot = m_dirTableSnapshot;
