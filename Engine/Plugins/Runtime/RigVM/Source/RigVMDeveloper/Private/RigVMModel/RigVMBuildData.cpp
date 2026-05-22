@@ -256,6 +256,10 @@ void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 {
 	URigVMBuildData* BuildData = URigVMBuildData::Get();
 
+	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+
 	// It's faster to check for a key directly then trying to get the class
 	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(FunctionReferenceNodeDataName);
 
@@ -300,6 +304,10 @@ void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 void URigVMBuildData::RegisterPublicFunctionsFromAsset(const FAssetData& InAssetData)
 {
 	URigVMBuildData* BuildData = URigVMBuildData::Get();
+
+	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
 
 	// It's faster to check for a key directly then trying to get the class
 	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(PublicFunctionsPropertyName);
