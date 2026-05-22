@@ -421,7 +421,7 @@ public class RemoteFileManager implements Runnable
 		}
 	}
 
-	// Whitelist check: returns true iff `resolvedPath` is inside one of the directory
+	// Allowlist check: returns true iff `resolvedPath` is inside one of the directory
 	// substitutions registered in `replacements` (^ext/, ^int/, ^obb/, etc.).
 	//
 	// N1 note (intentionally not enforced everywhere): isAllowedPath is called by
@@ -471,10 +471,10 @@ public class RemoteFileManager implements Runnable
 				if (!normalized.startsWith(value.endsWith("/") ? value : value + "/") && !normalized.equals(value.endsWith("/") ? value.substring(0, value.length() - 1) : value))
 				{
 					// SECURITY: previously returned `value` (the base directory itself) as a
-					// "safe fallback". That was actively unsafe — `value` IS in the whitelist, so
+					// "safe fallback". That was actively unsafe `value` IS in the allowlist, so
 					// a subsequent CommandDirDeleteRecurse or CommandFileDelete on this fallback
 					// would PASS isAllowedPath() and wipe the entire allowed subtree. The fix
-					// returns a sentinel that is guaranteed NOT whitelisted (no whitelist entry
+					// returns a sentinel that is guaranteed NOT allowlisted (no allowlist entry
 					// can be a prefix of "/dev/null/...") and not a real on-device path, so any
 					// downstream Files.* call fails cleanly without touching real data.
 					// Upgraded from Log.d to Log.w because this is a security-relevant rejection
