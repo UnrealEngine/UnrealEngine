@@ -404,19 +404,31 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngine()
 
 void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 {
-	bPhysicsEngineNeedsUpdating = false;
 	UPhysicsAsset* PhysAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if(PhysAsset && SkeletalMeshComponent->GetSkeletalMeshAsset())
 	{
+		// Note we use GetEditableComponentSpaceTransforms because we need to update target actors
+		// in the midst of the various anim ticks, before buffers are flipped (which happens in the
+		// skeletal mesh component's post-physics tick)
+		const TArray<FTransform>& SpaceBases = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
+		if (SpaceBases.IsEmpty())
+		{
+			// See the matching early-out in UpdateTargetActors for the full explanation. IIf
+			// physics blending is toggled on mid-tick, this can end up running while the editable
+			// component-space transforms have been temporarily moved onto a parallel anim
+			// evaluation task, leaving SpaceBases empty. If this has happened, early-out and retry
+			// next tick - bPhysicsEngineNeedsUpdating stays set so we come back here.
+			return;
+		}
+
+		bPhysicsEngineNeedsUpdating = false;
+
 		//TODO: This is hacky and assumes constraints can only be added and not removed. True for now, but bad in general!
 		const int32 NumData = DriveData.Num();
 		const int32 NumInstances = RuntimeInstanceData.Num();
-		
+
 		RuntimeInstanceData.AddZeroed(NumData - NumInstances);
 
-		// Note we use GetEditableComponentSpaceTransforms because we need to update target actors in the midst of the 
-		// various anim ticks, before buffers are flipped (which happens in the skel mesh component's post-physics tick)
-		const TArray<FTransform>& SpaceBases = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
 		const FReferenceSkeleton& RefSkeleton = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton();
 
 		FPhysicsCommand::ExecuteWrite(SkeletalMeshComponent, [&]()
@@ -483,6 +495,12 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 				}
 			}
 		});
+	}
+	else
+	{
+		// No usable physics/mesh asset - there's nothing we can do, so clear the flag rather
+		// than busy-retrying every tick. UpdatePhysicsEngine() will set it again when state changes.
+		bPhysicsEngineNeedsUpdating = false;
 	}
 }
 
