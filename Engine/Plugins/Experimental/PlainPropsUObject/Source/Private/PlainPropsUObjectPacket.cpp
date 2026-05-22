@@ -17,6 +17,13 @@ const UStruct*	SkipEmptyBases(const UStruct*);
 
 
 ////////////////////////////////////////////////////////////////////////////////
+enum EPlainPropsMarker : uint32
+{
+	Open	= 0x524d524d,
+	Close	= 0x726d726d,
+};
+
+////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateUObjectPacket);
@@ -68,6 +75,41 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 	}
 
 	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
+{
+	FMemoryView View(Packet.GetData(), Packet.Num());
+
+	uint32 Markers[] = { EPlainPropsMarker::Open, EPlainPropsMarker::Close };
+	uint32 BlobSize = uint32(View.GetSize());
+	void* WriteOnlyPtr = (void*)(View.GetData());
+
+	Archive << Markers[0];
+	Archive << BlobSize;
+	Archive.Serialize(WriteOnlyPtr, BlobSize);
+	Archive << Markers[1];
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket ReadUObjectPacket(FArchive& Archive)
+{
+	uint32 Marker, Size;
+
+	Archive << Marker;
+	check(Marker == EPlainPropsMarker::Open);
+
+	Archive << Size;
+
+	FUObjectPacket Data;
+	Data.SetNumUninitialized(Size);
+	Archive.Serialize(Data.GetData(), Size);
+
+	Archive << Marker;
+	check(Marker == EPlainPropsMarker::Close);
+
+	return FUObjectPacket(MoveTemp(Data));
 }
 
 } // namespace PlainProps::UE

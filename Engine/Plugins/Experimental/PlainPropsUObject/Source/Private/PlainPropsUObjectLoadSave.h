@@ -29,6 +29,8 @@ inline constexpr uint32 Magics[] = {
 ////////////////////////////////////////////////////////////////////////////////
 using FUObjectPacket = TArray64<uint8>;
 FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts=nullptr);
+void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
+FUObjectPacket	ReadUObjectPacket(FArchive&);
 
 
 

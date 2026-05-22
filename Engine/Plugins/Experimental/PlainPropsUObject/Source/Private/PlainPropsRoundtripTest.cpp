@@ -2189,10 +2189,6 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 
 	check(Package);
 
-#if PP_WITH_ENGINE_HOOKS
-	FScopeSaveTestPackage SaveScope;
-#endif
-
 	// We need a valid path to be set on the package for when we load it back.
 	SetLoadedPath(Package, Filename);
 
@@ -2248,6 +2244,23 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 	}
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {Num} packages...", Packages.Num());
+
+#if PP_WITH_ENGINE_HOOKS
+	{
+		static auto SaveThunk = [] (const FLinkerSave& Linker)
+		{
+			FUObjectPacket Packet = CreateUObjectPacket(Linker);
+			WriteUObjectPacket(*(Linker.Saver), Packet);
+		};
+
+		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
+		SavePackageSettings.ExternalWriteExportsFunc = SaveThunk;
+	}
+	ON_SCOPE_EXIT {
+		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
+		SavePackageSettings.ExternalWriteExportsFunc = nullptr;
+	};
+#endif
 
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Standalone;
