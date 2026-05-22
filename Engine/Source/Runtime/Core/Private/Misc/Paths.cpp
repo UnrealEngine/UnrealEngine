@@ -21,6 +21,7 @@
 #include "Misc/PathViewsPrivate.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/PathViews.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
 #include "UObject/NameTypes.h"
@@ -39,7 +40,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPaths, Log, All);
 
 struct FPaths::FStaticData
 {
-	FCriticalSection GameProjectFilePathLock;
+	FTransactionallySafeCriticalSection GameProjectFilePathLock;
 	FString          GameProjectFilePath;
 
 	FString         UserDirArg;
@@ -896,21 +897,21 @@ FString FPaths::FeaturePackDir()
 bool FPaths::IsProjectFilePathSet()
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	return !StaticData.GameProjectFilePath.IsEmpty();
 }
 
 FString FPaths::GetProjectFilePath()
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	return StaticData.GameProjectFilePath;
 }
 
 void FPaths::SetProjectFilePath( const FString& NewGameProjectFilePath )
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	StaticData.GameProjectFilePath = NewGameProjectFilePath;
 	FPaths::NormalizeFilename(StaticData.GameProjectFilePath);
 }

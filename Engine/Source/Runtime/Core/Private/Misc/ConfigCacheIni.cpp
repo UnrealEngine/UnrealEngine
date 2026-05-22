@@ -39,6 +39,7 @@
 #include "Async/UniqueLock.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
+#include "AutoRTFM.h"
 #include <limits>
 
 // if set to 1, this will make sure FConfigCacheIni::GetString (and friends) is thread safe from dynamic layer loading, and SafeReload
@@ -139,26 +140,39 @@ struct FConfigLogContextScope
 
 	FConfigLogContextScope(const TCHAR* InAction, const TCHAR* InSection, const TCHAR* InKey)
 	{
-		PrevLogContext = ConfigLogContext;
-
-		// Only set the outer pointer if this isn't the first scope
-		if (ConfigLogContext.ContextDepth > 0)
+		UE_AUTORTFM_OPEN
 		{
-			ConfigLogContext.OuterContext = &PrevLogContext;
-		}
+			PrevLogContext = ConfigLogContext;
 
-		ConfigLogContext.ContextDepth++;
-		ConfigLogContext.Action = InAction;
-		ConfigLogContext.Section = InSection;
-		ConfigLogContext.Key = InKey;
+			// Only set the outer pointer if this isn't the first scope
+			if (ConfigLogContext.ContextDepth > 0)
+			{
+				ConfigLogContext.OuterContext = &PrevLogContext;
+			}
+
+			ConfigLogContext.ContextDepth++;
+			ConfigLogContext.Action = InAction;
+			ConfigLogContext.Section = InSection;
+			ConfigLogContext.Key = InKey;
+		};
+
+		AutoRTFM::PushOnAbortHandler(this, [PrevLogContext = PrevLogContext]
+		{
+			ConfigLogContext = PrevLogContext;
+		});
 	}
 
 	~FConfigLogContextScope()
 	{
-		// Verify OuterContext pointer was not modified
-		check((ConfigLogContext.OuterContext == nullptr) || (ConfigLogContext.OuterContext == &PrevLogContext));
+		UE_AUTORTFM_OPEN
+		{
+			// Verify OuterContext pointer was not modified
+			check((ConfigLogContext.OuterContext == nullptr) || (ConfigLogContext.OuterContext == &PrevLogContext));
 
-		ConfigLogContext = PrevLogContext;
+			ConfigLogContext = PrevLogContext;
+		};
+		
+		AutoRTFM::PopOnAbortHandler(this);
 	}
 };
 

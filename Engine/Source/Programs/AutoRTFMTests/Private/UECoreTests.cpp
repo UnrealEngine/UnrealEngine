@@ -22,6 +22,7 @@
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Memory/VirtualStackAllocator.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ArchiveObjectCrc32.h"
@@ -2595,5 +2596,51 @@ TEST_CASE("UECore.LowLevelMemTracker.Scopes")
 			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
 			RequireEndSize(0);
 		}
+	}
+}
+
+TEST_CASE("UECore.ConfigCacheIni")
+{
+	SECTION("GetString In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+		});
+	}
+
+	SECTION("GetString In Open In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+
+			AutoRTFM::Open([&]
+			{
+				FString CutdownPathsFromOpen;
+				REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPathsFromOpen, GEngineIni));
+
+				REQUIRE(CutdownPaths == CutdownPathsFromOpen);
+			});
+		});
+	}
+
+	SECTION("Abort In TSOnConfigValueRead")
+	{
+		FDelegateHandle Handle = FCoreDelegates::TSOnConfigValueRead().AddLambda([] AUTORTFM_ENABLE (const TCHAR*, const TCHAR*, const TCHAR*) { AutoRTFM::AbortTransaction(); });
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString CutdownPaths;
+			REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
+		});
+
+		FCoreDelegates::TSOnConfigValueRead().Remove(Handle);
+
+		// Just check afterwards that the config system is still reachable like we expect.
+		FString CutdownPaths;
+		REQUIRE(GConfig->GetString(TEXT("Core.System"), TEXT("CutdownPaths"), CutdownPaths, GEngineIni));
 	}
 }
