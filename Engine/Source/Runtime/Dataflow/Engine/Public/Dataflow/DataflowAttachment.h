@@ -26,6 +26,8 @@ class UDataflowAttachment : public UAssetUserData, public IDataflowContentOwner,
 
 public:
 
+	UE_API UDataflowAttachment();
+
 	// IDataflowContentOwner
 	void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override PURE_VIRTUAL( UDataflowAttachment::WriteDataflowContent, );
 	void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override PURE_VIRTUAL( UDataflowAttachment::ReadDataflowContent, );
