@@ -731,6 +731,17 @@ TSharedPtr<SWidget> FAnimationMixerTrackEditor::BuildOutlinerColumnWidget(const 
 		return SNullWidget::NullWidget;
 	}
 
+	// The mixer track row aggregates many heterogeneous channels (layer weights, transition
+	// blend channels, root motion offsets, etc.) that the generic key path cannot represent
+	// faithfully. Suppress the key columns at this level; layers and sections still expose them.
+	if (ColumnName == FCommonOutlinerNames::KeyFrame || ColumnName == FCommonOutlinerNames::Nav)
+	{
+		if (TViewModelPtr<FAnimationMixerTrackModel> TrackModel = Params.ViewModel.ImplicitCast())
+		{
+			return nullptr;
+		}
+	}
+
 	if (ColumnName == FCommonOutlinerNames::Add)
 	{
 		// Don't show '+' button on layers with child tracks
