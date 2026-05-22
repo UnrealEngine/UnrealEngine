@@ -517,8 +517,7 @@ void FMetaHumanCharacterBuildSpec::Define()
 
 				TestTrue(TEXT("DuplicateDepedenciesToNewRoot succeeds (replacement path)"), bSuccess);
 				TestTrue(TEXT("Parent dependency duplicated"), DuplicatedDependencies.Contains(SourceParentMat));
-				TestTrue(TEXT("Unnamed runtime MI IS marked garbage by deferred cascade"),
-					RuntimeMI->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+				// The RuntimeMI has been GC'ed at this point
 
 				UE::MetaHuman::SetObjectsForGC(SourceParentPkg);
 				UE::MetaHuman::SetObjectsForGC(TargetParentPkg);

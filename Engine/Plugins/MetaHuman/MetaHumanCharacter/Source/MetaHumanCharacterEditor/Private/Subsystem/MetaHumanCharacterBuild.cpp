@@ -39,6 +39,7 @@
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SkeletalMeshTypes.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -70,6 +71,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "RenderingThread.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
@@ -1116,26 +1119,6 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 			if (UMaterialInterface* ParentMI = Cast<UMaterialInterface>(FoundObject))
 			{
 				MaterialParentsForChildCleanup.AddUnique(ParentMI);
-
-				// UE-23902: null stale UTexture refs on the material's expressions, then let FMaterialUpdateContext
-				// flush the render thread and recache uniform expressions with the cleaned refs on scope exit.
-				if (UMaterial* ParentMat = Cast<UMaterial>(ParentMI))
-				{
-					FMaterialUpdateContext UpdateContext;
-					UpdateContext.AddMaterialInterface(ParentMat);
-
-					for (const TObjectPtr<UMaterialExpression>& Expr : ParentMat->GetExpressions())
-					{
-						if (UMaterialExpressionTextureBase* TexExpr = Cast<UMaterialExpressionTextureBase>(Expr))
-						{
-							if (TexExpr->Texture && !TexExpr->Texture->IsValidLowLevel())
-							{
-								TexExpr->Texture = nullptr;
-							}
-						}
-					}
-					ParentMat->UpdateCachedExpressionData();
-				}
 			}
 		}
 
@@ -1166,6 +1149,16 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 				DeleteMaterialInstanceChildren(ParentMI, &NewDependencies);
 			}
 		}
+
+		// MH-18820: RecacheUniformExpressions calls in DeleteMaterialInstanceChildren() only enqueue the proxy 
+		// onto FMaterialRenderProxy::DeferredUniformExpressionCacheRequests. Run an explicit flush here to
+		// ensure that all null'ed resources are updated
+		ENQUEUE_RENDER_COMMAND(FMetaHumanCharacterEditorBuild_UpdateDeferredCachedUniformExpressions)(
+			[](FRHICommandListImmediate& RHICmdList)
+			{
+				FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(RHICmdList);
+			});
+		FlushRenderingCommands();
 	}
 
 	TArray<UObject*> DuplicatedDependenciesArray;
@@ -1233,6 +1226,11 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		}
 	}
 
+	// MH-18820: Force GC to actually destroy the MarkAsGarbage'd MICs left over
+	// from the earlier DeleteMaterialInstanceChildren cleanup.
+	// Note that this explicit GC call is not blocked by the FGCScopeGuard in FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
+	TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
 	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
 
 	// Compile duplicated BPs. This enables LS animation on MetaHuman BP and only needs to happen when new asset is created
@@ -1275,7 +1273,23 @@ void FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(TNotNull<UMa
 
 	for (UMaterialInstance* MI : ChildMIs)
 	{
-		MI->MarkAsGarbage();
+		// MH-18820: Two-track treatment depending on whether this is a persistent asset or a transient runtime MI.
+		if (MI->HasAnyFlags(RF_Standalone))
+		{
+			// Invalidate any render proxy state of this MI
+			MI->RecacheUniformExpressions(/*bRecreateUniformBuffer=*/true);
+		}
+		else
+		{
+			// Destroy transient MIs. Null its texture parameter values first so
+			// the proxy's last in-flight evaluation (before destruction completes) reads nullptr instead
+			// of a UTexture that may itself be about to be garbage-collected
+			for (FTextureParameterValue& TPV : MI->TextureParameterValues)
+			{
+				TPV.ParameterValue = nullptr;
+			}
+			MI->MarkAsGarbage();
+		}
 	}
 }
 
