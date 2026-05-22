@@ -182,8 +182,9 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 		Staging.Emplace(DistSq, Idx);
 	}
 
-	// Keep-nearest top-N. When the cap binds, heapify (O(N)) + K pops (O(K log N)) beats a full sort over the
-	// uncullable set. Drain emits in nearest-first order either way.
+	// Keep-nearest top-N. When the cap binds, heapify (O(N)) + K pops (O(K log N)) beats a full sort over the uncullable set.
+	// Staging is left sorted nearest-first; Drain iterates in reverse so the nearest label is emitted last and wins overlapping pixels
+	// under the AOT pass's alpha blend (BO_Add, BF_SrcAlpha, BF_InvSrcAlpha).
 	auto LessByDistSq = [](const TPair<double, int32>& A, const TPair<double, int32>& B)
 	{
 		return A.Key < B.Key;
@@ -229,8 +230,10 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 
 	// AlwaysOnTop so labels render as a 2D overlay above any WorldDepth-tier debug shape.
 	// FColor::Black shadow runs in the text shader; eliminates the historical second Text() call per label.
-	for (const TPair<double, int32>& Pair : Staging)
+	// Reverse iteration emits farthest-first; the AOT pass has no depth test so the nearest label (drawn last) wins overlapping pixels.
+	for (int32 Idx = Staging.Num() - 1; Idx >= 0; --Idx)
 	{
+		const TPair<double, int32>& Pair = Staging[Idx];
 		const FLabelEntry& Entry = Storage[Pair.Value];
 		const FStringView DescView(Entry.Description, Entry.DescriptionLen);
 		UE::DebugDraw::Text(Entry.WorldLocation, DescView, Entry.Color, ScreenSizePx, UE::DebugDraw::EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black);
