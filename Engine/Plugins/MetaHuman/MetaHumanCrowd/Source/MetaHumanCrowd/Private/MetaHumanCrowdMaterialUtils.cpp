@@ -408,6 +408,8 @@ namespace UE::MetaHuman::MaterialUtils
 			int32 End = 0;
 			FName SlotName;
 			FName ParameterName;
+			// Packed channel mask (R=1, G=2, B=4, A=8). 0 for non-vector parameters.
+			uint8 ChannelMask = 0;
 		};
 
 		TArray<FRange> Ranges;
@@ -440,27 +442,74 @@ namespace UE::MetaHuman::MaterialUtils
 				Range.End = Format.CustomDataOffset + NumFloats;
 				Range.SlotName = SlotName;
 				Range.ParameterName = FormatPair.Key;
+				Range.ChannelMask =
+					  (Format.bUseChannelR ? 0x1 : 0)
+					| (Format.bUseChannelG ? 0x2 : 0)
+					| (Format.bUseChannelB ? 0x4 : 0)
+					| (Format.bUseChannelA ? 0x8 : 0);
 			}
 		}
 
-		Ranges.Sort([](const FRange& A, const FRange& B) { return A.Start < B.Start; });
-
-		bool bValid = true;
-		for (int32 Index = 1; Index < Ranges.Num(); ++Index)
+		// Sort by Start ascending, then End descending so the widest range at any given Start
+		// comes first. ParameterName breaks ties deterministically for stable warnings.
+		Ranges.Sort([](const FRange& A, const FRange& B)
 		{
-			const FRange& Prev = Ranges[Index - 1];
-			const FRange& Curr = Ranges[Index];
-			if (Curr.Start < Prev.End)
+			if (A.Start != B.Start)
 			{
-				bValid = false;
-				UE_LOGFMT(LogMetaHumanCrowd, Warning,
-					"Crowd pipeline ({Context}) custom-data offsets overlap on a single ISKM: "
-					"slot '{SlotA}' parameter '{ParamA}' [{StartA}..{EndA}) collides with "
-					"slot '{SlotB}' parameter '{ParamB}' [{StartB}..{EndB}). "
-					"Per-instance custom data will be silently corrupted at runtime.",
-					InContextForLogging,
-					Prev.SlotName, Prev.ParameterName, Prev.Start, Prev.End,
-					Curr.SlotName, Curr.ParameterName, Curr.Start, Curr.End);
+				return A.Start < B.Start;
+			}
+			if (A.End != B.End)
+			{
+				return A.End > B.End;
+			}
+			return A.ParameterName.LexicalLess(B.ParameterName);
+		});
+
+		// Sweep against the range with the furthest End seen so far
+		bool bValid = true;
+		int32 FrontierIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < Ranges.Num(); ++Index)
+		{
+			const FRange& Curr = Ranges[Index];
+			if (FrontierIndex == INDEX_NONE)
+			{
+				FrontierIndex = Index;
+				continue;
+			}
+
+			const FRange& Frontier = Ranges[FrontierIndex];
+			if (Curr.Start >= Frontier.End)
+			{
+				FrontierIndex = Index;
+				continue;
+			}
+
+			// Identical declaration: same parameter authored on multiple materials with the
+			// same offset/channels - treat as an alias of the frontier, not a collision.
+			const bool bIdenticalDeclaration =
+				Curr.Start == Frontier.Start
+				&& Curr.End == Frontier.End
+				&& Curr.ParameterName == Frontier.ParameterName
+				&& Curr.ChannelMask == Frontier.ChannelMask;
+			if (bIdenticalDeclaration)
+			{
+				continue;
+			}
+
+			bValid = false;
+			UE_LOGFMT(LogMetaHumanCrowd, Warning,
+				"Crowd pipeline ({Context}) custom-data offsets overlap on a single ISKM: "
+				"slot '{SlotA}' parameter '{ParamA}' [{StartA}..{EndA}) collides with "
+				"slot '{SlotB}' parameter '{ParamB}' [{StartB}..{EndB}). "
+				"Per-instance custom data will be silently corrupted at runtime.",
+				InContextForLogging,
+				Frontier.SlotName, Frontier.ParameterName, Frontier.Start, Frontier.End,
+				Curr.SlotName, Curr.ParameterName, Curr.Start, Curr.End);
+
+			// Advance the frontier only when Curr extends further
+			if (Curr.End > Frontier.End)
+			{
+				FrontierIndex = Index;
 			}
 		}
 
