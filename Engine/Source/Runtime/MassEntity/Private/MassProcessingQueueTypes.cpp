@@ -22,9 +22,15 @@ namespace UE::Mass::Tweakables
 	bool bFullLogging = false;
 	bool bLockLogging = false;
 
+	// Do not modify after FProcessingQueue::Init has been called.
+	bool bForceInlineProcessorExecution = true;
+
 	FAutoConsoleVariableRef ProcessingQueueTypesCVars[] = {
 		{TEXT("mass.ProcessingQueue.FullLogging"), bFullLogging, TEXT("Log Everything...")},
 		{TEXT("mass.ProcessingQueue.LockLogging"), bLockLogging, TEXT("Log All lock operations...")},
+		{TEXT("mass.ForceInlineProcessorExecution"), bForceInlineProcessorExecution,
+			TEXT("When true force Mass processors to process chunks inline on the processor's thread."),
+			ECVF_ReadOnly},
 	};
 } // namespace UE::Mass::Tweakables
 
@@ -120,7 +126,9 @@ namespace UE::Mass
 	FQueuedProcessor::FQueuedProcessor(TNotNull<UMassProcessor*> InProcessor)
 		: Processor(InProcessor)
 	{
-		bAggregateRequirements = Processor->bAggregateRequirements || (Processor->OwnedQueries.Num() > 1);
+		bAggregateRequirements = UE::Mass::Tweakables::bForceInlineProcessorExecution
+			|| Processor->bAggregateRequirements
+			|| (Processor->OwnedQueries.Num() > 1);
 		QueryCount = Processor->OwnedQueries.Num();
 
 		for (const FElementBitSet& Composition : Processor->GetProcessorEntityCreationRequirements().GetCompositions())
@@ -324,6 +332,90 @@ namespace UE::Mass
 
 		// note: We don't test direct vs direct fragment access because those can only collide within a single chunk.
 		//       See InitChunkWriteContention.
+	}
+
+	void FQueuedProcessor::InitForceInlineContention(FContentionMatrix& ContentionMatrix, FQueuedProcessor& Other)
+	{
+		// Force-inline mode collapses every conflict that the per-query/per-chunk init methods would
+		// have caught into a single processor-level mutual contention. bAggregateRequirements is
+		// forced true in this mode so this->DataAccess and Other.DataAccess cover every owned query's
+		// direct + indirect fragment and subsystem access.
+		if (Processor == Other.Processor)
+		{
+			return;
+		}
+
+		// Subsystem conflicts (aggregated)
+		if (DataAccess.SubsystemsCollide(Other.DataAccess))
+		{
+			ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+			return;
+		}
+
+		// Direct + indirect fragment conflicts (aggregated, both directions)
+		if (DataAccess.CollidesWithDirect(Other.DataAccess) || DataAccess.CollidesWithIndirect(Other.DataAccess))
+		{
+			ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+			return;
+		}
+
+		// Processor-level entity creation: both create overlapping compositions
+		if (Processor->GetProcessorEntityCreationRequirements().HasAny(Other.Processor->GetProcessorEntityCreationRequirements()))
+		{
+			ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+			return;
+		}
+
+		// Per-query: another's creation may produce entities one of our queries would find,
+		// and vice versa; or two queries may declare overlapping creation compositions.
+		for (FMassEntityQuery* MyQuery : Processor->OwnedQueries)
+		{
+			// Other processor's creation matches one of our queries' archetype requirements
+			for (const FMassElementBitSet& Composition : Other.Processor->GetProcessorEntityCreationRequirements().GetCompositions())
+			{
+				if (MyQuery->DoesArchetypeMatchRequirements(Composition))
+				{
+					ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+					return;
+				}
+			}
+
+			if (Other.Processor->GetProcessorEntityCreationRequirements().HasAny(MyQuery->GetEntityCreationRequirements()))
+			{
+				ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+				return;
+			}
+
+			for (FMassEntityQuery* OtherQuery : Other.Processor->OwnedQueries)
+			{
+				// OtherQuery creates entities MyQuery would find
+				for (const FMassElementBitSet& Composition : OtherQuery->GetEntityCreationRequirements().GetCompositions())
+				{
+					if (MyQuery->DoesArchetypeMatchRequirements(Composition))
+					{
+						ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+						return;
+					}
+				}
+
+				// MyQuery creates entities OtherQuery would find
+				for (const FMassElementBitSet& Composition : MyQuery->GetEntityCreationRequirements().GetCompositions())
+				{
+					if (OtherQuery->DoesArchetypeMatchRequirements(Composition))
+					{
+						ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+						return;
+					}
+				}
+
+				// Both queries declare overlapping creation compositions
+				if (MyQuery->GetEntityCreationRequirements().HasAny(OtherQuery->GetEntityCreationRequirements()))
+				{
+					ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
+					return;
+				}
+			}
+		}
 	}
 
 	void FQueuedProcessor::InitChunkWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other, int32 OtherQueryIndex)
@@ -565,22 +657,44 @@ namespace UE::Mass
 #endif
 		ProcessorExecutionContext.SetDeferredCommandBuffer(CommandBuffer);
 
-		ProcessorExecutionContext.SetPreQueryCallback([this](const FMassEntityQuery* SourceQuery)
-			{
-				RunningProcessor->SetCurrentQuery(SourceQuery);
-				WaitForQueryResources();
-			});
+		if (UE::Mass::Tweakables::bForceInlineProcessorExecution)
+		{
+			// Force-inline mode: every cross-processor conflict was elevated to processor-level
+			// contention by InitForceInlineContention, so query/chunk contention is unused.
+			// Skip the query-level contention dance entirely and execute chunks directly.
+			ProcessorExecutionContext.SetPreQueryCallback([this](const FMassEntityQuery* SourceQuery)
+				{
+					RunningProcessor->SetCurrentQuery(SourceQuery);
+				});
 
-		ProcessorExecutionContext.SetPostQueryCallback([this](const FMassEntityQuery* SourceQuery)
-			{
-				RunningProcessor->SetCurrentQuery(SourceQuery);
-				ProcessChunks();
-			});
+			ProcessorExecutionContext.SetPostQueryCallback([](const FMassEntityQuery* /*SourceQuery*/)
+				{
+				});
 
-		ProcessorExecutionContext.SetChunkQueueFunc([this](FMassChunkProcessingQueueParams&& Params)
-			{
-				QueueChunk(MoveTemp(Params));
-			});
+			ProcessorExecutionContext.SetChunkQueueFunc([this](FMassChunkProcessingQueueParams&& Params)
+				{
+					ExecuteChunkInline(MoveTemp(Params));
+				});
+		}
+		else
+		{
+			ProcessorExecutionContext.SetPreQueryCallback([this](const FMassEntityQuery* SourceQuery)
+				{
+					RunningProcessor->SetCurrentQuery(SourceQuery);
+					WaitForQueryResources();
+				});
+
+			ProcessorExecutionContext.SetPostQueryCallback([this](const FMassEntityQuery* SourceQuery)
+				{
+					RunningProcessor->SetCurrentQuery(SourceQuery);
+					ProcessChunks();
+				});
+
+			ProcessorExecutionContext.SetChunkQueueFunc([this](FMassChunkProcessingQueueParams&& Params)
+				{
+					QueueChunk(MoveTemp(Params));
+				});
+		}
 
 		FMassEntityManager& EntityManager = ProcessorExecutionContext.GetEntityManagerChecked();
 		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
@@ -759,6 +873,22 @@ namespace UE::Mass
 		}
 
 		LOG_PROC_WORKER_CHUNK(&QueuedChunk, TEXT("QueueChunk: Chunk queued. ChunksRemaining=%d Proc=%p"), ChunksRemaining.load(), RunningProcessor);
+	}
+
+	void FProcessorWorker::ExecuteChunkInline(FMassChunkProcessingQueueParams&& Params)
+	{
+		// Mirror of FChunkWorker::ExecuteChunk's serial (non-parallel) branch, minus all of the
+		// queue/contention/ChunksRemaining bookkeeping. The processor owns the SourceContext we
+		// invoke against, including its command buffer, and we are on the processor's worker
+		// thread so no thread-id swap is needed.
+		static const FMassQueryRequirementIndicesMapping EmptyMapping;
+		FMassExecutionContext& SourceContext = *Params.SourceContext;
+
+		Params.Archetype->ExecutionFunctionForChunk(
+			SourceContext,
+			*Params.ExecuteFunction,
+			Params.RequirementMapping ? *Params.RequirementMapping : EmptyMapping,
+			Params.EntityRange);
 	}
 
 	void FProcessorWorker::ChunkDone(FQueuedChunk* InChunk)

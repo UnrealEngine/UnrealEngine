@@ -424,52 +424,17 @@ namespace UE::Mass
 		void Init()
 		{
 			const int32 Size = Matrix.GetSize();
-			const int32 WordsPerRow = Matrix.GetWordsPerRow();
-
-			ActiveItemBits.SetNumZeroed(WordsPerRow);
 			ActiveContenderCount.SetNumZeroed(Size);
-		}
-
-		FORCEINLINE bool IsActive(int32 ItemIndex)
-		{
-			check(IsValidIndex(ItemIndex));
-			const int32 WordIndex = (ItemIndex >> BitsPerWordLog2);
-			const int32 BitOffset = (ItemIndex & (BitsPerWord-1));
-
-			if (!ActiveItemBits.IsValidIndex(WordIndex))
-			{
-				return false;
-			}
-
-#if defined(__cpp_lib_atomic_ref)
-			std::atomic_ref<WordType> AtomicWord(ActiveItemBits[WordIndex]);
-			return ((AtomicWord.load(std::memory_order_acquire) >> BitOffset) & 1u) != 0;
-#else
-			const int64 SignedValue = FPlatformAtomics::AtomicRead(reinterpret_cast<volatile const int64*>(&ActiveItemBits[WordIndex]));
-			const uint64 Word = static_cast<uint64>(SignedValue);
-			return ((Word >> BitOffset) & 1ull) != 0;
-#endif
 		}
 
 		bool TryActivate(int32 ItemIndex)
 		{
 			check(IsValidIndex(ItemIndex));
-			const int32 WordIndex = (ItemIndex >> BitsPerWordLog2);
 
 			if (HasAnyActiveContention(ItemIndex))
 			{
 				return false;
 			}
-
-			const int32 BitOffset = (ItemIndex & (BitsPerWord - 1));
-			const WordType Mask = (WordType(1) << BitOffset);
-
-#if defined(__cpp_lib_atomic_ref)
-			std::atomic_ref<WordType> AtomicWord(ActiveItemBits[WordIndex]);
-			AtomicWord.fetch_or(Mask, std::memory_order_acq_rel);
-#else
-			FPlatformAtomics::InterlockedOr(reinterpret_cast<volatile int64*>(&ActiveItemBits[WordIndex]), static_cast<int64>(Mask));
-#endif
 
 			// assume success and update contention counts first
 			UpdateContentionCounts(ItemIndex, 1);
@@ -493,18 +458,6 @@ namespace UE::Mass
 		FORCEINLINE bool Deactivate(int32 ItemIndex)
 		{
 			check(IsValidIndex(ItemIndex));
-
-			const int32 WordIndex = (ItemIndex >> BitsPerWordLog2);
-			const int32 BitOffset = (ItemIndex & (BitsPerWord - 1));
-			const WordType Mask = (WordType(1) << BitOffset);
-
-#if defined(__cpp_lib_atomic_ref)
-			std::atomic_ref<WordType> AtomicWord(ActiveItemBits[WordIndex]);
-			const WordType PreviousValue = AtomicWord.fetch_and(~Mask, std::memory_order_acq_rel);
-#else
-			FPlatformAtomics::InterlockedAnd(reinterpret_cast<volatile int64*>(&ActiveItemBits[WordIndex]), ~Mask);
-#endif
-
 			UpdateContentionCounts(ItemIndex, -1);
 			return true;
 		}
@@ -536,7 +489,6 @@ namespace UE::Mass
 
 	private:
 		const FContentionMatrix& Matrix;
-		TArray<WordType> ActiveItemBits;
 		TArray<int32> ActiveContenderCount;
 
 		FCriticalSection ActiveContenderCriticalSection;
@@ -948,6 +900,14 @@ namespace UE::Mass
 		void InitCrossChunkWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other, int32 OtherQueryIndex);
 		void InitChunkWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other, int32 OtherQueryIndex);
 
+		/**
+		 * Force-inline mode: aggregate every conflict type (subsystem, direct & indirect fragment,
+		 * processor-level and query-level entity creation, cross-query archetype matching) onto the
+		 * processor-level ContentionIndex. Used in place of the per-query / per-chunk Init*Contention
+		 * methods when chunks execute inline and the chunk/query contention matrices are unused.
+		 */
+		void InitForceInlineContention(FContentionMatrix& ContentionMatrix, FQueuedProcessor& Other);
+
 		explicit FQueuedProcessor(TNotNull<UMassProcessor*> InProcessor);
 
 		void PrepareForExecute();
@@ -992,7 +952,14 @@ namespace UE::Mass
 		void ProcessChunks();
 		void Cleanup();
 		void ChunkDone(FQueuedChunk* InChunk);
-		
+
+		/**
+		 * Force-inline mode: execute a single chunk immediately on the calling thread without
+		 * touching the chunk queue, contention tracker, or ChunksRemaining counter. Replaces
+		 * the QueueChunk callback path entirely when mass.ForceInlineProcessorExecution is set.
+		 */
+		void ExecuteChunkInline(FMassChunkProcessingQueueParams&& Params);
+
 		FProcessingQueue& OwningQueue;
 		const FMassExecutionContext& GlobalExecutionContext;
 		bool bInlineExecution = false;

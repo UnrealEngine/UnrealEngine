@@ -18,6 +18,12 @@
 #define MASS_PROCESSING_QUEUE_LOGGING 0
 #define REUSE_CHUNK_QUEUE_ENTRIES 1
 
+namespace UE::Mass::Tweakables
+{
+	// Defined in MassProcessingQueueTypes.cpp; startup-only (ECVF_ReadOnly).
+	extern bool bForceInlineProcessorExecution;
+}
+
 #if MASS_CONCURRENCY_STATS
 #include "ProfilingDebugging/CountersTrace.h"
 
@@ -372,7 +378,7 @@ namespace UE::Mass
 		}
 		else
 		{
-			UE::Tasks::Launch(TEXT("Mass Processor Worker Task"),
+			UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(TEXT("Mass Processor Worker Task"),
 				[this, &ExecutionContext, AssignedProcessor]()
 				{
 					FChangeScope ProcessorWorkerTaskScope(QueueChangeTracker);
@@ -386,6 +392,9 @@ namespace UE::Mass
 					}
 				},
 				LowLevelTasks::ETaskPriority::Normal);
+
+			// Nest the worker under the currently-executing task
+			UE::Tasks::AddNested(WorkerTask);
 		}
 	}
 
@@ -700,6 +709,20 @@ namespace UE::Mass
 
 		ChunkContentionMatrix.Init(DirectContendersCount);
 		ActiveChunkContentionTracker.Init(ChunkContentionMatrix);
+
+		if (UE::Mass::Tweakables::bForceInlineProcessorExecution)
+		{
+			// Force-inline mode: collapse every cross-processor conflict onto processor ContentionIndex.
+			for (int32 ProcessorIndexA = 0; ProcessorIndexA < ProcessorCount - 1; ++ProcessorIndexA)
+			{
+				FQueuedProcessor& QueuedProcessorA = ProcessorQueue[ProcessorIndexA];
+				for (int32 ProcessorIndexB = ProcessorIndexA + 1; ProcessorIndexB < ProcessorCount; ++ProcessorIndexB)
+				{
+					QueuedProcessorA.InitForceInlineContention(ContentionMatrix, ProcessorQueue[ProcessorIndexB]);
+				}
+			}
+			return;
+		}
 
 		for (int32 ProcessorIndexA = 0; ProcessorIndexA < ProcessorCount - 1; ++ProcessorIndexA)
 		{
