@@ -27,6 +27,8 @@
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "TargetInterfaces/SkeletonCommitter.h"
@@ -204,7 +206,6 @@ void USkeletonEditingTool::SetupPreviewMesh()
 	PreviewMesh->SetTransform(UE::ToolTarget::GetLocalToWorldTransform(Target));
 
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(PreviewMesh, Target);
-	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 
 	// Use isolated submesh if isolation was active, otherwise use the full mesh
 	{
@@ -220,12 +221,14 @@ void USkeletonEditingTool::SetupPreviewMesh()
 				bShouldUseFullMesh = false;
 			}
 		}
-		
+
 		if (bShouldUseFullMesh)
 		{
 			PreviewMesh->ReplaceMesh(MoveTemp(FullMesh));
-		}	
+		}
 	}
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
 
 
 	const FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);

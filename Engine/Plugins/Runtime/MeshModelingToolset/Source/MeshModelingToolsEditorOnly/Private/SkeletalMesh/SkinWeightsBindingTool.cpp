@@ -24,6 +24,8 @@
 #include "SkinningOps/SkinBindingOp.h"
 #include "Spatial/OccupancyGrid3.h"
 #include "ContextObjectStore.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsBindingTool)
 
@@ -158,9 +160,9 @@ void USkinWeightsBindingTool::Setup()
 
 
 	Preview->PreviewMesh->SetTransform((FTransform) UE::ToolTarget::GetLocalToWorldTransform(Targets[0]));
-	Preview->PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	Preview->PreviewMesh->SetShadowsEnabled(false);
 	Preview->PreviewMesh->UpdatePreview(OriginalMesh.Get());
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(Preview->PreviewMesh->GetRootComponent()));
 
 	UpdateOccupancy();
 	

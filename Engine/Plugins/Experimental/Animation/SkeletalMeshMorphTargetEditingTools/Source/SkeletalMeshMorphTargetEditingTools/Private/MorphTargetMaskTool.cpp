@@ -11,6 +11,7 @@
 #include "ReferenceSkeleton.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+#include "Components/DynamicMeshComponent.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/DynamicMeshProvider.h"
 #include "TargetInterfaces/MaterialProvider.h"
@@ -673,6 +674,8 @@ GetBaseMorphTarget());
 	// Hard to do real change detection for masking since 
 	// it requires iterating the mesh verts 
 	bAnyChangeMade = true;
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(GetSculptMeshComponent()));
 }
 
 

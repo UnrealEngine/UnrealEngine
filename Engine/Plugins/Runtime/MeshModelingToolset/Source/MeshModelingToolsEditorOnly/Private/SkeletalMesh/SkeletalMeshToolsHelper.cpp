@@ -6,10 +6,48 @@
 #include "BoneWeights.h"
 #include "SkeletalMeshAttributes.h"
 #include "Components/BaseDynamicMeshComponent.h"
+#include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
 #include "Async/ParallelFor.h"
+
+void SkeletalMeshToolsHelper::SetupPreviewTangentMode(UDynamicMeshComponent* Component)
+{
+	using namespace UE::Geometry;
+
+	if (!Component)
+	{
+		return;
+	}
+
+	const FDynamicMesh3* Mesh = Component->GetMesh();
+	if (Mesh && Mesh->Attributes() && Mesh->Attributes()->HasTangentSpace())
+	{
+		// HasTangentSpace only checks overlay existence. The MeshDescription tangent
+		// attribute is always present and gets copied through the converter even when the
+		// artist didn't export tangents — in that case the overlay holds all-zero vectors.
+		// Spot-check the first valid element: non-zero => real imported tangents (leave
+		// at Default); zero => junk, fall through to AutoCalculated.
+		const FDynamicMeshNormalOverlay* TangentOverlay = Mesh->Attributes()->PrimaryTangents();
+		if (TangentOverlay && TangentOverlay->ElementCount() > 0)
+		{
+			for (int32 ElementID = 0; ElementID <= TangentOverlay->MaxElementID(); ++ElementID)
+			{
+				if (TangentOverlay->IsElement(ElementID))
+				{
+					if (!TangentOverlay->GetElement(ElementID).IsNearlyZero())
+					{
+						return;
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	Component->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
+}
 
 void SkeletalMeshToolsHelper::GetUnposedMesh(
 	TFunctionRef<void(FVertInfo, const FVector&)> WriteFunc,
