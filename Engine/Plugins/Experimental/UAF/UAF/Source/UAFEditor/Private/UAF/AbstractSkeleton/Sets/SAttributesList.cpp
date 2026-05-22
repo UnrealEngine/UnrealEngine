@@ -78,7 +78,7 @@ namespace UE::UAF::Editor
 							[
 								SNew(SImage)
 									.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
-									.ColorAndOpacity((Item->SetName != NAME_None) ? FLinearColor(FColor(31, 228, 75)) : FLinearColor(FColor(239, 53, 53)))
+									.ColorAndOpacity(Item->SetGuid.IsValid() ? FLinearColor(FColor(31, 228, 75)) : FLinearColor(FColor(239, 53, 53)))
 							]
 					]
 					+ SHorizontalBox::Slot()
@@ -154,7 +154,7 @@ namespace UE::UAF::Editor
 
 								// TODO: This API is poor and needs changing to be clearer.
 							
-								if (!Item->SetName.IsNone())
+								if (Item->SetGuid.IsValid())
 								{
 									SetBinding->RemoveAttributeFromSet(Item->Attribute);
 								}
@@ -162,7 +162,7 @@ namespace UE::UAF::Editor
 
 								FAnimationAttributeIdentifier NewIdentifier(NewAttributeName, INDEX_NONE, NAME_None, Item->Attribute.GetType());
 				
-								SetBinding->AddAttributeToSet(NewIdentifier, Item->SetName);
+								SetBinding->AddAttributeToSet(NewIdentifier, Item->SetGuid);
 							})
 					];
 			}
@@ -309,10 +309,17 @@ namespace UE::UAF::Editor
 
 		if (SetBinding.IsValid())
 		{
-			for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
+			const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
+
+			if (SetCollection)
 			{
-				FListItemPtr BindingItem = MakeShared<FListItem>(Binding.SetName, Binding.Attribute);
-				ListItems.Add(BindingItem);
+				for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
+				{
+					FName SetName = SetCollection->FindSetName(Binding.SetGuid);
+				
+					FListItemPtr BindingItem = MakeShared<FListItem>(Binding.SetGuid, SetName, Binding.Attribute);
+					ListItems.Add(BindingItem);
+				}
 			}
 		}
 
@@ -338,9 +345,10 @@ namespace UE::UAF::Editor
 			FCanExecuteAction::CreateSP(this, &SSetsAttributesList::IsSelectionNonEmpty));
 	}
 
-	SSetsAttributesList::FListItem::FListItem(const FName InSetName, const FAnimationAttributeIdentifier& InAttribute)
+	SSetsAttributesList::FListItem::FListItem(FUAFSetGuid InSetGuid, const FName InSetName, const FAnimationAttributeIdentifier& InAttribute)
 		: Attribute(InAttribute)
 		, SetName(InSetName)
+		, SetGuid(InSetGuid)
 	{
 	}
 
@@ -368,7 +376,7 @@ namespace UE::UAF::Editor
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 						
-						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->SetName);
+						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->SetGuid);
 					
 						return FReply::Handled();
 					}
@@ -413,7 +421,7 @@ namespace UE::UAF::Editor
 					// So this const cast will go away
 					FAnimationAttributeIdentifier NewIdentifier(Item->Attribute.GetName(), INDEX_NONE, NAME_None, const_cast<UScriptStruct*>(InNewAttributeType.Get()));
 				
-					SetBinding->AddAttributeToSet(NewIdentifier, Item->SetName);
+					SetBinding->AddAttributeToSet(NewIdentifier, Item->SetGuid);
 				});
 	}
 
@@ -443,7 +451,7 @@ namespace UE::UAF::Editor
 			NewAttributeName = FName(FString::Format(TEXT("NewAttribute{0}"), { Suffix }));
 		}
 	
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(NewAttributeName, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), NAME_None);
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(NewAttributeName, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FUAFSetGuid());
 
 		AttributeNamePendingRenaming = NewAttributeName;
 		
@@ -544,7 +552,7 @@ namespace UE::UAF::Editor
 						const FScopedTransaction Transaction(LOCTEXT("AddCurvesToSet", "Add Curve To Set"));
 
 						FAnimationAttributeIdentifier CurveAttrId(InCurve, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct());
-						SetBinding->AddAttributeToSet(CurveAttrId, NAME_None);
+						SetBinding->AddAttributeToSet(CurveAttrId, FUAFSetGuid());
 
 						FSlateApplication::Get().DismissAllMenus();
 					}));
@@ -571,7 +579,7 @@ namespace UE::UAF::Editor
 
 							for (const FAnimationAttributeIdentifier& Attribute : InSelectedAttributes)
 							{
-								SetBinding->AddAttributeToSet(Attribute, NAME_None);
+								SetBinding->AddAttributeToSet(Attribute, FUAFSetGuid());
 							}
 
 							FSlateApplication::Get().DismissAllMenus();

@@ -26,29 +26,34 @@ namespace UE::UAF
 		{
 			int32 LOD = 0;
 
-			TMap<FName, FNamedSetPartition> NamedSets;
+			TMap<FUAFSetGuid, FNamedSetPartition> NamedSets;
 		};
 
-		static TArray<FName> CollectSetNames(const UAbstractSkeletonSetBinding* Binding)
+		static TArray<FUAFSet> CollectSets(const UAbstractSkeletonSetBinding* Binding)
 		{
-			TArray<FName> SetNames;
+			TArray<FUAFSet> Sets;
 
 			// We always have a special set that contains everything, the everything-set has no name
-			SetNames.Add(NAME_None);
+			FUAFSet EverythingSet;
+			EverythingSet.Guid = FUAFSetGuid();
+			EverythingSet.ParentGuid = FUAFSetGuid();
+			EverythingSet.SetName = NAME_None;
+			
+			Sets.Add(EverythingSet);
 
 			if (const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection())
 			{
 				const int32 NumCollectionSets = SetCollection->GetSetHierarchy().Num();
-				SetNames.Reserve(NumCollectionSets + 1);
+				Sets.Reserve(NumCollectionSets + 1);
 
-				for (const FAbstractSkeletonSet& Set : SetCollection->GetSetHierarchy())
+				for (const FUAFSet& Set : SetCollection->GetSetHierarchy())
 				{
-					ensure(!Set.SetName.IsNone()); // The set collection should maintain this invariant
-					SetNames.AddUnique(Set.SetName);
+					ensure(!Set.SetName.IsNone()); // TODO: The set collection should maintain this invariant
+					Sets.Add(Set);
 				}
 			}
 
-			return SetNames;
+			return Sets;
 		}
 
 		static TArray<UScriptStruct*> CollectAttributeTypes(const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
@@ -75,7 +80,7 @@ namespace UE::UAF
 			return AttributeTypes;
 		}
 
-		static void AddAttribute(const FAttributeDescription& Attribute, FName SetName, const UAbstractSkeletonSetCollection* SetCollection, TArray<FLODPartition>& LODPartitions)
+		static void AddAttribute(const FAttributeDescription& Attribute, FUAFSetGuid SetGuid, const UAbstractSkeletonSetCollection* SetCollection, TArray<FLODPartition>& LODPartitions)
 		{
 			// TODO: We shouldn't add to every higher LOD to allow them to be disjoint meaning attributes should explicitly repeat in every LOD we want them in
 			int32 LODIndex = Attribute.LOD;
@@ -83,28 +88,31 @@ namespace UE::UAF
 			// Add our attribute to its LOD and higher LODs (e.g. something at LOD 2 is also present at LOD 0 and 1
 			while (LODIndex >= 0)
 			{
-				FName CurrentSetName = SetName;
+				FUAFSetGuid CurrentSetGuid = SetGuid;
 				FLODPartition& LODPartition = LODPartitions[LODIndex];
 
 				// Add our attribute to its set and supersets
 				do
 				{
-					FNamedSetPartition& SetPartition = LODPartition.NamedSets.FindChecked(CurrentSetName);
+					FNamedSetPartition& SetPartition = LODPartition.NamedSets.FindChecked(CurrentSetGuid);
 
 					TArray<FAttributeDescription>& Attributes = SetPartition.AttributesPerType.FindChecked(Attribute.Type);
 					Attributes.Add(Attribute);
 
-					if (SetCollection != nullptr)
+					if (SetCollection != nullptr && CurrentSetGuid.IsValid())
 					{
 						// Add our attribute to the parent sets as well
-						CurrentSetName = SetCollection->GetParentSetName(CurrentSetName);
+						const FUAFSet* CurrentSet = SetCollection->FindSet(CurrentSetGuid);
+						check(CurrentSet);
+
+						CurrentSetGuid = CurrentSet->ParentGuid;
 					}
 					else
 					{
-						CurrentSetName = NAME_None;
+						CurrentSetGuid = FUAFSetGuid();
 					}
 				}
-				while (!CurrentSetName.IsNone());
+				while (CurrentSetGuid.IsValid());
 
 				// Move to our next LOD
 				LODIndex--;
@@ -112,7 +120,7 @@ namespace UE::UAF
 		}
 
 		// Returns a partition per LOD
-		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TArray<FName>& SetNames, const TArray<UScriptStruct*>& AttributeTypes)
+		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TArray<FUAFSet>& Sets, const TArray<UScriptStruct*>& AttributeTypes)
 		{
 			const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection();
 
@@ -131,13 +139,13 @@ namespace UE::UAF
 				FLODPartition& LODPartition = LODPartitions[LODIndex];
 
 				LODPartition.LOD = LODIndex;
-				LODPartition.NamedSets.Reserve(SetNames.Num());
+				LODPartition.NamedSets.Reserve(Sets.Num());
 
-				for (const FName& SetName : SetNames)
+				for (const FUAFSet& Set : Sets)
 				{
-					FNamedSetPartition& NamedSetPartition = LODPartition.NamedSets.Add(SetName);
+					FNamedSetPartition& NamedSetPartition = LODPartition.NamedSets.Add(Set.Guid);
 
-					NamedSetPartition.Name = SetName;
+					NamedSetPartition.Name = Set.SetName;
 					NamedSetPartition.AttributesPerType.Reserve(AttributeTypes.Num());
 
 					for (UScriptStruct* AttributeType : AttributeTypes)
@@ -170,9 +178,9 @@ namespace UE::UAF
 				Attribute.LOD = 0;
 
 				// Add the attribute to its set if it has one
-				if (!BoneBinding.SetName.IsNone())
+				if (BoneBinding.SetGuid.IsValid())
 				{
-					AddAttribute(Attribute, BoneBinding.SetName, SetCollection, LODPartitions);
+					AddAttribute(Attribute, BoneBinding.SetGuid, SetCollection, LODPartitions);
 				}
 			}
 
@@ -187,13 +195,13 @@ namespace UE::UAF
 				Attribute.LOD = 0;
 
 				// Add the attribute to its set if it has one
-				if (!AttributeBinding.SetName.IsNone())
+				if (AttributeBinding.SetGuid.IsValid())
 				{
-					AddAttribute(Attribute, AttributeBinding.SetName, SetCollection, LODPartitions);
+					AddAttribute(Attribute, AttributeBinding.SetGuid, SetCollection, LODPartitions);
 				}
 
 				// Add the attribute to the everything set
-				AddAttribute(Attribute, NAME_None, SetCollection, LODPartitions);
+				AddAttribute(Attribute, FUAFSetGuid(), SetCollection, LODPartitions);
 			}
 
 			// Add all our bones to the everything set
@@ -211,7 +219,7 @@ namespace UE::UAF
 				// TODO: Hook up LODs
 				Attribute.LOD = 0;
 
-				AddAttribute(Attribute, NAME_None, SetCollection, LODPartitions);
+				AddAttribute(Attribute, FUAFSetGuid(), SetCollection, LODPartitions);
 			}
 
 			// Add all skeleton curves to the everything set
@@ -229,7 +237,7 @@ namespace UE::UAF
 					// TODO: Hook up LODs
 					Attribute.LOD = 0;
 
-					AddAttribute(Attribute, NAME_None, SetCollection, LODPartitions);
+					AddAttribute(Attribute, FUAFSetGuid(), SetCollection, LODPartitions);
 				});
 			}
 
@@ -261,13 +269,13 @@ namespace UE::UAF
 		UScriptStruct* BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
 
 		// Collect every set names and attribute type
-		const TArray<FName> SetNames = CollectSetNames(Binding);
+		const TArray<FUAFSet> Sets = CollectSets(Binding);
 		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(Skeleton, SkeletonRefSkeleton, AttributeBindings);
 
-		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, Skeleton, SkeletonRefSkeleton, SetNames, AttributeTypes);
+		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, Skeleton, SkeletonRefSkeleton, Sets, AttributeTypes);
 
 		const int32 NumLODs = LODPartitions.Num();
-		const int32 NumNamedSets = SetNames.Num();
+		const int32 NumNamedSets = Sets.Num();
 		const int32 NumAttributeTypes = AttributeTypes.Num();
 
 		NamedSets.Reserve(NumNamedSets * NumLODs);
@@ -328,14 +336,14 @@ namespace UE::UAF
 
 		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
 		{
-			const FName SetName = SetNames[NamedSetIndex];
+			const FUAFSet Set = Sets[NamedSetIndex];
 
 			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 			{
 				// Named sets are sorted by name, then by LOD
 				FAttributeNamedSet& NamedSet = NamedSets[(NamedSetIndex * NumLODs) + LODIndex];
 
-				NamedSet.Name = SetName;
+				NamedSet.Name = Set.SetName;
 				NamedSet.LOD = LODIndex;
 				NamedSet.SetNumLODs = NumLODs;
 				NamedSet.Owner = this;
@@ -352,7 +360,7 @@ namespace UE::UAF
 					TypedSet.Owner = this;
 					TypedSet.NamedSet = &NamedSet;
 
-					const TArray<FAttributeDescription>& Attributes = LODPartitions[LODIndex].NamedSets[SetName].AttributesPerType[AttributeType];
+					const TArray<FAttributeDescription>& Attributes = LODPartitions[LODIndex].NamedSets[Set.Guid].AttributesPerType[AttributeType];
 					const TArray<FName>& AttributeNames = AttributeNamesByType[AttributeType];
 					TypedSet.Init(Attributes, AttributeNames);
 
@@ -362,7 +370,7 @@ namespace UE::UAF
 
 				if (LODIndex == 0)
 				{
-					NamedSetMap.Add(SetName, &NamedSet);
+					NamedSetMap.Add(Set.SetName, &NamedSet);
 				}
 			}
 		}

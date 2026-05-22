@@ -8,7 +8,7 @@
 
 namespace UE::UAF::Editor
 {
-	TSharedRef<FSetCollectionEditor_SetDragDropOp> FSetCollectionEditor_SetDragDropOp::New(TArray<FAbstractSkeletonSet>&& InSets)
+	TSharedRef<FSetCollectionEditor_SetDragDropOp> FSetCollectionEditor_SetDragDropOp::New(TArray<FUAFSet>&& InSets)
 	{
 		TSharedRef<FSetCollectionEditor_SetDragDropOp> Operation = MakeShared<FSetCollectionEditor_SetDragDropOp>();
 		Operation->Sets = InSets;
@@ -80,15 +80,16 @@ namespace UE::UAF::Editor
 		OperationSetName = NAME_None;
 	}
 
-	const TArray<FAbstractSkeletonSet>& FSetCollectionEditor_SetDragDropOp::GetDraggedSets() const
+	const TArray<FUAFSet>& FSetCollectionEditor_SetDragDropOp::GetDraggedSets() const
 	{
 		return Sets;
 	}
 
-	TSharedRef<FSetBindingEditor_SetDragDropOp> FSetBindingEditor_SetDragDropOp::New(FName SetName)
+	TSharedRef<FSetBindingEditor_SetDragDropOp> FSetBindingEditor_SetDragDropOp::New(FUAFSetGuid SetGuid, FName SetName)
 	{
 		TSharedRef<FSetBindingEditor_SetDragDropOp> Operation = MakeShared<FSetBindingEditor_SetDragDropOp>();
 		Operation->SetName = SetName;
+		Operation->SetGuid = SetGuid;
 
 		Operation->Construct();
 

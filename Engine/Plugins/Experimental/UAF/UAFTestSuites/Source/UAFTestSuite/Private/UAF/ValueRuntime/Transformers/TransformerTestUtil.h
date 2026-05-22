@@ -47,9 +47,9 @@ namespace UE::UAF::Tests
 			return MakeError("Failed to create set collection asset");
 		}
 
-		SetCollection->AddSet("SetA");
-		SetCollection->AddSet("SetB", "SetA");
-		SetCollection->AddSet("SetC", "SetA");
+		FUAFSetGuid SetAGuid = SetCollection->AddSet("SetA");
+		SetCollection->AddSet("SetB", SetAGuid);
+		SetCollection->AddSet("SetC", SetAGuid);
 		
 		bool bSuccess = SetBinding->SetSetCollection(SetCollection);
 		if (!bSuccess)

@@ -91,10 +91,13 @@ namespace UE::UAF::Tests
 			return false;
 		}
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
+
+		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
 
 		// Set A contains "BoundCurve" as a bound float attribute.
 		// "UnboundCurve" is intentionally not bound to any set.
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("SetA"));
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
@@ -253,9 +256,12 @@ namespace UE::UAF::Tests
 			return false;
 		}
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
+
+		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
 
 		// Bind a vector attribute named "BoundVec" to SetA. "UnboundVec" is left unbound.
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), TEXT("SetA"));
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
@@ -508,10 +514,13 @@ namespace UE::UAF::Tests
 			return false;
 		}
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
+
+		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
 
 		// Bind Root and ChildA to SetA. ChildB is intentionally unbound to verify pose fall-back to ref pose.
-		SetBinding->AddBoneToSet(TEXT("Root"), TEXT("SetA"));
-		SetBinding->AddBoneToSet(TEXT("ChildA"), TEXT("SetA"));
+		SetBinding->AddBoneToSet(TEXT("Root"), SetAGuid);
+		SetBinding->AddBoneToSet(TEXT("ChildA"), SetAGuid);
 
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));

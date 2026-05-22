@@ -1,33 +1,112 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/AbstractSkeleton/Utils.h"
+
+#include "Containers/Queue.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetCollection)
 
-bool UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FName InParentSetName)
+void FUAFSetGuid::Regenerate()
+{
+	Guid = FGuid::NewGuid();
+}
+
+bool FUAFSetGuid::IsValid() const
+{
+	return Guid.IsValid();
+}
+
+#if WITH_EDITOR
+
+void UAbstractSkeletonSetCollection::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	if (!SetHierarchy_DEPRECATED.IsEmpty())
+	{
+		TMap<FName, FUAFSetGuid> SetNameToGuid;
+		
+		check(Sets.IsEmpty());
+		for (const FUAFSet& OldSet : SetHierarchy_DEPRECATED)
+		{
+			FUAFSet NewSet;
+			NewSet.SetName = OldSet.SetName;
+			NewSet.Guid.Regenerate();
+			if (!OldSet.ParentSetName_DEPRECATED.IsNone())
+			{
+				NewSet.ParentGuid = SetNameToGuid.FindChecked(OldSet.ParentSetName_DEPRECATED);
+			}
+
+			Sets.Add(NewSet);
+			SetNameToGuid.Add(NewSet.SetName, NewSet.Guid);
+		}
+
+		SetHierarchy_DEPRECATED.Empty();
+		(void)MarkPackageDirty();
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+#endif // WITH_EDITOR
+
+void UAbstractSkeletonSetCollection::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	
+#if WITH_EDITOR
+	if (!bDuplicateForPIE)
+	{
+		TMap<FUAFSetGuid, FUAFSetGuid> OldToNewGuid;
+		
+		for (FUAFSet& Set : Sets)
+		{
+			FUAFSetGuid OldGuid = Set.Guid;
+			
+			Set.Guid.Regenerate();
+
+			OldToNewGuid.Add(OldGuid, Set.Guid);
+		}
+
+		for (FUAFSet& Set : Sets)
+		{
+			Set.ParentGuid = OldToNewGuid.FindChecked(Set.ParentGuid);
+		}
+	}
+#endif
+}
+
+FUAFSetGuid UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FUAFSetGuid& InParentSet)
 {
 	if (!IsValidSetName(InSetName))
 	{
-		return false;
+		return FUAFSetGuid();
 	}
 
 	if (HasSet(InSetName))
 	{
-		return false; // Set with this name already exists
+		return FUAFSetGuid(); // Set with this name already exists
 	}
 
-	FAbstractSkeletonSet& NewSet = SetHierarchy.AddDefaulted_GetRef();
-	NewSet.SetName = InSetName;
-	NewSet.ParentSetName = InParentSetName;
+	if (InParentSet.IsValid() && !HasSet(InParentSet))
+	{
+		return FUAFSetGuid(); // Attempting to add to parent set that we don't own
+	}
 
+	Modify();
+
+	FUAFSet& NewSet = Sets.AddDefaulted_GetRef();
+	NewSet.SetName = InSetName;
+	NewSet.Guid.Regenerate();
+	NewSet.ParentGuid = InParentSet;
+	
 	SortSetHierarchy();
 
 #if WITH_EDITOR
 	OnSetsChanged.Broadcast();
 #endif
 
-	return true;
+	return NewSet.Guid;
 }
 
 bool UAbstractSkeletonSetCollection::HasSet(const FName InSetName) const
@@ -35,7 +114,12 @@ bool UAbstractSkeletonSetCollection::HasSet(const FName InSetName) const
 	return GetSetIndex(InSetName) != INDEX_NONE;
 }
 
-bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FName NewSetName)
+bool UAbstractSkeletonSetCollection::HasSet(const FUAFSetGuid& InSetGuid) const
+{
+	return GetSetIndex(InSetGuid) != INDEX_NONE;
+}
+
+bool UAbstractSkeletonSetCollection::RenameSet(const FUAFSetGuid& InSetGuid, const FName NewSetName)
 {
 	if (!IsValidSetName(NewSetName))
 	{
@@ -47,17 +131,15 @@ bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FNa
 		return false; // Set with this name already exists
 	}
 
-	for (FAbstractSkeletonSet& Set : SetHierarchy)
+	FUAFSet* Set = FindSet(InSetGuid);
+	if (!Set)
 	{
-		if (Set.SetName == OldSetName)
-		{
-			Set.SetName = NewSetName;
-		}
-		else if (Set.ParentSetName == OldSetName)
-		{
-			Set.ParentSetName = NewSetName;
-		}
+		return false;
 	}
+
+	Modify();
+
+	Set->SetName = NewSetName;
 
 #if WITH_EDITOR
 	OnSetsChanged.Broadcast();
@@ -66,31 +148,28 @@ bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FNa
 	return true;
 }
 
-bool UAbstractSkeletonSetCollection::RemoveSet(const FName SetName)
+bool UAbstractSkeletonSetCollection::RemoveSet(const FUAFSetGuid& SetGuid)
 {
-	if (SetName == NAME_None )
-	{
-		return false;
-	}
-
-	const int32 SetIndex = GetSetIndex(SetName);
+	const int32 SetIndex = GetSetIndex(SetGuid);
 	if (SetIndex == INDEX_NONE)
 	{
 		return false;
 	}
 
-	const FName SetToRemoveParentSetName = GetParentSetName(SetName);
+	const FUAFSet& SetToRemove = Sets[SetIndex]; 
 
-	// Reparent all children of the set we're remove
-	for (FAbstractSkeletonSet& Set : SetHierarchy)
+	Modify();
+	
+	// Reparent all children of the set we're removing
+	for (FUAFSet& Set : Sets)
 	{
-		if (Set.ParentSetName == SetName)
+		if (Set.ParentGuid == SetToRemove.Guid)
 		{
-			Set.ParentSetName = SetToRemoveParentSetName;
+			Set.ParentGuid = SetToRemove.ParentGuid;
 		}
 	}
 
-	SetHierarchy.RemoveAt(SetIndex);
+	Sets.RemoveAt(SetIndex);
 
 #if WITH_EDITOR
 	OnSetsChanged.Broadcast();
@@ -99,45 +178,39 @@ bool UAbstractSkeletonSetCollection::RemoveSet(const FName SetName)
 	return true;
 }
 
-bool UAbstractSkeletonSetCollection::ReparentSet(const FName SetName, const FName NewParentName)
+bool UAbstractSkeletonSetCollection::ReparentSet(const FUAFSetGuid& SetGuid, const FUAFSetGuid& NewParentSetGuid)
 {
-	if (SetName == NewParentName || IsDescendantOf(NewParentName, SetName))
+	if (NewParentSetGuid.IsValid() && !HasSet(NewParentSetGuid))
+	{
+		return false; // Attempting to reparent to set we don't own
+	}
+	
+	FUAFSet* Set = FindSet(SetGuid);
+	if (!Set)
+	{
+		return false;
+	}
+	
+	if (SetGuid == NewParentSetGuid || IsDescendantOf(NewParentSetGuid, SetGuid))
 	{
 		return false;
 	}
 
-	const int32 SetIndex = GetSetIndex(SetName);
-	if (SetIndex != INDEX_NONE)
-	{
-		SetHierarchy[SetIndex].ParentSetName = NewParentName;
-		SortSetHierarchy();
+	Modify();
+	
+	Set->ParentGuid = NewParentSetGuid;
+	SortSetHierarchy();
 
 #if WITH_EDITOR
 		OnSetsChanged.Broadcast();
 #endif
-
-		return true;
-	}
-
-	return false;
+		
+	return true;
 }
 
-FName UAbstractSkeletonSetCollection::GetParentSetName(const FName SetName) const
+const TArrayView<const FUAFSet> UAbstractSkeletonSetCollection::GetSetHierarchy() const
 {
-	for (const FAbstractSkeletonSet& Set : SetHierarchy)
-	{
-		if (Set.SetName == SetName)
-		{
-			return Set.ParentSetName;
-		}
-	}
-
-	return NAME_None;
-}
-
-const TArrayView<const FAbstractSkeletonSet> UAbstractSkeletonSetCollection::GetSetHierarchy() const
-{
-	return SetHierarchy;
+	return Sets;
 }
 
 bool UAbstractSkeletonSetCollection::IsValidSetName(const FName SetName) const
@@ -147,9 +220,9 @@ bool UAbstractSkeletonSetCollection::IsValidSetName(const FName SetName) const
 
 int32 UAbstractSkeletonSetCollection::GetSetIndex(const FName SetName) const
 {
-	for (int32 SetIndex = 0; SetIndex < SetHierarchy.Num(); ++SetIndex)
+	for (int32 SetIndex = 0; SetIndex < Sets.Num(); ++SetIndex)
 	{
-		const FAbstractSkeletonSet Set = SetHierarchy[SetIndex];
+		const FUAFSet Set = Sets[SetIndex];
 
 		if (Set.SetName == SetName)
 		{
@@ -160,37 +233,132 @@ int32 UAbstractSkeletonSetCollection::GetSetIndex(const FName SetName) const
 	return INDEX_NONE;
 }
 
-bool UAbstractSkeletonSetCollection::IsDescendantOf(const FName SetName, const FName AncestorSetName) const
+int32 UAbstractSkeletonSetCollection::GetSetIndex(const FUAFSetGuid& InSetGuid) const
 {
-	FName ParentSetName = GetParentSetName(SetName);
-	
-	while (ParentSetName != NAME_None)
+	return Sets.IndexOfByPredicate([InSetGuid](const FUAFSet& Set)
 	{
-		if (ParentSetName == AncestorSetName)
+		return Set.Guid == InSetGuid;
+	});
+}
+
+FUAFSet* UAbstractSkeletonSetCollection::FindSet(const FUAFSetGuid& InSetGuid)
+{
+	return Sets.FindByPredicate([InSetGuid](const FUAFSet& Set)
+	{
+		return Set.Guid == InSetGuid;
+	});
+}
+
+const FUAFSet* UAbstractSkeletonSetCollection::FindSet(const FUAFSetGuid& InSetGuid) const
+{
+	return Sets.FindByPredicate([InSetGuid](const FUAFSet& Set)
+	{
+		return Set.Guid == InSetGuid;
+	});
+}
+
+bool UAbstractSkeletonSetCollection::IsDescendantOf(const FUAFSetGuid& SetGuid, const FUAFSetGuid& AncestorSetGuid) const
+{
+	if (!SetGuid.IsValid())
+	{
+		return false;
+	}
+	
+	const FUAFSet* Set = FindSet(SetGuid);
+	check(Set);
+
+	FUAFSetGuid ParentSetGuid = Set->ParentGuid;
+	
+	while (ParentSetGuid.IsValid())
+	{
+		if (ParentSetGuid == AncestorSetGuid)
 		{
 			return true;
 		}
-		ParentSetName = GetParentSetName(ParentSetName);
+
+		const FUAFSet* ParentSet = FindSet(ParentSetGuid);
+		check(ParentSet);
+		
+		ParentSetGuid = ParentSet->ParentGuid;
 	}
 
 	return false;
 }
 
-void UAbstractSkeletonSetCollection::SortSetHierarchy()
+FName UAbstractSkeletonSetCollection::FindSetName(const FUAFSetGuid& SetGuid) const
 {
-	TFunction<FAbstractSkeletonSet* (FName)> Functor = [this](FName InAttributeName)
-		{
-			return &GetSetRef(InAttributeName);
-		};
-
-	UE::UAF::Util::SortByProperty<FAbstractSkeletonSet>(SetHierarchy, &FAbstractSkeletonSet::SetName, &FAbstractSkeletonSet::ParentSetName, Functor);
+	const FUAFSet* Set = FindSet(SetGuid);
+	return Set ? Set->SetName : NAME_None;
 }
 
-FAbstractSkeletonSet& UAbstractSkeletonSetCollection::GetSetRef(const FName SetName)
+FUAFSetGuid UAbstractSkeletonSetCollection::FindSetGuid(const FName SetName) const
 {
 	const int32 SetIndex = GetSetIndex(SetName);
-	check(SetIndex != INDEX_NONE)
-	return SetHierarchy[SetIndex];
+	return SetIndex == INDEX_NONE ? FUAFSetGuid() : Sets[SetIndex].Guid;
+}
+
+void UAbstractSkeletonSetCollection::SortSetHierarchy()
+{
+	struct FNode
+	{
+		FUAFSetGuid SetGuid;
+		TArray<FUAFSetGuid> Children;
+		int32 InDegree = 0;
+	};
+
+	TMap<FUAFSetGuid, FNode> Graph;
+
+	for (const FUAFSet& Set : Sets)
+	{
+		FNode Node;
+		Node.SetGuid = Set.Guid;
+		
+		Graph.Add(Set.Guid, Node);
+	}
+
+	for (const FUAFSet& Set : Sets)
+	{
+		if (Set.ParentGuid.IsValid())
+		{
+			Graph[Set.ParentGuid].Children.Add(Set.Guid);
+			++Graph[Set.Guid].InDegree;
+		}
+	}
+
+	TQueue<FUAFSetGuid> NodeQueue;
+	for (const FUAFSet& Set : Sets)
+	{
+		const FNode& ItemNode = Graph[Set.Guid];
+		if (ItemNode.InDegree == 0)
+		{
+			NodeQueue.Enqueue(ItemNode.SetGuid);
+		}
+	}
+
+	TArray<FUAFSet> SortedArray;
+
+	while (!NodeQueue.IsEmpty())
+	{
+		FUAFSetGuid SetGuid;
+		NodeQueue.Dequeue(SetGuid);
+
+		if (SetGuid.IsValid())
+		{
+			SortedArray.Add(*FindSet(SetGuid));
+		}
+
+		for (const FUAFSetGuid& Child : Graph[SetGuid].Children)
+		{
+			--Graph[Child].InDegree;
+			if (Graph[Child].InDegree == 0)
+			{
+				NodeQueue.Enqueue(Child);
+			}
+		}
+	}
+
+	ensureMsgf(Sets.Num() == SortedArray.Num(), TEXT("Cycle found in the DAG"));
+	Sets = SortedArray;
 }
 
 #if WITH_EDITOR

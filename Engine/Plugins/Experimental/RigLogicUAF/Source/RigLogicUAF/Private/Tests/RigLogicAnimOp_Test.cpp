@@ -160,7 +160,7 @@ namespace UE::UAF::Tests
 		const int32 NumBones = RefSkeleton.GetNum();
 		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 		{
-			Binding->AddBoneToSet(RefSkeleton.GetBoneName(BoneIndex), NAME_None);
+			Binding->AddBoneToSet(RefSkeleton.GetBoneName(BoneIndex), FUAFSetGuid());
 		}
 
 		// Curve attribute bindings. RigLogicInstanceData::Init resolves curve names against
@@ -170,7 +170,7 @@ namespace UE::UAF::Tests
 		UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
 		auto AddFloatAttr = [Binding, FloatType](const FName Name)
 		{
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(Name, INDEX_NONE, NAME_None, FloatType), NAME_None);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(Name, INDEX_NONE, NAME_None, FloatType), FUAFSetGuid());
 		};
 
 		// Raw controls: DNA names use "<obj>.<attr>", FDNAIndexMapping rewrites them to

@@ -248,7 +248,7 @@ namespace UE::UAF::Editor
 
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->SetName);
+						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->SetGuid);
 						ensure(bSuccess);
 						
 						return FReply::Handled();
@@ -321,32 +321,36 @@ namespace UE::UAF::Editor
 
 		if (SetBinding.IsValid() && SetBinding->GetSkeleton())
 		{
-			const FReferenceSkeleton& RefSkeleton = SetBinding->GetSkeleton()->GetReferenceSkeleton();
-
-			TFunction<TSharedPtr<FTreeItem>(int32, const TSharedPtr<FTreeItem>&)> AddBoneToTree;
-
-			AddBoneToTree = [this, &RefSkeleton, &AddBoneToTree](const int32 BoneIndex, const TSharedPtr<FTreeItem>& Parent) -> TSharedPtr<FTreeItem>
+			if (const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection())
 			{
-				TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
-				TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
-				TreeItem->BoundSet = SetBinding->GetBoneSet(TreeItem->BoneName);
-				TreeItem->Parent = Parent;
+				const FReferenceSkeleton& RefSkeleton = SetBinding->GetSkeleton()->GetReferenceSkeleton();
 
-				TArray<int32> Children;
-				RefSkeleton.GetDirectChildBones(BoneIndex, Children);
+				TFunction<TSharedPtr<FTreeItem>(int32, const TSharedPtr<FTreeItem>&)> AddBoneToTree;
 
-				for (const int32 ChildBoneIndex : Children)
-				{
-					TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
-					TreeItem->Children.Add(ChildTreeItem);
-				}
+				AddBoneToTree = [this, &RefSkeleton, &AddBoneToTree, SetCollection](const int32 BoneIndex, const TSharedPtr<FTreeItem>& Parent) -> TSharedPtr<FTreeItem>
+					{
+						TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
+						TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
+						FUAFSetGuid BoundSetGuid = SetBinding->GetBoneSet(TreeItem->BoneName);
+						TreeItem->BoundSet = SetCollection->FindSetName(BoundSetGuid);
+						TreeItem->Parent = Parent;
 
-				return TreeItem;
-			};
+						TArray<int32> Children;
+						RefSkeleton.GetDirectChildBones(BoneIndex, Children);
+
+						for (const int32 ChildBoneIndex : Children)
+						{
+							TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
+							TreeItem->Children.Add(ChildTreeItem);
+						}
+
+						return TreeItem;
+					};
 				
-			TSharedPtr<FTreeItem> RootBoneItem = AddBoneToTree(0, nullptr);
+				TSharedPtr<FTreeItem> RootBoneItem = AddBoneToTree(0, nullptr);
 
-			RootItems.Add(RootBoneItem);
+				RootItems.Add(RootBoneItem);
+			}
 		}
 
 		TreeView->RebuildList();

@@ -50,7 +50,7 @@ namespace UE::UAF::Editor
 
 		struct FTreeItem_Set : public ITreeItem
 		{
-			FTreeItem_Set(SSetBinding& InSetBindingWidget, FAbstractSkeletonSet InSet, bool bInIsDeletedSet, int32 InSetIndex)
+			FTreeItem_Set(SSetBinding& InSetBindingWidget, FUAFSet InSet, bool bInIsDeletedSet, int32 InSetIndex)
 				: ITreeItem(InSetBindingWidget)
 				, Set(InSet)
 				, bIsDeletedSet(bInIsDeletedSet)
@@ -67,7 +67,7 @@ namespace UE::UAF::Editor
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
 			virtual void SortChildren() override;
 
-			FAbstractSkeletonSet Set;
+			FUAFSet Set;
 			TArray<TSharedPtr<ITreeItem>> Children;
 			bool bIsDeletedSet;
 			int32 SetIndex;

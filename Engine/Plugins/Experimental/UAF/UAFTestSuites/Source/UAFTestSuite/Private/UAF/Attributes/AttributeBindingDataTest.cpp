@@ -170,8 +170,8 @@ namespace UE::UAF::Tests
 			UAbstractSkeletonSetCollection* SetCollection = CastChecked<UAbstractSkeletonSetCollection>(SetCollectionFactory->FactoryCreateNew(UAbstractSkeletonSetCollection::StaticClass(), GetTransientPackage(), TEXT("TestSetCollectionAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 			UE_RETURN_ON_ERROR(SetCollection != nullptr, "Failed to create set collection asset");
 
-			SetCollection->AddSet(TEXT("FullBody"), NAME_None);
-			SetCollection->AddSet(TEXT("UpperBody"), TEXT("FullBody"));
+			FUAFSetGuid FullBodySetGuid = SetCollection->AddSet(TEXT("FullBody"), FUAFSetGuid());
+			SetCollection->AddSet(TEXT("UpperBody"), FullBodySetGuid);
 
 			bSuccess = Binding->SetSetCollection(SetCollection);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to set set collection on our binding");
@@ -277,16 +277,19 @@ namespace UE::UAF::Tests
 				}
 			}
 
-			Binding->AddBoneToSet(TEXT("Root"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Pelvis"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Spine_01"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Spine_02"), TEXT("FullBody"));
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("FullBody"));
+			FUAFSetGuid FullBodyGuid = SetCollection->FindSetGuid("FullBody");
+			FUAFSetGuid UpperBodyGuid = SetCollection->FindSetGuid("UpperBody");
+			
+			Binding->AddBoneToSet(TEXT("Root"), FullBodyGuid);
+			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodyGuid);
+			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodyGuid);
+			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodyGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodyGuid);
 
-			Binding->AddBoneToSet(TEXT("Head"), TEXT("UpperBody"));
-			Binding->AddBoneToSet(TEXT("LeftArm"), TEXT("UpperBody"));
-			Binding->AddBoneToSet(TEXT("RightArm"), TEXT("UpperBody"));
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("UpperBody"));
+			Binding->AddBoneToSet(TEXT("Head"), UpperBodyGuid);
+			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodyGuid);
+			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodyGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodyGuid);
 
 			TArray<FName> FloatAttributeNames;
 			FloatAttributeNames.Add(TEXT("AttrFloat0"));
@@ -674,7 +677,9 @@ namespace UE::UAF::Tests
 
 							AddErrorIfFalse(BindingIndex.IsValid(), TEXT("FindBindingIndex returned an unexpected value"));
 
-							if (Binding->IsBoneInSet(BoneName, UpperBodySet->GetName()))
+							FUAFSetGuid UpperBodySetGuid = SetCollection->FindSetGuid(UpperBodySet->GetName());
+
+							if (Binding->IsBoneInSet(BoneName, UpperBodySetGuid))
 							{
 								AddErrorIfFalse(Key.IsValid(), TEXT("FindKey returned an unexpected value"));
 								AddErrorIfFalse(Index.IsValid(), TEXT("FindIndex returned an unexpected value"));
@@ -740,7 +745,9 @@ namespace UE::UAF::Tests
 
 							AddErrorIfFalse(BindingIndex.IsValid(), TEXT("FindBindingIndex returned an unexpected value"));
 
-							if (Binding->IsAttributeInSet(Attribute, UpperBodySet->GetName()))
+							FUAFSetGuid UpperBodySetGuid = SetCollection->FindSetGuid(UpperBodySet->GetName());
+							
+							if (Binding->IsAttributeInSet(Attribute, UpperBodySetGuid))
 							{
 								AddErrorIfFalse(Key.IsValid(), TEXT("FindKey returned an unexpected value"));
 								AddErrorIfFalse(Index.IsValid(), TEXT("FindIndex returned an unexpected value"));
@@ -778,9 +785,9 @@ namespace UE::UAF::Tests
 			UAbstractSkeletonSetCollection* SetCollection = CastChecked<UAbstractSkeletonSetCollection>(SetCollectionFactory->FactoryCreateNew(UAbstractSkeletonSetCollection::StaticClass(), GetTransientPackage(), TEXT("TestSetCollectionAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 			UE_RETURN_ON_ERROR(SetCollection != nullptr, "Failed to create set collection asset");
 
-			SetCollection->AddSet(TEXT("FullBody"), NAME_None);
-			SetCollection->AddSet(TEXT("UpperBody"), TEXT("FullBody"));
-			SetCollection->AddSet(TEXT("Neck"), TEXT("UpperBody"));
+			FUAFSetGuid FullBodySetGuid = SetCollection->AddSet(TEXT("FullBody"), FUAFSetGuid());
+			FUAFSetGuid UpperBodySetGuid = SetCollection->AddSet(TEXT("UpperBody"), FullBodySetGuid);
+			SetCollection->AddSet(TEXT("Neck"), UpperBodySetGuid);
 
 			bSuccess = Binding->SetSetCollection(SetCollection);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to set set collection on our binding");
@@ -794,7 +801,7 @@ namespace UE::UAF::Tests
 			bSuccess = SetBinding2->SetSetCollection(SetCollection);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to assign set collection to binding");
 
-			bSuccess = SetBinding2->AddBoneToSet(TEXT("Spine_01"), TEXT("UpperBody"));
+			bSuccess = SetBinding2->AddBoneToSet(TEXT("Spine_01"), UpperBodySetGuid);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to bind Spine_01 to UpperBody");
 
 			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(SetBinding2, nullptr);

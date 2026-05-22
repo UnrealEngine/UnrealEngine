@@ -5,6 +5,7 @@
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
@@ -29,10 +30,11 @@ namespace UE::UAF::Editor
 	private:
 		struct FListItem
 		{
-			FListItem(const FName InSetName, const FAnimationAttributeIdentifier& InAttribute);
+			FListItem(FUAFSetGuid InSetGuid, const FName InSetName, const FAnimationAttributeIdentifier& InAttribute);
 
 			FAnimationAttributeIdentifier Attribute;
 			FName SetName;
+			FUAFSetGuid SetGuid;
 		};
 
 		using FListItemPtr = TSharedPtr<FListItem>;

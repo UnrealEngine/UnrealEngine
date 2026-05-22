@@ -64,22 +64,22 @@ namespace UE::UAF::Tests
 			UAbstractSkeletonSetCollection* SetCollection = CastChecked<UAbstractSkeletonSetCollection>(SecCollectionFactory->FactoryCreateNew(UAbstractSkeletonSetCollection::StaticClass(), GetTransientPackage(), TEXT("TestSetCollectionAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 			UE_RETURN_ON_ERROR(SetCollection != nullptr, "Failed to create set collection asset");
 
-			SetCollection->AddSet(TEXT("FullBody"), NAME_None);
-			SetCollection->AddSet(TEXT("UpperBody"), TEXT("FullBody"));
+			FUAFSetGuid FullBodySetGuid = SetCollection->AddSet(TEXT("FullBody"), FUAFSetGuid());
+			FUAFSetGuid UpperBodySetGuid = SetCollection->AddSet(TEXT("UpperBody"), FullBodySetGuid);
 
 			bSuccess = Binding->SetSetCollection(SetCollection);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to set set collection on our binding");
 
-			Binding->AddBoneToSet(TEXT("Root"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Pelvis"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Spine_01"), TEXT("FullBody"));
-			Binding->AddBoneToSet(TEXT("Spine_02"), TEXT("FullBody"));
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("FullBody"));
+			Binding->AddBoneToSet(TEXT("Root"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodySetGuid);
 
-			Binding->AddBoneToSet(TEXT("Head"), TEXT("UpperBody"));
-			Binding->AddBoneToSet(TEXT("LeftArm"), TEXT("UpperBody"));
-			Binding->AddBoneToSet(TEXT("RightArm"), TEXT("UpperBody"));
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), TEXT("UpperBody"));
+			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
+			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
+			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
 
 			BindingData = MakeAttributeBindingData(Binding, nullptr);
 			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));

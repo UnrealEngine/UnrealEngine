@@ -20,7 +20,7 @@ namespace UE::UAF::Editor
 		
 		DRAG_DROP_OPERATOR_TYPE(FSetCollectionEditor_SetDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FSetCollectionEditor_SetDragDropOp> New(TArray<FAbstractSkeletonSet>&& InSets);
+		static TSharedRef<FSetCollectionEditor_SetDragDropOp> New(TArray<FUAFSet>&& InSets);
 
 		virtual void Construct() override;
 
@@ -29,10 +29,10 @@ namespace UE::UAF::Editor
 		void SetOperation(const EOperation InOperation, const FName InOperationSetName);
 		void ClearOperation();
 
-		const TArray<FAbstractSkeletonSet>& GetDraggedSets() const;
+		const TArray<FUAFSet>& GetDraggedSets() const;
 		
 	private:
-		TArray<FAbstractSkeletonSet> Sets;
+		TArray<FUAFSet> Sets;
 
 		EOperation Operation = EOperation::None;
 		FName OperationSetName;
@@ -45,7 +45,7 @@ namespace UE::UAF::Editor
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FSetBindingEditor_SetDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FSetBindingEditor_SetDragDropOp> New(FName SetName);
+		static TSharedRef<FSetBindingEditor_SetDragDropOp> New(FUAFSetGuid SetGuid, FName SetName);
 
 		TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
@@ -54,6 +54,7 @@ namespace UE::UAF::Editor
 			HoveredLabel = InLabel;
 		}
 
+		FUAFSetGuid SetGuid;
 		FName SetName;
 		
 	private:

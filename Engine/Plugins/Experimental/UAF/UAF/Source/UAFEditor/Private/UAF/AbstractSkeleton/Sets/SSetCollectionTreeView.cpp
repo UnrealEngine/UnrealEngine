@@ -62,7 +62,7 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						TArray<FAbstractSkeletonSet> Sets;
+						TArray<FUAFSet> Sets;
 						for (const auto& Selected : GetSelectedItems())
 						{
 							Sets.Add(Selected->Set);
@@ -100,9 +100,9 @@ namespace UE::UAF::Editor
 				{
 					bool bAnyDraggedSetAncestorOfTarget = false;
 
-					for (const FAbstractSkeletonSet& DraggedSet : DragDropOp->GetDraggedSets())
+					for (const FUAFSet& DraggedSet : DragDropOp->GetDraggedSets())
 					{
-						bAnyDraggedSetAncestorOfTarget |= SetCollection->IsDescendantOf(TargetTreeItem->Set.SetName, DraggedSet.SetName);
+						bAnyDraggedSetAncestorOfTarget |= SetCollection->IsDescendantOf(TargetTreeItem->Set.Guid, DraggedSet.Guid);
 					}
 
 					if (!bAnyDraggedSetAncestorOfTarget)
@@ -121,9 +121,9 @@ namespace UE::UAF::Editor
 						const FScopedTransaction Transaction(LOCTEXT("ReparentSets", "Reparent Set(s)"));
 						SetCollection->Modify();
 
-						for (const FAbstractSkeletonSet& Set : DragDropOp->GetDraggedSets())
+						for (const FUAFSet& Set : DragDropOp->GetDraggedSets())
 						{
-							SetCollection->ReparentSet(Set.SetName, TargetTreeItem->Set.SetName);
+							SetCollection->ReparentSet(Set.Guid, TargetTreeItem->Set.Guid);
 						}
 
 						return FReply::Handled();
@@ -179,10 +179,9 @@ namespace UE::UAF::Editor
 						})
 					.OnTextCommitted_Lambda([InItem, this](const FText& InText, ETextCommit::Type CommitInfo)
 						{
-							const FName OldName = InItem->Set.SetName;
 							const FName NewName = FName(InText.ToString());
 
-							RenameSet(OldName, NewName);	
+							RenameSet(InItem->Set.Guid, NewName);	
 						})
 				]
 			];
@@ -237,16 +236,18 @@ namespace UE::UAF::Editor
 		bNeedsRebuilding = true;
 	}
 
-	void SSetCollectionTreeView::RenameSet(const FName OldSetName, const FName NewSetName)
+	void SSetCollectionTreeView::RenameSet(const FUAFSetGuid SetGuid, const FName NewSetName)
 	{
-		SetCollection->RenameSet(OldSetName, NewSetName);
+		const FScopedTransaction Transaction(LOCTEXT("RenameSet", "Rename Set"));
+		
+		SetCollection->RenameSet(SetGuid, NewSetName);
 	}
 
-	FSetCollectionTreeItemPtr SSetCollectionTreeView::GetTreeItem(const FName SetName)
+	FSetCollectionTreeItemPtr SSetCollectionTreeView::GetTreeItem(const FUAFSetGuid SetGuid)
 	{
 		for (FSetCollectionTreeItemPtr TreeItem : GetAllTreeItems())
 		{
-			if (TreeItem->Set.SetName == SetName)
+			if (TreeItem->Set.Guid == SetGuid)
 			{
 				return TreeItem;
 			}
@@ -261,12 +262,11 @@ namespace UE::UAF::Editor
 		if (!Selection.IsEmpty())
 		{
 			const FScopedTransaction Transaction(LOCTEXT("RemoveSets", "Remove Set(s)"));
-			SetCollection->Modify();
 
 			for (const FSetCollectionTreeItemPtr& Item : Selection)
 			{
-				const FName SetToRemove = Item->Set.SetName;
-				ensure(SetCollection->RemoveSet(SetToRemove));
+				const FUAFSetGuid SetGuidToRemove = Item->Set.Guid;
+				ensure(SetCollection->RemoveSet(SetGuidToRemove));
 			}
 		}
 	}
@@ -274,8 +274,6 @@ namespace UE::UAF::Editor
 	void SSetCollectionTreeView::HandleAddSet()
 	{
 		const FScopedTransaction Transaction(LOCTEXT("AddSet", "Add Set"));
-		SetCollection->Modify();
-
 
 		const FText DefaultSetNameFormat = LOCTEXT("DefaultSetName", "NewSet_{0}");
 
@@ -288,18 +286,18 @@ namespace UE::UAF::Editor
 		}
 
 		TArray<FSetCollectionTreeItemPtr> Selection = GetSelectedItems();
-		const FName ParentSetName = (Selection.Num() == 1) ? Selection[0]->Set.SetName : NAME_None;
+		const FUAFSetGuid ParentSetGuid = (Selection.Num() == 1) ? Selection[0]->Set.Guid : FUAFSetGuid();
 		
-		SetCollection->AddSet(SetName, ParentSetName);
+		FUAFSetGuid NewSetGuid = SetCollection->AddSet(SetName, ParentSetGuid);
 
 		// Expand the parent set tree item so we can see the new set in the tree
-		FSetCollectionTreeItemPtr ParentTreeItem = GetTreeItem(ParentSetName);
+		FSetCollectionTreeItemPtr ParentTreeItem = GetTreeItem(ParentSetGuid);
 		if (ParentTreeItem)
 		{
 			SetItemExpansion(ParentTreeItem, true);
 		}
 
-		RequestedSetNameToRename = SetName;
+		RequestedSetGuidToRename = NewSetGuid;
 	}
 	
 	void SSetCollectionTreeView::RepopulateTreeData()
@@ -321,33 +319,33 @@ namespace UE::UAF::Editor
 		// Rebuild tree data
 		RootItems.Reset();
 
-		TMap<FName, FSetCollectionTreeItemPtr> TreeItemMap;
+		TMap<FUAFSetGuid, FSetCollectionTreeItemPtr> TreeItemMap;
 
-		for (const FAbstractSkeletonSet& Set : SetCollection->GetSetHierarchy())
+		for (const FUAFSet& Set : SetCollection->GetSetHierarchy())
 		{
 			FSetCollectionTreeItemPtr SetItem = MakeShared<FSetCollectionTreeItem>();
 			SetItem->Set = Set;
 
-			if (Set.ParentSetName == NAME_None)
+			if (!Set.ParentGuid.IsValid())
 			{
 				RootItems.Add(SetItem);
 			}
 			else
 			{
-				if (!TreeItemMap.Contains(Set.ParentSetName))
+				if (!TreeItemMap.Contains(Set.ParentGuid))
 				{
 					FSetCollectionTreeItemPtr ParentItem = MakeShared<FSetCollectionTreeItem>();
 					ParentItem->Set = Set;
 
-					TreeItemMap.Add(Set.ParentSetName, ParentItem);
+					TreeItemMap.Add(Set.ParentGuid, ParentItem);
 				}
 
-				FSetCollectionTreeItemPtr ParentItem = TreeItemMap[Set.ParentSetName];
+				FSetCollectionTreeItemPtr ParentItem = TreeItemMap[Set.ParentGuid];
 				ParentItem->Children.Add(SetItem);
 
 			}
 
-			TreeItemMap.Add(Set.SetName, SetItem);
+			TreeItemMap.Add(Set.Guid, SetItem);
 		}
 
 		// Restore expanded state of tree items and selection
@@ -418,9 +416,9 @@ namespace UE::UAF::Editor
 			const FScopedTransaction Transaction(LOCTEXT("UnparentSets", "Unparent Set(s)"));
 			SetCollection->Modify();
 
-			for (const FAbstractSkeletonSet& Set : DragDropOp->GetDraggedSets())
+			for (const FUAFSet& Set : DragDropOp->GetDraggedSets())
 			{
-				SetCollection->ReparentSet(Set.SetName, NAME_None);
+				SetCollection->ReparentSet(Set.Guid, FUAFSetGuid());
 			}
 					
 			return FReply::Handled();
@@ -449,7 +447,7 @@ namespace UE::UAF::Editor
 		TArray<FSetCollectionTreeItemPtr> Selected = GetSelectedItems();
 		if (!Selected.IsEmpty())
 		{
-			RequestedSetNameToRename = Selected[0]->Set.SetName;
+			RequestedSetGuidToRename = Selected[0]->Set.Guid;
 		}
 	}
 
@@ -468,13 +466,13 @@ namespace UE::UAF::Editor
 			bNeedsRebuilding = false;
 		}
 
-		if (RequestedSetNameToRename != NAME_None)
+		if (RequestedSetGuidToRename.IsValid())
 		{
-			RequestedSetItemToRename = GetTreeItem(RequestedSetNameToRename);
+			RequestedSetItemToRename = GetTreeItem(RequestedSetGuidToRename);
 			check(RequestedSetItemToRename);
 			
 			RequestScrollIntoView(RequestedSetItemToRename);
-			RequestedSetNameToRename = NAME_None;
+			RequestedSetGuidToRename = FUAFSetGuid();
 		}
 	}
 

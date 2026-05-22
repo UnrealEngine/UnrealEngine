@@ -34,10 +34,15 @@ namespace UE::UAF::Tests
 		}
 		
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
+		
+		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid("SetA");
+		FUAFSetGuid SetBGuid = SetCollection->FindSetGuid("SetB");
+		FUAFSetGuid SetCGuid = SetCollection->FindSetGuid("SetC");
 
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrA"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), "SetA");
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), "SetB");
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), "SetC");
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrA"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetBGuid);
+		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetCGuid);
 		
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet("SetA");
