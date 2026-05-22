@@ -782,7 +782,7 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 	FPackageStoreReadScope ReadScope(FPackageStore::Get());
 
 	// TODO: Parallel for here? Is that safe?
-	for (int Index = 0; const FOnDemandIsOnDemandArgs& Args : InArgs)
+	for (int32 Index = 0; const FOnDemandIsOnDemandArgs& Args : InArgs)
 	{
 		FOnDemandIsOnDemandResult& Result = OutResults[Index++];
 		Result.bIsOnDemand = false;

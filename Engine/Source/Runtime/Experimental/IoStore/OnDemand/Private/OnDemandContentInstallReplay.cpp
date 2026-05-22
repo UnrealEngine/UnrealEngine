@@ -117,9 +117,9 @@ bool FOnDemandContentInstallReplay::operator==(const FOnDemandContentInstallRepl
 		return false;
 	}
 
-	for (int i = 0; const FEvent& Event : Events)
+	for (int32 Index = 0; const FEvent& Event : Events)
 	{
-		const FEvent& OtherEvent = Other.Events[i++];
+		const FEvent& OtherEvent = Other.Events[Index++];
 
 		if (Event.TimeOffset != OtherEvent.TimeOffset)
 		{
