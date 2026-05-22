@@ -2,6 +2,7 @@
 
 #include "SPCGEditorGraphNode.h"
 
+#include "PCGComponent.h"
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
 #include "PCGGraph.h"
@@ -47,13 +48,17 @@ namespace PCGEditorGraphNode
 {
 	constexpr float OverlayIconSize = 16.0f;
 	constexpr float OverlayHalfIconSize = OverlayIconSize / 2.0f;
+	constexpr float TitleButtonIconSize = 16.0f;
+
+	constexpr FLinearColor OrphanedOverrideButtonColor(1.0f, 0.5f, 0.0f, 1.0f);
+	constexpr FLinearColor TemporaryManualEditButtonColor(1.0f, 0.9f, 0.0f, 1.0f);
 }
 
 void SPCGEditorGraphNode::Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InNode)
 {
 	// Change right Margin from 30.0f to 5.0f (For Tool Start button)
 	// The left-over padding is added to the Title Widget to maintain the same width of the node
-	// The final padding is 4.0f + 16.0f (Button size) + 10.0f (Title Padding) = 30.0f 
+	// The final padding is 4.0f + 16.0f (Button size) + 10.0f (Title Padding) = 30.0f. See PCGEditorGraphNode::TitleButtonIconSize
 	TitleBorderMargin.Right = 4.0f;
 	
 	GraphNode = InNode;
@@ -169,6 +174,16 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateNodeToolButtonWidget()
 	return SNew(SBox)
 		.Padding(0, 0, 0, 0)
 		.HAlign(HAlign_Right)
+		.Visibility_Lambda([this]()
+		{
+			if (!PCGEditorGraphNode || !PCGEditorGraphNode->IsInteractiveNode())
+			{
+				return EVisibility::Collapsed;
+			}
+
+			const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings();
+			return (NodeSettings && NodeSettings->GetNodeToolStartBehaviour() == EPCGNodeToolStartBehavior::OnToolStartButton) ? EVisibility::Visible : EVisibility::Collapsed;
+		})
 		[
 			SNew(SCheckBox)
 			.ToolTipText(LOCTEXT("ViewportInteractButtonTooltip", "Click for viewport interaction"))
@@ -214,9 +229,131 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateNodeToolButtonWidget()
 			[
 				SNew(SImage)
 				.Image(InteractIcon.GetIcon())
-				.DesiredSizeOverride(FVector2D(16, 16))
+				.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
+		];
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateDataOverrideButton() const
+{
+	const FSlateIcon DataOverrideIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_DataOverride);
+
+	const TAttribute<EVisibility> ButtonVisibility = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		return (PCGEditorGraphNode && PCGEditorGraphNode->GetHasDefinedOverrides()) ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+
+	const TAttribute<FSlateColor> ColorAttribute = TAttribute<FSlateColor>::CreateLambda([this]() -> FSlateColor
+	{
+		return (PCGEditorGraphNode && PCGEditorGraphNode->GetHasOrphanedOverrides()) ? FSlateColor(PCGEditorGraphNode::OrphanedOverrideButtonColor) : FSlateColor(FLinearColor::White);
+	});
+
+	return SNew(SCheckBox)
+		.Visibility(ButtonVisibility)
+		.ToolTipText_Lambda([this]() -> FText
+		{
+			if (PCGEditorGraphNode && PCGEditorGraphNode->GetHasOrphanedOverrides())
+			{
+				return LOCTEXT("DataOverrideOrphanedTooltip", "There are orphaned overrides. Open Data Overrides for this node.");
+			}
+			else
+			{
+				return LOCTEXT("DataOverrideTooltip", "Open Data Overrides for this node.");
+			}
+		})
+		.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+		.IsFocusable(false)
+		.Padding(0.0f)
+		.IsChecked_Lambda([]() { return ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+		{
+			if (State != ECheckBoxState::Checked || !PCGEditorGraphNode)
+			{
+				return;
+			}
+
+			const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+			if (!PCGEditorGraph)
+			{
+				return;
+			}
+
+			if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+			{
+				PCGEditor->OpenDataOverridesAndInspect(PCGEditorGraphNode);
+			}
+		})
+		[
+			SNew(SImage)
+			.Image(DataOverrideIcon.GetIcon())
+			.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
+			.ColorAndOpacity(ColorAttribute)
+		];
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateManualEditButton() const
+{
+	const FSlateIcon ManualEditIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_ManualEdit);
+
+	const TAttribute<EVisibility> ButtonVisibility = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		if (!PCGEditorGraphNode)
+		{
+			return EVisibility::Collapsed;
+		}
+
+		const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
+		const UPCGSettingsInterface* SettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		if (!SettingsInterface || (!SettingsInterface->IsMarkedForManualEditing() && !SettingsInterface->IsTemporaryManualEditingEnabled()))
+		{
+			return EVisibility::Collapsed;
+		}
+
+		const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+		const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph ? PCGEditorGraph->GetEditor().Pin() : nullptr;
+		if (!PCGEditor.IsValid() || !Cast<UPCGComponent>(PCGEditor->GetPCGSourceBeingInspected()))
+		{
+			return EVisibility::Collapsed;
+		}
+
+		return EVisibility::Visible;
+	});
+
+	const TAttribute<FSlateColor> ColorAttribute = TAttribute<FSlateColor>::CreateLambda([this]() -> FSlateColor
+	{
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* SettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		return (SettingsInterface && SettingsInterface->IsTemporaryManualEditingEnabled()) ? FSlateColor(PCGEditorGraphNode::TemporaryManualEditButtonColor) : FSlateColor(FLinearColor::White);
+	});
+
+	return SNew(SCheckBox)
+		.Visibility(ButtonVisibility)
+		.ToolTipText(LOCTEXT("ManualEditTooltip", "Select parent actor and focus viewport."))
+		.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+		.IsFocusable(false)
+		.Padding(0.0f)
+		.IsChecked_Lambda([]() { return ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+		{
+			if (State != ECheckBoxState::Checked || !PCGEditorGraphNode)
+			{
+				return;
+			}
+
+			const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+			const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph ? PCGEditorGraph->GetEditor().Pin() : nullptr;
+			if (PCGEditor.IsValid())
+			{
+				PCGEditor->FocusOwningActorInLevelViewport();
+				PCGEditor->SelectManualEditNode(PCGEditorGraphNode);
+			}
+		})
+		[
+			SNew(SImage)
+			.Image(ManualEditIcon.GetIcon())
+			.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
+			.ColorAndOpacity(ColorAttribute)
 		];
 }
 
@@ -276,20 +413,34 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle
 
 TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleRightWidget()
 {
-	if (PCGEditorGraphNode)
+	if (!PCGEditorGraphNode)
 	{
-		bool bShowToolStartButton = true;
-		if (const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings())
-		{
-			bShowToolStartButton = NodeSettings->GetNodeToolStartBehaviour() == EPCGNodeToolStartBehavior::OnToolStartButton;
-		}
-		
-		if (PCGEditorGraphNode->IsInteractiveNode() && bShowToolStartButton)
-		{
-			return CreateNodeToolButtonWidget();
-		}
+		return SGraphNode::CreateTitleRightWidget();
 	}
-	return SGraphNode::CreateTitleRightWidget();
+
+	return SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateDataOverrideButton()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateManualEditButton()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateNodeToolButtonWidget()
+			]
+		];
 }
 
 TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) const
@@ -550,29 +701,11 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 		{
 			AddOverlayBrush(TEXT("PCG.NodeOverlay.Debug"));
 		}
-
-		if (const UPCGSettingsInterface* SettingsInterface = PCGNode->GetSettingsInterface())
-		{
-			if (SettingsInterface->IsMarkedForManualEditing())
-			{
-				AddOverlayBrush(TEXT("PCG.NodeOverlay.MarkedForEditing"));
-			}
-
-			if (SettingsInterface->IsTemporaryManualEditingEnabled())
-			{
-				AddOverlayBrush(TEXT("PCG.NodeOverlay.ManualEditing"));
-			}
-		}
 	}
 
 	if (PCGEditorGraphNode->GetInspected() && UsesInspectBrush())
 	{
 		AddOverlayBrush(TEXT("PCG.NodeOverlay.Inspect"));
-	}
-
-	if (PCGEditorGraphNode->GetAppliedDataOverrides())
-	{
-		AddOverlayBrush(TEXT("PCG.NodeOverlay.HasOverrides"));
 	}
 }
 

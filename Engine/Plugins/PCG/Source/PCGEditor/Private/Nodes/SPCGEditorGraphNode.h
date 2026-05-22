@@ -75,10 +75,16 @@ private:
 	*/
 	const FSlateBrush* GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const;
 
-	/** 
+	/**
 	 * Creates the interact button widget displayed in the node's title area, providing access to node-specific interaction actions.
 	 */
 	TSharedRef<SWidget> CreateNodeToolButtonWidget();
+
+	/** Creates the pencil button that opens the Data Overrides panel and inspects this node. */
+	TSharedRef<SWidget> CreateDataOverrideButton() const;
+
+	/** Creates the wrench button that selects the parent actor and focuses the level viewport. */
+	TSharedRef<SWidget> CreateManualEditButton() const;
 
 	UPCGEditorGraphNodeBase* PCGEditorGraphNode = nullptr;
 

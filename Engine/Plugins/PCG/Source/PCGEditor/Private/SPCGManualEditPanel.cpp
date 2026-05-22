@@ -221,6 +221,25 @@ void SPCGManualEditPanel::RefreshNodeList()
 	UpdateConfigurationSection();
 }
 
+void SPCGManualEditPanel::SelectNodeInList(const UPCGNode* InNode)
+{
+	if (!InNode || !NodeListView.IsValid())
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FPCGManualEditNodeEntry>& Entry : NodeEntries)
+	{
+		if (Entry.IsValid() && Entry->Node.Get() == InNode)
+		{
+			NodeListView->SetSelection(Entry);
+			NodeListView->RequestScrollIntoView(Entry);
+
+			return;
+		}
+	}
+}
+
 void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEntry> SelectedEntry, const ESelectInfo::Type SelectInfo)
 {
 	if (SelectInfo == ESelectInfo::Direct)

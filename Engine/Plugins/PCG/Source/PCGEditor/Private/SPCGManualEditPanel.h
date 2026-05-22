@@ -61,6 +61,9 @@ public:
 	/** Refresh the node list from the graph. */
 	void RefreshNodeList();
 
+	/**Selects the given node in the panel's list. */
+	void SelectNodeInList(const UPCGNode* InNode);
+
 	/** Get the overlay wrapper widget. */
 	TSharedPtr<SWidget> GetOverlayWidget() const;
 
