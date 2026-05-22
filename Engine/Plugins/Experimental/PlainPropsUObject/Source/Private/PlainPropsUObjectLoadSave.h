@@ -11,6 +11,7 @@
 #include "PlainPropsLoadMember.h"
 #include "UObject/NameTypes.h"
 
+class FLinkerSave;
 struct FOverriddenPropertySet;
 
 namespace PlainProps::UE
@@ -24,6 +25,12 @@ inline constexpr uint32 Magics[] = {
 	0x99887766,
 	0xF0F1F2F3
 };
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+using FUObjectPacket = TArray64<uint8>;
+FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts=nullptr);
 
 
 

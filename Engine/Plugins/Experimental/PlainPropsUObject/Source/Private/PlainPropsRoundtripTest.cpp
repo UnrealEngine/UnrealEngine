@@ -1051,59 +1051,11 @@ struct FPlainPropsLinkerSandbox
 		FName PackageName = LinkerSave.LinkerRoot->GetFName();
 
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
-		FLinkerPropertyBatch Properties(LinkerSave);
-		FLinkerPropertyBindings Customs(Properties, GUE.Customs);
-		FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps::BatchSave);
-			for (const FObjectExport& Export : LinkerSave.ExportMap)
-			{
-				const UStruct* Struct;
-				bool bPropertyFallback = true;
-				if ((Struct = Cast<UStruct>(Export.Object)))
-				{
-					// Save data defined UStructs as meta structs (_C_META) with no archetype
-					check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
-					FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
-					if (GUE.Customs.FindStruct(Id))
-					{
-						BatchSaver.SaveMeta(Id, Struct);
-						bPropertyFallback = false;
-					}
-				}
-				if (bPropertyFallback)
-				{
-					Struct = SkipEmptyBases(Export.Object->GetClass());
-					FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
-					if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
-					{
-						BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
-					}
-					else if (GUE.Schemas.FindStruct(Id))
-					{
-						BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
-					}
-					else
-					{
-						BatchSaver.Skip(Id, Export.Object);
-					}
-				}
-			}
-		}
-
-		TArray64<uint8> StableData;
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps::BatchWrite);
-			StableData = BatchSaver.Write();
-		}
-
 		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
 		SavedPackage.PackageName = PackageName;
 		check(!LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty());
 		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
-		SavedPackage.PlainPropsData = MoveTemp(StableData);
-		SavedPackage.Texts = Properties.GrabTexts();
+		SavedPackage.PlainPropsData = CreateUObjectPacket(LinkerSave, &(SavedPackage.Texts));
 	}
 
 	static void SavePackageToMemory(const FLinkerSave& LinkerSave, uint8* Data, int64 Size)
