@@ -143,15 +143,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 {
 	FRemoteObjectId MigrationId = InObjectData.MigrationId;
 	Ar << MigrationId;
-
-	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Tables.Names.Num());
-	Ar << NumNames;
-	for (const FName& Name : InObjectData.Tables.Names)
-	{
-		FString NameString = Name.ToString();
-		Ar << NameString;
-	}
-	Ar << const_cast<TArray<FRemoteObjectId>&>(InObjectData.Tables.RemoteIds);
+	Ar << const_cast<FRemoteObjectTables&>(InObjectData.Tables);
 	Ar << const_cast<TArray<FPackedRemoteObjectPathName>&>(InObjectData.PathNames);
 	Ar << const_cast<TArray<FPackedRemoteObjectHeader>&>(InObjectData.SerializedObjectHeaders);
 }
@@ -159,16 +151,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 {
 	Ar << OutObjectData.MigrationId;
-	OutObjectData.Tables.Names.Reset();
-	FNameIndexType NumNames = 0;
-	Ar << NumNames;
-	for (FNameIndexType NameIndex = 0; NameIndex < NumNames; ++NameIndex)
-	{
-		FString NameString;
-		Ar << NameString;
-		OutObjectData.Tables.Names.Add(FName(NameString, FNAME_Add));
-	}
-	Ar << OutObjectData.Tables.RemoteIds;
+	Ar << OutObjectData.Tables;
 	Ar << OutObjectData.PathNames;
 	Ar << OutObjectData.SerializedObjectHeaders;
 }
@@ -321,32 +304,6 @@ const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::
 	return Result;
 }
 
-enum class ERemoteReferenceType : uint8
-{
-	None = 0,
-	IdOnly = 1,
-	PathName = 2
-};
-
-FArchive& operator<<(FArchive& Ar, ERemoteReferenceType& RefType)
-{
-	uint8 SerialziedType = (uint8)RefType;
-	Ar << SerialziedType;
-	RefType = (ERemoteReferenceType)SerialziedType;
-	return Ar;
-}
-
-/**
-* Structure that holds information about a reference to an object
-* Helpful in avoiding calculating the same reference properties multiple times
-*/
-struct FRemoteObjectReferenceInfo
-{
-	UObject* Object = nullptr;
-	FRemoteObjectId Id;
-	ERemoteReferenceType Type = ERemoteReferenceType::None;
-};
-
 /**
 * Base archive for serializing object data for migration
 * Implements serialization debugging functionality (see UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING)
@@ -389,8 +346,8 @@ protected:
 
 		const int64 TotalSize = NameTableSize + ObjectData.GetNumBytes();
 
-		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data toal: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
-		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, ObjectData.Tables.Names.Num(), ObjectData.Tables.RemoteIds.Num(), ObjectData.PathNames.Num());
+		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data total: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
+		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, (int32)ObjectData.Tables.GetNumNames(), (int32)ObjectData.Tables.GetNumIds(), ObjectData.PathNames.Num());
 
 		TArray<FString> SortedPathNames;
 		for (const FPackedRemoteObjectPathName& PathName : ObjectData.PathNames)
@@ -575,29 +532,38 @@ public:
 	void Reserve(int32 NumNames, int32 NumRemoteIds)
 	{
 		NameMap.Reserve(NumNames);
-		Tables.Names.Reserve(NumNames);
+		Tables.Reserve(NumNames, NumRemoteIds);
 		RemoteIdMap.Reserve(NumRemoteIds);
-		Tables.RemoteIds.Reserve(NumRemoteIds);
 	}
 
 	FNameIndexType AddNameToNameMap(const FName& Name)
 	{
-		FNameIndexType& NameIndex = NameMap.FindOrAdd(Name, TNumericLimits<FNameIndexType>::Max());
-		if (NameIndex == TNumericLimits<FNameIndexType>::Max())
+		if (!Name.IsNone())
 		{
-			NameIndex = IntCastChecked<FNameIndexType>(Tables.Names.Add(Name));
+			FNameIndexType& NameIndex = NameMap.FindOrAdd(Name, FRemoteObjectTables::InvalidIndex);
+			if (NameIndex == FRemoteObjectTables::InvalidIndex)
+			{
+				NameIndex = IntCastChecked<FNameIndexType>(Tables.AddName(Name));
+				checkf(NameIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Name (%s) index or out of allowed range"), *Name.ToString());
+			}
+			return NameIndex;
 		}
-		return NameIndex;
+		return FRemoteObjectTables::InvalidIndex;
 	}
 
 	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
 	{
-		FNameIndexType& IdIndex = RemoteIdMap.FindOrAdd(RemoteId, TNumericLimits<FNameIndexType>::Max());
-		if (IdIndex == TNumericLimits<FNameIndexType>::Max())
+		if (RemoteId.IsValid())
 		{
-			IdIndex = IntCastChecked<FNameIndexType>(Tables.RemoteIds.Add(RemoteId));
+			FNameIndexType& IdIndex = RemoteIdMap.FindOrAdd(RemoteId, FRemoteObjectTables::InvalidIndex);
+			if (IdIndex == FRemoteObjectTables::InvalidIndex)
+			{
+				IdIndex = IntCastChecked<FNameIndexType>(Tables.AddRemoteObjectId(RemoteId));
+				checkf(IdIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Remote Id (%s) index or out of allowed range"), *RemoteId.ToString(ERemoteIdToStringVerbosity::Id));
+			}
+			return IdIndex;
 		}
-		return IdIndex;
+		return FRemoteObjectTables::InvalidIndex;
 	}
 };
 
@@ -613,39 +579,7 @@ protected:
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
 public:
 
-	static FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr, UObject* InRootObject)
-	{
-		using namespace UE::RemoteObject;
-		using namespace UE::RemoteObject::Handle;
-
-		FRemoteObjectReferenceInfo Info;
-		Info.Id = ObjPtr.GetRemoteId();
-		if (ObjPtr)
-		{
-			const EResidence ObjResidence = ObjPtr.GetResidence();
-			if (ObjResidence == EResidence::Local)
-			{
-				Info.Object = ObjPtr.Get();
-
-				if (Info.Id.IsAsset())
-				{
-					Info.Type = ERemoteReferenceType::PathName;
-				}
-				else
-				{
-					Info.Type = ERemoteReferenceType::IdOnly;
-				}
-			}
-			else
-			{
-				checkf(!Info.Id.IsAsset(), TEXT("%s asset %s"), EnumToString(ObjResidence), *Info.Id.ToString(ERemoteIdToStringVerbosity::PathName));
-				Info.Type = ERemoteReferenceType::IdOnly;
-			}
-		}
-		return Info;
-	}
-
-	virtual bool PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
+	bool PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
 	{
 		using namespace UE::RemoteObject;
 		using namespace UE::RemoteObject::Private;
@@ -676,29 +610,20 @@ public:
 	}
 protected:
 
-	virtual FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr) const
-	{
-		return GetReferenceInfo(ObjPtr, RootObject);
-	}
-
-	virtual void WriteObjectReference(const FRemoteObjectReferenceInfo& RefInfo)
+	void WriteObjectReference(const FObjectPtr& ObjPtr)
 	{
 		using namespace UE::CoreUObject::Private;
 
-		*this << RefInfo.Type;
-		// Always serialize unique id as objects may not exist on the other server and then we may need to pull them from this server
-		FNameIndexType IdIndex = 0;
-		if (RefInfo.Type != ERemoteReferenceType::None)
+		const FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
+		FNameIndexType IdIndex = TableGenerator.AddRemoteIdToIdMap(RemoteId);
+		*this << IdIndex;
+		if (RemoteId.IsAsset())
 		{
-			IdIndex = TableGenerator.AddRemoteIdToIdMap(RefInfo.Id);
-			*this << IdIndex;
+			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s asset %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
 
-			if (RefInfo.Type == ERemoteReferenceType::PathName)
-			{
-				FNameIndexType PathNameIndex = AddPathNameToNameMap(RefInfo.Object);
-				*this << PathNameIndex;
-			}
-		}		
+			FNameIndexType PathNameIndex = AddPathNameToNameMap(ObjPtr.Get());
+			*this << PathNameIndex;
+		}	
 	}
 
 	void WriteObjectPtr(const FObjectPtr& ObjPtr)
@@ -707,8 +632,7 @@ protected:
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::RemoteObject::Handle;
 
-		FRemoteObjectReferenceInfo Info = GetReferenceInfo(ObjPtr);
-		WriteObjectReference(Info);
+		WriteObjectReference(ObjPtr);
 
 		if (ObjPtr && ObjPtr.GetResidence() == EResidence::Local)
 		{
@@ -728,7 +652,7 @@ protected:
 			}
 
 #if DO_CHECK
-			if (Info.Type == ERemoteReferenceType::IdOnly && Object->IsIn(RootObject) && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+			if (!ObjPtr.GetRemoteId().IsAsset() && Object->IsIn(RootObject) && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
 			{
 				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
@@ -841,9 +765,9 @@ public:
 		Object->Serialize(*this);
 	}
 
-	FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
+	UE_REWRITE FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
 	{
-		return ObjectData.Tables.RemoteIds[IdIndex];
+		return ObjectData.GetRemoteObjectId(IdIndex);
 	}
 };
 
@@ -894,8 +818,6 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 
 class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
 {
-	const TArray<FName>& Names;
-	const TArray<FRemoteObjectId>& RemoteIds;
 	TArray<UObject*> ResolvedPathNameObjects;
 	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
 
@@ -909,71 +831,44 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		}
 	}
 
-	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
+	void ReadObjectReference(FObjectPtr& Value)
 	{
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::RemoteObject::Handle;
 
-		// See FArchiveRemoteObjectWriter::GetReferenceInfo and WriteObjectReference to see what gets serialized when serializing references to objects
+		// See WriteObjectReference to see what gets serialized when serializing references to objects
 		FObjectPtr NewValue;
-		ERemoteReferenceType Type;		
-		*this << Type;
+		FNameIndexType IdIndex;
+		*this << IdIndex;
 
-		if (Type != ERemoteReferenceType::None)
+		FRemoteObjectId ObjId = ObjectData.GetRemoteObjectId(IdIndex);
+		if (ObjId.IsAsset())
 		{
-			// Load serialized data first
-			FRemoteObjectId ObjId;
-			{
-				FNameIndexType IdIndex;
-				*this << IdIndex;
-				ObjId = RemoteIds[IdIndex];
-			}
-
 			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
-			if (Type == ERemoteReferenceType::PathName)
+			*this << PathNameIndex;
+
+			// Try to resolve path name immediately as we expect the object to exist in memory.
+			UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
+			if (Obj)
 			{
-				*this << PathNameIndex;
+				MarkAsRemoteReference(Obj);
+				NewValue = FObjectPtr(Obj);
 			}
-
-			// In some situations (like resetting an object to its archetype state) we might want to preserve
-			// references to remote objects because we might end up migrating them mid-deserialization 
-			// Overwriting them could also potentially discard any changes made to them on another server
-			const bool bPreserveRemoteReference = (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.GetResidence() != EResidence::Local);
-			if (!bPreserveRemoteReference)
-			{	
-				// Always try to resolve with ID first unless we explicitly don't want that or the id represents an asset
-				// otherwise we might just find an identically named object on the receiving server which has nothing to do
-				// with the referenced object from the server this object was migrated from.
-				if (!ObjId.IsAsset())
-				{
+			else
+			{
+				// ResolvePathNames() should have loaded the referenced asset even if it was not present on this server so something went wrong
+				UE_LOGF(LogRemoteSerialization, Warning, "Received an asset reference %ls (%ls) but it's not currently loaded.", *ObjectData.GetPathName(PathNameIndex), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
+			}
+		}
+		else if (ObjId.IsValid())
+		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-					FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
-					NewValue = FObjectPtr(Handle);
+			FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
+			NewValue = FObjectPtr(Handle);
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
-				}
-				else
-				{
-					checkf(Type == ERemoteReferenceType::PathName, TEXT("Received an asset reference %ls without a serialized pathname (ref type: %d"), *ObjId.ToString(ERemoteIdToStringVerbosity::Id), (int32)Type);
-
-					// Try to resolve path name immediately as we expect the object to exist in memory.
-					UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
-					if (Obj)
-					{
-						MarkAsRemoteReference(Obj);
-						NewValue = FObjectPtr(Obj);
-					}
-					else
-					{
-						// ResolvePathNames() should have loaded the referenced asset even if it was not present on this server so something went wrong
-						UE_LOGF(LogRemoteSerialization, Warning, "Received an asset reference %ls (%ls) but it's not currently loaded.", *ObjectData.GetPathName(PathNameIndex), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
-					}
-				}
-			}
 		}
 
 		SetObjectReference(Value, NewValue);
-
-		return Type;
 	}
 
 protected:
@@ -993,8 +888,6 @@ public:
 	 */
 	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags, const TCHAR* ArchiveName = nullptr)
 		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectReader"))
-		, Names(InObjectData.Tables.Names)
-		, RemoteIds(InObjectData.Tables.RemoteIds)
 		, DeserializeFlags(InDeserializeFlags)
 	{
 		ResolvePathNames(InObjectData, ResolvedPathNameObjects);
@@ -1018,7 +911,7 @@ public:
 	{
 		FNameIndexType NameIndex = 0;
 		*this << NameIndex;
-		Name = Names[NameIndex];
+		Name = ObjectData.GetName(NameIndex);
 		return *this;
 	}
 

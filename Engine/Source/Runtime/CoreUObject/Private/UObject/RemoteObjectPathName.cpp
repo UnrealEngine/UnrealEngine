@@ -26,7 +26,7 @@ FORCENOINLINE FString RemotePathNameToString(const PathType& InPathName, const F
 	TStringBuilder<256> Result;
 	for (int32 PathSegment = InPathName.Num() - 1; PathSegment >= InMinPathNameIndex; --PathSegment)
 	{
-		InPathName.GetSegmentName(PathSegment, InTables).AppendString(Result);
+		InPathName.GetSegmentName(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathSegment), InTables).AppendString(Result);
 		if (PathSegment > InMinPathNameIndex)
 		{
 			if (PathSegment != (InPathName.Num() - 2))
@@ -65,7 +65,7 @@ FORCENOINLINE UObject* LoadRemotePathName(const PathType& InPathName, const FRem
 	{
 		if (InNameIndex == 0)
 		{
-			UE_LOGF(LogRemoteObject, Warning, "Failed to load asset object %ls (%ls)", *LoadPathName, *InPathName.GetSegmentId(InNameIndex, InTables).ToString());
+			UE_LOGF(LogRemoteObject, Warning, "Failed to load asset object %ls (%ls)", *LoadPathName, *InPathName.GetSegmentId(0, InTables).ToString());
 		}
 		else
 		{
@@ -86,10 +86,10 @@ FORCENOINLINE UObject* ResolveRemotePathName(const PathType& InPathName, const F
 	UObject* Object = nullptr;
 	for (int32 PathNameIndex = InPathName.Num() - 1; PathNameIndex >= 0; --PathNameIndex)
 	{
-		Object = StaticFindObjectFast(UObject::StaticClass(), Outer, InPathName.GetSegmentName(PathNameIndex, InTables));
+		Object = StaticFindObjectFast(UObject::StaticClass(), Outer, InPathName.GetSegmentName(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathNameIndex), InTables));
 		if (!Object)
-		{			
-			FRemoteObjectId RemoteId = InPathName.GetSegmentId(PathNameIndex, InTables);
+		{
+			FRemoteObjectId RemoteId = InPathName.GetSegmentId(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathNameIndex), InTables);
 			if (RemoteId.IsAsset())
 			{
 				Object = LoadRemotePathName(InPathName, InTables, PathNameIndex);
@@ -108,8 +108,39 @@ FORCENOINLINE UObject* ResolveRemotePathName(const PathType& InPathName, const F
 
 void FRemoteObjectTables::Serialize(FArchive& Ar)
 {
-	Ar << Names;
-	Ar << RemoteIds;
+	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(Names.Num());
+	Ar << NumNames;
+	if (Ar.IsSaving())
+	{
+		for (const FName& Name : Names)
+		{
+			FString NameString = Name.ToString();
+			Ar << NameString;
+		}
+	}
+	else if (Ar.IsLoading())
+	{
+		Names.Reset();
+		Names.Reserve(NumNames);
+		for (FNameIndexType Index = 0; Index < NumNames; ++Index)
+		{
+			FString NameString;
+			Ar << NameString;
+			Names.Add(FName(NameString, FNAME_Add));
+		}
+	}
+
+	FNameIndexType NumRemoteIds = IntCastChecked<FNameIndexType>(RemoteIds.Num());
+	Ar << NumRemoteIds;
+	if (Ar.IsLoading())
+	{
+		RemoteIds.Reset();
+		RemoteIds.AddUninitialized(NumRemoteIds);
+	}
+	for (FNameIndexType Index = 0; Index < NumRemoteIds; ++Index)
+	{
+		Ar << RemoteIds[Index];
+	}
 }
 
 UObject* FPackedRemoteObjectPathName::Resolve(const FRemoteObjectTables& InTables) const
@@ -135,8 +166,8 @@ void AppendObjectToPathName(UObject* InObject, FRemoteObjectPathName& OutPathNam
 {
 	for (UObject* PathNameObject = InObject; PathNameObject; PathNameObject = PathNameObject->GetOuter())
 	{
-		OutPathName.Names.Add(PathNameObject->GetFName());
-		OutPathName.RemoteIds.Add(FRemoteObjectId(PathNameObject));
+		OutPathName.AddName(PathNameObject->GetFName());
+		OutPathName.AddRemoteObjectId(FRemoteObjectId(PathNameObject));
 	}
 }
 
@@ -164,8 +195,8 @@ FRemoteObjectPathName::FRemoteObjectPathName(FRemoteObjectId RemoteId)
 			FRemoteObjectStub* Stub = FindRemoteObjectStub(RemoteId);
 			if (Stub && !Stub->Name.IsNone() && Stub->OuterId.IsValid())
 			{
-				Names.Add(Stub->Name);
-				RemoteIds.Add(Stub->Id);
+				AddName(Stub->Name);
+				AddRemoteObjectId(Stub->Id);
 				RemoteId = Stub->OuterId;
 			}
 			else
@@ -173,8 +204,7 @@ FRemoteObjectPathName::FRemoteObjectPathName(FRemoteObjectId RemoteId)
 				// If the object could not be found by its id and the object does not have a stub, we can't fully construct the pathname so reset everything and abort
 				// We also need to early out if the OuterId of a stub is invalid because at the moment we can distinguish between a stub that represents a package or an incomplete stub
 				// and since we don't normally migrate packages (yet) we must assume it's the latter
-				Names.Empty();
-				RemoteIds.Empty();
+				Empty();
 				break;
 			}
 		}

@@ -3,16 +3,22 @@
 #pragma once
 
 #include "RemoteObjectTypes.h"
+#include "Math/NumericLimits.h"
 
 /**
 * Structure that holds unique Names and RemoteIds associated with remote object data or pathnames (noexport type)
 */
 struct FRemoteObjectTables
 {
-	using FNameIndexType = uint16;
-
+private:
 	TArray<FName> Names;
 	TArray<FRemoteObjectId> RemoteIds;
+
+public:
+
+	using FNameIndexType = uint16;
+
+	static constexpr FNameIndexType InvalidIndex = TNumericLimits<FNameIndexType>::Max();
 
 	/**
      * Compare function instead of operator== so that it's not used accidentally for performance reasons
@@ -22,19 +28,72 @@ struct FRemoteObjectTables
 		return Names == InOtherTables.Names && RemoteIds == InOtherTables.RemoteIds;
 	}
 
-	UE_FORCEINLINE_HINT int32 Num() const
+	UE_REWRITE FNameIndexType GetNumNames() const
 	{
-		return Names.Num();
+		return IntCastChecked<FNameIndexType>(Names.Num());
+	}
+
+	UE_REWRITE FNameIndexType GetNumIds() const
+	{
+		return IntCastChecked<FNameIndexType>(RemoteIds.Num());
+	}
+
+	UE_REWRITE void Empty()
+	{
+		Names.Empty();
+		RemoteIds.Empty();
+	}
+
+	UE_REWRITE void Reserve(int32 NameCapacity, int32 RemoteIdCapacity)
+	{
+		Names.Reserve(NameCapacity);
+		RemoteIds.Reserve(RemoteIdCapacity);
 	}
 
 	FNameIndexType AddUniqueName(const FName& Name)
 	{
-		int32 NameIndex = Names.IndexOfByKey(Name);
-		if (NameIndex == INDEX_NONE)
+		if (!Name.IsNone())
 		{
-			NameIndex = Names.Add(Name);
+			int32 NameIndex = Names.IndexOfByKey(Name);
+			if (NameIndex == INDEX_NONE)
+			{
+				NameIndex = Names.Add(Name);
+			}
+			FNameIndexType NewIndex = IntCastChecked<FNameIndexType>(NameIndex);
+			check(NewIndex != InvalidIndex);
+			return NewIndex;
 		}
-		return IntCastChecked<FNameIndexType>(NameIndex);
+		return InvalidIndex;
+	}
+
+	inline FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
+	{
+		if (IdIndex != InvalidIndex)
+		{
+			return RemoteIds[IdIndex];
+		}
+		return FRemoteObjectId();
+	}
+
+	inline FName GetName(FNameIndexType NameIndex) const
+	{
+		if (NameIndex != InvalidIndex)
+		{
+			return Names[NameIndex];
+		}
+		return FName();
+	}
+
+	UE_REWRITE FNameIndexType AddName(const FName& InName)
+	{
+		checkf(!InName.IsNone(), TEXT("\"None\" name should not be in the remote object tables"));
+		return IntCastChecked<FNameIndexType>(Names.Add(InName));
+	}
+
+	UE_REWRITE FNameIndexType AddRemoteObjectId(FRemoteObjectId InRemoteId)
+	{
+		checkf(InRemoteId.IsValid(), TEXT("Invalid remote id should not be in the remote object tables"));
+		return IntCastChecked<FNameIndexType>(RemoteIds.Add(InRemoteId));
 	}
 
 	COREUOBJECT_API void Serialize(FArchive& Ar);
@@ -58,9 +117,10 @@ struct FPackedRemoteObjectPathName
 	TArray<FNameIndexType> RemoteIds;
 	TArray<FNameIndexType> Names;
 
-	UE_FORCEINLINE_HINT int32 Num() const
+	UE_REWRITE FRemoteObjectTables::FNameIndexType Num() const
 	{
-		return Names.Num();
+		check(Names.Num() == RemoteIds.Num());
+		return IntCastChecked<FNameIndexType>(Names.Num());
 	}
 
 	/**
@@ -71,14 +131,14 @@ struct FPackedRemoteObjectPathName
 		return RemoteIds == InOtherPathName.RemoteIds && Names == InOtherPathName.Names;
 	}
 
-	UE_FORCEINLINE_HINT FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_REWRITE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
 	{
-		return InTables.Names[Names[InSegmentIndex]];
+		return InTables.GetName(Names[InSegmentIndex]);
 	}
 
-	UE_FORCEINLINE_HINT FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_REWRITE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
 	{
-		return InTables.RemoteIds[RemoteIds[InSegmentIndex]];
+		return InTables.GetRemoteObjectId(RemoteIds[InSegmentIndex]);
 	}
 
 	COREUOBJECT_API UObject* Resolve(const FRemoteObjectTables& InTables) const;
@@ -108,23 +168,29 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	FRemoteObjectPathName(const FRemoteObjectPathName&) = default;
 	FRemoteObjectPathName& operator=(const FRemoteObjectPathName&) = default;
 
-	UE_FORCEINLINE_HINT FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables&) const
+	UE_REWRITE FName GetSegmentName(FRemoteObjectTables::FNameIndexType InSegmentIndex, const FRemoteObjectTables&) const
 	{
-		return Names[InSegmentIndex];
+		return GetName(InSegmentIndex);
 	}
 
-	UE_FORCEINLINE_HINT FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables&) const
+	UE_REWRITE FRemoteObjectId GetSegmentId(FRemoteObjectTables::FNameIndexType InSegmentIndex, const FRemoteObjectTables&) const
 	{
-		return RemoteIds[InSegmentIndex];
+		return GetRemoteObjectId(InSegmentIndex);
 	}
 
 	UE_FORCEINLINE_HINT FName GetObjectName() const
 	{
-		if (Names.Num())
+		if (GetNumNames())
 		{
-			return Names[0];
+			return GetName(0);
 		}
 		return FName();
+	}
+
+	UE_REWRITE FRemoteObjectTables::FNameIndexType Num() const
+	{
+		check(GetNumNames() == GetNumIds());
+		return GetNumNames();
 	}
 
 	COREUOBJECT_API UObject* Resolve() const;

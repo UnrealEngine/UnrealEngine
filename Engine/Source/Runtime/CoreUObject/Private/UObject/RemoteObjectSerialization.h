@@ -16,9 +16,8 @@ namespace UE::RemoteObject::Serialization
 	{
 		None = 0,
 		UseExistingObjects = (1 << 0),			// If possible re-use existing UObjects and don't reconstruct them when deserializing object data
-		PreserveRemoteReferences = (1 << 1),		// Don't overwrite references to objects that are remote
-		Resetting = (1 << 2),						// Indicates that the serialization process is resetting an object to its archetype state
-		SkipCanonicalRootSearch = (1 << 3),			// Don't attempt to find a canonical root for serialization
+		Resetting = (1 << 1),					// Indicates that the serialization process is resetting an object to its archetype state
+		SkipCanonicalRootSearch = (1 << 2),		// Don't attempt to find a canonical root for serialization
 	};
 	ENUM_CLASS_FLAGS(ERemoteObjectSerializationFlags);
 

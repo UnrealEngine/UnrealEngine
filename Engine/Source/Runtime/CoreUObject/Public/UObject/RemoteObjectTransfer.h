@@ -122,9 +122,9 @@ struct FRemoteObjectData
 	/**
 	* Returns a unique remote object id based on its index the id tables
 	*/
-	inline FRemoteObjectId GetRemoteObjectId(FRemoteObjectTables::FNameIndexType IdIndex) const
+	UE_REWRITE FRemoteObjectId GetRemoteObjectId(FRemoteObjectTables::FNameIndexType IdIndex) const
 	{
-		return Tables.RemoteIds[IdIndex];
+		return Tables.GetRemoteObjectId(IdIndex);
 	}
 
 	/**
@@ -149,9 +149,9 @@ struct FRemoteObjectData
 	/**
 	* Returns a unique FName based on its index the name tables
 	*/
-	inline FName GetName(FRemoteObjectTables::FNameIndexType NameIndex) const
+	UE_REWRITE FName GetName(FRemoteObjectTables::FNameIndexType NameIndex) const
 	{
-		return Tables.Names[NameIndex];
+		return Tables.GetName(NameIndex);
 	}
 
 	/**
@@ -198,11 +198,11 @@ inline FSerializedRemoteObjectIterator::operator bool() const
 }
 inline FRemoteObjectId FSerializedRemoteObjectIterator::GetId() const
 {
-	return Data.Tables.RemoteIds[Data.SerializedObjectHeaders[Index].IdIndex];
+	return Data.Tables.GetRemoteObjectId(Data.SerializedObjectHeaders[Index].IdIndex);
 }
 inline FName FSerializedRemoteObjectIterator::GetName() const
 {
-	return Data.Tables.Names[Data.SerializedObjectHeaders[Index].NameIndex];
+	return Data.Tables.GetName(Data.SerializedObjectHeaders[Index].NameIndex);
 }
 inline UClass* FSerializedRemoteObjectIterator::GetClass() const
 {
