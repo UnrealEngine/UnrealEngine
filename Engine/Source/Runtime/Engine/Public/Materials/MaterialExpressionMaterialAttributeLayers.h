@@ -97,8 +97,10 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	//~ Begin UObject Interface
 
 #if WITH_EDITOR
-	ENGINE_API virtual void RebuildLayerGraph(bool bReportErrors);
 	ENGINE_API void OverrideLayerGraph(const FMaterialLayersFunctions* OverrideLayers);
+
+	virtual void RebuildLayerGraph(bool bReportErrors);
+	virtual void WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const {}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR

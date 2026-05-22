@@ -59,7 +59,8 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 
 	//~ Begin UMaterialExpressionMaterialAttributeLayers Interface
 	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const override;
-	ENGINE_API virtual void RebuildLayerGraph(bool bReportErrors);
+	virtual void RebuildLayerGraph(bool bReportErrors) override;
+	virtual void WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const override;
 	//~ End UMaterialExpressionMaterialAttributeLayers Interface
 
 	//This struct is to circumvent having to extend the below lambda in future if we want to validate against additional node types.

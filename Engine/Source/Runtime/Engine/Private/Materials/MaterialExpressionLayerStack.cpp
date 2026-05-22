@@ -544,6 +544,38 @@ void UMaterialExpressionLayerStack::CacheLayerInputs()
 	}
 }
 
+void UMaterialExpressionLayerStack::WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const
+{
+	if (!Caller || LayerInputs.IsEmpty() || Caller->FunctionInputs.IsEmpty())
+	{
+		return;
+	}
+
+	for (FMaterialLayerInput const& LayerInput : LayerInputs)
+	{
+		if (!LayerInput.Expression)
+		{
+			continue;
+		}
+
+		for (FFunctionExpressionInput& ThisInput : Caller->FunctionInputs)
+		{
+			if (!ThisInput.ExpressionInput)
+			{
+				continue;
+			}
+
+			// If an exposed layer input at the parent material is connected, map it onto the caller.
+			// Subsequent layer outputs in the stack may still override this connection downstream.
+			if (ThisInput.Input.InputName == LayerInput.InputName
+				&& ThisInput.ExpressionInput->InputType == LayerInput.InputType)
+			{
+				ThisInput.Input.Connect(LayerInput.OutputIndex, LayerInput.Expression);
+			}
+		}
+	}
+}
+
 void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 {
 	FMaterialLayersFunctions const& ActiveLayers = ParamLayers ? *ParamLayers : DefaultLayers;
@@ -590,33 +622,7 @@ void UMaterialExpressionLayerStack::RebuildLayerGraph(bool bReportErrors)
 						FunctionCaller->UpdateFromFunctionResource();
 					}
 
-					if (!this->LayerInputs.IsEmpty() && !FunctionCaller->FunctionInputs.IsEmpty())
-					{
-						for (FMaterialLayerInput& LayerInput : this->LayerInputs)
-						{
-							if (!LayerInput.Expression)
-							{
-								continue;
-							}
-
-							for (int32 CallInputIndex = 0; CallInputIndex < FunctionCaller->FunctionInputs.Num(); CallInputIndex++)
-							{
-								FFunctionExpressionInput& ThisInput = FunctionCaller->FunctionInputs[CallInputIndex];
-								if (!ThisInput.ExpressionInput)
-								{
-									continue;
-								}
-
-								//If an exposed layer input at the parent material is exposed and connected, map the overrides
-								if (ThisInput.Input.InputName == LayerInput.InputName
-									&& ThisInput.ExpressionInput->InputType == LayerInput.InputType)
-								{
-									//Sets the read only inputs, but will be overridden through the stack if any sublayers have matching outputs
-									ThisInput.Input.Connect(LayerInput.OutputIndex, LayerInput.Expression);
-								}
-							}
-						}
-					}
+					WireExtraInputsToCaller(FunctionCaller);
 
 					if (FunctionCaller->MaterialFunction)
 					{

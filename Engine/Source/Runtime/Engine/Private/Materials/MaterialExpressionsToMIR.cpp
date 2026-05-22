@@ -422,6 +422,8 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		}
 		Caller->UpdateFromFunctionResource();
 
+		Self.WireExtraInputsToCaller(Caller);
+
 		State->LayerCallers.Emplace(Caller);
 		++NumLocalActiveLayerCallers;
 	}
@@ -448,6 +450,8 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 				Caller->Outputs.Add(FunctionOutput.Output);
 			}
 			Caller->UpdateFromFunctionResource();
+
+			Self.WireExtraInputsToCaller(Caller);
 		}
 
 		State->BlendCallers.Emplace(Caller);
