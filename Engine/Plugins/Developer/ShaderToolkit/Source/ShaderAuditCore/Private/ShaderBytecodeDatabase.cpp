@@ -52,7 +52,14 @@ int32 FShaderBytecodeDatabase::ImportShaderArchive(const FString& FilePath)
 	FSerializedShaderArchive SerializedShaders;
 	if (!FSerializedShaderArchive::SerializeHeaderVersion(*Ar))
 	{
-		UE_LOGF(LogShaderBytecodeDatabase, Error, "Version mismatch in: %ls", *FilePath);
+		if (Ar->IsError())
+		{
+			UE_LOGF(LogShaderBytecodeDatabase, Error, "Malformed archive: %ls", *FilePath);
+		}
+		else
+		{
+			UE_LOGF(LogShaderBytecodeDatabase, Error, "Version mismatch in: %ls", *FilePath);
+		}
 		return -1;
 	}
 

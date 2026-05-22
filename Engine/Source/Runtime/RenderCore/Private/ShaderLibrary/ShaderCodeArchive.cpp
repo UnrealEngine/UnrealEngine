@@ -882,7 +882,7 @@ bool FSerializedShaderArchive::SerializeHeaderVersion(FArchive& Ar)
 	using UE::ShaderLibrary::Private::GShaderCodeArchiveVersion;
 	uint32 Version = Ar.IsLoading() ? 0u : GShaderCodeArchiveVersion;
 	Ar << Version;
-	return Version == GShaderCodeArchiveVersion;
+	return !Ar.GetError() && Version == GShaderCodeArchiveVersion;
 }
 
 void FSerializedShaderArchive::Serialize(FArchive& Ar)

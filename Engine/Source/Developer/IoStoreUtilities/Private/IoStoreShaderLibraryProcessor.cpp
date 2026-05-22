@@ -243,7 +243,14 @@ public:
 		FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
 		if (!FSerializedShaderArchive::SerializeHeaderVersion(LibraryAr))
 		{
-			UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive");
+			if (LibraryAr.IsError())
+			{
+				UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive. Archive is malformed.");
+			}
+			else
+			{
+				UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive. Serialization failure.");
+			}
 			return false;
 		}
 		LibraryAr << *this;

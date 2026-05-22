@@ -723,11 +723,18 @@ public:
 				Entry.Buffer.SetNum(BytesRead);
 				FMemory::Memcpy(Entry.Buffer.GetData(), TempBuffer.GetData(), BytesRead);
 
-				ensure(Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead));
+				if (ensure(Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead)))
+				{
+					if (ensure(BytesToRead == 0))
+					{
+						return;
+					}
+					// Failure; Cached some but not all bytes. Caller can detect the failure by checking (BytesToRead == 0)
+				}
 			}
 		}
 
-		check(BytesToRead == 0);
+		// Failure; Could not cache all bytes. Caller can detect the failure by checking (BytesToRead == 0)
 	}
 
 private:

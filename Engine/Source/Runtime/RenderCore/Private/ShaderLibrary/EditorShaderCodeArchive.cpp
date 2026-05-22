@@ -835,7 +835,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 
 		if (!FSerializedShaderArchive::SerializeHeaderVersion(*PrevCookedAr))
 		{
-			return EShaderCodeReadStatus::VersionMismatch;
+			return PrevCookedAr->IsError() ? EShaderCodeReadStatus::MalformedArchive : EShaderCodeReadStatus::VersionMismatch;
 		}
 
 		FSerializedShaderArchive PrevCookedShaders;
