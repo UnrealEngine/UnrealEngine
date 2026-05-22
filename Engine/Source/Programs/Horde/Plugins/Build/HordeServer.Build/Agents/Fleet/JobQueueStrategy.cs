@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
@@ -165,7 +166,12 @@ namespace HordeServer.Agents.Fleet
 			}
 			else
 			{
-				int desiredAgentCount = (int)(agents.Count * Settings.ScaleInFactor);
+				// Status check is defensive: FleetService pre-filters agents to Status=Ok, but keep the guard in case that ever changes.
+				int preservedAgentCount = agents.Count(a => a.Leases.Count > 0 || a.Status != AgentStatus.Ok);
+				int idleAgentCount = agents.Count - preservedAgentCount;
+				int desiredAgentCount = preservedAgentCount + (int)(idleAgentCount * Settings.ScaleInFactor);
+				status["IdleAgentCount"] = idleAgentCount;
+				status["PreservedAgentCount"] = preservedAgentCount;
 				return new PoolSizeResult(agents.Count, desiredAgentCount, status);
 			}
 		}

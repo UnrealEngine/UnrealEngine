@@ -19,8 +19,8 @@ namespace HordeServer.Agents.Fleet
 
 		/// <summary>
 		/// Factor by which to shrink the pool size with when queue is empty
-		/// The result is always rounded up to nearest integer.
-		/// Example: when the queue size is zero, a default value of 0.9 will shrink the pool by 10% (current agent count * 0.9)
+		/// Applied only to idle agents - busy agents (active lease or status != Ok) are always preserved.
+		/// Example: with 80 busy and 8 idle agents, a value of 0.9 keeps 80 + (8 * 0.9) = 87 agents.
 		/// </summary>
 		public double ScaleInFactor { get; set; } = 0.9;
 

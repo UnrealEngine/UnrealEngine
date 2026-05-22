@@ -361,7 +361,7 @@ namespace HordeServer.Tests
 
 			if (lease != null)
 			{
-				await agent.TryCreateLeaseAsync(lease);
+				agent = await agent.TryCreateLeaseAsync(lease) ?? agent;
 			}
 
 			Clock.UtcNow = now;
