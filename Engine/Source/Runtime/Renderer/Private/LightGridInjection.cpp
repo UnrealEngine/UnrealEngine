@@ -17,6 +17,7 @@ LightGridInjection.cpp
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "LightSceneInfo.h"
+#include "ShadowRendering.h"
 #include "RectLightSceneProxy.h"
 #include "GlobalShader.h"
 #include "SceneRendering.h"
@@ -1541,7 +1542,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ForwardLightUniformParameters->DirectionalLightAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting ? 1 : 0;
 							ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights ? 1 : 0;
 
-							const FVector2D FadeParams = LightProxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
+							const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*LightSceneInfo, View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
 							ForwardLightUniformParameters->DirectionalLightDistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);	// LWC_TODO: Precision loss
 
