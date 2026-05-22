@@ -34,6 +34,7 @@ class Tips(flow.cmd.Cmd):
             "'.[command] --help' to see a commands inline help",
             "Run '.help' to see all available commands",
             "Calvin and Hobbes is excellent",
+            "Take a break; .zzz",
             "Customise a session with '$USERPROFILE/.ushell/hooks/startup.bat'",
             "'d:\\>dc' changes directory using the fuzzy finder",
             "'d:\\>dc.' limits fuzzy-finder-chdir to the current directory",

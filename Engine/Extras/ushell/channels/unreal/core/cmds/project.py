@@ -1,6 +1,8 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import os
+from pathlib import Path
+
 import unreal
 import flow.cmd
 
@@ -216,6 +218,19 @@ class Change(flow.cmd.Cmd):
             return
 
         return candidate
+
+    def get_p4_dir(self, dir):
+        primary_dir = dir
+
+        # Don't do anything if a .git/, or a previous failure are detected
+        for item in (Path(dir), *Path(dir).parents):
+            if (item / ".git").is_dir():            return None
+            if (item / ".p4.off.ushell").is_file():   return None
+            if (item / "GenerateProjectFiles.bat").is_file():
+                primary_dir = item
+                break
+
+        return primary_dir
 
     def main(self):
         ret = self._main_impl()

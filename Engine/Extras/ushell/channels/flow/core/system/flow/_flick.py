@@ -83,6 +83,11 @@ class _TriOpt(_Opt):
     def needs_param(self):
         return True
 
+    def cast_value(self, value):
+        if value == "" and self.get_type() is not str:
+            return self.get_value()
+        return super().cast_value(value)
+
 
 
 #-------------------------------------------------------------------------------
@@ -305,10 +310,12 @@ class Cmd(object):
 
         if cmd_many_arg is not None:
             if positionals:
-                result[arg_name] = (
-                    (*result[arg_name][0], "--", *positionals),
-                    False
-                )
+                existing = result[arg_name][0]
+                if existing:
+                    pieces = (*existing, "--", *positionals)
+                else:
+                    pieces = tuple(positionals)
+                result[arg_name] = (pieces, False)
             return iter(((arg_name, cmd_many_arg),))
 
         # Check if there's anything left unparsed
@@ -427,16 +434,31 @@ class Cmd(object):
             return
 
         args_out = {}
-        try:
-            arg_iter = self.try_parse_args(args_out, *in_args)
-        except ValueError:
-            raise LookupError
-        except LookupError as e:
-            arg_iter = iter((e.args,))
-        except:
-            arg_iter = None
-        if not arg_iter:
-            return
+        arg_iter = None
+
+        # delim "=" signals the user is completing an option's value (typed
+        # "--opt" then "="). Override the parser when the last token is a
+        # bare known option name, since the parser may otherwise consider
+        # it fully resolved (e.g. _TriOpt's set-value fallback).
+        if (delim == "=" and in_args and in_args[-1].startswith("--")
+                and "=" not in in_args[-1]):
+            opt_name = in_args[-1][2:]
+            if opt := dict(self.read_opts()).get(opt_name):
+                try: self.try_parse_args(args_out, *in_args[:-1])
+                except Exception: pass
+                arg_iter = iter(((opt_name, opt),))
+
+        if arg_iter is None:
+            try:
+                arg_iter = self.try_parse_args(args_out, *in_args)
+            except ValueError:
+                raise LookupError
+            except LookupError as e:
+                arg_iter = iter((e.args,))
+            except:
+                arg_iter = None
+            if not arg_iter:
+                return
 
         arg_name, argopt = next(arg_iter)
 

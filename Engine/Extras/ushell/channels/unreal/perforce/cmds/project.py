@@ -13,14 +13,10 @@ class Change(flow.cmd.Cmd):
         if not primary_dir:
             return False
 
-        # Don't do anything if a .git/ or a previous failure are detected
-        for item in Path(primary_dir).parents:
-            if (item / ".git").is_dir():            return True
-            if (item / ".p4.off.ushell").is_file():   return True
-            if (item / "GenerateProjectFiles.bat").is_file():
-                primary_dir = item
-                break
-        else:
+        primary_dir = self.get_p4_dir(primary_dir)
+
+        # early out if p4 isn't detected
+        if primary_dir is None:
             return True
 
         # Help the user by ensure there is a P4CONFIG file

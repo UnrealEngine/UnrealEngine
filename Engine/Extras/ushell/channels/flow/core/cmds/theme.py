@@ -137,17 +137,20 @@ def _send_osc(swatch, *params):
     params = ";".join(str(x) for x in params)
     print(f"\x1b]", params, ";", xparsecolor, sep="", end="\x07")
 
-def _set_scheme(scheme):
-    swatches = [x for x in scheme.get_palette()]
+def _invert(colour):
+    one = _Colour(1.0, 1.0, 1.0)
+    return one - colour
 
-    fg = scheme.get_fg()
-    bg = scheme.get_bg()
+def _set_scheme(scheme, *, xform=lambda x: x):
+    fg = xform(scheme.get_fg())
+    bg = xform(scheme.get_bg())
     _send_osc(fg, 10)
     _send_osc(bg, 11)
 
     cursor = _Colour(0xff, 0x00, 0xff) if True else fg
     _send_osc(cursor, 12)
 
+    swatches = [xform(x) for x in scheme.get_palette()]
     if not _is_winterm():
         swatches[0] = bg
         swatches[7] = fg
@@ -210,7 +213,8 @@ class _ThemeCmd(flow.cmd.Cmd):
 #-------------------------------------------------------------------------------
 class Set(_ThemeCmd):
     """ Sets a particular theme by name if supported by the terminal """
-    theme = flow.cmd.Arg(str, "Theme name to apply")
+    theme  = flow.cmd.Arg(str, "Theme name to apply")
+    invert = flow.cmd.Opt(False, "Invert the palette")
 
     def main(self):
         schemes = self.get_schemes()
@@ -220,7 +224,11 @@ class Set(_ThemeCmd):
             self.print_error(f"Unknown theme '{self.args.theme}'")
             return False
 
-        _set_scheme(scheme)
+        kwargs = {}
+        if self.args.invert:
+            kwargs["xform"] = _invert
+
+        _set_scheme(scheme, **kwargs)
 
 #-------------------------------------------------------------------------------
 class Random(_ThemeCmd):
