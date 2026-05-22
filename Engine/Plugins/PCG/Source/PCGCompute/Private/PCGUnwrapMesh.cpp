@@ -7,6 +7,7 @@
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "ShaderParameterStruct.h"
+#include "StaticMeshResources.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPCGUnwrapMesh, Log, All);
 
@@ -61,6 +62,35 @@ namespace PCGUnwrapMesh
 		Elements.Add(FVertexElement(/*StreamIndex=*/0, /*Offset=*/0, VET_Float3, /*AttributeIndex=*/0, /*Stride=*/sizeof(FVector3f)));
 		Elements.Add(FVertexElement(/*StreamIndex=*/1, UVOffset, bFullPrecisionUVs ? VET_Float2 : VET_Half2, /*AttributeIndex=*/1, UVStride));
 		return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+	}
+
+	void FUnwrapParams::InitFromLOD(const FStaticMeshLODResources& LOD)
+	{
+		PositionBufferRHI = LOD.VertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+		TexCoordBufferRHI = LOD.VertexBuffers.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI;
+		IndexBufferRHI = LOD.IndexBuffer.IndexBufferRHI;
+		NumVerts = LOD.GetNumVertices();
+		NumTris = LOD.GetNumTriangles();
+		NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+		bFullPrecisionUVs = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+	}
+
+	bool ValidateParams(const FUnwrapParams& Params)
+	{
+		if (!Params.PositionBufferRHI || !Params.TexCoordBufferRHI || !Params.IndexBufferRHI)
+		{
+			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("ValidateParams: RHI buffer ref null."));
+			return false;
+		}
+
+		// FRHIBuffer can exist with zero-size GPU storage (streamed-out LOD or CPU-data-discarded mesh).
+		if (Params.PositionBufferRHI->GetSize() == 0 || Params.TexCoordBufferRHI->GetSize() == 0 || Params.IndexBufferRHI->GetSize() == 0)
+		{
+			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("ValidateParams: GPU storage zero-sized."));
+			return false;
+		}
+
+		return true;
 	}
 
 	bool AddUnwrapMeshPass(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture, const FUnwrapParams& Params)

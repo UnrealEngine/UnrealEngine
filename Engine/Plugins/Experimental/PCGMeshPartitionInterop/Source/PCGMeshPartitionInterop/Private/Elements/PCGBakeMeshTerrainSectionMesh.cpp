@@ -75,6 +75,21 @@ FPCGElementPtr UPCGBakeMeshTerrainSectionMeshSettings::CreateElement() const
 	return MakeShared<FPCGBakeMeshTerrainSectionMeshElement>();
 }
 
+FPCGBakeMeshTerrainSectionMeshContext::~FPCGBakeMeshTerrainSectionMeshContext()
+{
+	if (bPinnedLOD0)
+	{
+		if (UStaticMesh* Mesh = StaticMesh.Get())
+		{
+			// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
+			if (Mesh->bForceMiplevelsToBeResident)
+			{
+				Mesh->bForceMiplevelsToBeResident = bPrevForceMipsResident;
+			}
+		}
+	}
+}
+
 void FPCGBakeMeshTerrainSectionMeshContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(StaticMesh);
@@ -217,11 +232,31 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 			return false;
 		}
 #endif
+
+		// Pin LOD0 resident on the streamer. Saved value is restored on the success/output-emit path below.
+		if (!Context->bPinnedLOD0)
+		{
+			Context->bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
+			Mesh->bForceMiplevelsToBeResident = true;
+			Context->bPinnedLOD0 = true;
+		}
+
 		if (Mesh->HasPendingInitOrStreaming())
 		{
 			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
 			SleepUntilNextTick();
 			return false;
+		}
+
+		if (const FStaticMeshRenderData* RenderData = Mesh->GetRenderData())
+		{
+			const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
+			if (CurrentFirstLOD != 0)
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
+				SleepUntilNextTick();
+				return false;
+			}
 		}
 	}
 
@@ -251,6 +286,8 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 	{
 		PCGUnwrapMesh::FUnwrapParams UnwrapParams;
 		bool bPreviewPath = false;
+		// Holds the static mesh LOD by ref-count across the GT->RT hop.
+		TRefCountPtr<const FStaticMeshLODResources> LODRef;
 #if WITH_EDITOR
 		bPreviewPath = Context->PreviewComponent != nullptr;
 		FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = nullptr;
@@ -328,20 +365,15 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Mesh->GetFName()), NumTexCoords, Settings->BakeParams.UVChannelIndex), Context);
 				return true;
 			}
-
-			UnwrapParams.PositionBufferRHI = LOD.VertexBuffers.PositionVertexBuffer.VertexBufferRHI;
-			UnwrapParams.TexCoordBufferRHI = LOD.VertexBuffers.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI;
-			UnwrapParams.IndexBufferRHI = LOD.IndexBuffer.IndexBufferRHI;
-			UnwrapParams.NumVerts = LOD.GetNumVertices();
-			UnwrapParams.NumTris = NumTris;
-			UnwrapParams.NumTexCoords = NumTexCoords;
-			UnwrapParams.bFullPrecisionUVs = LOD.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
-
-			if (!UnwrapParams.PositionBufferRHI || !UnwrapParams.TexCoordBufferRHI || !UnwrapParams.IndexBufferRHI)
+			// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes.
+			else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoBuffers", "Static mesh '{0}' buffers are not resident on the GPU."), FText::FromName(Mesh->GetFName())), Context);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize), Context);
 				return true;
 			}
+
+			// Capture the LOD by ref-count; RHI buffer refs are pulled on the render thread (see lambda below).
+			LODRef = TRefCountPtr<const FStaticMeshLODResources>(&LOD);
 		}
 
 		const int32 PaddingIterations = (Settings->BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->BakeParams.Padding;
@@ -351,6 +383,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		ENQUEUE_RENDER_COMMAND(PCGBakeMeshTerrainSectionMesh)(
 			[ContextHandle = Context->GetOrCreateHandle()
 			, UnwrapParams
+			, LODRef = MoveTemp(LODRef)
 			, PaddingIterations
 #if WITH_EDITOR
 			, PreviewSceneProxy
@@ -379,14 +412,18 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 					UnwrapParams.NumVerts = PreviewSceneProxy->GetNumVertices();
 					UnwrapParams.NumTris = PreviewSceneProxy->GetNumTriangles();
 					UnwrapParams.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
-
-					if (!UnwrapParams.PositionBufferRHI || !UnwrapParams.TexCoordBufferRHI || !UnwrapParams.IndexBufferRHI)
-					{
-						PCGLog::LogErrorOnGraph(LOCTEXT("PreviewBuffersNotReady", "Preview mesh scene proxy buffers are not yet resident on the GPU."), LocalContext);
-						return;
-					}
 				}
+				else
 #endif
+				{
+					check(LODRef);
+					UnwrapParams.InitFromLOD(*LODRef);
+				}
+
+				if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))
+				{
+					return;
+				}
 
 				UTextureRenderTarget2D* RenderTarget = LocalContext->RenderTarget;
 				FTextureRenderTargetResource* RTResource = RenderTarget ? RenderTarget->GetRenderTargetResource() : nullptr;

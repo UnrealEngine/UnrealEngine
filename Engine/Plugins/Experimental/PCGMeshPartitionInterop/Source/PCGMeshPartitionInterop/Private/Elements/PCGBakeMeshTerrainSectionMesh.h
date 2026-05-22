@@ -48,6 +48,9 @@ public:
 
 struct FPCGBakeMeshTerrainSectionMeshContext : public FPCGContext
 {
+public:
+	virtual ~FPCGBakeMeshTerrainSectionMeshContext();
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -68,6 +71,12 @@ public:
 
 	bool bSourceMeshSelected = false;
 	bool bEnqueuedRenderCommand = false;
+
+	/** True once we have asked the streamer to force LOD0 resident for this static mesh. */
+	bool bPinnedLOD0 = false;
+
+	// Snapshot of bForceMiplevelsToBeResident captured before we set it. Restored when execution exits.
+	bool bPrevForceMipsResident = false;
 };
 
 class FPCGBakeMeshTerrainSectionMeshElement : public IPCGElementWithCustomContext<FPCGBakeMeshTerrainSectionMeshContext>

@@ -56,11 +56,20 @@ public:
 
 struct FPCGBakeStaticMeshAttributesContext : public FPCGContext, public IPCGAsyncLoadingContext
 {
+public:
+	virtual ~FPCGBakeStaticMeshAttributesContext();
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
 public:
 	bool bEnqueuedRenderCommand = false;
+
+	/** True once we have asked the streamer to force LOD0 resident for this static mesh. */
+	bool bPinnedLOD0 = false;
+
+	// Snapshot of bForceMiplevelsToBeResident captured before we set it. Restored when execution exits.
+	bool bPrevForceMipsResident = false;
 
 	/** Loaded mesh held alive for the duration of the render command. */
 	TObjectPtr<UStaticMesh> LoadedMesh;
