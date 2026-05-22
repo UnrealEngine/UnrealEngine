@@ -783,6 +783,7 @@ bool FDatabaseViewModel::DeleteFromDatabase(int32 AnimationAssetIndex)
 					if (bModified)
 					{
 						AnimSequenceBase->RefreshCacheData();
+						AnimSequenceBase->PostEditChange();
 					}
 				}
 				else
