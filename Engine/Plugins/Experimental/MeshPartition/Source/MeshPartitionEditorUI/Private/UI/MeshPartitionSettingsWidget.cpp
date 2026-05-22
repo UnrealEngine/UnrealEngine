@@ -508,7 +508,7 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 
 	FMetaData GenericMetaData = FMetaData();
 	GenericMetaData.AddOrSetMutableData("bAllowSorting", false);
-	GenericMetaData.AddOrSetMutableData("bColumnInitialSortIsAscending", true);
+	GenericMetaData.AddOrSetMutableData("bColumnInitialSortIsAscending", false);
 	
 	const FTedsOutlinerColumnDescription ColumnDescription ({
 		FTypedElementLabelColumn::StaticStruct(),
@@ -649,7 +649,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 	IUiProvider::FPurposeID HeaderWidgetPurpose = IUiProvider::FPurposeInfo(TEXT("MegaMesh"), TEXT("OutlinerHeader"), NAME_None).GeneratePurposeID();
 	TSharedPtr<FMetaData> GenericMetaData = MakeShared<FMetaData>();
 	GenericMetaData->AddOrSetMutableData("bAllowSorting", false);
-	GenericMetaData->AddOrSetMutableData("bColumnInitialSortIsAscending", true);
+	GenericMetaData->AddOrSetMutableData("bColumnInitialSortIsAscending", false);
 
 	TSharedPtr<FColumnMetaData> TypeInfoColumnMetaData = MakeShared<FColumnMetaData>(FTypedElementClassTypeInfoColumn::StaticStruct(), FColumnMetaData::EFlags::None);
 	TypeInfoColumnMetaData->AddOrSetMutableData("bColumnDisableSorting", true);
