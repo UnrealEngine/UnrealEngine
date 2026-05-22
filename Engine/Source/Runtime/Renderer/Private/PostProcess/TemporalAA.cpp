@@ -86,6 +86,27 @@ TAutoConsoleVariable<int32> CVarTemporalAAMobileUseCompute(
 	TEXT(" 1: Uses compute shader (default);\n"),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<bool> CVarTemporalAAVGPROptSupported(
+	TEXT("r.TemporalAA.VGPROpt.Supported"),
+	false,
+	TEXT("Whether the TAA VGPR-reduction permutation is supported on this platform. Read-only.\n")
+	TEXT("Set to true in the platform's engine ini [ConsoleVariables] to cook the optimized permutation.\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+static bool IsTemporalAAVGPROptSupportedForPlatform(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> CachedValue(TEXT("r.TemporalAA.VGPROpt.Supported"));
+	return CachedValue.Get(Platform);
+}
+
+TAutoConsoleVariable<int32> CVarTemporalAAVGPROpt(
+	TEXT("r.TemporalAA.VGPROpt"),
+	0,
+	TEXT("Runtime toggle for the TAA VGPR-reduction permutation (AA_VGPR_OPT).\n")
+	TEXT(" 0: stock shader (default);\n")
+	TEXT(" 1: optimized shader; only effective when r.TemporalAA.VGPROpt.Supported=true for this platform.\n"),
+	ECVF_RenderThreadSafe);
+
 #if WITH_MGPU
 const FName TAAEffectName("TAA");
 #endif
@@ -272,13 +293,15 @@ class FTemporalAACS : public FTemporalAA
 	SHADER_USE_PARAMETER_STRUCT(FTemporalAACS, FTemporalAA);
 
 	class FTAADownsampleDim : SHADER_PERMUTATION_BOOL("TAA_DOWNSAMPLE");
+	class FTAAVgprOptDim : SHADER_PERMUTATION_BOOL("AA_VGPR_OPT");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FTemporalAA::FAlphaChannelDim,
 		FTemporalAA::FTAAPassConfigDim,
 		FTemporalAA::FTAAQualityDim,
 		FTemporalAA::FTAAScreenPercentageDim,
-		FTAADownsampleDim>;
+		FTAADownsampleDim,
+		FTAAVgprOptDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTemporalAA::FParameters, Common)
@@ -333,6 +356,16 @@ class FTemporalAACS : public FTemporalAA
 			PermutationVector.Set<FAlphaChannelDim>(false);
 		}
 
+		{
+			const ETAAPassConfig PassConfig = PermutationVector.Get<FTAAPassConfigDim>();
+			if (PassConfig != ETAAPassConfig::Main &&
+				PassConfig != ETAAPassConfig::MainUpsampling &&
+				PassConfig != ETAAPassConfig::MainSuperSampling)
+			{
+				PermutationVector.Set<FTAAVgprOptDim>(false);
+			}
+		}
+
 		return PermutationVector;
 	}
 
@@ -378,6 +411,12 @@ class FTemporalAACS : public FTemporalAA
 			{
 				return false;
 			}
+		}
+
+		if (PermutationVector.Get<FTAAVgprOptDim>() &&
+			!IsTemporalAAVGPROptSupportedForPlatform(Parameters.Platform))
+		{
+			return false;
 		}
 
 		return SupportsGen4TAA(Parameters.Platform);
@@ -845,6 +884,9 @@ FTAAOutputs AddTemporalAAPass(
 		PermutationVector.Set<FTemporalAA::FTAAPassConfigDim>(Inputs.Pass);
 		PermutationVector.Set<FTemporalAA::FTAAQualityDim>(Inputs.Quality);
 		PermutationVector.Set<FTemporalAACS::FTAADownsampleDim>(Inputs.bDownsample);
+		PermutationVector.Set<FTemporalAACS::FTAAVgprOptDim>(
+			IsTemporalAAVGPROptSupportedForPlatform(View.GetShaderPlatform()) &&
+			CVarTemporalAAVGPROpt.GetValueOnRenderThread() != 0);
 
 		if (IsTAAUpsamplingConfig(Inputs.Pass))
 		{
@@ -919,10 +961,11 @@ FTAAOutputs AddTemporalAAPass(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("TAA(%s Quality=%s%s) %dx%d -> %dx%d",
+			RDG_EVENT_NAME("TAA(%s Quality=%s%s%s) %dx%d -> %dx%d",
 				PassName,
 				kTAAQualityNames[int32(PermutationVector.Get<FTemporalAA::FTAAQualityDim>())],
 				PermutationVector.Get<FTemporalAA::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
+				PermutationVector.Get<FTemporalAACS::FTAAVgprOptDim>() ? TEXT(" VGPROpt") : TEXT(""),
 				PracticableSrcRect.Width(), PracticableSrcRect.Height(),
 				PracticableDestRect.Width(), PracticableDestRect.Height()),
 			ComputeShader,

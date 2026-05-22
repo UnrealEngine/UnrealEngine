@@ -390,6 +390,10 @@
 	#define AA_ENABLE_STOCASTIC_QUANTIZATION 1
 #endif
 
+// Permutation flag (r.TemporalAA.VGPROpt). 1 selects VGPR-reduction tweaks; 0 keeps stock paths.
+#ifndef AA_VGPR_OPT
+	#define AA_VGPR_OPT 0
+#endif
 
 //------------------------------------------------------- MENDATORY CONFIG
 
@@ -1693,6 +1697,17 @@ void FilterCurrentFrameInputSamples(
 }
 
 
+#if AA_VGPR_OPT
+FTAAHistoryPayload SampleNeighborPayload(in FTAAInputParameters InputParams, int2 Offset)
+{
+	FTAASceneColorSample Sample = SampleCachedSceneColorTexture(InputParams, Offset);
+	FTAAHistoryPayload Payload;
+	Payload.Color = Sample.Color;
+	Payload.CocRadius = Sample.CocRadius;
+	return Payload;
+}
+#endif
+
 // Compute the neighborhood bounding box used to reject history.
 void ComputeNeighborhoodBoundingbox(
 	in FTAAInputParameters InputParams,
@@ -1700,6 +1715,10 @@ void ComputeNeighborhoodBoundingbox(
 	out FTAAHistoryPayload OutNeighborMin,
 	out FTAAHistoryPayload OutNeighborMax)
 {
+#if AA_VGPR_OPT
+	// Re-fetch from the LDS sample cache per access instead of caching all 9 samples in registers.
+	#define READ_NEIGHBOR(IdxExpr) SampleNeighborPayload(InputParams, kOffsets3x3[(IdxExpr)])
+#else
 	// TODO: clean this up.
 	FTAAHistoryPayload Neighbors[kNeighborsCount];
 	UNROLL
@@ -1708,6 +1727,8 @@ void ComputeNeighborhoodBoundingbox(
 		Neighbors[i].Color = SampleCachedSceneColorTexture(InputParams, kOffsets3x3[i]).Color;
 		Neighbors[i].CocRadius = SampleCachedSceneColorTexture(InputParams, kOffsets3x3[i]).CocRadius;
 	}
+	#define READ_NEIGHBOR(IdxExpr) Neighbors[(IdxExpr)]
+#endif
 
 	FTAAHistoryPayload NeighborMin;
 	FTAAHistoryPayload NeighborMax;
@@ -1726,7 +1747,7 @@ void ComputeNeighborhoodBoundingbox(
 		FTAAHistoryPayload m2 = (FTAAHistoryPayload)0;
 		for( uint i = 0; i < AA_SAMPLES; i++ )
 		{
-			FTAAHistoryPayload Sample = Neighbors[ SampleIndexes[i] ];
+			FTAAHistoryPayload Sample = READ_NEIGHBOR( SampleIndexes[i] );
 
 			m1 = AddPayload(m1, Sample);
 			m2 = AddPayload(m2, Pow2Payload(Sample));
@@ -1777,8 +1798,8 @@ void ComputeNeighborhoodBoundingbox(
 		float2 dKO = PPCo - PPCk;
 		
 		// Sample 4 is is always going to be considered anyway.
-		NeighborMin = Neighbors[4];
-		NeighborMax = Neighbors[4];
+		NeighborMin = READ_NEIGHBOR(4);
+		NeighborMax = READ_NEIGHBOR(4);
 		
 		// Reduce distance threshold as upsacale factor increase to reduce ghosting.
 		float DistthresholdLerp = UpscaleFactor - 1;
@@ -1801,19 +1822,19 @@ void ComputeNeighborhoodBoundingbox(
 				FLATTEN
 				if (dot(dPP, dPP) < (DistThreshold * DistThreshold))
 				{
-					NeighborMin = MinPayload(NeighborMin, Neighbors[NeightborId]);
-					NeighborMax = MaxPayload(NeighborMax, Neighbors[NeightborId]);
+					NeighborMin = MinPayload(NeighborMin, READ_NEIGHBOR(NeightborId));
+					NeighborMax = MaxPayload(NeighborMax, READ_NEIGHBOR(NeightborId));
 				}
 			}
 		}
 	}
 	#elif AA_HISTORY_CLAMPING_BOX == HISTORY_CLAMPING_BOX_MIN_MAX
 	{
-		NeighborMin = MinPayload3( Neighbors[1], Neighbors[3], Neighbors[4] );
-		NeighborMin = MinPayload3( NeighborMin,  Neighbors[5], Neighbors[7] );
+		NeighborMin = MinPayload3( READ_NEIGHBOR(1), READ_NEIGHBOR(3), READ_NEIGHBOR(4) );
+		NeighborMin = MinPayload3( NeighborMin,  READ_NEIGHBOR(5), READ_NEIGHBOR(7) );
 
-		NeighborMax = MaxPayload3( Neighbors[1], Neighbors[3], Neighbors[4] );
-		NeighborMax = MaxPayload3( NeighborMax,  Neighbors[5], Neighbors[7] );
+		NeighborMax = MaxPayload3( READ_NEIGHBOR(1), READ_NEIGHBOR(3), READ_NEIGHBOR(4) );
+		NeighborMax = MaxPayload3( NeighborMax,  READ_NEIGHBOR(5), READ_NEIGHBOR(7) );
 		
 		#if AA_SAMPLES == 6
 		{
@@ -1835,11 +1856,11 @@ void ComputeNeighborhoodBoundingbox(
 			FTAAHistoryPayload NeighborMinPlus = NeighborMin;
 			FTAAHistoryPayload NeighborMaxPlus = NeighborMax;
 
-			NeighborMin = MinPayload3( NeighborMin, Neighbors[0], Neighbors[2] );
-			NeighborMin = MinPayload3( NeighborMin, Neighbors[6], Neighbors[8] );
+			NeighborMin = MinPayload3( NeighborMin, READ_NEIGHBOR(0), READ_NEIGHBOR(2) );
+			NeighborMin = MinPayload3( NeighborMin, READ_NEIGHBOR(6), READ_NEIGHBOR(8) );
 
-			NeighborMax = MaxPayload3( NeighborMax, Neighbors[0], Neighbors[2] );
-			NeighborMax = MaxPayload3( NeighborMax, Neighbors[6], Neighbors[8] );
+			NeighborMax = MaxPayload3( NeighborMax, READ_NEIGHBOR(0), READ_NEIGHBOR(2) );
+			NeighborMax = MaxPayload3( NeighborMax, READ_NEIGHBOR(6), READ_NEIGHBOR(8) );
 
 			if( AA_ROUND )
 			{
@@ -1855,6 +1876,8 @@ void ComputeNeighborhoodBoundingbox(
 
 	OutNeighborMin = NeighborMin;
 	OutNeighborMax = NeighborMax;
+
+	#undef READ_NEIGHBOR
 }
 
 
@@ -2159,10 +2182,12 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 	FTAAHistoryPayload NeighborMin;
 	FTAAHistoryPayload NeighborMax;
 
+#if !AA_VGPR_OPT
 	ComputeNeighborhoodBoundingbox(
 		InputParams,
 		/* inout = */ IntermediaryResult,
 		NeighborMin, NeighborMax);
+#endif
 
 	// Sample history.
 	FTAAHistoryPayload History = SampleHistory(HistoryScreenPosition);
@@ -2190,13 +2215,20 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 	}
 	#endif
 	
+#if AA_VGPR_OPT
+	// Deferred so NeighborMin/Max don't stay live across SampleHistory and AA_DYNAMIC_ANTIGHOST.
+	ComputeNeighborhoodBoundingbox(
+		InputParams,
+		/* inout = */ IntermediaryResult,
+		NeighborMin, NeighborMax);
+#endif
+
 	// Save off luma of history before the clamp.
 	float LumaMin     = GetSceneColorLuma4(NeighborMin.Color);
 	float LumaMax     = GetSceneColorLuma4(NeighborMax.Color);
 	float LumaHistory = GetSceneColorLuma4(History.Color);
 	
 	// Clamp history.
-	FTAAHistoryPayload PreClampingHistoryColor = History;
 	History = ClampHistory(IntermediaryResult, History, NeighborMin, NeighborMax);
 	
 	// Filter input after color clamping.
