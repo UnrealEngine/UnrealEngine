@@ -597,6 +597,7 @@ namespace UE
 		OutputDevice.Logf(TEXT("Number of IDOs with loose properties = %d"), Stats.NumIDOsWithLooseProperties);
 		OutputDevice.Logf(TEXT("Number of IDO classes = %u"), NumIDOClasses);
 		OutputDevice.Logf(TEXT("Number of placeholder types = %u"), Stats.NumPlaceholderTypes);
+		OutputDevice.Logf(TEXT("Number of placeholder objects = %d"), Stats.NumPlaceholderObjects);
 		OutputDevice.Logf(TEXT("Total IDO memory = %.2f %s"), TotalMemory.Value, TotalMemory.Unit);
 		OutputDevice.Logf(TEXT("    IDO object memory = %.2f %s"), ObjectMemory.Value, ObjectMemory.Unit);
 		OutputDevice.Logf(TEXT("    IDO class memory = %.2f %s"), ClassMemory.Value, ClassMemory.Unit);
@@ -606,10 +607,14 @@ namespace UE
 		#endif // STATS
 	}
 
-	static void DumpIDOs(FOutputDevice& OutputDevice)
+	static void DumpIDOs(const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
-		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderTypes(OutputDevice);
+		const bool bVerbose = Args.ContainsByPredicate([](const FString& Arg)
+		{
+			return Arg.Contains(TEXT("verbose"), ESearchCase::IgnoreCase);
+		});
 
+		OutputDevice.Log(TEXT("------------------------------"));
 		OutputDevice.Log(TEXT("Instance Data Object classes:"));
 		OutputDevice.Log(TEXT("------------------------------"));
 
@@ -635,6 +640,8 @@ namespace UE
 		}
 
 		FPropertyBagRepository::Get().DumpIDOs(OutputDevice);
+		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderTypes(OutputDevice);
+		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderObjects(OutputDevice, bVerbose);
 	}
 
 	FAutoConsoleCommand DumpIDOStatsCommand(
@@ -648,10 +655,11 @@ namespace UE
 
 	FAutoConsoleCommand DumpIDOsCommand(
 		TEXT("IDO.Dump"),
-		TEXT("Prints all Instance Data Objects and their classes."),
+		TEXT("Prints all Instance Data Objects, their classes, placeholder types and placeholder objects.\n")
+		TEXT("Pass 'verbose' to also dump reference chains for each placeholder object."),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 		{
-			DumpIDOs(OutputDevice);
+			DumpIDOs(Args, OutputDevice);
 		})
 	);
 

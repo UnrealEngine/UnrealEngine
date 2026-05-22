@@ -149,6 +149,7 @@ public:
 		int32 NumIDOs;
 		int32 NumIDOsWithLooseProperties;
 		int32 NumPlaceholderTypes;
+		int32 NumPlaceholderObjects;
 	};
 
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
@@ -156,6 +157,7 @@ public:
 
 	UE_INTERNAL void DumpIDOs(FOutputDevice& OutputDevice);
 	UE_INTERNAL void DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice);
+	UE_INTERNAL void DumpPropertyBagPlaceholderObjects(FOutputDevice& OutputDevice, bool bIncludeReferenceChains);
 
 	// query for whether or not the given struct/class is a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderType(const UStruct* Type);

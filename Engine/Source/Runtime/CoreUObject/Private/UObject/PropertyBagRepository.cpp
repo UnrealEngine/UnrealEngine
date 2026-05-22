@@ -27,6 +27,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyPathNameTree.h"
+#include "UObject/ReferenceChainSearch.h"
 #include "Templates/UnrealTemplate.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -1136,6 +1137,33 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 
 	Stats.NumPlaceholderTypes = FPropertyBagPlaceholderTypeRegistry::Get().Num();
 
+	{
+		TSet<TObjectPtr<const UStruct>> Types;
+		FPropertyBagPlaceholderTypeRegistry::Get().GetTypes(Types);
+
+		for (TObjectPtr<const UStruct> Type : Types)
+		{
+			const UClass* TypeAsClass = Cast<UClass>(Type.Get());
+			if (!TypeAsClass)
+			{
+				continue;
+			}
+
+			constexpr bool bIncludeDerivedClasses = false;
+			constexpr EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
+			constexpr EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::Garbage;
+
+			ForEachObjectOfClass(TypeAsClass, [&Stats](UObject* Instance)
+			{
+				if (Instance->GetPackage() != GetTransientPackage())
+				{
+					++Stats.NumPlaceholderObjects;
+				}
+			},
+			bIncludeDerivedClasses, ExcludeFlags, ExclusionInternalFlags);
+		}
+	}
+
 	FPropertyBagRepositoryLock LockRepo(this);
 
 	for (const TPair<const UObject*, FPropertyBagAssociationData>& Pair : AssociatedData)
@@ -1160,6 +1188,7 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 
 void FPropertyBagRepository::DumpIDOs(FOutputDevice& OutputDevice)
 {
+	OutputDevice.Log(TEXT("------------------------------"));
 	OutputDevice.Log(TEXT("Instance Data Objects:"));
 	OutputDevice.Log(TEXT("------------------------------"));
 
@@ -1185,6 +1214,7 @@ void FPropertyBagRepository::DumpIDOs(FOutputDevice& OutputDevice)
 
 void FPropertyBagRepository::DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice)
 {
+	OutputDevice.Log(TEXT("------------------------------"));
 	OutputDevice.Log(TEXT("Placeholder Types:"));
 	OutputDevice.Log(TEXT("------------------------------"));
 
@@ -1197,6 +1227,67 @@ void FPropertyBagRepository::DumpPropertyBagPlaceholderTypes(FOutputDevice& Outp
 	}
 
 	OutputDevice.Logf(TEXT("%d Placeholder type(s)"), Types.Num());
+}
+
+void FPropertyBagRepository::DumpPropertyBagPlaceholderObjects(FOutputDevice& OutputDevice, bool bIncludeReferenceChains)
+{
+	OutputDevice.Log(TEXT("------------------------------"));
+	OutputDevice.Log(TEXT("Placeholder Objects:"));
+	OutputDevice.Log(TEXT("------------------------------"));
+
+	TSet<TObjectPtr<const UStruct>> Types;
+	FPropertyBagPlaceholderTypeRegistry::Get().GetTypes(Types);
+
+	int32 NumObjects = 0;
+
+	for (TObjectPtr<const UStruct> Type : Types)
+	{
+		const UClass* TypeAsClass = Cast<UClass>(Type.Get());
+		if (!TypeAsClass)
+		{
+			continue;
+		}
+
+		TArray<UObject*> ObjectsOfThisType;
+
+		constexpr bool bIncludeDerivedClasses = false;
+		constexpr EObjectFlags ExcludeFlags = RF_ClassDefaultObject;
+		constexpr EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::Garbage;
+
+		ForEachObjectOfClass(TypeAsClass, [&ObjectsOfThisType](UObject* Instance)
+		{
+			if (Instance->GetPackage() != GetTransientPackage())
+			{
+				ObjectsOfThisType.Add(Instance);
+			}
+		},
+		bIncludeDerivedClasses, ExcludeFlags, ExclusionInternalFlags);
+
+		if (ObjectsOfThisType.Num() > 0)
+		{
+			NumObjects += ObjectsOfThisType.Num();
+
+			OutputDevice.Logf(TEXT("%d object(s) of type %s:"), ObjectsOfThisType.Num(), *Type->GetFullName());
+
+			if (bIncludeReferenceChains)
+			{
+				FReferenceChainSearch Search(MakeArrayView(ObjectsOfThisType), EReferenceChainSearchMode::Default);
+				for (UObject* Object : ObjectsOfThisType)
+				{
+					OutputDevice.Log(*Search.GetRootPath(Object));
+				}
+			}
+			else
+			{
+				for (UObject* Object : ObjectsOfThisType)
+				{
+					OutputDevice.Log(*Object->GetFullName());
+				}
+			}
+		}
+	}
+
+	OutputDevice.Logf(TEXT("%d Placeholder object(s) total"), NumObjects);
 }
 
 } // UE
