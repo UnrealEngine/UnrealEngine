@@ -119,10 +119,17 @@ bool UDataflowEditorWeightMapPaintToolBuilder::CanBuildTool(const FToolBuilderSt
 }
 
 
+void UDataflowEditorWeightMapPaintToolBuilder::SetEditorMode(UDataflowEditorMode* InMode)
+{
+	UE::Dataflow::RegisterModeForToolManager(ModeForToolManager, InMode);
+}
+
 UMeshSurfacePointTool* UDataflowEditorWeightMapPaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	UDataflowEditorWeightMapPaintTool* PaintTool = NewObject<UDataflowEditorWeightMapPaintTool>(SceneState.ToolManager);
-	PaintTool->SetEditorMode(Mode);
+
+	UDataflowEditorMode* OwningMode = UE::Dataflow::FindModeForToolManager(ModeForToolManager, SceneState.ToolManager);
+	PaintTool->SetEditorMode(OwningMode);
 	PaintTool->SetWorld(SceneState.World);
 
 	if (UDataflowContextObject* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>())

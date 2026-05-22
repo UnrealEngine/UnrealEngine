@@ -225,14 +225,20 @@ bool UDataflowEditorVertexAttributePaintToolBuilder::CanBuildTool(const FToolBui
 	return false;
 }
 
+void UDataflowEditorVertexAttributePaintToolBuilder::SetEditorMode(UDataflowEditorMode* InMode)
+{
+	UE::Dataflow::RegisterModeForToolManager(ModeForToolManager, InMode);
+}
+
 UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	UDataflowContextObject* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>();
+	UDataflowEditorMode* OwningMode = UE::Dataflow::FindModeForToolManager(ModeForToolManager, SceneState.ToolManager);
 
 	if (UE::DataflowEditorVertexAttributePaintTool::CVars::DataflowEditorUseNewWeightMapTool)
 	{
 		UDataflowEditorVertexAttributePaintTool* PaintTool = NewObject<UDataflowEditorVertexAttributePaintTool>(SceneState.ToolManager);
-		PaintTool->SetEditorMode(Mode);
+		PaintTool->SetEditorMode(OwningMode);
 		PaintTool->SetWorld(SceneState.World);
 		if (ContextObject)
 		{
@@ -246,9 +252,9 @@ UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNew
 	}
 
 	// fallback : use the old tool
-	// todo(ccaillaud) : remove this fall back when the new tool is on par with the old one 
+	// todo(ccaillaud) : remove this fall back when the new tool is on par with the old one
 	UDataflowEditorWeightMapPaintTool* PaintTool = NewObject<UDataflowEditorWeightMapPaintTool>(SceneState.ToolManager);
-	PaintTool->SetEditorMode(Mode);
+	PaintTool->SetEditorMode(OwningMode);
 	PaintTool->SetWorld(SceneState.World);
 	if (ContextObject)
 	{

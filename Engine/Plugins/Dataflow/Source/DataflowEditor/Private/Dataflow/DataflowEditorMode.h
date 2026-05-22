@@ -14,13 +14,26 @@ class FDataflowSimulationScene;
 class FDataflowSimulationViewportClient;
 class UDataflowBaseContent;
 class UDataflowEdNode;
+class UDataflowEditorMode;
 class UEdGraphNode;
 class FViewport;
 class UDataflowEditor;
+class UInteractiveToolManager;
 namespace UE::Dataflow
 {
 	class IDataflowConstructionViewMode;
 	class FContext;
+
+	// Process-wide singleton tool builders (held by FDataflowToolRegistry) can be shared across multiple simultaneously-open Dataflow editors. Storing a single
+	// Mode pointer on such a builder would alias to whichever editor opened last, causing silent wrong-editor focus and dangling-pointer crashes 
+	// when one editor closes while another's tool is still active. These helpers maintain a per-tool-manager binding so each editor's tool sees its own mode.
+	using FToolBuilderModeMap = TMap<TWeakObjectPtr<const UInteractiveToolManager>, TWeakObjectPtr<UDataflowEditorMode>>;
+
+	/** Insert InMode keyed by its tool manager, pruning any entries whose mode or tool manager have been GC'd. */
+	DATAFLOWEDITOR_API void RegisterModeForToolManager(FToolBuilderModeMap& InOutMap, UDataflowEditorMode* InMode);
+
+	/** Look up the mode bound to ToolManager, or nullptr if absent / stale. */
+	DATAFLOWEDITOR_API UDataflowEditorMode* FindModeForToolManager(const FToolBuilderModeMap& InMap, const UInteractiveToolManager* ToolManager);
 }
 enum class EToolShutdownType : uint8;
 
