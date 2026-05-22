@@ -218,7 +218,9 @@ public:
 	 * Allow external code to to edit the internal mesh.
 	 */
 	GEOMETRYFRAMEWORK_API virtual void EditMesh(TFunctionRef<void(UE::Geometry::FDynamicMesh3&)> EditFunc,
-						  EDynamicMeshComponentRenderUpdateMode UpdateMode = EDynamicMeshComponentRenderUpdateMode::FullUpdate);
+						  EDynamicMeshComponentRenderUpdateMode UpdateMode = EDynamicMeshComponentRenderUpdateMode::FullUpdate,
+						  EDynamicMeshChangeType ChangeType = EDynamicMeshChangeType::GeneralEdit,
+						  EDynamicMeshAttributeChangeFlags ChangeFlags = EDynamicMeshAttributeChangeFlags::Unknown);
 
 	/**
 	 * Apply transform to internal mesh. In some cases this can be more efficient than a general edit.

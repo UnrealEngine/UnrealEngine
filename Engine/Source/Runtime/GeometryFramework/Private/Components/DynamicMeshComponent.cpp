@@ -201,11 +201,13 @@ void UDynamicMeshComponent::ProcessMesh(
 
 
 void UDynamicMeshComponent::EditMesh(TFunctionRef<void(UE::Geometry::FDynamicMesh3&)> EditFunc,
-										   EDynamicMeshComponentRenderUpdateMode UpdateMode )
+										   EDynamicMeshComponentRenderUpdateMode UpdateMode,
+										   EDynamicMeshChangeType ChangeType,
+										   EDynamicMeshAttributeChangeFlags ChangeFlags)
 {
 	if (MeshObject && ensureMsgf(IsEditable(), TEXT("Attempted to modify the internal mesh of a UDynamicMeshComponent that is not editable")))
 	{
-		MeshObject->EditMesh(EditFunc);
+		MeshObject->EditMesh(EditFunc, ChangeType, ChangeFlags);
 		if (UpdateMode != EDynamicMeshComponentRenderUpdateMode::NoUpdate)
 		{
 			NotifyMeshUpdated();

@@ -64,7 +64,10 @@ void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo Cha
 	PathFinder.Reset();
 	CachedVolumeDistanceToSelection.Reset();
 
-	if (ChangeInfo.Type != EDynamicMeshChangeType::MeshVertexChange)
+	const bool bTopologyMayHaveChanged =
+		   ChangeInfo.Type != EDynamicMeshChangeType::MeshVertexChange
+		&& ChangeInfo.Type != EDynamicMeshChangeType::DeformationEdit;
+	if (bTopologyMayHaveChanged)
 	{
 		GroupTopology.Reset();
 	}
