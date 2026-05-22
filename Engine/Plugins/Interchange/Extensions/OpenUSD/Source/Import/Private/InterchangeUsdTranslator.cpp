@@ -529,7 +529,12 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	// If we have been provided a stage from an external context (a context we create
 	// ourselves up here won't have one) then we want to retain that stage even after we
 	// "initialize"
+	//
+	// TODO: We need a better way of initializing this context that doesn't wipe what we want
+	// to keep
 	UE::FUsdStage ExistingStage = Context->GetUsdStage();
+	FString USDZFilePath = Context->USDZFilePath;
+	FString DecompressedUSDZRoot = Context->DecompressedUSDZRoot;
 	{
 		Context->Initialize(const_cast<UInterchangeUSDTranslator*>(this), &NodeContainer);
 	}
@@ -563,8 +568,6 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	}
 
 	// Setup stage
-	FString USDZFilePath;
-	FString DecompressedUSDZRoot;
 	UE::FUsdStage StageToImport = Context->GetUsdStage();
 	{
 		// Context didn't provide a stage: Try loading one from the provided file path

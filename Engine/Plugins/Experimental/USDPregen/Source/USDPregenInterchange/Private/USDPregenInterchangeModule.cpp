@@ -7,13 +7,14 @@
 #include "UsdPregenWrappers/JsonStoragePlugin.h"
 #include "UsdPregenWrappers/Manifest.h"
 #include "UsdPregenWrappers/ManifestTypes.h"
+#include "UsdPregenWrappers/SceneDiscovery.h"
 #include "UsdPregenWrappers/StorageInterface.h"
 #include "UsdPregenWrappers/StoragePluginRegistry.h"
 #include "UsdPregenWrappers/Target.h"
-#include "UsdPregenWrappers/SceneDiscovery.h"
 
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDLayerUtils.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
@@ -29,7 +30,9 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -196,10 +199,30 @@ void FUSDPregenInterchangeModule::ImportFile(
 	const FPregenImportOptions& ImportOptions,
 	FOnImportDone OnImportDone)
 {
+#if USE_USD_SDK
 	using namespace UE::USDPregenInterchange::Private;
 
-	auto NotifyFailedImport = [&ImportOptions, &OnImportDone]()
+	// USDZ archives need to be decompressed to a temp folder before opening the stage, otherwise
+	// embedded texture references resolve to virtual paths inside the archive that the texture
+	// factories cannot consume. UInterchangeUSDTranslator::Translate already has this same
+	// bait-and-switch, but it short-circuits when we hand it a pre-opened stage via the context
+	// (which we do here for permutation overlay support), so we have to do the decompression
+	// ourselves. We track DecompressedUSDZRoot locally so we can clean it up on early-failure
+	// paths via NotifyFailedImport; once we hand off to Interchange below, we copy it onto the
+	// pregen context so the translator's existing ReleaseSource cleanup takes over.
+	FString FilePath = ImportOptions.SourceFilePath;
+	FString USDZFilePath;
+	FString DecompressedUSDZRoot;
+
+	auto NotifyFailedImport = [&ImportOptions, &OnImportDone, &DecompressedUSDZRoot]()
 		{
+			if (!DecompressedUSDZRoot.IsEmpty())
+			{
+				const bool bRequireExists = false;
+				const bool bTree = true;
+				IFileManager::Get().DeleteDirectory(*FPaths::GetPath(DecompressedUSDZRoot), bRequireExists, bTree);
+				DecompressedUSDZRoot.Reset();
+			}
 			if (OnImportDone)
 			{
 				const bool bSuccess = false;
@@ -208,7 +231,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 			}
 		};
 
-	const FString& FilePath = ImportOptions.SourceFilePath;
 	if (FilePath.IsEmpty())
 	{
 		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen import has no source file path"));
@@ -221,6 +243,36 @@ void FUSDPregenInterchangeModule::ImportFile(
 	if (!ImportOptions.Title.IsEmpty())
 	{
 		UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import: %s (%s)"), *ImportOptions.Title, *FilePath);
+	}
+
+	if (UsdUtils::IsZipArchive(FilePath))
+	{
+		const FString Prefix = FPaths::GetBaseFilename(FilePath);
+		const FString EmptyExtension = TEXT("");
+		const FString TempFolder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), *Prefix, *EmptyExtension);
+
+		FString DecompressedRoot;
+		const UsdUtils::EUSDZDecompressResult DecompressResult = UsdUtils::DecompressUSDZFile(FilePath, TempFolder, &DecompressedRoot);
+		if (DecompressResult == UsdUtils::EUSDZDecompressResult::Failed || DecompressedRoot.IsEmpty())
+		{
+			UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen: Failed to decompress USDZ file '%s'"), *FilePath);
+
+			// Make sure we cleanup whatever we tried decompressing
+			DecompressedUSDZRoot = DecompressedRoot;
+
+			NotifyFailedImport();
+
+			return;
+		}
+
+		if (DecompressResult == UsdUtils::EUSDZDecompressResult::SuccessWithSkippedEntries)
+		{
+			UE_LOG(LogUSDPregenInterchange, Warning, TEXT("Pregen: Failed to fully decompress USDZ file '%s': textures may not be handled correctly"), *FilePath);
+		}
+
+		USDZFilePath = FilePath;
+		DecompressedUSDZRoot = DecompressedRoot;
+		FilePath = DecompressedRoot;
 	}
 
 	const TArray<UE::FUsdStage> StagesBeforeOpen = UnrealUSDWrapper::GetAllStagesFromCache();
@@ -296,9 +348,15 @@ void FUSDPregenInterchangeModule::ImportFile(
 	PregenContext->SceneDiscoveryResults = SceneDiscoveryResults;
 	PregenContext->Storage = Storage;
 	PregenContext->AllowedTargetUid = ImportOptions.TargetUid;
+	PregenContext->USDZFilePath = USDZFilePath;
+	PregenContext->DecompressedUSDZRoot = DecompressedUSDZRoot;
 
 	UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
-	SourceData->SetFilename(FilePath);
+	// Filename intentionally tracks the original USDZ path (when applicable) rather than the
+	// decompressed temp path, so reimport-from-editor on the produced UAssets targets the file
+	// the user actually has on disk. The translator opens the stage from our context instead of
+	// re-reading this filename, so there's no conflict with the decompressed stage.
+	SourceData->SetFilename(USDZFilePath.IsEmpty() ? FilePath : USDZFilePath);
 	SourceData->SetContextObjectByTag(UE::Interchange::USD::USDContextTag, PregenContext);
 
 	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
@@ -700,6 +758,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	}
 
 	InterchangeManager.ImportSceneAsync(ContentPath, SourceData, ImportAssetParameters);
+#endif // USE_USD_SDK
 }
 
 FString FUSDPregenInterchangeModule::GetSceneFolderSubPath(const FString& SourceFilePath)

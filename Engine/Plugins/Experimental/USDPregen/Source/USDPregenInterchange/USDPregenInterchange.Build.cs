@@ -27,14 +27,15 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetRegistry",
+					"AssetTools",
+					"ContentBrowser",
 					"InterchangeEngine",
 					"InterchangeFactoryNodes",
 					"InterchangeOpenUSDImport",
-					"UnrealUSDWrapper",
 					"UnrealEd",
-					"AssetRegistry",
-					"ContentBrowser",
-					"AssetTools",
+					"UnrealUSDWrapper",
+					"USDUtilities",
 				}
 			);
 		}
