@@ -187,37 +187,73 @@ void FIKRetargetProximityIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOp
 	}
 }
 
-#if WITH_EDITORONLY_DATA
-void FIKRetargetProximityIKOpSettings::AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton)
+#if WITH_EDITOR
+USkeleton* FIKRetargetProximityIKOpSettings::GetSkeleton(const FName InPropertyName)
 {
-	FIKRetargetOpSettingsBase::AssignSkeletonAssets(InSourceSkeleton, InTargetSkeleton);
-	for (FProximityEffector& Eff : Effectors)
+	// FProximityEffectors array subprop
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityEffector, SourceBone)
+		|| InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityEffector, SourceToeBone))
 	{
-		Eff.SourceSkeletonAsset = InSourceSkeleton;
-		Eff.TargetSkeletonAsset = InTargetSkeleton;
+		return const_cast<USkeleton*>(SourceSkeletonAsset);
 	}
-	for (FProximityTrackingVolume& Vol : TrackingVolumes)
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityEffector, TargetBone))
 	{
-		Vol.SourceSkeletonAsset = InSourceSkeleton;
-		Vol.TargetSkeletonAsset = InTargetSkeleton;
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
 	}
-	for (FProximityPoleChain& Chain : PoleChains)
+	
+	// FProximityPoleChain
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityPoleChain, SourcePoleBone))
 	{
-		Chain.SourceSkeletonAsset = InSourceSkeleton;
-		Chain.TargetSkeletonAsset = InTargetSkeleton;
+		return const_cast<USkeleton*>(SourceSkeletonAsset);
 	}
-	for (FProximityLandmark& Lmk : Landmarks)
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityPoleChain, TargetPoleBone))
 	{
-		Lmk.SourceSkeletonAsset = InSourceSkeleton;
-		Lmk.TargetSkeletonAsset = InTargetSkeleton;
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
 	}
-	for (FProximityAttachPin& Pin : AttachPins)
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityPoleChain, TargetChainStartBone))
 	{
-		Pin.SourceSkeletonAsset = InSourceSkeleton;
-		Pin.TargetSkeletonAsset = InTargetSkeleton;
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
 	}
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityPoleChain, TargetChainEndBone))
+	{
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
+	}
+
+	//// FProximityTrackingVolume
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityTrackingVolume, SourceBone))
+	//{
+	//	return const_cast<USkeleton*>(SourceSkeletonAsset);
+	//}
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityTrackingVolume, TargetBone))
+	//{
+	//	return const_cast<USkeleton*>(TargetSkeletonAsset);
+	//}
+
+	//// FProximityLandmark
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityLandmark, SourceBone))
+	//{
+	//	return const_cast<USkeleton*>(SourceSkeletonAsset);
+	//}
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityLandmark, TargetBone))
+	//{
+	//	return const_cast<USkeleton*>(TargetSkeletonAsset);
+	//}
+	//
+	//// FProximityAttachPin
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityAttachPin, SourceBone))
+	//{
+	//	return const_cast<USkeleton*>(SourceSkeletonAsset);
+	//}
+	//if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityAttachPin, TargetBone))
+	//{
+	//	return const_cast<USkeleton*>(TargetSkeletonAsset);
+	//}
+	
+	ensureMsgf(false, TEXT("ProximityIKOp unable to get skeleton for UI widget."));
+	return nullptr;
 }
-#endif
+
+#endif //WITH_EDITOR
 
 // ---------------------------------------------------------------------------
 // Op — boilerplate

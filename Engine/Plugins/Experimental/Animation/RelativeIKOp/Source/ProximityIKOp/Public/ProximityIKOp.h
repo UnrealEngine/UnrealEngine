@@ -261,18 +261,6 @@ struct FProximityEffector : public FIKRetargetOpSkeletonProvider
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effector Pins",
 		meta = (ReinitializeOnEdit))
 	TArray<FName> EffectorPinLabels;
-
-#if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override
-	{
-		if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityEffector, SourceBone)
-			|| InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityEffector, SourceToeBone))
-		{
-			return const_cast<USkeleton*>(SourceSkeletonAsset);
-		}
-		return const_cast<USkeleton*>(TargetSkeletonAsset);
-	}
-#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -311,17 +299,6 @@ struct FProximityTrackingVolume : public FIKRetargetOpSkeletonProvider
 	/** Enable/disable this tracking volume. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volume Settings")
 	bool bEnabled = true;
-
-#if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override
-	{
-		if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityTrackingVolume, SourceBone))
-		{
-			return const_cast<USkeleton*>(SourceSkeletonAsset);
-		}
-		return const_cast<USkeleton*>(TargetSkeletonAsset);
-	}
-#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -406,17 +383,6 @@ struct FProximityLandmark : public FIKRetargetOpSkeletonProvider
 	    Radius controls the activation distance between cross-side landmarks. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pair Refinement", meta = (ReinitializeOnEdit))
 	bool bPairRefinement = false;
-
-#if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override
-	{
-		if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityLandmark, SourceBone))
-		{
-			return const_cast<USkeleton*>(SourceSkeletonAsset);
-		}
-		return const_cast<USkeleton*>(TargetSkeletonAsset);
-	}
-#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -480,17 +446,6 @@ struct FProximityPoleChain : public FIKRetargetOpSkeletonProvider
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings",
 		meta = (EditCondition = "bEnabled", EditConditionHides))
 	TArray<FName> ExcludedVolumeBones;
-
-#if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override
-	{
-		if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityPoleChain, SourcePoleBone))
-		{
-			return const_cast<USkeleton*>(SourceSkeletonAsset);
-		}
-		return const_cast<USkeleton*>(TargetSkeletonAsset);
-	}
-#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -659,17 +614,6 @@ struct FProximityAttachPin : public FIKRetargetOpSkeletonProvider
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Root Attach Pins|Proportional",
 		meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	double ProportionalPlacementWeight = 0.0;
-
-#if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override
-	{
-		if (InPropertyName == GET_MEMBER_NAME_CHECKED(FProximityAttachPin, SourceBone))
-		{
-			return const_cast<USkeleton*>(SourceSkeletonAsset);
-		}
-		return const_cast<USkeleton*>(TargetSkeletonAsset);
-	}
-#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -1503,9 +1447,9 @@ struct FIKRetargetProximityIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category = "Debug", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "5.0"))
 	double DebugDrawThickness = 0.2;
 
-#if WITH_EDITORONLY_DATA
-	virtual void AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton) override;
-#endif
+#if WITH_EDITOR
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+#endif //WITH_EDITOR
 };
 
 // ---------------------------------------------------------------------------
