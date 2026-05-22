@@ -514,8 +514,8 @@ class FSkeletalMeshGpuDynamicBufferProxy : public FRenderResource
 {
 public:
 
-	FSkeletalMeshGpuDynamicBufferProxy();
-	virtual ~FSkeletalMeshGpuDynamicBufferProxy() override;
+	FSkeletalMeshGpuDynamicBufferProxy() = default;
+	virtual ~FSkeletalMeshGpuDynamicBufferProxy() override = default;
 
 	void Initialise(const FReferenceSkeleton& RefSkel, const FSkeletalMeshLODRenderData& SkeletalMeshLODRenderData, uint32 InSamplingSocketCount);
 
@@ -540,6 +540,9 @@ public:
 
 	FSkeletalBuffer& GetRWBufferBone() { return RWBufferBones[CurrentBoneBufferId % 2]; }
 	FSkeletalBuffer& GetRWBufferPrevBone() { return bPrevBoneGpuBufferValid ? RWBufferBones[(CurrentBoneBufferId + 1) % 2] : GetRWBufferBone(); }
+
+	uint32 GetSectionBufferNumElements() const { return SectionBoneCount; }
+	uint32 GetSamplingBufferNumElements() const { return SamplingBoneCount + SamplingSocketCount; }
 
 private:
 	uint32 SamplingBoneCount = 0;
