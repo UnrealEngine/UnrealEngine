@@ -54,13 +54,15 @@ namespace UE::AIAssistant
 		MessagesUpdated, // New messages are available for the conversation.
 		Stopped,         // The user requested that generation be stopped.
 		Complete,        // Generation has finished on the frontend.
+		Started,         // Generation started on the frontend.
 	};
 
 	#define UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM(X) \
 		X(EConversationUpdateType::Unknown, "unknown"), \
 		X(EConversationUpdateType::MessagesUpdated, "messagesUpdated"), \
 		X(EConversationUpdateType::Stopped, "stopped"), \
-		X(EConversationUpdateType::Complete, "complete")
+		X(EConversationUpdateType::Complete, "complete"), \
+		X(EConversationUpdateType::Started, "started")
 
 	UE_ENUM_METADATA_DECLARE(EConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
 
@@ -248,14 +250,19 @@ namespace UE::AIAssistant
 	struct FAddMessageToConversationOptions : public FJsonSerializable
 	{
 		// ID of the conversation to add the message to.
-		// If this is not specified, the message is added to the current conversation.
+		// When omitted, the currently selected conversation is used. 
+		// Must not be combined with `newConversation`.
 		TOptional<FConversationId> ConversationId;
 		// Message to add to the conversation.
 		FMessage Message;
+		// When true, create a new conversation and add the message to it.
+		// Must not be combined with `conversationId`.
+		TOptional<bool> NewConversation;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("message", Message);
+			JSON_SERIALIZE_OPTIONAL("newConversation", NewConversation);
 		END_JSON_SERIALIZER
 	};
 

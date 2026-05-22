@@ -515,9 +515,39 @@ bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& Unus
 	MessageContent.ContentType = EMessageContentType::Text;
 	MessageContent.Content.Emplace<FTextMessageContent>();
 	MessageContent.Content.Get<FTextMessageContent>().Text = TEXT("Hello");
-	WebApi->AddMessageToConversation(Options);
-	return WebApi->TestExpectAsyncFunctionCall(
-		*this, nullptr, TEXT("addMessageToConversation"), *Options.ToJson(false)).IsValid();
+	TFuture<TValueOrError<FConversationId, FString>> Result =
+		WebApi->AddMessageToConversation(Options);
+	FConversationId ExpectedId;
+	ExpectedId.Id = TEXT("convo");
+	return WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, nullptr, TEXT("addMessageToConversation"), *Options.ToJson(false),
+		Result, *ExpectedId.ToJson(false), false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestAddMessageToConversationNewConversation,
+	"AI.Assistant.WebApi.AddMessageToConversationNewConversation",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestAddMessageToConversationNewConversation::RunTest(
+	const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	FAddMessageToConversationOptions Options;
+	Options.NewConversation = true;
+	Options.Message.MessageRole = EMessageRole::User;
+	FMessageContent& MessageContent = Options.Message.MessageContent.AddDefaulted_GetRef();
+	MessageContent.ContentType = EMessageContentType::Text;
+	MessageContent.Content.Emplace<FTextMessageContent>();
+	MessageContent.Content.Get<FTextMessageContent>().Text = TEXT("Hello");
+	TFuture<TValueOrError<FConversationId, FString>> Result =
+		WebApi->AddMessageToConversation(Options);
+	// The frontend mints a fresh ID and resolves with it.
+	FConversationId NewId;
+	NewId.Id = TEXT("freshly-minted");
+	return WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, nullptr, TEXT("addMessageToConversation"), *Options.ToJson(false),
+		Result, *NewId.ToJson(false), false);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

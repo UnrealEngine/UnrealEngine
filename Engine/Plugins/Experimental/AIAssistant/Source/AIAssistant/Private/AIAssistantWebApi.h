@@ -41,7 +41,8 @@ namespace UE::AIAssistant
 		TFuture<TValueOrError<FWebApiBoolResult, FString>> IsAvailable();
 
 		// Add a message to a conversation.
-		void AddMessageToConversation(const FAddMessageToConversationOptions& Options);
+		TFuture<TValueOrError<FConversationId, FString>> AddMessageToConversation(
+			const FAddMessageToConversationOptions& Options);
 
 		// Create a new conversation.
 		TFuture<TValueOrError<void, FString>> CreateConversation();

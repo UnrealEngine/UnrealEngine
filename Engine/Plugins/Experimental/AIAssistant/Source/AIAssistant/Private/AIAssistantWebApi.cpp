@@ -95,9 +95,10 @@ try {
 		return ExecutionFunctionParseJson<FWebApiBoolResult>(nullptr, *WebApiAvailableFunction);
 	}
 
-	void FWebApi::AddMessageToConversation(const FAddMessageToConversationOptions& Options)
+	TFuture<TValueOrError<FConversationId, FString>> FWebApi::AddMessageToConversation(
+		const FAddMessageToConversationOptions& Options)
 	{
-		(void)ExecuteFunctionWithJsonArgument(
+		return ExecutionFunctionParseJson<FConversationId>(
 			*WebApiObjectName, TEXT("addMessageToConversation"), Options);
 	}
 
