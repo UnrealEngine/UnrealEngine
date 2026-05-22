@@ -2897,9 +2897,23 @@ namespace uba
 		if (!msg.Send(reader, m_stats.customMsg))
 			return false;
 
-		for (auto i=m_firstGetNextEntry; i; i=i->next)
+		GetNextEntry* prev = nullptr;
+		GetNextEntry* i = m_firstGetNextEntry;
+		while (i)
+		{
+			GetNextEntry* next = i->next;
 			if (HandleGetNextResponse(reader, i->processId, i->outNewProcess, i->outShouldExit, i->outNextProcess))
+			{
+				if (prev)
+					prev->next = next;
+				else
+					m_firstGetNextEntry = next;
 				i->done.Set();
+			}
+			else
+				prev = i;
+			i = next;
+		}
 
 		return true;
 	}
@@ -2907,8 +2921,9 @@ namespace uba
 	void SessionClient::CancelGetNextMessageQueue()
 	{
 		SCOPED_FUTEX(m_getNextEntryLock, lock);
-		for (auto i=m_firstGetNextEntry; i; i=i->next)
+		while (GetNextEntry* i = m_firstGetNextEntry)
 		{
+			m_firstGetNextEntry = i->next;
 			i->outNewProcess = false;
 			i->outShouldExit = true;
 			i->done.Set();
