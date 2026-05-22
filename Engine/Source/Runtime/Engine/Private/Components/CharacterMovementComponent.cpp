@@ -9970,6 +9970,7 @@ void UCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNet
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharacterMovementServerMove);
 	CSV_SCOPED_TIMING_STAT(CharacterMovement, CharacterMovementServerMove);
+	CSV_CUSTOM_STAT(CharacterMovement, ServerMoveCount, 1, ECsvCustomStatOp::Accumulate);
 
 	if (!HasValidData() || !IsActive())
 	{
