@@ -261,15 +261,6 @@ namespace UE::ShaderLibrary::Private
 		void DumpLibraryContents(const FString& Prefix);
 #endif
 	};
-
-	static bool bUseFixForDeferredShaderLibraryDeletion = true;
-	static FAutoConsoleVariableRef CVarUseFixForDeferredShaderLibraryDeletion(
-		TEXT("r.ShaderCodeLibrary.UseFixForDeferredShaderLibraryDeletion"),
-		bUseFixForDeferredShaderLibraryDeletion,
-		TEXT("Rollback CVar for potential crash fix\n")
-		TEXT(" 1: (default) New code - defers a particular deletion of a shader library to happen on the game thread to prevent FlushRenderingCommands() from being called on a background thread\n")
-		TEXT(" 0: Old code - in this particular case, deletes the shader library directly instead of deferring its deletion"),
-		ECVF_Default);
 } // UE::ShaderLibrary::Private
 
 TSet<UE::ShaderLibrary::Private::FMountedPakFileInfo> UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles;
@@ -3112,17 +3103,11 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 	{
 		if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
 		{
+			// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
+			FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
+			FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
+
 			// in this context, "false" means "no new library was opened"
-			if (bUseFixForDeferredShaderLibraryDeletion)
-			{
-				// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
-				FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
-				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
-			}
-			else
-			{
-				delete LibraryInstance;
-			}
 			return false;
 		}
 	}
