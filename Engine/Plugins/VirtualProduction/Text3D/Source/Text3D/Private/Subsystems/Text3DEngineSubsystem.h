@@ -16,10 +16,12 @@ struct FSharedStruct;
 /** Struct containing the necessary information to build glyphs */
 struct FText3DBuildGlyphMeshDesc
 {
+#if WITH_FREETYPE
 	/** Generated outline to build from */
 	UE::Text3D::FGlyphOutline GlyphOutline;
 	/** Shared font face */
 	TSharedPtr<FFreeTypeFace> FontFace;
+#endif // WITH_FREETYPE
 	/** Index to the glyph to build */
 	uint32 GlyphIndex = 0;
 	/** Set when queuing the mesh desc to map to the glyph parameters used */
@@ -43,6 +45,7 @@ struct FText3DFontFaceCache
 	void UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
+#if WITH_FREETYPE
 	/**
 	 * Loads the glyph contours and allocates the cached meshes the BuildGlyphMesh will be using (across multiple threads)
 	 * This happens in the game thread.
@@ -71,6 +74,7 @@ struct FText3DFontFaceCache
 	 * This is called from multiple threads.
 	 */
 	void BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSharedParams, const FBuildGlyphMeshInstanceDesc& InInstanceParams);
+#endif // WITH_FREETYPE
 
 	const FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash) const;
 	FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash);
@@ -97,12 +101,12 @@ struct FText3DFontFaceCache
 	}
 
 private:
+#if WITH_FREETYPE
 	TOptional<UE::Text3D::FGlyphOutline> LoadGlyphOutline(uint32 InGlyphIndex) const;
 
-#if WITH_FREETYPE
 	/** Font face for a Font+Typeface */
 	TSharedPtr<FFreeTypeFace> FontFace;
-#endif
+#endif // WITH_FREETYPE
 
 	/** Glyph indexes to cached meshes */
 	UPROPERTY()
