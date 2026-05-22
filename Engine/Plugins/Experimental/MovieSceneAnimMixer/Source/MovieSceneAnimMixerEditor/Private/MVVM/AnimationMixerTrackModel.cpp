@@ -695,6 +695,35 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 	// Force UI update after applying the drop
 	ForceUpdate();
 
+	// ForceUpdate rebuilds layer view models in place but doesn't propagate section
+	// row additions/removals to the outliner tree. Re-run each affected layer's
+	// expansion-state path (the same path the user-facing collapse/re-expand action
+	// takes) so the outliner picks up the change. 
+	{
+		const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& CurrentLayers = MixerTrack->GetLayers();
+		FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
+		for (int32 AffectedRow : AffectedRows)
+		{
+			if (AffectedRow < 0 || AffectedRow >= CurrentLayers.Num())
+			{
+				continue;
+			}
+			UMovieSceneAnimationMixerLayer* AffectedLayer = CurrentLayers[AffectedRow];
+			if (!AffectedLayer)
+			{
+				continue;
+			}
+			for (TViewModelPtr<FAnimationMixerLayerModel> LayerModel : OutlinerChildren.IterateSubList<FAnimationMixerLayerModel>())
+			{
+				if (LayerModel && LayerModel->GetLayer() == AffectedLayer)
+				{
+					LayerModel->SetExpansion(LayerModel->IsExpanded());
+					break;
+				}
+			}
+		}
+	}
+
 	return true;
 }
 
