@@ -147,7 +147,20 @@ void FD3D12Viewport::Init()
 			UE_LOGF(LogD3D12RHI, Warning, "\tSwapchain flags: 0x%08x", SwapChainDesc1.Flags);
 			UE_LOGF(LogD3D12RHI, Warning, "\tCustom swapchain provider: %ls", DXGISwapchainProvider ? DXGISwapchainProvider->GetProviderName() : TEXT("none"));
 
-			VERIFYD3D12RESULT(hr);
+			// DXGI does not support CreateSwapChainForHwnd on WS_EX_LAYERED windows; DWM owns the composition path for layered windows.
+			// The call usually succeeds quietly on most driver/OS combos but DWM can reject it with E_ACCESSDENIED under stress (e.g. during a recursive FlushRenderingCommands triggered by another subsystem's teardown).
+			// In that case gracefully degrade rather than fatal: leave SwapChain1 null and clear bNeedSwapChain so the rest of Init (and subsequent Resize / Present) falls through the existing null-swapchain code paths used by pixel streaming windowless mode (GetSwapChainSurface creates CPU-side back buffers when SwapChain is null, Present is guarded by if (SwapChain1)).
+			const bool bIsLayeredWindow = IsWindow(WindowHandle) &&
+				(GetWindowLongPtr(WindowHandle, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
+			if (hr == E_ACCESSDENIED && bIsLayeredWindow)
+			{
+				UE_LOGF(LogD3D12RHI, Warning, "Window 0x%llx has WS_EX_LAYERED. DXGI does not support swapchains on layered windows; continuing without a swapchain for this viewport.", WindowHandle);
+				bNeedSwapChain = false;
+			}
+			else
+			{
+				VERIFYD3D12RESULT(hr);
+			}
 		}
 
 		if (SwapChain1)
