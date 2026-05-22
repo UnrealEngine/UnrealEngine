@@ -71,8 +71,14 @@ static FString GetPrimaryContainerForOnDemandShaderLibTOC()
 
 // Returns true if shader code chunk override is enabled, via CVar `r.ShaderCodeLibrary.PakChunkOverride` or commandline `-OverrideShaderChunks`.
 // This also requires that the project being packaged is configured to generate chunks, i.e. `[/Script/UnrealEd.ProjectPackagingSettings]:bGenerateChunks=True`.
+// DLC is excluded via checking -CreateDLCContainer=<plugin> commandline option
 static bool IsChunkOverrideEnabled(const FString& ProjectDir)
 {
+	FString DLCPluginPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), DLCPluginPath))
+	{
+		return false;
+	}
 	if (IsGenerateChunksEnabled(ProjectDir))
 	{
 		const bool bIsChunkOverrideEnabledByCmdLine = FParse::Param(FCommandLine::Get(), TEXT("OverrideShaderChunks"));
