@@ -39,17 +39,17 @@ class UModularRigController : public UObject
 	UE_API bool CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, FText& OutErrorMessage);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool ConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API bool ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool ConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API bool ConnectConnectorToElements(FRigElementKey InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool AddTargetToArrayConnector(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
+	UE_API bool AddTargetToArrayConnector(FRigElementKey InConnectorKey, FRigElementKey InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	UE_API bool DisconnectConnector(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules = false, bool bSetupUndo = true);
-	UE_API bool DisconnectConnector_Internal(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules = false, TMap<FRigElementKey, TArray<FRigElementKey>>*OutRemovedConnections = nullptr, bool bSetupUndo = true);
+	UE_API bool DisconnectConnector(FRigElementKey InConnectorKey, bool bDisconnectSubModules = false, bool bSetupUndo = true);
+	UE_API bool DisconnectConnector_Internal(FRigElementKey InConnectorKey, bool bDisconnectSubModules = false, TMap<FRigElementKey, TArray<FRigElementKey>>*OutRemovedConnections = nullptr, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API TArray<FRigElementKey> DisconnectCyclicConnectors(bool bSetupUndo = true);

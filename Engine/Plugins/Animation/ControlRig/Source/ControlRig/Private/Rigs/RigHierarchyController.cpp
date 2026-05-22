@@ -2482,6 +2482,13 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 		{
 			if (ExistingElement)
 			{
+				// Cache keys -- RemoveAllParents/AddParent end FRigHierarchyNotifyDeferral scopes
+				// that can fire BP-to-instance propagation (CopyTopologyFrom), reseating the
+				// topology TSharedPtr and freeing the FLocalBlockAllocator blocks that back
+				// ExistingElement and NewElement.
+				const FRigElementKey ExistingKey = ExistingElement->GetKey();
+				const FRigElementKey AddedNewElementKey = NewElement->GetKey();
+
 				FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
 
 				ExistingElement->CopyPose(HierarchyStorage, HierarchyStorage, NewElement, true, true, true);
@@ -2493,8 +2500,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 					URigHierarchy::MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::CurrentGlobal);
 					URigHierarchy::MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
 				}
-				
-				TArray<FRigElementKey> CurrentParents = Hierarchy->GetParents(NewElement->GetKey());
+
+				TArray<FRigElementKey> CurrentParents = Hierarchy->GetParents(AddedNewElementKey);
 
 				bool bUpdateParents = CurrentParents.Num() != PerElementData.Parents.Num();
 				if(!bUpdateParents)
@@ -2511,22 +2518,27 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 
 				if(bUpdateParents)
 				{
-					RemoveAllParents(ExistingElement->GetKey(), true, bSetupUndo);
+					RemoveAllParents(ExistingKey, true, bSetupUndo);
 
 					for(const FRigElementKeyWithLabel& NewParent : PerElementData.Parents)
 					{
-						AddParent(ExistingElement->GetKey(), NewParent.Key, 0.f, true, NewParent.Label, bSetupUndo);
+						AddParent(ExistingKey, NewParent.Key, 0.f, true, NewParent.Label, bSetupUndo);
 					}
+
+					// Re-resolve: BP-to-instance propagation in RemoveAllParents/AddParent may
+					// have reseated the topology and freed the blocks backing both pointers.
+					ExistingElement = Hierarchy->FindChecked(ExistingKey);
+					NewElement = Hierarchy->FindChecked(AddedNewElementKey);
 				}
-				
+
 				for(int32 ParentIndex = 0; ParentIndex < PerElementData.ParentWeights.Num(); ParentIndex++)
 				{
 					Hierarchy->SetParentWeight(ExistingElement, ParentIndex, PerElementData.ParentWeights[ParentIndex], true, true);
 					Hierarchy->SetParentWeight(ExistingElement, ParentIndex, PerElementData.ParentWeights[ParentIndex], false, true);
 				}
 
-				PastedKeys.Add(ExistingElement->GetKey());
-				PreviouslyExistingKeys.Add(ExistingElement->GetKey());
+				PastedKeys.Add(ExistingKey);
+				PreviouslyExistingKeys.Add(ExistingKey);
 
 				Hierarchy->RemoveElement(NewElement);
 				continue;
@@ -2555,16 +2567,22 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				Parent = *RemappedParent;
 			}
 
-			AddParent(NewElement->GetKey(), Parent, 0.f, true, OriginalParent.Label, bSetupUndo);
+			// AddParent ends a FRigHierarchyNotifyDeferral scope; BP-to-instance propagation
+			// (CopyTopologyFrom) can reseat the topology TSharedPtr and free the allocator
+			// block that backs NewElement. Pass the cached key -- do not deref NewElement here.
+			AddParent(MappedKey, Parent, 0.f, true, OriginalParent.Label, bSetupUndo);
 		}
-		
+
+		// Re-resolve: NewElement may point into a freed FLocalBlockAllocator block after AddParent.
+		NewElement = Hierarchy->FindChecked(MappedKey);
+
 		for(int32 ParentIndex = 0; ParentIndex < PerElementData.ParentWeights.Num(); ParentIndex++)
 		{
 			Hierarchy->SetParentWeight(NewElement, ParentIndex, PerElementData.ParentWeights[ParentIndex], true, true);
 			Hierarchy->SetParentWeight(NewElement, ParentIndex, PerElementData.ParentWeights[ParentIndex], false, true);
 		}
 
-		PastedKeys.AddUnique(NewElement->GetKey());
+		PastedKeys.AddUnique(MappedKey);
 	}
 
 	for(const FRigHierarchyCopyPasteContentPerElement& PerElementData : Data.Elements)

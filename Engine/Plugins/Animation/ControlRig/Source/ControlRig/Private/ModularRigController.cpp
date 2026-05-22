@@ -281,12 +281,16 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 	return true;
 }
 
-bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
+bool UModularRigController::ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
 	return ConnectConnectorToElements(InConnectorKey, {InTargetKey}, bSetupUndo, bAutoResolveOtherConnectors, bCheckValidConnection);
 }
 
-bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
+// Pass InConnectorKey by value: the Notify(ConnectionChanged) call below runs
+// outside the suspend guard and can trigger listeners that reconstruct the
+// rig hierarchy, freeing the FRigConnectorElement that a caller's reference
+// (e.g. PrimaryConnector->GetKey()) points into.
+bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
 	bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
 	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
@@ -447,7 +451,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	return true;
 }
 
-bool UModularRigController::AddTargetToArrayConnector(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo,
+bool UModularRigController::AddTargetToArrayConnector(FRigElementKey InConnectorKey, FRigElementKey InTargetKey, bool bSetupUndo,
 	bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
 	TArray<FRigElementKey> ExistingTargets = Model->Connections.FindTargetsFromConnector(InConnectorKey);
@@ -486,12 +490,12 @@ bool UModularRigController::AddTargetToArrayConnector(const FRigElementKey& InCo
 	return true;
 }
 
-bool UModularRigController::DisconnectConnector(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
+bool UModularRigController::DisconnectConnector(FRigElementKey InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
 {
 	return DisconnectConnector_Internal(InConnectorKey, bDisconnectSubModules, nullptr, bSetupUndo);
 };
 
-bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules,
+bool UModularRigController::DisconnectConnector_Internal(FRigElementKey InConnectorKey, bool bDisconnectSubModules,
 	TMap<FRigElementKey, TArray<FRigElementKey>>* OutRemovedConnections, bool bSetupUndo)
 {
 	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
