@@ -1255,17 +1255,6 @@ void FSkeletalMeshGpuSpawnStaticBuffers::ReleaseRHI()
 
 //////////////////////////////////////////////////////////////////////////
 //FSkeletalMeshGpuSpawnProxy
-
-FSkeletalMeshGpuDynamicBufferProxy::FSkeletalMeshGpuDynamicBufferProxy()
-{
-	//
-}
-
-FSkeletalMeshGpuDynamicBufferProxy::~FSkeletalMeshGpuDynamicBufferProxy()
-{
-	//
-}
-
 void FSkeletalMeshGpuDynamicBufferProxy::Initialise(const FReferenceSkeleton& RefSkel, const FSkeletalMeshLODRenderData& SkeletalMeshLODRenderData, uint32 InSamplingSocketCount)
 {
 	SectionBoneCount = 0;
@@ -1283,10 +1272,13 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 #if STATS
 	ensure(GPUMemoryUsage == 0);
 #endif
+	const uint32 SectionBufferNumElements	= 3u * FMath::Max(1u, SectionBoneCount);
+	const uint32 SamplingBufferNumElements	= 3u * FMath::Max(1u, SamplingBoneCount + SamplingSocketCount);
+
 	for (FSkeletalBuffer& Buffer : RWBufferBones)
 	{
 		const FRHIBufferCreateDesc SectionBufferDesc =
-			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), 3 * SectionBoneCount)
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), SectionBufferNumElements)
 			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
 			.DetermineInitialState();
 
@@ -1299,7 +1291,7 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 		);
 
 		const FRHIBufferCreateDesc SamplingBufferDesc =
-			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), 3 * (SamplingBoneCount + SamplingSocketCount))
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), SamplingBufferNumElements)
 			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
 			.DetermineInitialState();
 
@@ -1312,8 +1304,8 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 		);
 
 #if STATS
-		GPUMemoryUsage += sizeof(FVector4f) * 3 * SectionBoneCount;
-		GPUMemoryUsage += sizeof(FVector4f) * 2 * (SamplingBoneCount + SamplingSocketCount);
+		GPUMemoryUsage += sizeof(FVector4f) * SectionBufferNumElements;
+		GPUMemoryUsage += sizeof(FVector4f) * SamplingBufferNumElements;
 #endif
 	}
 #if STATS
@@ -1529,17 +1521,23 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 			// Copy bone remap data matrices
 			{
 				const uint32 NumBytes = AllSectionsRefToLocalMatrices.Num() * sizeof(FVector4f);
-				void* DstData = RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer, 0, NumBytes, RLM_WriteOnly);
-				FMemory::Memcpy(DstData, AllSectionsRefToLocalMatrices.GetData(), NumBytes);
-				RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer);
+				if (NumBytes > 0)
+				{
+					void* DstData = RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer, 0, NumBytes, RLM_WriteOnly);
+					FMemory::Memcpy(DstData, AllSectionsRefToLocalMatrices.GetData(), NumBytes);
+					RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer);
+				}
 			}
 
 			// Copy bone sampling data
 			{
 				const uint32 NumBytes = BoneSamplingData.Num() * sizeof(FVector4f);
-				FVector4f* DstData = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer, 0, NumBytes, RLM_WriteOnly));
-				FMemory::Memcpy(DstData, BoneSamplingData.GetData(), NumBytes);
-				RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer);
+				if (NumBytes > 0)
+				{
+					FVector4f* DstData = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer, 0, NumBytes, RLM_WriteOnly));
+					FMemory::Memcpy(DstData, BoneSamplingData.GetData(), NumBytes);
+					RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer);
+				}
 			}
 		}
 	);
@@ -2256,6 +2254,23 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			MeshGpuSpawnDynamicBuffers = new FSkeletalMeshGpuDynamicBufferProxy();
 			MeshGpuSpawnDynamicBuffers->Initialise(RefSkel, *CachedLODData, FilteredSocketInfo.Num());
 			BeginInitResource(MeshGpuSpawnDynamicBuffers);
+
+			// Trying to track down an invalid mesh that makes it to the GPU
+			// Currently theory is it's from mutable, the logs should provide more information
+			if (!MeshGpuSpawnDynamicBuffers->GetSectionBufferNumElements() || !MeshGpuSpawnDynamicBuffers->GetSamplingBufferNumElements())
+			{
+				UE_LOGF(
+					LogNiagara, Warning,
+					"SkeletalMeshDataInterface(%ls) has invalid dynamic buffer for LOD(%u). Section Elements(%u) Sampling Elements(%u) Mesh '%ls' Component '%ls' System '%ls'",
+					*Interface->GetFullName(),
+					CachedLODIdx,
+					MeshGpuSpawnDynamicBuffers->GetSectionBufferNumElements(),
+					MeshGpuSpawnDynamicBuffers->GetSamplingBufferNumElements(),
+					*GetFullNameSafe(SkinnedMesh),
+					*GetFullNameSafe(WeakSceneComponent.Get()),
+					*GetFullNameSafe(SystemInstance->GetSystem())
+				);
+			}
 		}
 	}
 
