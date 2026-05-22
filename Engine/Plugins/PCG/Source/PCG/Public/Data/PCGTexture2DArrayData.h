@@ -44,6 +44,7 @@ public:
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoTexture2DArray);
 	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
+	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
