@@ -786,7 +786,8 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 			.OnVerifyTextChanged(this, &SSubobject_RowWidget::OnNameTextVerifyChanged)
 			.OnTextCommitted(this, &SSubobject_RowWidget::OnNameTextCommit)
 			.IsSelected(this, &SSubobject_RowWidget::IsSelectedExclusively)
-			.IsReadOnly(this, &SSubobject_RowWidget::IsReadOnly);
+			.IsReadOnly(this, &SSubobject_RowWidget::IsReadOnly)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
 
 		Node->SetRenameRequestedDelegate(FSubobjectEditorTreeNode::FOnRenameRequested::CreateSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode));
 		InlineWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(SubobjectEditor_ClearFocusOnDuplicate));
@@ -816,7 +817,7 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
-			.AutoWidth()
+			.FillWidth(1.0f)
 			.Padding(6.f, 0.f, 0.f, 0.f)
 			[
 				InlineWidget.ToSharedRef()
@@ -824,7 +825,7 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		+ SHorizontalBox::Slot()
 	        .HAlign(HAlign_Left)
 	        .VAlign(VAlign_Center)
-			.FillWidth(1.0f)
+			.AutoWidth()
 	        .Padding(4.f, 0.f, 0.f, 0.f)
 	        [
 	            SNew(STextBlock)
@@ -2420,6 +2421,7 @@ EVisibility SSubobjectEditor::GetDesiredVisibility() const
 	UE::Editor::FSubobjectEditorContext Context;
 	Context.ObjectContext = GetObjectContext();
 	Context.SelectionSet = SelectionSet;
+
 	if (UICustomization && UICustomization->OverrideDesiredVisibility(Context, CustomizationVisibility))
 	{
 		return CustomizationVisibility;
