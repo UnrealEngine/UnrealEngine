@@ -2,7 +2,7 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
@@ -24,7 +24,7 @@ using namespace pxr::pxr_boost::python;
 
 namespace {
 
-class StorageInterfaceWrap : public StorageInterface, public wrapper<StorageInterface>
+class StoragePluginWrap : public StoragePlugin, public wrapper<StoragePlugin>
 {
 public:
 
@@ -45,18 +45,18 @@ public:
 	PersistManifestPayload(const TargetUid& targetUid) override
 	{
 		// Optional override as unlike the other methods this already has a
-		// base implementation on the StorageInterface
+		// base implementation on the StoragePlugin
 		if (override f = this->get_override("PersistManifestPayload"))
 		{
 			return f(targetUid);
 		}
-		return StorageInterface::PersistManifestPayload(targetUid);
+		return StoragePlugin::PersistManifestPayload(targetUid);
 	}
 
 	ManifestSaveResult
 	DefaultPersistManifestPayload(const TargetUid& targetUid)
 	{
-		return StorageInterface::PersistManifestPayload(targetUid);
+		return StoragePlugin::PersistManifestPayload(targetUid);
 	}
 
 	ManifestPayload
@@ -81,35 +81,35 @@ public:
 } // anonymous namespace
 
 
-void wrapStorageInterface()
+void wrapStoragePlugin()
 {
-	class_<StorageInterfaceWrap, StorageInterfaceRefPtr, noncopyable>
-		("StorageInterface", no_init)
+	class_<StoragePluginWrap, StoragePluginRefPtr, noncopyable>
+		("StoragePlugin", no_init)
 
 		.def("LoadManifestPayload",
-			pure_virtual(&StorageInterface::LoadManifestPayload),
+			pure_virtual(&StoragePlugin::LoadManifestPayload),
 			(arg("targetUid")))
 
 		.def("StoreManifestPayload",
-			pure_virtual(&StorageInterface::StoreManifestPayload),
+			pure_virtual(&StoragePlugin::StoreManifestPayload),
 			(arg("targetUid"),
 			 arg("payload")))
 
 		.def("PersistManifestPayload",
-			&StorageInterface::PersistManifestPayload,
-			&StorageInterfaceWrap::DefaultPersistManifestPayload,
+			&StoragePlugin::PersistManifestPayload,
+			&StoragePluginWrap::DefaultPersistManifestPayload,
 			(arg("targetUid")))
 
 		.def("SerializeManifest",
-			pure_virtual(&StorageInterface::SerializeManifest),
+			pure_virtual(&StoragePlugin::SerializeManifest),
 			(arg("manifest")))
 
 		.def("DeserializeManifestPayload",
-			pure_virtual(&StorageInterface::DeserializeManifestPayload),
+			pure_virtual(&StoragePlugin::DeserializeManifestPayload),
 			(arg("payload")))
 
 		.def("GetPathForManifest",
-			pure_virtual(&StorageInterface::GetPathForManifest),
+			pure_virtual(&StoragePlugin::GetPathForManifest),
 			(arg("targetUid")))
 	;
 }

@@ -3,12 +3,12 @@
 #pragma once
 
 #include "USDPregenWrapper.h"
-#include "UsdPregenWrappers/IStorageInterface.h"
+#include "UsdPregenWrappers/IStoragePlugin.h"
 
 #include "Templates/UniquePtr.h"
 
 #if USE_USD_SDK
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,23 +20,23 @@
 namespace PREGEN_NS
 {
 	class ExtAssetDefinition;
-	class StorageInterface;
+	class StoragePlugin;
 
-	using StorageInterfaceRefPtr = std::shared_ptr<StorageInterface>;
+	using StoragePluginRefPtr = std::shared_ptr<StoragePlugin>;
 }
 #endif	  // #if USE_USD_SDK
 
 namespace UE::UsdPregen
 {
 #if USE_USD_SDK
-	class FStorageInterfaceAdapter : public PREGEN_NS::StorageInterface
+	class FStoragePluginAdapter : public PREGEN_NS::StoragePlugin
 	{
 	public:
-		UE_API explicit FStorageInterfaceAdapter(
-			const TSharedRef<IStorageInterface, ESPMode::ThreadSafe>& InStorageInterface
+		UE_API explicit FStoragePluginAdapter(
+			const TSharedRef<IStoragePlugin, ESPMode::ThreadSafe>& InStoragePlugin
 		);
 
-		UE_API virtual ~FStorageInterfaceAdapter() override;
+		UE_API virtual ~FStoragePluginAdapter() override;
 
 		UE_API virtual PREGEN_NS::ManifestLoadResult LoadManifestPayload(
 			const PREGEN_NS::TargetUid& TargetUid
@@ -76,11 +76,11 @@ namespace UE::UsdPregen
 		) override;
 
 	private:
-		TSharedRef<IStorageInterface, ESPMode::ThreadSafe> StorageInterface;
+		TSharedRef<IStoragePlugin, ESPMode::ThreadSafe> StoragePlugin;
 	};
 
-	UE_API PREGEN_NS::StorageInterfaceRefPtr MakeStorageInterfaceAdapter(
-		const TSharedRef<IStorageInterface, ESPMode::ThreadSafe>& InStorageInterface
+	UE_API PREGEN_NS::StoragePluginRefPtr MakeStoragePluginAdapter(
+		const TSharedRef<IStoragePlugin, ESPMode::ThreadSafe>& InStoragePlugin
 	);
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdPregen

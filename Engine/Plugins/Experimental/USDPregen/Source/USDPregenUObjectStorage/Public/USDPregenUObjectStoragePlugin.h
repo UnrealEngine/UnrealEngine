@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "UsdPregenWrappers/IStorageInterface.h"
+#include "UsdPregenWrappers/IStoragePlugin.h"
 
 class UUsdPregenManifestAsset;
 
@@ -23,7 +23,7 @@ namespace UE::UsdPregen
 	// UUSDPregenSettings and uses it to place each manifest UAsset in the
 	// same content folder as that target's products. Reusing one instance
 	// across imports with different content paths would surface stale paths.
-	class USDPREGENUOBJECTSTORAGE_API FUsdPregenUObjectStoragePlugin : public IStorageInterface
+	class USDPREGENUOBJECTSTORAGE_API FUsdPregenUObjectStoragePlugin : public IStoragePlugin
 	{
 	public:
 		FUsdPregenUObjectStoragePlugin();
@@ -69,9 +69,9 @@ namespace UE::UsdPregen
 		FString ContentBasePath;
 
 		// ${PLACEHOLDER} template used to build the package sub-path for
-		// generated UAssets. See IStorageInterface::ResolvePackageSubPathTemplate.
+		// generated UAssets. See IStoragePlugin::ResolvePackageSubPathTemplate.
 		// Falls back to UUSDPregenSettings::PackageSubPathTemplate, then to
-		// IStorageInterface::DefaultPackageSubPathTemplate().
+		// IStoragePlugin::DefaultPackageSubPathTemplate().
 		FString PackageSubPathTemplate;
 	};
 }	 // namespace UE::UsdPregen

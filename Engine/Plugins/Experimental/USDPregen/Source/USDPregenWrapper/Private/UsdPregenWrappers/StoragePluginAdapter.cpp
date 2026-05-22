@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UsdPregenWrappers/StorageInterfaceAdapter.h"
+#include "UsdPregenWrappers/StoragePluginAdapter.h"
 
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/Manifest.h"
@@ -13,61 +13,61 @@
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #endif	  // #if USE_USD_SDK
 
 namespace UE::UsdPregen
 {
 #if USE_USD_SDK
-	FStorageInterfaceAdapter::FStorageInterfaceAdapter(
-		const TSharedRef<IStorageInterface, ESPMode::ThreadSafe>& InStorageInterface
+	FStoragePluginAdapter::FStoragePluginAdapter(
+		const TSharedRef<IStoragePlugin, ESPMode::ThreadSafe>& InStoragePlugin
 	)
-		: StorageInterface(InStorageInterface)
+		: StoragePlugin(InStoragePlugin)
 	{
 	}
 
-	FStorageInterfaceAdapter::~FStorageInterfaceAdapter() = default;
+	FStoragePluginAdapter::~FStoragePluginAdapter() = default;
 
-	PREGEN_NS::ManifestLoadResult FStorageInterfaceAdapter::LoadManifestPayload(
+	PREGEN_NS::ManifestLoadResult FStoragePluginAdapter::LoadManifestPayload(
 		const PREGEN_NS::TargetUid& TargetUid
 	)
 	{
-		return StorageInterface->LoadManifestPayload(FTargetUid{ TargetUid });
+		return StoragePlugin->LoadManifestPayload(FTargetUid{ TargetUid });
 	}
 
-	PREGEN_NS::ManifestSaveResult FStorageInterfaceAdapter::StoreManifestPayload(
+	PREGEN_NS::ManifestSaveResult FStoragePluginAdapter::StoreManifestPayload(
 		const PREGEN_NS::TargetUid& TargetUid,
 		const PREGEN_NS::ManifestPayload& Payload
 	)
 	{
-		return StorageInterface->StoreManifestPayload(
+		return StoragePlugin->StoreManifestPayload(
 			FTargetUid{ TargetUid },
 			FManifestPayload{ Payload }
 		);
 	}
 
-	PREGEN_NS::ManifestSaveResult FStorageInterfaceAdapter::PersistManifestPayload(
+	PREGEN_NS::ManifestSaveResult FStoragePluginAdapter::PersistManifestPayload(
 		const PREGEN_NS::TargetUid& TargetUid
 	)
 	{
-		return StorageInterface->PersistManifestPayload(FTargetUid{ TargetUid });
+		return StoragePlugin->PersistManifestPayload(FTargetUid{ TargetUid });
 	}
 
-	PREGEN_NS::ManifestPayload FStorageInterfaceAdapter::SerializeManifest(
+	PREGEN_NS::ManifestPayload FStoragePluginAdapter::SerializeManifest(
 		const PREGEN_NS::Manifest& Manifest
 	)
 	{
-		return StorageInterface->SerializeManifest(FManifest{ Manifest });
+		return StoragePlugin->SerializeManifest(FManifest{ Manifest });
 	}
 
-	PREGEN_NS::Manifest FStorageInterfaceAdapter::DeserializeManifestPayload(
+	PREGEN_NS::Manifest FStoragePluginAdapter::DeserializeManifestPayload(
 		const PREGEN_NS::ManifestPayload& Payload
 	)
 	{
 		FManifest Result;
 		{
 			FScopedUnrealAllocs UnrealAllocs;
-			Result = StorageInterface->DeserializeManifestPayload(FManifestPayload{ Payload });
+			Result = StoragePlugin->DeserializeManifestPayload(FManifestPayload{ Payload });
 		}
 
 		{
@@ -76,7 +76,7 @@ namespace UE::UsdPregen
 		}
 	}
 
-	std::string FStorageInterfaceAdapter::GetNameForUAsset(
+	std::string FStoragePluginAdapter::GetNameForUAsset(
 		const PREGEN_NS::TargetUid& TargetUid,
 		const std::vector<const PREGEN_NS::ExtAssetDefinition*>& Definitions,
 		const std::string& AssetType
@@ -94,7 +94,7 @@ namespace UE::UsdPregen
 				WrappedDefinitions.Add(FExtAssetDefinition{ Definition });
 			}
 
-			Result = StorageInterface->GetNameForUAsset(
+			Result = StoragePlugin->GetNameForUAsset(
 				FTargetUid{ TargetUid },
 				WrappedDefinitions,
 				UTF8_TO_TCHAR(AssetType.c_str())
@@ -107,7 +107,7 @@ namespace UE::UsdPregen
 		}
 	}
 
-	std::string FStorageInterfaceAdapter::GetPackageSubPathForUAsset(
+	std::string FStoragePluginAdapter::GetPackageSubPathForUAsset(
 		const PREGEN_NS::TargetUid& TargetUid,
 		const std::vector<const PREGEN_NS::ExtAssetDefinition*>& Definitions,
 		const std::string& AssetType
@@ -125,7 +125,7 @@ namespace UE::UsdPregen
 				WrappedDefinitions.Add(FExtAssetDefinition{ Definition });
 			}
 
-			Result = StorageInterface->GetPackageSubPathForUAsset(
+			Result = StoragePlugin->GetPackageSubPathForUAsset(
 				FTargetUid{ TargetUid },
 				WrappedDefinitions,
 				UTF8_TO_TCHAR(AssetType.c_str())
@@ -138,14 +138,14 @@ namespace UE::UsdPregen
 		}
 	}
 
-	std::string FStorageInterfaceAdapter::GetPathForManifest(
+	std::string FStoragePluginAdapter::GetPathForManifest(
 		const PREGEN_NS::TargetUid& TargetUid
 	)
 	{
 		FString Result;
 		{
 			FScopedUnrealAllocs UnrealAllocs;
-			Result = StorageInterface->GetPathForManifest(FTargetUid{ TargetUid });
+			Result = StoragePlugin->GetPathForManifest(FTargetUid{ TargetUid });
 		}
 
 		{
@@ -154,12 +154,12 @@ namespace UE::UsdPregen
 		}
 	}
 
-	PREGEN_NS::StorageInterfaceRefPtr MakeStorageInterfaceAdapter(
-		const TSharedRef<IStorageInterface, ESPMode::ThreadSafe>& InStorageInterface
+	PREGEN_NS::StoragePluginRefPtr MakeStoragePluginAdapter(
+		const TSharedRef<IStoragePlugin, ESPMode::ThreadSafe>& InStoragePlugin
 	)
 	{
 		FScopedUsdAllocs UsdAllocs;
-		return PREGEN_NS::StorageInterfaceRefPtr{ new FStorageInterfaceAdapter{ InStorageInterface } };
+		return PREGEN_NS::StoragePluginRefPtr{ new FStoragePluginAdapter{ InStoragePlugin } };
 	}
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdPregen

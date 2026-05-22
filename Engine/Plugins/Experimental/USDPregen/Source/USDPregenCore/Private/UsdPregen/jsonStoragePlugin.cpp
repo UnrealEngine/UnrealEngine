@@ -286,7 +286,7 @@ JsonStoragePlugin::PersistManifestPayload(const TargetUid& /*targetUid*/)
 {
 	// Filesystem-backed: StoreManifestPayload already wrote the JSON to disk,
 	// so there is nothing to do at the persist phase. We override only to
-	// avoid the StorageInterface base default which returns Status::Error.
+	// avoid the StoragePlugin base default which returns Status::Error.
 	ManifestSaveResult result;
 	result.status = ManifestSaveStatus::NotSaved;
 	return result;
@@ -355,10 +355,10 @@ JsonStoragePlugin::GetPackageSubPathForUAsset(
 	}
 
 	const std::string& effectiveTemplate = _packageSubPathTemplate.empty()
-		? StorageInterface::DefaultPackageSubPathTemplate()
+		? StoragePlugin::DefaultPackageSubPathTemplate()
 		: _packageSubPathTemplate;
 
-	return StorageInterface::ResolvePackageSubPathTemplate(
+	return StoragePlugin::ResolvePackageSubPathTemplate(
 		effectiveTemplate, targetUid, definitions, assetType);
 }
 

@@ -6,7 +6,7 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/storageOptions.h"
 
 #include "UsdIncludesStart.h"
@@ -35,7 +35,7 @@ using JsonStoragePluginRefPtr = std::shared_ptr<class JsonStoragePlugin>;
 
 /// \class JsonStoragePlugin
 ///
-/// Filesystem-based JSON implementation of StorageInterface.
+/// Filesystem-based JSON implementation of StoragePlugin.
 ///
 /// This plugin stores manifest payloads as serialized JSON files under a
 /// configurable directory. Each manifest file corresponds to a single
@@ -43,7 +43,7 @@ using JsonStoragePluginRefPtr = std::shared_ptr<class JsonStoragePlugin>;
 ///
 /// The storage directory may be overridden via the environment variable
 /// `USDPREGEN_DEFAULT_STORAGE_DIR`.
-class JsonStoragePlugin : public StorageInterface
+class JsonStoragePlugin : public StoragePlugin
 {
 public:
 
@@ -132,7 +132,7 @@ private:
 	bool _manifestDirReady = false;
 
 	/// ${PLACEHOLDER} template used by GetPackageSubPathForUAsset. Falls
-	/// back to StorageInterface::DefaultPackageSubPathTemplate() if empty.
+	/// back to StoragePlugin::DefaultPackageSubPathTemplate() if empty.
 	std::string _packageSubPathTemplate;
 };
 

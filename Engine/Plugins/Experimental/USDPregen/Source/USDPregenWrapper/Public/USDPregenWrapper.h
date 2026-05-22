@@ -17,9 +17,9 @@
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-	class StorageInterface;
-	using StorageInterfaceRefPtr = std::shared_ptr<StorageInterface>;
-	using StorageInterfaceWeakPtr = std::weak_ptr<StorageInterface>;
+	class StoragePlugin;
+	using StoragePluginRefPtr = std::shared_ptr<StoragePlugin>;
+	using StoragePluginWeakPtr = std::weak_ptr<StoragePlugin>;
 
 	class SceneTracker;
 	using SceneTrackerRefPtr = std::shared_ptr<SceneTracker>;
@@ -179,13 +179,13 @@ struct FPregenStorageOptions
 
 	/// ${PLACEHOLDER} template used to build the package sub-path for
 	/// generated UAssets. Recognized substitutions are documented on
-	/// IStorageInterface::ResolvePackageSubPathTemplate.
+	/// IStoragePlugin::ResolvePackageSubPathTemplate.
 	///
 	/// Example: TEXT("assets/${DEFINITION_NAME}/${PERMUTATION_ID}")
 	/// produces "assets/tree_02/2559017893".
 	///
 	/// Empty => plugin default
-	/// (IStorageInterface::DefaultPackageSubPathTemplate).
+	/// (IStoragePlugin::DefaultPackageSubPathTemplate).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
 	FString PackageSubPathTemplate;
 
