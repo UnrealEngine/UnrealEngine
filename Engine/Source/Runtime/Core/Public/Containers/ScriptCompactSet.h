@@ -83,19 +83,30 @@ public:
 	{
 		check(IsValidIndex(Index));
 
-		void* Dst = GetData(Index, Layout);
-		const uint32 KeyHash = GetKeyHash(Dst);
+		FCompactHashTableView HashTable = this->GetHashTableView(Layout);
 
-		if (Index == this->NumElements - 1)
+		void* Dst = GetData(Index, Layout);
+#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+		const uint32 DstKeyHash = HashTable.GetStoredKey(Index, this->NumElements);
+#else
+		const uint32 DstKeyHash = GetKeyHash(Dst);
+#endif
+
+		const int32 LastElementIndex = this->NumElements - 1;
+		if (Index == LastElementIndex)
 		{
-			this->GetHashTableView(Layout).Remove(Index, KeyHash, Index, 0);
+			HashTable.Remove(Index, DstKeyHash, Index, 0);
 			DestructItem(Dst);
 		}
 		else
 		{
-			void* Src = GetData(this->NumElements - 1, Layout);
-
-			this->GetHashTableView(Layout).Remove(Index, KeyHash, this->NumElements - 1, GetKeyHash(Src));
+			void* Src = GetData(LastElementIndex, Layout);
+#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+			const uint32 SrcKeyHash = HashTable.GetStoredKey(LastElementIndex, this->NumElements);
+#else
+			const uint32 SrcKeyHash = GetKeyHash(Src);
+#endif
+			HashTable.Remove(Index, DstKeyHash, LastElementIndex, SrcKeyHash);
 			DestructItem(Dst);
 
 			// Memmove is fine here as our containers already only work if data is trivially relocatable
