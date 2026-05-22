@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"EditorWidgets",
 					"InputCore",
 					"MediaAssets",
+					"Projects",
 					"PropertyEditor",
 					"Slate",
 					"SlateCore",

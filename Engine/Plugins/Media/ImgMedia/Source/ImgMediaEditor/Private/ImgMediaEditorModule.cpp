@@ -91,13 +91,8 @@ protected:
 
 	void RegisterTabSpawners()
 	{
-		// Add ImgMedia group.
 		const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-		TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorCategory()->AddGroup(
-			"ImgMedia",
-			LOCTEXT("WorkspaceMenu_ImgMediaCategory", "ImgMedia"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SequenceRecorder.TabIcon"),
-			true);
+		TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorMediaCategory();
 
 		// Add bandwidth tab.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ImgMediaBandwidthTabName,

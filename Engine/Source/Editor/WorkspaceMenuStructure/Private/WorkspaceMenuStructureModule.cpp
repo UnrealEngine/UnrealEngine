@@ -55,6 +55,11 @@ public:
 		return LevelEditorCinematicsCategory.ToSharedRef();
 	}
 
+	virtual TSharedRef<FWorkspaceItem> GetLevelEditorMediaCategory() const override
+	{
+		return LevelEditorMediaCategory.ToSharedRef();
+	}
+
 	virtual TSharedRef<FWorkspaceItem> GetLevelEditorVirtualProductionCategory() const override
 	{
 		return LevelEditorVirtualProductionCategory.ToSharedRef();
@@ -130,6 +135,10 @@ public:
 			LOCTEXT("WorkspaceMenu_LevelEditorCinematicsCategory", "Cinematics"),
 			LOCTEXT("WorkspaceMenu_LevelEditorCinematicsCategoryTooltip", "Open a Cinematics tab."),
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.Tabs.Cinematics"), true);
+		LevelEditorMediaCategory = LevelEditorCategory->AddGroup("Media",
+			LOCTEXT("WorkspaceMenu_LevelEditorMediaCategory", "Media"),
+			LOCTEXT("WorkspaceMenu_LevelEditorMediaCategoryTooltip", "Open a Media tab."),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.Tabs.Media"), true);
 		LevelEditorVirtualProductionCategory = LevelEditorCategory->AddGroup("VirtualProduction",
 			LOCTEXT("WorkspaceMenu_LevelEditorVirtualProductionCategory", "Virtual Production"),
 			LOCTEXT("WorkspaceMenu_LevelEditorVirtualProductionCategoryTooltip", "Open a Virtual Production tab."),
@@ -201,6 +210,7 @@ private:
 	TSharedPtr<FWorkspaceItem> LevelEditorViewportsCategory;
 	TSharedPtr<FWorkspaceItem> LevelEditorDetailsCategory;
 	TSharedPtr<FWorkspaceItem> LevelEditorCinematicsCategory;
+	TSharedPtr<FWorkspaceItem> LevelEditorMediaCategory;
 	TSharedPtr<FWorkspaceItem> LevelEditorVirtualProductionCategory;
 	TSharedPtr<FWorkspaceItem> LevelEditorModesCategory;
 	TSharedPtr<FWorkspaceItem> LevelEditorWorldPartitionCategory;

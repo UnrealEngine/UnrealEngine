@@ -77,10 +77,7 @@ public:
 			
 			{
 				const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-				TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorVirtualProductionCategory()->AddGroup(
-					LOCTEXT("WorkspaceMenu_MediaCategory", "Media"),
-					FSlateIcon(),
-					true);
+				TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorMediaCategory();
 
 				SMediaFrameworkCapture::RegisterNomadTabSpawner(MediaBrowserGroup);
 				SMediaFrameworkVideoInput::RegisterNomadTabSpawner(MediaBrowserGroup);
