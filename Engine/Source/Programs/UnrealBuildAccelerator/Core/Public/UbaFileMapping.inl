@@ -941,12 +941,18 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 		mmapFlags |= MAP_FIXED;
 #endif
 	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
-	int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
-	FmClose(shmFd);
 	if (mem != (void*)-1L)
+	{
+		FmClose(shmFd);
 		return (u8*)mem;
+	}
 	if (targetAddress)
+	{
+		FmClose(shmFd);
 		return nullptr;
+	}
+	[[maybe_unused]] int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
+	FmClose(shmFd);
 	UBA_ASSERTF(false, "mmap failed for %s (errno=%d size=%llu offset=%llu prot=0x%x flags=0x%x targetAddress=%p shmFd=%d uidName=%s)", hint, mmapErr, (u64)size, (u64)offset, prot, mmapFlags, targetAddress, shmFd, uidName);
 	return nullptr;
 #endif
