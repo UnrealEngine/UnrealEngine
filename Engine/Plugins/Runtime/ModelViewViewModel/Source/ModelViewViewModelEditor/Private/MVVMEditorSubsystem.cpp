@@ -541,7 +541,9 @@ void UMVVMEditorSubsystem::SetSourceToDestinationConversionFunction(UWidgetBluep
 		if (NewConversionFunction.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
 		{
 			const UFunction* NewFunction = NewConversionFunction.GetFunction(WidgetBlueprint);
-			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.SourcePath, Binding.DestinationPath))
+
+			// The new source path will be the conversion function, only validate whether the conversion's return type matches the destination
+			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, FMVVMBlueprintPropertyPath(), Binding.DestinationPath))
 			{
 				NewConversionFunction = FMVVMBlueprintFunctionReference();
 			}
@@ -600,7 +602,8 @@ void UMVVMEditorSubsystem::SetDestinationToSourceConversionFunction(UWidgetBluep
 		if (NewConversionFunction.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
 		{
 			const UFunction* NewFunction = NewConversionFunction.GetFunction(WidgetBlueprint);
-			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.DestinationPath, Binding.SourcePath))
+			// The new destination path will be the conversion function, only validate whether the conversion's return type matches the destination
+			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.SourcePath, FMVVMBlueprintPropertyPath()))
 			{
 				NewConversionFunction = FMVVMBlueprintFunctionReference();
 			}
