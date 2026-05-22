@@ -34,7 +34,7 @@ template <> FString TG_Var_LogValue(FTG_Texture& Value)
 	if (!Value.RasterBlob)
 		return TEXT("FTG_Texture nullptr");
 
-	return FString::Printf(TEXT("FTG_Texture <0x%016llx> %dx%d"), reinterpret_cast<uint64>(Value.RasterBlob.get()), Value.RasterBlob->GetWidth(), Value.RasterBlob->GetHeight());
+	return FString::Printf(TEXT("FTG_Texture [%s] %dx%d"), *Value.RasterBlob->DisplayName(), Value.RasterBlob->GetWidth(), Value.RasterBlob->GetHeight());
 
 }
 
