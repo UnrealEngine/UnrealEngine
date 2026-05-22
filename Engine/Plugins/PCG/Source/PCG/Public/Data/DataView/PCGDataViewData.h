@@ -67,6 +67,7 @@ protected:
 	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
 	// Serialize the Data View selection components into the Crc.
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	virtual bool SupportsFullDataCrc() const override { return true; }
 	//~ End UPCGData interface
 
 public:

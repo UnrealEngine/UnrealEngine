@@ -87,8 +87,12 @@ public:
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return { PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements }; }
 	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
 	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
+
+protected:
+	virtual bool SupportsFullDataCrc() const override { return true; }
 	// ~End UPCGData interface
 
+public:
 	// ~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 2; }
 	PCG_API virtual FBox GetBounds() const override;
