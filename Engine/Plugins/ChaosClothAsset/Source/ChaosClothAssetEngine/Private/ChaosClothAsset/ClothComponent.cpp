@@ -188,6 +188,18 @@ void UChaosClothComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	RefreshAsset();
+}
+
+void UChaosClothComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	RefreshAsset();
+}
+
+void UChaosClothComponent::RefreshAsset()
+{
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Asset = GetAsset();
@@ -226,6 +238,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UChaosClothComponent::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Sync the alias after a duplicate or paste (PostDuplicate is not called on actor components)
+	RefreshAsset();
 }
 
 bool UChaosClothComponent::CanEditChange(const FProperty* InProperty) const
