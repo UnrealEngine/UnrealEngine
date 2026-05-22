@@ -3850,7 +3850,7 @@ FName TextureName(const FInstanceUpdateData::FImage& Image, bool bBake)
 	return MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
 }
 
-UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const int32 ImageInex, const bool bCanReuseTexture)
+UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const int32 ImageInex, bool bCanReuseTexture)
 {
 	const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[ImageInex];
 	
@@ -3899,6 +3899,8 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	{
 		if (Context->bUseCaches)
 		{
+			bCanReuseTexture = false; // TODO GMT If a Texture was already in the CO Cache, we can not modify it.
+			
 			const TStrongObjectPtr<UTexture2D> FoundTexture = TextureCache.Get(TextureCacheKey);
 			Texture = FoundTexture.Get();
 			check(Texture);

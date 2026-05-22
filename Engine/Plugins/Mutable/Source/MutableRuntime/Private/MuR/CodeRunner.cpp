@@ -7555,19 +7555,13 @@ namespace UE::Mutable::Private
 						{ 
 							TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 
-							MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMergeForStreaming);
-							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+							if (NewSkeletalMesh->LODs[LODIndex] && NewSkeletalMesh->LODs[LODIndex]->Meshes.Num() > 1)
 							{
-								if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
-								{
-									continue;
-								}
-
-								TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+								TManagedPtr<FLOD> LOD = Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LODIndex]));
 								
 								MergeLODMeshes(*LOD.Get());
 
-								NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+								NewSkeletalMesh->LODs[LODIndex] = LOD;
 							}
 
 							StoreSkeletalMesh(Item, NewSkeletalMesh);
@@ -7766,6 +7760,11 @@ namespace UE::Mutable::Private
 
 					for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
 					{
+						if (!(Result->LODs.IsValidIndex(LODIndex) && Result->LODs[LODIndex]))
+						{
+							continue;
+						}
+
 						if (!(BaseShape->LODs.IsValidIndex(LODIndex) && TargetShape->LODs.IsValidIndex(LODIndex) && BaseShape->LODs[LODIndex] && TargetShape->LODs[LODIndex]))
 						{
 							GetLogger().LogInfo(TEXT("Reshape: SkeletalMesh LOD [%i] - Missing shape mesh."), LODIndex);
@@ -7960,7 +7959,7 @@ namespace UE::Mutable::Private
 
 						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
 						{
-							if (!Result->LODs[LODIndex])
+							if (!Result->LODs.IsValidIndex(LODIndex) || !Result->LODs[LODIndex])
 							{
 								continue;
 							}
