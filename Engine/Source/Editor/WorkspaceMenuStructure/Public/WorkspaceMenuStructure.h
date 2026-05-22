@@ -47,6 +47,9 @@ public:
 	virtual TSharedRef<FWorkspaceItem> GetLevelEditorCinematicsCategory() const = 0;
 
 	/** See diagram above */
+	virtual TSharedRef<FWorkspaceItem> GetLevelEditorMediaCategory() const = 0;
+
+	/** See diagram above */
 	virtual TSharedRef<FWorkspaceItem> GetLevelEditorVirtualProductionCategory() const = 0;
 
 	/** See diagram above */

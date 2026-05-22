@@ -3,8 +3,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Modules/ModuleInterface.h"
-#include "Styling/AppStyle.h"
 #include "TmvMediaEditorLog.h"
+#include "TmvMediaEditorStyle.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/STmvMediaTranscoder.h"
@@ -45,15 +45,14 @@ protected:
 			return;
 		}
 
+		// Register the TMV Transcoder tab under the shared Media group.
 		const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-
-		// Register the Tmv Transcoder tab directly under the level editor root.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TmvMediaTranscoderTabName,
 			FOnSpawnTab::CreateStatic(&FTmvMediaEditorModule::SpawnTmvTranscoderTab))
-			.SetGroup(MenuStructure.GetLevelEditorCategory())
-			.SetDisplayName(LOCTEXT("TmvMediaTranscoderTabTitle", "Tmv Transcoder"))
-			.SetTooltipText(LOCTEXT("TmvMediaTranscoderTooltipText", "Open the Tmv Transcoder tab."))
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
+			.SetGroup(MenuStructure.GetLevelEditorMediaCategory())
+			.SetDisplayName(LOCTEXT("TmvMediaTranscoderTabTitle_v2", "TMV Transcoder"))
+			.SetTooltipText(LOCTEXT("TmvMediaTranscoderTooltipText_v2", "Open the TMV Transcoder tab."))
+			.SetIcon(FSlateIcon(FTmvMediaEditorStyle::Get().GetStyleSetName(), "TmvMediaEditor.TranscoderTabIcon"));
 	}
 
 	void UnregisterTabSpawners()
