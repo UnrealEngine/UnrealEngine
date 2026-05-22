@@ -1899,7 +1899,12 @@ TArray<FPoly*> GetSelectedPolygons()
 						int32 NumVertices = MeshLodZero.GetNumVertices();
 			
 						const FPositionVertexBuffer& PositionVertexBuffer = MeshLodZero.VertexBuffers.PositionVertexBuffer;
-						FIndexArrayView Indices = MeshLodZero.DepthOnlyIndexBuffer.GetArrayView();
+						FIndexArrayView Indices = MeshLodZero.IndexBuffer.GetArrayView();
+
+						if (Indices.Num() < NumTriangles * 3)
+						{
+							continue;
+						}
 
 						for ( int32 TriangleIndex = 0; TriangleIndex < NumTriangles; TriangleIndex++ )
 						{
@@ -1907,7 +1912,7 @@ TArray<FPoly*> GetSelectedPolygons()
 							const uint32 Idx1 = Indices[(TriangleIndex*3)+1];
 							const uint32 Idx2 = Indices[(TriangleIndex*3)+2];
 
-							FPoly* Polygon = new FPoly;
+							TUniquePtr<FPoly> Polygon = MakeUnique<FPoly>();
 
 							// Add the poly
 							Polygon->Init();
@@ -1923,12 +1928,12 @@ TArray<FPoly*> GetSelectedPolygons()
 							{
 								if( !Polygon->Finalize( NULL, 1 ) )
 								{
-									SelectedPolys.Add( Polygon );
+									SelectedPolys.Add( Polygon.Release() );
 								}
 							}
 
 							// And add a flipped version of it to account for negative scaling
-							Polygon = new FPoly;
+							Polygon = MakeUnique<FPoly>();
 							Polygon->Init();
 							Polygon->PolyFlags = PF_DefaultFlags;
 
@@ -1941,7 +1946,7 @@ TArray<FPoly*> GetSelectedPolygons()
 							{
 								if( !Polygon->Finalize( NULL, 1 ) )
 								{
-									SelectedPolys.Add( Polygon );
+									SelectedPolys.Add( Polygon.Release() );
 								}
 							}
 						}
