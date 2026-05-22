@@ -12,6 +12,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectParentRelevancyGridFilter)
 
+namespace UE::Net::Private
+{
+#if !UE_BUILD_SHIPPING || !UE_BUILD_TEST
+	static bool bLogForcedRelevantParents = false;
+	static FAutoConsoleVariableRef CVarLogForcedRelevantParents(TEXT("Net.Iris.ParentGridFilter.LogForcedRelevantParents"),
+		bLogForcedRelevantParents,
+		TEXT("When enabled will log the parents that were forced relevant by the filter."),
+		ECVF_Default);
+#endif
+
+	static bool bDisableForcedRelevantParents = false;
+	static FAutoConsoleVariableRef CVarDisableForcedRelevantParents(
+		TEXT("Net.Iris.ParentGridFilter.DisableForcedRelevantParents"),
+		bDisableForcedRelevantParents,
+		TEXT("When enabled this filter will act like a regular GridFilter. It will stop promoting parents that are outside the client's cull distance."),
+		ECVF_Default);
+}
+
 void UNetObjectParentRelevancyGridFilter::OnInit(const FNetObjectFilterInitParams& Params)
 {
 	Super::OnInit(Params);
@@ -206,6 +224,11 @@ void UNetObjectParentRelevancyGridFilter::Filter(FNetObjectFilteringParams& Para
 	// Run the base grid filter first. Then we will look at the filtered in objects to also force their parents to be visible
 	Super::Filter(Params);
 
+	if (UNLIKELY(Private::bDisableForcedRelevantParents))
+	{
+		return;
+	}
+
 	ScratchList.ClearAllBits();
 	FNetBitArrayView VisitedParents = MakeNetBitArrayView(ScratchList);
 
@@ -253,7 +276,17 @@ void UNetObjectParentRelevancyGridFilter::Filter(FNetObjectFilteringParams& Para
 			{
 				break;
 			}
-				
+
+#if !UE_BUILD_SHIPPING || !UE_BUILD_TEST
+			if (Private::bLogForcedRelevantParents)
+			{
+				if (!FilteredInObjects.IsBitSet(ParentNetIndex))
+				{
+					UE_LOG(LogIris, Display, TEXT("ParentRelevancyGridFilter is forcing parent: %s to be relevant because child: %s was relevant."), *Params.NetRefIndexManager.PrintObjectFromIndex(ParentNetIndex), *Params.NetRefIndexManager.PrintObjectFromIndex(ObjectIndex));
+				}
+			}
+#endif
+
 			// Force this parent to be relevant
 			FilteredInObjects.SetBit(ParentNetIndex);
 		}
