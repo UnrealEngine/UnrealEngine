@@ -2274,7 +2274,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 
 #if WITH_EDITOR
 	// Preload MeshClothingAssets because we call ConditionalPostLoad on them in our PostLoad. The PostLoad of these assets requires the data to actually have been loaded already
-	if (Ar.IsLoading())
+	if (Ar.IsLoading() && !Ar.IsTransacting())
 	{
 		for (UClothingAssetBase* MeshClothingAsset : GetMeshClothingAssets())
 		{
