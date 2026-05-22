@@ -9,6 +9,7 @@
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "Subsystems/EditorAssetSubsystem.h"
@@ -19,10 +20,10 @@
 
 namespace
 {
-	/// True when AssetPath names an asset known to the asset registry. Empty or
-	/// unknown paths return false. Callers report the failure in whatever style
-	/// fits — sync methods raise a script error, async methods set the error
-	/// on their returned UToolCallAsyncResult.
+	/// True when AssetPath names an asset known to the asset registry or an
+	/// on-disk package (covers OFPA external actor packages under
+	/// __ExternalActors__/, which the user-facing asset registry does not
+	/// index). Empty or unknown paths return false.
 	bool ValidateAssetPath(const FString& AssetPath)
 	{
 		// Early-out to avoid the error DoesAssetExist logs on empty input.
@@ -32,7 +33,15 @@ namespace
 		}
 		UEditorAssetSubsystem* EditorAssets =
 			GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
-		return EditorAssets && EditorAssets->DoesAssetExist(AssetPath);
+		if (EditorAssets && EditorAssets->DoesAssetExist(AssetPath))
+		{
+			return true;
+		}
+		// Fall back to package existence for packages outside the registry.
+		// Convert object paths ("/Path/Package.AssetName") down to package
+		// names since DoesPackageExist doesn't tolerate the asset suffix.
+		const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath);
+		return FPackageName::DoesPackageExist(PackageName);
 	}
 
 	/// Synchronously fetches fresh status for AssetPath. Returns null when SC is
