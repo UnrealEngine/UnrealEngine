@@ -578,7 +578,12 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		// The MIR strict cast MIR splats scalar -> vectorN instead.
 		// The different behavior can lead to downstream differences, and cause errors for MIR on legacy materials.
 		const bool bSkipPolymorphicScalarCast = Em.IsCompatibilityProfile() && OutputValue->Type.IsScalar() && Type.IsPrimitive() && Type.GetPrimitive().NumColumns > 1;
-		if (!bSkipPolymorphicScalarCast)
+
+		// Compatibility profile: legacy ValidCast permits any source type to flow into a MaterialAttributes socket as a pass-through.
+		// In strict provile we error and require explicit type matching for function inputs. 
+		const bool bSkipMaterialAttributesCast = Em.IsCompatibilityProfile() && Type.AsAggregate() == MaterialAttributesAggregate::Get() && OutputValue->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+		if (!bSkipMaterialAttributesCast && !bSkipPolymorphicScalarCast)
 		{
 			OutputValue = Em.Cast(OutputValue, Type);
 		}
