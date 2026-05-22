@@ -597,13 +597,28 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 				// Only AccumulatedOffset chains off a prior section's value.
 				const bool bAllowCrossSection =
 					Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
-				CacheEntry.AccumulatedOffset = Delta * GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
-				CacheEntry.AnimSpaceAccumulatedOffset = Delta * GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
+
+				FTransform Prior = GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
+				FTransform AnimSpacePrior = GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section, bAllowCrossSection);
+
+				// With no prior to chain from, anchor at InitialRoot so the stored
+				// value is a full anim-space position rather than a section-relative delta.
+				if (Prior.Equals(FTransform::Identity))
+				{
+					Prior = InitialRoot;
+				}
+				if (AnimSpacePrior.Equals(FTransform::Identity))
+				{
+					AnimSpacePrior = InitialRoot;
+				}
+
+				CacheEntry.AccumulatedOffset = Delta * Prior;
+				CacheEntry.AnimSpaceAccumulatedOffset = Delta * AnimSpacePrior;
 			}
 			else
 			{
-				CacheEntry.AccumulatedOffset = Delta;
-				CacheEntry.AnimSpaceAccumulatedOffset = Delta;
+				CacheEntry.AccumulatedOffset = Delta * InitialRoot;
+				CacheEntry.AnimSpaceAccumulatedOffset = Delta * InitialRoot;
 			}
 
 			// Downstream sections don't re-apply this section's BoneMatch, so

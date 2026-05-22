@@ -188,8 +188,6 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 		RootTransformOffset = 1 << 4,
 		/** Completely override the root transform with RootTransform */
 		RootTransformOverride = 1 << 5,
-		/** Pre-apply accumulated offset as starting position */
-		AccumulatedOffset = 1 << 6,
 		/** Apply bone-match-derived offset to align a specific bone with the underlying pose */
 		BoneMatchOffset = 1 << 7,
 	};
@@ -209,10 +207,11 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	FTransform TransformOrigin;
 	/** Origin around which to apply RootTransform when space conversion is RootTransformOffset. */
 	FVector RootOffsetOrigin;
-	/** Mesh-space accumulated offset for AccumulatedOffset mode; the rebase target after Delta and per-section offsets are applied. */
+	/** Anchor the rotated delta is multiplied by after offset application: the
+	 *  accumulated chain when the section is accumulating, InitialAnimRootTransform otherwise. */
 	FTransform AnimSpaceAccumulatedTransform;
 	/** Initial root transform of this section evaluated in isolation at its start time.
-	 *  Used with AccumulatedOffset to compute the delta: Delta = N_t * Inv(InitialAnimRootTransform) */
+	 *  Used to compute the section-local delta: Delta = N_t * Inv(InitialAnimRootTransform). */
 	FTransform InitialAnimRootTransform;
 	/** Bone-match-derived root offset. Applied as post-multiply in animation space
 	 *  so the matched bone aligns with the underlying pose at the match time. */
