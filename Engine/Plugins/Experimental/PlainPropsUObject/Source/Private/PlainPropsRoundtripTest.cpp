@@ -2304,25 +2304,27 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 	for (UPackage* Package : Packages)
 	{
 		FString FileName = GetSavePackageFilename(Package, TEXT("PlainPacks"));
-		if (RoundtripSavePackagesInner(Package, FileName, SaveArgs))
+		if (!RoundtripSavePackagesInner(Package, FileName, SaveArgs))
 		{
-			++NumSaved;
+			continue;
+		}
+
+		++NumSaved;
 
 #if PP_WITH_ENGINE_HOOKS
-			if (EnumHasAnyFlags(Options, EResave::Stringify))
-			{
-				StringifyUObjectToJsonFile(Package, /*bUseLoadedPath*/ true);
-			}
-			if (EnumHasAnyFlags(Options, EResave::Yaml))
-			{
-				FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Yaml, true);
-			}
-			if (EnumHasAnyFlags(Options, EResave::Json))
-			{
-				FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Json, true);
-			}
-#endif // PP_WITH_ENGINE_HOOKS
+		if (EnumHasAnyFlags(Options, EResave::Stringify))
+		{
+			StringifyUObjectToJsonFile(Package, /*bUseLoadedPath*/ true);
 		}
+		if (EnumHasAnyFlags(Options, EResave::Yaml))
+		{
+			FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Yaml, true);
+		}
+		if (EnumHasAnyFlags(Options, EResave::Json))
+		{
+			FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Json, true);
+		}
+#endif // PP_WITH_ENGINE_HOOKS
 	}
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saved {Num}/{Total} packages.", NumSaved, Packages.Num());
