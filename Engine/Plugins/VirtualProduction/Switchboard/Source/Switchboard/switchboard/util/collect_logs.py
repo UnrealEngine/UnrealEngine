@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+import contextlib
 import os
 import pathlib
 import sqlite3
@@ -87,16 +88,18 @@ def zip_logs(zip_destination: str, config: Config, devices: typing.List[DeviceUn
 
     def copy_db_file(abs_file_path: str, zip_path_name: str, zip_file: ZipFile):
         copy_path = os.path.join(os.path.dirname(zip_destination), os.path.basename(zip_path_name))
+        # Track the copy path for cleanup before opening connections so a partial
+        # failure (e.g. backup error) still removes any file sqlite3 created.
+        # Cannot be removed before zip_file is closed.
+        files_to_remove.append(copy_path)
         try:
-            with sqlite3.connect(abs_file_path) as original, sqlite3.connect(copy_path) as copy:
-                open(copy_path, "a+").close()
-                # Cannot be removed before zip_file isn't closed
-                files_to_remove.append(copy_path)
+            with contextlib.closing(sqlite3.connect(abs_file_path)) as original, \
+                    contextlib.closing(sqlite3.connect(copy_path)) as copy:
                 original.backup(copy)
-                zip_file.write(copy_path, zip_path_name)
+            zip_file.write(copy_path, zip_path_name)
         except sqlite3.Error:
             LOGGER.error(f"Failed to access database file {abs_file_path}")
-        except (OSError, IOError): 
+        except (OSError, IOError):
             LOGGER.error(f"Failed to create temporary file {copy_path} while backing up original {abs_file_path}")
 
     files_to_remove = []
@@ -108,7 +111,14 @@ def zip_logs(zip_destination: str, config: Config, devices: typing.List[DeviceUn
         )
 
     for file_to_remove in files_to_remove:
-        os.remove(file_to_remove)
+        try:
+            os.remove(file_to_remove)
+        except FileNotFoundError:
+            # Backup never created (e.g. sqlite3.connect failed); nothing to clean up.
+            pass
+        except OSError as e:
+            # Defensive: any lingering OS lock (Windows WinError 32) or permission issue.
+            LOGGER.warning(f"Failed to remove temporary file {file_to_remove}: {e}")
 
 
 def iterate_log_files(config: Config, devices: typing.List[DeviceUnreal], consumer: typing.Callable[[str, str], None]):
