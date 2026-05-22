@@ -47,7 +47,8 @@ namespace uba
 		bool RefreshDirectory(const tchar* dirPath, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
-		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
+		bool RegisterNewDirectory(const tchar* directoryPath, bool ensureAncestors = false); // Tell uba a directory on disk has been added by some other system while session is running
+		bool EnsurePath(StringView path); // Ensure path's parent chain is at populatedOffset==1, so a subsequent register/write of path will see well-formed ancestors. The leaf is never inspected (no GetFileInformation), so it need not exist on disk yet. Repairs ancestors stuck at populatedOffset==2 from out-of-order RegisterNewDirectory calls.
 
 		const u8* GetDirectoryTableMemory();
 		DirTableSize GetDirectoryTableSize(DirectoryTableOverlay* overlay);

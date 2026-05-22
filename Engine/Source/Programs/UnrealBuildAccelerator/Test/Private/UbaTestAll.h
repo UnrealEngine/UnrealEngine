@@ -47,6 +47,7 @@ namespace uba
 		UBA_TEST(TestDirectoryTableSnapshotSubdir) \
 		UBA_TEST(TestDirectoryTableSnapshotDeleteDirectory) \
 		UBA_TEST(TestDirectoryTableSnapshotRehash) \
+		UBA_TEST(TestDirectoryTableEnsurePath) \
 		UBA_TEST(TestStorage) \
 		UBA_TEST(TestRemoteStorageStore) \
 		UBA_TEST(TestRemoteStorageFetch) \

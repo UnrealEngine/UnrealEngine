@@ -208,7 +208,7 @@ namespace uba
 		RegisterDeleteFile(key, fixedFilePath);
 	}
 
-	bool DirectoryTableHolder::RegisterNewDirectory(const tchar* directoryPath)
+	bool DirectoryTableHolder::RegisterNewDirectory(const tchar* directoryPath, bool ensureAncestors)
 	{
 		#if UBA_SUPPORT_SYMLINKS
 		char real[512];
@@ -221,9 +221,159 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
+		if (ensureAncestors && !EnsurePath(fixedDirPath))
+			return false;
 		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, 0, 0, DefaultDirAttributes(), true, true))
 			return false;
 		WriteDirectoryEntries(dirKey, fixedDirPath);
+		return true;
+	}
+
+	bool DirectoryTableHolder::EnsurePath(StringView path)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringView parentPath = path.GetPath();
+		if (!parentPath.count)
+			return true; // No parent above (we've reached the root)
+
+		StringBuffer<> parentForHash;
+		parentForHash.Append(parentPath);
+		if (CaseInsensitiveFs)
+			parentForHash.MakeLower();
+		StringKey parentKey = ToStringKey(parentForHash);
+
+		auto& dirTable = m_directoryTable;
+		{
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto findIt = dirTable.m_lookup.find(parentKey);
+			if (findIt != dirTable.m_lookup.end())
+			{
+				DirectoryTable::Directory& dir = findIt->second;
+				lookupLock.Leave();
+				SCOPED_READ_LOCK(dir.lock, dirLock);
+				while (dir.populatedOffset == 0)
+				{
+					dirLock.Leave();
+					Sleep(1);
+					dirLock.Enter();
+				}
+				if (dir.populatedOffset == 1)
+					return true;
+			}
+		}
+
+		// Parent is at populatedOffset==2 or missing. To fix it, the grandparent has to be at 1.
+		if (!EnsurePath(parentPath))
+			return false;
+
+		FileInformation parentInfo;
+		if (!GetFileInformation(parentInfo, m_logger, parentPath))
+			return m_logger.Error(TC("EnsurePath: no on-disk entry for '%.*s' (%s)"), parentPath.count, parentPath.data, LastErrorToText().data);
+		if (!IsDirectory(parentInfo.attributes))
+			return m_logger.Error(TC("EnsurePath: '%.*s' is not a directory"), parentPath.count, parentPath.data);
+
+		StringView grandParentPath = parentPath.GetPath();
+		StringBuffer<> grandParentForHash;
+		grandParentForHash.Append(grandParentPath);
+		if (CaseInsensitiveFs)
+			grandParentForHash.MakeLower();
+		StringKey grandParentKey = ToStringKey(grandParentForHash);
+
+		StringView parentName = parentPath.GetFileName();
+
+		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupWriteLock);
+		auto grandRes = dirTable.m_lookup.try_emplace(grandParentKey, dirTable.m_memoryBlock);
+		DirectoryTable::Directory& grandParentDir = grandRes.first->second;
+		auto parentRes = dirTable.m_lookup.try_emplace(parentKey, dirTable.m_memoryBlock);
+		DirectoryTable::Directory& parentDir = parentRes.first->second;
+		lookupWriteLock.Leave();
+
+		// Lock order: grandparent first, then parent.
+		SCOPED_WRITE_LOCK(grandParentDir.lock, grandLock);
+		SCOPED_WRITE_LOCK(parentDir.lock, parentLock);
+
+		// Race re-check after acquiring locks.
+		if (parentDir.populatedOffset == 1)
+			return true;
+
+		UBA_ASSERTF(grandParentDir.populatedOffset == 1, TC("EnsurePath: grandparent '%.*s' not populatedOffset==1 after recursion (populatedOffset=%u)"), grandParentPath.count, grandParentPath.data, grandParentDir.populatedOffset);
+
+		u32 parentVolIndex = m_volumeCache.GetSerialIndex(parentInfo.volumeSerialNumber);
+
+		bool needInjectIntoGrandparent = (grandParentDir.files.find(parentKey) == grandParentDir.files.end());
+		bool needFirstEntry = (parentDir.latestOffset == InvalidTableOffset);
+
+		// Build inject record (refresh format) for grandParent.files[parentKey].
+		u8 injectTemp[MaxPath + 256];
+		u64 injectEntryPos = 0;
+		u64 injectWritten = 0;
+		if (needInjectIntoGrandparent)
+		{
+			BinaryWriter writer(injectTemp, 0, sizeof(injectTemp));
+			writer.WriteStringKey(grandParentKey);
+			writer.Write7BitEncoded(grandParentDir.latestOffset); // chain into grandparent's existing journal
+			writer.Write7BitEncoded(1); // single child
+			injectEntryPos = writer.GetPosition();
+			writer.WriteString(parentName);
+			writer.WriteFileAttributes(parentInfo.attributes);
+			writer.WriteVolumeSerial(parentVolIndex);
+			writer.WriteFileIndex(parentInfo.index);
+			// Parent is a directory — no lastWriteTime/fileSize
+			injectWritten = writer.GetPosition();
+		}
+
+		// Build first-entry record for parent. Without this, parent.latestOffset stays 0 and the
+		// next refresh-format append (e.g. RegisterCreateFileForWrite) would write prev=0, which
+		// aliases onto the parser's root-entry grammar in PopulateDirectoryRecursive.
+		u8 firstTemp[256];
+		u64 firstWritten = 0;
+		if (needFirstEntry)
+		{
+			BinaryWriter writer(firstTemp, 0, sizeof(firstTemp));
+			writer.WriteStringKey(parentKey);
+			writer.Write7BitEncoded(0); // prev=0 — first record for parent
+			writer.WriteFileAttributes(parentInfo.attributes);
+			writer.WriteVolumeSerial(parentVolIndex);
+			writer.WriteFileIndex(parentInfo.index);
+			writer.Write7BitEncoded(0); // empty file list
+			firstWritten = writer.GetPosition();
+		}
+
+		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+
+		if (needInjectIntoGrandparent)
+		{
+			u32 writePos = dirTable.m_memorySize;
+			EnsureDirectoryTableMemory(writePos + 8 + injectWritten);
+			BinaryWriter memWriter(m_directoryTableMem + writePos);
+			memWriter.Write7BitEncoded(injectWritten);
+			u32 sizeEncodedBytes = u32(memWriter.GetPosition());
+			u32 parentEntryAbs = writePos + sizeEncodedBytes + u32(injectEntryPos);
+			u32 grandRecordPrevAbs = writePos + sizeEncodedBytes + sizeof(StringKey);
+			memWriter.WriteBytes(injectTemp, injectWritten);
+			dirTable.m_memorySize += u32(memWriter.GetPosition());
+
+			grandParentDir.files.try_emplace(parentKey, DirTableOffset{parentEntryAbs});
+			grandParentDir.latestOffset = grandRecordPrevAbs;
+		}
+
+		if (needFirstEntry)
+		{
+			u32 writePos = dirTable.m_memorySize;
+			EnsureDirectoryTableMemory(writePos + 8 + firstWritten);
+			BinaryWriter memWriter(m_directoryTableMem + writePos);
+			memWriter.Write7BitEncoded(firstWritten);
+			u32 sizeEncodedBytes = u32(memWriter.GetPosition());
+			u32 parentRecordPrevAbs = writePos + sizeEncodedBytes + sizeof(StringKey);
+			memWriter.WriteBytes(firstTemp, firstWritten);
+			dirTable.m_memorySize += u32(memWriter.GetPosition());
+
+			parentDir.latestOffset = parentRecordPrevAbs;
+		}
+
+		memoryLock.Leave();
+
+		parentDir.populatedOffset = 1;
 		return true;
 	}
 
@@ -620,8 +770,8 @@ namespace uba
 			dirLock.Enter();
 		}
 
-		// Directory was attempted to be added when it didn't exist. It is still added to dirtable lookup but we set populatedOffset to 2.
-		// If adding a file, clearly it does exist.. so let's reparse it.
+		// TODO: This should be removed. We don't want to retry here. This should be handled on the outside and never happen.
+		// This will save one directory up. If the grand parent dir saw this dir but it didn't see itself somehow then this will save the situation.. but that is very unlikely
 		if (dir.populatedOffset == 2)
 		{
 			dirLock.Leave();
@@ -887,26 +1037,6 @@ namespace uba
 	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile)
 	{
 		auto& dirTable = m_directoryTable;
-
-#if PLATFORM_LINUX
-		// /proc is virtual + per-process. Soong/AOSP wraps every clang invocation with PWD=/proc/self/cwd
-		// for build reproducibility, which makes /proc/self/* paths leak into edge command lines.
-		// The detour-side bypass (CanDetour2) catches most cases, but any host-driven walk that lands
-		// on a /proc path is meaningless to track. Treat it as empty.
-		if (dirPath.count >= 5 && memcmp(dirPath.data, "/proc", 5) == 0 && (dirPath.count == 5 || dirPath.data[5] == '/'))
-		{
-			UBA_ASSERT(false); // We should definitely not end up here... this code should be removed!!!
-
-			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-			auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
-			DirectoryTable::Directory& dir = res.first->second;
-			lookupLock.Leave();
-			SCOPED_WRITE_LOCK(dir.lock, dirLock);
-			dir.populatedOffset = 2; // mark invalid -> consumers treat as empty
-			outTableOffset = {};
-			return;
-		}
-#endif
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);

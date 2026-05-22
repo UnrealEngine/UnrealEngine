@@ -369,7 +369,7 @@ namespace uba
 		CHECK_TRUE(consumer.EntryExists(plainFile) == DirectoryTable::Exists_Yes);
 
 		holder.DestroyOverlay(overlay);
-		FileMapping_Unmap(logger, snap.memory, TestSnapshotMappingSize, TC("TestSnapshotSymlink"), false);
+		FileMapping_Unmap(logger, snap.mappedMemory, TestSnapshotMappingSize, TC("TestSnapshotSymlink"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotSymlink"));
 		return true;
 	}
@@ -442,6 +442,102 @@ namespace uba
 
 		FileMapping_Unmap(logger, snap.mappedMemory, TestSnapshotMappingSize, TC("TestSnapshotRehash"), false);
 		FileMapping_Close(logger, snap.handle, TC("TestSnapshotRehash"));
+		return true;
+	}
+
+	// Reproduces the "RegisterNewDirectory on a deep path without registering parents first"
+	// scenario the user described: both intermediate ancestors get stuck at populatedOffset==2
+	// because the parent's enumeration didn't list them. EnsurePath must repair the entire
+	// chain back to populatedOffset==1.
+	bool TestDirectoryTableEnsurePath(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		// x/y exist on disk but were created AFTER refresh, so testRootDir's cached enumeration
+		// doesn't list x.
+		StringBuffer<MaxPath> xDir(testRootDir);
+		xDir.Append(TCV("x"));
+		CHECK_TRUE(CreateDirectoryW(xDir.data));
+
+		StringBuffer<MaxPath> yDir(xDir);
+		yDir.Append(PathSeparator).Append(TCV("y"));
+		CHECK_TRUE(CreateDirectoryW(yDir.data));
+
+		// Register y directly without first registering x — this is the "out of order" call
+		// that triggers populatedOffset==2 on every ancestor between testRootDir and y.
+		CHECK_TRUE(holder.RegisterNewDirectory(yDir.data, false));
+
+		StringBuffer<> xLookup(xDir);
+		if (CaseInsensitiveFs)
+			xLookup.MakeLower();
+		StringKey xKey = ToStringKey(xLookup);
+
+		StringBuffer<> yLookup(yDir);
+		if (CaseInsensitiveFs)
+			yLookup.MakeLower();
+		StringKey yKey = ToStringKey(yLookup);
+
+		StringBuffer<> testRootForLookup(StringView(testRootDir.data, testRootDir.count - 1));
+		if (CaseInsensitiveFs)
+			testRootForLookup.MakeLower();
+		StringKey testRootKey = ToStringKey(testRootForLookup);
+
+		auto& dirTable = holder.m_directoryTable;
+
+		// Pre-condition: both ancestors stuck at populatedOffset==2.
+		{
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto xIt = dirTable.m_lookup.find(xKey);
+			CHECK_TRUE(xIt != dirTable.m_lookup.end());
+			CHECK_TRUE(xIt->second.populatedOffset == 2);
+			auto yIt = dirTable.m_lookup.find(yKey);
+			CHECK_TRUE(yIt != dirTable.m_lookup.end());
+			CHECK_TRUE(yIt->second.populatedOffset == 2);
+			auto rootIt = dirTable.m_lookup.find(testRootKey);
+			CHECK_TRUE(rootIt != dirTable.m_lookup.end());
+			CHECK_TRUE(rootIt->second.files.find(xKey) == rootIt->second.files.end());
+		}
+
+		// Call EnsurePath with the file we're about to write. The leaf doesn't have to exist on
+		// disk — EnsurePath only inspects ancestor directories.
+		StringBuffer<MaxPath> leafFile(yDir);
+		leafFile.EnsureEndsWithSlash().Append(TCV("leaf.txt"));
+		CHECK_TRUE(holder.EnsurePath(leafFile));
+
+		// Post-condition: every ancestor populatedOffset==1 and listed in its parent's files.
+		{
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto xIt = dirTable.m_lookup.find(xKey);
+			CHECK_TRUE(xIt != dirTable.m_lookup.end());
+			CHECK_TRUE(xIt->second.populatedOffset == 1);
+			auto yIt = dirTable.m_lookup.find(yKey);
+			CHECK_TRUE(yIt != dirTable.m_lookup.end());
+			CHECK_TRUE(yIt->second.populatedOffset == 1);
+			auto rootIt = dirTable.m_lookup.find(testRootKey);
+			CHECK_TRUE(rootIt != dirTable.m_lookup.end());
+			CHECK_TRUE(rootIt->second.files.find(xKey) != rootIt->second.files.end());
+			CHECK_TRUE(xIt->second.files.find(yKey) != xIt->second.files.end());
+		}
+
+		// A subsequent RegisterNewFile under the repaired chain must succeed.
+		StringBuffer<MaxPath> yDirSlash(yDir);
+		yDirSlash.EnsureEndsWithSlash();
+		StringBuffer<> leafFileCreated;
+		CHECK_TRUE(CreateTestFile(leafFileCreated, logger, yDirSlash, TCV("leaf.txt"), TCV("L")));
+		CHECK_TRUE(holder.RegisterNewFile(leafFileCreated.data));
+
+		// And a consumer parsing the journal must resolve every level.
+		MemoryBlock dirMem(TC("EnsurePathMem"));
+		DirectoryTable consumer(dirMem);
+		consumer.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		consumer.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
+
+		CHECK_TRUE(consumer.EntryExists(xDir, true) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(consumer.EntryExists(yDir, true) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(consumer.EntryExists(leafFile) == DirectoryTable::Exists_Yes);
+
 		return true;
 	}
 }
