@@ -271,6 +271,11 @@ protected:
 	void ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	/**
+	 * Fire the End delegate for any transactional drag currently in progress and clear MouseDragType.
+	 */
+	void EndAnyInProgressTransactionalDrag();
+
+	/**
 	 * Draw time tick marks
 	 *
 	 * @param OutDrawElements	List to add draw elements to
