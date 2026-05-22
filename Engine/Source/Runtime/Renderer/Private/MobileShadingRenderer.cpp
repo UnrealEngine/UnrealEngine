@@ -1807,6 +1807,16 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bRendererOutputFinalSceneColor)
 	{
+#if WITH_EDITOR
+		if (ViewFamily.EngineShowFlags.Wireframe)
+		{
+			// Wireframe swaps the base-pass RT0 to EditorPrimitiveColor and depth to EditorPrimitiveDepth, leaving SceneTextures.Color, SceneTextures.Depth.Target unwritten; the editor-primitive composite still samples them, so clear it explicitly
+			const FLinearColor SceneColorClearValue(MainView->BackgroundColor.R, MainView->BackgroundColor.G, MainView->BackgroundColor.B, 1.0f);
+			AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target, SceneColorClearValue);
+			AddClearDepthStencilPass(GraphBuilder, SceneTextures.Depth.Target, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear);
+		}
+#endif
+
 		if (bDeferredShading)
 		{
 			if (bRequiresMultiPass)

@@ -761,8 +761,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder,
 		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
-	View.SetValidTonemappingLUT();
-
 	const FPostProcessSettings& Settings = (
 		ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
 		? View.FinalPostProcessSettings
@@ -771,7 +769,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
 	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount);
 	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount);
-	if (!bHasInnerChanged && !bHasChanged && OutputTexture && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
+	// Only take the cache short-circuit if the ViewState has actually computed the LUT at least once. View.GetTonemappingLUT() returns nullptr until SetValidTonemappingLUT() has fired.
+	if (!bHasInnerChanged && !bHasChanged && OutputTexture && View.GetTonemappingLUT() != nullptr && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
 		return OutputTexture;
 	}
@@ -860,5 +859,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		PassParameters,
 		FIntVector(GroupSize, GroupSize, GroupSize));
 
+	View.SetValidTonemappingLUT();
 	return OutputTexture;
 }
