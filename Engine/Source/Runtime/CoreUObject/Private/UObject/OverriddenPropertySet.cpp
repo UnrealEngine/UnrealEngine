@@ -1090,59 +1090,6 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 
 void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data, bool& bNeedsCleanup)
 {
-	checkf(IsValid(Owner), TEXT("Expecting a valid overridable owner"));
-
-	if (ChangeType & EPropertyChangeType::ResetToDefault)
-	{
-		if (ParentPropertyNode && Notification == EPropertyNotificationType::PostEdit)
-		{
-			ClearOverriddenProperty(*ParentPropertyNode, PropertyIterator, Data);
-		}
-		return;
-	}
-
-	FOverridableManager& OverridableManager = FOverridableManager::Get();
-	if (!PropertyIterator)
-	{
-		checkf(ParentPropertyNode == &RootNode, TEXT("Only expecting the root node in this code path"));
-
-		NotifyAllPropertyChange(ParentPropertyNode, Notification, ChangeType, Owner->GetClass(), Owner);
-		return;
-	}
-
-	const FProperty* Property = PropertyIterator->Property;
-	checkf(Property, TEXT("Expecting a valid property"));
-
-	const void* SubValuePtr = Property->ContainerPtrToValuePtr<void>(Data, 0); //@todo support static arrays
-
-	FOverriddenPropertyNode* SubPropertyNode = nullptr;
-	if (ParentPropertyNode)
-	{
-		FOverriddenPropertyNode& SubPropertyNodeRef = ParentPropertyNode->FindOrAddNode(FOverriddenPropertyNodeID(Property));
-		SubPropertyNode = SubPropertyNodeRef.GetOperation() != EOverriddenPropertyOperation::Replace ? &SubPropertyNodeRef : nullptr;
-	}
-
-	ON_SCOPE_EXIT
-	{
-		if (!ParentPropertyNode || Notification != EPropertyNotificationType::PostEdit)
-		{
-			return;
-		}
-
-		if (SubPropertyNode && SubPropertyNode->GetSubPropertyNodes().IsEmpty() &&
-			(bNeedsCleanup || 
-			 SubPropertyNode->GetOperation() == EOverriddenPropertyOperation::None || 
-			 SubPropertyNode->GetOperation() == EOverriddenPropertyOperation::Modified))
-		{
-			FOverriddenPropertyNodeID RemoveNodeID(Property);
-			ParentPropertyNode->RemoveSubPropertyNode(RemoveNodeID);
-			if (ParentPropertyNode->GetOperation() == EOverriddenPropertyOperation::Modified && ParentPropertyNode->GetSubPropertyNodes().IsEmpty())
-			{
-				ParentPropertyNode->SetOperation(EOverriddenPropertyOperation::None);
-			}
-		}
-	};
-
 	// Because the PreEdit API doesn't provide Index info, we need to snapshot changed containers during pre-edit
 	// so we can intuit which element was removed during PostEdit. This is a map-like structure that stores the latest snapshot for each contianer property
 	struct FContainerInfo
@@ -1197,6 +1144,65 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 		TArray<TPair<FContainerInfo, uint8*>> Data;
 	} SavedPreEditContainers;
+
+	checkf(IsValid(Owner), TEXT("Expecting a valid overridable owner"));
+
+	if (ChangeType & EPropertyChangeType::ResetToDefault)
+	{
+		if (ParentPropertyNode && Notification == EPropertyNotificationType::PostEdit)
+		{
+			ClearOverriddenProperty(*ParentPropertyNode, PropertyIterator, Data);
+			const FProperty* Property = PropertyIterator ? PropertyIterator->Property : nullptr;
+			if (Property)
+			{
+				// Need to clear out the pre edit list if it was sent with a property and owner
+				SavedPreEditContainers.Free(Owner, Property);
+			}
+		}
+		return;
+	}
+
+	FOverridableManager& OverridableManager = FOverridableManager::Get();
+	if (!PropertyIterator)
+	{
+		checkf(ParentPropertyNode == &RootNode, TEXT("Only expecting the root node in this code path"));
+
+		NotifyAllPropertyChange(ParentPropertyNode, Notification, ChangeType, Owner->GetClass(), Owner);
+		return;
+	}
+
+	const FProperty* Property = PropertyIterator->Property;
+	checkf(Property, TEXT("Expecting a valid property"));
+
+	const void* SubValuePtr = Property->ContainerPtrToValuePtr<void>(Data, 0); //@todo support static arrays
+
+	FOverriddenPropertyNode* SubPropertyNode = nullptr;
+	if (ParentPropertyNode)
+	{
+		FOverriddenPropertyNode& SubPropertyNodeRef = ParentPropertyNode->FindOrAddNode(FOverriddenPropertyNodeID(Property));
+		SubPropertyNode = SubPropertyNodeRef.GetOperation() != EOverriddenPropertyOperation::Replace ? &SubPropertyNodeRef : nullptr;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (!ParentPropertyNode || Notification != EPropertyNotificationType::PostEdit)
+		{
+			return;
+		}
+
+		if (SubPropertyNode && SubPropertyNode->GetSubPropertyNodes().IsEmpty() &&
+			(bNeedsCleanup || 
+			 SubPropertyNode->GetOperation() == EOverriddenPropertyOperation::None || 
+			 SubPropertyNode->GetOperation() == EOverriddenPropertyOperation::Modified))
+		{
+			FOverriddenPropertyNodeID RemoveNodeID(Property);
+			ParentPropertyNode->RemoveSubPropertyNode(RemoveNodeID);
+			if (ParentPropertyNode->GetOperation() == EOverriddenPropertyOperation::Modified && ParentPropertyNode->GetSubPropertyNodes().IsEmpty())
+			{
+				ParentPropertyNode->SetOperation(EOverriddenPropertyOperation::None);
+			}
+		}
+	};
 
 	FPropertyVisitorPath::Iterator NextPropertyIterator = PropertyIterator+1;
 	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
