@@ -607,7 +607,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 							}
 
 
-							if (bNeedsLayerUpdates)
+							if (bNeedsLayerUpdates && !Modifier->IsBase())
 							{
 								Context.AddColumns<FMegaMeshLayerUpdatedTag>(Row);
 							}
