@@ -658,13 +658,17 @@ protected:
 
 	/**
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found.
+	 * If the ValueLock is already held, we can set bShouldLock to false. 
+	 * Can also provide an out value ValueKeysSet to initialize/store the number of values found. Useful for partial find.
 	 */
-	UE_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const;
+	UE_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
 
 	/**
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found. Preallocated version.
+	 * If the ValueLock is already held, we can set bShouldLock to false. 
+	 * Can also provide an out value ValueKeysSet to initialize/store the number of values found. Useful for partial find.
 	 */
-	UE_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const;
+	UE_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
 
 	template <typename T>
 	void InitForDeprecation(TArray<T> InValues, const T& InDefaultValue)
@@ -699,7 +703,7 @@ private:
 	UE_API void GetValueKeys_Internal(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<PCGMetadataValueKey> OutValueKeys, TBitArray<>& UnsetValues, bool bOwnerOfEntryKeysView = false) const;
 
 	UE_API void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, PCG::Private::FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
-	void FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const;
+	void FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot, bool bShouldLock) const;
 
 protected:
 	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> EntryToValueKeyMap;

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PCGAsyncWrapper.h"
 #include "PCGTestsCommon.h"
 #include "Metadata/PCGMetadataAttributeTestsCommonHelper.h"
 
@@ -14,8 +15,6 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include "TestHarness.h"
-#include "Async/Async.h"
-#include "HAL/Event.h"
 
 /**
  * Test suite to verify basic functionality with generic attributes
@@ -636,66 +635,32 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		{
 			StartIndex = GenericAttribute->PreallocateValues(EntryKeysPtr, /*bLockless=*/true);
 		}
-		
-		FEvent* StartEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
-		FEvent* LastEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
-		TAtomic<uint64> ActiveCount{ 0 };
-		TAtomic<bool> bSuccess = true;
-		TAtomic<uint64> NumActualThreads = 0;
 	
-		for (int32 i = 0; i < NumThreads; ++i)
+		bool bHasRun = false;
+		bool bHasRunOnMultiThread = false;
+		PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, GenericAttribute, bLockless, StartIndex](int32 ThreadIndex)
 		{
-			auto Process = [&Values, &EntryKeysPtr, StartEvent, i, ElementsPerThreads, Chunks, ChunksPerThread, bLockless, &bSuccess, GenericAttribute, StartIndex, &ActiveCount, LastEvent, &NumActualThreads]()
+			for (int32 j = 0; j < ChunksPerThread; ++j)
 			{
-				if (StartEvent->Wait(2000))
+				const int32 ValuesIndex = ThreadIndex * ElementsPerThreads + j * Chunks;
+				TArrayView<PCGMetadataEntryKey*> EntryKeysView = MakeArrayView(EntryKeysPtr.GetData() + ValuesIndex, Chunks);
+				TArrayView<T> ValuesView = MakeArrayView(Values.GetData() + ValuesIndex, Chunks);
+			
+				if (bLockless)
 				{
-					for (int32 j = 0; j < ChunksPerThread; ++j)
-					{
-						const int32 ValuesIndex = i * ElementsPerThreads + j * Chunks;
-						TArrayView<PCGMetadataEntryKey*> EntryKeysView = MakeArrayView(EntryKeysPtr.GetData() + ValuesIndex, Chunks);
-						TArrayView<T> ValuesView = MakeArrayView(Values.GetData() + ValuesIndex, Chunks);
-					
-						if (bLockless)
-						{
-							GenericAttribute->SetValues_TryLockless<T>(EntryKeysView, ValuesView, StartIndex + ValuesIndex);
-						}
-						else
-						{
-							GenericAttribute->SetValues<T>(EntryKeysView, ValuesView);
-						}
-					}
+					GenericAttribute->SetValues_TryLockless<T>(EntryKeysView, ValuesView, StartIndex + ValuesIndex);
 				}
 				else
 				{
-					bSuccess = false;
+					GenericAttribute->SetValues<T>(EntryKeysView, ValuesView);
 				}
-					
-				// Verify that it was actually done in MT. 
-				if (!IsInGameThread())
-				{
-					++NumActualThreads;
-				}
-					
-				if (--ActiveCount == 0)
-				{
-					LastEvent->Trigger();
-				}
-			};
-			
-			++ActiveCount;
-			Async(i < FTaskGraphInterface::Get().GetNumWorkerThreads() ? EAsyncExecution::TaskGraph : EAsyncExecution::Thread, MoveTemp(Process));
-		}
+			}
+		}, bHasRun, bHasRunOnMultiThread);
 		
-		StartEvent->Trigger();
-		LastEvent->Wait();
-		
-		FPlatformProcess::ReturnSynchEventToPool(StartEvent);
-		FPlatformProcess::ReturnSynchEventToPool(LastEvent);
-		
-		REQUIRE(bSuccess);
+		REQUIRE(bHasRun);
 		
 		// Making sure we had concurrency.
-		CHECK(NumActualThreads > 1);
+		CHECK(bHasRunOnMultiThread);
 		
 		REQUIRE_EQUAL(GenericAttribute->GetNumberOfEntries(), Values.Num());
 
