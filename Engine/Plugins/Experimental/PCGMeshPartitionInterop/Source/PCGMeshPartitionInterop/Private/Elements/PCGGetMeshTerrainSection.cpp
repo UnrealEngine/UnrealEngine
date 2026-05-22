@@ -80,6 +80,29 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		Output.Data = OutData;
 	};
 
+	TArray<AActor*> SectionsToEmit;
+	double MaxOverlap = 0.0;
+
+	auto ConsiderSection = [bEmitMultipleSections = Settings->bEmitMultipleSections, &SectionsToEmit, &MaxOverlap](AActor* SectionActor, double OverlapVolume)
+	{
+		if (bEmitMultipleSections)
+		{
+			SectionsToEmit.Add(SectionActor);
+		}
+		else if (OverlapVolume > MaxOverlap)
+		{
+			MaxOverlap = OverlapVolume;
+			if (SectionsToEmit.IsEmpty())
+			{
+				SectionsToEmit.Add(SectionActor);
+			}
+			else
+			{
+				SectionsToEmit[0] = SectionActor;
+			}
+		}
+	};
+
 	FPCGActorSelectorSettings ActorSelector;
 	ActorSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
 	ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
@@ -105,7 +128,16 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		{
 			if (ACompiledSection* CompiledSection = Cast<ACompiledSection>(Actor))
 			{
-				EmitSectionActor(CompiledSection);
+				const bool bInSelected = Settings->SelectedBuildVariants.Contains(CompiledSection->GetBuildInfo().BuildVariantName);
+				const bool bSkip = Settings->bExcludeSelectedBuildVariants ? bInSelected : !bInSelected;
+				if (bSkip)
+				{
+					continue;
+				}
+
+				const FBox Bounds = CompiledSection->GetComponentsBoundingBox(/*bNonColliding=*/ true);
+				const double OverlapVolume = Bounds.IsValid ? InputBounds.Overlap(Bounds).GetVolume() : 0.0;
+				ConsiderSection(CompiledSection, OverlapVolume);
 			}
 		}
 	}
@@ -178,7 +210,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 			GlobalKey.CustomKey.InitializeAs<FPCGGlobalSelectionKey>();
 			DynamicTracking.AddToTracking(MoveTemp(GlobalKey), /*bIsCulled=*/true);
 
-			EditorComponent->ForAllPreviewSections([&EmitSectionActor, &InputBounds](APreviewSection* PreviewSection)
+			EditorComponent->ForAllPreviewSections([&ConsiderSection, &InputBounds](APreviewSection* PreviewSection)
 			{
 				if (!PreviewSection)
 				{
@@ -186,12 +218,18 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 				}
 
 				const FBox PreviewBounds = PreviewSection->GetPreviewMeshBounds();
-				if (!PreviewBounds.IsValid || InputBounds.Overlap(PreviewBounds).GetVolume() <= UE_KINDA_SMALL_NUMBER)
+				if (!PreviewBounds.IsValid)
 				{
 					return true;
 				}
 
-				EmitSectionActor(PreviewSection);
+				const double OverlapVolume = InputBounds.Overlap(PreviewBounds).GetVolume();
+				if (OverlapVolume <= UE_KINDA_SMALL_NUMBER)
+				{
+					return true;
+				}
+
+				ConsiderSection(PreviewSection, OverlapVolume);
 				return true;
 			});
 		}
@@ -199,6 +237,11 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		DynamicTracking.Finalize(InContext);
 	}
 #endif // WITH_EDITOR
+
+	for (AActor* SectionActor : SectionsToEmit)
+	{
+		EmitSectionActor(SectionActor);
+	}
 
 	return true;
 }
