@@ -51,6 +51,15 @@ void FPhysicsControlPoseData::Update(
 	DeltaTime = Dt;
 	const FTransform SkeletalMeshComponentTM = SkeletalMesh->GetComponentTransform();
 	const TArray<FTransform>& TMs = SkeletalMesh->GetEditableComponentSpaceTransforms();
+	if (TMs.IsEmpty())
+	{
+		// The editable component-space transforms can be temporarily moved onto a parallel
+		// anim evaluation task by SwapEvaluationContextBuffers(). Callers are expected to
+		// have blocked on that task first (see UPhysicsControlComponent::UpdateCachedSkeletalBoneData
+		// for the HandleExistingParallelEvaluationTask call), but if a future caller forgets,
+		// preserve the existing bone history rather than clobbering it.
+		return;
+	}
 	const int32 NumTMs = TMs.Num();
 	if (NumTMs == BoneDatas.Num())
 	{
