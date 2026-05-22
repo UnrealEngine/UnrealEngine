@@ -80,14 +80,14 @@ void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* In
 	
 	for (TObjectPtr<USkeletalMeshComponent> Component : GetPublic()->SkeletalMeshComponents)
 	{
-		Component->UnregisterComponent();
+		Component->DestroyComponent();
 	}
-	
+
 	GetPublic()->SkeletalMeshComponents.Empty(NumComponents);
 
 	for (TObjectPtr<UCustomizableSkeletalComponent> Component : GetPublic()->CustomizableSkeletalComponents)
 	{
-		Component->UnregisterComponent();
+		Component->DestroyComponent();
 	}
 
 	GetPublic()->CustomizableSkeletalComponents.Empty(NumComponents);
@@ -100,7 +100,16 @@ void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* In
 		const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
 		USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
 		Component->CreationMethod = EComponentCreationMethod::Native;
-		Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+		
+		if (ComponentId == 0)
+		{
+			GetPublic()->SetRootComponent(Component);
+		}
+		else
+		{
+			Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+		}
+		
 		Component->RegisterComponent();
 		
 		UCustomizableSkeletalComponent* CustomizableComponent;
