@@ -183,11 +183,14 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 								MenuBuilder.AddMenuEntry(FText::FromString(Database->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Database."), FSlateIcon(),
 									FUIAction(FExecuteAction::CreateLambda([Button, Chooser, PoseSearchColumn, Database, RowIndex]()
 										{
-											const FScopedTransaction Transaction(LOCTEXT("Set Database", "Set Database"));
-											Chooser->Modify();
-											Button->SetIsOpen(false);
-											PoseSearchColumn->SwitchDatabase(Database, RowIndex);
-											Chooser->PostEditChange();
+											if (Database != PoseSearchColumn->GetDatabase(RowIndex))
+											{
+												const FScopedTransaction Transaction(LOCTEXT("Set Database", "Set Database"));
+												Chooser->Modify();
+												Button->SetIsOpen(false);
+												PoseSearchColumn->SwitchDatabase(Database, RowIndex);
+												Chooser->PostEditChange();
+											}
 										})));
 							}
 						}
