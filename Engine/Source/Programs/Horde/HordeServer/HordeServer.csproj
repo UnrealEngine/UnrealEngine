@@ -55,8 +55,8 @@
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Exceptions.Grpc" />
     <PackageReference Include="Serilog.Extensions.Hosting" />
-    <PackageReference Include="Serilog.Sinks.Console" VersionOverride="5.0.1" />
-    <PackageReference Include="Serilog.Sinks.File" VersionOverride="5.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="SerilogAnalyzer" />
     <PackageReference Include="SharpZipLib" />
     <PackageReference Include="StackExchange.Redis" />

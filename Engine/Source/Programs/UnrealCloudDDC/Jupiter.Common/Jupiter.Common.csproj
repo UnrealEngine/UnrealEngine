@@ -52,14 +52,14 @@
 
     <!--Support reading yaml config files -->
     <PackageReference Include="NetEscapades.Configuration.Yaml" />
-    <PackageReference Include="Serilog.Enrichers.ClientInfo" />
-    <PackageReference Include="Serilog.Extensions.Hosting" />
+    <PackageReference Include="Serilog.Enrichers.ClientInfo" VersionOverride="2.1.1" />
+    <PackageReference Include="Serilog.Extensions.Hosting" VersionOverride="8.0.0" />
     <PackageReference Include="SharpYaml" />
 
     <!--Serilog logging -->
     <PackageReference Include="Serilog" VersionOverride="3.1.1" />
     <PackageReference Include="Serilog.AspNetCore" VersionOverride="8.0.0" />
-    <PackageReference Include="Serilog.Formatting.Compact" />
+    <PackageReference Include="Serilog.Formatting.Compact" VersionOverride="2.0.0" />
     <PackageReference Include="Serilog.Settings.Configuration" VersionOverride="8.0.0" />
     <PackageReference Include="Serilog.Sinks.File" VersionOverride="5.0.0" />
     <PackageReference Include="SerilogAnalyzer" />
