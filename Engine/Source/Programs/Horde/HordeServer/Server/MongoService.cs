@@ -188,7 +188,6 @@ namespace HordeServer.Server
 					}
 				};
 
-				mongoSettings.LinqProvider = LinqProvider.V2;
 				mongoSettings.SslSettings = new SslSettings();
 				mongoSettings.SslSettings.ServerCertificateValidationCallback = CertificateValidationCallBack;
 

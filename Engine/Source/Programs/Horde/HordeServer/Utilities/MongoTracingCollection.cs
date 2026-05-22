@@ -312,6 +312,36 @@ namespace HordeServer.Utilities
 		}
 
 		/// <inheritdoc />
+		public IAsyncCursor<TItem> DistinctMany<TItem>(FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			_upgradeTask.Wait(cancellationToken);
+			return _collection.DistinctMany(field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public IAsyncCursor<TItem> DistinctMany<TItem>(IClientSessionHandle session, FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			_upgradeTask.Wait(cancellationToken);
+			return _collection.DistinctMany(session, field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task<IAsyncCursor<TItem>> DistinctManyAsync<TItem>(FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			await _upgradeTask.WaitAsync(cancellationToken);
+			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
+			return await _collection.DistinctManyAsync(field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task<IAsyncCursor<TItem>> DistinctManyAsync<TItem>(IClientSessionHandle session, FieldDefinition<T, IEnumerable<TItem>> field, FilterDefinition<T> filter, DistinctOptions options = null!, CancellationToken cancellationToken = default)
+		{
+			await _upgradeTask.WaitAsync(cancellationToken);
+			using TelemetrySpan span = _tracer.StartMongoDbSpan(nameof(DistinctManyAsync), _collection, filter);
+			return await _collection.DistinctManyAsync(session, field, filter, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
 		public long EstimatedDocumentCount(EstimatedDocumentCountOptions options = null!, CancellationToken cancellationToken = default)
 		{
 			_upgradeTask.Wait(cancellationToken);

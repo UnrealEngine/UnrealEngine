@@ -138,7 +138,7 @@ namespace HordeServer.Server
 		/// <param name="unique">Whether the index should be unique</param>
 		/// <param name="sparse">Whether to create a sparse index</param>
 		public MongoIndex(string? name, IndexKeysDefinition<T> keys, bool unique, bool sparse)
-			: base(name, keys.Render(BsonSerializer.LookupSerializer<T>(), BsonSerializer.SerializerRegistry), unique, sparse)
+			: base(name, keys.Render(new RenderArgs<T>(BsonSerializer.LookupSerializer<T>(), BsonSerializer.SerializerRegistry)), unique, sparse)
 		{
 			Keys = keys;
 		}

@@ -590,7 +590,7 @@ namespace HordeServer.Storage
 		static string GetFieldName<TClass>(Expression<Func<TClass, object?>> expr)
 		{
 			ExpressionFieldDefinition<TClass> collection = new ExpressionFieldDefinition<TClass>(expr);
-			RenderedFieldDefinition fd = collection.Render(BsonSerializer.LookupSerializer<TClass>(), BsonSerializer.SerializerRegistry);
+			RenderedFieldDefinition fd = collection.Render(new RenderArgs<TClass>(BsonSerializer.LookupSerializer<TClass>(), BsonSerializer.SerializerRegistry));
 			return fd.FieldName;
 		}
 

@@ -40,7 +40,7 @@ namespace HordeServer.Utilities
 		{
 			IBsonSerializerRegistry serializerRegistry = BsonSerializer.SerializerRegistry;
 			IBsonSerializer<T> documentSerializer = serializerRegistry.GetSerializer<T>();
-			return filter.Render(documentSerializer, serializerRegistry, MongoDB.Driver.Linq.LinqProvider.V2);
+			return filter.Render(new RenderArgs<T>(documentSerializer, serializerRegistry));
 		}
 
 		/// <summary>
@@ -50,7 +50,7 @@ namespace HordeServer.Utilities
 		{
 			IBsonSerializerRegistry serializerRegistry = BsonSerializer.SerializerRegistry;
 			IBsonSerializer<T> documentSerializer = serializerRegistry.GetSerializer<T>();
-			return update.Render(documentSerializer, serializerRegistry, MongoDB.Driver.Linq.LinqProvider.V2);
+			return update.Render(new RenderArgs<T>(documentSerializer, serializerRegistry));
 		}
 
 		/// <summary>
