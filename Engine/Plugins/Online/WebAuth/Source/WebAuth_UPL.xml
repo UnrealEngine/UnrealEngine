@@ -83,7 +83,7 @@ import java.net.HttpCookie;
 		<if condition="bWebAuthSetLaunchAuthTab">
 			<true>
 				<insertValue value="		intent.putExtra(&quot;androidx.browser.auth.extra.LAUNCH_AUTH_TAB&quot;, true);"/>
-				<insertNewline>
+				<insertNewline/>
 			</true>
 		</if>
 		<insert>
