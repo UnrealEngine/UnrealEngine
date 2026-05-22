@@ -1500,11 +1500,6 @@ void UCanvas::UpdateSafeZoneData()
 	}
 	else if(FSlateApplication::IsInitialized())
 	{
-		FDisplayMetrics DisplayMetrics;
-		FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
- 		CachedDisplayWidth = DisplayMetrics.PrimaryDisplayWidth;
- 		CachedDisplayHeight = DisplayMetrics.PrimaryDisplayHeight;
-
 #if PLATFORM_DESKTOP
 		TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelWindow();
 		if (Window.IsValid())
@@ -1518,7 +1513,14 @@ void UCanvas::UpdateSafeZoneData()
 			CachedDisplayWidth = WindowSize.X;
 			CachedDisplayHeight = WindowSize.Y;
 		}
+		else
 #endif
+		{
+			FDisplayMetrics DisplayMetrics;
+			FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
+			CachedDisplayWidth = DisplayMetrics.PrimaryDisplayWidth;
+			CachedDisplayHeight = DisplayMetrics.PrimaryDisplayHeight;
+		}
 
 		const FVector2D EffectiveScreenSize = FVector2D(CachedDisplayWidth, CachedDisplayHeight);
 		FMargin SafeZone;
