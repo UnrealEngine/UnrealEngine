@@ -909,9 +909,12 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 		
 	constexpr bool bRebuildSpatial = false;
 	
-	// Using UDynamicMeshComponent::EditMesh() to make sure dependent systems, such as seleciton manager, receive a notification
+	// Using UDynamicMeshComponent::EditMesh() to make sure dependent systems, such as seleciton manager, receive a notification.
+	// Pass DeformationEdit so the geometry selection manager treats this as vertex-only and skips the FGroupTopology rebuild.
 	UDynamicMeshComponent* DynamicMeshComponent = CastChecked<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
-	DynamicMeshComponent->EditMesh(DeformPreviewMeshFunc, EDynamicMeshComponentRenderUpdateMode::NoUpdate);
+	DynamicMeshComponent->EditMesh(DeformPreviewMeshFunc, EDynamicMeshComponentRenderUpdateMode::NoUpdate,
+		EDynamicMeshChangeType::DeformationEdit,
+		EDynamicMeshAttributeChangeFlags::VertexPositions | EDynamicMeshAttributeChangeFlags::NormalsTangents);
 	constexpr bool bNormals = true;
 	constexpr bool bColors = false;
 	constexpr bool bUVs = false;
