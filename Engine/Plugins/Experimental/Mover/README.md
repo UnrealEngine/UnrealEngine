@@ -27,7 +27,7 @@ Maps of interest:
 - **L_CharacterMovementBasics** has a variety of terrain features and movement examples.
 - **L_LayeredMoves** is focused on demonstrating many layered move types, with varying options.
 - **L_PathfindingMovement** is focused on demonstrating Mover and different AI-driven movement with pathfinding including NavWalking mode.
-- **L_PhysicallyBasedCharacter** has an example of a physics-based pawn. See section below for more details.
+- **L_PhysicallyBasedCharacter** has an example of a physics-based pawn using ChaosMover and Chaos Networked Physics. See section below for more details.
 
 Pawn/Actor Blueprints of interest:
 
@@ -36,26 +36,34 @@ Pawn/Actor Blueprints of interest:
 - **PathFollowingMannyPawn** is set up to support AI-driven pathfollowing as an example of nav-mesh movement.
 - **BP_SplineFollowerPlatform** shows a simple moving platform that predictably follows a defined path. This is an Actor, but not a Pawn.
 
+Additional Examples: 
+
+- The **Game Animation Sample** project, available for free through Fab's marketplace, contains more advanced animation techniques and polished examples of controllable characters using the Mover plugin.
+- The **Project Titan** example, also free through Fab, uses Mover for more complex and interesting methods of movement, such as gliding, sliding, and a grappling hook.
 
 ## Concepts
 
 ### Movement Modes
 
-A **movement mode** is an object that governs how your actor moves through space. It can both generate proposed movement and execute it. For example, walking, falling, climbing, etc. These modes look at inputs, decide how the character should move, and then attempt to actually move it through the world. 
+A **movement mode** (`UBaseMovementMode`) is an object that governs how your actor moves through space. It can both generate proposed movement and execute it. For example, walking, falling, climbing, etc. These modes look at inputs, decide how the character should move, and then attempt to actually move it through the world. 
 
 There is always one and only one mode active a time.
 
+The default movement set includes modes: Walking, Falling, Flying, Swimming, and NavWalking. Async variants (AsyncWalking, AsyncFalling, AsyncFlying, AsyncNavWalking) are available for use when configured for multi-threaded movement simulation.
+
 ### Layered Moves
 
-**Layered moves** represent temporary additional movement. For example, a constant force briefly launching up into the air, a homing force that moves you towards an enemy, or even animation-driven root motion.
+**Layered moves** (`FLayeredMoveBase`) represent temporary additional movement. For example, a constant force briefly launching up into the air, a homing force that moves you towards an enemy, or even animation-driven root motion.
 
 They only generate a proposed move, and rely on the active movement mode to execute it. 
 
 Multiple layered moves can be active at a time, and their moves can be mixed with other influences. Their lifetime can have a duration or be instantaneous, as well as surviving transitions between modes.
 
+There is an alternative version of "instanced" layered moves in-progress that will replace the existing ones. The major difference is that the existing layered moves combine logic and data on the same UStruct type. The new version will separate logic and data into a stateless 'logic' UObject, and a data UStruct. This will allow Blueprint extensions and provide a cleaner separation of networked data.
+
 ### Instant Movement Effects
 
-**Instant movement effects** can affect movement state directly on a Mover-based actor during simulation without consuming time. They are only applied during a simulation tick and then removed.
+**Instant movement effects** (`FInstantMovementEffect`) can affect movement state directly on a Mover-based actor during simulation without consuming time. They are only applied during a simulation tick and then removed.
 
 Multiple instant effects can be queued and will be executed sequentially as soon as possible. These execution windows occur at the beginning and end of each simulation step, including between substeps (for example, if the mode changed from falling to walking halfway through the sim tick).
 
@@ -63,13 +71,13 @@ This could be used for teleporting, applying instantaneous launch velocities, or
 
 ### Movement Modifiers
 
-**Movement Modifiers** are used to apply changes that *indirectly influence* the movement simulation, without proposing or executing any movement, but still in sync with the simulation.
+**Movement Modifiers** (`FMovementModifierBase`) are used to apply changes that *indirectly influence* the movement simulation, without proposing or executing any movement, but still in sync with the simulation.
 
 Common uses would be for movement "stance" changes like crouching, stealth, etc. or other mechanics requiring a number of settings to change together.
 
 ### Transitions
 
-**Transitions** are objects that evaluate whether a Mover actor should change its mode, based on the current state. It can also trigger side effects when activated. They can set up to only evaluate when a particular mode is active, or they can be global and evalutated regardless of the current mode.
+**Transitions** (`UBaseMovementModeTransition`) are objects that evaluate whether a Mover actor should change its mode, based on the current state. It can also trigger side effects when activated. They can set up to only evaluate when a particular mode is active, or they can be global and evaluated regardless of the current mode.
 
 The use of transitions is optional, with other methods of switching modes available.
 
@@ -77,26 +85,31 @@ The use of transitions is optional, with other methods of switching modes availa
 
 A Mover-based actor requires a MoverComponent (an ActorComponent type) to operate. This is the main object that other systems interface with. Unlike many ActorComponents that use TickComponent to drive updating, Mover relies on an external "backend" to drive it.
 
-The liaison acts as an intermediary between the MoverComponent and the backend, passing function calls or events when it's time to produce input, advance the simulation, etc.  Current backend liaisons can interface with the Network Prediction Plugin or Chaos' Networked Physics system.  There is also a simple "standalone" liaison that can be used for non-networked play with kinematic movement.
+The liaison acts as an intermediary between the MoverComponent and a backend system, passing function calls or events when it's time to produce input, advance the simulation, etc.
 
+
+Included backend liaisons:
+- **MoverNetworkPredictionLiaisonComponent** - interfaces with the Network Prediction Plugin for network or standalone play
+- **MoverStandaloneLiaisonComponent** - a simpler backend only for standalone play without physics-based movement
+- The **ChaosMover** plugin has its own Liaison component for use with standalone physics or networked physics play
 
 ### Other Concepts
 
-- **Composable Input and Sync State:** Inputs are authored by the controlling owner, and influence a movement simulation step. Sync state is a snapshot that describes a Mover actor's movement at a point in time. Both inputs and sync state can have custom struct data attached to them dynamically. 
+- **Composable Input and Sync State:** Inputs are authored by the controlling owner, and influence a movement simulation step. Sync state is a snapshot that describes a Mover actor's movement at a point in time. Both inputs and sync state can have custom struct data attached to them dynamically, as natively-defined structs or User-Defined Structs in Blueprints.
 
-- **Shared Settings:** Collections of properties that multiple movement objects share, to avoid duplication of settings between decoupled objects.  The list is managed by MoverComponent based on which settings classes its modes call for. Your custom modes are not required to use Shared Settings and may approach settings differently, for example having a self-contained set of properties or referencing an external data table.
+- **Shared Settings:** Collections of properties that multiple movement objects share, to avoid duplication of settings between decoupled objects. The list is managed by MoverComponent based on which settings classes its modes call for. Your custom modes are not required to use Shared Settings and may approach settings differently, for example having a self-contained set of properties or referencing an external data table.
 
 - **Persistent Sync State Data Types:** There is almost always state data that you want to carry over from the previous frame, especially core movement data such as position.  Adding types to this array allows carry-over of types to automatically happen. Any state data *not* present on this list will have to be added every frame.
 
 - **Input Production:** Mover does not deal directly with Unreal's input systems such as Enhanced Input. Projects instead should translate input events into InputCmd structure(s) that get submitted just before simulation frames, via the ProduceInput interface.  AMoverExamplesCharacter's use of OnProduceInput shows a C++ method. The AnimatedMannyPawnExtended BP in the MoverExamples plugin adds additional inputs via the "On Produce Input" function implementation.
 
-- **Trajectory Prediction:** Mover provides a method to get samples that predict where an actor will end up in the future via the GetPredictedTrajectory function. This is useful in support of advanced animation techniques like Motion Matching.  As of 5.5, this is based on the most recent state and inputs. Options and customization will be expanded in the future.
+- **Trajectory Prediction:** Mover provides a method to get samples that predict where an actor will end up in the future via the GetPredictedTrajectory function. This is useful in support of advanced animation techniques like Motion Matching.
 
 - **Nav Mover Component:** (optional) This is a component meant to house navigation movement specific settings and functionality. It is designed to live alongside the MoverComponent attached to the same actor.
 
-- **Movement Utility Libraries:** (optional) These are collection of functions useful for crafting movement, typically callable from Blueprints. When implementing the default movement set, we attempted to break the methods into these libraries where possible, so that developers can make use of them in their own movement.
+- **Movement Utility Libraries:** (optional) These are collections of functions useful for crafting movement, typically callable from Blueprints. For example: `UMovementUtils`, `UGroundMovementUtils`, `UAirMovementUtils`, etc.  When implementing the default movement set, we attempted to break the methods into these libraries where possible, so that developers can make use of them in their own movement.
 
-- **Sim Blackboard:** (optional) This is a way for decoupled systems to share information or cache computations between simulation ticks without adding to the official simulation state. Note that this system is not yet rollback-friendly. 
+- **Blackboard:** (optional) This is a way for decoupled systems to share information or cache computations between simulation ticks without adding to the size of the networked simulation state. We are in the process of replacing SimBlackboard with Rollback Blackboard, which is both rollback-aware and prediction-friendly.
 
 - **Move Record:** (optional) This is a mechanism for tracking combinations of moves and marking which ones should affect the final state of the moving actor.  For example, a movement that results in a character stepping up onto a short ledge consists of both horizontal and vertical movement, but we don't want the vertical movement to be included when computing the actor's post-move velocity. The record(s) for vertical movement would be marked as non-contributing. 
 
@@ -110,7 +123,7 @@ The liaison acts as an intermediary between the MoverComponent and the backend, 
 - **Transitions** are a new concept, as a modular way to drive mode-changing evaluation logic
 - Movement from modes and layered moves can be mixed together
 - It is easier to add custom movement modes, even from plugins and at runtime
-- The DefaultMovementSet in Mover is similar to the modes built in to CharacterMovementComponent (Walking, Falling, Flying, etc.)
+- The DefaultMovementSet in Mover is similar to the modes built in to CharacterMovementComponent (Walking, Falling, Flying, Swimming, NavWalking, etc.)
 
 The Mover plugin provides a DefaultMovementSet that is similar to the modes that CharacterMovementComponent provides. This movement set assumes a similar actor composition, with a Capsule primitive component as the root, with a skeletal mesh attached to it.
 
@@ -146,7 +159,7 @@ There are a variety of useful console commands with this prefix: **Mover.\***
 
 ## Physics-driven Character Example
 
-Included in MoverExamples is a physics-driven version of the Manny pawn.  It is an experiment within this experimental plugin, and should be treated as such.  To try it out, open the L_PhysicallyBasedCharacter map in the MoverExamples plugin. Make sure you adjust your project's settings according to the text inside the map.
+Included in MoverExamples is a physics-driven version of the Manny pawn: ChaosMannyPawnExtended.  To try it out, open the L_PhysicallyBasedCharacter map in the MoverExamples plugin. Make sure you adjust your project's settings according to the text inside the map.
 
 Other MoverExamples pawns, and the CharacterMovementComponent, use a "kinematic" movement style where the pawn's shape is moved by testing the surroundings in an ad hoc manner. Responses to physics forces, and interactions with physics-simulated objects, are difficult to implement. With physics driving the movement, the pawn can realistically apply forces to other objects and have them applied right back.
 
@@ -158,7 +171,7 @@ Notes:
 - Other physics objects that the character interacts with should be set up for replication. Otherwise this will lead to differences between client and server.
 - Interactions with moving non-physics objects will likely show poor results, due to ticking differences between the physics simulation and the rest of the game world.
 - Various gameplay events may not be connected or are unreliable. 
-- Crafting customized movement may be less flexible without also using a modified physics constraint and solver.
+- Crafting customized movement may be less flexible without also using a modified physics constraint.
 - Physics-driven Mover actors are not well-synchronized with the movement of non-physics actors, such as those manually moved via gameplay scripting (or even Mover actors using NPP).
 
 
@@ -179,24 +192,20 @@ Notes:
 
 **Fixed Tick Simulation + Variable Engine/Rendering Rate:** When using Fixed Tick simulation with a variable Engine ticking (rendering) rate, you could go several rendered frames in between simulation ticks, or even have multiple simulation ticks occur during a single rendered frame. This has implications for things like input capturing, where you may need to combine several frames of sampled input into an input command for a single simulation tick.
 
-Additionally, when the simulation runs at a lower rate than rendering, the result is rough-looking movement that is unacceptable for most projects. The 5.5 release introduces options for visual smoothing when using Network Prediction. Set Project Settings' "Network Prediction / Enable Fixed Tick Smoothing" to true, and set your MoverComponent's "Smoothing Mode" to "Visual Component Offset".
+Additionally, when the simulation runs at a lower rate than rendering, the result is rough-looking movement that is unacceptable for most projects. Visual smoothing options are available when using Network Prediction. Set Project Settings' "Network Prediction / Enable Fixed Tick Smoothing" to true, and set your MoverComponent's "Smoothing Mode" to "Visual Component Offset".
 
-**Limited Blueprinting Support:** Blueprint functionality isn't 100% supported yet. There are certain things that still require native C++ code, or are clunky to implement in Blueprints.
+**Blueprinting Support:** While Blueprint support has been significantly expanded to include movement modes and custom input & state data, it isn't 100% complete yet. There are certain things that still require native C++ code, or are clunky to implement in Blueprints.
 
 **Instanced Subobjects:** There are known issues with removing and replacing elements of the movement mode map on instanced actors placed in a level, potentially preventing them from moving. Consider other workflows that avoid this kind of customization on level-placed instances.
 
-**Arbitrary Gravity, Collision Shapes, etc. in the Default Movement Set:** Although the core MoverComponent tries to make as few requirements as possible on the composition of the actor, the default movement set has more rigid assumptions.  For example, the default movement set currently assumes a capsule shape. Some features such as arbitrary gravity are not fully supported in all cases yet.
-
-**Animation of Sim Proxy Example Characters:** Animation on another client's pawn (a sim proxy) may not be fully replicated during certain actions. This will be improved in a future release.
+**Alternate Collision Shapes in the Default Movement Set:** The core MoverComponent tries to make as few requirements as possible on the composition of the actor, but the default movement set has more rigid assumptions. A root shape other than a capsule should work reasonably well, as long as it's symmetrical in the horizontal plane. 
 
 **Forward-Predicted Sim Proxy Characters:**  Characters controlled by other players are typically poor candidates for forward prediction, which relies on past inputs to predict future movement. Acceleration and direction changes, as well as action inputs like jumping, are unpredictable and will be the source of frequent mispredictions that can give the sim proxy character popping or choppy movement. Consider using Interpolated mode for the "Simulated Proxy Network LOD" project setting, which will give smooth results at the cost of some visual latency.
 
-**Cooked Data Optimization Can Lead to Missing Data:** Cooked builds may have some MoverComponent data missing, resulting in a non-functional actor. Disable the actor's "Generate Optimized Blueprint Component Data" option (bOptimizeBPComponentData in C++). 
-
 **MoverComponent Defaults Are Currently Focused on Characters:** The current component has more API and data than would be required for Mover actors that are not Character-like. Our goal is to make a minimalist base component with slimmer API and property set, with a specialization for Character-like actors implemented separately as part of the default movement set. 
 
-**Sim Blackboard Is Not Yet Rollback-Friendly:** When rollbacks occur, the blackboard's contents are simply invalidated. Although the blackboard is useful for avoiding repeating computations from a prior frame, movement logic cannot always rely on it having a valid entry and should have a fallback.
+**Sim Blackboard vs Rollback Blackboard:** Mover is replacing the SimBlackboard in favor of a Rollback-aware Blackboard that will restore prior data as rollbacks occur. It is best practice for movement logic to not assume there's always a valid entry and should have a fallback.
 
-**Multiple Modifiers of the Same Type:** Currently Mover expects there to be only one modifier of a given type active at a time. This can be worked around by overriding the Matches function and use more criteria than just the type, as long as that criteria is reflected by data included in the NetSerialize function.
+**Multiple Modifiers of the Same Type:** Currently Mover expects there to be only one modifier of a given type active at a time. This can be worked around by overriding the Matches function and using more criteria than just the type, as long as that criteria is reflected by data included in the NetSerialize function.
 
 **Absolute Timestamps in Blackboard (prior to 5.7):** Timestamps were originally kept as single-precision floats, and later updated to double-precision. FMoverTimeStep::BaseSimTimeMs is an example. If you had been storing any timestamps in a Mover blackboard, be aware that inconsistent use of float and double as the element type can lead to reading bad data. If you 'Set' a blackboard item using a double, you need to 'Get' it as a double as well.
