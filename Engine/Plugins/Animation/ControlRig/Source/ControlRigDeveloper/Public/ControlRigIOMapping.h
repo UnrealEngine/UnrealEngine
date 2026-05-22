@@ -43,7 +43,7 @@ struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 	{
 		FRigControlsData() = default;
 
-		UE_API const TArray<FControlsInfo>& GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton, bool bForEdGraph = true) const;
+		UE_API const TArray<FControlsInfo>& GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton) const;
 
 	private:
 		// Controls data

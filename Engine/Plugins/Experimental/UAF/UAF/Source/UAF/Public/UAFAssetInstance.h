@@ -88,15 +88,6 @@ struct FUAFAssetInstance
 		}
 		return Result;
 	}
-
-	// Access a variable's property given its name.
-	// @param	InVariable			The variable to get the property of
-	// @param	InFunction			Function that will be called if no errors occur
-	// @return see EPropertyBagResult
-	EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
-	{
-		return Variables.AccessVariableProperty(InVariable, InFunction);
-	}
 	
 	// Set a variable's value given a reference.
 	// If the type does not match exactly then a conversion will be attempted.

@@ -5,8 +5,6 @@
 #include "CoreMinimal.h"
 #include "ReferencePose.h"
 
-#define UE_API UAFCONTROLRIG_API
-
 class UControlRig;
 class URigHierarchy;
 class UNodeMappingContainer;
@@ -20,7 +18,6 @@ struct FCompactPose;
 namespace UE::UAF
 {
 struct FKeyframeState;
-class FPoseValueBundle;
 }
 
 namespace UE::UAF::ControlRig
@@ -28,13 +25,13 @@ namespace UE::UAF::ControlRig
 
 class FAnimNextControlRigPoseAdapter;
 
-struct FAnimNextControlRigHierarchyMappings
+struct UAFCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 {
 	FAnimNextControlRigHierarchyMappings() = default;
 
-	UE_API void InitializeInstance();
+	void InitializeInstance();
 
-	UE_API void LinkToHierarchy(URigHierarchy* InHierarchy);
+	void LinkToHierarchy(URigHierarchy* InHierarchy);
 
 	bool CanExecute() const
 	{
@@ -46,14 +43,14 @@ struct FAnimNextControlRigHierarchyMappings
 		RefPoseSetterHash.Reset();
 	}
 
-	UE_API void UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
+	void UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
 		, const UObject* InstanceObject
 		, const USkeletalMeshComponent* SkeletalMeshComponent
 		, const UE::UAF::FReferencePose& InRefPose
 		, bool bInSetRefPoseFromSkeleton
 		, bool bIncludePoseInHash);
 
-	UE_API void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const UE::UAF::FReferencePose& InRefPose
 		, int32 InCurrentLOD
@@ -63,17 +60,7 @@ struct FAnimNextControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bResetInputPoseToInitial);
 
-	UE_API void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
-		, URigHierarchy* InHierarchy
-		, const FPoseValueBundle& InPose
-		, int32 InCurrentLOD
-		, const TArray<FBoneReference>& InInputBonesToTransfer
-		, const TArray<FBoneReference>& InOutputBonesToTransfer
-		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
-		, bool bInTransferPoseInGlobalSpace
-		, bool bResetInputPoseToInitial);
-
-	UE_API void UpdateInput(UControlRig* ControlRig
+	void UpdateInput(UControlRig* ControlRig
 		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InInputSettings
 		, const FControlRigIOSettings& InOutputSettings
@@ -84,27 +71,11 @@ struct FAnimNextControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInTransferInputCurves);
 
-	UE_API void UpdateInput(UControlRig* ControlRig
-		, const FPoseValueBundle& InPose
-		, const FControlRigIOSettings& InInputSettings
-		, const FControlRigIOSettings& InOutputSettings
-		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
-		, bool bInTransferInputPose
-		, bool bInResetInputPoseToInitial
-		, bool bInTransferPoseInGlobalSpace
-		, bool bInTransferInputCurves);
-
-	UE_API void UpdateOutput(UControlRig* ControlRig
+	void UpdateOutput(UControlRig* ControlRig
 		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InOutputSettings
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInExecute
-		, bool bInTransferPoseInGlobalSpace);
-
-	UE_API void UpdateOutput(UControlRig* ControlRig
-		, FPoseValueBundle& InPose
-		, const FControlRigIOSettings& InOutputSettings
-		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace);
 
 	const TArray<TPair<uint16, uint16>>& GetControlRigBoneInputMappingByIndex() const
@@ -127,20 +98,13 @@ struct FAnimNextControlRigHierarchyMappings
 		return ControlRigBoneOutputMappingByName;
 	}
 
-	UE_API bool CheckPoseAdapter() const;
+	bool CheckPoseAdapter() const;
 
-	UE_API bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
+	bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
 
-	UE_API void PerformUpdateToDate(UControlRig* ControlRig
+	void PerformUpdateToDate(UControlRig* ControlRig
 		, URigHierarchy* InHierarchy
 		, const UE::UAF::FReferencePose& InRefPose
-		, int32 InCurrentLOD
-		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
-		, bool bInTransferPoseInGlobalSpace
-		, bool bInResetInputPoseToInitial);
-	UE_API void PerformUpdateToDate(UControlRig* ControlRig
-		, URigHierarchy* InHierarchy
-		, const FPoseValueBundle& InPose
 		, int32 InCurrentLOD
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
@@ -170,5 +134,3 @@ protected:
 };
 
 } // end namespace UE::UAF
-
-#undef UE_API

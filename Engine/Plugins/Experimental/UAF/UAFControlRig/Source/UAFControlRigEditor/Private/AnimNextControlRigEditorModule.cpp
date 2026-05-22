@@ -3,7 +3,6 @@
 #include "AnimNextControlRigEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "RigVMCore/RigVMRegistry.h"
-#include "ControlRigDescCustomization.h"
 #include "ControlRigTraitCustomization.h"
 #include "ControlRigTrait.h"
 #include "ControlRig.h"
@@ -50,9 +49,6 @@ void FAnimNextControlRigEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"ControlRigTraitSharedData_v2",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigTraitSharedDataCustomization>(); }));
-	PropertyModule.RegisterCustomPropertyTypeLayout(
-		"UAFControlRigDesc",
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigDescCustomization>(); }));
 
 	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 

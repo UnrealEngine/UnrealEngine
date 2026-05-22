@@ -6,8 +6,6 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFControlRig(ReadOnlyTargetRules Target) : base(Target)
 		{
-			bAllowUETypesInNamespaces = true;
-
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -18,7 +16,6 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"UAF",
 					"UAFAnimGraph",
-					"UAFAnimNode",
 				}
 			);
 

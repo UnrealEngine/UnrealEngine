@@ -15,7 +15,8 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed" : false,
-	"Plugins": [
+	"Plugins":
+	[
 		{
 			"Name": "ControlRig",
 			"Enabled": true
@@ -28,10 +29,6 @@
 			"Name": "UAFAnimGraph",
 			"Enabled": true
 		},
-		{
-			"Name": "UAFAnimNode",
-			"Enabled": true
-		}
 	],
 	"Modules" :
 	[
@@ -44,6 +41,6 @@
 			"Name" : "UAFControlRigEditor",
 			"Type" : "Editor",
 			"LoadingPhase" : "Default"
-		}
+		},		
 	]
 }
