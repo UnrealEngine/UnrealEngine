@@ -503,7 +503,7 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveActionProperty(ActionBase, ActionStruct, PropertyName);
+			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveProperty(ActionBase, ActionStruct, PropertyName);
 			if (!Resolved.Property || !Resolved.ValueAddress)
 			{
 				return;
@@ -514,7 +514,7 @@ namespace UE::Subsonic::Editor
 			}
 
 			const void* SrcPtr = BagDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-			Resolved.Property->CopyCompleteValue(Resolved.ValueAddress, SrcPtr);
+			Resolved.Property->CopyCompleteValue(const_cast<void*>(Resolved.ValueAddress), SrcPtr);
 		});
 	}
 

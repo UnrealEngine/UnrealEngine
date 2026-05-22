@@ -32,6 +32,11 @@ namespace UE::Subsonic::Core
 	{
 		GENERATED_BODY()
 
+		// Action-relative, dot-qualified property paths bound to the owning parameter.
+		// Each FName is a path produced by BindingUtils::MakePathName (e.g.,
+		// "Volume", "Context.Sound", "Context.SourceParameters.Volume"). Path-based
+		// keying avoids collisions when a leaf name appears at multiple nesting depths
+		// (e.g., top-level "Sound" vs. a "Sound" graph input inside a property bag).
 		UPROPERTY()
 		TArray<FName> Properties;
 	};
@@ -43,8 +48,9 @@ namespace UE::Subsonic::Core
 
 		virtual ~FSubsonicEventActionBase() = default;
 
-#if WITH_EDITOR
 		UE_INTERNAL UE_API const TMap<FName, FSubsonicEventActionBoundProperties>& GetBindings() const;
+
+#if WITH_EDITOR
 		UE_INTERNAL UE_API static FName GetBindingsParameterName();
 
 		// Computes a reasonable default base identifiable name from the provided owning event handle.
@@ -71,28 +77,34 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 	public:
-#if WITH_EDITOR
-		// Returns the parameter name that the given action property is currently bound to, or NAME_None if unbound.
-		UE_API FName GetBoundParameterForProperty(FName PropertyName) const;
+		// Returns the parameter name that the given action property path is currently bound to,
+		// or NAME_None if unbound. PropertyPath is an action-relative, dot-qualified FName
+		// produced by BindingUtils::MakePathName (e.g., "Context.Sound").
+		UE_API FName GetBoundParameterForProperty(FName PropertyPath) const;
 
-		// Binds an action property to a named parameter, replacing any previous binding for that property.
-		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyName);
+#if WITH_EDITOR
+		// Binds an action property to a named parameter, replacing any previous binding for that
+		// property path. PropertyPath is action-relative and dot-qualified (see GetBoundParameterForProperty).
+		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyPath);
 
 		// Removes all property bindings associated with the parameter of the given name.
 		// Returns true if binding was found and removed, false if not.
 		UE_API bool RemoveAllPropertyBindingsToParameter(FName ParameterName);
 
-		// Removes any binding for the given action property.
-		UE_API void RemovePropertyBinding(FName PropertyName);
+		// Removes any binding for the given action property path.
+		UE_API void RemovePropertyBinding(FName PropertyPath);
 #endif // WITH_EDITOR
 
 	protected:
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FSubsonicParameterStore& InParameters) const { }
 
-#if WITH_EDITORONLY_DATA
+		// Map of Subsonic parameter name -> action property path(s) bound to it. Each path is
+		// an action-relative, dot-qualified FName produced by BindingUtils::MakePathName (e.g.,
+		// "Context.Sound" for a nested field, "Volume" for a top-level UPROPERTY). Consulted
+		// by GetBoundParameterForProperty to determine if store entrie(s) exist that override
+		// the action's own field.
 		UPROPERTY()
 		TMap<FName, FSubsonicEventActionBoundProperties> Bindings;
-#endif // WITH_EDITORONLY_DATA
 
 		friend struct FSubsonicEvent;
 	};
@@ -210,7 +222,7 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 		// Assigns a universal CollectionId to the given collection.
-		UE_API UE_INTERNAL void AssignId();
+		UE_INTERNAL UE_API void AssignId();
 
 #if WITH_EDITOR
 		// Clears all actions under the given event

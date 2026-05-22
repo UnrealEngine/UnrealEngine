@@ -31,12 +31,24 @@ namespace UE::Subsonic::Core
 		constexpr uint32 InvalidId = static_cast<uint32>(INDEX_NONE);
 	} // namespace CollectionPrivate
 
-#if WITH_EDITOR
 	const TMap<FName, FSubsonicEventActionBoundProperties>& FSubsonicEventActionBase::GetBindings() const
 	{
 		return Bindings;
 	}
 
+	FName FSubsonicEventActionBase::GetBoundParameterForProperty(FName PropertyPath) const
+	{
+		for (const TPair<FName, FSubsonicEventActionBoundProperties>& Pair : Bindings)
+		{
+			if (Pair.Value.Properties.Contains(PropertyPath))
+			{
+				return Pair.Key;
+			}
+		}
+		return NAME_None;
+	}
+
+#if WITH_EDITOR
 	FName FSubsonicEventActionBase::GetBindingsParameterName()
 	{
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventActionBase, Bindings);
@@ -102,26 +114,10 @@ namespace UE::Subsonic::Core
 		return FText();
 	}
 
-	FName FSubsonicEventActionBase::GetBoundParameterForProperty(FName PropertyName) const
+	void FSubsonicEventActionBase::AddPropertyBinding(FName ParameterName, FName PropertyPath)
 	{
-#if WITH_EDITORONLY_DATA
-		for (const TPair<FName, FSubsonicEventActionBoundProperties>& Pair : Bindings)
-		{
-			if (Pair.Value.Properties.Contains(PropertyName))
-			{
-				return Pair.Key;
-			}
-		}
-#endif // WITH_EDITORONLY_DATA
-		return NAME_None;
-	}
-
-	void FSubsonicEventActionBase::AddPropertyBinding(FName ParameterName, FName PropertyName)
-	{
-#if WITH_EDITORONLY_DATA
-		RemovePropertyBinding(PropertyName);
-		Bindings.FindOrAdd(ParameterName).Properties.AddUnique(PropertyName);
-#endif // WITH_EDITORONLY_DATA
+		RemovePropertyBinding(PropertyPath);
+		Bindings.FindOrAdd(ParameterName).Properties.AddUnique(PropertyPath);
 	}
 
 	bool FSubsonicEventActionBase::RemoveAllPropertyBindingsToParameter(FName ParameterName)
@@ -129,13 +125,12 @@ namespace UE::Subsonic::Core
 		return Bindings.Remove(ParameterName) > 0;
 	}
 
-	void FSubsonicEventActionBase::RemovePropertyBinding(FName PropertyName)
+	void FSubsonicEventActionBase::RemovePropertyBinding(FName PropertyPath)
 	{
-#if WITH_EDITORONLY_DATA
 		TArray<FName> ToRemove;
 		for (TPair<FName, FSubsonicEventActionBoundProperties>& Pair : Bindings)
 		{
-			Pair.Value.Properties.Remove(PropertyName);
+			Pair.Value.Properties.Remove(PropertyPath);
 			if (Pair.Value.Properties.IsEmpty())
 			{
 				ToRemove.Add(Pair.Key);
@@ -146,7 +141,6 @@ namespace UE::Subsonic::Core
 		{
 			Bindings.Remove(Name);
 		}
-#endif // WITH_EDITORONLY_DATA
 	}
 #endif // WITH_EDITOR
 
@@ -207,9 +201,10 @@ namespace UE::Subsonic::Core
 		}
 
 		// Walk the explicit Bindings map for this parameter and resolve each bound action
-		// property name. ResolveActionProperty handles direct UPROPERTYs as well as properties
-		// living inside FInstancedPropertyBag fields on the action (e.g. SourceParameters.Volume),
-		// so values propagate into bag-based slots as well as legacy direct fields.
+		// property path. BoundPropName is a dot- and bracket-qualified path produced by
+		// SubsonicPropertyBindingExtension::ComputePropertyPath (e.g. "Context.Sound",
+		// "Modifiers[0].Sound"), so ResolvePropertyByPath is required to descend through
+		// nested structs, indexed array elements, and FInstancedPropertyBag transitions.
 		for (FSubsonicEventActionDefinition& ActionDefinition : ActionCollection)
 		{
 			const UScriptStruct* ActionStructType = ActionDefinition.Action.GetScriptStruct();
@@ -227,7 +222,7 @@ namespace UE::Subsonic::Core
 
 			for (const FName& BoundPropName : BoundProps->Properties)
 			{
-				BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveActionProperty(ActionPtr, ActionStructType, BoundPropName);
+				BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(ActionPtr, ActionStructType, BoundPropName);
 				if (!Resolved.Property || !Resolved.ValueAddress)
 				{
 					continue;
@@ -241,7 +236,9 @@ namespace UE::Subsonic::Core
 					continue;
 				}
 
-				Resolved.Property->CopyCompleteValue(Resolved.ValueAddress, SrcPtr);
+				// Editor binding propagation needs write access; FResolvedActionProperty's
+				// ValueAddress is const-typed so the intent is explicit at the write site.
+				Resolved.Property->CopyCompleteValue(const_cast<void*>(Resolved.ValueAddress), SrcPtr);
 			}
 		}
 	}
