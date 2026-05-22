@@ -115,6 +115,12 @@ TAutoConsoleVariable<bool> CVarRequiresReinitCompareBoneNames(
 	true,
 	TEXT("If set to true, instead of comparing the indices of the RequiredBones the names will get compared when checking if the bone Pose should re reinitialized or not."));
 
+TAutoConsoleVariable<bool> CVarEnableCaches(
+	TEXT("mutable.EnableCaches"),
+	true,
+	TEXT("Enable or disable all caches."),
+	ECVF_Scalability);
+
 #if WITH_EDITOR
 bool bEnableLODManagmentInEditor = false;
 
@@ -2632,7 +2638,7 @@ namespace impl
 	
 		Operation->MipsToSkip = !Operation->bNeverStreamMips ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
 		
-		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled();
+		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled() && CVarEnableCaches.GetValueOnGameThread();
 		Operation->bUseSkeletalMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnGameThread();
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStreamMips && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
 		
