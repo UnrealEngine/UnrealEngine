@@ -47,6 +47,9 @@ UMeshPartitionCollisionComponent::UMeshPartitionCollisionComponent(const FObject
 {
 #if WITH_EDITORONLY_DATA
 	CollisionData = MakeShared<FMeshPartitionCollisionData>();
+
+	// these components are generally hidden but should still be used for drag+drop placement
+	bConsiderForActorPlacementWhenHidden = true;
 #endif
 
 	bHiddenInGame = true;

@@ -11,6 +11,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "MeshPartition.h"
+#include "MeshPartitionCollisionComponent.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionPreviewComponents.h"
@@ -321,10 +322,38 @@ namespace MegaMeshPreviewVisualizersLocals
 
 		// Get the location we actually clicked in world space by raycasting the preview mesh again
 		FHitResult Result;
-		bool bHit = const_cast<UPrimitiveComponent*>(PreviewSectionComponent)->LineTraceComponent(Result,
-			Click.GetOrigin(),
-			Click.GetOrigin() + Click.GetDirection() * HALF_WORLD_MAX,
-			FCollisionQueryParams(SCENE_QUERY_STAT(HitTest), true));
+		const FVector TraceStart = Click.GetOrigin();
+		const FVector TraceEnd = Click.GetOrigin() + Click.GetDirection() * HALF_WORLD_MAX;
+		const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(HitTest), true);
+
+		bool bHit = const_cast<UPrimitiveComponent*>(PreviewSectionComponent)->LineTraceComponent(
+			Result, TraceStart, TraceEnd, QueryParams);
+
+		if (!bHit)
+		{
+			// Fallback to tracing vs associated mesh partition collision components, if the preview didn't directly find collision
+			if (AActor* OwnerActor = PreviewSectionComponent->GetOwner())
+			{
+				double BestDistSquared = TNumericLimits<double>::Max();
+				OwnerActor->ForEachComponent<MeshPartition::UMeshPartitionCollisionComponent>(/*bIncludeFromChildActors*/ false,
+					[&Result, &bHit, &BestDistSquared, &TraceStart, &TraceEnd, &QueryParams]
+					(MeshPartition::UMeshPartitionCollisionComponent* CollisionComp)
+					{
+						FHitResult LocalHit;
+						if (CollisionComp->LineTraceComponent(LocalHit, TraceStart, TraceEnd, QueryParams))
+						{
+							const double DistSquared = FVector::DistSquared(TraceStart, LocalHit.ImpactPoint);
+							if (DistSquared < BestDistSquared)
+							{
+								BestDistSquared = DistSquared;
+								Result = LocalHit;
+								bHit = true;
+							}
+						}
+					});
+			}
+		}
+
 		if (!bHit)
 		{
 			return false;
