@@ -3070,8 +3070,9 @@ protected:
 	void SetAllowPixelDepthOffset(bool bEnable) { bAllowPixelDepthOffset = bEnable; }
 	bool AllowPixelDepthOffset() const { return bAllowPixelDepthOffset; }
 	
-private:
 	void ReleaseRenderThreadCompilingShaderMap();
+
+private:
 
 #if WITH_EDITOR
 	/** 

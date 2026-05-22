@@ -1839,6 +1839,7 @@ void FMaterialResource::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		check(IsInGameThread());
 		ReleaseGameThreadCompilingShaderMap();
+		ReleaseRenderThreadCompilingShaderMap();
 	}
 #endif // WITH_EDITOR
 }
