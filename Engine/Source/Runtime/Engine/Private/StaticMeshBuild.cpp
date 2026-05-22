@@ -400,15 +400,10 @@ void UStaticMesh::BatchBuild(const TArray<UStaticMesh*>& InStaticMeshes, bool bI
 
 #if WITH_EDITOR
 
-extern const FString& GetStaticMeshDerivedDataVersion();
 void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::PreBuildInternal);
 	check(AsyncTask == nullptr);
-
-	// Make sure every static FString's are built and cached on the main thread
-	// before trying to access it from multiple threads
-	GetStaticMeshDerivedDataVersion();
 
 	PreMeshBuild.Broadcast(this);
 

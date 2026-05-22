@@ -104,6 +104,25 @@ public:
 		const FMeshNaniteSettings& Settings,
 		FInputAssemblyData* InputAssemblyData) override;
 
+	virtual bool BuildFallbackMesh(
+		FInputMeshData& InputMeshData,
+		FOutputMeshData& OutFallbackMeshData,
+		FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+		const FMeshNaniteSettings& Settings,
+		FInputAssemblyData* InputAssemblyData) override;
+
+private:
+	bool BuildInternal(
+		FResources* Resources,
+		IBuilderModule::FInputMeshData& InputMeshData,
+		IBuilderModule::FOutputMeshData* OutFallbackMeshData,
+		IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+		const FMeshNaniteSettings& Settings,
+		FInputAssemblyData* InputAssemblyData);
+
+public:
 	virtual bool BuildMaterialIndices(
 		const FMeshDataSectionArray& SectionArray,
 		const uint32 TriangleCount,
@@ -144,6 +163,15 @@ const FString& FBuilderModule::GetVersionString() const
 		{
 			VersionString.Appendf(TEXT("_RRE%.3f"), RayTracingProxyAutoRelativeError);
 		}
+
+		// TODO: If you're bumping the Nanite version, please uncomment this and remove its equivalent found in
+		// BuildStaticMeshDerivedDataKeySuffix
+		//static const auto CVarAdaptiveTessellationMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
+		//static const int32 AdaptiveTessellationMode = CVarAdaptiveTessellationMode ? CVarAdaptiveTessellationMode->GetValueOnAnyThread() : 0;
+		//if (AdaptiveTessellationMode != 0)
+		//{			
+		//	VersionString.Appendf(TEXT("_AT%d"), AdaptiveTessellationMode);
+		//}		
 
 	#if NANITE_STRIP_DATA
 		VersionString.Append(TEXT("_STRIP"));
@@ -747,7 +775,7 @@ static bool BuildIntermediateResources(
 	return true;
 }
 
-static void BuildFallbackMesh(
+static void BuildFallbackMeshFromIntermediate(
 	const FIntermediateResources& Intermediate,
 	IBuilderModule::FInputMeshData& InputMeshData,
 	const FInputAssemblyData* InputAssemblyData,
@@ -756,17 +784,6 @@ static void BuildFallbackMesh(
 	IBuilderModule::FOutputMeshData& OutFallbackMeshData,
 	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr)
 {
-	// Determine fallback parameters
-	float FallbackPercentTriangles = Settings.FallbackPercentTriangles;
-	float FallbackRelativeError = Settings.FallbackRelativeError;
-	if (RayTracingFallbackBuildSettings)
-	{
-		FallbackPercentTriangles = RayTracingFallbackBuildSettings->FallbackPercentTriangles;
-		FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
-	}
-	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
-	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, Intermediate.ClusterDAG.TotalBounds.GetSurfaceArea() ) );
-
 	const uint32 FallbackStartTime = FPlatformTime::Cycles();
 
 	if( !bFallbackIsReduced )
@@ -777,6 +794,17 @@ static void BuildFallbackMesh(
 	}
 	else
 	{
+		// Determine fallback parameters
+		float FallbackPercentTriangles = Settings.FallbackPercentTriangles;
+		float FallbackRelativeError = Settings.FallbackRelativeError;
+		if (RayTracingFallbackBuildSettings)
+		{
+			FallbackPercentTriangles = RayTracingFallbackBuildSettings->FallbackPercentTriangles;
+			FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
+		}
+		const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
+		const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, Intermediate.ClusterDAG.TotalBounds.GetSurfaceArea() ) );
+
 		// Create a flat list of empty mesh sections, which will then be filled in after the simplification
 		auto MergeSectionArray = [&Dest = OutFallbackMeshData.Sections](
 			const TConstArrayView<FMeshDataSection>& Other,
@@ -886,6 +914,33 @@ bool FBuilderModule::Build(
 	const FMeshNaniteSettings& Settings,
 	FInputAssemblyData* InputAssemblyData)
 {
+	return BuildInternal(&Resources, InputMeshData, OutFallbackMeshData,
+		OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings,
+		Settings, InputAssemblyData);
+}
+
+bool FBuilderModule::BuildFallbackMesh(
+	IBuilderModule::FInputMeshData& InputMeshData,
+	IBuilderModule::FOutputMeshData& OutFallbackMeshData,
+	IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+	const FMeshNaniteSettings& Settings,
+	FInputAssemblyData* InputAssemblyData)
+{
+	return BuildInternal(nullptr, InputMeshData, &OutFallbackMeshData,
+		OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings,
+		Settings, InputAssemblyData);
+}
+
+bool FBuilderModule::BuildInternal(
+	FResources* Resources,
+	IBuilderModule::FInputMeshData& InputMeshData,
+	IBuilderModule::FOutputMeshData* OutFallbackMeshData,
+	IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
+	const FMeshNaniteSettings& Settings,
+	FInputAssemblyData* InputAssemblyData)
+{
 	NANITE_BUILD_TIME_LOG_SCOPE(NaniteBuild);
 	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildData);
 
@@ -893,14 +948,14 @@ bool FBuilderModule::Build(
 
 	// NOTE: The fallback is reduced if the base Nanite mesh will also reduce the input. (For assemblies, it's always "reduced" even if
 	// it's not because we can't use only the input mesh data to generate a fallback)
-	const bool bFallbackIsReduced = 
+	const bool bFallbackIsReduced =
 		bIsAssembly ||
 		Settings.FallbackPercentTriangles < 1.0f ||
 		Settings.KeepPercentTriangles < 1.0f ||
 		Settings.FallbackRelativeError > 0.0f ||
 		Settings.TrimRelativeError > 0.0f;
 
-	const bool bRayTracingFallbackIsReduced = 
+	const bool bRayTracingFallbackIsReduced =
 		RayTracingFallbackBuildSettings != nullptr
 		&& (bIsAssembly ||
 			Settings.KeepPercentTriangles < 1.0f ||
@@ -909,8 +964,10 @@ bool FBuilderModule::Build(
 
 	const bool bCanFreeInputMeshData = bFallbackIsReduced && bRayTracingFallbackIsReduced;
 
+	// Skip building the cluster DAG when nothing reads it (no encode, and no reduced fallback)
+	const bool bNeedIntermediate = (Resources != nullptr) || bFallbackIsReduced || bRayTracingFallbackIsReduced;
 	FIntermediateResources Intermediate;
-	if (!BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bCanFreeInputMeshData, false))
+	if (bNeedIntermediate && !BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bCanFreeInputMeshData, false))
 	{
 		return false;
 	}
@@ -922,7 +979,7 @@ bool FBuilderModule::Build(
 
 	if (OutFallbackMeshData != nullptr)
 	{
-		BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced, *OutFallbackMeshData);
+		BuildFallbackMeshFromIntermediate(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced, *OutFallbackMeshData);
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -936,14 +993,19 @@ bool FBuilderModule::Build(
 
 		if (bRayTracingFallbackIsReduced || OutFallbackMeshData == nullptr || bFallbackIsReduced)
 		{
-			BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bRayTracingFallbackIsReduced, *OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings);
+			BuildFallbackMeshFromIntermediate(Intermediate, InputMeshData, InputAssemblyData, Settings, bRayTracingFallbackIsReduced, *OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings);
 		}
 		else
 		{
-			// if neither ray tracing nor main fallback are reduced, reuse the same data since the first BuildFallbackMesh(...) swapped input data to OutFallbackMeshData
-			// so it's not available for the second BuildFallbackMesh(...) any more.
+			// if neither ray tracing nor main fallback are reduced, reuse the same data since the first BuildFallbackMeshFromIntermediate(...) swapped input data to OutFallbackMeshData
+			// so it's not available for the second BuildFallbackMeshFromIntermediate(...) any more.
 			*OutRayTracingFallbackMeshData = *OutFallbackMeshData;
 		}
+	}
+
+	if (Resources == nullptr)
+	{
+		return true; // We only need the fallback(s)
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -955,16 +1017,16 @@ bool FBuilderModule::Build(
 	{
 		NANITE_BUILD_TIME_LOG_SCOPE(Encode);
 
-		Resources.NumInputTriangles		= Intermediate.NumInputTriangles;
-		Resources.NumInputCurves		= Intermediate.NumInputCurves;
-		Resources.NumInputVertices		= Intermediate.NumInputVertices;
-		Resources.ResourceFlags			= Intermediate.ResourceFlags;
+		Resources->NumInputTriangles	= Intermediate.NumInputTriangles;
+		Resources->NumInputCurves		= Intermediate.NumInputCurves;
+		Resources->NumInputVertices		= Intermediate.NumInputVertices;
+		Resources->ResourceFlags		= Intermediate.ResourceFlags;
 
 		const uint32 NumMeshes = InputMeshData.TriangleCounts.Num() ? InputMeshData.TriangleCounts.Num() : InputMeshData.CurveCounts.Num();
 		check(InputMeshData.TriangleCounts.Num()==0 || InputMeshData.CurveCounts.Num()==0);
 		check(NumMeshes);
-		
-		const bool bSuccess = Encode(Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize);
+
+		const bool bSuccess = Encode(*Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize);
 		if (!bSuccess)
 		{
 			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. An internal limitation was exceeded while encoding.");
@@ -978,12 +1040,12 @@ bool FBuilderModule::Build(
 	}
 
 #if NANITE_STRIP_DATA
-	Resources = FResources();
+	*Resources = FResources();
 #endif
 
 #if NANITE_LOG_COMPRESSED_SIZES
 	int32 UncompressedSize, CompressedSize;
-	CalculateCompressedNaniteDiskSize(Resources, UncompressedSize, CompressedSize);
+	CalculateCompressedNaniteDiskSize(*Resources, UncompressedSize, CompressedSize);
 	UE_LOGF(LogStaticMesh, Log, "Compressed size: %.2fMB -> %.2fMB", UncompressedSize / 1048576.0f, CompressedSize / 1048576.0f);
 
 	{
