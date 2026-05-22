@@ -45,20 +45,20 @@ public:
 	}
 
 	/** Tries to add a new gameplay tag to the ini lists */
-	virtual bool AddNewGameplayTagToINI(const FString& NewTag, const FString& Comment = TEXT(""), FName TagSourceName = NAME_None, bool bIsRestrictedTag = false, bool bAllowNonRestrictedChildren = true) = 0;
+	virtual bool AddNewGameplayTagToINI(const FString& NewTag, const FString& Comment = TEXT(""), FName TagSourceName = NAME_None, bool bIsRestrictedTag = false, bool bAllowNonRestrictedChildren = true, TArray<FText>* OutErrors = nullptr) = 0;
 
 	/** Tries to delete a tag from the library. This will pop up special UI or error messages as needed. It will also delete redirectors if that is specified. */
-	virtual bool DeleteTagFromINI(TSharedPtr<struct FGameplayTagNode> TagNodeToDelete) = 0;
+	virtual bool DeleteTagFromINI(TSharedPtr<struct FGameplayTagNode> TagNodeToDelete, TArray<FText>* OutErrors = nullptr) = 0;
 	virtual void DeleteTagsFromINI(const TArray<TSharedPtr<struct FGameplayTagNode>>& TagNodesToDelete) = 0;
 
-	/** Tries to rename a tag, leaving a rediretor in the ini, and adding the new tag if it does not exist yet */
-	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo, bool bRenameChildren = true) = 0;
+	/** Tries to rename a tag, leaving a redirector in the ini, and adding the new tag if it does not exist yet */
+	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo, bool bRenameChildren = true, TArray<FText>* OutErrors = nullptr) = 0;
 
 	/** Updates info about a tag */
 	virtual bool UpdateTagInINI(const FString& TagToUpdate, const FString& Comment, bool bIsRestrictedTag, bool bAllowNonRestrictedChildren) = 0;
 
 	/** Tries to move existing tags from each source ini lists to the target source ini list. */
-	virtual bool MoveTagsBetweenINI(const TArray<FString>& TagsToMove, const FName& TargetTagSource, TArray<FString>& OutTagsMoved, TArray<FString>& OutFailedToMoveTags) = 0;
+	virtual bool MoveTagsBetweenINI(const TArray<FString>& TagsToMove, const FName& TargetTagSource, TArray<FString>& OutTagsMoved, TArray<FString>& OutFailedToMoveTags, TArray<FText>* OutErrors = nullptr) = 0;
 
 	/** Adds a transient gameplay tag (only valid for the current editor session) */
 	virtual bool AddTransientEditorGameplayTag(const FString& NewTransientTag) = 0;

@@ -397,9 +397,21 @@ public:
 		return false;
 	}
 
-	virtual bool AddNewGameplayTagToINI(const FString& NewTag, const FString& Comment, FName TagSourceName, bool bIsRestrictedTag, bool bAllowNonRestrictedChildren) override
+	virtual bool AddNewGameplayTagToINI(const FString& NewTag, const FString& Comment, FName TagSourceName, bool bIsRestrictedTag, bool bAllowNonRestrictedChildren, TArray<FText>* OutErrors = nullptr) override
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+		auto ReportError = [this, OutErrors](const FText& Error)
+		{
+			if (OutErrors)
+			{
+				OutErrors->Add(Error);
+			}
+			else
+			{
+				ShowNotification(Error, 10.0f, true);
+			}
+		};
 
 		if (NewTag.IsEmpty())
 		{
@@ -418,7 +430,7 @@ public:
 		FString FixedString;
 		if (!Manager.IsValidGameplayTagString(NewTag, &ErrorText, &FixedString))
 		{
-			ShowNotification(FText::Format(LOCTEXT("AddTagFailure_BadString", "Failed to add gameplay tag {0}: {1}, try {2} instead!"), FText::FromString(NewTag), ErrorText, FText::FromString(FixedString)), 10.0f, true);
+			ReportError(FText::Format(LOCTEXT("AddTagFailure_BadString", "Failed to add gameplay tag {0}: {1}, try {2} instead!"), FText::FromString(NewTag), ErrorText, FText::FromString(FixedString)));
 			return false;
 		}
 
@@ -430,7 +442,7 @@ public:
 		// Already in the list as an explicit tag, ignore. Note we want to add if it is in implicit tag. (E.g, someone added A.B.C then someone tries to add A.B)
 		if (Manager.IsDictionaryTag(NewTagName))
 		{
-			ShowNotification(FText::Format(LOCTEXT("AddTagFailure_AlreadyExists", "Failed to add gameplay tag {0}, already exists!"), FText::FromString(NewTag)), 10.0f, true);
+			ReportError(FText::Format(LOCTEXT("AddTagFailure_AlreadyExists", "Failed to add gameplay tag {0}, already exists!"), FText::FromString(NewTag)));
 
 			return false;
 		}
@@ -455,7 +467,7 @@ public:
 					{
 						break;
 					}
-					ShowNotification(FText::Format(LOCTEXT("AddRestrictedTagFailure", "Failed to add restricted gameplay tag {0}, {1} is not a restricted tag"), FText::FromString(NewTag), FText::FromString(AncestorTag)), 10.0f, true);
+					ReportError(FText::Format(LOCTEXT("AddRestrictedTagFailure", "Failed to add restricted gameplay tag {0}, {1} is not a restricted tag"), FText::FromString(NewTag), FText::FromString(AncestorTag)));
 
 					return false;
 				}
@@ -486,7 +498,7 @@ public:
 							break;
 						}
 
-						ShowNotification(FText::Format(LOCTEXT("AddTagFailure_RestrictedTag", "Failed to add gameplay tag {0}, {1} is a restricted tag and does not allow non-restricted children"), FText::FromString(NewTag), FText::FromString(AncestorTag)), 10.0f, true);
+						ReportError(FText::Format(LOCTEXT("AddTagFailure_RestrictedTag", "Failed to add gameplay tag {0}, {1} is a restricted tag and does not allow non-restricted children"), FText::FromString(NewTag), FText::FromString(AncestorTag)));
 
 						return false;
 					}
@@ -552,7 +564,7 @@ public:
 		
 		if (!bSuccess)
 		{
-			ShowNotification(FText::Format(LOCTEXT("AddTagFailure", "Failed to add gameplay tag {0} to dictionary {1}!"), FText::FromString(NewTag), FText::FromName(TagSourceName)), 10.0f, true);
+			ReportError(FText::Format(LOCTEXT("AddTagFailure", "Failed to add gameplay tag {0} to dictionary {1}!"), FText::FromString(NewTag), FText::FromName(TagSourceName)));
 
 			return false;
 		}
@@ -567,7 +579,7 @@ public:
 		return true;
 	}
 
-	virtual bool DeleteTagFromINI(TSharedPtr<FGameplayTagNode> TagNodeToDelete) override
+	virtual bool DeleteTagFromINI(TSharedPtr<FGameplayTagNode> TagNodeToDelete, TArray<FText>* OutErrors = nullptr) override
 	{
 		if (!TagNodeToDelete.IsValid())
 		{
@@ -575,8 +587,8 @@ public:
 		}
 
 		TMap<UObject*, FString> ObjectsToUpdateConfig;
-		const bool bOnlyLog = false;
-		bool bReturnValue = DeleteTagFromINIInternal(TagNodeToDelete, bOnlyLog, ObjectsToUpdateConfig);
+		const bool bOnlyLog = (OutErrors != nullptr);
+		bool bReturnValue = DeleteTagFromINIInternal(TagNodeToDelete, bOnlyLog, ObjectsToUpdateConfig, OutErrors);
 		if (ObjectsToUpdateConfig.Num() > 0)
 		{
 			UpdateTagSourcesAfterDelete(bOnlyLog, ObjectsToUpdateConfig);
@@ -617,8 +629,20 @@ public:
 		}
 	}
 
-	bool DeleteTagFromINIInternal(const TSharedPtr<FGameplayTagNode>& TagNodeToDelete, bool bOnlyLog, TMap<UObject*, FString>& OutObjectsToUpdateConfig)
+	bool DeleteTagFromINIInternal(const TSharedPtr<FGameplayTagNode>& TagNodeToDelete, bool bOnlyLog, TMap<UObject*, FString>& OutObjectsToUpdateConfig, TArray<FText>* OutErrors = nullptr)
 	{
+		auto ReportError = [this, OutErrors, bOnlyLog](const FText& Error)
+		{
+			if (OutErrors)
+			{
+				OutErrors->Add(Error);
+			}
+			else
+			{
+				ShowNotification(Error, 10.0f, true, bOnlyLog);
+			}
+		};
+
 		FName TagName = TagNodeToDelete->GetCompleteTagName();
 
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
@@ -637,7 +661,7 @@ public:
 		
 		if (!Manager.GetTagEditorData(TagName, Comment, TagSourceNames, bTagIsExplicit, bTagIsRestricted, bTagAllowsNonRestrictedChildren))
 		{
-			ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureNoTag", "Cannot delete tag {0}, does not exist!"), FText::FromName(TagName)), 10.0f, true, bOnlyLog);
+			ReportError(FText::Format(LOCTEXT("RemoveTagFailureNoTag", "Cannot delete tag {0}, does not exist!"), FText::FromName(TagName)));
 			return false;
 		}
 
@@ -646,7 +670,7 @@ public:
 		// Check if the tag is implicitly defined
 		if (!bTagIsExplicit || TagSourceNames.Num() == 0)
 		{
-			ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureNoSource", "Cannot delete tag {0} as it is implicit, remove children manually"), FText::FromName(TagName)), 10.0f, true, bOnlyLog);
+			ReportError(FText::Format(LOCTEXT("RemoveTagFailureNoSource", "Cannot delete tag {0} as it is implicit, remove children manually"), FText::FromName(TagName)));
 			return false;
 		}
 
@@ -687,7 +711,7 @@ public:
 
 			if (Referencers.Num() > 0)
 			{
-				ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureBadSource_Referenced", "Cannot delete tag {0}, still referenced by {1} and possibly others"), FText::FromName(TagNameToDelete), FText::FromString(Referencers[0].ToString())), 10.0f, true, bOnlyLog);
+				ReportError(FText::Format(LOCTEXT("RemoveTagFailureBadSource_Referenced", "Cannot delete tag {0}, still referenced by {1} and possibly others"), FText::FromName(TagNameToDelete), FText::FromString(Referencers[0].ToString())));
 
 				return false;
 			}
@@ -700,13 +724,13 @@ public:
 
 			if (bTagIsRestricted && !TagSource->SourceRestrictedTagList)
 			{
-				ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureBadSource", "Cannot delete tag {0} from source {1}, remove manually"), FText::FromName(TagName), FText::FromName(TagSourceName)), 10.0f, true, bOnlyLog);
+				ReportError(FText::Format(LOCTEXT("RemoveTagFailureBadSource", "Cannot delete tag {0} from source {1}, remove manually"), FText::FromName(TagName), FText::FromName(TagSourceName)));
 				continue;
 			}
 
 			if (!bTagIsRestricted && !TagSource->SourceTagList)
 			{
-				ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureBadSource", "Cannot delete tag {0} from source {1}, remove manually"), FText::FromName(TagName), FText::FromName(TagSourceName)), 10.0f, true, bOnlyLog);
+				ReportError(FText::Format(LOCTEXT("RemoveTagFailureBadSource", "Cannot delete tag {0} from source {1}, remove manually"), FText::FromName(TagName), FText::FromName(TagSourceName)));
 				continue;
 			}
 
@@ -749,9 +773,9 @@ public:
 
 		if (!bRemovedAny)
 		{
-			ShowNotification(FText::Format(LOCTEXT("RemoveTagFailureNoTag", "Cannot delete tag {0}, does not exist!"), FText::FromName(TagName)), 10.0f, true, bOnlyLog);
+			ReportError(FText::Format(LOCTEXT("RemoveTagFailureNoTag", "Cannot delete tag {0}, does not exist!"), FText::FromName(TagName)));
 		}
-		
+
 		return bRemovedAny;
 	}
 
@@ -848,12 +872,26 @@ public:
 		return bSuccess;
 	}
 
-	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo, bool bRenameChildren) override
+	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo, bool bRenameChildren, TArray<FText>* OutErrors = nullptr) override
 	{
 		FName OldTagName = FName(*TagToRename);
 		FName NewTagName = FName(*TagToRenameTo);
 
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+		const bool bOnlyLog = (OutErrors != nullptr);
+
+		auto ReportError = [this, OutErrors](const FText& Error)
+		{
+			if (OutErrors)
+			{
+				OutErrors->Add(Error);
+			}
+			else
+			{
+				ShowNotification(Error, 10.0f, true);
+			}
+		};
 
 		if (bRenameChildren)
 		{
@@ -863,7 +901,7 @@ public:
 			for (const FGameplayTag& ChildTag : Children.GetGameplayTagArray())
 			{
 				FString NewTag = ChildTag.ToString().Replace(*(TagToRename + '.'), *(TagToRenameTo + '.'), ESearchCase::CaseSensitive);
-				RenameTagInINI(ChildTag.ToString(), NewTag, true);
+				RenameTagInINI(ChildTag.ToString(), NewTag, true, OutErrors);
 			}
 		}
 
@@ -883,7 +921,7 @@ public:
 			// Add new tag if needed
 			if (!Manager.GetTagEditorData(NewTagName, NewComment, NewTagSourceName, bTagIsExplicit, bTagIsRestricted, bTagAllowsNonRestrictedChildren))
 			{
-				if (!AddNewGameplayTagToINI(TagToRenameTo, OldComment, OldTagSourceName, bTagIsRestricted, bTagAllowsNonRestrictedChildren))
+				if (!AddNewGameplayTagToINI(TagToRenameTo, OldComment, OldTagSourceName, bTagIsRestricted, bTagAllowsNonRestrictedChildren, OutErrors))
 				{
 					// Failed to add new tag, so fail
 					return false;
@@ -913,7 +951,7 @@ public:
 			}
 			else
 			{
-				ShowNotification(FText::Format(LOCTEXT("RenameFailure", "Tag {0} redirector was created but original tag was not destroyed as it has children"), FText::FromString(TagToRename)), 10.0f, true);
+				ReportError(FText::Format(LOCTEXT("RenameFailure", "Tag {0} redirector was created but original tag was not destroyed as it has children"), FText::FromString(TagToRename)));
 			}
 		}
 
@@ -931,7 +969,7 @@ public:
 		ListToUpdate->TryUpdateDefaultConfigFile(ListToUpdate->ConfigFileName);
 		GConfig->LoadFile(ListToUpdate->ConfigFileName);
 
-		ShowNotification(FText::Format(LOCTEXT("AddTagRedirect", "Renamed tag {0} to {1}"), FText::FromString(TagToRename), FText::FromString(TagToRenameTo)), 3.0f);
+		ShowNotification(FText::Format(LOCTEXT("AddTagRedirect", "Renamed tag {0} to {1}"), FText::FromString(TagToRename), FText::FromString(TagToRenameTo)), 3.0f, false, bOnlyLog);
 
 		Manager.EditorRefreshGameplayTagTree();
 
@@ -940,26 +978,38 @@ public:
 		return true;
 	}
 
-	virtual bool MoveTagsBetweenINI(const TArray<FString>& TagsToMove, const FName& TargetTagSource, TArray<FString>& OutTagsMoved, TArray<FString>& OutFailedToMoveTags) override
+	virtual bool MoveTagsBetweenINI(const TArray<FString>& TagsToMove, const FName& TargetTagSource, TArray<FString>& OutTagsMoved, TArray<FString>& OutFailedToMoveTags, TArray<FText>* OutErrors = nullptr) override
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+		auto ReportError = [this, OutErrors](const FText& Error)
+		{
+			if (OutErrors)
+			{
+				OutErrors->Add(Error);
+			}
+			else
+			{
+				ShowNotification(Error, 10.0f, true);
+			}
+		};
 
 		// Find and check out the destination .ini file
 		FGameplayTagSource* NewTagSource = Manager.FindTagSource(TargetTagSource);
 		if (NewTagSource == nullptr)
 		{
-			ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_UnknownTarget", "Failed to move tags as target {0} could not be found"), FText::FromName(TargetTagSource)), 10.0f, true);
+			ReportError(FText::Format(LOCTEXT("MoveTagsFailure_UnknownTarget", "Failed to move tags as target {0} could not be found"), FText::FromName(TargetTagSource)));
 			return false;
 		}
 
 		if (NewTagSource->SourceType != EGameplayTagSourceType::DefaultTagList && NewTagSource->SourceType != EGameplayTagSourceType::TagList)
 		{
-			ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_UnsupportedTarget", "Invalid target source `{0}`! Tags can only be moved to DefaultTagList and TagList target sources."), FText::FromName(TargetTagSource)), 10.0f, true);
+			ReportError(FText::Format(LOCTEXT("MoveTagsFailure_UnsupportedTarget", "Invalid target source `{0}`! Tags can only be moved to DefaultTagList and TagList target sources."), FText::FromName(TargetTagSource)));
 			return false;
 		}
 
 		ensure(NewTagSource->SourceTagList);
-		
+
 		// Tracking which lists are modified for bulk operations (checkout, config file update/reload).
 		TSet<UGameplayTagsList*> ModifiedTagsList;
 
@@ -973,14 +1023,14 @@ public:
 
 			if (bIsRestrictedTag)
 			{
-				ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_RestrictedTag", "Restriced Tag {0} cannot be moved"), FText::FromString(TagToMove)), 10.0f, true);
+				ReportError(FText::Format(LOCTEXT("MoveTagsFailure_RestrictedTag", "Restriced Tag {0} cannot be moved"), FText::FromString(TagToMove)));
 				OutFailedToMoveTags.Add(TagToMove);
 				continue;
 			}
 
 			if (TagSourceNames.IsEmpty())
 			{
-				ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_UnknownSource", "Tag {0} sources could not be found"), FText::FromString(TagToMove)), 10.0f, true);
+				ReportError(FText::Format(LOCTEXT("MoveTagsFailure_UnknownSource", "Tag {0} sources could not be found"), FText::FromString(TagToMove)));
 				OutFailedToMoveTags.Add(TagToMove);
 				continue;
 			}
@@ -1003,7 +1053,7 @@ public:
 
 			if (OldTagSource == nullptr)
 			{
-				ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_InvalidSource", "Invalid source for `{0}`! Tags can only be moved from DefaultTagList and TagList sources."), FText::FromString(TagToMove)), 10.0f, true);
+				ReportError(FText::Format(LOCTEXT("MoveTagsFailure_InvalidSource", "Invalid source for `{0}`! Tags can only be moved from DefaultTagList and TagList sources."), FText::FromString(TagToMove)));
 				OutFailedToMoveTags.Add(TagToMove);
 				continue;
 			}
@@ -1036,7 +1086,7 @@ public:
 			}
 			else
 			{
-				ShowNotification(FText::Format(LOCTEXT("MoveTagsFailure_TagNotFound", "Tag {0} could not be found in the source tag list {0}"), FText::FromString(TagToMove), FText::FromString(OldTagSource->SourceTagList->ConfigFileName)), 10.0f, true);
+				ReportError(FText::Format(LOCTEXT("MoveTagsFailure_TagNotFound", "Tag {0} could not be found in the source tag list {0}"), FText::FromString(TagToMove), FText::FromString(OldTagSource->SourceTagList->ConfigFileName)));
 				OutFailedToMoveTags.Add(TagToMove);
 			}
 		}
