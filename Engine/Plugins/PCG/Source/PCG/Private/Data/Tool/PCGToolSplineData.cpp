@@ -41,14 +41,60 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveTo
 	{
 		if (OnToolStartSplineComponent)
 		{
-			// We restore the spline component to its previous state
-			UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartSplineComponent, SplineComponent.Get());
+			USplineComponent* SplineComponentRaw = SplineComponent.Get();
+			SplineComponent.Reset();
 
-			SplineComponent->UpdateSpline();
-			SplineComponent->SetWorldTransform(OnToolStartSplineTransform);
+			// Restore the old spline
+			AActor* Owner = SplineComponentRaw->GetOwner();
+			USceneComponent* RootComponent = SplineComponentRaw->GetAttachmentRoot();
+			const bool bIsRoot = SplineComponentRaw == RootComponent;
+
+			const FString ComponentName = SplineComponentRaw->GetName();
+
+			// Rename component to allow the old spline to retrieve its name
+			// It will also remove/add them to InstanceComponent (done in UActorComponent::PostRename)
+			SplineComponentRaw->Rename(nullptr, GetTransientPackage());
+			OnToolStartSplineComponent->Rename(*ComponentName, Owner);
+
+			if (ensure(Owner) && bIsRoot)
+			{
+				Owner->SetRootComponent(OnToolStartSplineComponent);
+			}
+			else if (ensure(RootComponent) && !bIsRoot)
+			{
+				OnToolStartSplineComponent->SetupAttachment(RootComponent);
+			}
+			else
+			{
+				// Owner and/or RootComponent is/are dead, we can no longer do anything
+				SplineComponentRaw->DestroyComponent();
+				OnToolStartSplineComponent = nullptr;
+				return;
+			}
+
+			OnToolStartSplineComponent->RegisterComponent();
+
+			// @todo_pcg: It seems we can end up in a very bad state where the splines are invalid (the number
+			// of points in position, rotation and scale are not the same). Since we do not have a clear repro,
+			// try to fail gracefully.
+			const FInterpCurveVector& Positions = OnToolStartSplineComponent->GetSplinePointsPosition();
+			const FInterpCurveQuat& Rotations = OnToolStartSplineComponent->GetSplinePointsRotation();
+			const FInterpCurveVector& Scales = OnToolStartSplineComponent->GetSplinePointsScale();
+			if (!ensure(Positions.Points.Num() == Rotations.Points.Num() && Positions.Points.Num() == Scales.Points.Num()))
+			{
+				OnToolStartSplineComponent->ResetToDefault();
+			}
+
+			OnToolStartSplineComponent->UpdateSpline();
+
+			OnToolStartSplineComponent->SetWorldTransform(OnToolStartSplineTransform);
 
 			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(OnToolStartSplineComponent.Get(), EmptyPropertyChangedEvent);
+
+			// Then reset the hold on the component
+			OnToolStartSplineComponent = nullptr;
+			SplineComponentRaw->DestroyComponent();
 		}
 	}
 
