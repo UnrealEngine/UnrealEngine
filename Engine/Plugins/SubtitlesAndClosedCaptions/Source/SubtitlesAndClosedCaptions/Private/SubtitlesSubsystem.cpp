@@ -258,14 +258,23 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 	// Remove newly lower-priority subtitles.
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
 
-	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles,
-		[NewPriority, Category](const FActiveSubtitleAssetData& RemovalCandidate) {return (RemovalCandidate.Subtitle.Priority < NewPriority) && RemovalCandidate.Subtitle.SubtitleType == Category; }
-	);
-	for (int32 Index = FirstRemovedIndex; Index < ActiveSubtitles.Num(); ++Index)
+	auto IsLowerPriority = [NewPriority, Category](const FActiveSubtitleAssetData& RemovalCandidate)
 	{
-		TimerManager.ClearTimer(ActiveSubtitles[Index].DurationTimerHandle);
+		return (RemovalCandidate.Subtitle.Priority < NewPriority) && RemovalCandidate.Subtitle.SubtitleType == Category;
+	};
+
+	// Algo::StableRemoveIf shifts kept elements forward.
+	// For FTimerHandle's case specifically, it's only copied as it has no user-defined move,
+	// so the timers need to be cleared before using RemoveIf, or their respective handles may end up being aliased.
+	for (FActiveSubtitleAssetData& RemovalCandidate : ActiveSubtitles)
+	{
+		if (IsLowerPriority(RemovalCandidate))
+		{
+			TimerManager.ClearTimer(RemovalCandidate.DurationTimerHandle);
+		}
 	}
 
+	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, IsLowerPriority);
 	ActiveSubtitles.SetNum(FirstRemovedIndex);
 
 	if (ShouldAddSubtitle)
@@ -409,16 +418,22 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
 
-	// Remove currently-queued subtitles
-	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, 
-		[&Subtitle](const FActiveSubtitleAssetData& ActiveSubtitle) {return ActiveSubtitle.Subtitle == Subtitle; }
-	);
-	for (int32 Index = FirstRemovedIndex; Index < ActiveSubtitles.Num(); ++Index)
+	auto MatchesSubtitle = [&Subtitle](const FActiveSubtitleAssetData& Candidate)
 	{
-		TimerManager.ClearTimer(ActiveSubtitles[Index].DurationTimerHandle);
-		bSuccessfullyRemoved = true;
+		return Candidate.Subtitle == Subtitle;
+	};
+
+	// As in ::AddAndDisplaySubtitle, timers need to be cleared before using RemoveIf, or their respective handles may end up being aliased.
+	for (FActiveSubtitleAssetData& Candidate : ActiveSubtitles)
+	{
+		if (MatchesSubtitle(Candidate))
+		{
+			TimerManager.ClearTimer(Candidate.DurationTimerHandle);
+			bSuccessfullyRemoved = true;
+		}
 	}
 
+	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, MatchesSubtitle);
 	ActiveSubtitles.SetNum(FirstRemovedIndex);
 
 	// Stop Displaying the removed subtitle and display a newly-most-relevant one if applicable.
@@ -446,14 +461,21 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 	}
 
 	// Remove delayed-start subtitles that haven't been queued yet that also use this asset.
-	const int32 FirstRemovedActiveIndex = Algo::RemoveIf(DelayedSubtitles,
-		[&Subtitle](const FActiveSubtitleAssetData& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; }
-	);
-
-	for (int32 Index = FirstRemovedActiveIndex; Index < DelayedSubtitles.Num(); ++Index)
+	// As above, timers need to be cleared before using RemoveIf, or their respective handles may end up being aliased.
+	auto MatchesDelayedSubtitle = [&Subtitle](const FActiveSubtitleAssetData& DelayedSubtitle)
 	{
-		TimerManager.ClearTimer(DelayedSubtitles[Index].DurationTimerHandle);
+		return DelayedSubtitle.Subtitle == Subtitle;
+	};
+
+	for (FActiveSubtitleAssetData& DelayedSubtitle : DelayedSubtitles)
+	{
+		if (MatchesDelayedSubtitle(DelayedSubtitle))
+		{
+			TimerManager.ClearTimer(DelayedSubtitle.DurationTimerHandle);
+		}
 	}
+
+	const int32 FirstRemovedActiveIndex = Algo::RemoveIf(DelayedSubtitles, MatchesDelayedSubtitle);
 	DelayedSubtitles.SetNum(FirstRemovedActiveIndex);
 }
 
