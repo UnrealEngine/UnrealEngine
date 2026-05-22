@@ -24,7 +24,7 @@ class UUAFSharedVariables_EditorData : public UUAFRigVMAssetEditorData
 
 protected:
 	// UUAFRigVMAssetEditorData interface
-	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
+	UE_API virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
 	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
 	UE_API virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const override;
 

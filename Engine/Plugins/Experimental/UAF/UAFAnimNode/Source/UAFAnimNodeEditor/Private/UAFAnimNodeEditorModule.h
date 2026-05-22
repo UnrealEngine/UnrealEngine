@@ -17,6 +17,8 @@ private:
 
 	FTopLevelAssetPath AnimSequenceClassPath;
 	FTopLevelAssetPath BlendSpaceClassPath;
+	FTopLevelAssetPath UAFAnimTreeClassPath;
+	FTopLevelAssetPath UAFAnimTreeAssetPath;
 	
 	TArray<FName> PropertiesToUnregisterOnShutdown;
 };

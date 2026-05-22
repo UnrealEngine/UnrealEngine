@@ -34,7 +34,7 @@ class UAnimNextWorkspaceEditorMode : public UEdMode
 	GENERATED_BODY()
 
 public:
-	const static FEditorModeID EM_AnimNextWorkspace;
+	const static UAFEDITOR_API FEditorModeID EM_AnimNextWorkspace;
 
 	UAnimNextWorkspaceEditorMode();
 

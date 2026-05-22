@@ -16,7 +16,12 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescExDetails.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "RewindDebugger/UAFAnimNodeTrack.h"
+#include "Styling/SlateIconFinder.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
+#include "Styling/SlateIconFinder.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFAnimTreeNode.h"
+#include "UAFEditor/Private/Workspace/AnimNextWorkspaceEditorMode.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeEditorModule"
 
@@ -49,7 +54,76 @@ void FModule::StartupModule()
 				BlendSpacePlayer.BlendSpace.SetConstantValue(BlendSpace);
 				return BlendSpacePlayer;
 			});
+	
+	UAFAnimTreeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFAnimTreeNodeDesc, UUAFAnimTree>(
+	[](UUAFAnimTree* Asset)
+		{
+			FUAFAnimTreeNodeDesc NodeDesc;
+			NodeDesc.AnimTree = Asset;
+			return NodeDesc;
+		});
 
+	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
+	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimTree::StaticClass()->GetClassPathName());
+	
+	// UAFAnimTree document editing setup
+	{
+		Workspace::FObjectDocumentArgs DocumentArgs;
+		DocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+		DocumentArgs.bShouldAutoDismissEditorMode = false;
+
+		DocumentArgs.OnMakeDocumentWidget = Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> TSharedRef<SWidget>
+			{
+				FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
+				FDetailsViewArgs DetailsViewArgs;
+				DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+				TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView( DetailsViewArgs );
+				DetailsView->SetObject(InContext.Document.GetObject());
+				return DetailsView;
+			});
+
+		DocumentArgs.OnGetTabIcon = Workspace::FOnGetTabIcon::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> const FSlateBrush*
+			{
+				return FSlateIconFinder::FindIconForClass(UUAFSharedVariables::StaticClass()).GetIcon();
+			});
+
+		DocumentArgs.OnGetTabName = Workspace::FOnGetTabName::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> FText
+			{
+				if (UUAFAnimTree* AnimTree = InContext.Document.GetTypedObject<UUAFAnimTree>())
+				{
+					return FText::FromName(AnimTree->GetFName());
+				}
+				else
+				{
+					return LOCTEXT("AnimTree_EmptyTabName", "Anim Tree");
+				}
+			});
+
+		DocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
+			{
+				if (UUAFAnimTree* AnimTree = InContext.Document.GetTypedObject<UUAFAnimTree>())
+				{
+					const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& Crumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
+					
+					Crumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([AssetName = AnimTree->GetFName()]
+						{
+							return FText::FromName(AssetName);
+						});
+
+					Crumb->CanSave = Workspace::FWorkspaceBreadcrumb::FCanSaveBreadcrumb::CreateLambda([AnimTree]
+						{
+							return AnimTree->GetPackage()->IsDirty();
+						}
+					);
+				}
+			});
+
+		UAFAnimTreeAssetPath = UUAFAnimTree::StaticClass()->GetClassPathName();
+		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+		WorkspaceEditorModule.RegisterObjectDocumentType(UAFAnimTreeAssetPath, DocumentArgs);
+	}
+	
+	
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertiesToUnregisterOnShutdown.Add(FUAFSequenceTraceInfo::StaticStruct()->GetFName());
@@ -69,6 +143,11 @@ void FModule::StartupModule()
 
 void FModule::ShutdownModule()
 {
+	if (Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = static_cast<Workspace::IWorkspaceEditorModule*>(FModuleManager::Get().LoadModule(TEXT("WorkspaceEditor"))))
+	{
+		WorkspaceEditorModule->UnregisterObjectDocumentType(UAFAnimTreeAssetPath);
+	}
+	
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimOpTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
@@ -85,6 +164,7 @@ void FModule::ShutdownModule()
 
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(BlendSpaceClassPath);
+	FUAFAnimNodeDataFactory::UnregisterAsset(UAFAnimTreeClassPath);
 }
 	
 }

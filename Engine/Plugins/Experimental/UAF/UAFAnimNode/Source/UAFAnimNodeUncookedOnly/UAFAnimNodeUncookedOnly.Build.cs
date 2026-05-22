@@ -11,7 +11,10 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
+					"UAFUncookedOnly",
 					"UAFAnimNode",
+					"RigVM",
+					"RigVMDeveloper",
 				}
 			);
 		}
