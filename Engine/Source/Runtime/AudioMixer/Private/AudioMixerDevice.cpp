@@ -287,6 +287,12 @@ namespace Audio
 		return TSet<FObjectId>(Keys);
 	}
 
+	static FMixerDevice* FindMixerDeviceById(FDeviceId InDeviceID)
+	{
+		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+		return AudioDeviceManager ? static_cast<FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(InDeviceID)) : nullptr;
+	}
+
 	static FAutoConsoleCommand DumpSubmixCmd(
 		TEXT("au.submix.drawgraph"),
 		TEXT("Draws the submix hierarchy for this world to the debug output"),
@@ -569,9 +575,12 @@ namespace Audio
 			const FMixerSubmixPtr& Submix = SubmixPair.Value;
 			if (Submix.IsValid() && Submix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(Submix->GetId()))
 			{
-				FAudioThread::RunCommandOnAudioThread([this, Submix]()
+				FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, Submix]()
 				{
-					StopSubmixEnvelopeFollowing(Submix);
+					if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+					{
+						MixerDevice->StopSubmixEnvelopeFollowing(Submix);
+					}
 				});
 			}
 		});
@@ -580,9 +589,12 @@ namespace Audio
 		{
 			if (RequiredSubmix.IsValid() && RequiredSubmix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(RequiredSubmix->GetId()))
 			{
-				FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+				FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, RequiredSubmix]()
 				{
-					StopSubmixEnvelopeFollowing(RequiredSubmix);
+					if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+					{
+						MixerDevice->StopSubmixEnvelopeFollowing(RequiredSubmix);
+					}
 				});
 			}
 		}
@@ -875,9 +887,12 @@ namespace Audio
 
 					if (Submix.IsValid() && Submix->GetName() == SubmixName)
 					{
-						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, Submix]()
 						{
-							StartSubmixEnvelopeFollowing(Submix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StartSubmixEnvelopeFollowing(Submix);
+							}
 						});
 
 						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
@@ -888,9 +903,12 @@ namespace Audio
 				{
 					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
 					{
-						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, RequiredSubmix]()
 						{
-							StartSubmixEnvelopeFollowing(RequiredSubmix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StartSubmixEnvelopeFollowing(RequiredSubmix);
+							}
 						});
 
 						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
@@ -918,9 +936,12 @@ namespace Audio
 
 					if (Submix.IsValid() && Submix->GetName() == SubmixName)
 					{
-						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, Submix]()
 						{
-							StopSubmixEnvelopeFollowing(Submix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StopSubmixEnvelopeFollowing(Submix);
+							}
 						});
 
 						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
@@ -931,9 +952,12 @@ namespace Audio
 				{
 					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
 					{
-						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, RequiredSubmix]()
 						{
-							StopSubmixEnvelopeFollowing(RequiredSubmix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StopSubmixEnvelopeFollowing(RequiredSubmix);
+							}
 						});
 
 						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
@@ -987,9 +1011,12 @@ namespace Audio
 					{
 						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
 						
-						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, Submix]()
 						{
-							StartSubmixEnvelopeFollowing(Submix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StartSubmixEnvelopeFollowing(Submix);
+							}
 						});
 					}
 				}
@@ -1003,9 +1030,12 @@ namespace Audio
 					if (!SubmixesWithAutoEnvelopeFollowers.Contains(SubmixID))
 					{
 						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
-						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						FAudioThread::RunCommandOnAudioThread([MixerDeviceID = DeviceID, RequiredSubmix]()
 						{
-							StartSubmixEnvelopeFollowing(RequiredSubmix);
+							if (FMixerDevice* MixerDevice = FindMixerDeviceById(MixerDeviceID))
+							{
+								MixerDevice->StartSubmixEnvelopeFollowing(RequiredSubmix);
+							}
 						});
 					}
 				}

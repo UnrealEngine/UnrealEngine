@@ -2422,8 +2422,17 @@ namespace Audio
 
 		if (!bIsEnvelopeFollowing)
 		{
+			const int32 DeviceSampleRate = GetSampleRate();
+			if (DeviceSampleRate <= 0)
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FMixerSubmix::StartEnvelopeFollowing: Invalid SampleRate (%d). Skipping."), DeviceSampleRate);
+				EnvelopeFollowerRequestsRefCount.Decrement();
+
+				return;
+			}
+
 			FEnvelopeFollowerInitParams EnvelopeFollowerInitParams;
-			EnvelopeFollowerInitParams.SampleRate = GetSampleRate(); 
+			EnvelopeFollowerInitParams.SampleRate = static_cast<float>(DeviceSampleRate);
 			EnvelopeFollowerInitParams.NumChannels = NumChannels; 
 			EnvelopeFollowerInitParams.AttackTimeMsec = static_cast<float>(AttackTime);
 			EnvelopeFollowerInitParams.ReleaseTimeMsec = static_cast<float>(ReleaseTime);
