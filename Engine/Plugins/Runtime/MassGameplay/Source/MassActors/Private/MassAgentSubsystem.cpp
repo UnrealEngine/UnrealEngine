@@ -413,8 +413,12 @@ void UMassAgentSubsystem::NotifyMassAgentComponentReplicated(UMassAgentComponent
 	{
 		check(ReplicationSubsystem);
 		check(AgentComp.GetNetID().IsValid());
-		check(!ReplicatedAgentComponents.Find(AgentComp.GetNetID()));
-		ReplicatedAgentComponents.Add(AgentComp.GetNetID(), &AgentComp);
+		// Handle re-relevancy: actor may come back with same NetID after going out of scope.
+		// The original check() would crash; we skip the duplicate Add instead.
+		if (!ReplicatedAgentComponents.Find(AgentComp.GetNetID()))
+		{
+			ReplicatedAgentComponents.Add(AgentComp.GetNetID(), &AgentComp);
+		}
 		const FMassEntityHandle Entity = ReplicationSubsystem->FindEntity(AgentComp.GetNetID());
 
 		// If not found, the NotifyMassAgentAddedToReplication will link it later once replicated.

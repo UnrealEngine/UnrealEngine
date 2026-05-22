@@ -230,6 +230,8 @@ void UMassAgentComponent::SetEntityHandleInternal(const FMassEntityHandle NewHan
 	{
 		if (IsNetSimulating())
 		{
+			AActor* OwnerActor = GetOwner();
+			checkSlow(OwnerActor);
 			const FMassEntityView EntityView(EntitySubsystem->GetEntityManager(), AgentHandle);
 
 			// @todo Find a way to add these initialization into either translator initializer or adding new fragments
@@ -238,19 +240,19 @@ void UMassAgentComponent::SetEntityHandleInternal(const FMassEntityHandle NewHan
 			if (FMassActorFragment* ActorInfo = EntityView.GetFragmentDataPtr<FMassActorFragment>())
 			{
 				checkf(!ActorInfo->IsValid(), TEXT("Expecting ActorInfo fragment to be null"));
-				ActorInfo->SetAndUpdateHandleMap(AgentHandle, GetOwner(), !IsNetSimulating()/*bIsOwnedByMass*/);
+				ActorInfo->SetAndUpdateHandleMap(AgentHandle, OwnerActor, !IsNetSimulating()/*bIsOwnedByMass*/);
 			}
 
 			// Initialize location of the replicated actor to match the mass replicated one
 			if (const FTransformFragment* TransformFragment = EntityView.GetFragmentDataPtr<FTransformFragment>())
 			{
-				GetOwner()->SetActorTransform(TransformFragment->GetTransform(), /*bSweep*/false, /*OutSweepHitResult*/nullptr, ETeleportType::TeleportPhysics);
+				OwnerActor->SetActorTransform(TransformFragment->GetTransform(), /*bSweep*/false, /*OutSweepHitResult*/nullptr, ETeleportType::TeleportPhysics);
 			}
 
 			// Initialize velocity of the replicated actor to match the mass replicated one
 			if (const FMassVelocityFragment* Velocity = EntityView.GetFragmentDataPtr<FMassVelocityFragment>())
 			{
-				if (UCharacterMovementComponent* MovementComp = GetOwner()->FindComponentByClass<UCharacterMovementComponent>())
+				if (UCharacterMovementComponent* MovementComp = OwnerActor->FindComponentByClass<UCharacterMovementComponent>())
 				{
 					MovementComp->Velocity = Velocity->Value;
 				}
@@ -397,15 +399,15 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 	}
 	switch (State)
 	{
-		case EAgentComponentState::None:
+		case EAgentComponentState::None: [[fallthrough]];
 		case EAgentComponentState::EntityPendingCreation:
 			MASSAGENT_CHECK(AgentHandle.IsValid() == false, TEXT("Not expecting a valid mass agent handle in state %s"), *UEnum::GetValueAsString(State));
 			break;
 		case EAgentComponentState::EntityCreated:
 			MASSAGENT_CHECK(AgentHandle.IsValid() == true, TEXT("Expecting a valid mass agent handle in state %s"), *UEnum::GetValueAsString(State));
 			break;
-		case EAgentComponentState::PuppetPendingInitialization:
-		case EAgentComponentState::PuppetInitialized:
+		case EAgentComponentState::PuppetPendingInitialization: [[fallthrough]];
+		case EAgentComponentState::PuppetInitialized: [[fallthrough]];
 		case EAgentComponentState::PuppetPaused:
 		{
 			const bool bValidAgentHandle = AgentHandle.IsValid();
@@ -443,7 +445,7 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 			MASSAGENT_CHECK(NetID.IsValid() == true, TEXT("Expecting a valid net id in state %s"), *UEnum::GetValueAsString(State));
 			break;
 		default:
-			MASSAGENT_CHECK(false, TEXT("Unsuported agent component state"));
+			MASSAGENT_CHECK(false, TEXT("Unsupported agent component state"));
 			break;
 	}
 #endif // DO_CHECK
