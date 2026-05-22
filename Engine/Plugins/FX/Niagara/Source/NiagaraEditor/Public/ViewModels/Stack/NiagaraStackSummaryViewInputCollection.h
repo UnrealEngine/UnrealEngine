@@ -36,7 +36,7 @@ protected:
 	bool FilterOnlyModified(const UNiagaraStackEntry& Child) const;
 private:
 	NIAGARAEDITOR_API void OnViewStateChanged();
-	void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) { OnViewStateChanged(); }
+	void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
 private:
 
 	FVersionedNiagaraEmitterWeakPtr Emitter;
