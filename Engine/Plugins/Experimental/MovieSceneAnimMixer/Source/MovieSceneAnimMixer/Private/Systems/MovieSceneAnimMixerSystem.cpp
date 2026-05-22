@@ -198,9 +198,24 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 			MixerEntry.RootMotionSettings->LoopMode == EMovieSceneAnimLoopMode::Accumulated
 			&& Mode != EMovieSceneRootMotionTransformMode::Override;
 
+		UMovieSceneSection* OwnerSection = Cast<UMovieSceneSection>(MixerEntry.EntityOwner.ResolveObjectPtr());
+
+		if (OwnerSection && Context.Linker && MixerEntry.InstanceHandle.IsValid())
+		{
+			if (auto* Settings = OwnerSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+			{
+				if (Settings->bInitialRootTransformValid)
+				{
+					const FMovieSceneContext& MovieContext =
+						Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
+					ResolvedInitialRootTransform = Settings->GetInitialRootTransformAtTime(
+						MovieContext.GetTime(), MovieContext.GetFrameRate());
+				}
+			}
+		}
+
 		if (bWantsCrossSectionAccumulation || bWantsLoopAccumulation)
 		{
-			UMovieSceneSection* OwnerSection = Cast<UMovieSceneSection>(MixerEntry.EntityOwner.ResolveObjectPtr());
 			UMovieSceneAnimationMixerTrack* MixerTrack = OwnerSection
 				? OwnerSection->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
 			UMovieSceneRootMotionSection* RootMotionSection = nullptr;
@@ -228,21 +243,9 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 						CurrentTime = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle).GetTime();
 					}
 
-					Conversion |= ESpaceConversions::AccumulatedOffset;
 					ResolvedAnimSpaceAccumulatedTransform =
 						RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(
 							CurrentTime, OwnerSection, bWantsCrossSectionAccumulation);
-
-					if (auto* Settings = OwnerSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
-					{
-						if (Settings->bInitialRootTransformValid && Context.Linker && MixerEntry.InstanceHandle.IsValid())
-						{
-							const FMovieSceneContext& MovieContext =
-								Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
-							ResolvedInitialRootTransform = Settings->GetInitialRootTransformAtTime(
-								MovieContext.GetTime(), MovieContext.GetFrameRate());
-						}
-					}
 				}
 			}
 		}
@@ -272,11 +275,10 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 			FAnimNextConvertRootMotionToWorldSpaceTask::Make(
 				Context.RootMotion, TransformOrigin, RootTransform, RootOffsetOrigin, Conversion);
 
-		if (bUseAccumulatedOffset)
-		{
-			Task.AnimSpaceAccumulatedTransform = ResolvedAnimSpaceAccumulatedTransform;
-			Task.InitialAnimRootTransform = ResolvedInitialRootTransform;
-		}
+		Task.InitialAnimRootTransform = ResolvedInitialRootTransform;
+		Task.AnimSpaceAccumulatedTransform = bUseAccumulatedOffset
+			? ResolvedAnimSpaceAccumulatedTransform
+			: ResolvedInitialRootTransform;
 
 		if (EnumHasAnyFlags(Conversion, ESpaceConversions::BoneMatchOffset) && MixerEntry.BoneMatchTransform.IsSet())
 		{

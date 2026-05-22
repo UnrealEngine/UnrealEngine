@@ -345,42 +345,25 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 
-	// Rotation/translation offsets are applied to the section's anim-space root
-	// (or its section-local delta when accumulating). The bone-match transform
-	// post-multiplies and maps the offset-rotated anim-space trajectory into the
-	// matched world-space frame, so the whole path rotates around the matched
-	// anchor instead of only the character's facing.
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
+	// Offsets rotate the section-local delta around RootOffsetOrigin, then the
+	// result is anchored back through AnimSpaceAccumulatedTransform (which
+	// holds the accumulated chain when accumulating, or InitialAnimRootTransform
+	// when not). BoneMatch post-multiplies to map the rotated trajectory into
+	// the matched frame.
+	FTransform Delta = RelativeTransform * InitialAnimRootTransform.Inverse();
+
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
 	{
-		FTransform Delta = RelativeTransform * InitialAnimRootTransform.Inverse();
-
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-		{
-			Delta *= FTransform(-RootOffsetOrigin);
-			Delta = Delta * RootTransform;
-			Delta *= FTransform(RootOffsetOrigin);
-		}
-
-		RelativeTransform = Delta * AnimSpaceAccumulatedTransform;
-
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
-		{
-			RelativeTransform = RelativeTransform * BoneMatchTransform;
-		}
+		Delta *= FTransform(-RootOffsetOrigin);
+		Delta = Delta * RootTransform;
+		Delta *= FTransform(RootOffsetOrigin);
 	}
-	else
-	{
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-		{
-			RelativeTransform *= FTransform(-RootOffsetOrigin);
-			RelativeTransform = RelativeTransform * RootTransform;
-			RelativeTransform *= FTransform(RootOffsetOrigin);
-		}
 
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
-		{
-			RelativeTransform = RelativeTransform * BoneMatchTransform;
-		}
+	RelativeTransform = Delta * AnimSpaceAccumulatedTransform;
+
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+	{
+		RelativeTransform = RelativeTransform * BoneMatchTransform;
 	}
 
 	if (CaptureAnimSpaceRoot)
