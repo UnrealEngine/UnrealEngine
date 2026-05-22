@@ -24,6 +24,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.channels.AsynchronousFileChannel;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.FileVisitor;
@@ -46,6 +52,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+//import org.brotli.dec.BrotliInputStream; // loaded via reflection in CreateBrotliInputStream
+                                            // so the file compiles in build environments that
+                                            // don't ship the brotli-dec Maven artifact.
+//import org.brotli.enc.BrotliOutputStream; // no Maven artifact yet; Brotli encode deferred
+import java.lang.reflect.Constructor;
+import android.os.Build;
 
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -54,7 +66,7 @@ import java.net.SocketException;
 public class RemoteFileManager implements Runnable
 {
 	private String TAG = "UEFS";
-	private static final int SERVER_VERSION = 101;
+	private static final int SERVER_VERSION = 105;
 	private static final int ACCEPT_TIMEOUT = 2000;		// milliseconds
 
 	private static final int MAX_OVERFLOW_FILES = 32;
@@ -81,6 +93,11 @@ public class RemoteFileManager implements Runnable
 	private static final int Command_FileWrite = 25;
 	private static final int Command_FileWriteCompressed = 26;
 	private static final int Command_FileWriteHandshake = 27;
+	private static final int Command_FileReadCompressed = 28;
+	private static final int Command_FileWriteNull = 29;
+	private static final int Command_QueryStorage = 30;
+	private static final int Command_SetMTime = 31;
+	private static final int Command_FileWriteCompressedHandshake = 32;
 
 	private String externalPackageDir;
 	private String internalPackageDir;
@@ -106,9 +123,18 @@ public class RemoteFileManager implements Runnable
 
 	private boolean bIsShipping = false;
 	private boolean bPublicLogs = false;
+	private int ClientVersion = 100;
 
 	private HashMap<String, String> replacements;
 	private String LastBaseDir = "";
+
+	private static final int FILE_BUFFERSIZE = 65536 * 16;
+	private static final int READ_BUFFERSIZE = 65536;
+	private static final long BUFFER_IDLE_RELEASE_MS = 5L * 60 * 1000;
+	private byte[] TransferBuffer = null;
+	private byte[] DecompBuffer = null;
+	private byte[] ReadBuffer = null;
+	private long LastBufferUseMs = 0;
 
 	private boolean bLocalConnection;
 	private int serverPort;
@@ -121,7 +147,7 @@ public class RemoteFileManager implements Runnable
 	private long dataRemaining;
 	private boolean ioException;
 
-	public RemoteFileManager(boolean bLocal, int port, String internal, String external, String storage, String obbdir, String PackageName,
+	public RemoteFileManager(boolean bLocal, int port, String internal, String external, String storage, String obbdir, String intcache, String extcache, String PackageName,
 							 int VersionCode, String ProjectName, String EngineVersion, boolean IsShipping, boolean PublicLogs)
 	{
 		TAG = bLocal ? "UEFS" : "UEFSW";
@@ -163,6 +189,14 @@ public class RemoteFileManager implements Runnable
 		replacements.put("^ext/", externalPackageDir);
 		replacements.put("^int/", internalPackageDir);
 		replacements.put("^storage/", externalStorageDir);
+		if (intcache != null)
+		{
+			replacements.put("^intcache/", intcache + "/");
+		}
+		if (extcache != null)
+		{
+			replacements.put("^extcache/", extcache + "/");
+		}
 
 		replacements.put("^packagename", packageName);
 		replacements.put("^version", versionString);
@@ -189,7 +223,87 @@ public class RemoteFileManager implements Runnable
 		replacements.put("^logfile", logfile);
 		replacements.put("^ip", ipAddress);
 
-		LastBaseDir = "";
+		// Advertise decompression capability for cmd 26 push. "Z" = GZIP (always available via
+		// java.util.zip); "B" = Brotli, conditional on the org.brotli.dec artifact being on the
+		// runtime classpath. Without this gate, a client connected to a Brotli-less build would
+		// see "ZB" in ^compression, request Brotli, and get IOException at decompress time —
+		// the client treats that as a push failure rather than falling back to GZIP.
+		String CompressionCaps = IsBrotliAvailable() ? "ZB" : "Z";
+		replacements.put("^compression", CompressionCaps);
+
+		LastBaseDir = replacements.get("^ext/");
+
+		// Create .nomedia files to prevent media scanner from indexing app data dirs.
+		TryCreateNomedia(Paths.get(external).getParent());
+		TryCreateNomedia(Paths.get(internal));
+		TryCreateNomedia(Paths.get(obbdir));
+	}
+
+	private static void TryCreateNomedia(Path Dir)
+	{
+		try
+		{
+			Path NoMediaFile = Dir.resolve(".nomedia");
+			if (!Files.exists(NoMediaFile))
+			{
+				Files.createDirectories(Dir);
+				Files.createFile(NoMediaFile);
+			}
+		}
+		catch (Exception E)
+		{
+			// Non-fatal: media scanner may still index, but app functions correctly.
+		}
+	}
+
+	private byte[] GetTransferBuffer()
+	{
+		if (TransferBuffer == null)
+		{
+			TransferBuffer = new byte[FILE_BUFFERSIZE + 3];
+		}
+		LastBufferUseMs = 0;
+		return TransferBuffer;
+	}
+
+	private byte[] GetDecompBuffer()
+	{
+		if (DecompBuffer == null)
+		{
+			DecompBuffer = new byte[FILE_BUFFERSIZE];
+		}
+		LastBufferUseMs = 0;
+		return DecompBuffer;
+	}
+
+	private byte[] GetReadBuffer()
+	{
+		if (ReadBuffer == null)
+		{
+			ReadBuffer = new byte[READ_BUFFERSIZE];
+		}
+		LastBufferUseMs = 0;
+		return ReadBuffer;
+	}
+
+	private void ReturnBuffers()
+	{
+		if (TransferBuffer != null || DecompBuffer != null || ReadBuffer != null)
+		{
+			LastBufferUseMs = System.currentTimeMillis();
+		}
+	}
+
+	private void TryReleaseBuffersIfIdle()
+	{
+		if (LastBufferUseMs != 0 && System.currentTimeMillis() - LastBufferUseMs > BUFFER_IDLE_RELEASE_MS)
+		{
+			TransferBuffer = null;
+			DecompBuffer = null;
+			ReadBuffer = null;
+			LastBufferUseMs = 0;
+			Log.d(TAG, "Released transfer buffers after 5 min idle");
+		}
 	}
 
 	String getIPAddress(boolean getIPv6)
@@ -302,9 +416,45 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (Exception e)
 		{
+			Log.d(TAG, "SendResponse failed: " + e.toString());
 			ioException = true;
 		}
 	}
+
+	// Whitelist check: returns true iff `resolvedPath` is inside one of the directory
+	// substitutions registered in `replacements` (^ext/, ^int/, ^obb/, etc.).
+	//
+	// N1 note (intentionally not enforced everywhere): isAllowedPath is called by
+	// CommandDirCreate / CommandDirDelete / CommandDirDeleteRecurse / CommandFileDelete /
+	// CommandFileCopy / CommandFileMove / CommandSetMTime / CommandDirList / CommandDirListFlat —
+	// i.e. mutating and listing ops. It is deliberately NOT called by FileRead / FileWrite /
+	// FileWriteHandshake / FileWriteCompressed / FileWriteCompressedHandshake / FileReadCompressed /
+	// QueryStorage. Rationale: the host needs to be able to read arbitrary paths the app UID
+	// can reach (e.g. /proc/* for hardware probing, /sdcard/Download/* for content drops) and
+	// the existing Unix permission model (app sandbox) already constrains what the server
+	// process can touch. For privileged/system-signed apps this means an authenticated client
+	// effectively gets the app UID's full filesystem reach on read/write paths — by design.
+	// Tighten here only if the threat model changes (e.g. multi-tenant clients on the same port).
+	boolean isAllowedPath(String resolvedPath)
+	{
+		String normalized = resolvedPath.endsWith("/") ? resolvedPath : resolvedPath + "/";
+		for (Map.Entry<String, String> entry : replacements.entrySet())
+		{
+			String value = entry.getValue();
+			if (value.endsWith("/") && normalized.startsWith(value))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Sentinel returned by FixupPath when path-traversal normalization escapes the allowed base
+	// directory. Must NOT be a prefix of any value in `replacements`, so isAllowedPath() returns
+	// false for it; must NOT be a real on-device path, so Files.* operations fail harmlessly.
+	// "/dev/null/" is a kernel file (not a directory), so subdirectory operations under it always
+	// fail with NotDirectoryException / ENOTDIR.
+	static final String PATH_TRAVERSAL_REJECTED = "/dev/null/REJECTED_PATH_TRAVERSAL";
 
 	String FixupPath(String path)
 	{
@@ -313,8 +463,26 @@ public class RemoteFileManager implements Runnable
 			String key = entry.getKey();
 			String value = entry.getValue();
 
-			if (path.startsWith(key)) {
-				return entry.getValue() + path.substring(key.length());
+			if (path.startsWith(key))
+			{
+				String resolved = value + path.substring(key.length());
+				String normalized = Paths.get(resolved).normalize().toString();
+				// Reject if normalization escapes the allowed base directory.
+				if (!normalized.startsWith(value.endsWith("/") ? value : value + "/") && !normalized.equals(value.endsWith("/") ? value.substring(0, value.length() - 1) : value))
+				{
+					// SECURITY: previously returned `value` (the base directory itself) as a
+					// "safe fallback". That was actively unsafe — `value` IS in the whitelist, so
+					// a subsequent CommandDirDeleteRecurse or CommandFileDelete on this fallback
+					// would PASS isAllowedPath() and wipe the entire allowed subtree. The fix
+					// returns a sentinel that is guaranteed NOT whitelisted (no whitelist entry
+					// can be a prefix of "/dev/null/...") and not a real on-device path, so any
+					// downstream Files.* call fails cleanly without touching real data.
+					// Upgraded from Log.d to Log.w because this is a security-relevant rejection
+					// that operators may want to alert on, not a routine debug event.
+					Log.w(TAG, "FixupPath: path traversal rejected: " + path + " -> " + normalized);
+					return PATH_TRAVERSAL_REJECTED;
+				}
+				return normalized;
 			}
 		}
 		return path;
@@ -364,7 +532,7 @@ public class RemoteFileManager implements Runnable
 				AppendResponse(entry.getKey() + "\t" + entry.getValue() + "\n");
 			}
 			AppendResponse("^^/\t" + LastBaseDir + "\n");
-			SendResponse(response);
+			SendResponse(response.toString());
 			return;
 		}
 		String request = params;
@@ -385,16 +553,16 @@ public class RemoteFileManager implements Runnable
 		SendResponse(Files.isDirectory(path) ? "true" : "false");
 	}
 
-	public String response;
+	public StringBuilder response = new StringBuilder();
 
 	public void ClearResponse()
 	{
-		response = "";
+		response = new StringBuilder();
 	}
 
 	public void AppendResponse(String data)
 	{
-		response += data;
+		response.append(data);
 	}
 
 	public void CommandDirList(String params)
@@ -402,7 +570,11 @@ public class RemoteFileManager implements Runnable
 		boolean recurse = false;
 		boolean filesize = false;
 		boolean attribs = false;
+		boolean timestamp = false;
 		ClearResponse();
+
+		final int[] entryCount = {0};
+		final int MAX_ENTRIES = 100000;
 
 		int optionsIndex = params.indexOf(":");
 		if (optionsIndex > 0)
@@ -422,6 +594,10 @@ public class RemoteFileManager implements Runnable
 			{
 				attribs = true;
 			}
+			if (options.contains("T"))
+			{
+				timestamp = true;
+			}
 		}
 
 		if (!params.endsWith("/"))
@@ -429,11 +605,17 @@ public class RemoteFileManager implements Runnable
 			params += "/";
 		}
 		Path path = Paths.get(FixupPath(params));
+		if (!isAllowedPath(path.toString()))
+		{
+			SendResponse("false access denied: " + path);
+			return;
+		}
 		final String pathstring = path.toString();
 		final int pathlen = path.toString().length() + 1;
 		final boolean bRecursive = recurse;
 		final boolean bFilesize = filesize;
 		final boolean bAttributes = attribs;
+		final boolean bTimestamp = timestamp;
 
 		if (!Files.isDirectory(path))
 		{
@@ -477,7 +659,24 @@ public class RemoteFileManager implements Runnable
 							size = "0 ";
 						}
 					}
-					AppendResponse("d " + attrib + size + dir.toString().substring(pathlen) + "\n");
+					if (entryCount[0] >= MAX_ENTRIES)
+					{
+						return FileVisitResult.TERMINATE;
+					}
+					entryCount[0]++;
+					String mtime = "";
+					if (bTimestamp)
+					{
+						try
+						{
+							mtime = attrs.lastModifiedTime().toMillis() + " ";
+						}
+						catch (Exception e)
+						{
+							mtime = "0 ";
+						}
+					}
+					AppendResponse("d " + attrib + size + mtime + dir.toString().substring(pathlen) + "\n");
 					return bRecursive ? FileVisitResult.CONTINUE : FileVisitResult.SKIP_SUBTREE;
 				}
 
@@ -512,7 +711,24 @@ public class RemoteFileManager implements Runnable
 						}
 					}
 
-					AppendResponse( "f " + attrib + size + file.toString().substring(pathlen) + "\n");
+					if (entryCount[0] >= MAX_ENTRIES)
+					{
+						return FileVisitResult.TERMINATE;
+					}
+					entryCount[0]++;
+					String mtime = "";
+					if (bTimestamp)
+					{
+						try
+						{
+							mtime = attrs.lastModifiedTime().toMillis() + " ";
+						}
+						catch (Exception e)
+						{
+							mtime = "0 ";
+						}
+					}
+					AppendResponse("f " + attrib + size + mtime + file.toString().substring(pathlen) + "\n");
 					return FileVisitResult.CONTINUE;
 				}
 
@@ -529,16 +745,27 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
+			Log.d(TAG, "DirList failed: " + e.toString());
+			SendSize(-1);
+			return;
 		}
 		catch (Exception e)
 		{
+			Log.d(TAG, "DirList failed: " + e.toString());
+			SendSize(-1);
+			return;
 		}
-		SendResponse(response);
+		SendResponse(response.toString());
 	}
 
 	private ArrayList<Path> directories;
-	private void VisitDirectories(Path baseDir)
+	private void VisitDirectories(Path baseDir, int depth, boolean bTimestamp)
 	{
+		if (depth > 50)
+		{
+			Log.d(TAG, "VisitDirectories: depth limit reached at " + baseDir.toString());
+			return;
+		}
 		AppendResponse(baseDir.toString() + ":\n");
 
 		directories = new ArrayList<Path>();
@@ -557,7 +784,19 @@ public class RemoteFileManager implements Runnable
 
 				@Override
 				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-					AppendResponse( file.getFileName() + "\n");
+					String Mtime = "";
+					if (bTimestamp)
+					{
+						try
+						{
+							Mtime = attrs.lastModifiedTime().toMillis() + " ";
+						}
+						catch (Exception e)
+						{
+							Mtime = "0 ";
+						}
+					}
+					AppendResponse(Mtime + file.getFileName() + "\n");
 					return FileVisitResult.CONTINUE;
 				}
 
@@ -574,21 +813,37 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
+			Log.d(TAG, "VisitDirectories IO error: " + e.toString());
 		}
 		catch (Exception e)
 		{
+			Log.d(TAG, "VisitDirectories error: " + e.toString());
 		}
 
 		for (Path dir : directories)
 		{
-			VisitDirectories(dir);
+			VisitDirectories(dir, depth + 1, bTimestamp);
 		}
 	}
 
 	public void CommandDirListFlat(String params)
 	{
 		boolean recurse = true;
+		boolean timestamp = false;
 		ClearResponse();
+
+		int optionsIndex = params.indexOf(":");
+		if (optionsIndex > 0)
+		{
+			String options = params.substring(0, optionsIndex);
+			params = params.substring(optionsIndex + 1);
+			if (options.contains("T"))
+			{
+				timestamp = true;
+			}
+		}
+
+		final boolean bTimestamp = timestamp;
 
 		if (!params.endsWith("/"))
 		{
@@ -596,13 +851,18 @@ public class RemoteFileManager implements Runnable
 		}
 
 		Path path = Paths.get(FixupPath(params));
+		if (!isAllowedPath(path.toString()))
+		{
+			SendResponse("false access denied: " + path);
+			return;
+		}
 		if (!Files.isDirectory(path))
 		{
 			SendResponse("");
 			return;
 		}
-		VisitDirectories(path);
-		SendResponse(response);
+		VisitDirectories(path, 0, bTimestamp);
+		SendResponse(response.toString());
 	}
 
 	private boolean DirCreateRecursive(String params)
@@ -663,7 +923,7 @@ public class RemoteFileManager implements Runnable
 	public void CommandDirCreateRecursive(String params)
 	{
 		if (!DirCreateRecursive(FixupPath(params))) {
-			SendResponse("false");
+			SendResponse("false\0mkdir failed: could not create directory tree");
 			return;
 		}
 		SendResponse("true");
@@ -672,6 +932,11 @@ public class RemoteFileManager implements Runnable
 	public void CommandDirCreate(String params)
 	{
 		Path path = Paths.get(FixupPath(params));
+		if (!isAllowedPath(path.toString()))
+		{
+			SendResponse("false access denied: " + path);
+			return;
+		}
 
 		try
 		{
@@ -689,7 +954,8 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			Log.d(TAG, "DirCreate failed (" + e.getClass().getSimpleName() + "): " + e.getMessage());
+			SendResponse("false\0mkdir failed: " + e.getMessage());
 			return;
 		}
 		SendResponse("true");
@@ -698,10 +964,15 @@ public class RemoteFileManager implements Runnable
 	public void CommandDirDelete(String params)
 	{
 		Path path = Paths.get(FixupPath(params));
+		if (!isAllowedPath(path.toString()))
+		{
+			SendResponse("false\0access denied: " + path);
+			return;
+		}
 
 		if (!Files.isDirectory(path))
 		{
-			SendResponse("false");
+			SendResponse("false\0directory not found: " + path);
 			return;
 		}
 
@@ -711,7 +982,7 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			SendResponse("false\0rmdir failed: " + e.getMessage());
 			return;
 		}
 		SendResponse("true");
@@ -720,10 +991,15 @@ public class RemoteFileManager implements Runnable
 	public void CommandDirDeleteRecurse(String params)
 	{
 		Path path = Paths.get(FixupPath(params));
+		if (!isAllowedPath(path.toString()))
+		{
+			SendResponse("false\0access denied: " + path);
+			return;
+		}
 
 		if (!Files.isDirectory(path))
 		{
-			SendResponse("false");
+			SendResponse("false\0directory not found: " + path);
 			return;
 		}
 
@@ -747,7 +1023,7 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			SendResponse("false\0rmdir -r failed: " + e.getMessage());
 			return;
 		}
 
@@ -766,9 +1042,16 @@ public class RemoteFileManager implements Runnable
 		Path path = Paths.get(FixupPath(params));
 //Log.d(TAG, "FileDelete: " + path.toString());
 
+		if (!isAllowedPath(path.toString()))
+		{
+			Log.w(TAG, "FileDelete access denied: " + path.toString());
+			SendResponse("false\0access denied: path outside allowed directories");
+			return;
+		}
+
 		if (!Files.exists(path) || Files.isDirectory(path))
 		{
-			SendResponse("false");
+			SendResponse("false\0file not found: " + path);
 			return;
 		}
 
@@ -778,7 +1061,7 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			SendResponse("false\0delete failed: " + e.getMessage());
 			return;
 		}
 		SendResponse("true");
@@ -789,18 +1072,27 @@ public class RemoteFileManager implements Runnable
 		Path sourcePath = Paths.get(FixupPath(source));
 		Path destPath = Paths.get(FixupPath(dest));
 
+		if (!isAllowedPath(sourcePath.toString()) || !isAllowedPath(destPath.toString()))
+		{
+			Log.w(TAG, "FileCopy access denied: " + sourcePath + " -> " + destPath);
+			SendResponse("false\0access denied: path outside allowed directories");
+			return;
+		}
+
 		try
 		{
 			Files.copy(sourcePath, destPath, StandardCopyOption.REPLACE_EXISTING);
 		}
 		catch (FileAlreadyExistsException e)
 		{
-			SendResponse("false");
+			Log.d(TAG, "FileCopy failed (FileAlreadyExists): " + e.getMessage());
+			SendResponse("false\0copy failed (already exists): " + e.getMessage());
 			return;
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			Log.d(TAG, "FileCopy failed (" + e.getClass().getSimpleName() + "): " + e.getMessage());
+			SendResponse("false\0copy failed: " + e.getMessage());
 			return;
 		}
 
@@ -812,13 +1104,21 @@ public class RemoteFileManager implements Runnable
 		Path sourcePath = Paths.get(FixupPath(source));
 		Path destPath = Paths.get(FixupPath(dest));
 
+		if (!isAllowedPath(sourcePath.toString()) || !isAllowedPath(destPath.toString()))
+		{
+			Log.w(TAG, "FileMove access denied: " + sourcePath + " -> " + destPath);
+			SendResponse("false\0access denied: path outside allowed directories");
+			return;
+		}
+
 		try
 		{
 			Files.move(sourcePath, destPath, StandardCopyOption.REPLACE_EXISTING);
 		}
 		catch (IOException e)
 		{
-			SendResponse("false");
+			Log.d(TAG, "FileMove failed (" + e.getClass().getSimpleName() + "): " + e.getMessage());
+			SendResponse("false\0move failed: " + e.getMessage());
 			return;
 		}
 
@@ -853,11 +1153,19 @@ public class RemoteFileManager implements Runnable
 		if (Files.isDirectory(path))
 		{
 			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("is a directory: " + path);
+			}
 			return;
 		}
 		if (!Files.exists(path))
 		{
 			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("file not found: " + path);
+			}
 			return;
 		}
 
@@ -879,34 +1187,95 @@ public class RemoteFileManager implements Runnable
 				catch (IOException ie)
 				{
 					SendSize(-1);
+					if (ClientVersion >= 102)
+					{
+						SendResponse("read failed: " + ie.getMessage());
+					}
 					return;
 				}
-				SendResponse(response);
+				byte[] ProcBytes = response.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+				if (ClientVersion >= 104)
+				{
+					SendSize(ProcBytes.length);
+					SendSize(0L);                 // mtime sentinel: /proc files have no useful mtime
+					try
+					{
+						outputStream.write(ProcBytes);
+						outputStream.flush();
+					}
+					catch (IOException ie)
+					{
+						ioException = true;
+					}
+				}
+				else
+				{
+					SendResponse(response.toString());
+				}
 				return;
 			}
 
-			SendSize(filesize);
-
-			int bufferSize = 65536;
-			byte[] buffer = new byte[bufferSize];
-
-			InputStream reader = Files.newInputStream(path);
-			while (filesize > 0)
+			// H1 fix: open the input stream BEFORE sending the size/mtime header. If the open
+			// throws (race with delete, permission flip, ENFILE), we can send size=-1 + an error
+			// string and keep the connection in sync instead of leaving the client hanging on
+			// bytes that will never arrive.
+			InputStream reader;
+			try
 			{
-				int chunk = filesize < bufferSize ? (int)filesize : bufferSize;
-				int readBytes = reader.read(buffer, 0, chunk);
-				if (readBytes > 0)
-				{
-					outputStream.write(buffer, 0, readBytes);
-					filesize -= readBytes;
-				}
+				reader = Files.newInputStream(path);
 			}
-			outputStream.flush();
-			reader.close();
+			catch (IOException openEx)
+			{
+				SendSize(-1);
+				if (ClientVersion >= 102)
+				{
+					SendResponse("read failed: " + openEx.getMessage());
+				}
+				return;
+			}
+
+			// H2 fix: try-with-resources guarantees the stream is closed on every exit path
+			// (write failure, EOF, exception); the previous explicit reader.close() at the end
+			// was skipped if outputStream.write threw mid-loop.
+			try (InputStream r = reader)
+			{
+				SendSize(filesize);
+				if (ClientVersion >= 104)
+				{
+					long MTimeMs = 0L;
+					try
+					{
+						MTimeMs = Files.getLastModifiedTime(path).toMillis();
+					}
+					catch (IOException ie)
+					{
+						// leave MTimeMs == 0 (sentinel: unknown)
+					}
+					SendSize(MTimeMs);
+				}
+
+				byte[] buffer = GetReadBuffer();
+				while (filesize > 0)
+				{
+					int chunk = filesize < READ_BUFFERSIZE ? (int)filesize : READ_BUFFERSIZE;
+					int readBytes = r.read(buffer, 0, chunk);
+					if (readBytes == -1)
+					{
+						Log.d(TAG, "FileRead: unexpected EOF with " + filesize + " bytes remaining in " + path.toString());
+						break;
+					}
+					if (readBytes > 0)
+					{
+						outputStream.write(buffer, 0, readBytes);
+						filesize -= readBytes;
+					}
+				}
+				outputStream.flush();
+			}
 		}
 		catch (IOException e)
 		{
-
+			Log.d(TAG, "FileRead IO error on " + path.toString() + ": " + e.toString());
 		}
 	}
 
@@ -914,7 +1283,16 @@ public class RemoteFileManager implements Runnable
 	{
 		try
 		{
-			inputStream.skip(size);
+			long remaining = size;
+			while (remaining > 0)
+			{
+				long skipped = inputStream.skip(remaining);
+				if (skipped <= 0)
+				{
+					break;
+				}
+				remaining -= skipped;
+			}
 			dataRemaining -= size;
 		}
 		catch (Exception e)
@@ -932,24 +1310,29 @@ public class RemoteFileManager implements Runnable
 
 		while (true)
 		{
-			try (OutputStream writer = Files.newOutputStream(path))
+			try (FileChannel writer = FileChannel.open(path, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))
 			{
-				int bufferSize = 65536 * 16;
-				byte[] buffer = new byte[bufferSize];
+				byte[] buffer = GetTransferBuffer();
 
 				while (filesize > 0)
 				{
-					int chunk = filesize < bufferSize ? (int)filesize : bufferSize;
+					int chunk = filesize < FILE_BUFFERSIZE ? (int)filesize : FILE_BUFFERSIZE;
 					int readBytes = inputStream.read(buffer, 0, chunk);
 					if (readBytes == -1)
 					{
 						writer.close();
+						Log.d(TAG, "FileWrite premature EOF for " + path.toString());
+						SendSize(-1);
+						if (ClientVersion >= 102)
+						{
+							SendResponse("write failed: premature EOF");
+						}
 						ioException = true;
 						return;
 					}
 					if (readBytes > 0)
 					{
-						writer.write(buffer, 0, readBytes);
+						writer.write(ByteBuffer.wrap(buffer, 0, readBytes));
 						filesize -= readBytes;
 						dataRemaining -= readBytes;
 					}
@@ -961,22 +1344,151 @@ public class RemoteFileManager implements Runnable
 				int lastIndex = path.getNameCount();
 				if (!DirCreateRecursive(path.subpath(0, lastIndex - 1).toString()))
 				{
+					Log.d(TAG, "FileWrite failed: could not create parent directory for " + path.toString());
+					SendSize(-1);
+					if (ClientVersion >= 102)
+					{
+						SendResponse("write failed: could not create parent directory");
+					}
 					IgnoreData(dataRemaining);
-					//Log.d(TAG, "FileWrite failed (NoSuchFileException): " + path.toString(), fe);
-//					SendResponse("false");
 					return;
 				}
 			}
 			catch (Exception e)
 			{
+				Log.d(TAG, "FileWrite failed: " + path.toString() + ": " + e.toString());
+				SendSize(-1);
+				if (ClientVersion >= 102)
+				{
+					SendResponse("write failed: " + e.getMessage());
+				}
 				IgnoreData(dataRemaining);
-				Log.d(TAG, "FileWrite failed: " + path.toString(), e);
-//				SendResponse("false");
 				return;
 			}
 		}
 
-//		SendResponse("true");
+		SendSize(0);
+	}
+
+	// Receives file data and discards it without writing — used for pure transfer speed tests.
+	public void CommandFileWriteNull(String params)
+	{
+		byte[] Buffer = GetTransferBuffer();
+		long Remaining = dataRemaining;
+		try
+		{
+			while (Remaining > 0)
+			{
+				int Chunk = (int)Math.min(Remaining, FILE_BUFFERSIZE);
+				int ReadBytes = inputStream.read(Buffer, 0, Chunk);
+				if (ReadBytes == -1)
+				{
+					SendSize(-1);
+					if (ClientVersion >= 102)
+					{
+						SendResponse("null write failed: premature EOF");
+					}
+					ioException = true;
+					return;
+				}
+				if (ReadBytes > 0)
+				{
+					Remaining -= ReadBytes;
+					dataRemaining -= ReadBytes;
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("null write failed: " + e.getMessage());
+			}
+			return;
+		}
+		SendSize(0);
+	}
+
+	private void CommandQueryStorage(String params)
+	{
+		String ResolvedPath = FixupPathLastDir(params, true);
+		try
+		{
+			java.io.File Dir = new java.io.File(ResolvedPath);
+			while (Dir != null && !Dir.exists())
+			{
+				Dir = Dir.getParentFile();
+			}
+			if (Dir == null)
+			{
+				SendSize(-1);
+				return;
+			}
+			android.os.StatFs Stats = new android.os.StatFs(Dir.getAbsolutePath());
+			SendSize(Stats.getAvailableBytes());
+			SendSize(Stats.getTotalBytes());
+		}
+		catch (Exception e)
+		{
+			Log.d(TAG, "QueryStorage failed: " + e.toString());
+			SendSize(-1);
+		}
+	}
+
+	// v104+. Sets the last-modified time on a file. Used for future push-side mtime preserve;
+	// not invoked by current host code.
+	// Wire: dispatcher reads 8 bytes of mtime_ms then calls handler with (timestampBytes, params).
+	public void CommandSetMTime(byte[] mtimeBytes, String params)
+	{
+		Path path = Paths.get(FixupPathLastDir(params, false));
+
+		if (!isAllowedPath(path.toString()))
+		{
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("setmtime: access denied");
+			}
+			return;
+		}
+
+		// Decode int64 LE
+		long MTimeMs = ByteBuffer.wrap(mtimeBytes).order(ByteOrder.LITTLE_ENDIAN).getLong();
+
+		if (MTimeMs <= 0L)
+		{
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("setmtime: invalid mtime");
+			}
+			return;
+		}
+
+		if (!Files.exists(path))
+		{
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("setmtime: file not found");
+			}
+			return;
+		}
+
+		try
+		{
+			Files.setLastModifiedTime(path, java.nio.file.attribute.FileTime.fromMillis(MTimeMs));
+			SendSize(0);
+		}
+		catch (Exception e)
+		{
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("setmtime: " + e.getMessage());
+			}
+		}
 	}
 
 	public void CommandFileWriteHandshake(byte[] timestamp, String params)
@@ -1005,8 +1517,7 @@ public class RemoteFileManager implements Runnable
 			}
 		}
 
-		int bufferSize = 65536 * 16;
-		byte[] buffer = new byte[bufferSize];
+		byte[] buffer = GetTransferBuffer();
 
 		// check for inprogress file to resume
 		Path inprogressDataPath = Paths.get(fixedFilename+"_inprogress_.data");
@@ -1019,7 +1530,7 @@ public class RemoteFileManager implements Runnable
 			// validate timestamp to confirm attempting to resume same file
 			int readBytes = reader.read(buffer, 0, 8);
 
-			if (readBytes != 8 || buffer[0] != timestamp[0] || buffer[1] != timestamp[1] && buffer[2] != timestamp[2] || buffer[3] != timestamp[3] ||
+			if (readBytes != 8 || buffer[0] != timestamp[0] || buffer[1] != timestamp[1] || buffer[2] != timestamp[2] || buffer[3] != timestamp[3] ||
 				buffer[4] != timestamp[4] || buffer[5] != timestamp[5] || buffer[6] != timestamp[6] || buffer[7] != timestamp[7])
 			{
 				currentSize = 0;
@@ -1049,57 +1560,62 @@ public class RemoteFileManager implements Runnable
 		dataRemaining = filesize - currentSize;
 		SendSize(currentSize);
 
-		OutputStream writer = null;
+		FileChannel writer = null;
+		boolean Success = false;
 		try
 		{
 			if (currentSize == 0)
 			{
-				writer = Files.newOutputStream(inprogressDataPath);
+				writer = FileChannel.open(inprogressDataPath, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 			}
 			else
 			{
-				writer = Files.newOutputStream(inprogressDataPath, StandardOpenOption.APPEND);
+				writer = FileChannel.open(inprogressDataPath, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
 			}
-			
+
 			while (dataRemaining > 0)
 			{
-				int chunk = dataRemaining < bufferSize ? (int)dataRemaining : bufferSize;
+				int chunk = dataRemaining < FILE_BUFFERSIZE ? (int)dataRemaining : FILE_BUFFERSIZE;
 				int readBytes = inputStream.read(buffer, 0, chunk);
 				if (readBytes == -1)
 				{
-					writer.close();
 					ioException = true;
 					SendResponse("false");
 					return;
 				}
 				if (readBytes > 0)
 				{
-					writer.write(buffer, 0, readBytes);
+					writer.write(ByteBuffer.wrap(buffer, 0, readBytes));
 					dataRemaining -= readBytes;
 				}
 			}
-			writer.close();
+			Success = true;
 		}
 		catch (Exception e)
 		{
-			// clean up so start over next time
+			IgnoreData(dataRemaining);
+			Log.d(TAG, "FileWriteHandshake failed: " + path.toString(), e);
+			SendResponse("false");
+			return;
+		}
+		finally
+		{
+			// always close writer and clean up inprogress files on any failure path
 			try
 			{
 				if (writer != null)
 				{
 					writer.close();
 				}
-				Files.delete(inprogressTimePath);
-				Files.delete(inprogressDataPath);
+				if (!Success)
+				{
+					Files.delete(inprogressTimePath);
+					Files.delete(inprogressDataPath);
+				}
 			}
 			catch (Exception e2)
 			{
 			}
-
-			IgnoreData(dataRemaining);
-			Log.d(TAG, "FileWriteHandshake failed: " + path.toString(), e);
-			SendResponse("false");
-			return;
 		}
 
 		// finalize file (delete timestamp and move in progress data to correct filename)
@@ -1125,10 +1641,9 @@ public class RemoteFileManager implements Runnable
 		boolean bUSB = TAG == "UEFS";
 		dataRemaining = 0;
 
-		int bufferSize = 1048576;
-		byte[] buffer = new byte[bufferSize + 3];
+		byte[] buffer = GetTransferBuffer();
 
-		int handle = nativeCreateFile(path.toString(), bufferSize, bUSB);
+		int handle = nativeCreateFile(path.toString(), FILE_BUFFERSIZE, bUSB);
 		if (handle == -1)
 		{
 			return;
@@ -1195,7 +1710,13 @@ public class RemoteFileManager implements Runnable
 		}
 		catch (Exception e)
 		{
-			//IgnoreData(dataRemaining);
+			Log.d(TAG, "FileWriteCompressedOodle failed: " + e.toString());
+			// Desync guard: dataRemaining was set to 0 at entry (chunked protocol), so the
+			// IgnoreData call below would drain zero bytes. If the exception fired mid-chunk
+			// (native write/decompress, or any inputStream.read past the explicit -1 guards),
+			// there are unread chunk bytes on the wire that the next command read would
+			// misinterpret. Close the connection to keep the dispatcher in sync.
+			ioException = true;
 			//SendResponse("false");
 			return;
 		}
@@ -1218,9 +1739,9 @@ public class RemoteFileManager implements Runnable
 		long filesize = dataRemaining;
 		dataRemaining = 0;
 
-		int bufferSize = 1048576;
-		byte[] buffer = new byte[bufferSize];
-		byte[] decompbuffer = new byte[bufferSize];
+		byte[] buffer = GetTransferBuffer();
+		byte[] decompbuffer = GetDecompBuffer();
+		byte[] decompBuf2 = new byte[FILE_BUFFERSIZE];
 
 		while (true)
 		{
@@ -1228,9 +1749,18 @@ public class RemoteFileManager implements Runnable
 			{
 				byte[] header = new byte[3];
 
-				OutputStream writer = Files.newOutputStream(path);
+				AsynchronousFileChannel writer = AsynchronousFileChannel.open(path, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+				Future<Integer> writeFuture = null;
+				byte[] curDecomp = decompbuffer;
+				long fileOffset = 0;
 				while (filesize > 0)
 				{
+					// Wait for previous async write before reusing the decomp buffer
+					if (writeFuture != null)
+					{
+						writeFuture.get();
+						writeFuture = null;
+					}
 					int readBytes;
 					int headerOffset = 0;
 					int headerBytes = 3;
@@ -1268,12 +1798,13 @@ public class RemoteFileManager implements Runnable
 							offset += readBytes;
 							remaining -= readBytes;
 						}
-						writer.write(buffer, 0, offset);
+						writer.write(ByteBuffer.wrap(buffer, 0, offset), fileOffset).get();
+						fileOffset += offset;
 						continue;
 					}
 
-					// decompress chunk
-					if (CompressType == 'Z')
+					// decompress chunk -- 'Z' = GZIP, 'B' = Brotli (API 31+)
+					if (CompressType == 'Z' || CompressType == 'B')
 					{
 						while (remaining > 0)
 						{
@@ -1291,16 +1822,28 @@ public class RemoteFileManager implements Runnable
 						ByteArrayInputStream byteArrayStream = new ByteArrayInputStream(buffer, 0, chunk);
 						try
 						{
-							GZIPInputStream gzipStream = new GZIPInputStream(byteArrayStream);
-							while ((readBytes = gzipStream.read(decompbuffer)) != -1)
+							InputStream decompStream = (CompressType == 'B')
+								? CreateBrotliInputStream(byteArrayStream)
+								: new GZIPInputStream(byteArrayStream);
+							int totalDecomp = 0;
+							while (totalDecomp < curDecomp.length)
 							{
-								writer.write(decompbuffer, 0, readBytes);
-								filesize -= readBytes;
+								readBytes = decompStream.read(curDecomp, totalDecomp, curDecomp.length - totalDecomp);
+								if (readBytes == -1)
+								{
+									break;
+								}
+								totalDecomp += readBytes;
 							}
-							gzipStream.close();
+							decompStream.close();
+							filesize -= totalDecomp;
+							writeFuture = writer.write(ByteBuffer.wrap(curDecomp, 0, totalDecomp), fileOffset);
+							fileOffset += totalDecomp;
+							curDecomp = (curDecomp == decompbuffer) ? decompBuf2 : decompbuffer;
 						}
 						catch (IOException e)
 						{
+							Log.d(TAG, "Decompression failed (" + CompressType + "): " + e.toString());
 							writer.close();
 							ioException = true;
 							return;
@@ -1314,6 +1857,10 @@ public class RemoteFileManager implements Runnable
 						return;
 					}
 				}
+				if (writeFuture != null)
+				{
+					writeFuture.get();
+				}
 				writer.close();
 				break;
 			}
@@ -1322,20 +1869,500 @@ public class RemoteFileManager implements Runnable
 				int lastIndex = path.getNameCount();
 				if (!DirCreateRecursive(path.subpath(0, lastIndex - 1).toString()))
 				{
-					IgnoreData(dataRemaining);
-					//SendResponse("false");
+				// Can't drain — chunks not yet read; close connection to avoid desync
+					ioException = true;
 					return;
 				}
 			}
 			catch (Exception e)
 			{
-				//IgnoreData(dataRemaining);
-				//SendResponse("false");
+				Log.d(TAG, "FileWriteCompressed failed: " + e.toString());
+				// Send the error detail first so the client can read it (and detect ENOSPC) before
+				// the socket closes.
+				SendResponse("write failed: " + e.getMessage());
+				// Desync guard: CommandFileWriteCompressed sets dataRemaining=0 at entry because
+				// the chunked protocol manages its own byte counter. If the exception occurred
+				// mid-chunk (e.g. writer.write or writeFuture.get throwing on ENOSPC, or a runtime
+				// exception during decompress), there are unread chunk bytes still on the wire that
+				// the next command read would misinterpret as a command header. We can't safely
+				// drain — we don't know how many chunks the client already pushed — so close the
+				// connection. The previous code's "All chunks already read" comment was only true
+				// when the exception fired on the FINAL writer.close() / future.get(), which is
+				// not the only path that reaches here.
+				ioException = true;
 				return;
 			}
 		}
 
-		//SendResponse("true");
+		SendResponse("true");
+	}
+
+	// v105+ — compressed write with resume. Mirrors CommandFileWriteHandshake's
+	// inprogress-data/inprogress-time sidecar pattern. Oodle is intentionally NOT supported here;
+	// the host gates Oodle to cmd 26 only because the native Oodle path uses different file-handle
+	// semantics that don't compose cleanly with resume. GZIP ('Z') and Brotli ('B') only.
+	//
+	// Wire shape (request):  [cmd=32][paramSize:i48][timestamp:i64][compType:char][path:utf8][\0][chunks...]
+	// Wire shape (reply):    [size:i64]  where size = resume offset in DECOMPRESSED bytes
+	//                                          -1 = error; 0 = full transfer; N = client should resume at N
+	// After replying, the server reads chunks until decompressed-bytes-received == (declared filesize - resume offset).
+	public void CommandFileWriteCompressedHandshake(byte[] timestamp, String params)
+	{
+		char CompressType = params.charAt(0);
+		if (CompressType != 'Z' && CompressType != 'B')
+		{
+			// Oodle/unknown: not supported on resume path
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("filewritecompressedhandshake: only GZIP/Brotli supported on this command");
+			}
+			IgnoreData(dataRemaining);
+			return;
+		}
+
+		String fixedFilename = FixupPathLastDir(params.substring(1), false);
+		Path path = Paths.get(fixedFilename);
+		long filesize = dataRemaining;
+
+		if (Files.isDirectory(path))
+		{
+			Log.d(TAG, "FileWriteCompressedHandshake failed (is a directory): " + path.toString());
+			SendSize(-1);
+			if (ClientVersion >= 102)
+			{
+				SendResponse("filewritecompressedhandshake: target is a directory");
+			}
+			IgnoreData(dataRemaining);
+			return;
+		}
+
+		// Make sure the directory exists
+		int lastIndex = path.getNameCount();
+		Path basedir = path.subpath(0, lastIndex - 1);
+		if (!Files.isDirectory(basedir))
+		{
+			if (!DirCreateRecursive(basedir.toString()))
+			{
+				SendSize(-1);
+				if (ClientVersion >= 102)
+				{
+					SendResponse("filewritecompressedhandshake: could not create parent directory");
+				}
+				IgnoreData(dataRemaining);
+				return;
+			}
+		}
+
+		byte[] tsBuf = new byte[8];
+
+		// Check for inprogress file to resume
+		Path inprogressDataPath = Paths.get(fixedFilename + "_inprogress_.data");
+		Path inprogressTimePath = Paths.get(fixedFilename + "_inprogress_.time");
+		long currentSize = 0;
+		try (InputStream reader = Files.newInputStream(inprogressTimePath))
+		{
+			currentSize = Files.size(inprogressDataPath);
+			int readBytes = reader.read(tsBuf, 0, 8);
+			if (readBytes != 8
+				|| tsBuf[0] != timestamp[0] || tsBuf[1] != timestamp[1]
+				|| tsBuf[2] != timestamp[2] || tsBuf[3] != timestamp[3]
+				|| tsBuf[4] != timestamp[4] || tsBuf[5] != timestamp[5]
+				|| tsBuf[6] != timestamp[6] || tsBuf[7] != timestamp[7])
+			{
+				currentSize = 0;
+			}
+		}
+		catch (Exception e)
+		{
+			currentSize = 0;
+		}
+
+		// Write timestamp file if starting fresh
+		if (currentSize == 0)
+		{
+			try (OutputStream writer = Files.newOutputStream(inprogressTimePath))
+			{
+				writer.write(timestamp, 0, 8);
+			}
+			catch (Exception e)
+			{
+				Log.d(TAG, "FileWriteCompressedHandshake: timestamp write failed: " + path.toString(), e);
+				SendSize(-1);
+				if (ClientVersion >= 102)
+				{
+					SendResponse("filewritecompressedhandshake: could not write timestamp sidecar");
+				}
+				IgnoreData(dataRemaining);
+				return;
+			}
+		}
+
+		// Tell client where to resume (0 = full, currentSize = append)
+		SendSize(currentSize);
+
+		// We expect (filesize - currentSize) DECOMPRESSED bytes worth of chunked compressed data
+		long remaining = filesize - currentSize;
+		dataRemaining = 0;       // chunked protocol manages its own byte counter
+
+		byte[] buffer = GetTransferBuffer();
+		byte[] decompbuffer = GetDecompBuffer();
+		byte[] decompBuf2 = new byte[FILE_BUFFERSIZE];
+
+		FileChannel writer = null;
+		boolean Success = false;
+		try
+		{
+			if (currentSize == 0)
+			{
+				writer = FileChannel.open(inprogressDataPath, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+			}
+			else
+			{
+				writer = FileChannel.open(inprogressDataPath, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
+			}
+
+			byte[] header = new byte[3];
+			byte[] curDecomp = decompbuffer;
+
+			while (remaining > 0)
+			{
+				// Read chunk header
+				int readBytes;
+				int headerOffset = 0;
+				int headerBytes = 3;
+				while (headerBytes > 0)
+				{
+					readBytes = inputStream.read(header, headerOffset, headerBytes);
+					if (readBytes == -1)
+					{
+						ioException = true;
+						SendResponse("filewritecompressedhandshake: short read on chunk header");
+						return;
+					}
+					headerOffset += readBytes;
+					headerBytes -= readBytes;
+				}
+
+				int chunkBytes = ((int)header[0] & 0xff) + (((int)header[1] & 0xff) << 8) + (((int)header[2] & 0xff) << 16);
+				boolean bUncompressed = (chunkBytes == 0);
+				int payloadSize = bUncompressed ? FILE_BUFFERSIZE : chunkBytes;
+				int offset = 0;
+				int leftInChunk = payloadSize;
+
+				if (bUncompressed)
+				{
+					// Raw 1 MB chunk — read directly into buffer, write directly to disk
+					while (leftInChunk > 0)
+					{
+						readBytes = inputStream.read(buffer, offset, leftInChunk);
+						if (readBytes == -1)
+						{
+							ioException = true;
+							SendResponse("filewritecompressedhandshake: short read on raw chunk body");
+							return;
+						}
+						offset += readBytes;
+						leftInChunk -= readBytes;
+					}
+					writer.write(ByteBuffer.wrap(buffer, 0, offset));
+					remaining -= offset;
+					continue;
+				}
+
+				// Compressed chunk: read into `buffer`, decompress into `curDecomp`
+				while (leftInChunk > 0)
+				{
+					readBytes = inputStream.read(buffer, offset, leftInChunk);
+					if (readBytes == -1)
+					{
+						ioException = true;
+						SendResponse("filewritecompressedhandshake: short read on compressed chunk body");
+						return;
+					}
+					offset += readBytes;
+					leftInChunk -= readBytes;
+				}
+
+				// Match CommandFileWriteCompressed: 'Z' = GZIP, 'B' = Brotli (filtered at entry).
+				ByteArrayInputStream byteArrayStream = new ByteArrayInputStream(buffer, 0, chunkBytes);
+				InputStream decompStream = (CompressType == 'B')
+					? CreateBrotliInputStream(byteArrayStream)
+					: new GZIPInputStream(byteArrayStream);
+				int decompressedBytes = 0;
+				int n;
+				while (decompressedBytes < curDecomp.length)
+				{
+					n = decompStream.read(curDecomp, decompressedBytes, curDecomp.length - decompressedBytes);
+					if (n == -1)
+					{
+						break;
+					}
+					decompressedBytes += n;
+				}
+				decompStream.close();
+
+				writer.write(ByteBuffer.wrap(curDecomp, 0, decompressedBytes));
+				remaining -= decompressedBytes;
+			}
+
+			Success = true;
+		}
+		catch (Exception e)
+		{
+			Log.d(TAG, "FileWriteCompressedHandshake failed: " + path.toString(), e);
+			SendResponse("filewritecompressedhandshake: " + e.getMessage());
+			// Desync guard: same hazard as CommandFileWriteCompressed — dataRemaining=0 at entry,
+			// chunked protocol manages its own counter, mid-chunk exception leaves unread bytes on
+			// the wire. The finally below intentionally preserves the inprogress sidecar files so
+			// the next connection's retry can resume; the current connection itself must close.
+			ioException = true;
+			return;
+		}
+		finally
+		{
+			try
+			{
+				if (writer != null)
+				{
+					writer.close();
+				}
+				// On failure, leave the inprogress files in place so the client can retry & resume.
+				// Only clean up after Success branch's rename below; if Success is false we keep them.
+			}
+			catch (Exception e2)
+			{
+			}
+		}
+
+		// Finalize: delete timestamp sidecar, rename inprogress data over final path
+		try
+		{
+			Files.delete(inprogressTimePath);
+			Files.move(inprogressDataPath, path, StandardCopyOption.REPLACE_EXISTING);
+		}
+		catch (Exception e)
+		{
+			SendResponse("filewritecompressedhandshake: finalize failed: " + e.getMessage());
+			return;
+		}
+		SendResponse("true");
+	}
+
+	// Reflection-loaded BrotliInputStream constructor cache. Resolved on first use; null after
+	// resolution means "not available in this build environment" (no org.brotli.dec artifact).
+	// Resolution status (-1 unattempted, 0 available, 1 unavailable) is stored separately because
+	// a null `BrotliInputStreamCtor` is also the "unavailable" sentinel and we don't want to
+	// re-attempt Class.forName on every chunk.
+	private static volatile Constructor<?> BrotliInputStreamCtor = null;
+	private static volatile int BrotliResolutionState = -1;
+
+	private static boolean IsBrotliAvailable()
+	{
+		if (BrotliResolutionState != -1)
+		{
+			return BrotliResolutionState == 0;
+		}
+		try
+		{
+			Class<?> Cls = Class.forName("org.brotli.dec.BrotliInputStream");
+			BrotliInputStreamCtor = Cls.getConstructor(InputStream.class);
+			BrotliResolutionState = 0;
+			return true;
+		}
+		catch (ClassNotFoundException | NoSuchMethodException e)
+		{
+			BrotliResolutionState = 1;
+			return false;
+		}
+	}
+
+	private InputStream CreateBrotliInputStream(InputStream Source) throws IOException
+	{
+		if (!IsBrotliAvailable())
+		{
+			throw new IOException("Brotli decompression not available in this build (org.brotli.dec.BrotliInputStream not on classpath)");
+		}
+		try
+		{
+			return (InputStream)BrotliInputStreamCtor.newInstance(Source);
+		}
+		catch (Exception e)
+		{
+			throw new IOException("Failed to create BrotliInputStream: " + e.getMessage(), e);
+		}
+	}
+
+	private Object[] CompressChunk(byte[] ReadBuf, int TotalRead, char CompType)
+	{
+		ByteArrayOutputStream CompStream = new ByteArrayOutputStream(TotalRead);
+		try
+		{
+			// Brotli encode deferred (no encoder library yet); always use GZIP
+			//if (CompType == 'B')
+			//{
+			//	BrotliOutputStream BrotliOut = new BrotliOutputStream(CompStream);
+			//	BrotliOut.write(ReadBuf, 0, TotalRead);
+			//	BrotliOut.close();
+			//}
+			//else
+			{
+				GZIPOutputStream GzipOut = new GZIPOutputStream(CompStream);
+				GzipOut.write(ReadBuf, 0, TotalRead);
+				GzipOut.close();
+			}
+		}
+		catch (IOException e) {}
+		byte[] Compressed = CompStream.toByteArray();
+		boolean bRaw = (TotalRead == FILE_BUFFERSIZE && Compressed.length >= TotalRead);
+		return new Object[]{Compressed, Compressed.length, bRaw, TotalRead, ReadBuf};
+	}
+
+	public void CommandFileReadCompressed(String Params)
+	{
+		char RequestedType = Params.charAt(0);
+		Path FilePath = Paths.get(FixupPathLastDir(Params.substring(1), false));
+
+		char ActualType = 'Z'; // Brotli encode deferred; always send GZIP regardless of request
+
+		try
+		{
+			outputStream.write((byte)ActualType);
+		}
+		catch (IOException e)
+		{
+			ioException = true;
+			return;
+		}
+
+		if (!Files.exists(FilePath) || Files.isDirectory(FilePath))
+		{
+			SendSize(-1);
+			return;
+		}
+
+		try
+		{
+			long FileSize = Files.size(FilePath);
+			SendSize(FileSize);
+			if (ClientVersion >= 104)
+			{
+				long MTimeMs = 0L;
+				try
+				{
+					MTimeMs = Files.getLastModifiedTime(FilePath).toMillis();
+				}
+				catch (IOException ie)
+				{
+					// leave 0 sentinel
+				}
+				SendSize(MTimeMs);
+			}
+
+			byte[] ReadBuf1 = GetTransferBuffer();
+			byte[] ReadBuf2 = new byte[FILE_BUFFERSIZE];
+
+			// try-with-resources guarantees FileReader is closed even if a read/write/compress
+			// throws partway through; outer try/finally ensures the executor thread is shut down.
+			// Without this, a failure mid-transfer leaves the file handle held, and a retry on
+			// the same path can fail because the file is still open.
+			ExecutorService Executor = Executors.newSingleThreadExecutor();
+			try (InputStream FileReader = Files.newInputStream(FilePath))
+			{
+				// Prefetch: read first chunk and submit compression in background
+				long Remaining = FileSize;
+				byte[] ActiveBuf = ReadBuf1;
+				byte[] IdleBuf = ReadBuf2;
+				int FirstToRead = (int)Math.min(Remaining, FILE_BUFFERSIZE);
+				int ActiveLen = 0;
+				while (ActiveLen < FirstToRead)
+				{
+					int N = FileReader.read(ReadBuf1, ActiveLen, FirstToRead - ActiveLen);
+					if (N == -1)
+					{
+						break;
+					}
+					ActiveLen += N;
+				}
+				Remaining -= ActiveLen;
+				{
+					final byte[] FirstBuf = ReadBuf1;
+					final int FirstLen = ActiveLen;
+					Future<Object[]> PendingComp = Executor.submit(() -> CompressChunk(FirstBuf, FirstLen, ActualType));
+
+					while (true)
+					{
+						// While current chunk compresses, read the next chunk
+						byte[] NextBuf = IdleBuf;
+						int NextLen = 0;
+						if (Remaining > 0)
+						{
+							int NextToRead = (int)Math.min(Remaining, FILE_BUFFERSIZE);
+							while (NextLen < NextToRead)
+							{
+								int N = FileReader.read(NextBuf, NextLen, NextToRead - NextLen);
+								if (N == -1)
+								{
+									break;
+								}
+								NextLen += N;
+							}
+							Remaining -= NextLen;
+						}
+
+						// Wait for current compression
+						Object[] CR = PendingComp.get();
+						byte[] Compressed = (byte[])CR[0];
+						int CompSize = (Integer)CR[1];
+						boolean bUseRaw = (Boolean)CR[2];
+						int ChunkRead = (Integer)CR[3];
+						byte[] SrcBuf = (byte[])CR[4];
+
+						// Submit compression of next chunk while sending current
+						if (NextLen > 0)
+						{
+							final byte[] NB = NextBuf;
+							final int NL2 = NextLen;
+							PendingComp = Executor.submit(() -> CompressChunk(NB, NL2, ActualType));
+						}
+
+						// Send this chunk
+						if (bUseRaw)
+						{
+							byte[] ZeroHdr = {0, 0, 0};
+							outputStream.write(ZeroHdr);
+							outputStream.write(SrcBuf, 0, ChunkRead);
+						}
+						else
+						{
+							byte[] ChunkHdr = {(byte)(CompSize & 0xFF), (byte)((CompSize >> 8) & 0xFF), (byte)((CompSize >> 16) & 0xFF)};
+							outputStream.write(ChunkHdr);
+							outputStream.write(Compressed, 0, CompSize);
+						}
+						FileSize -= ChunkRead;
+
+						if (NextLen == 0)
+						{
+							break;
+						}
+
+						// Swap: SrcBuf (just sent) is idle; NextBuf is active (being compressed)
+						IdleBuf = SrcBuf;
+						ActiveBuf = NextBuf;
+						ActiveLen = NextLen;
+					}
+				}
+				outputStream.flush();
+			}
+			finally
+			{
+				Executor.shutdown();
+			}
+		}
+		catch (Exception e)
+		{
+			Log.d(TAG, "FileReadCompressed failed: " + e.toString());
+		}
 	}
 
 	private String readString()
@@ -1366,6 +2393,12 @@ public class RemoteFileManager implements Runnable
 					stringBuffer = newBuffer;
 				}
 				stringBuffer[index++] = (byte)value;
+				if (index >= 65536)
+				{
+					Log.d(TAG, "readString: maximum string length exceeded");
+					ioException = true;
+					return "";
+				}
 			}
 			catch (IOException e)
 			{
@@ -1383,154 +2416,326 @@ public class RemoteFileManager implements Runnable
 		String params;
 		String dest;
 
-		switch (command)
+		try
 		{
-			case Command_Info:
-				LastBaseDir = "";
+			switch (command)
+			{
+				case Command_Info:
+					LastBaseDir = replacements.get("^ext/");
 
-				byte[] version = new byte[10];
-				version[0] = 2;	version[1] = 0;	version[2] = 0;	version[3] = 0;	version[4] = 0;	version[5] = 0;
-				version[6] = 0; version[7] = 0;
-				version[8] = SERVER_VERSION & 255;
-				version[9] = SERVER_VERSION >> 8;
-				try {
-					outputStream.write(version, 0, 10);
-					outputStream.flush();
-				}
-				catch (IOException e)
-				{
-					Log.d(TAG, "Exception: " + e.toString());
-					ioException = true;
-					return false;
-				}
-				catch (Exception e)
-				{
-					Log.d(TAG, "Exception: " + e.toString());
-				}
-				return true;
+					if (dataRemaining >= 2) {
+						try
+						{
+							int Lo = inputStream.read();
+							int Hi = inputStream.read();
+							ClientVersion = (Lo & 0xff) | ((Hi & 0xff) << 8);
+							dataRemaining -= 2;
+						}
+						catch (IOException e)
+						{
+						}
+					}
 
-			case Command_Query:
-				params = readString();
-				if (ioException) break;
-				CommandQuery(params);
-				return true;
-
-			case Command_GetProp:
-				params = readString();
-				if (ioException) break;
-				SendResponse(getProp(params));
-				return true;
-
-			case Command_SetBaseDir:
-				params = readString();
-				if (ioException) break;
-				LastBaseDir = params.endsWith("/") ? params.substring(0, LastBaseDir.length() - 1) : params;
-				SendResponse("true");
-				return true;
-
-			case Command_DirExists:
-				params = readString();
-				if (ioException) break;
-				CommandDirExists(params);
-				return true;
-
-			case Command_DirList:
-				params = readString();
-				if (ioException) break;
-				CommandDirList(params);
-				return true;
-
-			case Command_DirListFlat:
-				params = readString();
-				if (ioException) break;
-				CommandDirListFlat(params);
-				return true;
-
-			case Command_DirCreate:
-				params = readString();
-				if (ioException) break;
-				CommandDirCreate(params);
-				return true;
-
-			case Command_DirDelete:
-				params = readString();
-				if (ioException) break;
-				CommandDirDelete(params);
-				return true;
-
-			case Command_DirDeleteRecurse:
-				params = readString();
-				if (ioException) break;
-				CommandDirDeleteRecurse(params);
-				return true;
-
-			case Command_FileExists:
-				params = readString();
-				if (ioException) break;
-				CommandFileExists(params);
-				return true;
-
-			case Command_FileDelete:
-				params = readString();
-				if (ioException) break;
-				CommandFileDelete(params);
-				return true;
-
-			case Command_FileCopy:
-				params = readString();
-				if (ioException) break;
-				dest = readString();
-				if (ioException) break;
-				CommandFileCopy(params, dest);
-				return true;
-
-			case Command_FileMove:
-				params = readString();
-				if (ioException) break;
-				dest = readString();
-				if (ioException) break;
-				CommandFileMove(params, dest);
-				return true;
-
-			case Command_FileRead:
-				params = readString();
-				if (ioException) break;
-				CommandFileRead(params);
-				return false;
-
-			case Command_FileWrite:
-				params = readString();
-				if (ioException) break;
-				CommandFileWrite(params);
-				return true;
-
-			case Command_FileWriteCompressed:
-				params = readString();
-				if (ioException) break;
-				CommandFileWriteCompressed(params);
-				return true;
-
-			case Command_FileWriteHandshake:
-				{
-					byte[] timestampData = new byte[8];
-					int readBytes = 0;
+					byte[] version = new byte[10];
+					version[0] = 2;	version[1] = 0;	version[2] = 0;	version[3] = 0;	version[4] = 0;	version[5] = 0;
+					version[6] = 0; version[7] = 0;
+					int NegotiatedVersion = Math.min(ClientVersion, SERVER_VERSION);
+					version[8] = (byte)(NegotiatedVersion & 255);
+					version[9] = (byte)(NegotiatedVersion >> 8);
 					try
 					{
-						readBytes = inputStream.read(timestampData, 0, 8);
+						outputStream.write(version, 0, 10);
+						outputStream.flush();
 					}
 					catch (IOException e)
 					{
+						Log.d(TAG, "Exception: " + e.toString());
 						ioException = true;
+						return false;
 					}
-					if (ioException || readBytes != 8) break;
-					dataRemaining -= 8;
+					catch (Exception e)
+					{
+						Log.d(TAG, "Exception: " + e.toString());
+					}
+					return true;
+
+				case Command_Query:
 					params = readString();
-					if (ioException) break;
-					CommandFileWriteHandshake(timestampData, params);
-				}
-				return true;
+					if (ioException)
+					{
+						break;
+					}
+					CommandQuery(params);
+					return true;
+
+				case Command_GetProp:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					SendResponse(getProp(params));
+					return true;
+
+				case Command_SetBaseDir:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					LastBaseDir = params;
+					SendResponse("true");
+					return true;
+
+				case Command_DirExists:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirExists(params);
+					return true;
+
+				case Command_DirList:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirList(params);
+					return true;
+
+				case Command_DirListFlat:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirListFlat(params);
+					return true;
+
+				case Command_DirCreate:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirCreate(params);
+					return true;
+
+				case Command_DirDelete:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirDelete(params);
+					return true;
+
+				case Command_DirDeleteRecurse:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandDirDeleteRecurse(params);
+					return true;
+
+				case Command_FileExists:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileExists(params);
+					return true;
+
+				case Command_FileDelete:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileDelete(params);
+					return true;
+
+				case Command_FileCopy:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					dest = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileCopy(params, dest);
+					return true;
+
+				case Command_FileMove:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					dest = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileMove(params, dest);
+					return true;
+
+				case Command_FileRead:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileRead(params);
+					return false;
+
+				case Command_FileWrite:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileWrite(params);
+					return true;
+
+				case Command_FileWriteCompressed:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileWriteCompressed(params);
+					return true;
+
+				case Command_FileWriteHandshake:
+					{
+						byte[] timestampData = new byte[8];
+						int readBytes = 0;
+						try
+						{
+							readBytes = inputStream.read(timestampData, 0, 8);
+						}
+						catch (IOException e)
+						{
+							ioException = true;
+						}
+						if (ioException || readBytes != 8)
+						{
+							break;
+						}
+						dataRemaining -= 8;
+						params = readString();
+						if (ioException)
+						{
+							break;
+						}
+						CommandFileWriteHandshake(timestampData, params);
+					}
+					return true;
+
+				case Command_FileWriteCompressedHandshake:
+					{
+						byte[] timestampData = new byte[8];
+						int readBytes = 0;
+						try
+						{
+							readBytes = inputStream.read(timestampData, 0, 8);
+						}
+						catch (IOException e)
+						{
+							ioException = true;
+						}
+						if (ioException || readBytes != 8)
+						{
+							break;
+						}
+						dataRemaining -= 8;
+						params = readString();
+						if (ioException)
+						{
+							break;
+						}
+						CommandFileWriteCompressedHandshake(timestampData, params);
+					}
+					return true;
+
+				case Command_FileReadCompressed:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileReadCompressed(params);
+					return true;
+
+				case Command_FileWriteNull:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandFileWriteNull(params);
+					return true;
+
+				case Command_QueryStorage:
+					params = readString();
+					if (ioException)
+					{
+						break;
+					}
+					CommandQueryStorage(params);
+					return true;
+
+				case Command_SetMTime:
+					{
+						byte[] mtimeData = new byte[8];
+						int readBytes = 0;
+						try
+						{
+							readBytes = inputStream.read(mtimeData, 0, 8);
+						}
+						catch (IOException e)
+						{
+							ioException = true;
+						}
+						if (ioException || readBytes != 8)
+						{
+							break;
+						}
+						dataRemaining -= 8;
+						params = readString();
+						if (ioException)
+						{
+							break;
+						}
+						CommandSetMTime(mtimeData, params);
+					}
+					return true;
+			}
+			return false;
 		}
-		return false;
+		catch (Exception e)
+		{
+			// H3 fix: handler bodies don't catch unchecked exceptions (NPE, IndexOOB, OOM, etc.).
+			// Without this, a buggy handler propagates to run()'s outer catch (which only catches
+			// IOException) and the entire server thread dies — the app then can't accept new
+			// connections until restarted. Mark the connection as dead so run() drops it and
+			// loops back to accept(), preserving server availability.
+			Log.e(TAG, "Unexpected exception in handleCommand(" + command + "): " + e.toString(), e);
+			ioException = true;
+			return false;
+		}
+		finally
+		{
+			ReturnBuffers();
+		}
 	}
 
 	public void run()
@@ -1545,16 +2750,18 @@ public class RemoteFileManager implements Runnable
 		}
 
 		Log.d(TAG, "Starting remote file server " + packageName);
+		ServerSocket serverSocket = null;
 		try
 		{
-			ServerSocket serverSocket = new ServerSocket();
+			serverSocket = new ServerSocket();
 			serverSocket.setSoTimeout(ACCEPT_TIMEOUT);
 //			Log.d(TAG, "Current recv buffer size: " + serverSocket.getReceiveBufferSize().toString());
-			serverSocket.setReceiveBufferSize(65536 * 4);
+			serverSocket.setReceiveBufferSize(65536 * 16);
 			serverSocket.bind(new InetSocketAddress(serverIP, serverPort));
 
 			while (bRunning && !Thread.currentThread().isInterrupted())
 			{
+				TryReleaseBuffersIfIdle();
 				ioException = false;
 				Log.d(TAG, "Starting server listen: " + serverPort);
 				Socket socket = null;
@@ -1564,6 +2771,10 @@ public class RemoteFileManager implements Runnable
 					{
 						Socket waitSocket = serverSocket.accept();
 						socket = waitSocket;
+						// SO_RCVBUF is inherited from ServerSocket.setReceiveBufferSize above;
+						// only the send buffer and NoDelay need to be set per accepted socket.
+						socket.setSendBufferSize(65536 * 16);
+						socket.setTcpNoDelay(true);
 						break;
 					}
 					catch (InterruptedIOException e1)
@@ -1576,6 +2787,11 @@ public class RemoteFileManager implements Runnable
 					}
 					catch (SocketException e1)
 					{
+						if (Thread.currentThread().isInterrupted())
+						{
+							bRunning = false;
+							break;
+						}
 					}
 					catch (IOException e1)
 					{
@@ -1598,12 +2814,31 @@ public class RemoteFileManager implements Runnable
 				byte[] commandHeader = new byte[8];
 				while (!ioException && !Thread.currentThread().isInterrupted())
 				{
-					int readBytes = inputStream.read(commandHeader, 0, 8);
+					int readBytes;
+					try
+					{
+						int headerRead = 0;
+						while (headerRead < 8)
+						{
+							int n = inputStream.read(commandHeader, headerRead, 8 - headerRead);
+							if (n == -1)
+							{
+								readBytes = -1;
+								break;
+							}
+							headerRead += n;
+						}
+						readBytes = headerRead > 0 ? headerRead : -1;
+					}
+					catch (IOException e1)
+					{
+						break;
+					}
 					if (readBytes == -1)
 					{
 						break;
 					}
-					if (readBytes == 8)
+					if (readBytes >= 8)
 					{
 						int command = commandHeader[0]  + (commandHeader[1] << 8);
 						long datasize = ((long)commandHeader[2] & 0xff) + (((long)commandHeader[3] & 0xff) << 8) +
@@ -1634,7 +2869,24 @@ public class RemoteFileManager implements Runnable
 						// ignore remaining data
 						if (!ioException && dataRemaining > 0)
 						{
-							inputStream.skip(dataRemaining);
+							try
+							{
+								long skipRemaining = dataRemaining;
+								while (skipRemaining > 0)
+								{
+									long skipped = inputStream.skip(skipRemaining);
+									if (skipped <= 0)
+									{
+										break;
+									}
+									skipRemaining -= skipped;
+								}
+							}
+							catch (IOException skipEx)
+							{
+								Log.d(TAG, "Skip failed, closing: " + skipEx.toString());
+								break;
+							}
 						}
 					}
 				}
@@ -1650,17 +2902,23 @@ public class RemoteFileManager implements Runnable
 
 				Log.d(TAG, "Client connection closed");
 			}
-			try
-			{
-				serverSocket.close();
-			}
-			catch (Exception sse)
-			{
-			}
 		}
 		catch (IOException e)
 		{
 			Log.d(TAG, "Server Exception: " + e.toString());
+		}
+		finally
+		{
+			if (serverSocket != null)
+			{
+				try
+				{
+					serverSocket.close();
+				}
+				catch (Exception sse)
+				{
+				}
+			}
 		}
 
 		Log.d(TAG, "Server terminated " + packageName);

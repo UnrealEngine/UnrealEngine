@@ -67,7 +67,6 @@ public class RemoteFileManagerActivity extends Activity {
 					channel = new NotificationChannel(NOTIFICATION_CHANNEL_ID, NOTICATION_CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW);
 					channel.enableVibration(false);
 					channel.enableLights(false);
-					channel.setSound(null, null);
 					channel.setShowBadge(false);
 					channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
 					notificationManager.createNotificationChannel(channel);
