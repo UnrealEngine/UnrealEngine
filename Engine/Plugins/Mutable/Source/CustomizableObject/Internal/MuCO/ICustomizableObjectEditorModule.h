@@ -105,6 +105,9 @@ public:
 	 */
 	virtual void BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig) = 0;
 
+	/** Evict scenes from the UCustomizableObjectSkeletalMeshThumbnailRenderer cache used for InSkeletalMesh */
+	virtual void EvictSkeletalMeshThumbnailScene(USkeletalMesh* InSkeletalMesh) const = 0;
+
 	/** Compile the given Customizable Object.
 	 * If calling inside the Customizable Object Editor module, consider using ICustomizableObjectEditorModulePrivate::EnqueueCompileRequest. */
 	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce) = 0;

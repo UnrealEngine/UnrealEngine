@@ -13,6 +13,7 @@
 #include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
@@ -27,6 +28,7 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroDetails.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 #include "MuCOE/CustomizableObjectNodeObjectGroupDetails.h"
+#include "MuCOE/CustomizableObjectSkeletalMeshThumbnailRenderer.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
@@ -299,6 +301,8 @@ void FCustomizableObjectEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout("InstancedStruct", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FExternalTypeCustomization::MakeInstance), MakeShared<FExternalTypeTypeIdentifier>());
 
 	PropertyModule.NotifyCustomizationModuleChanged();
+
+	UThumbnailManager::Get().RegisterCustomRenderer(UCustomizableObjectSkeletalMesh::StaticClass(), UCustomizableObjectSkeletalMeshThumbnailRenderer::StaticClass());
 
 	// Register factory
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
@@ -859,6 +863,28 @@ void FCustomizableObjectEditorModule::BakeCustomizableObjectInstance(UCustomizab
 	
 	// Ask for the baking of the instance
 	InstanceBaker->BakeInstance(InTargetInstance, InBakingConfig, OnBakerFinishedWorkCallback);
+}
+
+
+void FCustomizableObjectEditorModule::EvictSkeletalMeshThumbnailScene(USkeletalMesh* SkeletalMesh) const
+{
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	FThumbnailRenderingInfo* RenderingInfo = UThumbnailManager::Get().GetRenderingInfo(SkeletalMesh);
+
+	if (!RenderingInfo)
+	{
+		return;
+	}
+
+	if (UCustomizableObjectSkeletalMeshThumbnailRenderer* ThumbnailRenderer = 
+			Cast<UCustomizableObjectSkeletalMeshThumbnailRenderer>(RenderingInfo->Renderer))
+	{
+		ThumbnailRenderer->EvictThumbnailScene(SkeletalMesh);
+	}
 }
 
 
