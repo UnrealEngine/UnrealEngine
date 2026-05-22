@@ -834,30 +834,16 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 									Tasks::AddNested(ProcessComplete);
 								}
 							);
-						
-							Tasks::TTask<MeshPartition::FMeshData> GenerateUVLayoutTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionMeshBuilder_GenerateUVLayoutTask"),
-								[&Task]
-								{
-									MeshPartition::FMeshData MeshData = MoveTemp(Task.ModifierTaskGraph->GetResultMesh());
-
-									if (Task.BuilderSettings.TexcoordGenerationOptions.IsSet())
-									{
-										MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(MeshData, Task.BuilderSettings.TexcoordGenerationOptions.GetValue());
-									}
-									return MoveTemp(MeshData);
-								},
-								Tasks::Prerequisites(ProcessModifiersTask)
-							);
 
 							Task.ProcessModifierTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionMeshBuilder_FinishProcessModifiersTask"),
-								[&Task, GenerateUVLayoutTask]() mutable
+								[&Task]() mutable
 								{
-									MeshPartition::FMeshData MeshData = MoveTemp(GenerateUVLayoutTask.GetResult());
+									MeshPartition::FMeshData MeshData = MoveTemp(Task.ModifierTaskGraph->GetResultMesh());
 
 									Task.State = ETaskState::ModifiersProcessed;
 									return MoveTemp(MeshData);
 								},
-								Tasks::Prerequisites(GenerateUVLayoutTask)
+								Tasks::Prerequisites(ProcessModifiersTask)
 							);
 
 							++NumTasksInFlight;
@@ -884,6 +870,19 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
 						TArray<MeshPartition::FTransformerUnit> InitialUnits;
 						InitialUnits.Reserve(Task.CompiledSections.Num());
+						
+						// Build UV layout for each section:
+						ParallelFor(Task.CompiledSections.Num(), [&](int CompiledSectionIndex)
+						{
+							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
+							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
+							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
+							
+							if (Task.BuilderSettings.TexcoordGenerationOptions.IsSet())
+							{
+								MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(SectionMesh, Task.BuilderSettings.TexcoordGenerationOptions.GetValue());
+							}
+						});
 
 						for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < Task.CompiledSections.Num(); ++CompiledSectionIndex)
 						{
