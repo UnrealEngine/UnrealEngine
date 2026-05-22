@@ -1138,83 +1138,6 @@ void UMetaHumanInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	}
 }
 
-void UMetaHumanInstance::ValidateAndSanitizeSlotSelections(bool bShouldRemoveMissingItemSelections)
-{
-	for (int32 Index = SlotSelections.Num() - 1; Index >= 0; Index--)
-	{
-		const FMetaHumanPipelineSlotSelectionData& Candidate = SlotSelections[Index];
-
-		// If this selection is identical to an earlier one, remove it
-		{
-			bool bIsDuplicate = false;
-			for (int32 EarlierIndex = 0; EarlierIndex < Index; EarlierIndex++)
-			{
-				if (SlotSelections[EarlierIndex].Selection == Candidate.Selection)
-				{
-					bIsDuplicate = true;
-					break;
-				}
-			}
-
-			if (bIsDuplicate)
-			{
-				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
-					"Removing duplicate slot selection from Instance {Instance}: ParentItemPath={ParentItemPath} SlotName={SlotName} SelectedItem={SelectedItem}",
-					GetPathName(),
-					Candidate.Selection.ParentItemPath.ToDebugString(),
-					Candidate.Selection.SlotName.ToString(),
-					Candidate.Selection.SelectedItem.ToDebugString());
-
-				SlotSelections.RemoveAt(Index);
-				continue;
-			}
-		}
-
-		if (Collection)
-		{
-			const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
-			FMetaHumanCharacterPaletteItem Item;
-			const FMetaHumanPaletteItemPath SelectedItemPath = Candidate.Selection.GetSelectedItemPath();
-			if (!Collection->TryResolveItem(SelectedItemPath, ContainingPalette, Item))
-			{
-				if (bShouldRemoveMissingItemSelections)
-				{
-					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
-						"Removing slot selection with missing item from Instance {Instance}. SelectedItem={SelectedItem} is missing from Collection {Collection}.",
-						GetPathName(),
-						Candidate.Selection.SelectedItem.ToDebugString(),
-						Collection->GetPathName());
-
-					SlotSelections.RemoveAt(Index);
-				}
-				else
-				{
-					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
-						"Instance {Instance} references item {SelectedItem}, which is missing from Collection {Collection}.",
-						GetPathName(),
-						Candidate.Selection.SelectedItem.ToDebugString(),
-						Collection->GetPathName());
-				}
-				
-				continue;
-			}
-
-			if (Item.SlotName != Candidate.Selection.SlotName)
-			{
-				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
-					"Removing slot selection from Instance {Instance} with mismatched slot name. SelectedItem={SelectedItem} is authored for slot {AuthoredSlot} but the selection targets slot {SelectionSlot}.",
-					GetPathName(),
-					Candidate.Selection.SelectedItem.ToDebugString(),
-					Item.SlotName.ToString(),
-					Candidate.Selection.SlotName.ToString());
-
-				SlotSelections.RemoveAt(Index);
-				continue;
-			}
-		}
-	}
-}
-
 void UMetaHumanInstance::RemoveStaleOverriddenInstanceParameters()
 {
 	if (!Collection)
@@ -1313,6 +1236,83 @@ void UMetaHumanInstance::MoveAssemblyOutputSubobjectsToTransientPackage()
 	}
 }
 #endif // WITH_EDITOR
+
+void UMetaHumanInstance::ValidateAndSanitizeSlotSelections(bool bShouldRemoveMissingItemSelections)
+{
+	for (int32 Index = SlotSelections.Num() - 1; Index >= 0; Index--)
+	{
+		const FMetaHumanPipelineSlotSelectionData& Candidate = SlotSelections[Index];
+
+		// If this selection is identical to an earlier one, remove it
+		{
+			bool bIsDuplicate = false;
+			for (int32 EarlierIndex = 0; EarlierIndex < Index; EarlierIndex++)
+			{
+				if (SlotSelections[EarlierIndex].Selection == Candidate.Selection)
+				{
+					bIsDuplicate = true;
+					break;
+				}
+			}
+
+			if (bIsDuplicate)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+					"Removing duplicate slot selection from Instance {Instance}: ParentItemPath={ParentItemPath} SlotName={SlotName} SelectedItem={SelectedItem}",
+					GetPathName(),
+					Candidate.Selection.ParentItemPath.ToDebugString(),
+					Candidate.Selection.SlotName.ToString(),
+					Candidate.Selection.SelectedItem.ToDebugString());
+
+				SlotSelections.RemoveAt(Index);
+				continue;
+			}
+		}
+
+		if (Collection)
+		{
+			const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+			FMetaHumanCharacterPaletteItem Item;
+			const FMetaHumanPaletteItemPath SelectedItemPath = Candidate.Selection.GetSelectedItemPath();
+			if (!Collection->TryResolveItem(SelectedItemPath, ContainingPalette, Item))
+			{
+				if (bShouldRemoveMissingItemSelections)
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+						"Removing slot selection with missing item from Instance {Instance}. SelectedItem={SelectedItem} is missing from Collection {Collection}.",
+						GetPathName(),
+						Candidate.Selection.SelectedItem.ToDebugString(),
+						Collection->GetPathName());
+
+					SlotSelections.RemoveAt(Index);
+				}
+				else
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+						"Instance {Instance} references item {SelectedItem}, which is missing from Collection {Collection}.",
+						GetPathName(),
+						Candidate.Selection.SelectedItem.ToDebugString(),
+						Collection->GetPathName());
+				}
+
+				continue;
+			}
+
+			if (Item.SlotName != Candidate.Selection.SlotName)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Warning,
+					"Removing slot selection from Instance {Instance} with mismatched slot name. SelectedItem={SelectedItem} is authored for slot {AuthoredSlot} but the selection targets slot {SelectionSlot}.",
+					GetPathName(),
+					Candidate.Selection.SelectedItem.ToDebugString(),
+					Item.SlotName.ToString(),
+					Candidate.Selection.SlotName.ToString());
+
+				SlotSelections.RemoveAt(Index);
+				continue;
+			}
+		}
+	}
+}
 
 void UMetaHumanInstance::PostLoad()
 {
