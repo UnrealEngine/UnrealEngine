@@ -68,9 +68,10 @@ public:
 	FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames);
 	~FBatchLoader();
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
-	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
 
 protected:
+	void LoadObject(UObject* Dst, FStructView StructView);
+	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
 	FStructView GetStructView(int32 ObjectIndex) const;
 	static inline int32 NumMetaBound = 0;
 	FLoadBatchPtr				Plans;

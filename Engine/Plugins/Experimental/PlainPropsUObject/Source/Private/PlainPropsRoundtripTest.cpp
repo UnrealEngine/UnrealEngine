@@ -1289,22 +1289,10 @@ struct FPlainPropsLinkerSandbox
 				UE::BindStruct(Id, Class);
 			}
 		}
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
 
-			if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Object))
-			{
-				FScopeRestoreOverrides RestoreScope(Overrides);
+		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
+		BatchLoader.LoadObject(Object, ExportIndex);
 
-				BatchLoader.LoadObject(Object, ExportIndex);
-
-				BatchLoader.RestoreObjectOverrides(Object, ExportIndex, *Overrides);
-			}
-			else
-			{
-				BatchLoader.LoadObject(Object, ExportIndex);
-			}
-		}
 		return ExportPtr;
 	}
 

@@ -124,15 +124,30 @@ void FBatchLoader::ReadStableNames(FByteReader& It)
 	}
 }
 
-void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
-	FStructView In = GetStructView(ObjectIndex);
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
 		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
 	}
 
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
+}
+
+void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+{
+	FStructView In = GetStructView(ObjectIndex);
+
+	if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Dst))
+	{
+		FScopeRestoreOverrides RestoreScope(Overrides);
+		LoadObject(Dst, In);
+		RestoreObjectOverrides(Dst, ObjectIndex, *Overrides);
+	}
+	else
+	{
+		LoadObject(Dst, In);
+	}
 }
 
 void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
