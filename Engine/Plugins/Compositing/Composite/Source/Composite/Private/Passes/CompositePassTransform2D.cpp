@@ -98,7 +98,7 @@ UCompositePassTransform2D::UCompositePassTransform2D(const FObjectInitializer& O
 	, bScaleSingleAxis(true)
 	, UnpadPixels(FIntPoint::ZeroValue)
 	, ManualScale(1.0f, 1.0f)
-	, bRemoveOverscan(true)
+	, bRemoveOverscan(false)
 	, RotationAngle(0.0f)
 	, Translation(FVector2f::ZeroVector)
 {
