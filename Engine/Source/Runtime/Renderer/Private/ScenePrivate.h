@@ -2214,8 +2214,6 @@ public:
 	virtual void UpdateLightTransform(ULightComponent* Light) override;
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override;
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override;
-	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) override;
-	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) override;
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override;
 	virtual void RemoveExponentialHeightFog(uint64 Id) override;
 	virtual bool HasAnyExponentialHeightFog() const override;

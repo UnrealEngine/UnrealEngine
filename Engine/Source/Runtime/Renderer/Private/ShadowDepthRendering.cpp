@@ -1413,8 +1413,15 @@ void FProjectedShadowInfo::RenderDepth(
 				CSMDepthReuseRef.FrozenViewOrigin = FVector(DependentView->ViewMatrices.GetViewOrigin());
 				CSMDepthReuseRef.FrozenViewForward = DependentView->GetViewDirection();
 			}
+		}
 
-			CSMExt.NotifyCSMDepthRendered(GetLightSceneInfo().Id);
+		/*
+		 *	Notify the light proxy that a CSM depth render just landed (no-op for non-directional or
+		 *	non-pending cases; directional pending->frozen transition happens here).
+		 */
+		if (FLightSceneProxy* Proxy = GetLightSceneInfo().Proxy)
+		{
+			Proxy->OnCSMDepthRendered();
 		}
 	}
 }

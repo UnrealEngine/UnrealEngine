@@ -11,7 +11,6 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CanvasTypes.h"
 #include "CapsuleShadowRendering.h"
-#include "Components/DirectionalLightSceneProxy.h"
 #include "Containers/AllowShrinking.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ChunkedArray.h"
@@ -582,498 +581,6 @@ static TAutoConsoleVariable<bool> CVarSceneCaptureCubeMobileShareCascades(
 bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform)
 {
 	return CVarSceneCaptureCubeMobileShareCascades.GetValueOnAnyThread() && IsMobilePlatform(Platform);
-}
-
-static TAutoConsoleVariable<float> CVarUnbuiltWholeSceneDynamicShadowRadius(
-	TEXT("r.Shadow.UnbuiltWholeSceneDynamicShadowRadius"),
-	200000.0f,
-	TEXT("WholeSceneDynamicShadowRadius to use when using CSM to preview unbuilt lighting from a directional light")
-	);
-
-static TAutoConsoleVariable<int32> CVarUnbuiltNumWholeSceneDynamicShadowCascades(
-	TEXT("r.Shadow.UnbuiltNumWholeSceneDynamicShadowCascades"),
-	4,
-	TEXT("DynamicShadowCascades to use when using CSM to preview unbuilt lighting from a directional light"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarCSMShadowDistanceFadeoutMultiplier(
-	TEXT("r.Shadow.CSMShadowDistanceFadeoutMultiplier"),
-	1.0f,
-	TEXT("Multiplier for the CSM distance fade"),
-	ECVF_RenderThreadSafe | ECVF_Scalability );
-
-static TAutoConsoleVariable<int32> CVarMaxNumFarShadowCascades(
-	TEXT("r.Shadow.MaxNumFarShadowCascades"),
-	10,
-	TEXT("Max number of far shadow cascades that can be cast from a directional light"),
-	ECVF_RenderThreadSafe | ECVF_Scalability );
-
-static TAutoConsoleVariable<float> CVarFarShadowDistanceOverride(
-	TEXT("r.Shadow.FarShadowDistanceOverride"),
-	0.0f,
-	TEXT("Overriding far shadow distance for all directional lighst"),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
-static TAutoConsoleVariable<float> CVarRtdfFarTransitionScale(
-	TEXT("r.DFFarTransitionScale"),
-	1.0f,
-	TEXT("Use to modify the length of the far transition (fade out) of the distance field shadows.\n")
-	TEXT("1.0: (default) Calculate in the same way as other cascades.")
-	TEXT("0.0: Disable fade out."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarRTDFDistanceScale(
-	TEXT("r.DFDistanceScale"),
-	1.0f,
-	TEXT("Factor to scale directional light property 'DistanceField Shadows Distance', clamped to [0.0001, 10000].\n")
-	TEXT("I.e.: DistanceFieldShadowsDistance *= r.DFDistanceScale.\n")
-	TEXT("[0.0001,1): shorter distance\n")
-	TEXT(" 1: normal (default)\n")
-	TEXT("(1,10000]: larger distance.)"),
-	ECVF_RenderThreadSafe);
-
-static float GetEffectiveWholeSceneDynamicShadowRadius(const FDirectionalLightSceneProxy& Proxy, bool bPrecomputedLightingIsValid)
-{
-	return bPrecomputedLightingIsValid ? Proxy.WholeSceneDynamicShadowRadius : CVarUnbuiltWholeSceneDynamicShadowRadius.GetValueOnAnyThread();
-}
-
-static float GetCSMMaxDistance(const FDirectionalLightSceneProxy& Proxy, bool bPrecomputedLightingIsValid, int32 MaxShadowCascades)
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.DistanceScale"));
-
-	if (MaxShadowCascades <= 0)
-	{
-		return 0.0f;
-	}
-
-	float Scale = FMath::Clamp(CVar->GetValueOnRenderThread(), 0.0f, 2.0f);
-	float Distance = GetEffectiveWholeSceneDynamicShadowRadius(Proxy, bPrecomputedLightingIsValid) * Scale;
-	return Distance;
-}
-
-static uint32 GetNumShadowMappedCascades(const FDirectionalLightSceneProxy& Proxy, uint32 MaxShadowCascades, bool bPrecomputedLightingIsValid)
-{
-	int32 EffectiveNumDynamicShadowCascades = Proxy.DynamicShadowCascades;
-	if (!bPrecomputedLightingIsValid)
-	{
-		EffectiveNumDynamicShadowCascades = FMath::Max(0, CVarUnbuiltNumWholeSceneDynamicShadowCascades.GetValueOnAnyThread());
-
-		static const auto CVarUnbuiltPreviewShadowsInGame = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.UnbuiltPreviewInGame"));
-		bool bUnbuiltPreviewShadowsInGame = CVarUnbuiltPreviewShadowsInGame->GetInt() != 0;
-
-		if (!bUnbuiltPreviewShadowsInGame && !Proxy.GetSceneInterface()->IsEditorScene())
-		{
-			EffectiveNumDynamicShadowCascades = 0;
-		}
-	}
-
-	const int32 NumCascades = GetCSMMaxDistance(Proxy, bPrecomputedLightingIsValid, MaxShadowCascades) > 0.0f ? EffectiveNumDynamicShadowCascades : 0;
-	return FMath::Min<int32>(NumCascades, MaxShadowCascades);
-}
-
-static float GetDistanceFieldShadowDistance(const FDirectionalLightSceneProxy& Proxy)
-{
-	if (!DoesProjectSupportDistanceFields())
-	{
-		// Meshes must have distance fields generated
-		return 0;
-	}
-
-	return Proxy.DistanceFieldShadowDistance * FMath::Clamp(CVarRTDFDistanceScale.GetValueOnRenderThread(), 0.0001f, 10000.0f);
-}
-
-static float GetShadowTransitionScale()
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.CSM.TransitionScale"));
-	float Scale = FMath::Clamp(CVar->GetValueOnRenderThread(), 0.0f, 2.0f);
-	return Scale;
-}
-
-// Useful helper function to compute shadow map cascade distribution
-// @param Exponent >=1, 1:linear, 2:each cascade gets 2x in size, ...
-// @param CascadeIndex 0..CascadeCount
-// @param CascadeCount >0
-static float ComputeAccumulatedScale(float Exponent, int32 CascadeIndex, int32 CascadeCount)
-{
-	if (CascadeIndex <= 0)
-	{
-		return 0.0f;
-	}
-
-	float CurrentScale = 1;
-	float TotalScale = 0.0f;
-	float Ret = 0.0f;
-
-	// lame implementation for simplicity, CascadeIndex is small anyway
-	for (int Index = 0; Index < CascadeCount; ++Index)
-	{
-		if (Index < CascadeIndex)
-		{
-			Ret += CurrentScale;
-		}
-		TotalScale += CurrentScale;
-		CurrentScale *= Exponent;
-	}
-
-	return Ret / TotalScale;
-}
-
-static float GetEffectiveCascadeDistributionExponent(const FDirectionalLightSceneProxy& Proxy, bool bPrecomputedLightingIsValid)
-{
-	return bPrecomputedLightingIsValid ? Proxy.CascadeDistributionExponent : 4;
-}
-
-static bool ShouldCreateRayTracedCascade(const FDirectionalLightSceneProxy& Proxy, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades);
-
-// @param SplitIndex 0: near, 1:end of 1st cascade, ...
-static float GetSplitDistance(const FLightSceneInfo& LightSceneInfo, const FDirectionalLightSceneProxy& Proxy, const FSceneView& View, uint32 SplitIndex, bool bPrecomputedLightingIsValid, bool bDistanceFieldShadows)
-{
-	// near cascade means non far and non distance field cascade
-	uint32 NumNearCascades = GetNumShadowMappedCascades(Proxy, View.MaxShadowCascades, bPrecomputedLightingIsValid);
-
-	float CascadeDistanceWithoutFar = GetCSMMaxDistance(Proxy, bPrecomputedLightingIsValid, View.MaxShadowCascades);
-	const FShadowDepthCaptureView* CapturedView = LightSceneInfo.Scene->GetExtension<FCSMSceneExtension>().GetCapturedView(LightSceneInfo.Id);
-	float ShadowNear = CapturedView != nullptr ? CapturedView->NearClippingDistance : View.NearClippingDistance;
-	const float EffectiveCascadeDistributionExponent = GetEffectiveCascadeDistributionExponent(Proxy, bPrecomputedLightingIsValid);
-
-	// non near cascades are split differently for distance field shadow
-	if (SplitIndex > NumNearCascades)
-	{
-		if (bDistanceFieldShadows)
-		{
-			// there is only one distance field shadow cascade
-			check(SplitIndex == NumNearCascades + 1);
-			return GetDistanceFieldShadowDistance(Proxy);
-		}
-		else
-		{
-			// the far cascades start at the after the near cascades
-			uint32 ClampedFarShadowCascadeCount = FMath::Min((uint32)CVarMaxNumFarShadowCascades.GetValueOnAnyThread(), Proxy.GetFarShadowCascadeCount());
-
-			return CascadeDistanceWithoutFar + ComputeAccumulatedScale(EffectiveCascadeDistributionExponent, SplitIndex - NumNearCascades, ClampedFarShadowCascadeCount) * ((CVarFarShadowDistanceOverride.GetValueOnAnyThread() > 0.0f ? CVarFarShadowDistanceOverride.GetValueOnAnyThread() : Proxy.GetFarShadowDistance()) - CascadeDistanceWithoutFar);
-		}
-	}
-	else
-	{
-		return ShadowNear + ComputeAccumulatedScale(EffectiveCascadeDistributionExponent, SplitIndex, NumNearCascades) * (CascadeDistanceWithoutFar - ShadowNear);
-	}
-}
-
-uint32 GetNumViewDependentWholeSceneShadows(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid)
-{
-	check(LightSceneInfo.Proxy->GetLightType() == LightType_Directional);
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	uint32 ClampedFarShadowCascadeCount = FMath::Min((uint32)CVarMaxNumFarShadowCascades.GetValueOnAnyThread(), Proxy.GetFarShadowCascadeCount());
-
-	uint32 TotalCascades = GetNumShadowMappedCascades(Proxy, View.MaxShadowCascades, bPrecomputedLightingIsValid) + ClampedFarShadowCascadeCount;
-
-	return TotalCascades;
-}
-
-static bool ShouldCreateRayTracedCascade(const FDirectionalLightSceneProxy& Proxy, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades)
-{
-	static auto CVarDistanceFieldShadowing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFieldShadowing"));
-	static IConsoleVariable* CVarHFShadowing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HeightFieldShadowing"));
-
-	if (CVarDistanceFieldShadowing != nullptr && CVarDistanceFieldShadowing->GetInt() == 0 && (!CVarHFShadowing || !CVarHFShadowing->GetInt()))
-	{
-		return false;
-	}
-
-	const uint32 NumCascades = GetNumShadowMappedCascades(Proxy, MaxNearCascades, bPrecomputedLightingIsValid);
-	const float RayTracedShadowDistance = GetDistanceFieldShadowDistance(Proxy);
-	const bool bCreateWithCSM = NumCascades > 0 && RayTracedShadowDistance > GetCSMMaxDistance(Proxy, bPrecomputedLightingIsValid, MaxNearCascades);
-	const bool bCreateWithoutCSM = NumCascades == 0 && RayTracedShadowDistance > 0;
-	return DoesPlatformSupportDistanceFieldShadowing(GShaderPlatformForFeatureLevel[InFeatureLevel]) && (bCreateWithCSM || bCreateWithoutCSM);
-}
-
-FVector2D GetDirectionalLightDistanceFadeParameters(const FLightSceneInfo& LightSceneInfo, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades)
-{
-	if (LightSceneInfo.Proxy->GetLightType() != LightType_Directional)
-	{
-		return FVector2D::ZeroVector;
-	}
-
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	// Virtual shadow maps do not use cascade distance fading
-	if (Proxy.UseVirtualShadowMaps())
-	{
-		return FVector2D::ZeroVector;
-	}
-
-	float FarDistance = GetCSMMaxDistance(Proxy, bPrecomputedLightingIsValid, MaxNearCascades);
-	{
-		if (ShouldCreateRayTracedCascade(Proxy, InFeatureLevel, bPrecomputedLightingIsValid, MaxNearCascades))
-		{
-			FarDistance = GetDistanceFieldShadowDistance(Proxy);
-		}
-		FarDistance = FMath::Max(FarDistance, CVarFarShadowDistanceOverride.GetValueOnAnyThread() > 0.0f ? CVarFarShadowDistanceOverride.GetValueOnAnyThread() : Proxy.GetFarShadowDistance());
-	}
-
-	// The far distance for the dynamic to static fade is the range of the directional light.
-	// The near distance is placed at a depth of 90% of the light's range.
-	const float NearDistance = FarDistance - FarDistance * (Proxy.ShadowDistanceFadeoutFraction * CVarCSMShadowDistanceFadeoutMultiplier.GetValueOnAnyThread());
-	return FVector2D(NearDistance, 1.0f / FMath::Max<float>(FarDistance - NearDistance, UE_KINDA_SMALL_NUMBER));
-}
-
-float GetMaxShadowReceiverDistance(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid)
-{
-	check(LightSceneInfo.Proxy->GetLightType() == LightType_Directional);
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	const float CSMMax = GetCSMMaxDistance(Proxy, bPrecomputedLightingIsValid, View.MaxShadowCascades);
-	const uint32 ClampedFarCount = FMath::Min((uint32)CVarMaxNumFarShadowCascades.GetValueOnAnyThread(), Proxy.GetFarShadowCascadeCount());
-	if (ClampedFarCount > 0)
-	{
-		const float FarOverride = CVarFarShadowDistanceOverride.GetValueOnAnyThread();
-		const float FarEnd = FarOverride > 0.0f ? FarOverride : Proxy.GetFarShadowDistance();
-		return FMath::Max(CSMMax, FarEnd);
-	}
-	return CSMMax;
-}
-
-FSphere GetShadowSplitBoundsDepthRange(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings)
-{
-	check(LightSceneInfo.Proxy->GetLightType() == LightType_Directional);
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	const FVector LightDirection = -Proxy.GetDirection();
-
-	const FShadowDepthCaptureView* CapturedView = LightSceneInfo.Scene ? LightSceneInfo.Scene->GetExtension<FCSMSceneExtension>().GetCapturedView(LightSceneInfo.Id) : nullptr;
-
-	if (CapturedView != nullptr)
-	{
-		ViewOrigin = CapturedView->ViewOrigin;
-	}
-
-	if (View.bIsSceneCaptureCube && IsSceneCaptureCubeShareCascadesEnabled(View.GetShaderPlatform()))
-	{
-		if (OutCascadeSettings)
-		{
-			// Get the 8 corners of the cascade's camera frustum, in world space
-			FVector CascadeFrustumVerts[8];
-			CascadeFrustumVerts[0] = ViewOrigin + FVector( SplitFar,  SplitFar, -SplitFar);    // 0 Near Top    Right
-			CascadeFrustumVerts[1] = ViewOrigin + FVector( SplitFar, -SplitFar, -SplitFar);    // 1 Near Bottom Right
-			CascadeFrustumVerts[2] = ViewOrigin + FVector(-SplitFar,  SplitFar, -SplitFar);    // 2 Near Top    Left
-			CascadeFrustumVerts[3] = ViewOrigin + FVector(-SplitFar, -SplitFar, -SplitFar);    // 3 Near Bottom Left
-			CascadeFrustumVerts[4] = ViewOrigin + FVector( SplitFar,  SplitFar,  SplitFar);    // 4 Far  Top    Right
-			CascadeFrustumVerts[5] = ViewOrigin + FVector( SplitFar, -SplitFar,  SplitFar);    // 5 Far  Bottom Right
-			CascadeFrustumVerts[6] = ViewOrigin + FVector(-SplitFar,  SplitFar,  SplitFar);    // 6 Far  Top    Left
-			CascadeFrustumVerts[7] = ViewOrigin + FVector(-SplitFar, -SplitFar,  SplitFar);    // 7 Far  Bottom Left
-
-			ComputeShadowCullingVolume(View.bReverseCulling, CascadeFrustumVerts, LightDirection, OutCascadeSettings->ShadowBoundsAccurate, OutCascadeSettings->NearFrustumPlane, OutCascadeSettings->FarFrustumPlane);
-		}
-
-		// Set a sphere around the entire box bounding volume of all six cube map faces
-		const float Sqrt3 = 1.73205080756887729353f;
-		return FSphere(ViewOrigin, Sqrt3 * SplitFar);
-	}
-
-	// When a shadow-depth capture is pending, run cascade fitting against the captured pose's matrices instead of the camera's
-	const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
-	const FMatrix& ViewMatrix       = CapturedView != nullptr ? CapturedView->WorldToView : ViewMatrices.GetWorldToView();
-	const FMatrix& ProjectionMatrix = CapturedView != nullptr ? CapturedView->ViewToClip  : ViewMatrices.GetViewToClipNoAA();
-
-	const FVector CameraDirection = ViewMatrix.GetColumn(2);
-
-	// Support asymmetric projection
-	// Get FOV and AspectRatio from the view's projection matrix.
-	float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
-	bool bIsPerspectiveProjection = CapturedView != nullptr ? true : ViewMatrices.IsPerspectiveProjection();
-
-	// Build the camera frustum for this cascade
-	float HalfHorizontalFOV = bIsPerspectiveProjection ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : UE_PI / 4.0f;
-	float HalfVerticalFOV = bIsPerspectiveProjection ? FMath::Atan(1.0f / ProjectionMatrix.M[1][1]) : FMath::Atan((FMath::Tan(UE_PI / 4.0f) / AspectRatio));
-	float AsymmetricFOVScaleX = ProjectionMatrix.M[2][0];
-	float AsymmetricFOVScaleY = ProjectionMatrix.M[2][1];
-
-	// Near plane
-	const float StartHorizontalTotalLength = SplitNear * FMath::Tan(HalfHorizontalFOV);
-	const float StartVerticalTotalLength = SplitNear * FMath::Tan(HalfVerticalFOV);
-	const FVector StartCameraLeftOffset = ViewMatrix.GetColumn(0) * -StartHorizontalTotalLength * (1 + AsymmetricFOVScaleX);
-	const FVector StartCameraRightOffset = ViewMatrix.GetColumn(0) *  StartHorizontalTotalLength * (1 - AsymmetricFOVScaleX);
-	const FVector StartCameraBottomOffset = ViewMatrix.GetColumn(1) * -StartVerticalTotalLength * (1 + AsymmetricFOVScaleY);
-	const FVector StartCameraTopOffset = ViewMatrix.GetColumn(1) *  StartVerticalTotalLength * (1 - AsymmetricFOVScaleY);
-	// Far plane
-	const float EndHorizontalTotalLength = SplitFar * FMath::Tan(HalfHorizontalFOV);
-	const float EndVerticalTotalLength = SplitFar * FMath::Tan(HalfVerticalFOV);
-	const FVector EndCameraLeftOffset = ViewMatrix.GetColumn(0) * -EndHorizontalTotalLength * (1 + AsymmetricFOVScaleX);
-	const FVector EndCameraRightOffset = ViewMatrix.GetColumn(0) *  EndHorizontalTotalLength * (1 - AsymmetricFOVScaleX);
-	const FVector EndCameraBottomOffset = ViewMatrix.GetColumn(1) * -EndVerticalTotalLength * (1 + AsymmetricFOVScaleY);
-	const FVector EndCameraTopOffset = ViewMatrix.GetColumn(1) *  EndVerticalTotalLength * (1 - AsymmetricFOVScaleY);
-
-	// Get the 8 corners of the cascade's camera frustum, in world space
-	FVector CascadeFrustumVerts[8];
-	CascadeFrustumVerts[0] = ViewOrigin + CameraDirection * SplitNear + StartCameraRightOffset + StartCameraTopOffset;    // 0 Near Top    Right
-	CascadeFrustumVerts[1] = ViewOrigin + CameraDirection * SplitNear + StartCameraRightOffset + StartCameraBottomOffset; // 1 Near Bottom Right
-	CascadeFrustumVerts[2] = ViewOrigin + CameraDirection * SplitNear + StartCameraLeftOffset + StartCameraTopOffset;     // 2 Near Top    Left
-	CascadeFrustumVerts[3] = ViewOrigin + CameraDirection * SplitNear + StartCameraLeftOffset + StartCameraBottomOffset;  // 3 Near Bottom Left
-	CascadeFrustumVerts[4] = ViewOrigin + CameraDirection * SplitFar + EndCameraRightOffset + EndCameraTopOffset;       // 4 Far  Top    Right
-	CascadeFrustumVerts[5] = ViewOrigin + CameraDirection * SplitFar + EndCameraRightOffset + EndCameraBottomOffset;    // 5 Far  Bottom Right
-	CascadeFrustumVerts[6] = ViewOrigin + CameraDirection * SplitFar + EndCameraLeftOffset + EndCameraTopOffset;       // 6 Far  Top    Left
-	CascadeFrustumVerts[7] = ViewOrigin + CameraDirection * SplitFar + EndCameraLeftOffset + EndCameraBottomOffset;    // 7 Far  Bottom Left
-
-	// Fit a bounding sphere around the world space camera cascade frustum.
-	// Compute the sphere ideal centre point given the FOV and near/far.
-	float TanHalfFOVx = FMath::Tan(HalfHorizontalFOV);
-	float TanHalfFOVy = FMath::Tan(HalfVerticalFOV);
-	float FrustumLength = SplitFar - SplitNear;
-
-	float FarX = TanHalfFOVx * SplitFar;
-	float FarY = TanHalfFOVy * SplitFar;
-	float DiagonalASq = FarX * FarX + FarY * FarY;
-
-	float NearX = TanHalfFOVx * SplitNear;
-	float NearY = TanHalfFOVy * SplitNear;
-	float DiagonalBSq = NearX * NearX + NearY * NearY;
-
-	// Calculate the ideal bounding sphere for the subfrustum.
-	// Fx  = (Db^2 - da^2) / 2Fl + Fl / 2
-	// (where Da is the far diagonal, and Db is the near, and Fl is the frustum length)
-	float OptimalOffset = (DiagonalBSq - DiagonalASq) / (2.0f * FrustumLength) + FrustumLength * 0.5f;
-	float CentreZ = SplitFar - OptimalOffset;
-	CentreZ = FMath::Clamp( CentreZ, SplitNear, SplitFar );
-	FSphere CascadeSphere(ViewOrigin + CameraDirection * CentreZ, 0);
-	for (int32 Index = 0; Index < 8; Index++)
-	{
-		CascadeSphere.W = FMath::Max(CascadeSphere.W, FVector::DistSquared(CascadeFrustumVerts[Index], CascadeSphere.Center));
-	}
-
-	// Don't allow the bounds to reach 0 (INF)
-	CascadeSphere.W = FMath::Max(FMath::Sqrt(CascadeSphere.W), 1.0f);
-
-	if (OutCascadeSettings)
-	{
-		// this function is needed, since it's also called by the LPV code.
-		ComputeShadowCullingVolume(View.bReverseCulling, CascadeFrustumVerts, LightDirection, OutCascadeSettings->ShadowBoundsAccurate, OutCascadeSettings->NearFrustumPlane, OutCascadeSettings->FarFrustumPlane);
-	}
-
-	return CascadeSphere;
-}
-
-// @param InShadowSplitIndex cascade index or InShadowSplitIndex == INDEX_NONE for the distance field cascade
-FSphere GetShadowSplitBounds(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings)
-{
-	check(LightSceneInfo.Proxy->GetLightType() == LightType_Directional);
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	uint32 NumNearCascades = GetNumShadowMappedCascades(Proxy, View.MaxShadowCascades, bPrecomputedLightingIsValid);
-
-	const bool bHasRayTracedCascade = ShouldCreateRayTracedCascade(Proxy, View.GetFeatureLevel(), bPrecomputedLightingIsValid, View.MaxShadowCascades);
-
-	// this checks for WholeSceneDynamicShadowRadius and DynamicShadowCascades
-	uint32 NumNearAndFarCascades = GetNumViewDependentWholeSceneShadows(LightSceneInfo, View, bPrecomputedLightingIsValid);
-
-	uint32 NumTotalCascades = FMath::Max(NumNearAndFarCascades, NumNearCascades + (bHasRayTracedCascade ? 1 : 0));
-
-	const bool bIsRayTracedCascade = InCascadeIndex == INDEX_NONE;
-	const uint32 ShadowSplitIndex = bIsRayTracedCascade ? NumNearCascades : InCascadeIndex;		// todo -1?
-
-	// Determine start and end distances to the current cascade's split planes
-	// Presence of the ray traced cascade does not change depth ranges for the shadow-mapped cascades
-	float SplitNear = GetSplitDistance(LightSceneInfo, Proxy, View, ShadowSplitIndex, bPrecomputedLightingIsValid, bIsRayTracedCascade);
-	float SplitFar = GetSplitDistance(LightSceneInfo, Proxy, View, ShadowSplitIndex + 1, bPrecomputedLightingIsValid, bIsRayTracedCascade);
-
-	float FadePlane = SplitFar;
-
-	float LocalCascadeTransitionFraction = Proxy.CascadeTransitionFraction * GetShadowTransitionScale();
-
-	float FadeExtension = (SplitFar - SplitNear) * LocalCascadeTransitionFraction;
-
-	// Add the fade region to the end of the subfrustum, if this is not the last cascade.
-	if ((int32)ShadowSplitIndex < (int32)NumTotalCascades - 1)
-	{
-		SplitFar += FadeExtension;
-	}
-	// Only do this if there is no static shadowing taking over after the fade (i.e., the intention is to fade to nothing, when only dynamic shadowing is used)
-	else if (!(bPrecomputedLightingIsValid && Proxy.HasStaticShadowing()))
-	{
-		if (bIsRayTracedCascade)
-		{
-			FadeExtension *= FMath::Clamp(CVarRtdfFarTransitionScale.GetValueOnAnyThread(), 0.0f, 1.0f);
-		}
-		// For the last cascade, we want to fade out to avoid a hard line, since there is no further cascade to overlap with,
-		// extending the far makes little sense as extending the shadow range would be counter intuitive and affect performance.
-		// Thus, move the fade plane closer:
-		FadePlane -= FadeExtension;
-	}
-
-	if (OutCascadeSettings)
-	{
-		OutCascadeSettings->SplitFarFadeRegion = FadeExtension;
-
-		OutCascadeSettings->SplitNearFadeRegion = 0.0f;
-
-		if (ShadowSplitIndex >= 1)
-		{
-			// only used to fade the translucency lighting volume
-
-			float BeforeSplitNear = GetSplitDistance(LightSceneInfo, Proxy, View, ShadowSplitIndex - 1, bPrecomputedLightingIsValid, bIsRayTracedCascade);
-			float BeforeSplitFar = GetSplitDistance(LightSceneInfo, Proxy, View, ShadowSplitIndex, bPrecomputedLightingIsValid, bIsRayTracedCascade);
-
-			OutCascadeSettings->SplitNearFadeRegion = (BeforeSplitFar - BeforeSplitNear) * LocalCascadeTransitionFraction;
-		}
-
-		// Pass out the split settings
-		OutCascadeSettings->SplitFar = SplitFar;
-		OutCascadeSettings->SplitNear = SplitNear;
-		OutCascadeSettings->FadePlaneOffset = FadePlane;
-		OutCascadeSettings->FadePlaneLength = SplitFar - FadePlane;
-		OutCascadeSettings->CascadeBiasDistribution = Proxy.ShadowCascadeBiasDistribution;
-		OutCascadeSettings->ShadowSplitIndex = (int32)ShadowSplitIndex;
-	}
-
-
-	// TODO: Move this into a flag in some shadow-system cofiguration struct and set based on this cvar outside setup.
-	static const auto CVarSkyAtmosphereSampleLightShadowmap = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyAtmosphere.SampleLightShadowmap"));
-
-	// If enabled & this is the last cascade, then override the near plane used to construct the bounds using the
-	// near plane of the first cacade (AKA the near plane of the view), to ensure the last cascade is inclusive.
-	// We don't set any of the near/far planes etc as that would conflict with the fading.
-	bool bUseNearOverride = (Proxy.bCastShadowsOnClouds || Proxy.bCastShadowsOnAtmosphere)
-		&& (ShadowSplitIndex + 1U) == NumNearAndFarCascades
-		&& CVarSkyAtmosphereSampleLightShadowmap && CVarSkyAtmosphereSampleLightShadowmap->GetValueOnAnyThread() != 0;
-
-	const float BoundsCalcNear = bUseNearOverride ? GetSplitDistance(LightSceneInfo, Proxy, View, 0, bPrecomputedLightingIsValid, bIsRayTracedCascade) : SplitNear;
-	const FSphere CascadeSphere = GetShadowSplitBoundsDepthRange(LightSceneInfo, View, View.ViewMatrices.GetViewOrigin(), BoundsCalcNear, SplitFar, OutCascadeSettings);
-
-	return CascadeSphere;
-}
-
-bool GetViewDependentWholeSceneProjectedShadowInitializer(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FWholeSceneProjectedShadowInitializer& OutInitializer)
-{
-	check(LightSceneInfo.Proxy->GetLightType() == LightType_Directional);
-	const FDirectionalLightSceneProxy& Proxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
-
-	const bool bRayTracedCascade = (InCascadeIndex == INDEX_NONE);
-
-	FSphere Bounds = GetShadowSplitBounds(LightSceneInfo, View, InCascadeIndex, bPrecomputedLightingIsValid, &OutInitializer.CascadeSettings);
-	// Round up to whole unit, to increase stability.
-	Bounds.W = FMath::CeilToFloat(Bounds.W);
-
-	uint32 NumNearCascades = GetNumShadowMappedCascades(Proxy, View.MaxShadowCascades, bPrecomputedLightingIsValid);
-
-	// Last cascade is the ray traced shadow, if enabled
-	OutInitializer.CascadeSettings.ShadowSplitIndex = bRayTracedCascade ? NumNearCascades : InCascadeIndex;
-
-	const float ShadowExtent = Bounds.W / FMath::Sqrt(3.0f);
-	const FBoxSphereBounds SubjectBounds(Bounds.Center, FVector(ShadowExtent, ShadowExtent, ShadowExtent), Bounds.W);
-	OutInitializer.PreShadowTranslation = -Bounds.Center;
-	OutInitializer.WorldToLight = FInverseRotationMatrix(Proxy.GetDirection().GetSafeNormal().Rotation());
-	OutInitializer.Scales = FVector2D(1.0f / Bounds.W, 1.0f / Bounds.W);
-	OutInitializer.SubjectBounds = FBoxSphereBounds(FVector::ZeroVector, SubjectBounds.BoxExtent, SubjectBounds.SphereRadius);
-	OutInitializer.WAxis = FVector4(0, 0, 0, 1);
-	// Use the minimum of half the world, things further away do not cast shadows,
-	// However, if the cascade bounds are larger, then extend the casting distance far enough to encompass the cascade.
-	OutInitializer.MinLightW = FMath::Min<float>(-UE_OLD_HALF_WORLD_MAX, -SubjectBounds.SphereRadius);
-	// Range must extend to end of cascade bounds
-	const float MaxLightW = SubjectBounds.SphereRadius;
-	OutInitializer.MaxDistanceToCastInLightW = MaxLightW - OutInitializer.MinLightW;
-	OutInitializer.bRayTracedDistanceField = bRayTracedCascade;
-	OutInitializer.CascadeSettings.bFarShadowCascade = !bRayTracedCascade && OutInitializer.CascadeSettings.ShadowSplitIndex >= (int32)NumNearCascades;
-	return true;
 }
 
 /**
@@ -1695,12 +1202,11 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 		checkSlow(InDependentView);
 
 		// TODO: Madness? After setting up the projection based on the bounds we go back and get it from the proxy again???
-		ShadowBounds = ::GetShadowSplitBounds(
-			*InLightSceneInfo,
-			*InDependentView,
-			bRayTracedDistanceField ? INDEX_NONE : CascadeSettings.ShadowSplitIndex,
-			InLightSceneInfo->IsPrecomputedLightingValid(),
-			nullptr);
+		ShadowBounds = InLightSceneInfo->Proxy->GetShadowSplitBounds(
+			*InDependentView, 
+			bRayTracedDistanceField ? INDEX_NONE : CascadeSettings.ShadowSplitIndex, 
+			InLightSceneInfo->IsPrecomputedLightingValid(), 
+			0);
 	}
 	else
 	{
@@ -1824,7 +1330,7 @@ void FProjectedShadowInfo::SetupClipmapProjection(FLightSceneInfo* InLightSceneI
 		// NOTE: Only here for debug! This version causes issues with VSM caching as it may cull objects
 		// that are outside the current camera frustum but overlap a page that will then be cached. We need
 		// all cached pages to be complete.
-		ShadowBounds = ::GetShadowSplitBoundsDepthRange(*InLightSceneInfo, *DependentView, DependentView->ViewMatrices.GetViewOrigin(), 10.0f, VirtualShadowMapClipmap->GetMaxRadius(), &CascadeSettings);
+		ShadowBounds = InLightSceneInfo->Proxy->GetShadowSplitBoundsDepthRange(*DependentView, DependentView->ViewMatrices.GetViewOrigin(), 10.0f, VirtualShadowMapClipmap->GetMaxRadius(), &CascadeSettings);
 	}
 	
 	// Um... it's checked in IsWholeSceneDirectionalShadow()
@@ -3630,13 +3136,15 @@ void FProjectedShadowInfo::ComputeScissorRectOptim()
 	ScissorRectOptim.Min = FIntPoint(0, 0);
 	ScissorRectOptim.Max = FIntPoint(ResolutionX, ResolutionY);
 
-	// Skip the scissor-rect optimization for frozen / captured shadows — clipped depth would void the cached atlas.
-	FScene* Scene = GetLightSceneInfo().Scene;
-	if (Scene->GetExtension<FCSMSceneExtension>().GetCapturedView(GetLightSceneInfo().Id) != nullptr)
+	// Don't use Scissor Rect Optimization for captured (baked/frozen) shadows
+	if (const FLightSceneProxy* LightProxy = GetLightSceneInfo().Proxy)
 	{
-		ScissorRectOptim.Min = FIntPoint(BorderSize, BorderSize);
-		ScissorRectOptim.Max = FIntPoint(ResolutionX + BorderSize, ResolutionY + BorderSize);
-		return;
+		if (LightProxy->GetShadowDepthCaptureOverride().IsSet())
+		{
+			ScissorRectOptim.Min = FIntPoint(BorderSize, BorderSize);
+			ScissorRectOptim.Max = FIntPoint(ResolutionX + BorderSize, ResolutionY + BorderSize);
+			return;
+		}
 	}
 
 	// get the far plane corners in world space
@@ -3787,8 +3295,12 @@ bool FProjectedShadowInfo::ShouldCSMRenderDepthThisFrame(
 		return true;
 	}
 
-	// Explicit-view freeze takes priority over the reuse-interval heuristic: while frozen with a captured atlas, return false so the caller's restore-and-return path keeps reusing it.
-	if (CSMDepthReuse->bHasEverRendered && Scene && Scene->GetExtension<FCSMSceneExtension>().IsShadowDepthFrozen(GetLightSceneInfo().Id))
+	/*
+	 *	Explicit-view freeze (driven via FLightSceneProxy::SetShadowDepthCaptureViewOverride).
+	 *	While the light is frozen and the cascade has a captured atlas, return false so the caller's
+	 *	restore-and-return path keeps reusing it. The freeze takes priority over the reuse interval.
+	 */
+	if (CSMDepthReuse->bHasEverRendered && GetLightSceneInfo().Proxy && GetLightSceneInfo().Proxy->IsShadowDepthFrozen())
 	{
 		return false;
 	}
@@ -4368,7 +3880,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 			for (int32 i = 0; i < ViewDependentWholeSceneShadows.Num(); i++)
 			{
 				const FProjectedShadowInfo* WholeSceneShadow = ViewDependentWholeSceneShadows[i];
-				const FVector2D DistanceFadeValues = GetDirectionalLightDistanceFadeParameters(WholeSceneShadow->GetLightSceneInfo(), Scene->GetFeatureLevel(), WholeSceneShadow->GetLightSceneInfo().IsPrecomputedLightingValid(), WholeSceneShadow->DependentView->MaxShadowCascades);
+				const FVector2D DistanceFadeValues = WholeSceneShadow->GetLightSceneInfo().Proxy->GetDirectionalLightDistanceFadeParameters(Scene->GetFeatureLevel(), WholeSceneShadow->GetLightSceneInfo().IsPrecomputedLightingValid(), WholeSceneShadow->DependentView->MaxShadowCascades);
 				const float DistanceFromShadowCenterSquared = (WholeSceneShadow->ShadowBounds.Center - Bounds.Origin).SizeSquared();
 				//@todo - if view dependent whole scene shadows are ever supported in splitscreen, 
 				// We can only disable the preshadow at this point if it is inside a whole scene shadow for all views
@@ -6312,13 +5824,6 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 {
 	SCOPE_CYCLE_COUNTER(STAT_AddViewDependentWholeSceneShadowsForView);
 
-	// Cascade math below static_casts Proxy to FDirectionalLightSceneProxy unconditionally; this gate
-	// is the canonical light-type guard for the whole function.
-	if (LightSceneInfo.Proxy->GetLightType() != LightType_Directional)
-	{
-		return;
-	}
-
 	const bool bNeedsVirtualShadowMap = LightSceneInfo.Proxy->UseVirtualShadowMaps();
 	const bool bCubeSharedCascade = UseSceneCaptureCubeSharedCascade(*this, LightSceneInfo);
 	const bool bTimesliced = bCubeSharedCascade && Views[0].bIsReflectionCapture && Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame;
@@ -6361,11 +5866,10 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 		// Similarly, for the cube capture shared cascade, we only render shadows with the first view.
 		if (IStereoRendering::IsAPrimaryView(View) && (!bCubeSharedCascade || ViewIndex == 0))
 		{
-			const FDirectionalLightSceneProxy& DirProxy = static_cast<const FDirectionalLightSceneProxy&>(*LightSceneInfo.Proxy);
 			const bool bExtraDistanceFieldCascade = LightSceneInfo.ShouldRenderLightViewIndependent()
-				&& ShouldCreateRayTracedCascade(DirProxy, View.GetFeatureLevel(), LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
+				&& LightSceneInfo.Proxy->ShouldCreateRayTracedCascade(View.GetFeatureLevel(), LightSceneInfo.IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
-			const int32 ProjectionCount = GetNumViewDependentWholeSceneShadows(LightSceneInfo, View, LightSceneInfo.IsPrecomputedLightingValid()) + (bExtraDistanceFieldCascade?1:0);
+			const int32 ProjectionCount = LightSceneInfo.Proxy->GetNumViewDependentWholeSceneShadows(View, LightSceneInfo.IsPrecomputedLightingValid()) + (bExtraDistanceFieldCascade?1:0);
 
 			static_assert(INDEX_NONE == -1, "INDEX_NONE != -1!");
 
@@ -6386,7 +5890,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 						LocalIndex = INDEX_NONE;
 					}
 
-					if (GetViewDependentWholeSceneProjectedShadowInitializer(LightSceneInfo, View, LocalIndex, LightSceneInfo.IsPrecomputedLightingValid(), ProjectedShadowInitializer))
+					if (LightSceneInfo.Proxy->GetViewDependentWholeSceneProjectedShadowInitializer(View, LocalIndex, LightSceneInfo.IsPrecomputedLightingValid(), ProjectedShadowInitializer))
 					{
 						// Also needed for VSM-only when UseFarShadowCulling=1
 						if (!ProjectedShadowInitializer.CascadeSettings.bFarShadowCascade && !ProjectedShadowInitializer.bRayTracedDistanceField)

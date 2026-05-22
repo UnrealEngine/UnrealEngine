@@ -87,10 +87,9 @@ public:
 	/** Accesses parameters needed for rendering the light. */
 	virtual void GetLightShaderParameters(FLightRenderParameters& OutLightParameters, uint32 Flags=0) const {}
 
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual FVector2D GetDirectionalLightDistanceFadeParameters(ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const final
+	virtual FVector2D GetDirectionalLightDistanceFadeParameters(ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const
 	{
-		return FVector2D::ZeroVector;
+		return FVector2D(0, 0);
 	}
 
 	virtual int32 GetDirectionalLightForwardShadingPriority() const
@@ -136,20 +135,18 @@ public:
 	}
 	
 	/** Returns the number of view dependent shadows this light will create, not counting distance field shadow cascades. */
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual uint32 GetNumViewDependentWholeSceneShadows(const FSceneView& View, bool bPrecomputedLightingIsValid) const final { return 0; }
+	virtual uint32 GetNumViewDependentWholeSceneShadows(const FSceneView& View, bool bPrecomputedLightingIsValid) const { return 0; }
 
 	/**
 	 * Sets up a projected shadow initializer that's dependent on the current view for shadows from the entire scene.
 	 * @param InCascadeIndex cascade index or INDEX_NONE for the distance field cascade
 	 * @return True if the whole-scene projected shadow should be used.
 	 */
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
 	virtual bool GetViewDependentWholeSceneProjectedShadowInitializer(
 		const FSceneView& View,
 		int32 InCascadeIndex,
 		bool bPrecomputedLightingIsValid,
-		FWholeSceneProjectedShadowInitializer& OutInitializer) const final
+		FWholeSceneProjectedShadowInitializer& OutInitializer) const
 	{
 		return false;
 	}
@@ -167,15 +164,11 @@ public:
 
 	// @param InCascadeIndex cascade index or INDEX_NONE for the distance field cascade
 	// @param OutCascadeSettings can be 0
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual FSphere GetShadowSplitBounds(const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings) const final { return FSphere(FVector::ZeroVector, 0); }
-
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const final { return FSphere(FVector::ZeroVector, 0); }
+	virtual FSphere GetShadowSplitBounds(const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings) const { return FSphere(FVector::ZeroVector, 0); }
+	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const { return FSphere(FVector::ZeroVector, 0); }
 
 	// Max world-space distance for CSM receivers (near + far cascades combined).
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const final { return 0.0f; }
+	virtual float GetMaxShadowReceiverDistance(const FSceneView& View, bool bPrecomputedLightingIsValid) const { return 0.0f; }
 
 	ENGINE_API virtual bool GetScissorRect(FIntRect& ScissorRect, const FSceneView& View, const FIntRect& ViewRect) const;
 
@@ -186,8 +179,39 @@ public:
 		return false;
 	}
 
-	UE_DEPRECATED(5.9, "Directional light cascade setup moved into the Renderer module. See the loose helpers declared in Renderer/Private/ShadowRendering.h (and the file-static helpers in Renderer/Private/ShadowSetup.cpp).")
-	virtual bool ShouldCreateRayTracedCascade(ERHIFeatureLevel::Type Type, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const final { return false; }
+	virtual bool ShouldCreateRayTracedCascade(ERHIFeatureLevel::Type Type, bool bPrecomputedLightingIsValid, int32 MaxNearCascades) const { return false; }
+
+	/** 
+	 *	Explicit-view CSM shadow-depth freeze. Driven via FSceneInterface::UpdateLightProxy; read by
+	 *	the freeze gate in ShouldCSMRenderDepthThisFrame and the directional cascade math in
+	 *	FDirectionalLightSceneProxy::GetSplitDistance / GetShadowSplitBoundsDepthRange. 
+	 */
+	struct FShadowDepthCaptureViewOverride
+	{
+		FMatrix WorldToView;
+		FMatrix ViewToClip;
+		FVector ViewOrigin;
+		float   NearClippingDistance;
+	};
+
+	/** 
+	 * Forces the next CSM render to capture from the supplied view
+	 * @param InOverride FShadowDepthCaptureViewOverride to set (pass nullopt to clear the override and return to rendering shadow depths every frame)
+	 */
+	ENGINE_API void SetShadowDepthCaptureViewOverride(TOptional<FShadowDepthCaptureViewOverride> InOverride);
+
+	bool IsShadowDepthFrozen() const { return bShadowDepthFrozen; }
+
+	/**
+	 *	Read-only access to the override. Used by shadow caster gathering to expand primitive
+	 *	relevance to the captured view's frustum so the atlas content stays view-independent.
+	 */
+	const TOptional<FShadowDepthCaptureViewOverride>& GetShadowDepthCaptureOverride() const { return ShadowDepthCaptureOverride; }
+
+	/**
+	 *	Called by ShadowDepthRendering after a successful CSM atlas write. Transitions pending->frozen.
+	 */
+	ENGINE_API void OnCSMDepthRendered();
 
 	// Accessors.
 	float GetUserShadowBias() const { return ShadowBias; }
@@ -240,8 +264,6 @@ public:
 	inline TEnumAsByte<ECastRayTracedShadow::Type> CastsRaytracedShadow() const { return CastRaytracedShadow; }
 	inline bool AffectReflection() const { return bAffectReflection; }
 	inline bool AffectGlobalIllumination() const { return bAffectGlobalIllumination; }
-	inline float GetFarShadowDistance() const { return FarShadowDistance; }
-	inline uint32 GetFarShadowCascadeCount() const { return FarShadowCascadeCount; }
 	inline bool CastsShadowsFromCinematicObjectsOnly() const { return bCastShadowsFromCinematicObjectsOnly; }
 	inline bool CastsModulatedShadows() const { return bCastModulatedShadows; }
 	inline const FLinearColor& GetModulatedShadowColor() const { return ModulatedShadowColor; }
@@ -345,6 +367,10 @@ protected:
 	friend class FScene;
 	friend class FSceneRenderer;
 	friend class FLightSceneInfo;
+
+	/** Explicit-view CSM freeze state. Read by FDirectionalLightSceneProxy cascade math */
+	TOptional<FShadowDepthCaptureViewOverride> ShadowDepthCaptureOverride;
+	bool bShadowDepthFrozen = false;
 
 	/** The light component. (Only necessary for FScene::GetRelevantLights) */
 	const ULightComponent* LightComponent;

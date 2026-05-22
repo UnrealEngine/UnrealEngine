@@ -378,7 +378,7 @@ bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& Visib
 	const bool bPrecomputedLightingIsValid = LightSceneInfo->IsPrecomputedLightingValid();
 
 	const float SplitNear = View.NearClippingDistance;
-	const float SplitFar = GetMaxShadowReceiverDistance(*LightSceneInfo, View, bPrecomputedLightingIsValid);
+	const float SplitFar = Proxy->GetMaxShadowReceiverDistance(View, bPrecomputedLightingIsValid);
 	if (SplitFar <= SplitNear)
 	{
 		return false;
@@ -393,7 +393,7 @@ bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& Visib
 	FWholeSceneProjectedShadowInitializer WholeSceneInitializer;
 	FShadowCascadeSettings& Cascade = WholeSceneInitializer.CascadeSettings;
 
-	FSphere Bounds = GetShadowSplitBoundsDepthRange(*LightSceneInfo, View, View.ViewMatrices.GetViewOrigin(), SplitNear, SplitFar, &Cascade);
+	FSphere Bounds = Proxy->GetShadowSplitBoundsDepthRange(View, View.ViewMatrices.GetViewOrigin(), SplitNear, SplitFar, &Cascade);
 	Bounds.W = FMath::CeilToFloat(Bounds.W);
 
 	const float ShadowExtent = Bounds.W / FMath::Sqrt(3.0f);
