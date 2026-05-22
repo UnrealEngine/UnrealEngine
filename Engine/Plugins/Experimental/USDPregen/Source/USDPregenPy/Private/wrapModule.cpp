@@ -21,7 +21,7 @@ PXR_BOOST_PYTHON_MODULE(UsdPregen)
 		PyErr_Print();
 	}
 
-	_WRAP(StorageInterface);
+	_WRAP(StoragePlugin);
 	_WRAP(ManifestSerializer);
 
 	_WRAP(AssetDefinitionRegistry);

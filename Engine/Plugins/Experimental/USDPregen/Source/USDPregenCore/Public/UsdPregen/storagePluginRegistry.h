@@ -27,11 +27,11 @@ PXR_NAMESPACE_CLOSE_SCOPE
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-using StorageInterfaceRefPtr = std::shared_ptr<class StorageInterface>;
+using StoragePluginRefPtr = std::shared_ptr<class StoragePlugin>;
 
 /// \class StoragePluginRegistry
 ///
-/// Singleton registry used to manage StorageInterface plugin factories.
+/// Singleton registry used to manage StoragePlugin plugin factories.
 ///
 /// Storage plugins define how manifest payloads are persisted and how
 /// generated Unreal assets are organized within the Unreal Engine
@@ -40,7 +40,7 @@ using StorageInterfaceRefPtr = std::shared_ptr<class StorageInterface>;
 /// those plugins.
 ///
 /// Plugins register themselves with the registry by providing a
-/// factory function that creates a new StorageInterface instance.
+/// factory function that creates a new StoragePlugin instance.
 /// The registry can then construct plugin instances on demand.
 ///
 /// Factory functions intentionally return raw pointers rather than
@@ -67,7 +67,7 @@ public:
 	///
 	/// A raw pointer return type is required to support plugin
 	/// implementations authored in Python.
-	using FactoryFn = std::function<StorageInterface*(const StorageOptions& options)>;
+	using FactoryFn = std::function<StoragePlugin*(const StorageOptions& options)>;
 
 	/// Register a storage plugin factory under a given name.
 	///
@@ -85,7 +85,7 @@ public:
 	///
 	/// Returns nullptr if no plugin has been registered under the
 	/// requested name.
-	PREGEN_API StorageInterfaceRefPtr Create(
+	PREGEN_API StoragePluginRefPtr Create(
 		const StorageOptions& options
 	) const;
 

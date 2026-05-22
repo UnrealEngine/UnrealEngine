@@ -5,7 +5,7 @@
 #include "UsdPregen/storagePluginRegistry.h"
 
 #include "UsdPregen/jsonStoragePlugin.h"
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/storageOptions.h"
 
 #include "UsdIncludesStart.h"
@@ -52,7 +52,7 @@ namespace
 StoragePluginRegistry::StoragePluginRegistry()
 {
 	const bool inserted = _registry.emplace(_tokens->jsonStorage,
-		[](const StorageOptions& options) -> StorageInterface*
+		[](const StorageOptions& options) -> StoragePlugin*
 		{
 			return new JsonStoragePlugin(options);
 		}
@@ -93,7 +93,7 @@ StoragePluginRegistry::RegisterFactory(const std::string& pluginName, FactoryFn 
 	return inserted;
 }
 
-StorageInterfaceRefPtr
+StoragePluginRefPtr
 StoragePluginRegistry::Create(const StorageOptions& options) const
 {
 	pxr::TfRegistryManager::GetInstance().SubscribeTo<StoragePluginRegistry>();
@@ -119,7 +119,7 @@ StoragePluginRegistry::Create(const StorageOptions& options) const
 		, effectivePluginName.c_str()
 	);
 
-	return StorageInterfaceRefPtr(itr->second(options));
+	return StoragePluginRefPtr(itr->second(options));
 }
 
 // static

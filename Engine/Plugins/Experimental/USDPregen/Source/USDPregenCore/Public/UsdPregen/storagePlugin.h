@@ -27,9 +27,9 @@ struct ManifestPayload;
 struct ManifestLoadResult;
 struct ManifestSaveResult;
 
-using StorageInterfaceRefPtr = std::shared_ptr<class StorageInterface>;
+using StoragePluginRefPtr = std::shared_ptr<class StoragePlugin>;
 
-/// \class StorageInterface
+/// \class StoragePlugin
 ///
 /// Abstract interface used to persist manifest data generated during
 /// asset discovery and target generation.
@@ -46,14 +46,14 @@ using StorageInterfaceRefPtr = std::shared_ptr<class StorageInterface>;
 ///	  • the storage format and persistence strategy for manifest payloads
 ///	  • the naming and package layout for generated UAssets
 ///
-/// StorageInterface is intentionally stateless with respect to traversal.
+/// StoragePlugin is intentionally stateless with respect to traversal.
 /// Each request operates independently based solely on the supplied target
 /// identifier.
-class StorageInterface
+class StoragePlugin
 {
 public:
 
-	PREGEN_API virtual ~StorageInterface();
+	PREGEN_API virtual ~StoragePlugin();
 
 	/// Load the serialized manifest payload associated with a target.
 	///

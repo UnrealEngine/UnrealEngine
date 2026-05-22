@@ -72,7 +72,7 @@ namespace UE::UsdPregen
 		}
 		if (PackageSubPathTemplate.IsEmpty())
 		{
-			PackageSubPathTemplate = IStorageInterface::DefaultPackageSubPathTemplate();
+			PackageSubPathTemplate = IStoragePlugin::DefaultPackageSubPathTemplate();
 		}
 	}
 
@@ -352,7 +352,7 @@ namespace UE::UsdPregen
 			return {};
 		}
 
-		return IStorageInterface::ResolvePackageSubPathTemplate(
+		return IStoragePlugin::ResolvePackageSubPathTemplate(
 			PackageSubPathTemplate,
 			TargetUid,
 			Definitions,

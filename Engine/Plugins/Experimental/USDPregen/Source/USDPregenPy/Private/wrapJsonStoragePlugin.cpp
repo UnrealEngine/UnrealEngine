@@ -25,7 +25,7 @@ void wrapJsonStoragePlugin()
 {
 	using This = JsonStoragePlugin;
 
-	class_<This, JsonStoragePluginRefPtr, bases<StorageInterface>, noncopyable>
+	class_<This, JsonStoragePluginRefPtr, bases<StoragePlugin>, noncopyable>
 		("JsonStoragePlugin", init<const StorageOptions&>(
 		 (arg("options") = StorageOptions{})))
 

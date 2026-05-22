@@ -3,7 +3,7 @@
 #pragma once
 
 #include "USDPregenWrapper.h"
-#include "UsdPregenWrappers/StorageInterface.h"
+#include "UsdPregenWrappers/StoragePlugin.h"
 
 #define UE_API USDPREGENWRAPPER_API
 
@@ -16,10 +16,10 @@ namespace PREGEN_NS
 
 namespace UE::UsdPregen
 {
-	class IStorageInterface;
+	class IStoragePlugin;
 
-	using FCreateStorageInterfaceFunction =
-		TFunction<TSharedRef<IStorageInterface, ESPMode::ThreadSafe>(const FPregenStorageOptions& Options)>;
+	using FCreateStoragePluginFunction =
+		TFunction<TSharedRef<IStoragePlugin, ESPMode::ThreadSafe>(const FPregenStorageOptions& Options)>;
 
 	class FStoragePluginRegistry
 	{
@@ -38,10 +38,10 @@ namespace UE::UsdPregen
 
 		UE_API bool RegisterFactory(
 			const FString& Name,
-			FCreateStorageInterfaceFunction Factory
+			FCreateStoragePluginFunction Factory
 		);
 
-		UE_API FStorageInterface Create(
+		UE_API FStoragePlugin Create(
 			const FPregenStorageOptions& Options
 		) const;
 

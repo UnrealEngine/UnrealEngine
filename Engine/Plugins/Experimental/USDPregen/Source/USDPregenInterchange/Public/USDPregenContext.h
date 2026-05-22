@@ -3,7 +3,7 @@
 #pragma once
 
 #include "InterchangeUsdContext.h"
-#include "UsdPregenWrappers/StorageInterface.h"
+#include "UsdPregenWrappers/StoragePlugin.h"
 #include "UsdPregenWrappers/SceneDiscovery.h"
 
 #include "CoreMinimal.h"
@@ -34,7 +34,7 @@ public:
 	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
 
 	// Storage plugin used for GetPackageSubPathForUAsset
-	UE::UsdPregen::FStorageInterface Storage;
+	UE::UsdPregen::FStoragePlugin Storage;
 
 	// When non-empty, only prims whose owning pregen target's UID string matches
 	// this value are processed by the pipeline / accumulated into manifests.

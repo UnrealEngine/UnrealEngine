@@ -2,7 +2,7 @@
 
 #if USE_USD_SDK
 
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifestTypes.h"
@@ -48,7 +48,7 @@ namespace
 
 		if (result.empty())
 		{
-			return StorageInterface::EmptyValueSentinel();
+			return StoragePlugin::EmptyValueSentinel();
 		}
 		return result;
 	}
@@ -195,7 +195,7 @@ namespace
 		{
 			if (!leafDefinition || !leafDefinition->HasMetadata())
 			{
-				return StorageInterface::EmptyValueSentinel();
+				return StoragePlugin::EmptyValueSentinel();
 			}
 
 			const std::string metadataPath = key.substr(metadataPrefix.size());
@@ -203,7 +203,7 @@ namespace
 				*leafDefinition->GetMetadata(), metadataPath);
 			if (!resolved.has_value())
 			{
-				return StorageInterface::EmptyValueSentinel();
+				return StoragePlugin::EmptyValueSentinel();
 			}
 
 			return SanitizePackageSegment(StringifyMetadataValue(*resolved));
@@ -212,7 +212,7 @@ namespace
 		// Unknown placeholders collapse to the sentinel (rather than being
 		// left literal) so a typo doesn't produce a path with a stray
 		// "${TYPO}" segment.
-		return StorageInterface::EmptyValueSentinel();
+		return StoragePlugin::EmptyValueSentinel();
 	}
 
 	// Collapse "//" -> "/" and trim a single trailing slash.
@@ -248,17 +248,17 @@ namespace
 }	 // namespace
 
 // virtual
-StorageInterface::~StorageInterface() = default;
+StoragePlugin::~StoragePlugin() = default;
 
 // virtual
 ManifestSaveResult
-StorageInterface::PersistManifestPayload(const TargetUid& targetUid)
+StoragePlugin::PersistManifestPayload(const TargetUid& targetUid)
 {
 	return {};
 }
 
 // static
-const std::string& StorageInterface::DefaultPackageSubPathTemplate()
+const std::string& StoragePlugin::DefaultPackageSubPathTemplate()
 {
 	static const std::string sTemplate =
 		"assets/${DEFINITION_NAME}/versions/${DEFINITION_VERSION}/permutations/${PERMUTATION_ID}";
@@ -266,7 +266,7 @@ const std::string& StorageInterface::DefaultPackageSubPathTemplate()
 }
 
 // static
-const std::string& StorageInterface::EmptyValueSentinel()
+const std::string& StoragePlugin::EmptyValueSentinel()
 {
 	static const std::string sSentinel = "_";
 	return sSentinel;
@@ -274,7 +274,7 @@ const std::string& StorageInterface::EmptyValueSentinel()
 
 // static
 std::string
-StorageInterface::ResolvePackageSubPathTemplate(
+StoragePlugin::ResolvePackageSubPathTemplate(
 	const std::string& templateStr,
 	const TargetUid& targetUid,
 	const std::vector<const ExtAssetDefinition*>& definitions,

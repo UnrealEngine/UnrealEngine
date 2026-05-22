@@ -52,13 +52,13 @@ struct StorageOptions
 	/// content-browser sub-path for generated UAssets.
 	///
 	/// Recognized ${PLACEHOLDER} substitutions are documented on
-	/// StorageInterface::ResolvePackageSubPathTemplate.
+	/// StoragePlugin::ResolvePackageSubPathTemplate.
 	///
 	/// Example: "assets/${DEFINITION_NAME}/${PERMUTATION_ID}" produces
 	/// "assets/tree_02/2559017893".
 	///
 	/// Empty => plugin default
-	/// (StorageInterface::DefaultPackageSubPathTemplate).
+	/// (StoragePlugin::DefaultPackageSubPathTemplate).
 	std::string packageSubPathTemplate;
 
 	PREGEN_API bool operator==(const StorageOptions& rhs) const;

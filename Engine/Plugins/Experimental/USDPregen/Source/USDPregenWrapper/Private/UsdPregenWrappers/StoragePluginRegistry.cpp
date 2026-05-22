@@ -2,13 +2,13 @@
 
 #include "UsdPregenWrappers/StoragePluginRegistry.h"
 
-#include "UsdPregenWrappers/IStorageInterface.h"
-#include "UsdPregenWrappers/StorageInterfaceAdapter.h"
+#include "UsdPregenWrappers/IStoragePlugin.h"
+#include "UsdPregenWrappers/StoragePluginAdapter.h"
 
 #include "USDMemory.h"
 
 #if USE_USD_SDK
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/storageOptions.h"
 #include "UsdPregen/storagePluginRegistry.h"
 #endif	  // #if USE_USD_SDK
@@ -66,7 +66,7 @@ namespace UE::UsdPregen
 
 	bool FStoragePluginRegistry::RegisterFactory(
 		const FString& Name,
-		FCreateStorageInterfaceFunction Factory
+		FCreateStoragePluginFunction Factory
 	)
 	{
 #if USE_USD_SDK
@@ -77,24 +77,24 @@ namespace UE::UsdPregen
 
 		FScopedUsdAllocs UsdAllocs;
 
-		TSharedRef<FCreateStorageInterfaceFunction, ESPMode::ThreadSafe> SharedFactory =
-			MakeShared<FCreateStorageInterfaceFunction, ESPMode::ThreadSafe>(MoveTemp(Factory));
+		TSharedRef<FCreateStoragePluginFunction, ESPMode::ThreadSafe> SharedFactory =
+			MakeShared<FCreateStoragePluginFunction, ESPMode::ThreadSafe>(MoveTemp(Factory));
 
 		return PregenRegistry->RegisterFactory(
 			TCHAR_TO_UTF8(*Name),
-			[SharedFactory](const PREGEN_NS::StorageOptions& NativeOptions) -> PREGEN_NS::StorageInterface*
+			[SharedFactory](const PREGEN_NS::StorageOptions& NativeOptions) -> PREGEN_NS::StoragePlugin*
 			{
 				// The native registry invokes us with native-allocator
 				// scope; flip back to Unreal allocs while we run the
 				// user's factory and build the adapter wrapper, then
 				// switch back to native to return the raw pointer.
-				TSharedRef<IStorageInterface, ESPMode::ThreadSafe> StorageInterface = [&]()
+				TSharedRef<IStoragePlugin, ESPMode::ThreadSafe> StoragePlugin = [&]()
 					{
 						FScopedUnrealAllocs UnrealAllocs;
 						return (*SharedFactory)(ToWrappedOptions(NativeOptions));
 					}();
 				FScopedUsdAllocs UsdAllocs;
-				return new FStorageInterfaceAdapter{ StorageInterface };
+				return new FStoragePluginAdapter{ StoragePlugin };
 			}
 		);
 #else
@@ -102,20 +102,20 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 	}
 
-	FStorageInterface FStoragePluginRegistry::Create(
+	FStoragePlugin FStoragePluginRegistry::Create(
 		const FPregenStorageOptions& Options
 	) const
 	{
 #if USE_USD_SDK
 		if (!PregenRegistry)
 		{
-			return FStorageInterface{};
+			return FStoragePlugin{};
 		}
 
 		FScopedUsdAllocs UsdAllocs;
-		return FStorageInterface{ PregenRegistry->Create(ToNativeOptions(Options)) };
+		return FStoragePlugin{ PregenRegistry->Create(ToNativeOptions(Options)) };
 #else
-		return FStorageInterface{};
+		return FStoragePlugin{};
 #endif	  // #if USE_USD_SDK
 	}
 }	 // namespace UE::UsdPregen

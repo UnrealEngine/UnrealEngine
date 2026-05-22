@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UsdPregenWrappers/IStorageInterface.h"
+#include "UsdPregenWrappers/IStoragePlugin.h"
 
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/ManifestTypes.h"
@@ -10,7 +10,7 @@
 
 #if USE_USD_SDK
 #include "UsdPregen/extAssetDefinition.h"
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 
 #include <string>
 #include <unordered_map>
@@ -19,21 +19,21 @@
 
 namespace UE::UsdPregen
 {
-	IStorageInterface::~IStorageInterface() = default;
+	IStoragePlugin::~IStoragePlugin() = default;
 
-	FManifestSaveResult IStorageInterface::PersistManifestPayload(const FTargetUid& TargetUid)
+	FManifestSaveResult IStoragePlugin::PersistManifestPayload(const FTargetUid& TargetUid)
 	{
 		return {};
 	}
 
 	// static
-	const FString& IStorageInterface::DefaultPackageSubPathTemplate()
+	const FString& IStoragePlugin::DefaultPackageSubPathTemplate()
 	{
 #if USE_USD_SDK
 		static const FString sTemplate = [&]()
 			{
 				FScopedUsdAllocs UsdAllocs;
-				return FString{ UTF8_TO_TCHAR(PREGEN_NS::StorageInterface::DefaultPackageSubPathTemplate().c_str()) };
+				return FString{ UTF8_TO_TCHAR(PREGEN_NS::StoragePlugin::DefaultPackageSubPathTemplate().c_str()) };
 			}();
 		return sTemplate;
 #else
@@ -43,13 +43,13 @@ namespace UE::UsdPregen
 	}
 
 	// static
-	const FString& IStorageInterface::EmptyValueSentinel()
+	const FString& IStoragePlugin::EmptyValueSentinel()
 	{
 #if USE_USD_SDK
 		static const FString sSentinel = [&]()
 			{
 				FScopedUsdAllocs UsdAllocs;
-				return FString{ UTF8_TO_TCHAR(PREGEN_NS::StorageInterface::EmptyValueSentinel().c_str()) };
+				return FString{ UTF8_TO_TCHAR(PREGEN_NS::StoragePlugin::EmptyValueSentinel().c_str()) };
 			}();
 		return sSentinel;
 #else
@@ -59,7 +59,7 @@ namespace UE::UsdPregen
 	}
 
 	// static
-	FString IStorageInterface::ResolvePackageSubPathTemplate(
+	FString IStoragePlugin::ResolvePackageSubPathTemplate(
 		const FString& Template,
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
@@ -92,7 +92,7 @@ namespace UE::UsdPregen
 			NativeExtra.emplace(TCHAR_TO_UTF8(*Pair.Key), TCHAR_TO_UTF8(*Pair.Value));
 		}
 
-		const std::string NativeResult = PREGEN_NS::StorageInterface::ResolvePackageSubPathTemplate(
+		const std::string NativeResult = PREGEN_NS::StoragePlugin::ResolvePackageSubPathTemplate(
 			TCHAR_TO_UTF8(*Template),
 			TargetUid,
 			NativeDefinitions,

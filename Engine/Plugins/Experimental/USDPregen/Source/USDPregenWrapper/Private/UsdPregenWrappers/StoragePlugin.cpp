@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UsdPregenWrappers/StorageInterface.h"
+#include "UsdPregenWrappers/StoragePlugin.h"
 
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/Manifest.h"
@@ -13,7 +13,7 @@
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
-#include "UsdPregen/storageInterface.h"
+#include "UsdPregen/storagePlugin.h"
 #endif	  // #if USE_USD_SDK
 
 namespace UE::UsdPregen
@@ -21,17 +21,17 @@ namespace UE::UsdPregen
 	namespace Internal
 	{
 		template<typename PtrType>
-		class FStorageInterfaceImpl
+		class FStoragePluginImpl
 		{
 		public:
-			FStorageInterfaceImpl() = default;
+			FStoragePluginImpl() = default;
 
-			explicit FStorageInterfaceImpl(const PtrType& InStorage)
+			explicit FStoragePluginImpl(const PtrType& InStorage)
 				: PregenStorage(InStorage)
 			{
 			}
 
-			explicit FStorageInterfaceImpl(PtrType&& InStorage)
+			explicit FStoragePluginImpl(PtrType&& InStorage)
 				: PregenStorage(MoveTemp(InStorage))
 			{
 			}
@@ -52,97 +52,97 @@ namespace UE::UsdPregen
 	}	 // namespace Internal
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase()
+	FStoragePluginBase<PtrType>::FStoragePluginBase()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>();
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>();
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(const FStorageInterface& Other)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(const FStoragePlugin& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(Other.Impl->GetInner())
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(FStorageInterface&& Other)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(FStoragePlugin&& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(MoveTemp(Other.Impl->GetInner()))
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(const FStorageInterfaceWeak& Other)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(const FStoragePluginWeak& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(Other.Impl->GetInner())
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(FStorageInterfaceWeak&& Other)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(FStoragePluginWeak&& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(MoveTemp(Other.Impl->GetInner()))
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>& FStorageInterfaceBase<PtrType>::operator=(const FStorageInterface& Other)
+	FStoragePluginBase<PtrType>& FStoragePluginBase<PtrType>::operator=(const FStoragePlugin& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
-			Internal::ConvertPtr<PtrType>(Other.Impl->GetInner())
-		);
-		return *this;
-	}
-
-	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>& FStorageInterfaceBase<PtrType>::operator=(FStorageInterface&& Other)
-	{
-		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
-			Internal::ConvertPtr<PtrType>(MoveTemp(Other.Impl->GetInner()))
-		);
-		return *this;
-	}
-
-	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>& FStorageInterfaceBase<PtrType>::operator=(const FStorageInterfaceWeak& Other)
-	{
-		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(Other.Impl->GetInner())
 		);
 		return *this;
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>& FStorageInterfaceBase<PtrType>::operator=(FStorageInterfaceWeak&& Other)
+	FStoragePluginBase<PtrType>& FStoragePluginBase<PtrType>::operator=(FStoragePlugin&& Other)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(MoveTemp(Other.Impl->GetInner()))
 		);
 		return *this;
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::~FStorageInterfaceBase()
+	FStoragePluginBase<PtrType>& FStoragePluginBase<PtrType>::operator=(const FStoragePluginWeak& Other)
+	{
+		FScopedUnrealAllocs UnrealAllocs;
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
+			Internal::ConvertPtr<PtrType>(Other.Impl->GetInner())
+		);
+		return *this;
+	}
+
+	template<typename PtrType>
+	FStoragePluginBase<PtrType>& FStoragePluginBase<PtrType>::operator=(FStoragePluginWeak&& Other)
+	{
+		FScopedUnrealAllocs UnrealAllocs;
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
+			Internal::ConvertPtr<PtrType>(MoveTemp(Other.Impl->GetInner()))
+		);
+		return *this;
+	}
+
+	template<typename PtrType>
+	FStoragePluginBase<PtrType>::~FStoragePluginBase()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
 		Impl.Reset();
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::operator bool() const
+	FStoragePluginBase<PtrType>::operator bool() const
 	{
 #if USE_USD_SDK
 		return static_cast<bool>(Internal::ToStrongPtr(Impl->GetInner()));
@@ -153,7 +153,7 @@ namespace UE::UsdPregen
 
 	template<typename PtrType>
 	template<typename OtherPtrType>
-	bool FStorageInterfaceBase<PtrType>::operator==(const FStorageInterfaceBase<OtherPtrType>& Other) const
+	bool FStoragePluginBase<PtrType>::operator==(const FStoragePluginBase<OtherPtrType>& Other) const
 	{
 #if USE_USD_SDK
 		return Internal::ToStrongPtr(Impl->GetInner()) == Internal::ToStrongPtr(Other.Impl->GetInner());
@@ -162,82 +162,82 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 	}
 
-	template USDPREGENWRAPPER_API bool FStorageInterface::operator==(const FStorageInterface& Other) const;
-	template USDPREGENWRAPPER_API bool FStorageInterface::operator==(const FStorageInterfaceWeak& Other) const;
-	template USDPREGENWRAPPER_API bool FStorageInterfaceWeak::operator==(const FStorageInterface& Other) const;
-	template USDPREGENWRAPPER_API bool FStorageInterfaceWeak::operator==(const FStorageInterfaceWeak& Other) const;
+	template USDPREGENWRAPPER_API bool FStoragePlugin::operator==(const FStoragePlugin& Other) const;
+	template USDPREGENWRAPPER_API bool FStoragePlugin::operator==(const FStoragePluginWeak& Other) const;
+	template USDPREGENWRAPPER_API bool FStoragePluginWeak::operator==(const FStoragePlugin& Other) const;
+	template USDPREGENWRAPPER_API bool FStoragePluginWeak::operator==(const FStoragePluginWeak& Other) const;
 
 #if USE_USD_SDK
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(const PREGEN_NS::StorageInterfaceRefPtr& InStorage)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(const PREGEN_NS::StoragePluginRefPtr& InStorage)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(InStorage)
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(PREGEN_NS::StorageInterfaceRefPtr&& InStorage)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(PREGEN_NS::StoragePluginRefPtr&& InStorage)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(MoveTemp(InStorage))
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(const PREGEN_NS::StorageInterfaceWeakPtr& InStorage)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(const PREGEN_NS::StoragePluginWeakPtr& InStorage)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(InStorage)
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::FStorageInterfaceBase(PREGEN_NS::StorageInterfaceWeakPtr&& InStorage)
+	FStoragePluginBase<PtrType>::FStoragePluginBase(PREGEN_NS::StoragePluginWeakPtr&& InStorage)
 	{
 		FScopedUnrealAllocs UnrealAllocs;
-		Impl = MakeUnique<Internal::FStorageInterfaceImpl<PtrType>>(
+		Impl = MakeUnique<Internal::FStoragePluginImpl<PtrType>>(
 			Internal::ConvertPtr<PtrType>(MoveTemp(InStorage))
 		);
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::operator PtrType& ()
+	FStoragePluginBase<PtrType>::operator PtrType& ()
 	{
 		return Impl->GetInner();
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::operator const PtrType& () const
+	FStoragePluginBase<PtrType>::operator const PtrType& () const
 	{
 		return Impl->GetInner();
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::operator PREGEN_NS::StorageInterfaceRefPtr() const
+	FStoragePluginBase<PtrType>::operator PREGEN_NS::StoragePluginRefPtr() const
 	{
 		return Internal::ToStrongPtr(Impl->GetInner());
 	}
 
 	template<typename PtrType>
-	FStorageInterfaceBase<PtrType>::operator PREGEN_NS::StorageInterfaceWeakPtr() const
+	FStoragePluginBase<PtrType>::operator PREGEN_NS::StoragePluginWeakPtr() const
 	{
-		if constexpr (std::is_same_v<PtrType, PREGEN_NS::StorageInterfaceWeakPtr>)
+		if constexpr (std::is_same_v<PtrType, PREGEN_NS::StoragePluginWeakPtr>)
 		{
 			return Impl->GetInner();
 		}
 		else
 		{
-			return PREGEN_NS::StorageInterfaceWeakPtr{ Impl->GetInner() };
+			return PREGEN_NS::StoragePluginWeakPtr{ Impl->GetInner() };
 		}
 	}
 #endif	  // #if USE_USD_SDK
 
 	template<typename PtrType>
-	bool FStorageInterfaceBase<PtrType>::IsValid() const
+	bool FStoragePluginBase<PtrType>::IsValid() const
 	{
 #if USE_USD_SDK
 		return static_cast<bool>(Internal::ToStrongPtr(Impl->GetInner()));
@@ -247,10 +247,10 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestLoadResult FStorageInterfaceBase<PtrType>::LoadManifestPayload(const FTargetUid& TargetUid) const
+	FManifestLoadResult FStoragePluginBase<PtrType>::LoadManifestPayload(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			return FManifestLoadResult{ Ptr->LoadManifestPayload(TargetUid) };
 		}
@@ -260,13 +260,13 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestSaveResult FStorageInterfaceBase<PtrType>::StoreManifestPayload(
+	FManifestSaveResult FStoragePluginBase<PtrType>::StoreManifestPayload(
 		const FTargetUid& TargetUid,
 		const FManifestPayload& Payload
 	) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			return FManifestSaveResult{ Ptr->StoreManifestPayload(TargetUid, Payload) };
 		}
@@ -276,10 +276,10 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestSaveResult FStorageInterfaceBase<PtrType>::PersistManifestPayload(const FTargetUid& TargetUid) const
+	FManifestSaveResult FStoragePluginBase<PtrType>::PersistManifestPayload(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			return FManifestSaveResult{ Ptr->PersistManifestPayload(TargetUid) };
 		}
@@ -289,10 +289,10 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifestPayload FStorageInterfaceBase<PtrType>::SerializeManifest(const FManifest& Manifest) const
+	FManifestPayload FStoragePluginBase<PtrType>::SerializeManifest(const FManifest& Manifest) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			return FManifestPayload{ Ptr->SerializeManifest(Manifest) };
 		}
@@ -302,10 +302,10 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FManifest FStorageInterfaceBase<PtrType>::DeserializeManifestPayload(const FManifestPayload& Payload) const
+	FManifest FStoragePluginBase<PtrType>::DeserializeManifestPayload(const FManifestPayload& Payload) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			return FManifest{ Ptr->DeserializeManifestPayload(Payload) };
 		}
@@ -315,14 +315,14 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FString FStorageInterfaceBase<PtrType>::GetNameForUAsset(
+	FString FStoragePluginBase<PtrType>::GetNameForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
 	) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			FScopedUsdAllocs UsdAllocs;
 
@@ -351,14 +351,14 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FString FStorageInterfaceBase<PtrType>::GetPackageSubPathForUAsset(
+	FString FStoragePluginBase<PtrType>::GetPackageSubPathForUAsset(
 		const FTargetUid& TargetUid,
 		const TArray<FExtAssetDefinition>& Definitions,
 		const FString& AssetType
 	) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			FScopedUsdAllocs UsdAllocs;
 
@@ -387,10 +387,10 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
-	FString FStorageInterfaceBase<PtrType>::GetPathForManifest(const FTargetUid& TargetUid) const
+	FString FStoragePluginBase<PtrType>::GetPathForManifest(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK
-		if (PREGEN_NS::StorageInterfaceRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
 			FScopedUsdAllocs UsdAllocs;
 			return UTF8_TO_TCHAR(Ptr->GetPathForManifest(TargetUid).c_str());
@@ -401,10 +401,10 @@ namespace UE::UsdPregen
 	}
 
 #if USE_USD_SDK
-	template class FStorageInterfaceBase<PREGEN_NS::StorageInterfaceRefPtr>;
-	template class FStorageInterfaceBase<PREGEN_NS::StorageInterfaceWeakPtr>;
+	template class FStoragePluginBase<PREGEN_NS::StoragePluginRefPtr>;
+	template class FStoragePluginBase<PREGEN_NS::StoragePluginWeakPtr>;
 #else
-	template class FStorageInterfaceBase<FDummyRefPtrType>;
-	template class FStorageInterfaceBase<FDummyWeakPtrType>;
+	template class FStoragePluginBase<FDummyRefPtrType>;
+	template class FStoragePluginBase<FDummyWeakPtrType>;
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdPregen

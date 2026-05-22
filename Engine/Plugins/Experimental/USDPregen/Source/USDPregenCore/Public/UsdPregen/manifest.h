@@ -58,7 +58,7 @@ struct Product
 /// the asset definition stack, dependencies, and per-info permutation ops
 /// that produced the target. Manifests are typically serialized to disk by
 /// a ManifestSerializer implementation and retrieved later by a
-/// StorageInterface when the corresponding target is requested again.
+/// StoragePlugin when the corresponding target is requested again.
 ///
 /// The manifest's target identifier is sourced from the attached TargetData
 /// (see GetTargetUid()) - there is no separate uid stored on the manifest

@@ -16,10 +16,10 @@ namespace UE::UsdPregen
 	struct FManifestLoadResult;
 	struct FManifestSaveResult;
 
-	class IStorageInterface
+	class IStoragePlugin
 	{
 	public:
-		UE_API virtual ~IStorageInterface();
+		UE_API virtual ~IStoragePlugin();
 
 		UE_API virtual FManifestLoadResult LoadManifestPayload(const FTargetUid& TargetUid) = 0;
 
