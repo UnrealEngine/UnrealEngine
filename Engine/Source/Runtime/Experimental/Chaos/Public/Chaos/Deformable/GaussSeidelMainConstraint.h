@@ -140,8 +140,12 @@ namespace Chaos::Softs
 
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGaussSeidelConstraints, bool);
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AccelerateSolverUsingSOR, bool);
+		static constexpr bool DefaultAccelerateSolverUsingSOR = true;
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(OmegaSOR, float);
+		static constexpr FSolverReal DefaultOmegaSOR = (FSolverReal)1.6;
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(DoQuasistatics, bool);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGSNeohookean, bool);
+		static constexpr bool DefaultUseGSNeohookean = false;
 
 	private:
 

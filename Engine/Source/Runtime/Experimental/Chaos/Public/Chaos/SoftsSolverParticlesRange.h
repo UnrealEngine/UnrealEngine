@@ -22,6 +22,10 @@ public:
 		: TParticlesRange<FSolverParticles>(InParticles, InOffset, InRange)
 	{}
 
+	FSolverParticlesRange(const FSolverParticles& InParticles, const int32 InOffset, const int32 InRange)
+		: TParticlesRange<FSolverParticles>(const_cast<FSolverParticles*>(&InParticles), InOffset, InRange)
+	{}
+
 	explicit FSolverParticlesRange(FSolverParticles& InParticles)
 		: TParticlesRange<FSolverParticles>(&InParticles, 0, InParticles.Size())
 	{}

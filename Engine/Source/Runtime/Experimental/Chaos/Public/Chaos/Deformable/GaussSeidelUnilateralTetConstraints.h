@@ -4,6 +4,7 @@
 #include "Chaos/Utilities.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/SoftsSolverParticlesRange.h"
 
 namespace Chaos::Softs
 {
@@ -16,9 +17,16 @@ namespace Chaos::Softs
 			TArray<TVector<int32, 4>>&& InConstraints,
 			TArray<FSolverReal> InStiffnessArray);
 
+		CHAOS_API FGaussSeidelUnilateralVolumeConstraints(
+			const FSolverParticlesRange& Particles,
+			TArray<TVector<int32, 4>>&& InConstraints,
+			TArray<FSolverReal> InStiffnessArray);
+
 		CHAOS_API void AddEnergy(const FSolverParticles& InParticles, const int32 ConstraintIndex, const FSolverReal Dt, FSolverReal& Energy) const;
 
 		CHAOS_API void AddResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const;
+
+		CHAOS_API void AddResidualAndHessian(const FSolverParticlesRange& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const;
 
 		CHAOS_API TArray<TArray<int32>> GetStaticConstraintArrays(const TArray<TArray<int32>>*& OutIncidentElements, const TArray<TArray<int32>>*& OutIncidentElementsLocal) const;
 
