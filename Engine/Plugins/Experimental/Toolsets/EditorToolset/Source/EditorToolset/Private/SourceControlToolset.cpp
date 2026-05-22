@@ -25,6 +25,11 @@ namespace
 	/// on their returned UToolCallAsyncResult.
 	bool ValidateAssetPath(const FString& AssetPath)
 	{
+		// Early-out to avoid the error DoesAssetExist logs on empty input.
+		if (AssetPath.IsEmpty())
+		{
+			return false;
+		}
 		UEditorAssetSubsystem* EditorAssets =
 			GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
 		return EditorAssets && EditorAssets->DoesAssetExist(AssetPath);
