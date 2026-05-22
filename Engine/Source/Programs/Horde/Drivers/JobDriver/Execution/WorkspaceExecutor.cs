@@ -92,6 +92,9 @@ namespace JobDriver.Execution
 			{
 				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;
 			}
+
+			// Execute batch start command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -114,6 +117,10 @@ namespace JobDriver.Execution
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryReference workspaceDir = _workspace.SyncDir;
+
+			// Execute batch end command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+
 			await ExecuteLeaseCleanupScriptAsync(workspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);
 

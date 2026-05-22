@@ -1980,6 +1980,89 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Environment variable name for a command to execute at the start of a batch
+		/// </summary>
+		protected const string BatchStartCommandEnvVar = "UE_HORDE_BATCH_START_COMMAND";
+
+		/// <summary>
+		/// Environment variable name for a timeout (in seconds) for the batch start command
+		/// </summary>
+		protected const string BatchStartCommandTimeoutEnvVar = "UE_HORDE_BATCH_START_COMMAND_TIMEOUT";
+
+		/// <summary>
+		/// Environment variable name for a command to execute at the end of a batch
+		/// </summary>
+		protected const string BatchEndCommandEnvVar = "UE_HORDE_BATCH_END_COMMAND";
+
+		/// <summary>
+		/// Environment variable name for a timeout (in seconds) for the batch end command
+		/// </summary>
+		protected const string BatchEndCommandTimeoutEnvVar = "UE_HORDE_BATCH_END_COMMAND_TIMEOUT";
+
+		/// <summary>
+		/// Default timeout for batch commands
+		/// </summary>
+		private static readonly TimeSpan s_batchCommandDefaultTimeout = TimeSpan.FromSeconds(60);
+
+		/// <summary>
+		/// Executes a command specified by an environment variable if it is set.
+		/// The value is parsed using <see cref="CommandLineArguments.Split"/> into an executable and arguments.
+		/// Timeout can be configured via a companion _TIMEOUT environment variable (in seconds).
+		/// </summary>
+		protected async Task ExecuteBatchCommandFromEnvAsync(string commandEnvVar, string timeoutEnvVar, ILogger logger, CancellationToken cancellationToken)
+		{
+			if (!EnvVars.TryGetValue(commandEnvVar, out string? command) || String.IsNullOrWhiteSpace(command))
+			{
+				return;
+			}
+
+			TimeSpan timeout = s_batchCommandDefaultTimeout;
+			if (EnvVars.TryGetValue(timeoutEnvVar, out string? timeoutValue) && Int32.TryParse(timeoutValue, out int parsedTimeout) && parsedTimeout > 0)
+			{
+				timeout = TimeSpan.FromSeconds(parsedTimeout);
+			}
+
+			logger.LogInformation("Executing batch command specified by {EnvVar}: {Command} (timeout: {Timeout}s)", commandEnvVar, command, timeout.TotalSeconds);
+			using (LogParser parser = new LogParser(logger))
+			{
+				string[] tokens = CommandLineArguments.Split(command);
+				if (tokens.Length == 0)
+				{
+					return;
+				}
+
+				string fileName = tokens[0];
+				string arguments = String.Join(' ', tokens.Skip(1).Select(x => x.QuoteArgument()));
+
+				try
+				{
+					using (CancellationTokenSource timeoutSource = new CancellationTokenSource(timeout))
+					using (CancellationTokenSource linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token))
+					{
+						int exitCode = await ExecuteProcessAsync(fileName, arguments, EnvVars, parser, logger, linkedSource.Token);
+						if (exitCode != 0)
+						{
+							parser.WriteLine($"Batch command specified by {commandEnvVar} exited with code {exitCode}.");
+						}
+					}
+				}
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+				{
+					parser.WriteLine($"Batch command specified by {commandEnvVar} did not complete within {timeout.TotalSeconds}s. Aborting.");
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					parser.WriteLine($"Failed to execute batch command specified by {commandEnvVar}: {ex.Message}");
+					logger.LogWarning(ex, "Failed to execute batch command specified by {EnvVar}: {Message}", commandEnvVar, ex.Message);
+				}
+			}
+		}
+
 		static async Task<int> ExecuteProcessAsync(string fileName, string arguments, IReadOnlyDictionary<string, string>? newEnvironment, LogParser filter, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("Executing {File} {Arguments}", fileName.QuoteArgument(), arguments);

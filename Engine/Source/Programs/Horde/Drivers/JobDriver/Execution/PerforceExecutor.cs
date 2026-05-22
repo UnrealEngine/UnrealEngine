@@ -167,6 +167,9 @@ namespace JobDriver.Execution
 			{
 				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.WorkspaceDir.FullName;
 			}
+
+			// Execute batch start command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
 		}
 
 		internal static void DeleteEngineUserSettings(ILogger logger)
@@ -238,6 +241,9 @@ namespace JobDriver.Execution
 
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
+			// Execute batch end command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+
 			await ExecuteLeaseCleanupScriptAsync(_workspace.WorkspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);
 
