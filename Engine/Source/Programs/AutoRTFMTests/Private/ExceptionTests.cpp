@@ -412,7 +412,7 @@ TEST_CASE("Exceptions.Sanitizer")
 
 	SECTION("Sanitizer re-enabled after exception through open_no_sanitize")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 		int I = 0;
 
 		AutoRTFM::Transact([&]

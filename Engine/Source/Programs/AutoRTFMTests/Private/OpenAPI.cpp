@@ -14,7 +14,7 @@
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 {
     AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
 	int ValueC = 0;
@@ -721,7 +721,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 TEST_CASE("OpenAPI.Footgun1")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int ValueA = 0;
 	int ValueB = 0;
@@ -760,7 +760,7 @@ TEST_CASE("OpenAPI.Footgun1")
 TEST_CASE("OpenAPI.Footgun2")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
 	int ValueC = 0;

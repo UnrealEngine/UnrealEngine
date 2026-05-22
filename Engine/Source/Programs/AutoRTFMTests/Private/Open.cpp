@@ -416,7 +416,7 @@ TEST_CASE("Open.Collision")
         int V[256];
     };
 
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
     int I = 0;
     int J = 0;
     int SafeToAssignTo = 0;
@@ -793,7 +793,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE(WarningContext.GetWarnings().empty());
+        REQUIRE(WarningContext.GetWarnings().IsEmpty());
     }
 
     SECTION("Transact(Assign, Open(Assign, OpenNoSanitize()))")
@@ -852,7 +852,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE(WarningContext.HasWarningSubstring("conflicting transactional write(s)"));
+        REQUIRE(WarningContext.HasWarningSubstring(TEXT("conflicting transactional write(s)")));
     }
 
     SECTION("Partial overlap, open write starts before closed write")
@@ -876,19 +876,21 @@ TEST_CASE("Open.Collision")
     {
         REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 #if UE_BUILD_DEBUG // Inlining can cause line numbers to differ.
-        std::string ExpectedFileAndLine = std::string(__FILE__ ":") + std::to_string(LineThatPerformsConflictingWrite);
+        FString ExpectedFileAndLine = FString::Printf(TEXT("%hs:%d"), __FILE__, LineThatPerformsConflictingWrite);
         // Trim away directory part of ExpectedFileAndLine, as the slash format
         // may differ by OS delimiter / backtrace library.
-        if (size_t LastSlash = ExpectedFileAndLine.find_last_of("\\/"); LastSlash != std::string::npos)
+        ExpectedFileAndLine.ReplaceInline(TEXT("\\"), TEXT("/"));
+        int32 LastSlash;
+        if (ExpectedFileAndLine.FindLastChar(TEXT('/'), LastSlash))
         {
-            ExpectedFileAndLine = ExpectedFileAndLine.substr(LastSlash + 1);
+            ExpectedFileAndLine.RightChopInline(LastSlash + 1);
         }
         REQUIRE(WarningContext.HasWarningSubstring(ExpectedFileAndLine));
 #endif // UE_BUILD_DEBUG
     }
     else
     {
-        REQUIRE(WarningContext.GetWarnings().empty());
+        REQUIRE(WarningContext.GetWarnings().IsEmpty());
     }
 }
 #endif // AUTORTFM_SANITIZER

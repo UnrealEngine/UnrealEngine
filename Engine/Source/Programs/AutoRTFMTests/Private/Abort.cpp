@@ -1126,7 +1126,7 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 {
 	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+	FCaptureWarningContext WarningContext;
 
 	int Memory = 0;
 
@@ -1243,7 +1243,7 @@ class FScopedErrorHintTest
 TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 	AutoRTFM::ETransactionResult Result;
 
 	SECTION("InitializeCriticalSection")
@@ -1267,15 +1267,15 @@ TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our detailed error message?
-	REQUIRE(WarningContext.HasWarningSubstring("A critical section was accessed while inside an AutoRTFM transaction."));
-	REQUIRE(WarningContext.HasWarningSubstring("AutoRTFM/Documentation/README.md"));
-	REQUIRE(WarningContext.HasWarningSubstring("Use the call stack below to find the FCriticalSection"));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A critical section was accessed while inside an AutoRTFM transaction.")));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("AutoRTFM/Documentation/README.md")));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("Use the call stack below to find the FCriticalSection")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.RWLock")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	FRWLock RW;
 	AutoRTFM::ETransactionResult Result;
@@ -1299,13 +1299,13 @@ TEST_CASE("Abort.Language.ErrorHints.RWLock")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A read-write lock was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.Mutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1329,13 +1329,13 @@ TEST_CASE("Abort.Language.ErrorHints.Mutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A mutex was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.SharedMutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FSharedMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1359,13 +1359,13 @@ TEST_CASE("Abort.Language.ErrorHints.SharedMutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A shared mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A shared mutex was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	UE::FRecursiveMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
@@ -1389,7 +1389,7 @@ TEST_CASE("Abort.Language.ErrorHints.RecursiveMutex")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("A recursive mutex was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("A recursive mutex was accessed while inside an AutoRTFM transaction.")));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.Atomic")
@@ -1514,7 +1514,7 @@ TEST_CASE("Abort.Language.ErrorHints.PlatformAtomics")
 TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
@@ -1529,7 +1529,7 @@ TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("Memory has been freed from the open while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring(TEXT("Memory has been freed from the open while inside an AutoRTFM transaction.")));
 }
 #endif
 
@@ -1574,7 +1574,7 @@ TEMPLATE_TEST_CASE("Abort.Language.SpscMpscQueue.SafeCtorDtor", "", TSpscQueue<i
 TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int>, TMpscQueue<int>)
 {
 	FScopedErrorHintTest ScopedTest;
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
 	TestType Queue;
 	AutoRTFM::ETransactionResult Result;
@@ -1621,14 +1621,14 @@ TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	const char* ExpectedMessage = "???";
+	const TCHAR* ExpectedMessage = nullptr;
 	if constexpr (std::is_same_v<TestType, TSpscQueue<int>>)
 	{
-		ExpectedMessage = "An SPSC queue was accessed while inside an AutoRTFM transaction.";
+		ExpectedMessage = TEXT("An SPSC queue was accessed while inside an AutoRTFM transaction.");
 	}
 	else if constexpr (std::is_same_v<TestType, TMpscQueue<int>>)
 	{
-		ExpectedMessage = "An MPSC queue was accessed while inside an AutoRTFM transaction.";
+		ExpectedMessage = TEXT("An MPSC queue was accessed while inside an AutoRTFM transaction.");
 	}
 	else
 	{

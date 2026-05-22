@@ -44,7 +44,7 @@ namespace
 
 // The expected AutoRTFM warning message when attempting to printf() using a
 // format string containing a '%n' format specifier.
-static constexpr char kPercentNWarning[] = "AutoRTFM does not support format strings containing '%n'";
+static constexpr TCHAR kPercentNWarning[] = TEXT("AutoRTFM does not support format strings containing '%n'");
 
 // CheckWCharFunction calls Function with WChar outside a transaction, in an
 // aborted transaction and committed transaction. The value returned when called
@@ -1394,7 +1394,7 @@ TEST_CASE("CString.snprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1561,7 +1561,7 @@ TEST_CASE("CString.swprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1648,7 +1648,7 @@ TEST_CASE("CString.printf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1702,7 +1702,7 @@ TEST_CASE("CString.wprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
