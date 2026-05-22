@@ -18,7 +18,7 @@ void FMetaHumanPerformanceCommands::RegisterCommands()
 	UI_COMMAND(StartProcessingShot, "Process", "Process the current shot to generate an animation", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(CancelProcessingShot, "Cancel", "Cancel the processing of the current shot", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(ExportAnimation, "Export Animation", "Bake an Animation Sequence for the current shot", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(ExportLevelSequence, "Export Level Sequence", "Exports a Level Sequence that matches the sequence in this Performance", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(ExportLevelSequence, "Export Level Sequence", "Exports a Level Sequence that matches the sequence in this Performance. Not available when Body Tracking.", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(ToggleRig, "Skeletal Mesh", "Toggle Skeletal Mesh visibility", EUserInterfaceActionType::ToggleButton, FInputChord{ EKeys::Nine });
 	UI_COMMAND(ToggleFootage, "Footage", "Toggle Footage visibility", EUserInterfaceActionType::ToggleButton, FInputChord{ EKeys::Eight });
 	UI_COMMAND(ToggleControlRigDisplay, "Control Rig", "Toggle the Control Rig display", EUserInterfaceActionType::ToggleButton, FInputChord{ EKeys::C });

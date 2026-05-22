@@ -822,7 +822,7 @@ void FMetaHumanPerformanceEditorToolkit::BindCommands()
 							   FCanExecuteAction::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::CanExportAnimation));
 	ToolkitCommands->MapAction(Commands.ExportLevelSequence,
 							   FExecuteAction::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::HandleExportLevelSequenceClicked),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::CanExportAnimation));
+							   FCanExecuteAction::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::CanExportLevelSequence));
 
 	ABCommandList.MapAction(Commands.ToggleRig,
 							GetMetaHumanPerformerViewportClient(),
@@ -2183,6 +2183,11 @@ bool FMetaHumanPerformanceEditorToolkit::CanCancel() const
 bool FMetaHumanPerformanceEditorToolkit::CanExportAnimation() const
 {
 	return Performance && Performance->CanExportAnimation();
+}
+
+bool FMetaHumanPerformanceEditorToolkit::CanExportLevelSequence() const
+{
+	return CanExportAnimation() && !Performance->bBodyTracking;
 }
 
 void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
