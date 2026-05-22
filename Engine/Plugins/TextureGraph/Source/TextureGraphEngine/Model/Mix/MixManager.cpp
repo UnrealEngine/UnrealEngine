@@ -29,7 +29,7 @@ MixManager::MixManager()
 
 MixManager::~MixManager()
 {
-	Queue.clear();
+	/// Intentionally empty. Exit() drains the queue while engine subsystems are still alive.
 }
 
 void MixManager::FlushMix(UMixInterface* MixObj)
@@ -146,14 +146,21 @@ void MixManager::Resume()
 void MixManager::Exit()
 {
 	UE_LOGF(LogMixManager, Log, "Begin MixManager::Suspend");
-	
+
 	FRenderCommandFence SuspendFence;
-	
+
 	SuspendFence.BeginFence();
 	SuspendFence.Wait();
-	
+
 	Suspend();
-	
+
+	/// Drain any pending invalidations now, while engine subsystems are
+	/// still alive. After Suspend(), bIsSuspended is true so InvalidateMix
+	/// early-returns and no new items can be queued between here and
+	/// ~MixManager.
+	Queue.clear();
+	MixesToFlush.clear();
+
 	UE_LOGF(LogMixManager, Log, "End MixManager::Suspend");
 }
 
