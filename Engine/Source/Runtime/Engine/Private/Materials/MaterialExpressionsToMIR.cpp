@@ -4383,6 +4383,22 @@ void UMaterialExpressionLocalPosition::Build(MIR::FEmitter& Em)
 	Em.Output(2, Em.Subscript(LocalPosition, 2));
 }
 
+// A full FMaterialAttributes value is prevented by UI from feeding a single attribute pin of Make/SetMaterialAttributes.
+// But there are legacy materials created before the UI restriction and the legacy translator handles this by subscripting the matching slot out of the aggregate.
+// We will error on this setup in strict mode.
+static FValueRef ExtractAttributeIfMaterialAttributes(MIR::FEmitter& Em, FValueRef Value, FString const& AttributeName)
+{
+	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+	{
+		int32 const SlotIndex = MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*AttributeName);
+		if (SlotIndex != INDEX_NONE)
+		{
+			return Em.Subscript(Value, SlotIndex);
+		}
+	}
+	return Value;
+}
+
 void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ MP_MAX };
@@ -4392,7 +4408,14 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 	{
 		if (FValueRef Value = Em.TryInput(Input))
 		{
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
+			if (!Value)
+			{
+				return;
+			}
+
+			Assignments[NumAssignments++] = { *AttributeName, Value };
 		}
 	};
 
@@ -4551,7 +4574,14 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 		if (FValueRef Value = Em.TryInput(&Inputs[i + 1]))
 		{
 			FGuid const& AttributeID = AttributeSetTypes[i];
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID), Value };
+			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
+			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
+			if (!Value)
+			{
+				continue;
+			}
+
+			Assignments[NumAssignments++] = { *AttributeName, Value };
 			UserSetGuids.Add(AttributeID);
 
 			if (FMaterialCustomOutputAttributeDefintion const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
