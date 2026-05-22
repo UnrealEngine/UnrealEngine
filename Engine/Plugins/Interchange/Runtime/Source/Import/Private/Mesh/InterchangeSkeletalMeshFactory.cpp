@@ -1521,6 +1521,12 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 			{
 				ImportedResource->LODModels.Add(new FSkeletalMeshLODModel());
 			}
+
+			// The LOD slot may have survived from a previous import with stale
+			// RequiredBones / ActiveBoneIndices / MeshToImportVertexMap / IndexBuffer
+			// /etc. The downstream build only overwrites the fields it produces, so
+			// wipe the slot back to a default-constructed state before refilling it.
+			ImportedResource->LODModels[CurrentLodIndex].Empty();
 		}
 		else
 		{
