@@ -12,26 +12,29 @@ namespace uba
 
 	namespace detail
 	{
-		inline u64 next_pow2_u64(u64 v)
+		template<typename T>
+		inline T next_pow2(T v)
 		{
-			if (v < 2) return 2;
+			if (v < 2)return 2;
 			--v;
 			v |= v >> 1; v |= v >> 2; v |= v >> 4;
-			v |= v >> 8; v |= v >> 16; v |= v >> 32;
+			if constexpr (sizeof(T) >= 2) v |= v >> 8;
+			if constexpr (sizeof(T) >= 4) v |= v >> 16;
+			if constexpr (sizeof(T) >= 8) v |= v >> 32;
 			return v + 1;
 		}
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<>, typename NodeAlloc = Allocator, typename BucketAlloc = Allocator>
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<>, typename NodeAlloc = Allocator, typename BucketAlloc = Allocator, typename SizeType = u64>
 	class UnorderedMap
 	{
 	public:
 		using key_type    = Key;
 		using mapped_type = Value;
 		using value_type  = std::pair<const Key, Value>;
-		using size_type   = u64;
+		using size_type   = SizeType;
 		using hasher      = Hash;
 		using key_equal   = KeyEqual;
 
@@ -328,8 +331,44 @@ namespace uba
 
 		void reserve(size_type n)
 		{
-			size_type want = detail::next_pow2_u64(n ? n : 2);
+			size_type want = detail::next_pow2<size_type>(n ? n : 2);
 			if (want > m_bucketCount) rehash(want);
+		}
+
+		// UB if m_buckets is non-null.
+		void set_bucket_alloc(const BucketAlloc& alloc)
+		{
+			m_bucketAlloc = alloc;
+		}
+
+		void compact_buckets(const BucketAlloc& newAlloc, size_type minBucketCount = 0)
+		{
+			size_type want = m_size;
+			if (minBucketCount > want) want = minBucketCount;
+			size_type target = detail::next_pow2<size_type>(want ? want : 2);
+
+			BucketAlloc swapAlloc = newAlloc;
+			Node** newBuckets = (Node**)swapAlloc.Allocate(sizeof(Node*)*target, alignof(Node*));
+			for (size_type i = 0; i < target; ++i) newBuckets[i] = nullptr;
+			if (m_buckets)
+			{
+				for (size_type i = 0; i < m_bucketCount; ++i)
+				{
+					Node* n = m_buckets[i];
+					while (n)
+					{
+						Node* nx = n->next;
+						size_type b = size_type(Hash{}(n->kv.first)) & (target - 1);
+						n->next = newBuckets[b];
+						newBuckets[b] = n;
+						n = nx;
+					}
+				}
+				m_bucketAlloc.Deallocate(m_buckets, sizeof(Node*)*m_bucketCount, alignof(Node*));
+			}
+			m_buckets = newBuckets;
+			m_bucketCount = target;
+			m_bucketAlloc = swapAlloc;
 		}
 
 		void swap(UnorderedMap& o) noexcept
@@ -635,7 +674,7 @@ namespace uba
 
 		void reserve(size_type n)
 		{
-			size_type want = detail::next_pow2_u64(n ? n : 2);
+			size_type want = detail::next_pow2<size_type>(n ? n : 2);
 			if (want > m_bucketCount) rehash(want);
 		}
 

@@ -31,6 +31,8 @@ namespace uba
 		Allocator() = default;
 		Allocator(const Allocator& o) = default;
 		Allocator(Allocator&& o) noexcept = default;
+		Allocator& operator=(const Allocator& o) = default;
+		Allocator& operator=(Allocator&& o) noexcept = default;
 		void* Allocate(u64 size, u64 align) { return mi_malloc_aligned(size, align); }
 		void Deallocate(void* p, u64 size, u64 align) { mi_free_size_aligned(p, size, align); }
 		bool TryGrowInPlace(void* p, u64 /*oldSize*/, u64 newSize) { return mi_expand(p, newSize) != nullptr; }
@@ -50,6 +52,8 @@ namespace uba
 		Allocator() = default;
 		Allocator(const Allocator& o) = default;
 		Allocator(Allocator&& o) noexcept = default;
+		Allocator& operator=(const Allocator& o) = default;
+		Allocator& operator=(Allocator&& o) noexcept = default;
 		void* Allocate(u64 size, u64 align)
 		{
 			// macOS/glibc aligned_alloc requires align >= sizeof(void*) and size to be a

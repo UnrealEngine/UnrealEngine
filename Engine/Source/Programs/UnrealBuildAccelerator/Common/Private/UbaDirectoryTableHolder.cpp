@@ -902,7 +902,7 @@ namespace uba
 			DirectoryTable::Directory& dir = res.first->second;
 			lookupLock.Leave();
 			SCOPED_WRITE_LOCK(dir.lock, dirLock);
-			dir.populatedOffset = 2; // mark invalid → consumers treat as empty
+			dir.populatedOffset = 2; // mark invalid -> consumers treat as empty
 			outTableOffset = {};
 			return;
 		}
@@ -1300,8 +1300,7 @@ namespace uba
 		if (mappingSize > u64(~u32(0)))
 			return logger.Error(TC("CreateDirectoryTableSnapshot: mappingSize %llu exceeds 4 GB"), mappingSize);
 
-		// Prev's m_lookup holds raw Node* pointers — only valid if the caller kept prev mapped at
-		// the same VA it was created at. Layout is identical to what we build below.
+		// Prev's m_lookup holds raw Node* pointers — caller must keep prev mapped at the same VA.
 		auto* prevTable = reinterpret_cast<const DirectoryTable*>(prevSnapshot);
 
 		FileMappingHandle handle = FileMapping_Create(logger, PAGE_READWRITE, mappingSize, nullptr, hint ? hint : TC("DirSnapshot"));
@@ -1315,15 +1314,17 @@ namespace uba
 			return logger.Error(TC("CreateDirectoryTableSnapshot: FileMapping_Map failed (size=%llu)"), mappingSize);
 		}
 
-		// 2-arg ctor only stamps `memory`; we fill the size fields by hand so AllocateNoLock bumps
-		// inside the FileMapping. This MemoryBlock must NEVER have its destructor called — Deinit
-		// would VirtualFree/munmap the FileMapping.
+		// Must never be destructed — Deinit would unmap the FileMapping.
 		MemoryBlock* mb = new (base + memoryBlockOffset) MemoryBlock(TC("DirSnapshotMem"), base + allocPoolOffset);
 		mb->reserveSize    = mappingSize - allocPoolOffset;
 		mb->committedSize  = mappingSize - allocPoolOffset;
 		mb->writtenSize    = 0;
 
 		DirectoryTable* table = new (base) DirectoryTable(*mb);
+
+		// Heap-backed during build because MemoryBlock::Free is a no-op for mapping-backed memory;
+		// compact_buckets() at the end snaps the final exact-size array into the arena.
+		table->m_lookup.set_bucket_alloc(DirectoryTable::BucketAllocator{});
 
 		u32 mainStart = 0;
 		u32 overlayStart = 0;
@@ -1342,8 +1343,6 @@ namespace uba
 			if (overlayStart > overlaySize) { logger.Warning(TC("CreateDirectoryTableSnapshot: prev m_overlaySize %u > overlaySize %u; clamping"), overlayStart, overlaySize); overlayStart = overlaySize; }
 		}
 
-		// Reserve m_lookup to exact final size so try_emplace below never rehashes (rehash leaks the
-		// old bucket array into the bump pool — Free is a no-op for arena allocations).
 		auto CountFirstRecordsInRange = [](const u8* mem, u32 from, u32 to) -> u32
 		{
 			if (!mem || from >= to) return 0;
@@ -1365,10 +1364,6 @@ namespace uba
 		if (prevTable) lookupReserve += u32(prevTable->m_lookup.size());
 		lookupReserve += CountFirstRecordsInRange(mainMem,    mainStart,    mainSize);
 		lookupReserve += CountFirstRecordsInRange(overlayMem, overlayStart, overlaySize);
-		// Headroom so per-edge new-dir creation doesn't immediately trigger a rehash (which would
-		// leak the old bucket array into the bump pool — BucketAllocator::Deallocate is a no-op
-		// for arena allocations).
-		lookupReserve += 256;
 		table->m_lookup.reserve(lookupReserve);
 
 		if (mainMem && mainSize > mainStart)
@@ -1376,8 +1371,6 @@ namespace uba
 		if (overlayMem && overlaySize > overlayStart)
 			table->ParseDirectoryTableNoLock(overlayMem, overlayStart, overlaySize, OverlayTableFlag);
 
-		// bit 30 — transient marker set during snapshot construction to flag directory entries in
-		// dir.files. Cleared before Populate() returns; never observed by snapshot consumers.
 		constexpr u32 IsDirBit = 0x40000000u;
 		static_assert(!(IsDirBit & OverlayTableFlag), "IsDirBit must not collide with OverlayTableFlag");
 		static_assert(!(IsDirBit & DirectoryEntryFlag), "IsDirBit must not collide with DirectoryEntryFlag");
@@ -1385,16 +1378,14 @@ namespace uba
 		struct PopulateContext
 		{
 			DirectoryTable* table;
+			MemoryBlock* mb;
 			const u8* mainMem;
 			const u8* overlayMem;
 			Vector<u32> recOffsets;
 			Vector<u32> subdirOffsets;
 			StringBuffer<MaxPath> pathBuf;
+			UnorderedSet<StringKey> killed; // heap-backed; arena Deallocate is a no-op so deleted keys go here, not into files
 
-			// Pre-walk a chain summing per-record itemCount so dir.files can be reserved up front.
-			// Overcounts when records add+delete the same name; that's fine — UnorderedMap tolerates
-			// over-reserve and we'd rather burn a few extra bucket slots than rehash and leak the
-			// old bucket array. Cost is one Read7BitEncoded per record (+3 fields at the root).
 			u64 ChainItemCount(u32 latestOffset, u32 isOverlayFlag)
 			{
 				const u8* mem = isOverlayFlag ? overlayMem : mainMem;
@@ -1423,10 +1414,8 @@ namespace uba
 				return sum;
 			}
 
-			// Replay a chain (oldest→newest) directly into `files`. Items are fresh-hashed off the
-			// full path built in pathBuf, avoiding the 1912-byte StringKeyHasher copy that
-			// ToStringKey(parentHasher, name, len) does for every file. IsDirBit is set on entries
-			// whose attr is a directory; Populate() strips and collects those before returning.
+			// Newest->oldest, first-seen-wins. Older records for keys already in `files` or
+			// `killed` are skipped — that's what keeps doomed keys from ever allocating a Node.
 			void WalkChain(u32 latestOffset, u32 isOverlayFlag, DirectoryTable::EntryLookup& files)
 			{
 				const u8* mem = isOverlayFlag ? overlayMem : mainMem;
@@ -1446,15 +1435,13 @@ namespace uba
 				}
 
 				u32 prefixLen = pathBuf.count;
-				bool isFirstReplay = true;
-				// rbegin = oldest = chain root. Root record has dir-level fields before itemCount;
-				// non-root records jump straight to itemCount.
-				for (auto it = recOffsets.rbegin(); it != recOffsets.rend(); ++it)
+				u32 recCount = u32(recOffsets.size());
+				for (u32 i = 0; i < recCount; ++i)
 				{
-					BinaryReader r(mem, *it);
-					if (isFirstReplay)
+					bool isRoot = (i + 1 == recCount);
+					BinaryReader r(mem, recOffsets[i]);
+					if (isRoot)
 					{
-						isFirstReplay = false;
 						u32 dirAttr = r.ReadFileAttributes();
 						if (!dirAttr)
 							continue;
@@ -1471,8 +1458,8 @@ namespace uba
 						u32 nameStart = pathBuf.count;
 						r.ReadString(pathBuf);
 						if (CaseInsensitiveFs)
-							for (u32 i = nameStart; i < pathBuf.count; ++i)
-								pathBuf.data[i] = ToLower(pathBuf.data[i]);
+							for (u32 j = nameStart; j < pathBuf.count; ++j)
+								pathBuf.data[j] = ToLower(pathBuf.data[j]);
 						u32 attr = r.ReadFileAttributes();
 						r.ReadVolumeSerial();
 						r.ReadFileIndex();
@@ -1488,34 +1475,21 @@ namespace uba
 
 						StringKey key = ToStringKey(pathBuf.data, pathBuf.count);
 
-						u32 v = itemOffset | isOverlayFlag;
-						if (IsDirectory(attr))
-							v |= IsDirBit;
+						if (files.find(key) != files.end())
+							continue;
+						if (killed.find(key) != killed.end())
+							continue;
 
-						// Snapshot rule: NEVER free into the bump pool. MemoryBlock::Free is a no-op
-						// when memory is mapping-backed, so any erase/rehash here permanently bloats
-						// the snapshot. So: for attr==0 (deletion record) we update an existing slot
-						// (matches canonical "overwrite with deletion offset" — consumers read attr
-						// from the offset and see 0) but never insert a new Node. For attr!=0 we
-						// try_emplace + overwrite on collision. Either way, zero Deallocate calls.
 						if (attr == 0)
 						{
-							auto fit = files.find(key);
-							if (fit == files.end())
-								continue; // orphan deletion — don't allocate a Node for a never-seen key
-							if (!isOverlayFlag && IsOverlayOffset(DirTableOffset{fit->second.internal & ~IsDirBit}))
-								continue; // overlay wins over main
-							fit->second.internal = v;
+							killed.insert(key);
 							continue;
 						}
 
-						auto ins = files.try_emplace(key, DirTableOffset{v});
-						if (!ins.second)
-						{
-							if (!isOverlayFlag && IsOverlayOffset(DirTableOffset{ins.first->second.internal & ~IsDirBit}))
-								continue; // overlay wins over main
-							ins.first->second.internal = v;
-						}
+						u32 v = itemOffset | isOverlayFlag;
+						if (IsDirectory(attr))
+							v |= IsDirBit;
+						files.try_emplace(key, DirTableOffset{v});
 					}
 				}
 
@@ -1536,21 +1510,19 @@ namespace uba
 				if (dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset)
 					return;
 
-				// Reserve once to the chain's item upper bound so WalkChain never rehashes — rehash
-				// would leak the old bucket array into the bump pool (BucketAllocator::Deallocate
-				// is a no-op for arena allocations). No spare headroom here: most dirs never grow
-				// in a given consumer, so fixed per-dir slack would bloat every consumer's mmap
-				// for the few that do. Overcounts due to del/re-add are absorbed by pow2 round-up.
+				dir.files.set_bucket_alloc(DirectoryTable::BucketAllocator{});
+
 				u64 itemUpperBound = ChainItemCount(dir.latestOffset, 0) + ChainItemCount(dir.latestOverlayOffset, OverlayTableFlag);
 				if (itemUpperBound > 0)
-					dir.files.reserve(dir.files.size() + itemUpperBound);
+					dir.files.reserve(u32(dir.files.size() + itemUpperBound));
 
-				WalkChain(dir.latestOffset,        0,                dir.files);
+				// Overlay first so its newer add/delete decisions are seen before main's older records.
+				killed.clear();
 				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, dir.files);
+				WalkChain(dir.latestOffset,        0,                dir.files);
 
-				// Extract subdirs and strip the transient IsDirBit. Recursion stack uses
-				// subdirOffsets as a shared scratch buffer — siblings pop their entries off the
-				// tail before unwinding.
+				dir.files.compact_buckets(DirectoryTable::BucketAllocator{*mb});
+
 				u32 subdirsStart = u32(subdirOffsets.size());
 				for (auto& kv : dir.files)
 				{
@@ -1584,8 +1556,6 @@ namespace uba
 			}
 		};
 
-		// Stamped once; consumers mmap the snapshot + journals at the same VA and use the table
-		// directly, no per-process wiring.
 		table->m_memory        = mainMem;
 		table->m_memorySize    = mainSize;
 		table->m_overlayMemory = overlayMem;
@@ -1593,6 +1563,7 @@ namespace uba
 
 		PopulateContext ctx;
 		ctx.table      = table;
+		ctx.mb         = mb;
 		ctx.mainMem    = mainMem;
 		ctx.overlayMem = overlayMem;
 		ctx.recOffsets.reserve(64);
@@ -1608,6 +1579,10 @@ namespace uba
 		ctx.pathBuf.Clear();
 		ctx.Populate();
 		#endif
+
+		// +256 headroom: consumer-side dirs added at runtime should fit without a rehash that
+		// would leak the old bucket array into the mapped arena.
+		table->m_lookup.compact_buckets(DirectoryTable::BucketAllocator{*mb}, u32(table->m_lookup.size() + 256));
 
 		out.handle       = handle;
 		out.mappedMemory = base;

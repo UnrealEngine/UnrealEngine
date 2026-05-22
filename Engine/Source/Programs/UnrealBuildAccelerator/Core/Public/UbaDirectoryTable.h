@@ -66,26 +66,30 @@ namespace uba
 	{
 	public:
 
-		// Special allocator that does not free buckets if part of memory block (came through a snapshot)
+		// m_block==nullptr -> system heap (used by snapshot builder so per-build rehashes free
+		// their old bucket arrays); m_block set -> bump-allocate from the mapping arena.
 		struct BucketAllocator : Allocator
 		{
 			void* Allocate(u64 size, u64 align)
 			{
-				u64 aligned = AlignUp(m_block.writtenSize, align);
-				if (aligned + size > m_block.reserveSize)
+				if (!m_block)
 					return Allocator::Allocate(size, align);
-				return m_block.Allocate(size, align, TC("Buckets"));
+				u64 aligned = AlignUp(m_block->writtenSize, align);
+				if (aligned + size > m_block->reserveSize)
+					return Allocator::Allocate(size, align);
+				return m_block->Allocate(size, align, TC("Buckets"));
 			}
 			void Deallocate(void* p, u64 size, u64 align)
 			{
-				if (p < m_block.memory || p >= m_block.memory + m_block.reserveSize)
+				if (!m_block || p < m_block->memory || p >= m_block->memory + m_block->reserveSize)
 					Allocator::Deallocate(p, size, align);
 			}
-			BucketAllocator(MemoryBlock& b) : m_block(b) {}
-			MemoryBlock& m_block;
+			BucketAllocator() : m_block(nullptr) {}
+			BucketAllocator(MemoryBlock& b) : m_block(&b) {}
+			MemoryBlock* m_block;
 		};
 
-		using EntryLookup = UnorderedMap<StringKey, DirTableOffset, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator>;
+		using EntryLookup = UnorderedMap<StringKey, DirTableOffset, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator, u32>;
 
 		struct Directory
 		{
@@ -98,7 +102,7 @@ namespace uba
 			ReaderWriterLock lock;
 		};
 
-		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator>;
+		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator, u32>;
 
 		inline void Init(const u8* mem, u32 tableCount, u32 tableSize);
 		inline void InitOverlay(const u8* mem, u32 tableSize);
@@ -355,7 +359,7 @@ namespace uba
 	{
 		u64 itemCount = reader.Read7BitEncoded();
 
-		files.reserve(files.size() + itemCount);
+		files.reserve(u32(files.size() + itemCount));
 
 		StringBuffer<> filename;
 		filename.Append(PathSeparator);
