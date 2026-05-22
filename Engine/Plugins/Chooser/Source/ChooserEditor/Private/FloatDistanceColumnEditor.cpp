@@ -61,6 +61,7 @@ TSharedRef<SWidget> CreateFloatDistanceColumnWidget(UChooserTable* Chooser, FCho
 			const FScopedTransaction Transaction(LOCTEXT("Edit Float Distance Value", "Edit Float Distance Value"));
 			Chooser->Modify(true);
 			FloatDistanceColumn->RowValues[Row].Value = NewValue;
+			Chooser->PostEditChange();
 		}
 	});
 }

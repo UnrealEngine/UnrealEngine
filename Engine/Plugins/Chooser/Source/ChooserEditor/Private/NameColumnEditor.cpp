@@ -86,6 +86,7 @@ namespace UE::ChooserEditor
 							ENameColumnCellValueComparison& Comparison = NameColumn->RowValues[Row].Comparison;
 							const int32 NextComparison = (static_cast<int32>(Comparison) + 1) % static_cast<int32>(ENameColumnCellValueComparison::Modulus);
 							Comparison = static_cast<ENameColumnCellValueComparison>(NextComparison);
+							Chooser->PostEditChange();
 						}
 						return FReply::Handled();
 					})
@@ -113,6 +114,7 @@ namespace UE::ChooserEditor
 						{
 							NameColumn->RowValues[Row].Value = FName(NewValue.ToString());
 						}
+						Chooser->PostEditChange();
 					})
 			];
 	}

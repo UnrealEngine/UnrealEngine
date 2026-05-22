@@ -497,6 +497,7 @@ public:
 							const FScopedTransaction Transaction(LOCTEXT("Change Value Type", "Change Value Type"));
 							Row->ProxyTable->Modify(true);
 							Row->ProxyTable->Entries[Row->RowIndex].ValueStruct.InitializeAs(ChosenStruct);
+							Row->ProxyTable->PostEditChange();
 						}
 						ChooserEditor::FObjectChooserWidgetFactories::CreateWidget(false, Row->ProxyTable, FObjectChooserBase::StaticStruct(),
 								Row->ProxyTable->Entries[Row->RowIndex].ValueStruct.GetMutableMemory(),
@@ -553,7 +554,8 @@ public:
 							const FScopedTransaction Transaction(LOCTEXT("Edit Proxy Asset", "Edit Proxy Asset"));
 							Row->ProxyTable->Modify(true);
 							Row->ProxyTable->Entries[Row->RowIndex].Proxy = Cast<UProxyAsset>(AssetData.GetAsset());
-							
+							Row->ProxyTable->PostEditChange();
+
 							// ideally just need to rebuild the widget for the "Value" to update the UObject type filtering.
 							// For now just trigger a full refresh
 							Editor->UpdateTableRows();
@@ -708,10 +710,10 @@ void FProxyTableEditor::SelectRootProperties()
 void FProxyTableEditor::DeleteSelectedRows()
 {
 	UProxyTable* ProxyTable = Cast<UProxyTable>(EditingObjects[0]);
-	
+
 	const FScopedTransaction Transaction(LOCTEXT("Delete Row Transaction", "Delete Row"));
 	ProxyTable->Modify(true);
-	
+
 	// delete selected rows.
 	TArray<uint32> RowsToDelete;
 	for(auto& SelectedRow:SelectedRows)
@@ -727,6 +729,8 @@ void FProxyTableEditor::DeleteSelectedRows()
 	{
 		ProxyTable->Entries.RemoveAt(RowIndex);
 	}
+
+	ProxyTable->PostEditChange();
 
 	ClearSelectedRows();
 	UpdateTableRows();
@@ -757,14 +761,16 @@ void FProxyTableEditor::InsertEntry(FProxyEntry& Entry, int RowIndex)
 {
 	UProxyTable* Table = Cast<UProxyTable>(EditingObjects[0]);
 	RowIndex = FMath::Min(RowIndex,Table->Entries.Num());
-	
+
 	const FScopedTransaction Transaction(LOCTEXT("Move Row", "Move Row"));
-	
+
 	Table->Modify(true);
 
 	RowIndex = FMath::Clamp(RowIndex, 0, Table->Entries.Num());
 
 	Table->Entries.Insert(Entry, RowIndex);
+
+	Table->PostEditChange();
 
 	UpdateTableRows();
 }
@@ -773,9 +779,9 @@ int FProxyTableEditor::MoveRow(int SourceRowIndex, int TargetRowIndex)
 {
 	UProxyTable* Table = Cast<UProxyTable>(EditingObjects[0]);
 	TargetRowIndex = FMath::Min(TargetRowIndex,Table->Entries.Num());
-	
+
 	const FScopedTransaction Transaction(LOCTEXT("Move Row", "Move Row"));
-	
+
 	Table->Modify(true);
 
 	FProxyEntry Entry = Table->Entries[SourceRowIndex];
@@ -785,6 +791,8 @@ int FProxyTableEditor::MoveRow(int SourceRowIndex, int TargetRowIndex)
 		TargetRowIndex--;
 	}
 	Table->Entries.Insert(Entry, TargetRowIndex);
+
+	Table->PostEditChange();
 
 	UpdateTableRows();
 	return TargetRowIndex;
@@ -857,6 +865,7 @@ TSharedRef<SDockTab> FProxyTableEditor::SpawnTableTab( const FSpawnTabArgs& Args
 
 				ProxyTable->Entries.SetNum(ProxyTable->Entries.Num()+1);
 				ProxyTable->Entries.Last().ValueStruct.InitializeAs(ChosenStruct);
+				ProxyTable->PostEditChange();
 				UpdateTableRows();
 			}));
 			
@@ -1105,6 +1114,7 @@ TSharedRef<SWidget> CreateLookupProxyWidget(bool bReadOnly, UObject* Transaction
     			const FScopedTransaction Transaction(LOCTEXT("Edit Chooser", "Edit Chooser"));
     			TransactionObject->Modify(true);
     			LookupProxy->Proxy = Cast<UProxyAsset>(AssetData.GetAsset());
+    			TransactionObject->PostEditChange();
     			ValueChanged.ExecuteIfBound();
     		});
 

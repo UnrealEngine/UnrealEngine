@@ -139,6 +139,7 @@ namespace UE::ChooserEditor
 					const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
 					Chooser->Modify(true);
 					Chooser->ResultsStructs[InRowIndex].InitializeAs(ChosenStruct);
+					Chooser->PostEditChange();
 							FObjectChooserWidgetFactories::CreateWidget(
 								false,
 								Chooser,
@@ -325,6 +326,7 @@ namespace UE::ChooserEditor
 							const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
 							Chooser->Modify(true);
 							Chooser->FallbackResult.InitializeAs(ChosenStruct);
+							Chooser->PostEditChange();
 							FObjectChooserWidgetFactories::CreateWidget(
 								false,
 								Chooser,
@@ -572,13 +574,15 @@ namespace UE::ChooserEditor
 
 					Chooser->ResultsStructs.Insert(NewResults, InsertRowIndex);
 					Chooser->DisabledRows.InsertZeroed(InsertRowIndex, NewResults.Num());
-					
+
 					// Make sure each column has the same number of row datas as there are results
 					for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
 					{
 						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
 						Column.InsertRows(InsertRowIndex, NewResults.Num());
 					}
+
+					Chooser->PostEditChange();
 
 					ChooserViewModel->ClearSelectedRows();
 					ChooserViewModel->RefreshAll();

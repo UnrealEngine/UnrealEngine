@@ -426,11 +426,12 @@ TSharedRef<SWidget> SPropertyAccessChainWidget::CreatePropertyAccessWidget()
 					FChooserPropertyBinding* ContextProperty = PropertyBindingValue.Get();
 					
 					UObject* TransactionObject = Cast<UObject>(ContextClassOwner);
-                    
+
                     const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
                     TransactionObject->Modify(true);
 
 					SetPropertyBinding(ContextClassOwner, InBindingChain, *PropertyBindingValue.Get());
+					TransactionObject->PostEditChange();
 					OnValueChanged.ExecuteIfBound();
 				}
 			});

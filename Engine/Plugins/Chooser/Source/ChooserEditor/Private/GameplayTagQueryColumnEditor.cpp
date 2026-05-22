@@ -82,6 +82,7 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 			{
 				GameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}
+			Chooser->PostEditChange();
 		});
 }
 
@@ -124,6 +125,7 @@ TSharedRef<SWidget> CreateOutputGameplayTagQueryColumnWidget(UChooserTable* Choo
 			{
 				OutputGameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
 			}
+			Chooser->PostEditChange();
 		});
 }
 

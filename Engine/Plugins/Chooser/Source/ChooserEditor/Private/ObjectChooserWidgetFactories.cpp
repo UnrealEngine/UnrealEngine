@@ -152,6 +152,7 @@ public:
 					const FScopedTransaction Transaction(LOCTEXT("Change Object Type", "Change Object Type"));
 					TransactionObject->Modify(true);
 					Data->InitializeAs(ChosenStruct);
+					TransactionObject->PostEditChange();
 					UpdateValueWidget();
 				}));
 				return StructViewerWidget;

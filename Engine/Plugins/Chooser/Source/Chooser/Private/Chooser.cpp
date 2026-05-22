@@ -430,6 +430,7 @@ void UChooserTable::DeleteNestedChooser(UChooserTable* ChooserToDelete)
 	Modify(true);
 	RemoveNestedChooser(ChooserToDelete);
 	ReplaceReferences(ChooserToDelete, nullptr, this);
+	PostEditChange();
 }
 
 static void RemoveReferencesFromColumns(UObject* ObjectToDelete, UChooserTable* ChooserTable)

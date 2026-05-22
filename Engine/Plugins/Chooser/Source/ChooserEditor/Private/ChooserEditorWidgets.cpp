@@ -49,6 +49,7 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		})
 		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
@@ -60,7 +61,7 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 			return false;
 		});
 }
-	
+
 TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FSoftAssetChooser* DIAsset = static_cast<FSoftAssetChooser*>(Value);
@@ -78,6 +79,7 @@ TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionOb
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		})
 		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
@@ -109,6 +111,7 @@ TSharedRef<SWidget> CreateClassWidget(bool bReadOnly, UObject* TransactionObject
 				const FScopedTransaction Transaction(LOCTEXT("Edit Class", "Edit Class"));
 				TransactionObject->Modify(true);
 				ClassChooser->Class = const_cast<UClass*>(SelectedClass);
+				TransactionObject->PostEditChange();
 			});
 }
 
@@ -155,6 +158,7 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 			const FScopedTransaction Transaction(LOCTEXT("Edit Chooser", "Edit Chooser"));
 			TransactionObject->Modify(true);
 			EvaluateChooser->Chooser = Cast<UChooserTable>(AssetData.GetAsset());
+			TransactionObject->PostEditChange();
 			ValueChanged.ExecuteIfBound();
 		});
 }
@@ -208,6 +212,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 									TransactionObject->Modify(true);
 									Button->SetIsOpen(false);
 									NestedChooser->Chooser = nullptr;
+									TransactionObject->PostEditChange();
 								})));
 								
                         		MenuBuilder.AddMenuEntry(
@@ -238,10 +243,10 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 													UChooserTable* NewChooser = NewObject<UChooserTable>(TransactionObject, UChooserTable::StaticClass(), NewChooserName, RF_Transactional);
 												
 													const FScopedTransaction Transaction(LOCTEXT("Assign New Nested Chooser", "Assign New Nested Chooser"));
-												
+
 													TransactionObject->Modify();
 													NestedChooser->Chooser = NewChooser;
-													
+
 													if (ParentChooser)
 													{
 														RootChooser = ParentChooser->GetRootChooser();
@@ -252,6 +257,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 														NestedChooser->Chooser->RootChooser = RootChooser;
 														RootChooser->Modify();
 														RootChooser->AddNestedObject(NestedChooser->Chooser);
+														RootChooser->PostEditChange();
 
 														if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 														{
@@ -259,6 +265,8 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 															AssetRegistry->AssetUpdateTags(RootChooser, EAssetRegistryTagsCaller::Fast);
 														}
 													}
+
+													TransactionObject->PostEditChange();
 												}
 											});
 							
@@ -298,6 +306,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 															   TransactionObject->Modify(true);
 															   Button->SetIsOpen(false);
 															   NestedChooser->Chooser = Chooser;
+															   TransactionObject->PostEditChange();
 														   })));
 												   }
 												}

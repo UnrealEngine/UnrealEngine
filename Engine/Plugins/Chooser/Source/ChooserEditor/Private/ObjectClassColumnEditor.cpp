@@ -105,6 +105,7 @@ namespace UE::ChooserEditor
 						FScopedTransaction ScopedTransaction(LOCTEXT("Change Comparison Type", "Change Comparison Type"));
 						Chooser->Modify();
 						ObjectClassColumn->RowValues[Row].Comparison = static_cast<EObjectClassColumnCellValueComparison>(NewValue);
+						Chooser->PostEditChange();
 					}
 				})
 		]
@@ -134,6 +135,7 @@ namespace UE::ChooserEditor
 								FScopedTransaction ScopedTransaction(LOCTEXT("Change Class", "Change Class"));
 								Chooser->Modify();
 								ObjectClassColumn->RowValues[Row].Value = InNewClass;
+								Chooser->PostEditChange();
 							}
 							FSlateApplication::Get().DismissAllMenus();
 						}));

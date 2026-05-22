@@ -63,6 +63,7 @@ TSharedRef<SWidget> CreateRandomizeColumnWidget(UChooserTable* Chooser, FChooser
     						const FScopedTransaction Transaction(LOCTEXT("Edit Randomize Cell Data", "Edit Randomize Cell Data"));
     						Chooser->Modify(true);
     						RandomizeColumn->RowValues[Row] = FMath::Max(Value, 0.0);
+    						Chooser->PostEditChange();
     					}
     				})
     		]

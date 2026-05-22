@@ -149,6 +149,7 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 							EEnumColumnCellValueComparison& Comparison = EnumColumn->RowValues[Row].Comparison;
 							const int32 NextComparison = (static_cast<int32>(Comparison) + 1) % static_cast<int32>(EEnumColumnCellValueComparison::Modulus);
 							Comparison = static_cast<EEnumColumnCellValueComparison>(NextComparison);
+							Chooser->PostEditChange();
 						}
 						return FReply::Handled();
 					})
@@ -162,7 +163,7 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 					{
 						FScopedTransaction Transaction(LOCTEXT("Set Enum Value", "Set Enum Value"));
 						Chooser->Modify();
-						
+
 						if (EnumColumn->RowValues.IsValidIndex(Row))
 						{
 							EnumColumn->RowValues[Row].Value = static_cast<uint8>(Value);
@@ -175,6 +176,7 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 								}
 							}
 						}
+						Chooser->PostEditChange();
 					})
 					.EnumValue_Lambda([EnumColumn, Row]()
 					{

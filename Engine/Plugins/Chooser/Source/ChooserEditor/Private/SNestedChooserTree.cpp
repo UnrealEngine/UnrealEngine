@@ -109,9 +109,10 @@ namespace UE::ChooserEditor
 							}
 							
 							const FScopedTransaction Transaction(LOCTEXT("Rename Nested Object", "Rename Nested Object"));
-				
+
 							ObjectToRename->Modify(true);
 							ObjectToRename->Rename(*NewName);
+							ObjectToRename->PostEditChange();
 							RefreshAll();
 						}
 					});

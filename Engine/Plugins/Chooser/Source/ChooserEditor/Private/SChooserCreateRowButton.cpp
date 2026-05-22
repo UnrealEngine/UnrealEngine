@@ -123,12 +123,13 @@ namespace UE::ChooserEditor
 						UChooserTable* Chooser = ChooserViewModel->GetChooser();
 						const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
 						Chooser->Modify(true);
-						
+
 						// Just construct a dummy result to make sure all rows always have "valid results"
 						// You can't just leave a null result otherwise rows don't apply their output.
 						Chooser->FallbackResult.InitializeAs(FClassChooser::StaticStruct());
 						Chooser->FallbackResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
-						
+						Chooser->PostEditChange();
+
 						ChooserViewModel->UpdateTableRows();
 					}))
 				);
@@ -146,9 +147,10 @@ namespace UE::ChooserEditor
 								UChooserTable* Chooser = ChooserViewModel->GetChooser();
 								const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
 								Chooser->Modify(true);
-								
+
 								Chooser->FallbackResult.InitializeAs(Type);
-								
+								Chooser->PostEditChange();
+
 								ChooserViewModel->UpdateTableRows();
 							}));
 						})
@@ -167,13 +169,14 @@ namespace UE::ChooserEditor
 					UChooserTable* Chooser = ChooserViewModel->GetChooser();
 					const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
 					Chooser->Modify(true);
-	 
+
 					// Just construct a dummy result to make sure all rows always have "valid results"
 					// You can't just leave a null result otherwise rows don't apply their output.
 					FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
 					NewResult.InitializeAs(FClassChooser::StaticStruct());
 					NewResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
-					
+					Chooser->PostEditChange();
+
 					ChooserViewModel->UpdateTableRows();
 				}))
 			);
@@ -185,10 +188,11 @@ namespace UE::ChooserEditor
 				UChooserTable* Chooser = ChooserViewModel->GetChooser();
 				const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
 				Chooser->Modify(true);
-				
+
 				FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
 				NewResult.InitializeAs(Type);
-				
+				Chooser->PostEditChange();
+
 				ChooserViewModel->UpdateTableRows();
 			}));
 		}

@@ -51,7 +51,8 @@ TSharedRef<SWidget> CreateOutputFloatColumnWidget(UChooserTable* Chooser, FChoos
 					const FScopedTransaction Transaction(LOCTEXT("Edit Float Value", "Edit Float Value"));
 					Chooser->Modify(true);
 					OutputFloatColumn->FallbackValue = NewValue;
-        		});	
+					Chooser->PostEditChange();
+        		});
     }
 
 	// create cell widget
@@ -67,6 +68,7 @@ TSharedRef<SWidget> CreateOutputFloatColumnWidget(UChooserTable* Chooser, FChoos
     				const FScopedTransaction Transaction(LOCTEXT("Edit Float Value", "Edit Float Value"));
     				Chooser->Modify(true);
     				OutputFloatColumn->RowValues[Row] = NewValue;
+    				Chooser->PostEditChange();
     			}
     		});
 }

@@ -55,6 +55,7 @@ public:
 							const FScopedTransaction Transaction(LOCTEXT("Edit RHS", "Edit Enum Value"));
 							TransactionObject->Modify(true);
 							OnValueSet.ExecuteIfBound(InEnumValue);
+							TransactionObject->PostEditChange();
 						});
 				}
 			}

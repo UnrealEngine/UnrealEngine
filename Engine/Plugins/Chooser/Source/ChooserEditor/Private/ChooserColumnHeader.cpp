@@ -156,6 +156,7 @@ namespace UE::ChooserEditor
 						FScopedTransaction Transaction(LOCTEXT("Toggle Disable Column", "Toggle Disable Column"));
 						Chooser->Modify();
 						Column->bDisabled = !Column->bDisabled;
+						Chooser->PostEditChange();
 						return FReply::Handled();
 					})
 					.Content()
