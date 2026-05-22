@@ -575,7 +575,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 		ParamPin.SetOverrideOrUserParamPin();
 
 #if WITH_EDITOR
-		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltip", "Attribute Set containing multiple parameters to override. Names must match perfectly.");
+		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltipV2", "Attribute Set containing multiple parameters to override. Names must match perfectly.");
 #endif // WITH_EDITOR
 	}
 
