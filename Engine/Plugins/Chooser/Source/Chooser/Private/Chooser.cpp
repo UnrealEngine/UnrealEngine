@@ -98,6 +98,19 @@ void UChooserTable::PostLoad()
 		NestedChoosers.Reset();
 		Version = 3;
 	}
+
+	if (Version < 4)
+	{
+		// iterating backwards because of the possible RemoveAtSwap 
+		for (int32 NestedObjectIndex = NestedObjects.Num() - 1; NestedObjectIndex >= 0; --NestedObjectIndex)
+		{
+			if (NestedObjects[NestedObjectIndex] == this)
+			{
+				NestedObjects.RemoveAtSwap(NestedObjectIndex, EAllowShrinking::No);
+			}
+		}
+		Version = 4;
+	}
 #endif
 
 	Compile();

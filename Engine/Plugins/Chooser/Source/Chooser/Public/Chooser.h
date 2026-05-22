@@ -185,7 +185,7 @@ public:
 	UPROPERTY()
 	uint32 Version = 0;
 
-	static constexpr int CurrentVersion = 3;
+	static constexpr int CurrentVersion = 4;
 
 private:
 	bool bIsCookedPackage = false;
