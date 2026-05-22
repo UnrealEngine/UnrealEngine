@@ -9,16 +9,18 @@
 #include "Shared/DynamicWindCommon.h"
 #include "DynamicWindParameters.h"
 #include "Skinning/SkinningTransformProvider.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "SkinningDefinitions.h"
 #include "RenderGraphResources.h"
 #include "Animation/TransformProviderData.h"
+
+#include "DynamicWindStats.h"
 
 class USkeleton;
 class FSceneInterface;
 class UDynamicWindSkeletalData;
 struct FDynamicWindRenderData;
 
-#define DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID 0xDFD4874B, 0xEE57466D, 0x883D6419, 0xAFE99EAC
 #define DYNAMIC_WIND_DEBUG_SKELETON_NAMES (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
 
 class FDynamicWindTransformProvider
@@ -33,20 +35,19 @@ public:
 
 	static FDynamicWindTransformProvider* FindForScene(const FSceneInterface* Scene);
 
-	void RegisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData);
-	void UnregisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy);
+	void RegisterProxy(
+		FInstancedSkinningSceneExtensionProxy* ExtensionProxy,
+		const UDynamicWindSkeletalData* InSkeletalData,
+		FDynamicWindRenderData* RenderData = nullptr,
+		uint32 MaxActiveInstances = 0);
+
+	void UnregisterProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy);
+
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
 	void SetForces(TArray<FDynamicWindForce>&& InForces);
 	void SetPushCapsules(TArray<FDynamicWindPushCapsule>&& InCapsules);
 
 	float GetBlendedWindAmplitude() const;
-
-	/** Per-DataInstance render-side state lookup. Populated by FDynamicWindDataProxy on
-	 *  CreateRenderThreadResources via the DataInstance UObject UniqueID; consumed at dispatch
-	 *  time so each batch's track slots can be filled with per-instance yaw and forces.
-	 */
-	void RegisterDataInstanceRenderData(uint32 DataInstanceUniqueId, FDynamicWindRenderData* RenderData);
-	void UnregisterDataInstanceRenderData(uint32 DataInstanceUniqueId);
 
 private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
@@ -69,6 +70,13 @@ private:
 		}
 	};
 
+	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
+	{
+	public:
+		int32 AssetEntryIndex = INDEX_NONE;
+		FDynamicWindRenderData* RenderData = nullptr;
+	};
+
 	struct FAssetEntry
 	{
 		uint64 UserDataHash = 0;
@@ -77,15 +85,9 @@ private:
 		uint32 PathBufferSlot = 0;
 		uint32 PathBufferSize = 0;
 		uint32 ReferenceCount = 0;
-
-		// Asset-space bounds sphere radius. Multiplied by per-instance max axis scale
-		// to derive a world-space cull radius for the per-track force list.
-		float AssetSphereRadius = 0.f;
-
-		// Cardinal sim state region in BoneStateBuffer (8 directionality slices × NumBones).
-		// Newly-promoted tracks read their first-frame state from this region to seed in.
-		uint32 CardinalStateBase  = ~uint32(0);
+		uint32 CardinalStateBase = ~uint32(0);
 		uint32 CardinalStateCount = 0;
+		float AssetSphereRadius = 0.f;
 		bool bCardinalStateFresh = true;
 	#if DYNAMIC_WIND_DEBUG_SKELETON_NAMES
 		FName SkeletonName;
@@ -98,9 +100,8 @@ private:
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
-	/** Drain DirtyAssets: copy each entry's stashed PendingBoneData / PendingLeafPathData
-	 *  into local uploaders and flush to the persistent buffers. When nothing was dirty
-	 *  the corresponding buffer is re-registered with the graph unchanged. */
+	FRDGTextureRef RegisterWindTexture(FRDGBuilder& GraphBuilder, FSamplerStateRHIRef& OutSampler) const;
+
 	void FlushPendingUploads(
 		FRDGBuilder& GraphBuilder,
 		FRDGBufferRef& OutBoneDataBufferRDG,
@@ -117,6 +118,10 @@ private:
 		const UDynamicWindSkeletalData* Data,
 		const FReferenceSkeleton& RefSkeleton,
 		uint32 NumBonesInSkeleton);
+
+	void BuildSkeletonDataAndIndex(
+		TArrayView<UE::HLSL::FDynamicWindSkeletonData> OutSkeletonData,
+		TMap<uint32, int32>& OutAssetIdToHeaderIndex) const;
 
 private:
 	FScene& Scene;
@@ -135,27 +140,54 @@ private:
 	FSpanAllocator LeafPathAllocator;
 	FLeafPathBuffer LeafPathBuffer;
 
-	// Persistent global bone-state buffer for the spring-mass integrator. Sized to fit
-	// all active (track, bone) pairs across all DataInstances. Resized via ResizeBufferIfNeeded.
-	// Slot offsets are allocated per-track at activation time and held until deactivation,
-	// so spring state survives unrelated track add/remove activity in other DataInstances.
 	TRefCountPtr<FRDGPooledBuffer> BendStateBuffer;
 	TRefCountPtr<FRDGPooledBuffer> WorldStateBuffer;
 	FSpanAllocator BoneStateAllocator;
 
-	// Per-DataInstance render-side state. Refcounted by FDynamicWindDataProxy: multiple
-	// ISKM proxies can share a DataInstance; the entry survives until the last proxy
-	// unregisters. Indexed by DataInstance UObject UniqueID.
-	struct FInstanceData
+	struct FState
 	{
-		FDynamicWindRenderData* RenderData = nullptr;
-		uint32 RefCount = 0;
-		uint32 NumBonesPerTrack = 0;
-		TArray<uint32> TrackStateOffsets;
-	};
+		TRefCountPtr<FRDGPooledBuffer> TrackSlotsBuffer;
+		TRefCountPtr<FRDGPooledBuffer> HashTableBuffer;
+		TRefCountPtr<FRDGPooledBuffer> FreeListBuffer;
 
-	static constexpr uint32 DynamicWindInvalidStateOffset = ~uint32(0);
-	TMap<uint32, FInstanceData> InstanceDatas;
+		FSpanAllocator SlotPoolAllocator;
+		FSpanAllocator FreeListSpaceAllocator;
+		FSpanAllocator HashSpaceAllocator;
+
+		struct FAssetStateEntry
+		{
+			FDynamicWindAssetInfo Info;
+			FAssetKey AssetKey;
+			uint32 RefCount = 0;
+		};
+
+		TSparseArray<FAssetStateEntry> AssetStateEntries;
+		TMap<FAssetKey, int32> AssetKeyToIndex;
+
+		using FAssetInfoBuffer = TPersistentStructuredBuffer<FDynamicWindAssetInfo>;
+		using FAssetInfoUploader = TStructuredBufferScatterUploader<FDynamicWindAssetInfo>;
+		FAssetInfoBuffer AssetInfosBuffer{1, TEXT("DynamicWind.AssetInfos")};
+		TUniquePtr<FAssetInfoUploader> AssetInfoUploader;
+
+		TArray<int32> PendingSeeds;
+
+		/** Slot ranges that need a GPU-side ALIVE clear before the next Sweep/Reconcile pass.
+		 *  Queued at both register time (fresh asset init) and unregister time (purge stale
+		 *  ALIVE flags before the slot range gets reused). Each entry is (SlotPoolBaseOffset,
+		 *  MaxActiveInstances). Stored as raw ranges rather than asset indices so unregister
+		 *  can queue after the AssetStateEntry is gone. */
+		TArray<TPair<uint32, uint32>> PendingSlotClears;
+
+		TSet<const FInstancedSkinningSceneExtensionProxy*> Primitives;
+
+		TSet<FDynamicWindRenderData*> UniqueRenderData;
+
+	};
+	FState State;
+
+#if STATS
+	DynamicWind::Stats::FState StatsState;
+#endif
 
 	FDynamicWindParameters WindParameters = {};
 
@@ -164,7 +196,21 @@ private:
 
 	uint64 LastSimulatedFrameNumber = 0u;
 
-	float BlendedWindAmplitude = -1.0f;
+	// Resolves per-frame wind speed / amplitude with CVar overrides and rate-of-change
+	// smoothing on the amplitude. State is encapsulated so the smoothing is applied
+	// exactly once per frame regardless of broadcast count.
+	struct FWindParameterResolver
+	{
+		void Resolve(uint64 CurrentFrame, float DeltaSeconds, const FDynamicWindParameters& Parameters, float& OutWindSpeed, float& OutWindAmplitude);
+		float GetBlendedAmplitude() const { return BlendedAmplitude; }
+
+	private:
+		float BlendedAmplitude = -1.0f;
+		uint64 LastResolvedFrame = 0u;
+		float CachedSpeed = 0.0f;
+		float CachedAmplitude = 0.0f;
+	};
+	FWindParameterResolver WindResolver;
 
 	bool bIsRegistered = false;
 

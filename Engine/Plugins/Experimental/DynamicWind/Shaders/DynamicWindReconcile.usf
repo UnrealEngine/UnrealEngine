@@ -1,0 +1,228 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+//
+// Reconcile pass for DynamicWind. Walks VisibleInstances (cull output)
+// and, for each one, either finds its existing TrackSlot (via per-asset hash lookup)
+// and resets its SecondsSinceLastSeen to 0, or allocates a fresh slot via the
+// per-asset free list and inserts into the hash.
+
+#define USE_GPU_SCENE_DATA_RW 1
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
+#include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+
+StructuredBuffer<FDynamicWindVisibleInstance>	VisibleInstances;
+StructuredBuffer<uint>							AssetIndexByPrimitive;
+StructuredBuffer<FDynamicWindAssetInfo>			AssetInfos;
+StructuredBuffer<float4>						CullSpheres;
+RWStructuredBuffer<FDynamicWindTrackSlot>		TrackSlots;
+RWStructuredBuffer<FDynamicWindHashEntry>		HashTable;
+RWStructuredBuffer<uint>						FreeList;
+StructuredBuffer<FDynamicWindForce>				Forces;
+StructuredBuffer<FDynamicWindPushCapsule>		PushCapsules;
+RWStructuredBuffer<FDynamicWindForce>			PerSlotForces;
+RWStructuredBuffer<FDynamicWindPushCapsule>		PerSlotPushCapsules;
+RWBuffer<uint>									DispatchCounters;
+
+uint CurrentFrame;
+uint MaxVisibleInstances;
+uint NumForces;
+uint NumCullSpheres;
+uint MaxPerSlotForces;
+uint MaxPerSlotCapsules;
+uint AssetIndexByPrimitiveSize;
+
+[numthreads(64, 1, 1)]
+void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Idx = DispatchThreadId.x;
+	const uint Count = min(DispatchCounters[DYNAMIC_WIND_COUNTER_VISIBLE_COUNT], MaxVisibleInstances);
+	if (Idx >= Count)
+	{
+		return;
+	}
+
+	const uint InstanceId = VisibleInstances[Idx].InstanceId;
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+
+	// Defensive: Cull already filtered, but bounds-check before reading the lookup.
+	if (InstanceData.PrimitiveId >= AssetIndexByPrimitiveSize)
+	{
+		return;
+	}
+	const uint LookupWord = AssetIndexByPrimitive[InstanceData.PrimitiveId >> 1u];
+	const uint LookupLane = InstanceData.PrimitiveId & 1u;
+	const uint AssetIndex = (LookupWord >> (LookupLane * 16u)) & 0xFFFFu;
+	if (AssetIndex == 0xFFFFu)
+	{
+		return;
+	}
+
+	const FDynamicWindAssetInfo Asset = AssetInfos[AssetIndex];
+
+	// +1 so key=0 doesn't collide with the hash table's empty sentinel.
+	const uint Key = InstanceId + 1u;
+
+	uint Slot = DynamicWindHashLookup(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Key);
+
+	if (Slot == DYNAMIC_WIND_INVALID_SLOT)
+	{
+		const uint AllocatedSlot = DynamicWindFreeListPop(FreeList, Asset.FreeListBaseOffset);
+		if (AllocatedSlot == DYNAMIC_WIND_INVALID_SLOT)
+		{
+			// Pool exhausted; drop this instance.
+			return;
+		}
+
+		// CAS into the hash. Loser of contention frees its slot back to the pool.
+		const uint InstalledSlot = DynamicWindHashInsert(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Key, AllocatedSlot);
+		if (InstalledSlot != AllocatedSlot)
+		{
+			DynamicWindFreeListPush(FreeList, Asset.FreeListBaseOffset, AllocatedSlot);
+		}
+		else
+		{
+			// Newly-promoted slot — count it (Sweep counts survivors next frame).
+			WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
+
+			// Bone-state offset is derived from the slot's position in the asset's
+			// pre-reserved range — no separate allocation needed.
+			const uint RelativeSlot       = AllocatedSlot - Asset.SlotPoolBaseOffset;
+			const uint NewBoneStateOffset = Asset.BoneStateBaseOffset + RelativeSlot * GetBonesPerSlot(Asset);
+
+			FDynamicWindTrackSlot NewSlot = (FDynamicWindTrackSlot)0;
+			NewSlot.InstanceKey                = Key;
+			NewSlot.AssetId                    = AssetIndex;
+			NewSlot.BoneStateOffset            = NewBoneStateOffset;
+			NewSlot.PackedFrameCounters        = PackFrameCounters(CurrentFrame, CurrentFrame);
+			NewSlot.SecondsSinceLastSeen       = 0.0f;
+			NewSlot.Flags                      = DYNAMIC_WIND_SLOT_FLAG_ALIVE | DYNAMIC_WIND_SLOT_FLAG_NEEDS_SEED;
+			NewSlot.SkinningDataOffset         = INVALID_INSTANCE_PAYLOAD_OFFSET;
+			TrackSlots[AllocatedSlot] = NewSlot;
+		}
+
+		Slot = InstalledSlot;
+	}
+
+	if (Slot != DYNAMIC_WIND_INVALID_SLOT)
+	{
+		const FInstancePayloadDataOffsets Offsets = GetInstancePayloadDataOffsets(
+			InstanceData.PrimitiveId, InstanceData.Flags, InstanceData.RelativeId);
+		const uint  SkinningDataOffset  = Offsets.SkinningData;
+		const uint  DirectionalityIndex = GetCardinalDirectionality(InstanceData.LocalToWorld);
+
+		const uint RelativeSlot   = Slot - Asset.SlotPoolBaseOffset;
+		const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
+
+		// OBB data, computed once and reused across all sphere overlap tests below.
+		const FDFVector3 InstanceCenterDF = DFMultiplyAffine(InstanceData.LocalBoundsCenter, InstanceData.LocalToWorld);
+		const float3 InstanceCenterWS     = DFDemote(InstanceCenterDF);
+		const float  MaxScale             = max3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
+		const float  ConservativeRadius   = length(InstanceData.LocalBoundsExtent) * MaxScale;
+		const float3 LocalMin             = InstanceData.LocalBoundsCenter - InstanceData.LocalBoundsExtent;
+		const float3 LocalMax             = InstanceData.LocalBoundsCenter + InstanceData.LocalBoundsExtent;
+
+		// Per-slot force range: count matching forces, reserve a contiguous output range, write them in.
+		uint ForceCount   = 0u;
+		uint ForceOffset  = 0u;
+		{
+			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
+			for (uint F = 0u; F < NumForces && ForceCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++F)
+			{
+				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[F]))
+				{
+					if (ForceCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
+					{
+						Matches[ForceCount] = F;
+					}
+					ForceCount++;
+				}
+			}
+			ForceCount = min(ForceCount, DYNAMIC_WIND_MAX_RANGE_COUNT);
+
+			if (ForceCount > 0u)
+			{
+				WaveInterlockedAdd_(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES], ForceCount, ForceOffset);
+				if (ForceOffset + ForceCount > MaxPerSlotForces || ForceOffset > DYNAMIC_WIND_MAX_RANGE_OFFSET)
+				{
+					// Overflow — give the range back so later slots don't also drop their forces.
+					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES], -ForceCount);
+					ForceCount = 0u;
+					ForceOffset = 0u;
+				}
+				else
+				{
+					const float InvUniformScale = max3(InstanceData.InvNonUniformScale.x, InstanceData.InvNonUniformScale.y, InstanceData.InvNonUniformScale.z);
+					for (uint i = 0u; i < ForceCount; ++i)
+					{
+						FDynamicWindForce SrcForce = Forces[Matches[i]];
+
+						const FDFVector3 OriginDF = DFPromote(SrcForce.Origin);
+						SrcForce.Origin = DFFastMultiplyAffineDemote(OriginDF, InstanceData.WorldToLocal);
+						SrcForce.Radius = SrcForce.Radius * InvUniformScale;
+
+						PerSlotForces[ForceOffset + i] = SrcForce;
+					}
+				}
+			}
+		}
+
+		// Per-slot capsule range: same pattern as forces; capsules occupy CullSpheres[NumForces..NumCullSpheres).
+		uint CapsuleCount  = 0u;
+		uint CapsuleOffset = 0u;
+		{
+			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
+			for (uint C = NumForces; C < NumCullSpheres && CapsuleCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++C)
+			{
+				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[C]))
+				{
+					if (CapsuleCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
+					{
+						Matches[CapsuleCount] = C - NumForces;
+					}
+					CapsuleCount++;
+				}
+			}
+			CapsuleCount = min(CapsuleCount, DYNAMIC_WIND_MAX_RANGE_COUNT);
+
+			if (CapsuleCount > 0u)
+			{
+				WaveInterlockedAdd_(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES], CapsuleCount, CapsuleOffset);
+				if (CapsuleOffset + CapsuleCount > MaxPerSlotCapsules || CapsuleOffset > DYNAMIC_WIND_MAX_RANGE_OFFSET)
+				{
+					// Overflow — give the range back so later slots don't also drop their capsules.
+					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES], -CapsuleCount);
+					CapsuleCount = 0u;
+					CapsuleOffset = 0u;
+				}
+				else
+				{
+					const float InvUniformScale = max3(InstanceData.InvNonUniformScale.x, InstanceData.InvNonUniformScale.y, InstanceData.InvNonUniformScale.z);
+					for (uint i = 0u; i < CapsuleCount; ++i)
+					{
+						FDynamicWindPushCapsule SrcCapsule = PushCapsules[Matches[i]];
+
+						const FDFVector3 ADF = DFPromote(SrcCapsule.A);
+						const FDFVector3 BDF = DFPromote(SrcCapsule.B);
+						SrcCapsule.A      = DFFastMultiplyAffineDemote(ADF, InstanceData.WorldToLocal);
+						SrcCapsule.B      = DFFastMultiplyAffineDemote(BDF, InstanceData.WorldToLocal);
+						SrcCapsule.Radius = SrcCapsule.Radius * InvUniformScale;
+
+						PerSlotPushCapsules[CapsuleOffset + i] = SrcCapsule;
+					}
+				}
+			}
+		}
+
+		const uint CurrentFlags = TrackSlots[Slot].Flags;
+		TrackSlots[Slot].Flags                = SetSlotDirectionality(CurrentFlags, DirectionalityIndex);
+		TrackSlots[Slot].PackedFrameCounters  = PackFrameCounters(CurrentFrame, GetSlotPromoteFrame(TrackSlots[Slot].PackedFrameCounters));
+		TrackSlots[Slot].SecondsSinceLastSeen = 0.0f;
+		TrackSlots[Slot].SkinningDataOffset   = SkinningDataOffset;
+		TrackSlots[Slot].PackedRanges         = PackSlotRanges(ForceOffset, ForceCount, CapsuleOffset, CapsuleCount);
+
+		// Re-apply every frame: CPU-side instance scene data uploads can overwrite this.
+		DynamicWindWriteAnimationIndex(SkinningDataOffset, AnimationIndex);
+	}
+}

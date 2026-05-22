@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
+
+///////////////////////////////////////////////////////////////////////////////
+
+RWStructuredBuffer<uint>	FreeListBuffer;
+uint						FreeListBaseOffset;
+uint						SlotPoolBaseOffset;
+uint						NumSlots;
+
+[numthreads(64, 1, 1)]
+void FreeListInitMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Idx = DispatchThreadId.x;
+	if (Idx >= NumSlots)
+	{
+		return;
+	}
+
+	if (Idx == 0)
+	{
+		FreeListBuffer[FreeListBaseOffset] = NumSlots;
+	}
+
+	FreeListBuffer[FreeListBaseOffset + 1 + Idx] = SlotPoolBaseOffset + Idx;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Persistent TrackSlots buffer can carry stale state across re-registration
+// (e.g. recreate-render-state). Reset the asset's range to EMPTY on registration.
+
+RWStructuredBuffer<FDynamicWindTrackSlot>	TrackSlotsBuffer;
+uint										SlotClearStart;
+uint										SlotClearCount;
+
+[numthreads(64, 1, 1)]
+void SlotClearInitMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Idx = DispatchThreadId.x;
+	if (Idx >= SlotClearCount)
+	{
+		return;
+	}
+
+	FDynamicWindTrackSlot Empty = (FDynamicWindTrackSlot)0;
+	Empty.SkinningDataOffset = 0xFFFFFFFFu; // INVALID_INSTANCE_PAYLOAD_OFFSET
+	TrackSlotsBuffer[SlotClearStart + Idx] = Empty;
+}
+
+// =============================================================================
+
+RWStructuredBuffer<FDynamicWindHashEntry>	HashTableBuffer;
+uint										NumHashEntries;
+
+[numthreads(64, 1, 1)]
+void HashClearMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Idx = DispatchThreadId.x;
+	if (Idx >= NumHashEntries)
+	{
+		return;
+	}
+
+	HashTableBuffer[Idx].Key  = DYNAMIC_WIND_HASH_EMPTY;
+	HashTableBuffer[Idx].Slot = DYNAMIC_WIND_INVALID_SLOT;
+}

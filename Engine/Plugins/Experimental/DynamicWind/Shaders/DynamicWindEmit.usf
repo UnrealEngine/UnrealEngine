@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+//
+// EmitTrackHeaders pass for DynamicWind. One thread per TrackSlot.
+// For each alive slot, emits a Leaf + Integrate header into the per-group compact
+// header region, and bumps the integrate/scatter dispatch's X dimension via
+// InterlockedMax so it covers (cardinals + live slots) after the pass.
+//
+// Header positions are compact (one per live slot, via wave-atomic LocalIdx); the
+// transform-buffer offset is sparse (RelativeSlotIndex = SlotIdx - Asset.SlotPoolBaseOffset).
+// Reconcile wrote that same RelativeSlotIndex into the instance's GPU Scene payload at
+// promotion, so renderer + integrator agree.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/WaveOpUtil.ush"
+
+#include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+
+RWStructuredBuffer<FDynamicWindTrackSlot>            TrackSlots;
+StructuredBuffer<uint>                               AssetToGroupMap;
+StructuredBuffer<FDynamicWindAssetInfo>           AssetInfos;
+StructuredBuffer<FDynamicWindHeaderEmitDesc>         HeaderEmitDescs;
+
+RWStructuredBuffer<uint>                             LiveSlotCounts;
+RWStructuredBuffer<FDynamicWindLeafTrackHeader>      OutLeafHeaders;
+RWStructuredBuffer<FDynamicWindIntegrateTrackHeader> OutIntegrateHeaders;
+RWBuffer<uint>                                       IndirectArgs;
+
+uint NumTracks;
+
+[numthreads(64, 1, 1)]
+void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint SlotIdx = DispatchThreadId.x;
+	if (SlotIdx >= NumTracks)
+	{
+		return;
+	}
+
+	const FDynamicWindTrackSlot Slot = TrackSlots[SlotIdx];
+
+	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u)
+	{
+		return;
+	}
+
+	const uint GroupIndex = AssetToGroupMap[Slot.AssetId];
+	if (GroupIndex == 0xFFFFFFFFu)
+	{
+		// Asset has no skinning batch this frame.
+		return;
+	}
+
+	uint LocalIdx;
+	WaveInterlockedAdd_(LiveSlotCounts[GroupIndex], 1u, LocalIdx);
+
+	const FDynamicWindHeaderEmitDesc Desc  = HeaderEmitDescs[GroupIndex];
+	const FDynamicWindAssetInfo   Asset = AssetInfos[Slot.AssetId];
+
+	const uint RelativeSlotIndex = SlotIdx - Asset.SlotPoolBaseOffset;
+	const uint SkinningSlot      = DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlotIndex;
+
+	const uint HeaderIndex   = Desc.PerSlotHeaderBaseIndex + LocalIdx;
+	const uint LocalRotBase  = Desc.PerSlotLocalRotationBase + LocalIdx * Desc.NumBones;
+	const uint CurrentOffset = Desc.CardinalCurrentOffset  + SkinningSlot * Desc.SlotStrideBytes;
+	const uint PreviousOffset= Desc.CardinalPreviousOffset + SkinningSlot * Desc.SlotStrideBytes;
+
+	const uint bNeedsSeed    = (Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_NEEDS_SEED) ? 1u : 0u;
+	const uint bWritePrev    = (Desc.PackedFlags >> 1u) & 1u;
+
+	// Cached by Reconcile (bits 2-4 of Flags); avoids reloading InstanceSceneData here.
+	const uint DirectionalityIndex = GetSlotDirectionality(Slot.Flags);
+
+	// --- Leaf header ---
+	FDynamicWindLeafTrackHeader Leaf = (FDynamicWindLeafTrackHeader)0;
+	Leaf.SkeletonDataIndex       = Desc.SkeletonDataIndex;
+	Leaf.CurrentTransformOffset  = CurrentOffset;
+	Leaf.PreviousTransformOffset = PreviousOffset;
+	Leaf.DirectionalityIndex     = DirectionalityIndex;
+	Leaf.BoneStateBaseIndex      = Slot.BoneStateOffset;
+	Leaf.LocalRotationBaseIndex  = LocalRotBase;
+	Leaf.TotalTransformCount     = Desc.TotalTransformCount;
+	SetLeafIsCardinalInPlace      (Leaf, 0);
+	SetLeafIsNewlyActivatedInPlace(Leaf, bNeedsSeed);
+	SetLeafWritePreviousInPlace   (Leaf, bWritePrev);
+	OutLeafHeaders[HeaderIndex]  = Leaf;
+
+	// --- Integrate header ---
+	FDynamicWindIntegrateTrackHeader Integrate = (FDynamicWindIntegrateTrackHeader)0;
+	Integrate.SkeletonDataIndex      = Desc.SkeletonDataIndex;
+	Integrate.BoneStateBaseIndex     = Slot.BoneStateOffset;
+	Integrate.LocalRotationBaseIndex = LocalRotBase;
+	Integrate.DirectionalityIndex    = DirectionalityIndex;
+
+	Integrate.PackedForceRange       = WidenSlotForceRangeToHeader  (Slot.PackedRanges);
+	Integrate.PackedPushCapsuleRange = WidenSlotCapsuleRangeToHeader(Slot.PackedRanges);
+
+	SetIntegrateIsCardinalInPlace      (Integrate, 0);
+	SetIntegrateIsNewlyActivatedInPlace(Integrate, bNeedsSeed);
+	OutIntegrateHeaders[HeaderIndex] = Integrate;
+
+	const uint NewSlotCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES + LocalIdx + 1u;
+	InterlockedMax(IndirectArgs[GroupIndex * 6u + 0u], NewSlotCount);  // integrate.X
+	InterlockedMax(IndirectArgs[GroupIndex * 6u + 3u], NewSlotCount);  // scatter.X
+
+	if (bNeedsSeed)
+	{
+		InterlockedAnd(TrackSlots[SlotIdx].Flags, ~DYNAMIC_WIND_SLOT_FLAG_NEEDS_SEED);
+	}
+}

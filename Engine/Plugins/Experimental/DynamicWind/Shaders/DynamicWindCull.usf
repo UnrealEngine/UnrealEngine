@@ -1,0 +1,155 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+//
+// Two-pass cull for DynamicWind, riding on FSceneCulling's hierarchical
+// spatial hash:
+//   1) ChunkCullMain     — rejects chunks whose union AABB doesn't overlap any wind sphere.
+//   2) InstanceCullMain  — per-instance sphere/OBB test on survivors of pass 1.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/SceneData.ush"
+#include "/Engine/Private/WaveOpUtil.ush"
+#include "/Engine/Private/SceneCulling/SceneCulling.ush"
+#include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+
+StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
+StructuredBuffer<float4>                            CullSpheres;
+RWStructuredBuffer<FDynamicWindVisibleInstance>     OutVisibleInstances;
+RWBuffer<uint>                                      DispatchCounters;  // see DYNAMIC_WIND_COUNTER_* slots
+RWStructuredBuffer<uint>                            ChunkWorkQueue;
+RWBuffer<uint>                                      ChunkIndirectArgs;
+StructuredBuffer<uint>                              ChunkWorkQueueSRV;
+
+uint NumCullSpheres;
+uint AssetIndexByPrimitiveSize;    // entries in AssetIndexByPrimitive (uint16 slots); bounds-check before reading
+uint MaxVisibleInstances;
+
+// Pass 1 — chunk cull. One thread per allocated chunk.
+[numthreads(64, 1, 1)]
+void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
+{
+	if (ChunkId >= NumAllocatedChunks)
+	{
+		return;
+	}
+	if (!IsChunkUsed(ChunkId))
+	{
+		return;
+	}
+
+	FPackedChunkAttributes      Packed     = LoadPackedExplicitChunkBounds(ChunkId);
+	uint                        CellId     = ExplicitChunkCellIds[ChunkId];
+	FSceneHiearchyCellData      CellData   = GetSceneHiearchyCellData(CellId);
+	const float                 LevelCellSize = CellData.BlockData.LevelCellSize;
+	FInstanceChunkAttributes    ChunkAttrs = UnpackInstanceChunkAttributes(Packed, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+
+	// Reject chunks with no skinned-mesh instances (rejects the bulk of the scene).
+	if ((ChunkAttrs.AnyFlags & PCAF_ANY_SKINNED_MESH) == 0u)
+	{
+		return;
+	}
+
+	// Chunk AABB is stored cell-local; fold in the cell origin and the block's world position
+	// to produce a world-space sphere for the overlap test. Mirrors NaniteSkinningUpdateChunkCullCS.
+	const float3 ImplicitMin   = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
+	const float3 LocalCenter   = (ChunkAttrs.Aabb.Min + ChunkAttrs.Aabb.Max) * 0.5f + ImplicitMin;
+	const float3 LocalExtent   = (ChunkAttrs.Aabb.Max - ChunkAttrs.Aabb.Min) * 0.5f;
+	const float  ChunkRadius   = length(LocalExtent);
+	const float3 ChunkCenterWS = DFDemote(DFFastAdd(CellData.BlockData.WorldPos, LocalCenter));
+
+	bool bOverlapsAny = false;
+	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
+	{
+		const float4 Sphere = CullSpheres[SphereIndex];
+		if (distance(ChunkCenterWS, Sphere.xyz) <= ChunkRadius + Sphere.w)
+		{
+			bOverlapsAny = true;
+			break;
+		}
+	}
+
+	if (!bOverlapsAny)
+	{
+		return;
+	}
+
+	// Counter doubles as ThreadGroupCountX for the indirect Pass 2.
+	uint WriteIdx;
+	WaveInterlockedAddScalar_(ChunkIndirectArgs[0], 1u, WriteIdx);
+	ChunkWorkQueue[WriteIdx] = ChunkId;
+}
+
+// Pass 2 — per-instance cull. One threadgroup per surviving chunk, one thread per instance slot.
+[numthreads(INSTANCE_HIERARCHY_MAX_CHUNK_SIZE, 1, 1)]
+void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint ChunkId         = ChunkWorkQueueSRV[GroupId.x];
+	const uint PackedDesc      = InstanceHierarchyItemChunks[ChunkId];
+
+	bool bIsRLEPackedChunk = false;
+	const uint NumInChunk  = UnpackChunkInstanceCount(PackedDesc, bIsRLEPackedChunk);
+	if (GroupThreadIndex >= NumInChunk)
+	{
+		return;
+	}
+
+	const uint InstanceId = UnpackChunkInstanceId(bIsRLEPackedChunk, PackedDesc, GroupThreadIndex);
+
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+	if (!InstanceData.ValidInstance)
+	{
+		return;
+	}
+	if ((InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HIDDEN) != 0u)
+	{
+		return;
+	}
+
+
+	// Filter: is this primitive one of ours? 0xFFFF sentinel = no.
+	if (InstanceData.PrimitiveId >= AssetIndexByPrimitiveSize)
+	{
+		return;
+	}
+	const uint LookupWord = AssetIndexByPrimitive[InstanceData.PrimitiveId >> 1u];
+	const uint LookupLane = InstanceData.PrimitiveId & 1u;
+	const uint AssetIndex = (LookupWord >> (LookupLane * 16u)) & 0xFFFFu;
+	if (AssetIndex == 0xFFFFu)
+	{
+		return;
+	}
+
+	// Broad-phase: world-space bounding sphere; OBB test only runs on survivors.
+	const FDFVector3 InstanceCenterDF = DFMultiplyAffine(InstanceData.LocalBoundsCenter, InstanceData.LocalToWorld);
+	const float3 InstanceCenterWS     = DFDemote(InstanceCenterDF);
+	const float  MaxScale             = max3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
+	const float  ConservativeRadius   = length(InstanceData.LocalBoundsExtent) * MaxScale;
+
+	const float3 LocalMin = InstanceData.LocalBoundsCenter - InstanceData.LocalBoundsExtent;
+	const float3 LocalMax = InstanceData.LocalBoundsCenter + InstanceData.LocalBoundsExtent;
+
+	bool bHit = false;
+	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
+	{
+		const float4 Sphere = CullSpheres[SphereIndex];
+		if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, Sphere))
+		{
+			bHit = true;
+			break;
+		}
+	}
+
+	if (!bHit)
+	{
+		return;
+	}
+
+	uint WriteIndex;
+	WaveInterlockedAddScalar_(DispatchCounters[DYNAMIC_WIND_COUNTER_VISIBLE_COUNT], 1u, WriteIndex);
+	if (WriteIndex < MaxVisibleInstances)
+	{
+		FDynamicWindVisibleInstance Visible;
+		Visible.InstanceId = InstanceId;
+		OutVisibleInstances[WriteIndex] = Visible;
+	}
+}

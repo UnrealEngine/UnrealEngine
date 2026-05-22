@@ -8,22 +8,15 @@
 #include "DynamicWindSkeletalData.h"
 #include "DynamicWindSubsystem.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Math/MathFwd.h"
-#include "RenderTransform.h"
-#include "RenderUtils.h"
 #include "RenderingThread.h"
-#include "RenderGraphResources.h"
-#include "ScenePrivate.h"
 #include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"
-#include "SkinningSceneExtensionInterface.h"
 #include "SkinningDefinitions.h"
-#include "SkinningSceneExtensionInterface.h"
 #include "SkinningSceneExtensionProxy.h"
 
-class FSceneInterface;
+extern int32 GDynamicWindMaxActiveInstances;
 
 bool UDynamicWindData::IsEnabled() const
 {
@@ -71,18 +64,12 @@ uint32 UDynamicWindData::GetSkinningDataOffset(int32 InstanceIndex, const FTrans
 
 FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
-	if (SceneExtensionProxy == nullptr)
+	if (!UDynamicWindSubsystem::IsEnabled() || SceneExtensionProxy == nullptr)
 	{
 		return nullptr;
 	}
 
-	if (!UDynamicWindSubsystem::IsEnabled())
-	{
-		return nullptr;
-	}
-
-	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
-	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedAsset);
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SceneExtensionProxy->GetSkinnedAsset());
 	if (SkeletalMesh == nullptr)
 	{
 		return nullptr;
@@ -119,27 +106,22 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
+	// Single entry point: the proxy constructor discriminates on the concrete UDynamicWindData
+	// variant (bare asset / DataInstance) via Cast<>.
 	return new FDynamicWindDataProxy(this, SceneExtensionProxy, SkeletalData);
 }
 
-FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
+FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* InData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
 	: SceneExtensionProxy(InSceneExtensionProxy)
 	, SkeletalData(InSkeletalData)
 {
-	check(SceneExtensionProxy != nullptr);
-	check(SkeletalData != nullptr);
-
-	// If this proxy is for a DataInstance, capture its render-side data pointer and the
-	// DataInstance UniqueID so we can register/unregister with the provider's lookup
-	// map at CreateRenderThreadResources / DestroyRenderThreadResources time. The id
-	// matches the ProviderUniqueId half of the skinning extension's batch key.
-	if (const UDynamicWindDataInstance* DataInstance = Cast<const UDynamicWindDataInstance>(BankData))
+	// Bare UDynamicWindData (the shared asset) carries no DataInstance state and falls
+	// through cardinal-only; a DataInstance carries the per-asset slot pool.
+	if (const UDynamicWindDataInstance* DataInstance = Cast<const UDynamicWindDataInstance>(InData))
 	{
 		DataInstanceRenderData = DataInstance->GetRenderDataForProxy();
-		DataInstanceUniqueId   = DataInstance->GetUniqueID();
+		MaxActiveInstances     = DataInstance->GetMaxActiveInstances();
 	}
-
-	// GW-TODO: Need a validation method on the base data type to check per-proxy if ref pose fallback is needed.
 }
 
 FDynamicWindDataProxy::~FDynamicWindDataProxy()
@@ -151,12 +133,7 @@ void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene
 	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
 	if (TransformProvider)
 	{
-		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData);
-
-		if (DataInstanceRenderData && DataInstanceUniqueId != 0)
-		{
-			TransformProvider->RegisterDataInstanceRenderData(DataInstanceUniqueId, DataInstanceRenderData);
-		}
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, DataInstanceRenderData, MaxActiveInstances);
 	}
 }
 
@@ -164,11 +141,6 @@ void FDynamicWindDataProxy::DestroyRenderThreadResources()
 {
 	if (TransformProvider)
 	{
-		if (DataInstanceRenderData && DataInstanceUniqueId != 0)
-		{
-			TransformProvider->UnregisterDataInstanceRenderData(DataInstanceUniqueId);
-		}
-
 		TransformProvider->UnregisterProxy(SceneExtensionProxy);
 		TransformProvider = nullptr;
 	}
@@ -178,7 +150,45 @@ void FDynamicWindDataProxy::DestroyRenderThreadResources()
 // UDynamicWindDataInstance
 //
 
-UDynamicWindDataInstance* UDynamicWindDataInstance::CreateDynamicWindDataInstance(
+void UDynamicWindDataInstance::BeginDestroy()
+{
+	ENQUEUE_RENDER_COMMAND(DynamicWindDataInstanceRelease)(
+		[ReleasedRenderData = MoveTemp(RenderData)](FRHICommandList&) mutable
+		{
+			// Move destruction onto the render thread.
+		});
+
+	DestroyFence.BeginFence();
+
+	Super::BeginDestroy();
+}
+
+bool UDynamicWindDataInstance::IsReadyForFinishDestroy()
+{
+	if (!Super::IsReadyForFinishDestroy())
+	{
+		return false;
+	}
+
+	return DestroyFence.IsFenceComplete();
+}
+
+UTransformProviderData* UDynamicWindDataInstance::GetRootTransformProvider()
+{
+	return ParentProvider;
+}
+
+void UDynamicWindDataInstance::InitFromAsset(UDynamicWindData* InParent, USkinnedAsset* InAsset, USkeleton* InSkeleton)
+{
+	ParentProvider = InParent;
+	SkinnedAsset   = InAsset;
+	Skeleton       = InSkeleton;
+	RenderData     = MakeUnique<FDynamicWindRenderData>();
+	RenderData->AssetUniqueId = InAsset->GetUniqueID();
+	RenderData->NumBones      = uint32(InSkeleton->GetReferenceSkeleton().GetNum());
+}
+
+UDynamicWindDataInstance* UDynamicWindDataInstance::Create(
 	UDynamicWindSubsystem* Outer,
 	UDynamicWindData*      ParentData,
 	USkinnedAsset*         InSkinnedAsset)
@@ -194,58 +204,41 @@ UDynamicWindDataInstance* UDynamicWindDataInstance::CreateDynamicWindDataInstanc
 		return nullptr;
 	}
 
+	int32 MaxActiveInstances = 0;
+	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InSkinnedAsset))
+	{
+		if (const UDynamicWindSkeletalData* SkeletalData = SkeletalMesh->GetAssetUserData<UDynamicWindSkeletalData>())
+		{
+			MaxActiveInstances = SkeletalData->MaxActiveInstances;
+		}
+	}
+
+	if (MaxActiveInstances <= 0)
+	{
+		MaxActiveInstances = GDynamicWindMaxActiveInstances;
+		UE_LOGF(LogDynamicWind, Verbose,
+			"DynamicWind: DataInstance for '%ls' using global default MaxActiveInstances=%d "
+			"(per-mesh UDynamicWindSkeletalData::MaxActiveInstances unset).",
+			*GetNameSafe(InSkinnedAsset), MaxActiveInstances);
+	}
+
+	MaxActiveInstances = FMath::Clamp(MaxActiveInstances, 1, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
+
 	UDynamicWindDataInstance* DataInstance = NewObject<UDynamicWindDataInstance>(Outer);
-	DataInstance->ParentProvider = ParentData;
-	DataInstance->SkinnedAsset   = InSkinnedAsset;
-	DataInstance->Skeleton       = InSkeleton;
-	DataInstance->RenderData     = MakeUnique<FDynamicWindRenderData>();
-	DataInstance->RenderData->AssetUniqueId = InSkinnedAsset->GetUniqueID();
-	DataInstance->RenderData->NumBones      = uint32(InSkeleton->GetReferenceSkeleton().GetNum());
+	DataInstance->InitFromAsset(ParentData, InSkinnedAsset, InSkeleton);
+	DataInstance->MaxActiveInstances = uint32(MaxActiveInstances);
 	return DataInstance;
 }
 
-void UDynamicWindDataInstance::BeginDestroy()
+const FGuid& UDynamicWindDataInstance::GetTransformProviderID() const
 {
-	ENQUEUE_RENDER_COMMAND(DynamicWindDataInstanceRelease)(
-		[ReleasedRenderData = MoveTemp(RenderData)](FRHICommandList&) mutable
-		{
-			// Move destruction onto the render thread.
-		});
-
-	Super::BeginDestroy();
+	static FGuid DynamicWindProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
+	return DynamicWindProviderId;
 }
 
-int32 UDynamicWindDataInstance::AllocateTrack(const FTransform3f& InstanceToWorld)
+uint32 UDynamicWindDataInstance::GetUniqueAnimationCount() const
 {
-	FDynamicWindTrackPackedData Data;
-	Data.InstanceToWorld = InstanceToWorld;
-
-	const int32 PoolIndex = TrackPool.AllocateTrack(Data);
-	return PoolIndex + static_cast<int32>(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
-}
-
-void UDynamicWindDataInstance::UpdateTrack(int32 PublicTrackIndex, const FTransform3f& NewInstanceToWorld)
-{
-	const int32 PoolIndex = PublicTrackIndex - static_cast<int32>(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
-	if (PoolIndex < 0 || !TrackPool.IsActiveIndex(PoolIndex))
-	{
-		return;
-	}
-
-	FDynamicWindTrackPackedData& Data = TrackPool.GetData(PoolIndex);
-	Data.InstanceToWorld = NewInstanceToWorld;
-	TrackPool.SetDirty(PoolIndex);
-}
-
-bool UDynamicWindDataInstance::DeallocateTrack(int32 PublicTrackIndex)
-{
-	const int32 PoolIndex = PublicTrackIndex - static_cast<int32>(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
-	if (PoolIndex < 0)
-	{
-		return false;
-	}
-
-	return TrackPool.DeallocateTrack(PoolIndex);
+	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + MaxActiveInstances;
 }
 
 uint32 UDynamicWindDataInstance::GetSkinningDataOffset(int32 InstanceIndex,
@@ -253,108 +246,27 @@ uint32 UDynamicWindDataInstance::GetSkinningDataOffset(int32 InstanceIndex,
 {
 	if ((int32)InstanceData.AnimationIndex >= (int32)DYNAMIC_WIND_DIRECTIONALITY_SLICES)
 	{
-		// Tracked instance: read from its dedicated slot.
 		return uint32(InstanceData.AnimationIndex) * 2u;
 	}
-
-	// Untracked: fall back to the cardinal yaw quantization on the parent class.
 	return Super::GetSkinningDataOffset(InstanceIndex, ComponentTransform, InstanceData);
 }
 
-void UDynamicWindDataInstance::SubmitChanges()
+void UDynamicWindDataInstance::AddComponentId(FPrimitiveComponentId ComponentId)
 {
-	FScopeLock Lock(&TrackPoolCS);
 	check(RenderData);
-
-	const int32 CurrentTrackCount = TrackPool.GetNumTracks();
-	const bool bResize    = CurrentTrackCount != LastSubmittedTrackCount;
-	const bool bPatchPool = TrackPool.GetNumDirtyTracks() > 0;
-
-	if (!bResize && !bPatchPool)
-	{
-		return;
-	}
-
-	USkeleton*     SkeletonPtr  = Skeleton.Get();
-	USkinnedAsset* AssetPtr     = SkinnedAsset.Get();
-	UDynamicWindSubsystem* SubsystemOuter = GetTypedOuter<UDynamicWindSubsystem>();
-	UWorld* World = SubsystemOuter ? SubsystemOuter->GetWorld() : nullptr;
-	FSceneInterface* Scene = World ? World->Scene : nullptr;
-	if (!SkeletonPtr || !AssetPtr || !Scene)
-	{
-		return;
-	}
-
-	FSkinningAssetBatchKey BatchKey;
-	uint32 NewUniqueAnimationCount = 0;
-	if (bResize)
-	{
-		BatchKey = FSkinningAssetBatchKey::Create(AssetPtr, this);
-		NewUniqueAnimationCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES + static_cast<uint32>(CurrentTrackCount);
-	}
-
-	FDynamicWindTrackPool::FPatch Patch;
-	if (bPatchPool)
-	{
-		Patch = TrackPool.Finalize();
-	}
-
-	ENQUEUE_RENDER_COMMAND(DynamicWindSubmitChanges)(
-		[
-			RenderData = RenderData.Get(),
-			Scene,
-			bResize,
-			bPatchPool,
-			BatchKey,
-			NewUniqueAnimationCount,
-			Patch = MoveTemp(Patch)
-		](FRHICommandListImmediate&) mutable
+	ENQUEUE_RENDER_COMMAND(DynamicWindAddComponentId)(
+		[RenderData = RenderData.Get(), ComponentId](FRHICommandListImmediate&)
 		{
-			if (bResize)
-			{
-				if (ISkinningSceneExtension* Extension = Scene->GetSkinningSceneExtension())
-				{
-					Extension->SetUniqueAnimationCount(BatchKey, NewUniqueAnimationCount);
-				}
-			}
-
-			if (bPatchPool)
-			{
-				RenderData->TrackPool.Patch<FDynamicWindTrackPackedData>(
-					MoveTemp(Patch),
-					[RenderData](FDynamicWindTrackPackedData& Out, const FDynamicWindTrackPackedData& In, bool bWasActive, int32 Index)
-					{
-						Out = In;
-						if (!bWasActive)
-						{
-							RenderData->ActivateTrackRequests.Add(Index);
-						}
-					},
-					[RenderData](FDynamicWindTrackPackedData& Out, int32 Index)
-					{
-						RenderData->DeactivateTrackRequests.Add(Index);
-					});
-			}
+			RenderData->ComponentIds.Add(ComponentId);
 		});
-
-	LastSubmittedTrackCount = CurrentTrackCount;
 }
 
-UTransformProviderData* UDynamicWindDataInstance::GetRootTransformProvider()
+void UDynamicWindDataInstance::RemoveComponentId(FPrimitiveComponentId ComponentId)
 {
-	return ParentProvider;
-}
-
-const FGuid& UDynamicWindDataInstance::GetTransformProviderID() const
-{
-	if (ParentProvider)
-	{
-		return ParentProvider->GetTransformProviderID();
-	}
-	return Super::GetTransformProviderID();
-}
-
-uint32 UDynamicWindDataInstance::GetUniqueAnimationCount() const
-{
-	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + static_cast<uint32>(TrackPool.GetNumTracks());
+	check(RenderData);
+	ENQUEUE_RENDER_COMMAND(DynamicWindRemoveComponentId)(
+		[RenderData = RenderData.Get(), ComponentId](FRHICommandListImmediate&)
+		{
+			RenderData->ComponentIds.Remove(ComponentId);
+		});
 }

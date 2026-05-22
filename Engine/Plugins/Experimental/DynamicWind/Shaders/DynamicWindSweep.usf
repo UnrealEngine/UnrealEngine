@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+//
+// Sweep / decay pass for DynamicWind. One thread per TrackSlot.
+// Slots untouched by Reconcile this frame age toward GracePeriodSeconds. Surviving
+// slots are re-inserted into this frame's freshly-cleared HashTable; demoted slots
+// simply aren't re-added, so they disappear from the table next frame. Demote also
+// returns the slot to the free list and rewrites the instance's payload to a cardinal.
+
+#define USE_GPU_SCENE_DATA_RW 1
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
+#include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+
+StructuredBuffer<FDynamicWindAssetInfo>		AssetInfos;
+RWStructuredBuffer<FDynamicWindTrackSlot>	TrackSlots;
+RWStructuredBuffer<FDynamicWindHashEntry>	HashTable;
+RWStructuredBuffer<uint>					FreeList;
+RWBuffer<uint>								DispatchCounters;
+
+uint  NumTrackSlots;
+float DeltaSeconds;
+float GracePeriodSeconds;
+
+[numthreads(64, 1, 1)]
+void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint SlotIndex = DispatchThreadId.x;
+	if (SlotIndex >= NumTrackSlots)
+	{
+		return;
+	}
+
+	FDynamicWindTrackSlot Slot = TrackSlots[SlotIndex];
+
+	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u)
+	{
+		return;
+	}
+
+	// Per-frame force/capsule ranges are transient; clear them so the integrator runs
+	// this slot under global wind only when Reconcile doesn't touch it this frame.
+	TrackSlots[SlotIndex].PackedRanges = 0u;
+
+	const float NewSecondsSinceLastSeen = Slot.SecondsSinceLastSeen + DeltaSeconds;
+
+	const FDynamicWindAssetInfo Asset = AssetInfos[Slot.AssetId];
+
+	if (NewSecondsSinceLastSeen < GracePeriodSeconds)
+	{
+		// Surviving slot (including decaying ones still within grace) — count for stats.
+		WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
+
+		TrackSlots[SlotIndex].SecondsSinceLastSeen = NewSecondsSinceLastSeen;
+
+		// Re-apply AnimationIndex during the grace period: CPU GPU-scene uploads would
+		// otherwise rewrite it back to the cardinal default and produce a visible pop.
+		const uint RelativeSlot   = SlotIndex - Asset.SlotPoolBaseOffset;
+		const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
+		DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, AnimationIndex);
+
+		// HashTable was cleared at frame start; re-add this surviving slot so Reconcile
+		// can find it. Demoted slots skip this and disappear from the table.
+		DynamicWindHashInsert(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Slot.InstanceKey, SlotIndex);
+		return;
+	}
+
+	// Demote: rewrite the instance's payload to the cardinal slice for its last-known
+	// yaw. Uses the directionality + payload offset Reconcile cached into the slot so
+	// we don't need to touch InstanceSceneData here.
+	const uint CardinalIndex = GetSlotDirectionality(Slot.Flags);
+	DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, CardinalIndex * 2u);
+
+	DynamicWindFreeListPush(FreeList, Asset.FreeListBaseOffset, SlotIndex);
+
+	// Reset the slot. AssetId / PromoteFrame deliberately left intact for post-mortem;
+	// the ALIVE bit is the source of truth.
+	TrackSlots[SlotIndex].InstanceKey          = 0u;
+	TrackSlots[SlotIndex].BoneStateOffset      = 0u;
+	TrackSlots[SlotIndex].SecondsSinceLastSeen = 0.0f;
+	TrackSlots[SlotIndex].Flags                = 0u;
+	TrackSlots[SlotIndex].SkinningDataOffset   = INVALID_INSTANCE_PAYLOAD_OFFSET;
+	TrackSlots[SlotIndex].PackedRanges         = 0u;
+}

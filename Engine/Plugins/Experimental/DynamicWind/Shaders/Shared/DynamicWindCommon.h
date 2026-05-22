@@ -6,6 +6,18 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// Per-slot caps for force/capsule ranges packed into FDynamicWindTrackSlot::PackedRanges:
+// 12-bit offset (max 4095) and 4-bit count (max 15) for each kind.
+#define DYNAMIC_WIND_MAX_RANGE_OFFSET 0xFFFu
+#define DYNAMIC_WIND_MAX_RANGE_COUNT  0xFu
+
+// Upper bound on per-asset MaxActiveInstances. HashCapacity = RoundUpToPowerOfTwo(N * 2)
+// is packed into the high 16 bits of FDynamicWindAssetInfo::PackedMaxActiveAndHashCap;
+// 16384 is the largest N whose HashCapacity (32768) still fits in 16 bits.
+#define DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT 16384
+
+#define DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID 0x0F3A1C4E, 0xB2A14C9F, 0x91D5F207, 0x4E6AB8D3
+
 // Sentinel for FDynamicWindLeafPathNode::UnifiedBoneIndex (and FDynamicWindLeafPathHeader::RootUnifiedBoneIndex):
 // the bone exists in the path for math purposes but has no unified slot, so its transform is not written.
 #define DYNAMIC_WIND_INVALID_UNIFIED_BONE_INDEX 0x7FFFu
@@ -19,55 +31,38 @@ namespace UE::HLSL
 
 struct FDynamicWindSkeletonData
 {
-	/** The index of the first element of the FDynamicWindBoneData for this skeleton */
 	uint BoneDataOffset;
-
-	/** The height (in units) of the skeleton */
 	float SkeletonHeight;
-
-	/** How much to attenuate trunk bones in the skeleton (0-1) */
 	float GustAttenuation;
-
-	/** Packed: MaxSimulationGroupIndex (bits 0-30), bIsGroundCover (bit 31) */
 	uint PackedSimGroupAndGroundCover;
-
-	/** Byte offset of this skeleton's leaf-bone-path OffsetTable in LeafBonePathBuffer */
 	uint LeafBonePathBufferOffset;
-
-	/** Total number of leaf bones in this skeleton */
 	uint NumLeafBones;
-
-	/** Total number of bones in this skeleton (used by IntegrateCS for early-out). */
 	uint NumBones;
-
-	/** Base index into the bone state buffer for this asset's cardinal sim slots.
-	 *  Layout: 8 directionality slices × NumBones states each.
-	 *  Newly-activated tracks seed their state from CardinalStateBase + DirectionalityIndex × NumBones. */
 	uint CardinalStateBase;
 };
 
 struct FDynamicWindBoneData
 {
-	float3 BindPosePosition;           // 12B: cm, full precision (large skeletons need it)
-	uint   PackedParentAndFlags;       // 4B: ParentIdx(16) | IsTrunk(1) | SimGroup(7) | MaxSheddingHzQ(8)
-	uint2  PackedBindPoseRotation;     // 8B: half4 quat (x,y,z,w)
-	uint2  PackedCenterOfPressureOffset; // 8B: half3 + 16-bit pad
-	uint   PackedAuthored1;            // 4B: half2 (Influence, DragCoeff)
-	uint   PackedAuthored2;            // 4B: half2 (MaxBendAngle, SheddingCoefficient)
-	uint   PackedAuthored3;            // 4B: half2 (BoneChainLength, SheddingFrequencyScale)
-	float  Stiffness;                  // 4B: N·m/rad, wide dynamic range
-	float  Damping;                    // 4B: N·m·s/rad
-	float  InvInertia;                 // 4B: 1/(kg·m²)
-	float  DragArea;                   // 4B: m², wide dynamic range across bone classes
-	uint   _Pad;                         // 4B: align struct to 64B
+	float3 BindPosePosition;
+	uint   PackedParentAndFlags;
+	uint2  PackedBindPoseRotation;
+	uint2  PackedCenterOfPressureOffset;
+	uint   PackedAuthored1;
+	uint   PackedAuthored2;
+	uint   PackedAuthored3;
+	float  Stiffness;
+	float  Damping;
+	float  InvInertia;
+	float  DragArea;
+	uint   _Pad;
 };
 
 struct FDynamicWindForce
 {
 	float3 Origin;
-	float  Strength;     // dynamic pressure (Pa) at the source
-	float  Radius;       // sphere of influence (cm)
-	float  FalloffPower; // pow(saturate(1 - dist/radius), FalloffPower)
+	float  Strength;
+	float  Radius;
+	float  FalloffPower;
 	float  _Pad0;
 	float  _Pad1;
 };
@@ -84,70 +79,38 @@ struct FDynamicWindPushCapsule
 	float  _Pad2;
 };
 
-// Per-bone simulation state, split into two buffers to remove read-modify-write thrash:
-//
-//   FDynamicWindBendState  (16B): integrator output. Read+written by IntegrateCS; read-only in FK.
-//                                  Half precision — small dynamic range, settled values, OK to round.
-//
-//   FDynamicWindWorldState (32B): FK output. Written by ConcatenateScatterCS, read-only in IntegrateCS
-//                                  (self + parent reads for force lever arms and apparent-wind drag).
-//                                  Mixed precision: float3 delta + float3 velocity (full precision
-//                                  for motion-vector quality and apparent-wind drag), half4 quat.
 struct FDynamicWindBendState
 {
-	uint2 PackedBendDir;        // half3 in 2 uints, 8B
-	uint2 PackedBendVel;        // half3 in 2 uints, 8B
+	uint2 PackedBendDir;
+	uint2 PackedBendVel;
 };
 
 struct FDynamicWindWorldState
 {
-	uint2  PackedPrevGlobalRot;  // half4 in 2 uints, 8B
-	float3 BoneVelocity;         // 12B, m/s. Full precision so apparent-wind drag at high
-	                             // wind speeds doesn't quantize against the wind term.
-	float3 PrevGlobalDelta;      // 12B, cm. Full precision for motion vector quality.
+	uint2  PackedPrevGlobalRot;
+	float3 BoneVelocity;
+	float3 PrevGlobalDelta;
 };
 
-// Transient per-frame entry produced by IntegrateCS, consumed by ConcatenateScatterCS.
-// Bundles the integrator's two outputs so FK reads both with a single load and avoids
-// touching WorldState read-side (FK becomes pure write to WorldState).
 struct FDynamicWindIntegrateOutput
 {
-	float4 LocalRotation;     // 16B: composed cardinal + bend rotation
-	float3 PrevGlobalDelta;   // 12B: passed through from this frame's WorldState SRV read
-	uint   _Pad;              // 4B → 32B
+	float4 LocalRotation;
+	float3 PrevGlobalDelta;
+	uint   _Pad;
 };
 
-// One per (DataInstance, active slot). Slot index within a DataInstance: 0..7 cardinal,
-// 8.. FK tracks. The dispatch grid is (slot, bone-chunk) so the shader derives the bone
-// from GroupID.y * BONES_PER_GROUP + GroupThreadIndex.
 struct FDynamicWindLeafTrackHeader
 {
 	uint SkeletonDataIndex;
-
-	/** Byte offset of the current half of this slot's transform allocation. */
 	uint CurrentTransformOffset;
-
-	/** Byte offset of the previous half of this slot's transform allocation. */
 	uint PreviousTransformOffset;
-
-	uint DirectionalityIndex;        // 0..7 cardinal slice (cardinal slots), or snap-to-cardinal yaw bucket (FK tracks).
-
-	/** Absolute base into BendStateBuffer / WorldStateBuffer for this slot's per-bone state. */
+	uint DirectionalityIndex;
 	uint BoneStateBaseIndex;
-
-	/** Absolute base into LocalRotationBuffer for this slot's per-bone rotations. */
 	uint LocalRotationBaseIndex;
-
-	/** Total bones in the slot's transform allocation (for previous-half stride). */
 	uint TotalTransformCount;
-
-	/** Packed flags: bIsCardinal (bit 0), bIsNewlyActivated (bit 1), bWritePrevious (bit 2). */
 	uint PackedFlags;
 };
 
-// One node along a leaf-bone path. Carries both the skeleton bone index (used for
-// bone data lookup and parent chain walk) and the unified bone index (used as the
-// transform-buffer write slot when this node is the bone owner).
 struct FDynamicWindLeafPathNode
 {
 	uint SkeletonBoneIndex : 15;
@@ -156,7 +119,6 @@ struct FDynamicWindLeafPathNode
 	uint bIsOwned          : 1;
 };
 
-// Header for a leaf path. Followed by PathDepth FDynamicWindLeafPathNodes.
 struct FDynamicWindLeafPathHeader
 {
 	uint PathDepth            : 16;
@@ -164,26 +126,108 @@ struct FDynamicWindLeafPathHeader
 	uint bIsRootOwned         : 1;
 };
 
-// One per (DataInstance, active slot). Slot index within a DataInstance: 0..7 cardinal,
-// 8.. FK tracks. The dispatch grid is (slot, bone-chunk); bone index derived inside shader.
 struct FDynamicWindIntegrateTrackHeader
 {
 	uint SkeletonDataIndex;
 	uint BoneStateBaseIndex;
 	uint LocalRotationBaseIndex;
-	uint DirectionalityIndex;        // 0..7 cardinal slice (cardinal slots), or snap-to-cardinal yaw bucket (FK tracks).
-
-	/** Packed: ForceOffset (bits 0-15), ForceCount (bits 16-31). */
+	uint DirectionalityIndex;
 	uint PackedForceRange;
-
-	/** Packed: PushCapsuleOffset (bits 0-15), PushCapsuleCount (bits 16-31). */
 	uint PackedPushCapsuleRange;
-
-	/** Packed flags: bIsCardinal (bit 0), bIsNewlyActivated (bit 1). */
 	uint PackedFlags;
-
-	uint _Padding;  // Pad to 32 bytes for structured buffer alignment.
+	uint _Padding;
 };
+
+#define DYNAMIC_WIND_HASH_EMPTY                  0u
+#define DYNAMIC_WIND_INVALID_SLOT                0xFFFFFFFFu
+
+#define DYNAMIC_WIND_SLOT_FLAG_ALIVE             (1u << 0)
+#define DYNAMIC_WIND_SLOT_FLAG_NEEDS_SEED        (1u << 1)
+#define DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT   2u
+#define DYNAMIC_WIND_SLOT_DIRECTIONALITY_MASK    (0x7u << DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT)
+
+#define DYNAMIC_WIND_COUNTER_VISIBLE_COUNT       0
+#define DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES     1
+#define DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES   2
+#define DYNAMIC_WIND_COUNTER_ALIVE_SLOTS         3
+#define DYNAMIC_WIND_NUM_DISPATCH_COUNTERS       4
+
+struct FDynamicWindTrackSlot
+{
+	uint  InstanceKey;
+	uint  AssetId;
+	uint  BoneStateOffset;
+	uint  PackedFrameCounters;
+	float SecondsSinceLastSeen;
+	uint  Flags;
+	uint  SkinningDataOffset;
+	uint  PackedRanges;
+};
+
+struct FDynamicWindHashEntry
+{
+	uint Key;
+	uint Slot;
+};
+
+struct FDynamicWindAssetInfo
+{
+	uint SlotPoolBaseOffset;
+	uint FreeListBaseOffset;
+	uint HashBaseOffset;
+	uint BoneStateBaseOffset;
+	uint CardinalStateBase;
+	uint PackedBonesAndLeaf;
+	uint PackedMaxActiveAndHashCap;
+	uint _Pad0;
+};
+
+struct FDynamicWindVisibleInstance
+{
+	uint InstanceId;
+};
+
+struct FDynamicWindHeaderEmitDesc
+{
+	uint SkeletonDataIndex;
+	uint CardinalCurrentOffset;
+	uint CardinalPreviousOffset;
+	uint SlotStrideBytes;
+	uint NumBones;
+	uint TotalTransformCount;
+	uint CardinalHeaderBaseIndex;
+	uint PerSlotHeaderBaseIndex;
+	uint CardinalStateBase;
+	uint CardinalLocalRotationBase;
+	uint PerSlotLocalRotationBase;
+	uint AssetEntryIndex;
+	uint PackedFlags;
+	uint _Pad0;
+	uint _Pad1;
+	uint _Pad2;
+};
+
+#ifdef __cplusplus
+inline uint32 GetBonesPerSlot       (const FDynamicWindAssetInfo& I) { return I.PackedBonesAndLeaf & 0xFFFFu; }
+inline uint32 GetNumLeafBones       (const FDynamicWindAssetInfo& I) { return I.PackedBonesAndLeaf >> 16; }
+inline uint32 GetMaxActiveInstances (const FDynamicWindAssetInfo& I) { return I.PackedMaxActiveAndHashCap & 0xFFFFu; }
+inline uint32 GetHashCapacity       (const FDynamicWindAssetInfo& I) { return I.PackedMaxActiveAndHashCap >> 16; }
+
+inline void SetBonesPerSlotAndLeaf      (FDynamicWindAssetInfo& I, uint32 BonesPerSlot, uint32 NumLeafBones)
+{
+	I.PackedBonesAndLeaf = (BonesPerSlot & 0xFFFFu) | ((NumLeafBones & 0xFFFFu) << 16);
+}
+inline void SetMaxActiveAndHashCap      (FDynamicWindAssetInfo& I, uint32 MaxActive, uint32 HashCapacity)
+{
+	I.PackedMaxActiveAndHashCap = (MaxActive & 0xFFFFu) | ((HashCapacity & 0xFFFFu) << 16);
+}
+#else
+uint GetBonesPerSlot       (FDynamicWindAssetInfo I) { return I.PackedBonesAndLeaf & 0xFFFFu; }
+uint GetNumLeafBones       (FDynamicWindAssetInfo I) { return I.PackedBonesAndLeaf >> 16; }
+uint GetMaxActiveInstances (FDynamicWindAssetInfo I) { return I.PackedMaxActiveAndHashCap & 0xFFFFu; }
+uint GetHashCapacity       (FDynamicWindAssetInfo I) { return I.PackedMaxActiveAndHashCap >> 16; }
+#endif
+
 
 #ifdef __cplusplus
 } // namespace UE::HLSL
@@ -199,6 +243,11 @@ using FDynamicWindWorldState           = UE::HLSL::FDynamicWindWorldState;
 using FDynamicWindIntegrateOutput      = UE::HLSL::FDynamicWindIntegrateOutput;
 using FDynamicWindLeafPathHeader       = UE::HLSL::FDynamicWindLeafPathHeader;
 using FDynamicWindIntegrateTrackHeader = UE::HLSL::FDynamicWindIntegrateTrackHeader;
+using FDynamicWindTrackSlot           = UE::HLSL::FDynamicWindTrackSlot;
+using FDynamicWindHashEntry           = UE::HLSL::FDynamicWindHashEntry;
+using FDynamicWindAssetInfo        = UE::HLSL::FDynamicWindAssetInfo;
+using FDynamicWindVisibleInstance      = UE::HLSL::FDynamicWindVisibleInstance;
+using FDynamicWindHeaderEmitDesc      = UE::HLSL::FDynamicWindHeaderEmitDesc;
 
 // C++ setters for packed fields
 
@@ -277,6 +326,13 @@ uint GetIntegratePushCapsuleOffset(FDynamicWindIntegrateTrackHeader H) { return 
 uint GetIntegratePushCapsuleCount(FDynamicWindIntegrateTrackHeader H)  { return  H.PackedPushCapsuleRange >> 16; }
 uint GetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader H)        { return  H.PackedFlags            & 1u; }
 uint GetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader H)  { return (H.PackedFlags >> 1)      & 1u; }
+
+// Mutable setters for header packed flag fields. Used by the GPU header-emit passes.
+void SetLeafIsCardinalInPlace      (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }
+void SetLeafIsNewlyActivatedInPlace(inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
+void SetLeafWritePreviousInPlace   (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 2)) | ((V & 1u) << 2); }
+void SetIntegrateIsCardinalInPlace       (inout FDynamicWindIntegrateTrackHeader H, uint V) { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }
+void SetIntegrateIsNewlyActivatedInPlace (inout FDynamicWindIntegrateTrackHeader H, uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
 
 uint GetBoneParentIndex(FDynamicWindBoneData B) { return B.PackedParentAndFlags & 0xFFFFu; }
 uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 16) & 1u; }
