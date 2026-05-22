@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSubGraph.h"
+
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "GraphEditAction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSubGraph)
@@ -77,7 +79,7 @@ void UDataflowSubGraph::SetForEachSubGraph(bool bValue)
 void UDataflowSubGraph::PostLoad()
 {
 	Super::PostLoad();
-	
+
 	bIsLoaded = true;
 
 	if (FDataflowSubGraphDelegates::OnSubGraphLoaded.IsBound())
@@ -85,3 +87,17 @@ void UDataflowSubGraph::PostLoad()
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.Broadcast(*this);
 	}
 }
+
+#if WITH_EDITOR
+void UDataflowSubGraph::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Refresh the graph panel so widgets for nodes restored by the transaction
+	// system (e.g. comment nodes whose own PostEditUndo doesn't notify) get rebuilt.
+	if (Schema)
+	{
+		NotifyGraphChanged();
+	}
+}
+#endif

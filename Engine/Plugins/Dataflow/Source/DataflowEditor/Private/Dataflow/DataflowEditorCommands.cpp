@@ -340,7 +340,7 @@ void FDataflowEditorCommands::OnNotifyPropertyPreChange(TSharedPtr<IStructureDet
 	// Find the associated UDataflowEdNode(s) and call Modify on them for Undo/Redo.
 	if (PropertiesEditor && Graph)
 	{
-		Graph->Modify();  // Modify must be called even without Dataflow nodes because of comment nodes' properties
+		Graph->Modify();
 
 		if (TSharedPtr<const IStructureDataProvider> StructProvider = PropertiesEditor->GetStructureProvider())
 		{
@@ -358,6 +358,22 @@ void FDataflowEditorCommands::OnNotifyPropertyPreChange(TSharedPtr<IStructureDet
 						if (const TObjectPtr<UDataflowEdNode> EdNode = Graph->FindEdNodeByDataflowNodeGuid(Node->GetGuid()))
 						{
 							EdNode->Modify();
+						}
+					}
+				}
+			}
+			else if (BaseStruct && BaseStruct->IsChildOf(UEdGraphNode_Comment::StaticClass()))
+			{
+				// Manually capture UObject state for undo/redo; FStructOnScope won't auto-Modify it.
+				TArray<TSharedPtr<FStructOnScope>> StructData;
+				StructProvider->GetInstances(StructData, UEdGraphNode_Comment::StaticClass());
+				for (const TSharedPtr<FStructOnScope>& StructOnScope : StructData)
+				{
+					if (StructOnScope.IsValid() && StructOnScope->IsValid())
+					{
+						if (UEdGraphNode_Comment* const CommentNode = reinterpret_cast<UEdGraphNode_Comment*>(StructOnScope->GetStructMemory()))
+						{
+							CommentNode->Modify();
 						}
 					}
 				}
