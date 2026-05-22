@@ -221,13 +221,15 @@ public class GRDK : ModuleRules
 		string BinDirectory = BinOverrideDir ?? GetPlatformBinDirectory(Target);
 		if (bWithDLL && Directory.Exists(BinDirectory))
 		{
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "arm64/" : "";
+
 			string DLLName = Name + ".dll";
-			Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + DLLName, Path.Combine(BinDirectory, DLLName), StagedFileType.SystemNonUFS);
+			Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + ArchPath + DLLName, Path.Combine(BinDirectory, DLLName), StagedFileType.SystemNonUFS);
 
 			if (Target.Type != TargetType.Editor) // prevent duplicate file errors when making installed build
 			{
 				string PDBName = Name + ".pdb";
-				Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + PDBName, Path.Combine(BinDirectory, PDBName), StagedFileType.DebugNonUFS);
+				Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + ArchPath + PDBName, Path.Combine(BinDirectory, PDBName), StagedFileType.DebugNonUFS);
 			}
 
 			Module.PublicDelayLoadDLLs.Add(DLLName);
