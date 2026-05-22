@@ -3,6 +3,10 @@
 #include "Dataflow/DataflowAttachment.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
+UDataflowAttachment::UDataflowAttachment()
+	: Instance(this)
+{}
+
 const FDataflowInstance& UDataflowAttachment::GetDataflowInstance() const
 {
 	return Instance;

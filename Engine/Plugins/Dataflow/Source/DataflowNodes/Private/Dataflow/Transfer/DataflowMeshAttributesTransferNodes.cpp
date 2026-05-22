@@ -54,7 +54,7 @@ void FTransferMeshAttributesDataflowNode::Evaluate(FContext& Context, const FDat
 	
 	TObjectPtr<UDataflowMesh> NewMesh = NewObject<UDataflowMesh>();
 	NewMesh->SetDynamicMesh(MoveTemp(DstDynaMesh));
-	NewMesh->SetMaterials(SrcMeshPtr->GetMaterials());
+	NewMesh->SetMaterials(DstMeshPtr->GetMaterials());
 	SetValue(Context, NewMesh, &Mesh);
 }
 

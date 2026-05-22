@@ -413,6 +413,16 @@ void FDataflowEditorModule::StartupModule()
 			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_MeshSplit_Template_Tooltip", "Dataflow graph that takes a static mesh, split it by mesh island and create a skeletal mesh and skeleton out of it, where each part of the mesh is a assigned a unique bone"),
 			 .Icon = SkeletalMeshIcon
 		});
+
+	// reimport from mesh 
+	FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+		USkeletalMesh::StaticClass(),
+		{
+			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_ReimportFromMesh_Template.DF_SKM_ReimportFromMesh_Template")),
+			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_ReimportMesh_Template_Label", "Re-Import From Static Mesh Template"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_ReimportMesh_Template_Tooltip", "Dataflow graph that update the topology of a skeletal mesh from a static mesh ( attributes and materials are transfered over ) \n IMPORTANT : once the dataflow is assigned and configured, use the 'Asset context menu > Scripted Asset Actions > Reimport from mesh' to update the skeletal mesh"),
+			 .Icon = SkeletalMeshIcon
+		});
 }
 
 void FDataflowEditorModule::ShutdownModule()
