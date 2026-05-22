@@ -42,7 +42,7 @@ int TileOverscan;
 int ThinGeometryTextureIndex;
 float ErrorMultiplier;
 float MaxRelaxationWeight;
-float MinKeepLineIntensity;
+float MinKeepLineContrast;
 float HighContrastLineFadeRate;
 float HighContrastLineFadeRateInsideRegion;
 float HighContrastLineWeight;
@@ -393,7 +393,7 @@ void DetectThinGeometryCS(
 		{
 			#if CONFIG_INTENSITY_LINE_DETECTION
 			TLineEdgeType LineDetectionValue = Concatenate(DeviceZ, FlickeringLuma);
-			TLineEdgeType LineDetectionThreshold = Concatenate(DeviceZThinGeometryDetectionError, tsr_tensor_half::Const(tsr_half(MinKeepLineIntensity)));
+			TLineEdgeType LineDetectionThreshold = Concatenate(DeviceZThinGeometryDetectionError, tsr_tensor_half::Const(tsr_half(MinKeepLineContrast)));
 			#else
 			TLineEdgeType LineDetectionValue = DeviceZ;
 			TLineEdgeType LineDetectionThreshold = DeviceZThinGeometryDetectionError;

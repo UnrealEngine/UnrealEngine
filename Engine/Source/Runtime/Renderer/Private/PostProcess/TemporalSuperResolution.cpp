@@ -330,7 +330,7 @@ TAutoConsoleVariable<float> CVarTSRWeightClampingPixelSpeed(
 
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetection(
 	TEXT("r.TSR.ThinGeometryDetection"), 0,
-	TEXT("Define if we should perform another pass to detect thin geometies (sub-pixel in frame buffer) either due to sampling algorithm before TSR or the geometry being too thin (Default = 0). ")
+	TEXT("Define if we should perform another pass to detect thin geometries (sub-pixel in frame buffer) either due to sampling algorithm before TSR or the geometry being too thin (Default = 0). ")
 	TEXT("When enabled thin geometry pixels will relax history rejection based on the types.\n")
 	TEXT("    Edge line: single pixel line over non foliage (Red in r.TSR.Visualize 15)\n")
 	TEXT("    Cluster hole region: foliage pixels with partial coverage against background material (Green)\n")
@@ -344,8 +344,11 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryCoverageShadingRange(
 	TEXT("The shading model range regarded as thin geometry and accumulate the coverage.\n")
 	TEXT("0: Two-sided foliage only.\n")
 	TEXT("1: Two-sided foliage and hair.\n")
-	TEXT("2: All shading model except unlit.\n")
-	TEXT("3: Regular non-foliage applies lightweight thin geo logic when `r.TSR.ShadingRejection.Flickering` is active. Otherwise fallback to 1 (Default).\n"),
+	TEXT("2: All shading models except unlit.\n")
+	TEXT("3: All shading models except unlit participate in coverage. Foliage gets full relaxation dilation.\n")
+	TEXT("	Regular materials get lightweight edge-only relaxation (no dilation).\n")
+	TEXT("	Requires \"r.TSR.ShadingRejection.Flickering 1\" or \"r.TSR.ThinGeometryDetection.Coverage.MinKeepLineContrast\" > 0.\n")
+	TEXT("	Otherwise falls back to 0 (foliage only). (Default)\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
@@ -353,9 +356,9 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
 	TEXT("The max history clamping box relaxation weight due to thin geometry detection (0 to 1)"),
 	ECVF_RenderThreadSafe);
 
-TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMinKeepLineIntensity(
-	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineIntensity"), 0.30f,
-	TEXT("The value at which pixels are regarded as intensity lines after Normalization [0,1]. Do not reject on high intensity lines"),
+TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMinKeepLineContrast(
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineContrast"), 0.30f,
+	TEXT("The minimum luminance contrast needed to keep a detected intensity line after normalization"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineFadeRate(
@@ -370,7 +373,7 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineFadeRateInsideReg
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineWeight(
 	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineWeight"), 0.6f,
-	TEXT("Set the detected high contrast line weight to smooth flickering."),
+	TEXT("Relaxation weight applied to detected high contrast lines when no cluster-based relaxation is active."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionWeightRelaxation(
@@ -380,8 +383,8 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionWeightRelaxation(
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionErrorMultiplier(
 	TEXT("r.TSR.ThinGeometryDetection.ErrorMultiplier"), 200.0,
-	TEXT("Define the depth difference multiplier between neighbors will be used to detect thin geometry. The larger the upscaler, the smaller the multiplier should be for temporal stability. ")
-	TEXT("(Default = 200)."),
+	TEXT("Scales the depth-based edge detection threshold. Higher values require larger depth discontinuities to classify as thin geometry edges.\n")
+	TEXT("Reduce for more sensitive detection at higher upscale ratios (Default = 200)."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionAntiFlickering(
@@ -391,7 +394,7 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionAntiFlickering(
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionRejectTranslucency(
 	TEXT("r.TSR.ThinGeometryDetection.RejectTranslucency"), 0.6f,
-	TEXT("Reject all thin geometry detection when previous frame contribution has major translucency contribution no less than this value (0 to disable it).\n"),
+	TEXT("Translucency ratio threshold above which all thin geometry detection is rejected for a pixel in the next frame (0 to disable)."),
 	ECVF_RenderThreadSafe);
 
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
@@ -1092,7 +1095,7 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER(int32, ThinGeometryTextureIndex)
 		SHADER_PARAMETER(float, ErrorMultiplier)
 		SHADER_PARAMETER(float, MaxRelaxationWeight)
-		SHADER_PARAMETER(float, MinKeepLineIntensity)
+		SHADER_PARAMETER(float, MinKeepLineContrast)
 		SHADER_PARAMETER(float, HighContrastLineFadeRateInsideRegion)
 		SHADER_PARAMETER(float, HighContrastLineFadeRate)
 		SHADER_PARAMETER(float, HighContrastLineWeight)
@@ -1714,7 +1717,7 @@ bool ShouldAddTSRMainThinGeometryCoveragePass()
 bool ShouldAddTSRMainFlickeringLumaPass()
 {
 	return ((CVarTSRFlickeringEnable.GetValueOnRenderThread() != 0 && CVarTSRFlickeringPeriod.GetValueOnRenderThread() != 0.0f)) ||
-		(CVarTSRThinGeometryCoverageMinKeepLineIntensity.GetValueOnRenderThread() > 0 && ShouldAddTSRMainThinGeometryCoveragePass());
+		(CVarTSRThinGeometryCoverageMinKeepLineContrast.GetValueOnRenderThread() > 0 && ShouldAddTSRMainThinGeometryCoveragePass());
 }
 
 int32 GetTSRMainFlickeringLumaTextureArraySize()
@@ -2739,10 +2742,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	//Create the thin geometry mask to avoid over rejection
 	if (PassConfig.ThinGeometryDetectionEnable)
 	{
-		const float MinKeepLineIntensity = FMath::Clamp(CVarTSRThinGeometryCoverageMinKeepLineIntensity.GetValueOnRenderThread(), 0.0f, 1.0f);
+		const float MinKeepLineContrast = FMath::Clamp(CVarTSRThinGeometryCoverageMinKeepLineContrast.GetValueOnRenderThread(), 0.0f, 1.0f);
 		const float TranslucencyRejectionThreshold = FMath::Clamp(CVarTSRThinGeometryDetectionRejectTranslucency.GetValueOnRenderThread(), 0.0f, 1.0f); 
 		const bool EnableVaryingRangeDetection = (GetShadingRange() == EThinGeometryShadingRange::VaryingRange)
-			&& ((FlickeringFramePeriod > 0.0f) || MinKeepLineIntensity != 0.0f);
+			&& ((FlickeringFramePeriod > 0.0f) || MinKeepLineContrast != 0.0f);
 		{
 			FTSRConvolutionNetworkShader::FPermutationDomain ConvolutionNetworkPermutationVector;
 			ConvolutionNetworkPermutationVector.Set<FTSRConvolutionNetworkShader::FWaveSizeOps>(SelectWaveSize(View.GetShaderPlatform(), { 16, 32, 64 }));
@@ -2752,7 +2755,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			FTSRDetectThinGeometryCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FTSRDetectThinGeometryCS::FVaryingRangeDetectionDim>(EnableVaryingRangeDetection);
 			PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
-			PermutationVector.Set<FTSRDetectThinGeometryCS::FIntensityLineDetectionDim>(MinKeepLineIntensity != 0.0f);
+			PermutationVector.Set<FTSRDetectThinGeometryCS::FIntensityLineDetectionDim>(MinKeepLineContrast != 0.0f);
 			PermutationVector.Set<FTSRDetectThinGeometryCS::FRejectTranslucencyDim>(TranslucencyRejectionThreshold != 0.0f);
 			PermutationVector = FTSRDetectThinGeometryCS::RemapPermutation(PermutationVector);
 
@@ -2766,7 +2769,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->ThinGeometryTextureIndex = ThinGeometryTextureIndex;
 			PassParameters->ErrorMultiplier = PassConfig.ThinGeometryErrorMultiplier;
 			PassParameters->MaxRelaxationWeight = FMath::Clamp(CVarTSRThinGeometryCoverageMaxRelaxationWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
-			PassParameters->MinKeepLineIntensity = MinKeepLineIntensity;
+			PassParameters->MinKeepLineContrast = MinKeepLineContrast;
 			PassParameters->HighContrastLineFadeRateInsideRegion = FMath::Clamp(CVarTSRThinGeometryHighContrastLineFadeRateInsideRegion.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->HighContrastLineFadeRate = FMath::Clamp(CVarTSRThinGeometryHighContrastLineFadeRate.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->HighContrastLineWeight = FMath::Clamp(CVarTSRThinGeometryHighContrastLineWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
@@ -2792,7 +2795,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 						int32 ArrayIndex = GetTSRMainFlickeringLumaTextureArraySize() - 1;
 						PassParameters->CurrentCoverageTexture = GraphBuilder.CreateSRV(
 							FRDGTextureSRVDesc::CreateForSlice(PassInputs.FlickeringInputTexture.Texture,  /* SliceIndex = */ ArrayIndex));
-						if (MinKeepLineIntensity != 0.0f && ArrayIndex == 1)
+						if (MinKeepLineContrast != 0.0f && ArrayIndex == 1)
 						{
 							PassParameters->FlickeringLumaTexture = GraphBuilder.CreateSRV(
 								FRDGTextureSRVDesc::CreateForSlice(PassInputs.FlickeringInputTexture.Texture, /* SliceIndex = */ ArrayIndex - 1));
@@ -2866,7 +2869,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->ThinGeometryTextureIndex = ThinGeometryTextureIndex;
 			PassParameters->MaxRelaxationWeight = FMath::Clamp(CVarTSRThinGeometryCoverageMaxRelaxationWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->TranslucencyRejectionThreshold = TranslucencyRejectionThreshold;
-			PassParameters->bIntensityLineDetectionEnabled = MinKeepLineIntensity != 0.0f;
+			PassParameters->bIntensityLineDetectionEnabled = MinKeepLineContrast != 0.0f;
 
 			PassParameters->InputTexture = PassInputs.SceneColor.Texture;
 			PassParameters->InputSceneTranslucencyTexture = SeparateTranslucencyTexture;
