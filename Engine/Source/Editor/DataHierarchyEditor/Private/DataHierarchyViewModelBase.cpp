@@ -18,6 +18,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "ToolMenus.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 #include "DataHierarchyElementCustomVersion.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -919,7 +921,22 @@ void FHierarchyElementViewModel::RefreshChildrenData()
 }
 
 void FHierarchyElementViewModel::SyncViewModelsToData()
-{	
+{
+	// Guard against re-entry on the same element. A listener on OnHierarchyChangedDelegate can respond to a mutation that
+	// fires mid-walk (e.g. a Child->Delete() in RefreshChildrenData) by synchronously calling SyncViewModelsToData on the
+	// root again. Without this guard that inner call rebuilds Children while outer frames are still iterating it. The flag
+	// is per-element, so the legitimate recursive descent into child view models is unaffected.
+	if (bIsSyncInProgress)
+	{
+		UE_LOGFMT(LogDataHierarchyEditor, Warning, "Re-entrant SyncViewModelsToData call on element {ElementName} skipped. The outer sync in progress will produce the final state. Did you call SyncViewModelsToData in the middle of another sync (for example from an OnHierarchyChanged listener)? Set LogDataHierarchyEditor to Verbose to dump the callstack and help find the callsite.", ToString());
+		if (UE_LOG_ACTIVE(LogDataHierarchyEditor, Verbose))
+		{
+			FDebug::DumpStackTraceToLog(TEXT("Re-entrant SyncViewModelsToData callstack:"), ELogVerbosity::Log);
+		}
+		return;
+	}
+	TGuardValue<bool> SyncGuard(bIsSyncInProgress, true);
+
 	// this will recursively remove all outdated external data as well as give individual view models the chance to add new data
 	RefreshChildrenData();
 	

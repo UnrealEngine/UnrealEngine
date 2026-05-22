@@ -1027,6 +1027,7 @@ protected:
 	
 	bool bRenamePending = false;
 	bool bIsForHierarchy = false;
+	bool bIsSyncInProgress = false;
 
 	struct FDefaultUserFeedback
 	{
