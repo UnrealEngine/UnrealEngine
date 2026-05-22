@@ -32,7 +32,7 @@ namespace UE::Core::CompactHashTable::Private
 {
 	// The reference to the given index in chain of a given hash key and return a pointer to it
 	template<typename IndexType>
-	inline IndexType* FindLookupEntry(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline IndexType* FindLookupEntry(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount, const TCHAR* Context)
 	{
 		const uint32 HashIndex = Key & (HashCount - 1);
 
@@ -44,7 +44,7 @@ namespace UE::Core::CompactHashTable::Private
 			}
 		}
 
-		checkf(false, TEXT("Failed to find entry from set.")); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
+		checkf(false, TEXT("Failed to find lookup entry from set from: %s."), Context); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
 		return nullptr; // will crash
 	}
 }
@@ -163,13 +163,13 @@ namespace UE::Core::CompactHashTable
 		checkSlow(LastIndex < NextIndexCount && Index <= LastIndex);
 
 		// Next = Next->Next
-		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
+		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount, TEXT("Remove initial lookup"));
 		*LookupEntry = NextIndexData[Index];
 
 		if (Index != LastIndex)
 		{
 			// Remap the last element into the now empty spot
-			IndexType* LastLookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(LastIndex, OptLastKey, HashData, HashCount, NextIndexData, NextIndexCount);
+			IndexType* LastLookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(LastIndex, OptLastKey, HashData, HashCount, NextIndexData, NextIndexCount, TEXT("Remove last element lookup"));
 			*LastLookupEntry = (IndexType)Index;
 
 			// Move the last elements next index into the new slot as well
@@ -199,7 +199,7 @@ namespace UE::Core::CompactHashTable
 			}
 		};
 
-		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
+		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount, TEXT("Remove stable"));
 		*LookupEntry = NextIndexData[Index];
 		FixIndex(*LookupEntry);
 
