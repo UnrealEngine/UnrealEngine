@@ -189,16 +189,31 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 				return;
 			}
 
-			// Ensure this result callback was called at least once
-			check(EHttpConnectionState::AwaitingProcessing == SharedThisPtr->GetState());
-
-			// Begin response flow
+			// Normalise headers up-front so the response is ready to write whether we dispatch now or queue.
 			Response->HttpVersion = ResponseVersionCapture;
 			// HEAD responses must have the same headers as GET but no body
 			if (bIsHeadRequest)
 			{
 				Response->Body.Empty();
 			}
+
+			// On-stack reentry while the previous response is still draining (state == `Writing`):
+			// capture into the single-slot pending response and let `CompleteWrite` drain it.
+			if (EHttpConnectionState::Writing == SharedThisPtr->GetState())
+			{
+				checkf(!SharedThisPtr->PendingResponse,
+					TEXT("FHttpConnection [%d][%u]-%u received a third synchronous OnComplete while a response was already queued."),
+					OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture);
+				SharedThisPtr->PendingResponse = MoveTemp(Response);
+				UE_LOGF(LogHttpConnection, Verbose,
+					"EndProcessRequest queued (mid-Writing)\t [%d][%u]-%u",
+					OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture);
+				return;
+			}
+
+			// Ensure this result callback was called at least once
+			check(EHttpConnectionState::AwaitingProcessing == SharedThisPtr->GetState());
+
 			SharedThisPtr->BeginWrite(MoveTemp(Response), LastRequestNumberCapture);
 		}
 	};
@@ -288,6 +303,21 @@ void FHttpConnection::CompleteWrite()
 
 	if (bKeepAlive && !bGracefulDestroyRequested)
 	{
+		// Drain a response queued by `OnProcessingComplete` while we were mid-`Writing`. Transition
+		// through `AwaitingProcessing` so `BeginWrite` can re-enter `Writing` cleanly. `LastRequestNumber`
+		// is reused as-is: the queued response was produced by the same handler invocation as the
+		// in-flight one, and `LastRequestNumber` only advances on a new read - which cannot happen
+		// while state is `Writing`.
+		if (PendingResponse)
+		{
+			UE_LOGF(LogHttpConnection, Verbose,
+				"EndProcessRequest drained (queued mid-Writing)\t [%d][%u]-%u",
+				OriginPort, ConnectionId, LastRequestNumber);
+			ChangeState(EHttpConnectionState::AwaitingProcessing);
+			BeginWrite(MoveTemp(PendingResponse), LastRequestNumber);
+			return;
+		}
+
 		if (WriteContext.HasAdditionalWrites())
 		{
 			ChangeState(EHttpConnectionState::AwaitingProcessing);
@@ -299,6 +329,12 @@ void FHttpConnection::CompleteWrite()
 	}
 	else
 	{
+		if (PendingResponse)
+		{
+			UE_LOGF(LogHttpConnection, Verbose,
+				"EndProcessRequest dropped (connection closing)\t [%d][%u]-%u",
+				OriginPort, ConnectionId, LastRequestNumber);
+		}
 		Destroy(EConnectionDestroyReason::WriteComplete);
 	}
 }
@@ -362,6 +398,13 @@ void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const 
 void FHttpConnection::HandleWriteError(const TCHAR* ErrorCodeStr)
 {
 	UE_LOGF(LogHttpConnection, Error, "%ls", ErrorCodeStr);
+
+	if (PendingResponse)
+	{
+		UE_LOGF(LogHttpConnection, Verbose,
+			"EndProcessRequest dropped (write error)\t [%d][%u]-%u",
+			OriginPort, ConnectionId, LastRequestNumber);
+	}
 
 	// Forcibly Close
 	bKeepAlive = false;
