@@ -37,6 +37,7 @@
 #include "Algo/MaxElement.h"
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
+#include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
 #include "UObject/Object.h"
 #include "EntitySystem/MovieSceneEntityGroupingSystem.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1618,6 +1619,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 	{
 		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+		DefineImplicitPrerequisite(UMovieSceneCachePreAnimatedStateSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UWeightAndEasingEvaluatorSystem::StaticClass(), GetClass());
@@ -1828,6 +1830,14 @@ void UMovieSceneAnimMixerSystem::OnLink()
 {
 	RootMotionSystem = Linker->LinkSystem<UMovieSceneRootMotionSystem>();
 	Linker->SystemGraph.AddReference(this, RootMotionSystem);
+
+	// Force-link the pre-animated state cache when we come online so it's in the
+	// graph before the Instantiation phase starts. Without this, the cache only
+	// links when RestoreState-tagged entities first appear - which can happen
+	// mid-phase as section entities are imported - and the cache gets sorted
+	// upstream of us after we're already running, tripping the in-flight ensure.
+	UMovieSceneCachePreAnimatedStateSystem* CacheSystem = Linker->LinkSystem<UMovieSceneCachePreAnimatedStateSystem>();
+	Linker->SystemGraph.AddReference(this, CacheSystem);
 
 	PreFlushHandle = Linker->Events.PreFlush.AddUObject(this, &UMovieSceneAnimMixerSystem::HandlePreFlush);
 }
