@@ -182,6 +182,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Setup the Builder implementation
 		ValueAnalyzer.MaterialInterface = Params.MaterialInterface;
 		ValueAnalyzer.Module = Module;
+		ValueAnalyzer.MetadataBuilder = &MetadataBuilder;
 		ValueAnalyzer.Insights = Params.TargetInsights;
 		ValueAnalyzer.Preshader = &Preshader;
 		ValueAnalyzer.bDefaultParametersHalf = Params.bDefaultParametersHalf;

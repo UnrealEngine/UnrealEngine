@@ -149,7 +149,7 @@ struct FEmitter::FPrivate
 	{
 		if (Emitter.MetadataBuilder)
 		{
-			Emitter.MetadataBuilder->OnValueEmitted(Value);
+			Emitter.MetadataBuilder->OnValueEmitted(Value, Emitter.Expression);
 		}
 	}
 

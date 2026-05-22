@@ -40,11 +40,15 @@ struct FMetadataBuilder
 	// OriginExpression denotes values synthesized by the translator itself.
 	void OnEnteredExpression(UMaterialExpression* OriginExpression, const void* ContextKey);
 
-	// A new MIR value was emitted in the current scope.
-	void OnValueEmitted(const MIR::FValue* NewValue);
+	// A new MIR value was emitted in the current scope. SourceExpression is the expression that
+	// emitted the value, captured into the value-to-source map on first emission.
+	void OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression);
 
 	// An expression-input edge should be recorded in the connection insights.
 	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type);
+
+	// Returns the first expression that emitted the given value, or nullptr if unknown.
+	UMaterialExpression* FindValueSourceExpression(const MIR::FValue* Value) const;
 
 	/* Internal */
 
@@ -71,6 +75,10 @@ struct FMetadataBuilder
 
 	// Origin attributed to emissions since the last OnEnteredExpression.
 	const FMaterialInsights::FValueOriginInsight* CurrentOrigin{};
+
+	// Maps each value to the material expression that first emitted it. Populated by the emitter on
+	// first emission of a value, then queried during analysis to attribute errors to a source expression.
+	TMap<const MIR::FValue*, UMaterialExpression*> ValueToSourceExpression;
 };
 
 } // namespace MIR

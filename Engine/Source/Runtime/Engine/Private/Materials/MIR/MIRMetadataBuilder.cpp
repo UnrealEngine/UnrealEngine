@@ -59,6 +59,7 @@ void FMetadataBuilder::Setup(FMaterialInsights* InInsights)
 	ContextKeyToInsight.Empty();
 	ValueOriginInsightSet.Empty();
 	ValueContextInsightSet.Empty();
+	ValueToSourceExpression.Empty();
 	CurrentOrigin = nullptr;
 }
 
@@ -89,13 +90,30 @@ void FMetadataBuilder::OnEnteredExpression(UMaterialExpression* OriginExpression
 	CurrentOrigin = InternOrigin(*this, OriginExpression, Context);
 }
 
-void FMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue)
+void FMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression)
 {
+	// FindOrAdd preserves the first recorded expression: deduped re-emissions don't overwrite the original source.
+	if (NewValue && SourceExpression)
+	{
+		ValueToSourceExpression.FindOrAdd(NewValue, SourceExpression);
+	}
+
 	if (!Insights || !CurrentOrigin)
 	{
 		return;
 	}
 	Insights->ValueOriginInsights.AddUnique(NewValue, CurrentOrigin);
+}
+
+UMaterialExpression* FMetadataBuilder::FindValueSourceExpression(const MIR::FValue* Value) const
+{
+	if (!Value)
+	{
+		return nullptr;
+	}
+
+	UMaterialExpression* const* Found = ValueToSourceExpression.Find(Value);
+	return Found ? *Found : nullptr;
 }
 
 void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type)

@@ -58,6 +58,9 @@ struct FValueAnalyzer
 	// The destination module that will contain the result of material translation.
 	MIR::FModule* Module{};
 
+	// Owns the value-to-source-expression map used by analyze-time error reporting.
+	MIR::FMetadataBuilder* MetadataBuilder{};
+
 	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
 	FUserData* BuilderUserData{};
 	

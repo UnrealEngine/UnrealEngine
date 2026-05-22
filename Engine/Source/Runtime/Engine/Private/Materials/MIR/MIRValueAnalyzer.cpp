@@ -14,6 +14,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRDebug.h"
 #include "Materials/MIR/MIRValues.h"
@@ -39,7 +40,7 @@ static void PartialDerivative_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FPar
 {
 	if (Stage == MIR::Stage_Vertex)
 	{
-		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Screen-space partial derivative DD%c cannot be computed in the vertex stage."), 'X' + (int32)PartialDerivative->Axis));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(PartialDerivative), FString::Printf(TEXT("Screen-space partial derivative DD%c cannot be computed in the vertex stage."), 'X' + (int32)PartialDerivative->Axis));
 	}
 }
 
@@ -78,6 +79,7 @@ static void Extern_Analyze(FValueAnalyzer& Analyzer, MIR::FExtern* Extern)
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
 		.BuildUserData = Analyzer.BuilderUserData,
+		.MetadataBuilder = Analyzer.MetadataBuilder,
 		.Extern_Internal = Extern,
 	};
 	Extern->Analyze(Context);
@@ -89,6 +91,7 @@ static void Extern_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FExtern* Extern
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
 		.BuildUserData = Analyzer.BuilderUserData,
+		.MetadataBuilder = Analyzer.MetadataBuilder,
 		.Extern_Internal = Extern,
 	};
 	Extern->AnalyzeInStage(Context, Stage);
@@ -327,7 +330,7 @@ static void PrimitiveUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FPrimitiveUn
 	}
 	else
 	{
-		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(PrimitiveUniform), FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
 		return;
 	}
 
@@ -394,7 +397,7 @@ static void TextureCollectionUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTex
 	UTextureCollection* Collection = TextureCollectionUniform->TextureCollection;
 	if (!Collection)
 	{
-		Analyzer.Module->AddError(nullptr, TEXT("Missing texture collection."));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(TextureCollectionUniform), TEXT("Missing texture collection."));
 		return;
 	}
 
@@ -402,7 +405,7 @@ static void TextureCollectionUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTex
 	const int32 TextureCollectionIndex = RefCollections.Find(Collection);
 	if (TextureCollectionIndex == INDEX_NONE)
 	{
-		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *Collection->GetName()));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(TextureCollectionUniform), FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *Collection->GetName()));
 		return;
 	}
 
@@ -521,14 +524,14 @@ static void SetMaterialOutput_Analyze(FValueAnalyzer& Analyzer, MIR::FSetMateria
 	// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
 	if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex && SetMaterialOutput->Arg->HasGraphProperties(MIR::EGraphProperties::PixelStageOnly, Analyzer.CurrentEntryPointIndex))
 	{
-		Analyzer.Module->AddError({}, FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(SetMaterialOutput->Arg), FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
 		return;
 	}
 
 	// Normal output cannot read the pixel normal
 	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasGraphProperties(MIR::EGraphProperties::ReadsPixelNormal, Analyzer.CurrentEntryPointIndex))
 	{
-		Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute %s to a value that depends on reading the pixel normal, as that would create a circular dependency."));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(SetMaterialOutput->Arg), TEXT("Cannot set material attribute %s to a value that depends on reading the pixel normal, as that would create a circular dependency."));
 		return;
 	}
 
@@ -545,7 +548,7 @@ static void MaterialParameterCollection_Analyze(FValueAnalyzer& Analyzer, MIR::F
 		
 	if (CollectionIndex == INDEX_NONE)
 	{
-		Analyzer.Module->AddError(nullptr, TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(MaterialParameterCollection), TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
 	}
 
 	MaterialParameterCollection->Analysis_CollectionIndex = CollectionIndex;
@@ -579,7 +582,7 @@ static void SetVertexInterpolator_Analyze(FValueAnalyzer& Analyzer, MIR::FSetVer
 	const int32 MaxNumVertexInterpolatorSlots = 8 * 2;
 	if (NumInterpRegisters > MaxNumVertexInterpolatorSlots)
 	{
-		Analyzer.Module->AddError({}, FString::Printf(TEXT("Maximum number of vertex interpolator exceeded (%d)."), MaxNumVertexInterpolatorSlots));
+		Analyzer.Module->AddError(Analyzer.MetadataBuilder->FindValueSourceExpression(SetVertexInterpolator), FString::Printf(TEXT("Maximum number of vertex interpolator exceeded (%d)."), MaxNumVertexInterpolatorSlots));
 		return;
 	}
 }

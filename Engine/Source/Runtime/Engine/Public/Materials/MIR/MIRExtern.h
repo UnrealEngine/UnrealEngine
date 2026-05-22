@@ -34,6 +34,9 @@ struct FExternAnalysisContext
 	// Reference to the translation-lifetime UserData container in the Builder (same as FEmitter::TempUserData()).
 	MIR::FUserData* BuildUserData{};
 
+	// Owns the value-to-source-expression map used by Error()/Errorf() to attribute extern errors.
+	MIR::FMetadataBuilder* MetadataBuilder{};
+
 	// For internal use only. Pointer to the extern instruction being analyzed.
 	FExtern* Extern_Internal{};
 
@@ -44,6 +47,17 @@ struct FExternAnalysisContext
 	// Utility function that checks whether the given Stage is within an allowed stages mask.
 	// If not, it adds an error to the module, using DebugName for reference.
 	bool CheckStage(EStage Stage, EStageMask AllowedStages, const TCHAR* DebugName);
+
+	// Reports an error attributed to the source expression that produced the extern being analyzed.
+	UE_API void Error(FString Message);
+
+	// Reports an error using a printf-like format string, attributed to the source expression that
+	// produced the extern being analyzed.
+	template <typename... TArgs>
+	void Errorf(UE::Core::TCheckedFormatString<FString::FmtCharType, TArgs...> Format, TArgs... Args)
+	{
+		Error(FString::Printf(Format, Args...));
+	}
 };
 
 // Set of user-provided flags used by extern instructions.

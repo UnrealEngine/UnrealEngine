@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MIR/MIRValues.h"
@@ -39,8 +40,13 @@ bool FExternAnalysisContext::CheckStage(EStage Stage, EStageMask AllowedStages, 
 	{
 		return true;
 	}
-	Module->AddError(nullptr, FString::Printf(TEXT("%s is not valid in the %s stage."), DebugName, LexToString(Stage)));
+	Errorf(TEXT("%s is not valid in the %s stage."), DebugName, LexToString(Stage));
 	return false;
+}
+
+void FExternAnalysisContext::Error(FString Message)
+{
+	Module->AddError(MetadataBuilder->FindValueSourceExpression(Extern_Internal), MoveTemp(Message));
 }
 
 //------------------------------------------------------------------------
@@ -88,7 +94,7 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 {
 	if (!Declaration)
 	{
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("Internal error: Could not find external code declaration '%s'."), *Name.ToString()));
+		Context.Errorf(TEXT("Internal error: Could not find external code declaration '%s'."), *Name.ToString());
 		return;
 	}
 
@@ -105,7 +111,7 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 			}
 			ErrorMessage.Append(MaterialDomainString(Declaration->Domains[i]));
 		}
-		Context.Module->AddError(nullptr, MoveTemp(ErrorMessage));
+		Context.Error(ErrorMessage);
 	}
 
 	// Cast from material feature level enum to RHI feature level enum
@@ -117,7 +123,7 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 		GetFeatureLevelName(Context.Module->GetFeatureLevel(), FeatureLevelName);
 		GetFeatureLevelName(MinimumFeatureLevel, MinimumFeatureLevelName);
 
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("Node %s requires feature level %s.  Current feature level is %s."), *Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName));
+		Context.Errorf(TEXT("Node %s requires feature level %s.  Current feature level is %s."), *Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName);
 	}
 }
 
@@ -131,7 +137,7 @@ void FExternFromMaterialDecl::AnalyzeInStage(FExternAnalysisContext& Context, ES
 	const EMaterialShaderFrequency ShaderFrequency = MapToMaterialShaderFrequencyOrAny(Stage);
 	if ((Declaration->ShaderFrequency & ShaderFrequency) == EMaterialShaderFrequency::None)
 	{
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("External code declaration '%s' is not valid in the %s stage."), *Name.ToString(), LexToString(Stage)));
+		Context.Errorf(TEXT("External code declaration '%s' is not valid in the %s stage."), *Name.ToString(), LexToString(Stage));
 		return;
 	}
 
@@ -196,7 +202,7 @@ void FExternFromInlineDecl::Analyze(FExternAnalysisContext& Context)
 	const EMaterialDomain Domain = Context.MaterialInterface->GetMaterial()->MaterialDomain;
 	if ((Decl->MaterialDomainMask & (1 << (uint32)Domain)) == 0)
 	{
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("Inline HLSL instruction does not support material domain '%s'."), *MaterialDomainString(Domain)));
+		Context.Errorf(TEXT("Inline HLSL instruction does not support material domain '%s'."), *MaterialDomainString(Domain));
 	}
 
 	// Cast from material feature level enum to RHI feature level enum
@@ -207,7 +213,7 @@ void FExternFromInlineDecl::Analyze(FExternAnalysisContext& Context)
 		GetFeatureLevelName(Context.Module->GetFeatureLevel(), FeatureLevelName);
 		GetFeatureLevelName((ERHIFeatureLevel::Type)Decl->MinimumFeatureLevel, MinimumFeatureLevelName);
 
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("Inline HLSL instruction requires feature level %s. Current feature level is %s."), *MinimumFeatureLevelName, *FeatureLevelName));
+		Context.Errorf(TEXT("Inline HLSL instruction requires feature level %s. Current feature level is %s."), *MinimumFeatureLevelName, *FeatureLevelName);
 	}
 
 	// Merge declared graph properties into every entry point: they are intrinsic to this inline HLSL instruction.
@@ -218,7 +224,7 @@ void FExternFromInlineDecl::AnalyzeInStage(FExternAnalysisContext& Context, ESta
 {
 	if (!IsStageInMask(Stage, Decl->AllowedStages))
 	{
-		Context.Module->AddError(nullptr, FString::Printf(TEXT("Inline HLSL instruction not valid in the %s stage."), LexToString(Stage)));
+		Context.Errorf(TEXT("Inline HLSL instruction not valid in the %s stage."), LexToString(Stage));
 	}
 }
 
