@@ -21,6 +21,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SlateIM",
+			"Enabled": true
+		},
+		{
 			"Name": "UdpMessaging",
 			"Enabled": true
 		}
