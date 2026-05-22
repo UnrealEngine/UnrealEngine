@@ -345,14 +345,16 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 
-	// BoneMatchTransform lives in anim space, so it post-multiplies the
-	// rebased result rather than the section-local delta.
+	// Rotation/translation offsets are applied to the section's anim-space root
+	// (or its section-local delta when accumulating). The bone-match transform
+	// post-multiplies and maps the offset-rotated anim-space trajectory into the
+	// matched world-space frame, so the whole path rotates around the matched
+	// anchor instead of only the character's facing.
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
 	{
 		FTransform Delta = RelativeTransform * InitialAnimRootTransform.Inverse();
 
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset)
-			&& !EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
 		{
 			Delta *= FTransform(-RootOffsetOrigin);
 			Delta = Delta * RootTransform;
@@ -364,33 +366,20 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
 		{
 			RelativeTransform = RelativeTransform * BoneMatchTransform;
-
-			if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-			{
-				const FVector Pivot = RelativeTransform.GetTranslation();
-				RelativeTransform *= FTransform(-Pivot);
-				RelativeTransform = RelativeTransform * RootTransform;
-				RelativeTransform *= FTransform(Pivot);
-			}
 		}
 	}
 	else
 	{
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+		{
+			RelativeTransform *= FTransform(-RootOffsetOrigin);
+			RelativeTransform = RelativeTransform * RootTransform;
+			RelativeTransform *= FTransform(RootOffsetOrigin);
+		}
+
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
 		{
 			RelativeTransform = RelativeTransform * BoneMatchTransform;
-		}
-
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-		{
-			// Pivot around the bone-matched root position when active,
-			// otherwise around the configured RootOffsetOrigin.
-			const FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
-				? RelativeTransform.GetTranslation()
-				: RootOffsetOrigin;
-			RelativeTransform *= FTransform(-Pivot);
-			RelativeTransform = RelativeTransform * RootTransform;
-			RelativeTransform *= FTransform(Pivot);
 		}
 	}
 
