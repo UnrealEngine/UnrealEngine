@@ -1610,6 +1610,8 @@ namespace uba
 
 		delete &m_processMessageThreads;
 
+		ReleaseDirTableSnapshot(m_dirTableSnapshot);
+
 		m_fileMappingGcThread.Wait();
 
 		for (auto& kv : m_virtualSourceFiles)
@@ -3980,8 +3982,6 @@ namespace uba
 
 	bool Session::CreateSnapshot(u32 currSize)
 	{
-		u64 mappingSize = 64*1024*1024;
-
 		const u8* prevSnapshot = nullptr;
 		u64 prevSnapshotSize = 0;
 
@@ -3996,13 +3996,13 @@ namespace uba
 		if (m_dirTableSnapshot)
 		{
 			prevSnapshot = m_dirTableSnapshot->mappedMemory;
-			prevSnapshotSize = mappingSize;
+			prevSnapshotSize = DirTableSnapshotMaxSize;
 		}
 
 		auto snapshot = new DirTableSnapshot;
 
 		u64 startTime = GetTime();
-		if (!CreateDirectoryTableSnapshot(*snapshot, mappingSize, prevSnapshot, prevSnapshotSize, mainMem, mainSize, overlayMem, overlaySize, TC("DirTableSnapshot"), m_logger))
+		if (!CreateDirectoryTableSnapshot(*snapshot, DirTableSnapshotMaxSize, prevSnapshot, prevSnapshotSize, mainMem, mainSize, overlayMem, overlaySize, TC("DirTableSnapshot"), m_logger))
 		{
 			delete snapshot;
 			return false;
@@ -4033,8 +4033,7 @@ namespace uba
 	{
 		if (!snapshot || --snapshot->refCount)
 			return;
-		u64 mappingSize = 64*1024*1024;
-		FileMapping_Unmap(m_logger, snapshot->mappedMemory, mappingSize, TC("DirTableSnapshot"));
+		FileMapping_Unmap(m_logger, snapshot->mappedMemory, DirTableSnapshotMaxSize, TC("DirTableSnapshot"));
 		delete snapshot;
 	}
 

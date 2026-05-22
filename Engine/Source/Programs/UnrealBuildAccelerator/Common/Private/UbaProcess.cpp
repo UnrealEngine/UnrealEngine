@@ -1100,7 +1100,7 @@ namespace uba
 
 		u64 snapshotHandle = 0;
 		u64 snapshotAddress = 0;
-		u32 snapshotSize = 64*1024*1024;
+		u32 snapshotSize = DirTableSnapshotMaxSize;
 
 		m_dirTableSnapshot = m_session.ReferenceDirTableSnapshot();
 		if (m_dirTableSnapshot)

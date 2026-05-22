@@ -1365,28 +1365,69 @@ namespace uba
 		if (prevTable) lookupReserve += u32(prevTable->m_lookup.size());
 		lookupReserve += CountFirstRecordsInRange(mainMem,    mainStart,    mainSize);
 		lookupReserve += CountFirstRecordsInRange(overlayMem, overlayStart, overlaySize);
-		if (lookupReserve)
-			table->m_lookup.reserve(lookupReserve);
+		// Headroom so per-edge new-dir creation doesn't immediately trigger a rehash (which would
+		// leak the old bucket array into the bump pool — BucketAllocator::Deallocate is a no-op
+		// for arena allocations).
+		lookupReserve += 256;
+		table->m_lookup.reserve(lookupReserve);
 
 		if (mainMem && mainSize > mainStart)
 			table->ParseDirectoryTableNoLock(mainMem, mainStart, mainSize, 0);
 		if (overlayMem && overlaySize > overlayStart)
 			table->ParseDirectoryTableNoLock(overlayMem, overlayStart, overlaySize, OverlayTableFlag);
 
-		// bit 30 — free between OverlayTableFlag (0x10000000) and DirectoryEntryFlag (0x80000000).
+		// bit 30 — transient marker set during snapshot construction to flag directory entries in
+		// dir.files. Cleared before Populate() returns; never observed by snapshot consumers.
 		constexpr u32 IsDirBit = 0x40000000u;
 		static_assert(!(IsDirBit & OverlayTableFlag), "IsDirBit must not collide with OverlayTableFlag");
+		static_assert(!(IsDirBit & DirectoryEntryFlag), "IsDirBit must not collide with DirectoryEntryFlag");
 
 		struct PopulateContext
 		{
 			DirectoryTable* table;
 			const u8* mainMem;
 			const u8* overlayMem;
-			UnorderedMap<StringKey, u32> temp;
 			Vector<u32> recOffsets;
+			Vector<u32> subdirOffsets;
 			StringBuffer<MaxPath> pathBuf;
 
-			void WalkChain(u32 latestOffset, u32 isOverlayFlag, const StringKeyHasher& parentHasher)
+			// Pre-walk a chain summing per-record itemCount so dir.files can be reserved up front.
+			// Overcounts when records add+delete the same name; that's fine — UnorderedMap tolerates
+			// over-reserve and we'd rather burn a few extra bucket slots than rehash and leak the
+			// old bucket array. Cost is one Read7BitEncoded per record (+3 fields at the root).
+			u64 ChainItemCount(u32 latestOffset, u32 isOverlayFlag)
+			{
+				const u8* mem = isOverlayFlag ? overlayMem : mainMem;
+				if (latestOffset == InvalidTableOffset || !mem)
+					return 0;
+				u64 sum = 0;
+				u32 cur = latestOffset & ~isOverlayFlag;
+				while (true)
+				{
+					BinaryReader r(mem, cur);
+					u32 prev = u32(r.Read7BitEncoded());
+					if (prev == InvalidTableOffset)
+					{
+						u32 dirAttr = r.ReadFileAttributes();
+						if (dirAttr)
+						{
+							r.ReadVolumeSerial();
+							r.ReadFileIndex();
+							sum += r.Read7BitEncoded();
+						}
+						break;
+					}
+					sum += r.Read7BitEncoded();
+					cur = prev;
+				}
+				return sum;
+			}
+
+			// Replay a chain (oldest→newest) directly into `files`. Items are fresh-hashed off the
+			// full path built in pathBuf, avoiding the 1912-byte StringKeyHasher copy that
+			// ToStringKey(parentHasher, name, len) does for every file. IsDirBit is set on entries
+			// whose attr is a directory; Populate() strips and collects those before returning.
+			void WalkChain(u32 latestOffset, u32 isOverlayFlag, DirectoryTable::EntryLookup& files)
 			{
 				const u8* mem = isOverlayFlag ? overlayMem : mainMem;
 				if (latestOffset == InvalidTableOffset || !mem)
@@ -1404,8 +1445,7 @@ namespace uba
 					cur = prev;
 				}
 
-				StringBuffer<> filename;
-				filename.Append(PathSeparator);
+				u32 prefixLen = pathBuf.count;
 				bool isFirstReplay = true;
 				// rbegin = oldest = chain root. Root record has dir-level fields before itemCount;
 				// non-root records jump straight to itemCount.
@@ -1425,10 +1465,14 @@ namespace uba
 					while (itemCount--)
 					{
 						u32 itemOffset = u32(r.GetPosition());
-						filename.Resize(1);
-						r.ReadString(filename);
+
+						pathBuf.Resize(prefixLen);
+						pathBuf.Append(PathSeparator);
+						u32 nameStart = pathBuf.count;
+						r.ReadString(pathBuf);
 						if (CaseInsensitiveFs)
-							filename.MakeLower();
+							for (u32 i = nameStart; i < pathBuf.count; ++i)
+								pathBuf.data[i] = ToLower(pathBuf.data[i]);
 						u32 attr = r.ReadFileAttributes();
 						r.ReadVolumeSerial();
 						r.ReadFileIndex();
@@ -1441,30 +1485,41 @@ namespace uba
 							r.ReadFileTime();
 							r.ReadFileSize();
 						}
-						StringKey filenameKey = ToStringKey(parentHasher, filename.data, filename.count);
 
-						if (attr == 0)
-						{
-							if (!isOverlayFlag)
-							{
-								auto fit = temp.find(filenameKey);
-								if (fit != temp.end() && IsOverlayOffset(DirTableOffset{fit->second & ~IsDirBit}))
-									continue;
-							}
-							temp.erase(filenameKey);
-							continue;
-						}
+						StringKey key = ToStringKey(pathBuf.data, pathBuf.count);
 
-						auto ins = temp.try_emplace(filenameKey, 0u);
-						u32& slot = ins.first->second;
-						if (!isOverlayFlag && !ins.second && IsOverlayOffset(DirTableOffset{slot & ~IsDirBit}))
-							continue; // overlay wins over main
 						u32 v = itemOffset | isOverlayFlag;
 						if (IsDirectory(attr))
 							v |= IsDirBit;
-						slot = v;
+
+						// Snapshot rule: NEVER free into the bump pool. MemoryBlock::Free is a no-op
+						// when memory is mapping-backed, so any erase/rehash here permanently bloats
+						// the snapshot. So: for attr==0 (deletion record) we update an existing slot
+						// (matches canonical "overwrite with deletion offset" — consumers read attr
+						// from the offset and see 0) but never insert a new Node. For attr!=0 we
+						// try_emplace + overwrite on collision. Either way, zero Deallocate calls.
+						if (attr == 0)
+						{
+							auto fit = files.find(key);
+							if (fit == files.end())
+								continue; // orphan deletion — don't allocate a Node for a never-seen key
+							if (!isOverlayFlag && IsOverlayOffset(DirTableOffset{fit->second.internal & ~IsDirBit}))
+								continue; // overlay wins over main
+							fit->second.internal = v;
+							continue;
+						}
+
+						auto ins = files.try_emplace(key, DirTableOffset{v});
+						if (!ins.second)
+						{
+							if (!isOverlayFlag && IsOverlayOffset(DirTableOffset{ins.first->second.internal & ~IsDirBit}))
+								continue; // overlay wins over main
+							ins.first->second.internal = v;
+						}
 					}
 				}
+
+				pathBuf.Resize(prefixLen);
 			}
 
 			void Populate()
@@ -1481,39 +1536,51 @@ namespace uba
 				if (dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset)
 					return;
 
-				temp.clear();
-				WalkChain(dir.latestOffset,        0,                pathHasher);
-				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, pathHasher);
+				// Reserve once to the chain's item upper bound so WalkChain never rehashes — rehash
+				// would leak the old bucket array into the bump pool (BucketAllocator::Deallocate
+				// is a no-op for arena allocations). No spare headroom here: most dirs never grow
+				// in a given consumer, so fixed per-dir slack would bloat every consumer's mmap
+				// for the few that do. Overcounts due to del/re-add are absorbed by pow2 round-up.
+				u64 itemUpperBound = ChainItemCount(dir.latestOffset, 0) + ChainItemCount(dir.latestOverlayOffset, OverlayTableFlag);
+				if (itemUpperBound > 0)
+					dir.files.reserve(dir.files.size() + itemUpperBound);
 
-				// Subdir list is stack-local — recursive Populate() clears temp.
-				Vector<u32> subdirOffsets;
-				subdirOffsets.reserve(8);
-				dir.files.reserve(temp.size());
-				for (auto& kv : temp)
+				WalkChain(dir.latestOffset,        0,                dir.files);
+				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, dir.files);
+
+				// Extract subdirs and strip the transient IsDirBit. Recursion stack uses
+				// subdirOffsets as a shared scratch buffer — siblings pop their entries off the
+				// tail before unwinding.
+				u32 subdirsStart = u32(subdirOffsets.size());
+				for (auto& kv : dir.files)
 				{
-					u32 v = kv.second;
-					u32 cleanOffset = v & ~IsDirBit;
-					dir.files.try_emplace(kv.first, DirTableOffset{cleanOffset});
-					if (v & IsDirBit)
-						subdirOffsets.push_back(cleanOffset);
+					if (kv.second.internal & IsDirBit)
+					{
+						subdirOffsets.push_back(kv.second.internal & ~IsDirBit);
+						kv.second.internal &= ~IsDirBit;
+					}
 				}
+
 				dir.populatedOffset        = dir.latestOffset;
 				dir.populatedOverlayOffset = dir.latestOverlayOffset;
 
 				u32 prePushLen = pathBuf.count;
-				for (u32 readerOffset : subdirOffsets)
+				u32 subdirsEnd = u32(subdirOffsets.size());
+				for (u32 i = subdirsStart; i < subdirsEnd; ++i)
 				{
+					u32 readerOffset = subdirOffsets[i];
 					BinaryReader r = table->GetReader(readerOffset);
 					if (prePushLen == 0 || pathBuf.data[prePushLen - 1] != PathSeparator)
 						pathBuf.Append(PathSeparator);
 					u32 nameStart = pathBuf.count;
 					r.ReadString(pathBuf);
 					if (CaseInsensitiveFs)
-						for (u32 i = nameStart; i < pathBuf.count; ++i)
-							pathBuf.data[i] = ToLower(pathBuf.data[i]);
+						for (u32 j = nameStart; j < pathBuf.count; ++j)
+							pathBuf.data[j] = ToLower(pathBuf.data[j]);
 					Populate();
 					pathBuf.Resize(prePushLen);
 				}
+				subdirOffsets.resize(subdirsStart);
 			}
 		};
 

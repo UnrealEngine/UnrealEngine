@@ -912,6 +912,8 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	RawSyscallDirect(UBA_NR_CLOSE, shmFd, 0, 0);
 	if (!UbaSyscallIsErr(rm.r1))
 		return (u8*)rm.r1;
+	if (targetAddress)
+		return nullptr;
 	UBA_ASSERTF(false, "mmap failed for %s (errno %ld)", hint, -rm.r1);
 	return nullptr;
 #else // !UBA_USE_MEMFD
@@ -939,10 +941,13 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 		mmapFlags |= MAP_FIXED;
 #endif
 	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
+	int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
 	FmClose(shmFd);
 	if (mem != (void*)-1L)
 		return (u8*)mem;
-	UBA_ASSERTF(false, "mmap failed for %s", hint);
+	if (targetAddress)
+		return nullptr;
+	UBA_ASSERTF(false, "mmap failed for %s (errno=%d size=%llu offset=%llu prot=0x%x flags=0x%x targetAddress=%p shmFd=%d uidName=%s)", hint, mmapErr, (u64)size, (u64)offset, prot, mmapFlags, targetAddress, shmFd, uidName);
 	return nullptr;
 #endif
 }
