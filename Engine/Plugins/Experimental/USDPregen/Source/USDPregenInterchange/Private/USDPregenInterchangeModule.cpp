@@ -763,8 +763,9 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 FString FUSDPregenInterchangeModule::GetSceneFolderSubPath(const FString& SourceFilePath)
 {
-	FString BaseName = FPaths::GetBaseFilename(SourceFilePath);
-	uint32 PathHash = GetTypeHash(SourceFilePath);
+	FString AbsoluteSourceFilePath = FPaths::ConvertRelativePathToFull(SourceFilePath);
+	FString BaseName = FPaths::GetBaseFilename(AbsoluteSourceFilePath);
+	uint32 PathHash = GetTypeHash(AbsoluteSourceFilePath);
 	FString FilePathHash = FString::Printf(TEXT("%08x"), PathHash);
 	return FString::Printf(TEXT("scenes/%s_%s"), *BaseName, *FilePathHash);
 }
