@@ -136,6 +136,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	FIoDispatcher::InitializePostSettings();   // mirrors LaunchEngineLoop's second-phase init
 	IBulkDataRegistry::Initialize();
 	FStarshipCoreStyle::ResetToDefault(false);
+	LOG_TIME();
 
 	// Skip proactive CDO construction. UClasses are still registered normally; CDOs are
 	// created lazily on first GetDefault<T>() call, so any class actually used will work.
@@ -267,13 +268,18 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	const TCHAR* MockMaterialName = TEXT("/Engine/Transient.MockDefaultMaterial");
 	if (Section)
 	{
+		TArray<FString> KeysToSet;
 		for (auto Pair : *Section)
 		{
 			FString Key = Pair.Key.ToString();
 			if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
 			{
-				GConfig->SetString(TEXT("/Script/Engine.Engine"), *Key, MockMaterialName, GEngineIni);
+				KeysToSet.Add(Key);
 			}
+		}
+		for (const FString& Key : KeysToSet)
+		{
+			GConfig->SetString(TEXT("/Script/Engine.Engine"), *Key, MockMaterialName, GEngineIni);
 		}
 	}
 	UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
@@ -465,6 +471,7 @@ static void UnrealConsoleCrashHandler(const FGenericCrashContext& GenericContext
 }
 #elif PLATFORM_MAC
 #include "Mac/MacPlatformCrashContext.h"
+#include "unistd.h"
 static void UnrealConsoleCrashHandler(const FGenericCrashContext& GenericContext)
 {
 	static ANSICHAR StackTrace[65536];
