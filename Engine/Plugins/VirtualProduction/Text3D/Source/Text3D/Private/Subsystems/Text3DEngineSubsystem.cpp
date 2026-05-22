@@ -269,6 +269,7 @@ void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 	const TArray<FText3DBuildGlyphMeshDesc> MeshDescs = MoveTemp(QueuedMeshDescs);
 	QueuedMeshDescs.Reset();
 
+#if WITH_FREETYPE
 	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DEngineSubsystem::BuildGlyphMeshes);
 	const FText3DFontFaceCache::FBuildGlyphMeshSharedDesc SharedParams
 		{
@@ -300,6 +301,7 @@ void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 				FontFaceCache->BuildGlyphMesh(SharedParams, InstanceParams);
 			}
 		}, ParallelForFlags);
+#endif // WITH_FREETYPE
 }
 
 #if WITH_FREETYPE
@@ -369,6 +371,7 @@ void FText3DFontFaceCache::UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFon
 }
 #endif
 
+#if WITH_FREETYPE
 TOptional<FText3DBuildGlyphMeshDesc> FText3DFontFaceCache::PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters, bool& bOutAlreadyCached)
 {
 	bOutAlreadyCached = false;
@@ -388,13 +391,11 @@ TOptional<FText3DBuildGlyphMeshDesc> FText3DFontFaceCache::PrepareCachedMesh(uin
 
 	FText3DCachedMesh& CachedMesh = GlyphMeshes.Add(HashParameters);
 
-#if WITH_FREETYPE
 	// Font face is already valid if a valid root node was produced
 	if (const FT_Face Face = FontFace->GetFace())
 	{
 		CachedMesh.FontFaceGlyphSize = FVector2D(Face->size->metrics.x_ppem, Face->size->metrics.y_ppem);
 	}
-#endif
 
 	FText3DBuildGlyphMeshDesc MeshDesc;
 	MeshDesc.GlyphOutline = MoveTemp(*GlyphOutline);
@@ -402,12 +403,14 @@ TOptional<FText3DBuildGlyphMeshDesc> FText3DFontFaceCache::PrepareCachedMesh(uin
 	MeshDesc.GlyphIndex = InGlyphIndex;
 	return MeshDesc;
 }
+#endif // WITH_FREETYPE
 
 uint32 FText3DFontFaceCache::GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
 {
 	return HashCombine(GetTypeHash(InParameters), GetTypeHash(InGlyphIndex));
 }
 
+#if WITH_FREETYPE
 void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSharedParams, const FBuildGlyphMeshInstanceDesc& InInstanceParams)
 {
 	TOptional<FText3DGlyphContourNode> RootNode;
@@ -482,6 +485,7 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 	MeshCreator.MovePivot(GlyphMeshParameters.PivotOffset);
 	MeshCreator.BuildMesh(CachedMesh, GlyphMeshParameters.MeshType, InSharedParams.DefaultMaterial);
 }
+#endif // WITH_FREETYPE
 
 const FText3DCachedMesh* FText3DFontFaceCache::FindGlyphMesh(uint32 InGlyphHash) const
 {
@@ -507,9 +511,9 @@ uint32 FText3DFontFaceCache::CleanupCache()
 	return GlyphMeshRemoved;
 }
 
+#if WITH_FREETYPE
 TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::LoadGlyphOutline(uint32 InGlyphIndex) const
 {
-#if WITH_FREETYPE
 	if (!FontFace)
 	{
 		return {};
@@ -530,11 +534,8 @@ TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::LoadGlyphOutline(uint
 	}
 
 	return UE::Text3D::FGlyphOutline::MakeOutline(Face->glyph->outline);
-#else
-	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
-	return {};
-#endif
 }
+#endif // WITH_FREETYPE
 
 FString FText3DFontFaceCache::ToDebugString() const
 {
