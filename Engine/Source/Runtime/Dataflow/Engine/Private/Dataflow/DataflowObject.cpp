@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowCompiler.h"
 #include "Dataflow/DataflowCompiledGraph.h"
+#include "EdGraph/EdGraphSchema.h"
 
 #if WITH_EDITOR
 #include "EdGraph/EdGraphPin.h"
@@ -184,6 +185,14 @@ void UDataflow::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyCha
 void UDataflow::PostEditUndo()
 {
 	Super::PostEditUndo();
+
+	// Refresh the graph panel so widgets for nodes restored by the transaction
+	// system (e.g. comment nodes whose own PostEditUndo doesn't notify) get rebuilt.
+	if (Schema)
+	{
+		NotifyGraphChanged();
+	}
+
 	FDataflowAssetDelegates::OnDataflowPostEditUndo.Broadcast(*this);
 }
 

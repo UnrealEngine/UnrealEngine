@@ -40,6 +40,9 @@ public:
 
 private:
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 
 	/**
 	* Editor-only override of the SubGraph GUID.
