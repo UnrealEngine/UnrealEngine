@@ -50,7 +50,8 @@ public:
 
 private:
 	void SwitchToFlatIndex();
-	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
+	void SwitchToQuantizedIndex( ESemanticSearchIndexType NewType, bool bForceTrain = false, 
+		bool bFailIfNoCodebook = false, bool bForceBuild = true);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
 
 	/** Discard the current vector index and BM25 state and create a fresh Flat index sized to

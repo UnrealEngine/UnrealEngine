@@ -894,6 +894,15 @@ void FSemanticSearchModule::OnFilesLoaded()
 	{
 		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->ShouldAutoIndexUncachedOnStartup());
 		IndexAllAssets(/*bForceBuild=*/false);
+		if (Settings->IndexType == ESemanticSearchIndexType::Flat)
+		{
+			SwitchToQuantizedIndex(
+				ESemanticSearchIndexType::PQ,
+				/*bForceTrain=*/false,
+				/*bFailIfNoCodebook=*/true,
+				/*bForceBuild=*/false
+			);
+		}
 	}
 }
 
@@ -1042,7 +1051,9 @@ void FSemanticSearchModule::SwitchToFlatIndex()
 	IndexAllAssets(/*bForceBuild=*/true);
 }
 
-void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain)
+void FSemanticSearchModule::SwitchToQuantizedIndex(
+	ESemanticSearchIndexType NewType, bool bForceTrain, bool bFailIfNoCodebook, bool bForceBuild
+)
 {
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
@@ -1051,7 +1062,7 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 
 	if (Dimension == 0)
 	{
-		UE_LOGF(LogSemanticSearch, Warning, "SwitchToQuantizedIndex: Current index dimension zero, cannot switch");
+		UE_LOGF(LogSemanticSearch, Log, "SwitchToQuantizedIndex: Current index dimension zero, cannot switch");
 		bIsSwitchingIndexType = false;
 		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(false);
 		return;
@@ -1087,8 +1098,13 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 		UE_LOGF(LogSemanticSearch, Log, "Switched to quantized index with existing codebook, re-indexing from DDC...");
 		bIsSwitchingIndexType = false;
 
-		// TriggerIndexing will use the quantized fast path (DDC codes) when available
-		IndexAllAssets(/*bForceBuild=*/true);
+		IndexAllAssets(/*bForceBuild=*/bForceBuild);
+	}
+	else if (bFailIfNoCodebook)
+	{
+		bIsSwitchingIndexType = false;
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(false);
+		return;
 	}
 	else
 	{
