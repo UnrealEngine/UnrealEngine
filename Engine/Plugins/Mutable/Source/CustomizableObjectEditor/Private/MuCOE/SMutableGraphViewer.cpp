@@ -42,6 +42,7 @@
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeLOD.h"
 #include "MuT/NodeMaterialModify.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMeshClipWithMesh.h"
@@ -67,6 +68,7 @@
 #include "MuT/NodeSurfaceModifierMeshTransformInMesh.h"
 #include "MuT/NodeSurfaceModifierMeshTransformWithBone.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -603,6 +605,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshConvert::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshConvert* Node = StaticCast<UE::Mutable::Private::NodeSkeletalMeshConvert*>(ParentNode);
+		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH OBJECT"));
+	}
+	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectParameter::GetStaticType())
 	{
 		UE::Mutable::Private::NodeSkeletalMeshObjectParameter* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectParameter*>(ParentNode);
@@ -991,6 +999,8 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		UE::Mutable::Private::NodeMaterialModify* MaterialModify = StaticCast<UE::Mutable::Private::NodeMaterialModify*>(ParentNode);
 
+		AddChildFunc(MaterialModify->MaterialSource.get(), TEXT("MATERIAL"));
+		
 		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::FImageParameterData>& ImageData : MaterialModify->ImageParameters)
 		{
 			AddChildFunc(ImageData.Value.ImageNode.get(), FString::Printf(TEXT("IMAGE [%s]"), *ImageData.Key.ParameterName.ToString()));
@@ -1005,6 +1015,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		{
 			AddChildFunc(ScalarData.Value.get(), FString::Printf(TEXT("SCALAR [%s]"), *ScalarData.Key.ParameterName.ToString()));
 		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialSkeletalMeshBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialSkeletalMeshBreak* Node = StaticCast<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak*>(ParentNode);
+		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshTransformWithBone::GetStaticType())
