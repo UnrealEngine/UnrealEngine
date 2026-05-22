@@ -184,11 +184,11 @@ namespace uba
 			if (m_disconnectCalled.fetch_add(1) != 0)
 				return;
 			SetShouldDisconnect();
-			int activeWorkerCount = --m_activeWorkerCount;
-			if (!activeWorkerCount) // Will disconnect in send if there are active workers
+			int refCount = --m_refCount;
+			if (refCount == 1) // Will disconnect in send if there are active workers
 				TestDisconnect();
 			//else
-			//	m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers (%s)"), m_id, activeWorkerCount, reason);
+			//	m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers (%s)"), m_id, refCount - 1, reason);
 		}
 
 		bool BeginStop()
@@ -201,7 +201,7 @@ namespace uba
 		{
 			u64 startTime = GetTime();
 			bool waitReported = false;
-			while (m_activeWorkerCount)
+			while (m_refCount)
 			{
 				u64 waitTime = GetTime() - startTime;
 				u64 waitTimeMs = TimeToMs(waitTime);
@@ -214,7 +214,7 @@ namespace uba
 				if (!waitReported)
 				{
 					waitReported = true;
-					m_server.m_logger.Warning(TC("Connection %u has waited %s to stop... something is stuck (Active worker count: %u)"), m_id, TimeToText(waitTime).str, m_activeWorkerCount.load());
+					m_server.m_logger.Warning(TC("Connection %u has waited %s to stop... something is stuck (Pending refs: %u)"), m_id, TimeToText(waitTime).str, m_refCount.load());
 					PrintAllCallstacks(m_server.m_logger);
 				}
 
@@ -509,7 +509,7 @@ namespace uba
 
 			// If the connection is being shut down, don't dispatch new work. A client can
 			// drop connection at any time, so the local lifecycle must already tolerate
-			// un-drained bytes. Recycling the worker (instead of bumping m_activeWorkerCount)
+			// un-drained bytes. Recycling the worker (instead of bumping m_refCount)
 			// lets EndStop() unblock as soon as already-running workers finish, rather than
 			// waiting on every late message — typically SendFileToServer pushes for processes
 			// we just cancelled.
@@ -525,7 +525,7 @@ namespace uba
 			conn.m_server.m_recvBytes += wc.dataSize;
 			++conn.m_server.m_recvCount;
 
-			++conn.m_activeWorkerCount;
+			++conn.m_refCount;
 			wc.workAvailable.Set();
 			return true;
 		}
@@ -548,7 +548,7 @@ namespace uba
 
 		void Release()
 		{
-			if (--m_activeWorkerCount == 0)
+			if (--m_refCount == 1)
 				TestDisconnect();
 		}
 
@@ -570,6 +570,7 @@ namespace uba
 				if (m_server.m_logConnections)
 					m_server.m_logger.Detail(TC("Client %u (%s) disconnected"), m_client->id, GuidToString(m_client->uid).str);
 			}
+			--m_refCount; // drop the guard ref — unblocks EndStop() once we have fully returned
 		}
 
 		bool SendKeepAlive()
@@ -593,7 +594,7 @@ namespace uba
 		CryptoKey m_cryptoKey;
 		Guid m_cryptoIV;
 		Event m_disconnectCallbackCalled;
-		Atomic<int> m_activeWorkerCount = 1;
+		Atomic<int> m_refCount = 2; // Starts at 2: Disconnect() drops the connection ref, TestDisconnect() drops the guard ref on its way out.
 		Atomic<int> m_disconnectCalled = 0;
 		Atomic<bool> m_disconnected = false;
 		u32 m_id = 0;
