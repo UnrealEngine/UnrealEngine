@@ -17,6 +17,7 @@
 #include "PoseSearchDatabaseViewModel.h"
 #include "PoseSearchEditor.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "SPoseSearchDatabaseViewport.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Styling/AppStyle.h"
@@ -563,6 +564,8 @@ namespace UE::PoseSearch
 		{
 			if (IsValid(Database))
 			{
+				const FScopedTransaction Transaction(LOCTEXT("ChangingSelectionProperties", "Changing Selection Properties"));
+
 				bool bModified = false;
 				for (TWeakObjectPtr<UObject>& SelectedReflectionPtr : SelectionWidget.SelectedReflections)
 				{
