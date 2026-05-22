@@ -34,7 +34,7 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 
 	GameplayTags.AddTag(Mover_IsInAir);
 	GameplayTags.AddTag(Mover_IsFalling);
-	GameplayTags.AddTag(Mover_SkipAnimRootMotion);
+	GameplayTags.AddTag(Mover_SkipVerticalAnimRootMotion);
 
 	RadialForceLimit = 0.0f;
 	SwingTorqueLimit = 3000.0f;

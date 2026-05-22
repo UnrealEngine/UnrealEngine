@@ -155,11 +155,6 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		OutProposedMove = FProposedMove();
 		OutProposedMove.MixMode = MixMode;
 
-		if (MoverComp->HasGameplayTagInState(SimState.SyncState, Mover_SkipVerticalAnimRootMotion, false) && MixMode == EMoveMixMode::OverrideAll)
-		{
-			OutProposedMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
-		}
-
 		// Convert the transform into linear and angular velocities
 		if (DeltaSeconds > UE_SMALL_NUMBER)
 		{
