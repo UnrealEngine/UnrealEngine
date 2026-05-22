@@ -2058,6 +2058,17 @@ FOverriddenPropertyNode* FOverriddenPropertySet::RestoreOverriddenPropertyOperat
 			return nullptr;
 		}
 		OverriddenPropertyNode = &OverriddenPropertyNode->FindOrAddNode(FOverriddenPropertyNodeID(CurrentProperty));
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(CurrentProperty))
+		{
+			if (StructProperty->Struct && StructProperty->Struct->UseNativeSerialization())
+			{
+				// If we're trying to recurse through a native struct, go ahead and mark it as Replace. This matches what we do
+				//  in FOverriddenPropertySet::NotifyPropertyChange, and is needed here for paths such as copy/paste, which
+				//  may mark natively serialized struct subproperties as replaced in T3D
+				OverriddenPropertyNode->SetOperation(EOverriddenPropertyOperation::Replace);
+			}
+		}
+
 		++PropertyIterator;
 	}
 
