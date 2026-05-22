@@ -25,6 +25,7 @@
 #include "UObject/PropertyBagRepository.h"
 
 #include "UObject/UObjectIterator.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
 
 namespace UE::Editor::DataStorage::Internal
@@ -203,6 +204,11 @@ void UTypeInfoFactory::PopulateTypeInfo()
 bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo,
 	UE::Editor::DataStorage::RowHandle& OutTypeRowHandle)
 {
+	if (!IsValid(InTypeInfo) || InTypeInfo->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		return false;
+	}
+
 	// Do not include InstanceDataObject types in TEDS
 	if (UE::IsClassOfInstanceDataObjectClass(InTypeInfo))
 	{
@@ -215,18 +221,24 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 	checkf(Compatibility, TEXT("Attempted to add type info to Teds with a null CompatibilityProvider"));
 
 	// We have 2 major type cases: Classes and Structs
-	
+
 	// Case 1: Classes and Verse Classes
 	const UClass* ClassInfo = Cast<UClass>(InTypeInfo);
 	if (ClassInfo && FilterClassInfo(ClassInfo))
 	{
+		const UVerseClass* VerseClassInfo = Cast<UVerseClass>(ClassInfo);
+
+		if (VerseClassInfo && Verse::Names::HasVerseDeadPrefix(ClassInfo->GetName()))
+		{
+			return false;
+		}
+
 		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)))
 		{
 			AddCommonColumns(DataStorage, TypeRowHandle, ClassInfo);
 			AddClassColumns(DataStorage, TypeRowHandle, ClassInfo);
 
-			// Only Classes can be UVerseClasses
-			if (const UVerseClass* VerseClassInfo = Cast<UVerseClass>(ClassInfo))
+			if (VerseClassInfo)
 			{
 				AddVerseColumns(DataStorage, TypeRowHandle, VerseClassInfo);
 				AddIdoColumns(DataStorage, TypeRowHandle, VerseClassInfo);
