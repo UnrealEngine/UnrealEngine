@@ -57,11 +57,6 @@
 #define GAME_THREAD_STACK_SIZE 16 * 1024 * 1024
 #endif
 
-#ifndef WITH_IOS_UNIVERSAL_LINKS
-#define WITH_IOS_UNIVERSAL_LINKS 0
-#endif
-
-
 DEFINE_LOG_CATEGORY(LogIOSAudioSession);
 
 int GAudio_ForceAmbientCategory = 1;
@@ -1212,7 +1207,11 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	self.PeakMemoryTimer = [NSTimer scheduledTimerWithTimeInterval:0.1f target:self selector:@selector(RecordPeakMemory) userInfo:nil repeats:YES];
 
 #if !BUILD_EMBEDDED_APP
-    
+#if !UE_IOS_SCENE_LIFECYCLE
+    // Legacy UIApplicationDelegate path: the app delegate owns the window and starts the game
+    // thread here. In scene mode, IOSSceneDelegate.scene:willConnectToSession:options: takes
+    // over this work because the UIWindow must be initialized against a UIWindowScene.
+
 #if PLATFORM_VISIONOS
     CGRect MainFrame = CGRectMake(0, 0, 1000, 1000);
 #else
@@ -1242,8 +1241,8 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	[self StartGameThread];
 
 	self.CommandLineParseTimer = [NSTimer scheduledTimerWithTimeInterval:0.01f target:self selector:@selector(NoUrlCommandLine) userInfo:nil repeats:NO];
-
-#endif
+#endif // !UE_IOS_SCENE_LIFECYCLE
+#endif // !BUILD_EMBEDDED_APP
 	
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
@@ -1319,7 +1318,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 }
 
 #if WITH_IOS_UNIVERSAL_LINKS
--(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler 
+- (BOOL)handleContinueUserActivity:(NSUserActivity *)userActivity
 {
 	if ([userActivity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb])
 	{
@@ -1328,6 +1327,13 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}
 	return NO;
 }
+
+#if !UE_IOS_SCENE_LIFECYCLE
+-(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler
+{
+	return [self handleContinueUserActivity:userActivity];
+}
+#endif
 #endif // WITH_IOS_UNIVERSAL_LINKS
 
 #if !PLATFORM_TVOS
@@ -1669,7 +1675,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 #endif
 }
 
-- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
+- (BOOL)handleOpenURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
 {
 #if !NO_LOGGING
 	NSLog(@"%s", "IOSAppDelegate openURL\n");
@@ -1696,7 +1702,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		[self.CommandLineParseTimer invalidate];
 		self.CommandLineParseTimer = nil;
 	}
-	
+
+	UIApplication* application = [UIApplication sharedApplication];
+
 	//    Save openurl information before engine initialize.
 	//    When engine is done ready, running like previous. ( if OnOpenUrl is bound on game source. )
 	if (self.bEngineInit)
@@ -1721,7 +1729,14 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	return YES;
 }
 
-- (void)applicationWillResignActive:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
+{
+	return [self handleOpenURL:url sourceApplication:sourceApplication annotation:annotation];
+}
+#endif
+
+- (void)handleWillResignActive
 {
     /*
 		Sent when the application is about to move from active to inactive
@@ -1810,7 +1825,14 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 }
 
-- (void)applicationDidEnterBackground:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationWillResignActive:(UIApplication *)application
+{
+	[self handleWillResignActive];
+}
+#endif
+
+- (void)handleDidEnterBackground
 {
 	/*
 	 Use this method to release shared resources, save user data, invalidate
@@ -1853,7 +1875,14 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}];
 }
 
-- (void)applicationWillEnterForeground:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationDidEnterBackground:(UIApplication *)application
+{
+	[self handleDidEnterBackground];
+}
+#endif
+
+- (void)handleWillEnterForeground
 {
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
@@ -1873,8 +1902,15 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}];
 }
 
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationWillEnterForeground:(UIApplication *)application
+{
+	[self handleWillEnterForeground];
+}
+#endif
+
 extern double GCStartTime;
-- (void)applicationDidBecomeActive:(UIApplication *)application
+- (void)handleDidBecomeActive
 {
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation")))
@@ -1934,6 +1970,13 @@ extern double GCStartTime;
 		}
     }
 }
+
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationDidBecomeActive:(UIApplication *)application
+{
+	[self handleDidBecomeActive];
+}
+#endif
 
 - (void)applicationWillTerminate:(UIApplication *)application
 {

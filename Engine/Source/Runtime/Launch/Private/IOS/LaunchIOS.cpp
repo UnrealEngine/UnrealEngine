@@ -8,6 +8,7 @@
 #include "LaunchEngineLoop.h"
 #include "IMessagingModule.h"
 #include "IOS/IOSAppDelegate.h"
+#include "IOS/IOSApplication.h"
 #include "IOS/IOSView.h"
 #include "IOS/IOSCommandLineHelper.h"
 #include "GameLaunchDaemonMessageHandler.h"
@@ -372,6 +373,35 @@ static void MainThreadInit()
 	// Size the view appropriately for any potentially dynamically attached displays,
 	// prior to creating any framebuffers
 	CGRect MainFrame = [[UIScreen mainScreen] bounds];
+
+#if UE_IOS_SCENE_LIFECYCLE && !PLATFORM_TVOS
+	// In scene-based apps, +[UIScreen mainScreen].bounds is unreliable - it can keep
+	// reporting portrait dimensions even when the scene is landscape. The scene's own
+	// coordinateSpace.bounds is documented to always reflect the current orientation, so
+	// query it directly. 
+	if (UIWindowScene* WindowScene = AppDelegate.Window.windowScene)
+	{
+		AppDelegate.InterfaceOrientation = [WindowScene interfaceOrientation];
+		AppDelegate.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(AppDelegate.InterfaceOrientation);
+
+		const CGRect SceneBounds = WindowScene.coordinateSpace.bounds;
+		if (SceneBounds.size.width > 0 && SceneBounds.size.height > 0)
+		{
+			MainFrame = SceneBounds;
+		}
+	}
+	
+	// Seed FIOSApplication::CachedOrientation so the upcoming RebuildDisplayMetrics call
+	// in FAppEntry::PlatformInit (which runs before the post-init didRotate: dispatch on
+	// the main queue) doesn't transpose GetScreenRect into portrait. Without this, the
+	// system resolution change request is fired at portrait dims, the MetalViewport is
+	// created portrait, and the Metal drawable is locked to portrait until the user
+	// triggers an orientation change.
+	if (AppDelegate.InterfaceOrientation != UIInterfaceOrientationUnknown)
+	{
+		FIOSApplication::CachedOrientation = AppDelegate.InterfaceOrientation;
+	}
+#endif
 #endif
 
 	// @todo: use code similar for presizing for secondary screens

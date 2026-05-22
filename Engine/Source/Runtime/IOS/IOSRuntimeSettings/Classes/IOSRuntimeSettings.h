@@ -310,6 +310,12 @@ public:
     // Whether or not to enable iOS 16 dynamic linker bug workaround (bug fixed in iOS 17+, not necesssary if targetting 17.0 or higher Minimum iOS Version)
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iOS 16 Dynamic Linker Bug Workaround (Experimental)"))
     bool bEnableIOS16DynLinkerBugWAR;
+
+    // Adopt the UIScene-based lifecycle as required by Apple.
+    // When true, the engine routes per-scene lifecycle through UIWindowSceneDelegate and Info.plist
+    // declares UIApplicationSceneManifest. Compile-time only - rebuild is required after changing.
+    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Use UIScene-based lifecycle (requires rebuild)"))
+    bool bUseSceneBasedLifecycle = false;
     
     /** Set the maximum frame rate to save on power consumption */
     UPROPERTY(GlobalConfig, EditAnywhere, Category = PowerUsage, meta = (ConfigHierarchyEditable))
