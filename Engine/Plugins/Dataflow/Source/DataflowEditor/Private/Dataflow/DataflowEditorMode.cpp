@@ -68,6 +68,42 @@ namespace UE::Dataflow::Private
 		TEXT("Enable Dataflow Editor tools while Play In Editor is running [def:true]"));
 }
 
+namespace UE::Dataflow
+{
+	void RegisterModeForToolManager(FToolBuilderModeMap& InOutMap, UDataflowEditorMode* InMode)
+	{
+		// Drop entries whose tool manager or mode have been GC'd to keep the map bounded
+		// across editor open/close cycles.
+		for (auto It = InOutMap.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid() || !It.Value().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		if (InMode)
+		{
+			if (const UEditorInteractiveToolsContext* ToolsContext = InMode->GetInteractiveToolsContext())
+			{
+				if (UInteractiveToolManager* ToolManager = ToolsContext->ToolManager)
+				{
+					InOutMap.Add(ToolManager, InMode);
+				}
+			}
+		}
+	}
+
+	UDataflowEditorMode* FindModeForToolManager(const FToolBuilderModeMap& InMap, const UInteractiveToolManager* ToolManager)
+	{
+		if (const TWeakObjectPtr<UDataflowEditorMode>* Found = InMap.Find(ToolManager))
+		{
+			return Found->Get();
+		}
+		return nullptr;
+	}
+}
+
 UDataflowEditorMode::UDataflowEditorMode()
 {
 	Info = FEditorModeInfo(

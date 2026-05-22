@@ -30,6 +30,7 @@ class UDataflowContextObject;
 struct FDataflowVertexAttributeEditableNode;
 struct FDataflowVertexAttributeProviderNode;
 class UDataflowEditorMode;
+class UInteractiveToolManager;
 
 namespace UE::DataflowEditorVertexAttributePaintTool::CVars
 {
@@ -47,14 +48,17 @@ class UDataflowEditorVertexAttributePaintToolBuilder : public UMeshSurfacePointM
 	GENERATED_BODY()
 public:
 	void SetFallbackToolBuilder(UMeshSurfacePointMeshEditingToolBuilder* InFallbackToolBuilder) { FallbackToolBuilder = InFallbackToolBuilder; }
-	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
+	UE_API void SetEditorMode(UDataflowEditorMode* InMode);
 
 private:
 	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
-	UDataflowEditorMode* Mode = nullptr;
+
+	// Per-editor mode lookup keyed by the editor's tool manager. This builder is held by the process-wide FDataflowToolRegistry singleton, 
+	// so a single Mode pointer would alias across simultaneously-open Dataflow editors; the map keeps each editor's mode separate.
+	TMap<TWeakObjectPtr<const UInteractiveToolManager>, TWeakObjectPtr<UDataflowEditorMode>> ModeForToolManager;
 
 	UPROPERTY()
 	TObjectPtr<UMeshSurfacePointMeshEditingToolBuilder> FallbackToolBuilder = nullptr;
