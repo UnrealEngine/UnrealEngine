@@ -2282,6 +2282,7 @@ namespace uba
 
 			auto& remoteProcess = *(RemoteProcess*)h.m_process;
 			auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+			remoteProcess.m_writtenFiles.clear();
 
 			Timer writeFilesTimer; // TODO: This should be added somewhere
 		
@@ -2752,7 +2753,10 @@ namespace uba
 			return true;
 
 		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
-		m_receivedFiles.erase(findIt);
+		auto eraseIt = m_receivedFiles.find(fileNameKey); // Recheck, can't reuse iterator
+		if (eraseIt == m_receivedFiles.end())
+			return true; // somebody else already erased it
+		m_receivedFiles.erase(eraseIt);
 		lock2.Leave();
 
 		m_storage.DropCasFile(casKey, true, filePath.data, true);
@@ -2777,7 +2781,10 @@ namespace uba
 			return res;
 
 		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
-		m_receivedFiles.erase(findIt);
+		auto eraseIt = m_receivedFiles.find(fileNameKey); // Recheck, can't reuse iterator
+		if (eraseIt == m_receivedFiles.end())
+			return res; // somebody else already erased it
+		m_receivedFiles.erase(eraseIt);
 		lock2.Leave();
 
 		m_storage.DropCasFile(casKey, true, filePath.data, true);
