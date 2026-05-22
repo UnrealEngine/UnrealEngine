@@ -154,6 +154,9 @@ private:
 
 	float TimeUntilScrollUpdate = 0.f;
 
+	/** UE-380247: was the last cursor input a gamepad stick? */
+	bool bLastCursorInputWasGamepad = false;
+
 	bool bShowVirtualPointer = false;
 	bool bLastBroadcastVirtualPointerEnabled = false;
 	bool bDidEnableSoftwareCursorWidgets = false;

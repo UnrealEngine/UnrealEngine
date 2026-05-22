@@ -189,8 +189,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 	// Refreshing visibility per tick to address multiplayer p2 cursor visibility getting stuck
 	RefreshCursorVisibility();
 
+	// UE-380247: enter when gamepad drove the cursor (ActiveInputMethod thrashes under VP).
+	const bool bVPGamepadDriven = IsVirtualPointerEnabled() && bLastCursorInputWasGamepad;
 	// Don't bother trying to do anything while the game viewport has capture
-	if ((IsUsingGamepad() || IsUsingVirtualPointer()) && IsGameViewportInFocusPathWithoutCapture())
+	if ((IsUsingGamepad() || IsUsingVirtualPointer() || bVPGamepadDriven) && IsGameViewportInFocusPathWithoutCapture())
 	{
 		// The game viewport can't have been focused without a user, so we're quite safe to assume/enforce validity of the user here
 		const TSharedRef<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()).ToSharedRef();
@@ -204,7 +206,8 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 			return;
 		}
 #endif
-		if (bIsAnalogMovementEnabled || IsUsingVirtualPointer())
+		// UE-380247: clamp cursor to viewport only when gamepad drove it.
+		if (bIsAnalogMovementEnabled || (IsUsingVirtualPointer() && bLastCursorInputWasGamepad))
 		{
 			LastCursorTarget.Reset();
 			const FVector2D NewPosition = CalculateTickedCursorPosition(DeltaTime, SlateApp, SlateUser);
@@ -498,6 +501,12 @@ bool FCommonAnalogCursor::CanReleaseMouseCapture() const
 
 bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
+	// UE-380247: gamepad now drives the cursor (zero values don't flip back - sticky between strokes).
+	if (InAnalogInputEvent.GetKey().IsGamepadKey() && !FMath::IsNearlyZero(InAnalogInputEvent.GetAnalogValue()))
+	{
+		bLastCursorInputWasGamepad = true;
+	}
+
 	if (IsRelevantInput(InAnalogInputEvent))
 	{
 		bool bParentHandled = FAnalogCursor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
@@ -506,7 +515,7 @@ bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, co
 			return bParentHandled;
 		}
 	}
-	
+
 	return false;
 }
 
@@ -524,6 +533,12 @@ bool FCommonAnalogCursor::HandleMouseMoveEvent(FSlateApplication& SlateApp, cons
 		}
 	}
 #endif // WITH_EDITOR
+
+	// UE-380247: real mouse motion hands cursor control back to the mouse, releasing the gamepad clamp.
+	if (!MouseEvent.GetCursorDelta().IsNearlyZero())
+	{
+		bLastCursorInputWasGamepad = false;
+	}
 
 	return FAnalogCursor::HandleMouseMoveEvent(SlateApp, MouseEvent);
 }
