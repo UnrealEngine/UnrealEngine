@@ -3675,6 +3675,100 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-inv
 	CHECK(FinalIdx > SecondIdx);
 }
 
+// Regression for UE-380078: a handler that invokes `OnComplete` twice on the same stack while the
+// first response is still mid-`Writing` (partial socket drain) used to assert
+// `check(AwaitingProcessing == State)` in `FHttpConnection::CompleteRead`. The second response is
+// now captured into the connection's single-slot pending response and drained by `CompleteWrite`
+// once the in-flight write finishes; both frames reach the wire.
+//
+// To hold the connection in `Writing` deterministically without relying on OS-specific TCP buffer
+// behaviour, the first response is given a valid but empty `StreamingBodyQueue`. `WriteStream`
+// defers header serialization (`bStreamingHeadersPending`) and returns `Continue`, so the
+// connection sits in `Writing` from the moment `BeginWrite` runs synchronously inside the first
+// `OnComplete`.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronous OnComplete that arrives while a previous response is mid-Writing", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	// Captured outside the handler so the test body can unblock the first response after the
+	// reentry has happened (enqueue a chunk + signal completion).
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> FirstStreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> FirstStreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	std::atomic<bool> bFirstOnCompleteReturned = false;
+	std::atomic<bool> bSecondOnCompleteReturned = false;
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_reentry_during_write")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda(
+			[&bFirstOnCompleteReturned, &bSecondOnCompleteReturned, FirstStreamingBodyQueue, FirstStreamingBodyComplete]
+			(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+			{
+				// Stage 1: open the SSE stream with an empty `StreamingBodyQueue`. `WriteStream` sees
+				// `bStreamingHeadersPending` and an empty queue, so it returns `Continue` without
+				// touching the socket - the connection sits in `Writing` waiting for chunks.
+				TUniquePtr<FHttpServerResponse> First = MakeUnique<FHttpServerResponse>();
+				First->Code = EHttpServerResponseCodes::Ok;
+				First->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				First->Headers.Add(TEXT("Content-Type"), { TEXT("text/event-stream") });
+				First->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+				First->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+				First->StreamingBodyQueue = FirstStreamingBodyQueue;
+				First->StreamingBodyComplete = FirstStreamingBodyComplete;
+				OnComplete(MoveTemp(First));
+				bFirstOnCompleteReturned = true;
+
+				// Stage 2: emit on the same call stack. The connection is held in `Writing` by the
+				// empty-queue stall on the first response, so this exercises the pending-slot
+				// capture and `CompleteWrite` drain.
+				TUniquePtr<FHttpServerResponse> Second = MakeUnique<FHttpServerResponse>();
+				Second->Code = EHttpServerResponseCodes::Ok;
+				Second->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				Second->Flags = EHttpServerResponseFlags::MultipleWriteStream
+					| EHttpServerResponseFlags::HasAdditionalWrites
+					| EHttpServerResponseFlags::SkipHeaderWrite;
+				const FString Chunk = TEXT("data: tool-result\n\n");
+				FTCHARToUTF8 Utf8(*Chunk);
+				Second->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+				OnComplete(MoveTemp(Second));
+				bSecondOnCompleteReturned = true;
+
+				return true;
+			}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_reentry_during_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	// Tick until the handler has invoked OnComplete twice on the same stack.
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return bSecondOnCompleteReturned.load(); });
+	REQUIRE(bSecondOnCompleteReturned.load());
+	CHECK(bFirstOnCompleteReturned.load());
+
+	// Unblock the first response: enqueue a marker chunk and signal end-of-stream. With the fix
+	// in place the queued second response then drains naturally through `CompleteWrite`.
+	const FString FirstChunkText = TEXT("data: first-frame\n\n");
+	FTCHARToUTF8 FirstUtf8(*FirstChunkText);
+	TArray<uint8> FirstChunkBytes;
+	FirstChunkBytes.Append(reinterpret_cast<const uint8*>(FirstUtf8.Get()), FirstUtf8.Length());
+	FirstStreamingBodyQueue->Enqueue(MoveTemp(FirstChunkBytes));
+	FirstStreamingBodyComplete->Store(true);
+
+	// Both frames must reach the wire. A regression that silently drops the pending response would
+	// deliver only the first frame and this poll would time out.
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("data: first-frame")) && Output.Contains(TEXT("data: tool-result"));
+	});
+	CHECK(Output.Contains(TEXT("data: first-frame")));
+	CHECK(Output.Contains(TEXT("data: tool-result")));
+}
+
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Accessing request initial information without issue while request is running", HTTP_TAG)
