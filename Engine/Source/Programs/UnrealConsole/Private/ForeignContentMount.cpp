@@ -125,13 +125,8 @@ namespace UE::ForeignContent
 
 		if (!GRemappedEngineContent.IsEmpty())
 		{
+			// Subsequent remap — unregister our previous (Removable) mount.
 			FPackageName::UnRegisterMountPoint(TEXT("/Engine/"), GRemappedEngineContent);
-		}
-		else
-		{
-			// First remap of this process — also unregister the default mount
-			// pointing at our own empty Engine/Content so /Engine/ is single-mounted.
-			FPackageName::UnRegisterMountPoint(TEXT("/Engine/"), FPaths::EngineContentDir());
 		}
 		UE_LOGF(LogForeignContentMount, Display, "Remapping /Engine/ to %ls", *DesiredAbs);
 		// Register and cache the same string. FPackageName normalizes inputs

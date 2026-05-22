@@ -55,7 +55,7 @@ public class UnrealConsoleTarget : TargetRules
 		// WinPixEventRuntime.dll isn't shipped with the export. -nullrhi anyway.
 		WindowsPlatform.bPixProfilingEnabled = false;
 
-		OptedInModulePlatforms = new UnrealTargetPlatform[] { HostPlatform };
+		OptedInModulePlatforms = new UnrealTargetPlatform[] { Target.Platform };
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
 		GlobalDefinitions.Add("UE_WITH_TURNKEY_SUPPORT=0");

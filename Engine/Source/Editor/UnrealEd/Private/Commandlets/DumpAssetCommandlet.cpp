@@ -36,7 +36,15 @@ namespace UE::DumpAsset
 			OutLongPackageName = AsPackageName;
 			return true;
 		}
-		return FPackageName::TryConvertFilenameToLongPackageName(Input, OutLongPackageName);
+		// Validate TryConvertFilenameToLongPackageName returned a valid package name - a unix style file path
+		// would return true when no mount matches
+		if (FPackageName::TryConvertFilenameToLongPackageName(Input, OutLongPackageName)
+			&& FPackageName::IsValidLongPackageName(OutLongPackageName))
+		{
+			return true;
+		}
+		OutLongPackageName.Empty();
+		return false;
 	}
 
 	// Crack the asset's own import table and pre-load every /Script/<Module> it directly references. Needed 

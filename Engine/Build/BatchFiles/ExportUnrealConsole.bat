@@ -10,6 +10,13 @@ rem ##     %1 is the output directory path
 rem ##     %2 (optional) is the path to UnrealConsole.exe; defaults to Engine/Binaries/Win64/UnrealConsole.exe
 rem ##     -force (optional, any position) deletes the output directory even if the marker file check fails
 
+rem Capture the script directory BEFORE any `shift` runs. `shift` in
+rem ParseArgs below shifts all positional parameters INCLUDING %0 — so by
+rem the time we'd want %~dp0, %0 has been overwritten with whatever was %1.
+rem Without this guard, `ExportUnrealConsole.bat C:\foo` ends up with
+rem %0 == "C:\foo" and %~dp0 == "C:\", and ENGINEROOT becomes "C:\".
+set "SCRIPT_DIR=%~dp0"
+
 set "FORCE=0"
 set "POS1="
 set "POS2="
@@ -39,7 +46,7 @@ if not defined POS1 (
 )
 
 for %%F in ("%POS1%") do set "OUTDIR=%%~fF"
-for %%F in ("%~dp0..\..")  do set "ENGINEROOT=%%~fF"
+for %%F in ("%SCRIPT_DIR%..\..") do set "ENGINEROOT=%%~fF"
 
 if not defined POS2 (
     set "UNREALCONSOLE_EXE=%ENGINEROOT%\Binaries\Win64\UnrealConsole.exe"

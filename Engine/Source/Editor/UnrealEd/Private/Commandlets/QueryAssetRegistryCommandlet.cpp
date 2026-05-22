@@ -29,7 +29,15 @@ namespace UE::QueryAssetRegistry
 			OutLongPackageName = AsPackageName;
 			return true;
 		}
-		return FPackageName::TryConvertFilenameToLongPackageName(Input, OutLongPackageName);
+		// Validate TryConvertFilenameToLongPackageName returned a valid package name - a unix style file path
+		// would return true when no mount matches
+		if (FPackageName::TryConvertFilenameToLongPackageName(Input, OutLongPackageName)
+			&& FPackageName::IsValidLongPackageName(OutLongPackageName))
+		{
+			return true;
+		}
+		OutLongPackageName.Empty();
+		return false;
 	}
 
 	static void WriteDependencyList(TSharedRef<TJsonWriter<>>& Writer, const TCHAR* FieldName,

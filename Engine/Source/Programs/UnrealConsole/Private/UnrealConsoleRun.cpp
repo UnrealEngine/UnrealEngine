@@ -190,6 +190,24 @@ int FUnrealConsole::Run()
 
 int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FString>* OutCapturedDiagnostics)
 {
+	// capture logs and errors from the commandlet run so we can send them back over the wire in daemon mode
+	TUniquePtr<FDaemonOutputCapture> Capture;
+	if (OutCapturedDiagnostics)
+	{
+		Capture = MakeUnique<FDaemonOutputCapture>(*OutCapturedDiagnostics);
+		GLog->AddOutputDevice(Capture.Get());
+
+		// clean any startup messages, and messages from a previous commandlet in daemonm mode
+		OutCapturedDiagnostics->Empty();
+	}
+	ON_SCOPE_EXIT
+	{
+		if (Capture)
+		{
+			GLog->RemoveOutputDevice(Capture.Get());
+		}
+	};
+
 	FString CommandletName;
 	if (!FParse::Value(*CmdLine, TEXT("-run="), CommandletName))
 	{
@@ -232,28 +250,8 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 	// another engine install), remap /Engine/ to point at that tree before the
 	// commandlet runs. Startup's MaybeRemapEngineMountPoint covered the
 	// -enginedir= / -projectdir= cases; this per-call pass is the escape hatch
-	// for any commandlet that accepts raw filesystem inputs. Idempotent —
-	// re-registering to the same target is a no-op.
+	// for any commandlet that accepts raw filesystem inputs. 
 	UE::ForeignContent::MaybeRemapEngineMountPoint(CmdLine);
-
-	TUniquePtr<FDaemonOutputCapture> Capture;
-	if (OutCapturedDiagnostics)
-	{
-		Capture = MakeUnique<FDaemonOutputCapture>(*OutCapturedDiagnostics);
-		GLog->AddOutputDevice(Capture.Get());
-	}
-	// Deregister from GLog before the TUniquePtr below destroys Capture.
-	// Declaring this AFTER `Capture` puts it earlier in the stack-unwind
-	// order, so on any exit path (return, throw, fatal-exit unwind) GLog
-	// loses the pointer before the object is freed — no dangling output
-	// device, no use-after-free on the next log line.
-	ON_SCOPE_EXIT
-	{
-		if (Capture)
-		{
-			GLog->RemoveOutputDevice(Capture.Get());
-		}
-	};
 
 	return Commandlet->Main(CmdLine);
 }
