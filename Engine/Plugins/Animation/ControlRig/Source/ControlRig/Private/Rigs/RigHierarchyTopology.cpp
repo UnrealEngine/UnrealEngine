@@ -4,6 +4,7 @@
 #include "Rigs/RigHierarchyStorage.h"
 #include "Rigs/RigHierarchy.h"
 #include "Units/RigUnitContext.h"
+#include "AutoRTFM.h"
 
 FRigHierarchyTopology::FRigHierarchyTopology()
 {
@@ -94,8 +95,11 @@ void FRigHierarchyTopology::CopyFrom(URigHierarchy* InOwner, const URigHierarchy
 	// Do not copy InOther's lazy cache: InOther may be held by other readers mid-recompute,
 	// so a (hash, version) pair sampled here can be inconsistent across threads. Leave the
 	// destination's cache empty and let the next GetTopologyHash() recompute lazily.
-	CachedContentHash.store(0);
-	CachedAtTopologyVersion.store(INDEX_NONE);
+	UE_AUTORTFM_OPEN
+	{
+		CachedContentHash.store(0);
+		CachedAtTopologyVersion.store(INDEX_NONE);
+	};
 	KeyCollectionCache = InOther.KeyCollectionCache;
 	NextSpawnIndex = InOther.NextSpawnIndex;
 
@@ -843,8 +847,12 @@ void FRigHierarchyTopology::ResetStateImpl(bool bFreeMemory)
 
 	TopologyVersion.ResetVersion();
 	StorageLayoutVersion.ResetVersion();
-	CachedContentHash.store(0);
-	CachedAtTopologyVersion.store(INDEX_NONE);
+
+	UE_AUTORTFM_OPEN
+	{
+		CachedContentHash.store(0);
+		CachedAtTopologyVersion.store(INDEX_NONE);
+	};
 	NextSpawnIndex = 0;
 
 	ElementsInfo.Reset();

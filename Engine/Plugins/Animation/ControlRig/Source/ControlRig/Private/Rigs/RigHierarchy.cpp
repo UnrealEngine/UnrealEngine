@@ -124,7 +124,7 @@ const FLazyName URigHierarchy::DefaultParentKeyLabel = TEXT("Parent");
 const FLazyName URigHierarchy::WorldSpaceKeyLabel = TEXT("World");
 
 URigHierarchy::URigHierarchy()
-: RigHierarchyTopology(MakeShared<FRigHierarchyTopology>())
+: RigHierarchyTopology(MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>())
 , bEnableDirtyPropagation(true)
 , bRecordCurveChanges(true)
 , TransformStackIndex(0)
@@ -917,7 +917,7 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 		RigHierarchyStorage.Empty();
 		RigHierarchyStorage.Initialize(InElementsInfo);
 
-		RigHierarchyTopology = MakeShared<FRigHierarchyTopology>();
+		RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 		COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
 		RigHierarchyTopology->Initialize(InElementsInfo);
 	}
@@ -940,7 +940,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 		{
 			if (bRecreateEmptyTopology)
 			{
-				RigHierarchyTopology = MakeShared<FRigHierarchyTopology>();
+				RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 				COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
 			}
 			// else: leave the shared topology alone; caller is about to drop our reference (Empty()/BeginDestroy path).
@@ -4887,7 +4887,7 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 		{
 			// COW privatization: must always produce a new allocation even when content-equal --
 			// IsEqualTo trivially returns true for self, but the goal is to become IsUnique().
-			TSharedPtr<FRigHierarchyTopology> NewTopology = MakeShared<FRigHierarchyTopology>();
+			TSharedPtr<FRigHierarchyTopology, RigHierarchyTopologySPMode> NewTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 			NewTopology->CopyFrom(this, InHierarchy, InHierarchy->GetRigHierarchyTopology());
 			FRigHierarchyTopology* const OldTopo = RigHierarchyTopology.Get();
 			// Capture refcount BEFORE we let go of OldTopo. After the reassignment, our reference

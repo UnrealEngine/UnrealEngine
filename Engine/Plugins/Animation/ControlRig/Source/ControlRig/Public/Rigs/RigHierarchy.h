@@ -5558,7 +5558,20 @@ private:
 		return GetRigHierarchyTopology().GetComponentIndexLookup();
 	}
 
-	mutable TSharedPtr<FRigHierarchyTopology, ESPMode::ThreadSafe> RigHierarchyTopology;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// The shared pointer RigHierarchyTopology in URigHierarchy can be set from within AutoRTFM transactions. Thread-safe
+	// shared pointers set from within a transaction will only have their ref counter decremented when the transaction is
+	// committed, which can result in unexpected behavior and surface as check() failures inside URigHierarhcy.
+	//
+	// For now, RigHierarchyTopology is marked as not thread safe so that the ref counter is decremented immediately
+	// when updated in a transaction. This does mean the pointer is no longer thread safe and could result
+	// in race conditions when URigHierarchy::CopyHierarchy() is called from different threads.
+	static constexpr ESPMode RigHierarchyTopologySPMode = ESPMode::NotThreadSafe;
+#else
+	static constexpr ESPMode RigHierarchyTopologySPMode = ESPMode::ThreadSafe;
+#endif
+
+	mutable TSharedPtr<FRigHierarchyTopology, RigHierarchyTopologySPMode> RigHierarchyTopology;
 
 	mutable FRigHierarchyStorage RigHierarchyStorage;
 

@@ -9,6 +9,7 @@
 
 #include "Rigs/RigHierarchyMemory.h"
 #include "Rigs/RigReusableElementStorage.h"
+#include "AutoRTFM.h"
 #include <atomic>
 
 struct FRigHierarchySerializationSettings;
@@ -66,8 +67,12 @@ public:
 		// recompute the same deterministic hash; the writes are idempotent so the race is benign.
 		if (CachedAtTopologyVersion.load() != CurrentVersion)
 		{
-			CachedContentHash.store(ComputeHash());
-			CachedAtTopologyVersion.store(CurrentVersion);
+			const uint32 NewHash = ComputeHash();
+			UE_AUTORTFM_OPEN
+			{
+				CachedContentHash.store(NewHash);
+				CachedAtTopologyVersion.store(CurrentVersion);
+			};
 		}
 		return CachedContentHash.load();
 	}
@@ -82,8 +87,11 @@ public:
 	void StampContentHashCache(uint32 InHash)
 	{
 		const int32 CurrentVersion = (int32)TopologyVersion.GetVersion();
-		CachedContentHash.store(InHash);
-		CachedAtTopologyVersion.store(CurrentVersion);
+		UE_AUTORTFM_OPEN
+		{
+			CachedContentHash.store(InHash);
+			CachedAtTopologyVersion.store(CurrentVersion);
+		};
 	}
 
 	uint32 GetTopologyVersion() const
