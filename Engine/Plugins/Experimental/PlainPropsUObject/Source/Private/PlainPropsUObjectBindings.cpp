@@ -4877,6 +4877,11 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 	GScratchRanges.Empty();
 }
 
+void SchemaBindAllTypes()
+{
+	SchemaBindAllTypes(EBindMode::Source, EBatchType::Linker);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FPlainPropsBindingCapture
