@@ -320,14 +320,21 @@ namespace SlateIM
 
 	/**
 	 * Begin the content for the next table cell. The column and row are tracked internally based on the number of columns.
-	 * 
-	 * @param bOutRowSelected (optional) If supplied, will return true if the row this cell belongs to is selected.
-	 * 
+	 *
+	 * @param bInOutSelected (optional) If supplied:
+	 *   - input: when the value differs from the row's actual selection state, drives Slate selection
+	 *     via SetItemSelection(..., ESelectInfo::Direct). Allows code to programmatically select/deselect rows.
+	 *   - output: after the call, contains the row's actual selection state (in SelectionMode::None, always false).
+	 *   Pass nullptr to skip all selection handling (no cost).
+	 * @param bOutPressed (optional) If supplied, receives true on the frame the row was clicked by the user (mouse).
+	 *   Fires even when the row was already selected (re-click). Programmatic selection via bInOutSelected does NOT
+	 *   trigger pressed.
+	 *
 	 * @return Whether the contents of this table cell are visible. When false, the content can be skipped to save cycles.
 	 *
 	 * @note There is no "End" function counterpart to this call. This function supports the various slot functions (Padding, HAlign, VAlign, Min/Max Width/Height, etc).
 	 */
-	SLATEIM_API bool NextTableCell(bool* bOutRowSelected = nullptr);
+	SLATEIM_API bool NextTableCell(bool* bInOutSelected = nullptr, bool* bOutPressed = nullptr);
 
 	/**
 	 * Begin adding content as a child to the current table row. NextTableCell() must still be called after this function.

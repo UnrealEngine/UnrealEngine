@@ -195,6 +195,8 @@ public:
 	void BeginTableUpdates();
 	void EndTableUpdates();
 
+	bool IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const;
+
 	void BeginTableContent();
 
 	void UpdateColumns();
@@ -225,6 +227,7 @@ private:
 	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
 
 	void HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded);
+	void HandleOnSelectionChanged(TSharedPtr<FSlateIMTableRow> InItem, ESelectInfo::Type SelectInfo);
 
 	// Because the row source is now in a different object which can change, use this intermediary object 
 	// to avoid issues updating the source.
@@ -257,6 +260,11 @@ private:
 	const FTableRowStyle* RowStyle = nullptr;
 	int32 ColumnCount = 0;
 	int32 RowCount = 0;
+
+	// Row clicked since the previous BeginTableUpdates (event arrival buffer).
+	TWeakPtr<FSlateIMTableRow> PendingPressedRow;
+	// Row that is "pressed" for the current frame's NextTableCell reads. Promoted from PendingPressedRow at frame start.
+	TWeakPtr<FSlateIMTableRow> PressedRowThisFrame;
 
 	mutable int32 CachedNumLiveWidgets = 0;
 

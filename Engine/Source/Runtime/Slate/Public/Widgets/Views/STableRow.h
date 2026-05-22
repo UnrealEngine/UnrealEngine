@@ -1371,6 +1371,7 @@ protected:
 			.OnDragEnter(InArgs._OnDragEnter)
 			.OnDragLeave(InArgs._OnDragLeave)
 			.OnDrop(InArgs._OnDrop)
+			.SignalSelectionMode(InArgs._SignalSelectionMode)
 			.Content()
 			[
 				SAssignNew( Box, SHorizontalBox )

@@ -316,7 +316,11 @@ void SImTableRow::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 void SImTableRow::Construct(const FSuperRowType::FArguments& InArgs, const TSharedRef<SImTableView>& InOwnerTableView, const TSharedRef<FSlateIMTableRow>& InTableRow)
 {
 	TableRow = InTableRow;
-	SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>::Construct(InArgs, InOwnerTableView);
+
+	FArguments Args = InArgs;
+	Args._SignalSelectionMode = ETableRowSignalSelectionMode::Instantaneous;
+
+	SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>::Construct(Args, InOwnerTableView);
 }
 
 TSharedRef<SWidget> SImTableRow::GenerateWidgetForColumn(const FName& ColumnName)
@@ -461,6 +465,7 @@ void SImTableView::Construct(const FArguments& InArgs)
 		.OnGenerateRow(this, &SImTableView::GenerateRow)
 		.OnGetChildren(this, &SImTableView::GatherChildren)
 		.OnExpansionChanged(this, &SImTableView::HandleOnExpansionChanged)
+		.OnSelectionChanged(this, &SImTableView::HandleOnSelectionChanged)
 	);
 
 	SetRootItemsSource(MakeUnique<FRowSource>(*this));
@@ -583,6 +588,15 @@ void SImTableView::BeginTableUpdates()
 {
 	ColumnCount = 0;
 	RowCount = 0;
+
+	// Promote any click received since the last frame so NextTableCell can read it consistently this frame.
+	PressedRowThisFrame = PendingPressedRow;
+	PendingPressedRow.Reset();
+}
+
+bool SImTableView::IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const
+{
+	return PressedRowThisFrame.Pin() == Row;
 }
 
 void SImTableView::EndTableUpdates()
@@ -739,6 +753,14 @@ void SImTableView::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem,
 		{
 			StaticCastSharedPtr<FSlateIMTableRow>(Parent)->SetSavedExpansionState(InItem->GetRowId(), bInExpanded);
 		}
+	}
+}
+
+void SImTableView::HandleOnSelectionChanged(TSharedPtr<FSlateIMTableRow> InItem, ESelectInfo::Type SelectInfo)
+{
+	if (SelectInfo != ESelectInfo::Direct)
+	{
+		PendingPressedRow = InItem;
 	}
 }
 

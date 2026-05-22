@@ -641,14 +641,17 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::InitialTableColumnWidth(80.f);
 			SlateIM::Maximize();
 			SlateIM::HAlign(HAlign_Center);
+			SlateIM::AddTableColumn(TEXT("Selected"), {.Label = TEXT("Selected")}); 
 			SlateIM::AddTableColumn(TEXT("Button"), {.Label = TEXT("Button")});
 			SlateIM::EndTableHeader();
 			SlateIM::BeginTableBody();
+
 			for (int32 i = 0; i < NumTableItems; ++i)
 			{
-				bool bIsSelected = false;
+				bool bIsSelected = TableExampleSelectedItem == i;
+				bool bRowPressed = false;
 
-				if (SlateIM::NextTableCell(&bIsSelected))
+				if (SlateIM::NextTableCell(&bIsSelected, &bRowPressed))
 				{
 					SlateIM::Padding(FMargin(5, 0));
 					SlateIM::Fill();
@@ -664,6 +667,21 @@ void FSlateIMTestWidget::DrawTables()
 					}
 				}
 
+				if (bRowPressed)
+				{
+					TableExampleSelectedItem = bIsSelected ? i : INDEX_NONE;
+					UE_LOGF(LogSlateIM, Log, "Table row %d pressed (selected=%s)", i + 1, bIsSelected ? "yes" : "no");
+				}
+
+				if (SlateIM::NextTableCell())
+				{
+					if (SlateIM::CheckBox(bIsSelected))
+					{
+						TableExampleSelectedItem = bIsSelected ? i : INDEX_NONE;
+						UE_LOGF(LogSlateIM, Log, "Checkbox %d clicked (selected=%s)", i + 1, bIsSelected ? "yes" : "no");
+					}
+				}
+
 				if (SlateIM::NextTableCell())
 				{
 					SlateIM::Padding(FMargin(0));
@@ -676,6 +694,49 @@ void FSlateIMTestWidget::DrawTables()
 			}
 			SlateIM::EndTableBody();
 			SlateIM::EndTable();
+
+			SlateIM::BeginTable({ .SelectionMode = ESelectionMode::Multi });
+			SlateIM::AddTableColumn(TEXT("Item"), {.Label = TEXT("Button")});
+			SlateIM::AddTableColumn(TEXT("Selected"), {.Label = TEXT("Selected")}); 
+			for (int32 i = 0; i < NumTableItems; ++i)
+			{
+				bool bIsSelected = TableExampleSelectedItems.Contains(i);
+				bool bRowPressed = false;
+
+				if (SlateIM::NextTableCell(&bIsSelected, &bRowPressed))
+				{
+					SlateIM::Text(FString::Printf(TEXT("Item %d/%d"), i + 1, NumTableItems), {.Color = FColor::MakeRedToGreenColorFromScalar(static_cast<float>(i) / NumTableItems)});
+				}
+
+				if (bRowPressed)
+				{
+					if (bIsSelected)
+					{
+						TableExampleSelectedItems.Add(i);
+					}
+					else
+					{
+						TableExampleSelectedItems.Remove(i);
+					}
+				}
+
+				if (SlateIM::NextTableCell())
+				{
+					if (SlateIM::CheckBox(bIsSelected))
+					{
+						if (bIsSelected)
+						{
+							TableExampleSelectedItems.Add(i);
+						}
+						else
+						{
+							TableExampleSelectedItems.Remove(i);
+						}
+					}
+				}
+			}
+			SlateIM::EndTable();
+
 		}
 		SlateIM::EndHorizontalStack();
 		
