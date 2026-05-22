@@ -224,7 +224,7 @@ void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 		{
 			if (FModelContextProtocolServer* const Server = Module->GetServer())
 			{
-				Server->BroadcastToolsListChanged();
+				Server->ScheduleToolsListChangedBroadcast();
 			}
 		}
 	}

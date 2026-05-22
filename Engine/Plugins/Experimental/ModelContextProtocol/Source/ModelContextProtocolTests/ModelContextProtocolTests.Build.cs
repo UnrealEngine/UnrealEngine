@@ -26,5 +26,7 @@ public class ModelContextProtocolTests : ModuleRules
 				"HTTP",
 				"ModelContextProtocol"
 			});
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "ModelContextProtocol", "Private", "Tests"));
 	}
 }

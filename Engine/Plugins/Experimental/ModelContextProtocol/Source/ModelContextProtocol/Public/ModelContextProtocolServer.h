@@ -14,6 +14,11 @@ class IHttpRouter;
 class FJsonValue;
 class FJsonObject;
 
+namespace UE::ModelContextProtocol
+{
+	class FServerAccessor;
+}
+
 /**
  * MCP (Anthropic's Model Context Protocol) tool server. Serves MCP tools over HTTP per the https://modelcontextprotocol.io/ spec.
  * @see https://modelcontextprotocol.io
@@ -21,6 +26,9 @@ class FJsonObject;
  */
 class FModelContextProtocolServer
 {
+	// Expose this class to a test accessor object.
+	friend class UE::ModelContextProtocol::FServerAccessor;
+
 public:
 
 	FModelContextProtocolServer() = default;
@@ -45,12 +53,15 @@ public:
 	/** Returns the port the server is currently listening on, or 0 if not running. */
 	MODELCONTEXTPROTOCOL_API uint32 GetServerPort() const;
 
-	/** Sends notifications/tools/list_changed to all initialized sessions with active SSE streams. */
-	MODELCONTEXTPROTOCOL_API void BroadcastToolsListChanged();
+	/** Schedules a notifications/tools/list_changed broadcast to all initialized sessions with active SSE streams on the next Tick. */
+	MODELCONTEXTPROTOCOL_API void ScheduleToolsListChangedBroadcast();
 
 private:
 
 	void Tick(float DeltaTime);
+
+	/** Set by ScheduleToolsListChangedBroadcast; drained on the next Tick. */
+	bool bToolsListChangedBroadcastScheduled = false;
 
 	TArray<TSharedPtr<FModelContextProtocolSession>> Sessions;
 
