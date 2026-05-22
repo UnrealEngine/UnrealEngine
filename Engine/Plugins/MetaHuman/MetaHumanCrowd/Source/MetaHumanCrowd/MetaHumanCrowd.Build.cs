@@ -40,8 +40,6 @@ public class MetaHumanCrowd : ModuleRules
 			"PropertyBindingUtils",
 			"SmartObjectsModule",
 			"StateTreeModule",
-			"UAF",
-			"UAFMass"
 		});
 
 		// Private dependencies for the ISKM debug overlay, which is disabled in Shipping.

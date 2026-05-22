@@ -73,14 +73,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "UAF",
-			"Enabled": true
-		},
-		{
-			"Name": "UAFMass",
-			"Enabled": true
-		},
-		{
 			"Name": "SlateIM",
 			"Enabled": true,
 			"TargetConfigurationDenyList": [ "Shipping" ]
