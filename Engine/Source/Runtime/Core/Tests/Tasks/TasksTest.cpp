@@ -1015,6 +1015,10 @@ namespace UE { namespace TasksTests
 						{
 							AllWorkersBlocked.Notify();
 						}
+			
+						// Disable oversubscription since we expect all workers to be blocked
+						LowLevelTasks::Private::FOversubscriptionAllowedScope AllowOversubscription(false);
+
 						TRACE_CPUPROFILER_EVENT_SCOPE(BlockWorkers_Blocked);
 						ResumeEvent.Wait();
 					}
