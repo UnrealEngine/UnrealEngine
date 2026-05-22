@@ -1570,7 +1570,8 @@ void FMeshTerrainModeToolkit::ShutdownUI()
 		if (UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode);
 			ToolManager && ToolManager->HasActiveTool(EToolSide::Left))
 		{
-			ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Accept);
+			const EToolShutdownType ShutdownType = UE::GetIsEditorLoadingPackage() ? EToolShutdownType::Cancel : EToolShutdownType::Accept;
+			ToolManager->DeactivateTool(EToolSide::Left, ShutdownType);
 		}
 	}
 }
