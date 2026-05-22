@@ -538,7 +538,8 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const 
 		PCG::TUniqueScopeLock WriteLock(ValueLock, /*bShouldLock=*/!bLockless);
 		if (ExistingIndex == INDEX_NONE)
 		{
-			check(!bLockless);
+			// We should never allocate values if we are not already locked.
+			check(!bLockless || ValueLock.IsLocked());
 			StartWriteIndex = AllocateValues_Unsafe(Count);
 		}
 		else if (ExistingIndex != ExistingIndexForDefaultValue)
@@ -702,33 +703,45 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(PCG::
 	TArray<PCGMetadataValueKey>& FoundKeys = (bHasDuplicateValues ? FoundUniqueValueKeys : FoundValueKeys);
 
 	// Implementation note: when we don't have any duplicate values, the previously-set values in FoundValueKeys will be wiped out - this is intended
-	const bool bAtLeastOneValueNotFound = !FindValues(FoundKeys, InUniqueValues, Count);
+	int32 ValueKeySet = 0;
+	bool bAtLeastOneValueNotFound = !FindValues(FoundKeys, InUniqueValues, Count, &ValueKeySet);
 
 	if (bAtLeastOneValueNotFound)
 	{
-		// If there is at least one value not found, go through all the found keys (from the original unique values)
-		// and keep the indices of all the original values that need to be added.
-		FInValuesSubset ValueSubset{};
-		ValueSubset.InValues = &InUniqueValues;
-		ValueSubset.Indices.Reserve(Count);
+		// When we validated that we have values to add, we still have to go through again on the partial result because we can have race conditions
+		// where 2 threads go through FindValues at the same time and both tries to add the values, breaking the assumption that value
+		// keys are unique.
+		PCG::TUniqueScopeLock Lock(ValueLock);
 
-		for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
+		// Call the ArrayView version since the Array version would reset the array.
+		bAtLeastOneValueNotFound = !FindValues(MakeArrayView(FoundKeys), InUniqueValues, Count, &ValueKeySet, /*bShouldLock=*/false);
+
+		if (bAtLeastOneValueNotFound)
 		{
-			if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
+			// If there is at least one value not found, go through all the found keys (from the original unique values)
+			// and keep the indices of all the original values that need to be added.
+			FInValuesSubset ValueSubset{};
+			ValueSubset.InValues = &InUniqueValues;
+			ValueSubset.Indices.Reserve(Count);
+
+			for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
 			{
-				ValueSubset.Indices.Add(ValueIndex);
+				if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
+				{
+					ValueSubset.Indices.Add(ValueIndex);
+				}
 			}
-		}
 
-		const int32 SubCount = ValueSubset.Indices.Num();
-		TArray<PCGMetadataValueKey> NewValueKeys = AddValues_Internal(FInValues{TInPlaceType<FInValuesSubset>{}, MoveTemp(ValueSubset)}, SubCount);
+			const int32 SubCount = ValueSubset.Indices.Num();
+			TArray<PCGMetadataValueKey> NewValueKeys = AddValues_Internal(FInValues{TInPlaceType<FInValuesSubset>{}, MoveTemp(ValueSubset)}, SubCount, /*ExistingIndex=*/INDEX_NONE, /*bLockless=*/true);
 
-		int32 NewlyAddedValueKeyIndex = 0;
-		for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
-		{
-			if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
+			int32 NewlyAddedValueKeyIndex = 0;
+			for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
 			{
-				FoundKeys[ValueIndex] = NewValueKeys[NewlyAddedValueKeyIndex++];
+				if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
+				{
+					FoundKeys[ValueIndex] = NewValueKeys[NewlyAddedValueKeyIndex++];
+				}
 			}
 		}
 	}
@@ -804,23 +817,24 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 	return AddCompressedValues(FInValues{TInPlaceType<FInValuesSubset>{}, &InValues, MoveTemp(UniqueValuesIndices)}, UniqueCount, FoundValueKeys);
 }
 
-bool FPCGMetadataAttributeBase::FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const
+bool FPCGMetadataAttributeBase::FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet, bool bShouldLock) const
 {
 	OutValueKeys.Init(PCGNotFoundValueKey, Count);
 
-	return FindValues(MakeArrayView(OutValueKeys), InValues, Count);
+	return FindValues(MakeArrayView(OutValueKeys), InValues, Count, OutValueKeysSet, bShouldLock);
 }
 
-bool FPCGMetadataAttributeBase::FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const
+bool FPCGMetadataAttributeBase::FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet, bool bShouldLock) const
 {
 	check(OutValueKeys.Num() == Count);
-	int ValueKeysSet = 0;
-	FindValuesInternal(InValues, Count, OutValueKeys, ValueKeysSet, /*bIsRoot=*/true);
+	int TempValueKeysSet = 0;
+	int& ValueKeysSet = OutValueKeysSet ? *OutValueKeysSet : TempValueKeysSet;
+	FindValuesInternal(InValues, Count, OutValueKeys, ValueKeysSet, /*bIsRoot=*/true, /*bShouldLock=*/bShouldLock);
 
 	return (ValueKeysSet == Count);
 }
 
-void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const
+void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot, bool bShouldLock) const
 {
 	using namespace PCG::Private;
 
@@ -936,6 +950,11 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 	{
 		for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
 		{
+			if (ValueKeys[ValueIndex] != PCGNotFoundValueKey)
+			{
+				continue;
+			}
+
 			if (Compare(OptionalIndices ? (*OptionalIndices)[ValueIndex] : ValueIndex, PCGDefaultValueKey))
 			{
 				ValueKeys[ValueIndex] = PCGDefaultValueKey;
@@ -947,7 +966,7 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 	// First look for existing values at this level
 	if (ValueKeysSet != Count)
 	{
-		PCG::TSharedScopeLock ReadLock(ValueLock, /*bShouldLock=*/bIsRoot);
+		PCG::TSharedScopeLock ReadLock(ValueLock, /*bShouldLock=*/bShouldLock);
 		for (int ValueIndex = 0; ValueIndex < Count; ++ValueIndex)
 		{
 			if (ValueKeys[ValueIndex] != PCGNotFoundValueKey)
@@ -973,7 +992,8 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 	{
 		if (const FPCGMetadataAttributeBase* ThisParent = GetParent())
 		{
-			ThisParent->FindValuesInternal(InValues, Count, ValueKeys, ValueKeysSet, /*bRoot=*/false);
+			// No need for lock for parent as it is assumed it is immutable.
+			ThisParent->FindValuesInternal(InValues, Count, ValueKeys, ValueKeysSet, /*bIsRoot=*/false, /*bShouldLock=*/false);
 		}
 	}
 }

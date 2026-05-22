@@ -10,7 +10,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include "PCGAsyncWrapper.h"
 #include "TestHarness.h"
+#include "Async/Async.h"
+#include "HAL/Event.h"
 
 namespace PCGAttributeTypedTests
 {
@@ -1040,6 +1043,71 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::C
 	Attr->GetValuesFromItemKeys(PCGValueRangeHelpers::MakeConstValueRange(MetadataEntryRange), ReadValues);
 
 	for (int32 i = 0; i < Count; ++i)
+	{
+		REQUIRE_EQUAL(ReadValues[i], Values[i]);
+	}
+}
+
+/**
+ * Stress-test the system to verify that we have no race conditions.
+ * Adding the same value from a lot of different threads should yield with a single value key.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedData::MultiThreading", "[PCG][AttributeTyped]")
+{
+	constexpr int32 NumEntries = 100000;
+	constexpr int32 Chunks = 100;
+	constexpr int32 ChunksPerThread = 10;
+	constexpr int32 ElementsPerThreads = Chunks * ChunksPerThread;
+	constexpr int32 NumThreads = NumEntries / ElementsPerThreads;
+	
+	constexpr int32 Seed = 42;
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+
+	FRandomStream RandomStream(Seed);
+
+	FPCGMetadataAttribute<FString>* Attribute = Domain->CreateAttribute<FString>(PCGAttributeTypedTests::AttributeName, FString{});
+	REQUIRE_NOT_EQUAL(Attribute, nullptr);
+
+	TStaticArray<FString, NumEntries> Values{};
+	TStaticArray<PCGMetadataEntryKey, NumEntries> EntryKeys;
+	TStaticArray<PCGMetadataEntryKey*, NumEntries> EntryKeysPtr;
+	
+	for (int32 i = 0; i < NumEntries; ++i)
+	{
+		EntryKeys[i] = Domain->AddEntry();
+		EntryKeysPtr[i] = &EntryKeys[i];
+		Values[i] = TEXT("Hi");
+	}
+	
+	bool bHasRun = false;
+	bool bHasRunOnMultiThread = false;
+	PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, Attribute](int32 ThreadIndex)
+	{
+		for (int32 j = 0; j < ChunksPerThread; ++j)
+		{
+			const int32 ValuesIndex = ThreadIndex * ElementsPerThreads + j * Chunks;
+			TArrayView<PCGMetadataEntryKey*> EntryKeysView = MakeArrayView(EntryKeysPtr.GetData() + ValuesIndex, Chunks);
+			TArrayView<FString> ValuesView = MakeArrayView(Values.GetData() + ValuesIndex, Chunks);
+			
+			Attribute->SetValues(EntryKeysView, ValuesView);
+		}
+	}, bHasRun, bHasRunOnMultiThread);
+	
+	REQUIRE(bHasRun);
+	
+	// Making sure we had concurrency.
+	CHECK(bHasRunOnMultiThread);
+	
+	REQUIRE_EQUAL(Attribute->GetNumberOfEntries(), Values.Num());
+	REQUIRE_EQUAL(Attribute->GetValueKeyOffsetForChild(), 1);
+	
+	// Verify all values can be read back
+	TArray<FString> ReadValues{};
+	ReadValues.SetNum(NumEntries);
+	Attribute->GetValuesFromItemKeys(MakeArrayView(EntryKeys), ReadValues);
+
+	for (int32 i = 0; i < NumEntries; ++i)
 	{
 		REQUIRE_EQUAL(ReadValues[i], Values[i]);
 	}
