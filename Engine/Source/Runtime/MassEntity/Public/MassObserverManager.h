@@ -210,6 +210,15 @@ public:
 
 	MASSENTITY_API void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
 
+	/**
+	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive, meaning observer
+	 *	notifications are being buffered and will only fire once the last lock holder goes out of scope.
+	 */
+	bool IsLocked() const
+	{
+		return ActiveObserverLock.IsValid();
+	}
+
 protected:
 	friend FMassEntityManager;
 	MASSENTITY_API explicit FMassObserverManager(FMassEntityManager& Owner);
@@ -232,10 +241,6 @@ protected:
 
 	MASSENTITY_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
-	bool IsLocked() const
-	{
-		return ActiveObserverLock.IsValid();
-	}
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	TSharedPtr<FCreationContext> GetCreationContext() const;
