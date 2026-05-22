@@ -17,6 +17,9 @@ namespace PCGMetadataAccessorHelpers
 	static const FText InvalidAttributeNameFormat = LOCTEXT("InvalidAttributeNameFormat", "[PCG] Invalid attribute name({0})");
 	static const FText InvalidTypeFormat = LOCTEXT("InvalidTypeFormat", "[PCG] Attribute {0} is of type {1} and it is not the requested type {2}");
 	static const FText NoMetadata = LOCTEXT("NoMetadata", "[PCG] No metadata provided");
+	static const FText InvalidValue = LOCTEXT("InvalidValue", "[PCG] Value is invalid.");
+	static const FTextFormat InvalidAttribute = LOCTEXT("InvalidAttribute", "[PCG] Could not find attribute {0} in metadata");
+	static const FText InvalidValueType = LOCTEXT("InvalidValueType", "[PCG] Value is not of a valid type.");
 
 	void OnException(const FText& ErrorMessage)
 	{
@@ -27,27 +30,27 @@ namespace PCGMetadataAccessorHelpers
 	{
 		if (!Metadata)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidMetadata", "Metadata is invalid or const."));
+			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidMetadataOrConst", "[PCG] Metadata is invalid or const."));
 			return false;
 		}
 	
 		if (!ValueProperty || !ValuePtr)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidValue", "Value is invalid"));
+			UPCGBlueprintHelpers::ThrowBlueprintException(InvalidValue);
 			return false;
 		}
 	
 		FPCGMetadataAttributeBase* BaseAttribute = Metadata->GetMutableAttribute(AttributeName);
 		if (!BaseAttribute)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidAttribute", "Could not find attribute {0} in metadata"), FText::FromName(AttributeName)));
+			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(InvalidAttribute, FText::FromName(AttributeName)));
 			return false;
 		}
 	
 		TUniquePtr<const IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(ValueProperty);
 		if (!PropertyAccessor)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidValueType", "Value is not of a valid type."));
+			UPCGBlueprintHelpers::ThrowBlueprintException(InvalidValueType);
 			return false;
 		}
 	
@@ -60,7 +63,7 @@ namespace PCGMetadataAccessorHelpers
 		const bool bSuccess = PropertyAccessor->CopyTo(PropertyKeys, *AttributeAccessor, AttributeKeys, /*Index=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 		if (!bSuccess)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidOpType", "Cannot write value ({0}) into the attribute {1} ({2})"), 
+			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidOpTypeWrite", "[PCG] Cannot write value ({0}) into the attribute {1} ({2})"), 
 				FText::FromString(PropertyAccessor->GetUnderlyingDesc().GetTypeString()), FText::FromName(AttributeName), FText::FromString(AttributeAccessor->GetUnderlyingDesc().GetTypeString())));
 		}
 		
@@ -71,27 +74,27 @@ namespace PCGMetadataAccessorHelpers
 	{
 		if (!Metadata)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidMetadata", "Metadata is invalid"));
+			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidMetadata", "[PCG] Metadata is invalid"));
 			return false;
 		}
 	
 		if (!ValueProperty || !ValuePtr)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidValue", "Value is invalid"));
+			UPCGBlueprintHelpers::ThrowBlueprintException(InvalidValue);
 			return false;
 		}
 	
 		const FPCGMetadataAttributeBase* BaseAttribute = Metadata->GetConstAttribute(AttributeName);
 		if (!BaseAttribute)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidAttribute", "Could not find attribute {0} in metadata"), FText::FromName(AttributeName)));
+			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(InvalidAttribute, FText::FromName(AttributeName)));
 			return false;
 		}
 	
 		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(ValueProperty);
 		if (!PropertyAccessor)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidValueType", "Value is not of a valid type."));
+			UPCGBlueprintHelpers::ThrowBlueprintException(InvalidValueType);
 			return false;
 		}
 	
@@ -104,7 +107,7 @@ namespace PCGMetadataAccessorHelpers
 		const bool bSuccess = AttributeAccessor->CopyTo(AttributeKeys, *PropertyAccessor, PropertyKeys, /*Index=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 		if (!bSuccess)
 		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidOpType", "Cannot read value ({0}) from the attribute {1} ({2})"), 
+			UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("InvalidOpTypeRead", "[PCG] Cannot read value ({0}) from the attribute {1} ({2})"), 
 				FText::FromString(PropertyAccessor->GetUnderlyingDesc().GetTypeString()), FText::FromName(AttributeName), FText::FromString(AttributeAccessor->GetUnderlyingDesc().GetTypeString())));
 		}
 		
