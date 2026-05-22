@@ -437,12 +437,6 @@ namespace Audio
 		void UpdateSubmixesAlivePingTime();
 		void SendSubmixesSendLevelTraceMessages();
 
-		void RegisterSubmixEnvelopeFollowerCVars();
-		void UnregisterSubmixEnvelopeFollowerCVars();
-
-		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
-		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
-
 		void StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
 		void StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
 
@@ -543,10 +537,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;
-		TSet<FString> SubmixesWithCVarEnvelopeFollowers;
 
-		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
-		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
 		IConsoleObject*   ResetMainSubmixAnalyzersCmd     = nullptr;
 
 		TUniquePtr<FEnvelopeFollower> MainSubmixTruePeakEnvelopeFollower;

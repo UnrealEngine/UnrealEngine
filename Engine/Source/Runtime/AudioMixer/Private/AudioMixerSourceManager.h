@@ -672,15 +672,6 @@ namespace Audio
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
-		void RegisterAudioBusEnvelopeFollowerCVars();
-		void UnregisterAudioBusEnvelopeFollowerCVars();
-
-		void OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar);
-		void OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar);
-
-		void StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
-		void StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
-
 		void AutomaticallyStartAudioBusEnvelopeFollower(const FAudioBusKey& InAudioBusKey, const TSharedPtr<FMixerAudioBus>& InAudioBus);
 		void StopAutoAudioBusEnvelopeFollower(const uint32 InAudioBusId, FMixerAudioBus& InAudioBus);
 
@@ -688,9 +679,6 @@ namespace Audio
 		void TraceSourceToBusSendMessage(const uint32 SourceId, const FSourceInfo& SourceInfo) const;
 
 		uint32 ResolvePlayOrder(const FPendingAudioBusConnection& Connection) const;
-
-		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
-		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar = nullptr;
 
 		TSet<uint32> AudioBusesWithAutoEnvelopeFollowers;
 

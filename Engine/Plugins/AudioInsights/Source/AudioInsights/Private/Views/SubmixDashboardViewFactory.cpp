@@ -13,8 +13,6 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#else
-#include "AudioInsightsComponent.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -130,31 +128,11 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsEnabled_Lambda([this, InRowData]()
-					{
-#if WITH_EDITOR
-						return SubmixProvider && SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
-#else
-						return IAudioInsightsModule::IsLiveSession();
-#endif // WITH_EDITOR
-					})
 					.IsChecked_Lambda([this, InRowData]()
 					{
 						const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
 
-						if (CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId))
-						{
-							return ECheckBoxState::Checked;
-						}
-
-#if !WITH_EDITOR
-						if (!IAudioInsightsModule::IsLiveSession())
-						{
-							return SubmixDashboardEntry.bEnvelopeFollowerEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						}
-#endif // !WITH_EDITOR
-
-						return ECheckBoxState::Unchecked;
+						return CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -281,36 +259,9 @@ namespace UE::Audio::Insights
 		return DashboardWidget->AsShared();
 	}
 
-	void FSubmixDashboardViewFactory::SendSubmixEnvelopeFollowerCVar(const bool bEnableEnvelopeFollower, const FSubmixDashboardEntry& SubmixDashboardEntry)
-	{
-#if !WITH_EDITOR
-		if (SubmixDashboardEntry.IsMainSubmix() && !bEnableEnvelopeFollower)
-		{
-			// Don't disable envelope follower on main submix.
-			return;
-		}
-#endif // !WITH_EDITOR
-
-		const FString InSubmixName = SubmixDashboardEntry.GetDisplayName().ToString();
-#if WITH_EDITOR
-		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
-#else
-		const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-#endif // WITH_EDITOR
-
-		const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
-
-		const FString SubmixCommandStr = FString::Printf(TEXT("au.%sSubmixEnvelopeFollower_AD%d %s"), bEnableEnvelopeFollower ? TEXT("Start") : TEXT("Stop"), AudioDeviceId, *InSubmixName);
-
-		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
-		AudioInsightsTraceModule.ExecuteConsoleCommand(SubmixCommandStr);
-	}
-
 	void FSubmixDashboardViewFactory::SetSubmixEnvelopeFollowerEnabled(const FSubmixDashboardEntry& InSubmixDashboardEntry, const bool bInEnabled)
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
-
-		SendSubmixEnvelopeFollowerCVar(bInEnabled, InSubmixDashboardEntry);
 
 		if (bInEnabled)
 		{
@@ -447,19 +398,7 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		if (CheckedSubmixes.Contains(InSubmixDashboardEntry.SubmixId))
-		{
-			return true;
-		}
-
-#if !WITH_EDITOR
-		if (!IAudioInsightsModule::IsLiveSession())
-		{
-			return InSubmixDashboardEntry.bEnvelopeFollowerEnabled;
-		}
-#endif // !WITH_EDITOR
-
-		return false;
+		return CheckedSubmixes.Contains(InSubmixDashboardEntry.SubmixId);
 	}
 
 	void FSubmixDashboardViewFactory::UpdateAudioMeters() const
@@ -472,7 +411,6 @@ namespace UE::Audio::Insights
 
 			if (CheckedSubmixes.Find(SubmixDashboardEntry.SubmixId) != nullptr)
 			{
-				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 			}
 		}
@@ -485,23 +423,6 @@ namespace UE::Audio::Insights
 
 	void FSubmixDashboardViewFactory::HandleOnSubmixRemoved(const uint32 InSubmixId)
 	{
-		using namespace FSubmixDashboardViewFactoryPrivate;
-
-		const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&InSubmixId](const TSharedPtr<IDashboardDataViewEntry>& Entry)
-		{
-			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
-
-			return SubmixDashboardEntry.SubmixId == InSubmixId;
-		});
-
-		if (FoundEntry)
-		{
-			const TSharedPtr<IDashboardDataViewEntry> Entry   = *FoundEntry;
-			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
-
-			SendSubmixEnvelopeFollowerCVar(false, SubmixDashboardEntry);
-		}
-
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InSubmixId);
 		RequestListRefresh();
 	}
@@ -524,7 +445,6 @@ namespace UE::Audio::Insights
 				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
 				const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
 
-				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
 				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 

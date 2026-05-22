@@ -476,7 +476,6 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
 		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
-		UnregisterAudioBusEnvelopeFollowerCVars();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		FPlatformProcess::ReturnSynchEventToPool(CommandsProcessedEvent);
@@ -521,134 +520,6 @@ namespace Audio
 				AudioBusesWithAutoEnvelopeFollowers.Reset();
 			}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnTraceStopped()"));
 		});
-	}
-
-	void FMixerSourceManager::RegisterAudioBusEnvelopeFollowerCVars()
-	{
-		// StartAudioBusEnvelopeFollowerCVar
-		StartAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("au.StartAudioBusEnvelopeFollower_AD%d"), MixerDevice->DeviceID),
-			FString(),
-			TEXT("Starts an audio bus envelope follower (args= audio bus id)\n"),
-			ECVF_Default
-		);
-
-		if (StartAudioBusEnvelopeFollowerCVar)
-		{
-			StartAudioBusEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FMixerSourceManager::OnStartAudioBusEnvelopeFollowerCVarChanged));
-		}
-
-		// StopAudioBusEnvelopeFollowerCVar
-		StopAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("au.StopAudioBusEnvelopeFollower_AD%d"), MixerDevice->DeviceID),
-			FString(),
-			TEXT("Stops an audio bus envelope follower (args= audio bus id)\n"),
-			ECVF_Default
-		);
-
-		if (StopAudioBusEnvelopeFollowerCVar)
-		{
-			StopAudioBusEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FMixerSourceManager::OnStopAudioBusEnvelopeFollowerCVarChanged));
-		}
-	}
-
-	void FMixerSourceManager::UnregisterAudioBusEnvelopeFollowerCVars()
-	{
-		IConsoleManager::Get().UnregisterConsoleObject(StartAudioBusEnvelopeFollowerCVar);
-		IConsoleManager::Get().UnregisterConsoleObject(StopAudioBusEnvelopeFollowerCVar);
-	}
-
-	void FMixerSourceManager::OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar)
-	{
-		ensure(IsInGameThread());
-
-		if (InStartAudioBusEnvelopeFollowerCVar)
-		{
-			uint32 AudioBusId = INDEX_NONE;
-			LexFromString(AudioBusId, *InStartAudioBusEnvelopeFollowerCVar->GetString());
-
-			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
-			{
-				AudioMixerThreadCommand([this, AudioBusId]()
-				{
-					StartAudioBusEnvelopeFollowerFromCVar(AudioBusId);
-				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStartAudioBusEnvelopeFollowerCVarChanged"));
-			});
-		}
-	}
-
-	void FMixerSourceManager::OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar)
-	{
-		ensure(IsInGameThread());
-
-		if (InStopAudioBusEnvelopeFollowerCVar)
-		{
-			uint32 AudioBusId = INDEX_NONE;
-			LexFromString(AudioBusId, *InStopAudioBusEnvelopeFollowerCVar->GetString());
-
-			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
-			{
-				AudioMixerThreadCommand([this, AudioBusId]()
-				{
-					StopAudioBusEnvelopeFollowerFromCVar(AudioBusId);
-				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStopAudioBusEnvelopeFollowerCVarChanged"));
-			});
-		}
-	}
-
-	void FMixerSourceManager::StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		constexpr float AttackTime  = 10.0f;
-		constexpr float ReleaseTime = 500.0f;
-
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-
-		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
-		{
-			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
-			{
-				const bool bStarted = AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
-
-				if (bChannelEnabled && bStarted)
-				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
-						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
-						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
-						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
-						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
-				}
-
-				break;
-			}
-		}
-	}
-
-	void FMixerSourceManager::StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-
-		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
-		{
-			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
-			{
-				const bool bStopped = AudioBus->StopEnvelopeFollower();
-
-				if (bChannelEnabled && bStopped)
-				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
-						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
-						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
-						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
-						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
-				}
-
-				break;
-			}
-		}
 	}
 
 	void FMixerSourceManager::AutomaticallyStartAudioBusEnvelopeFollower(const FAudioBusKey& InAudioBusKey, const TSharedPtr<FMixerAudioBus>& InAudioBus)
@@ -987,7 +858,6 @@ namespace Audio
 		bPumpQueue = false;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		RegisterAudioBusEnvelopeFollowerCVars();
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSourceManager::OnTraceStarted);
 		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FMixerSourceManager::OnTraceStopped);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
