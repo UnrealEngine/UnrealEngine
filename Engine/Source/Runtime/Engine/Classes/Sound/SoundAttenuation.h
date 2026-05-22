@@ -131,6 +131,16 @@ struct FAttenuationSubmixSendSettings : public FSoundSubmixSendInfoBase
 	FAttenuationSubmixSendSettings();
 };
 
+// Trait specializations don't inherit; re-specialize so PostSerialize fires for this derived type.
+template<>
+struct TStructOpsTypeTraits<FAttenuationSubmixSendSettings> : public TStructOpsTypeTraitsBase2<FAttenuationSubmixSendSettings>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+
 /*
 The settings for attenuating.
 */

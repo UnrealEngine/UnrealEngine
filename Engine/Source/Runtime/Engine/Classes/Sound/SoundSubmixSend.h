@@ -86,6 +86,19 @@ struct FSoundSubmixSendInfoBase
 
 	ENGINE_API FSoundSubmixSendInfoBase();
 
+#if WITH_EDITORONLY_DATA
+	// Implicit special members would touch the deprecated members and warn at the synthesis site (outside the field-decl pragma). Default them explicitly inside the pragma so synthesis sits in the suppressed region.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FSoundSubmixSendInfoBase(const FSoundSubmixSendInfoBase&) = default;
+	FSoundSubmixSendInfoBase(FSoundSubmixSendInfoBase&&) = default;
+	FSoundSubmixSendInfoBase& operator=(const FSoundSubmixSendInfoBase&) = default;
+	FSoundSubmixSendInfoBase& operator=(FSoundSubmixSendInfoBase&&) = default;
+	~FSoundSubmixSendInfoBase() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	ENGINE_API void PostSerialize(const FArchive& Ar);
+
 	// Changes the method we use to determine the send level - see enum value tooltips for more information
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESendLevelControlMethod SendLevelControlMethod;
@@ -126,11 +139,39 @@ struct FSoundSubmixSendInfoBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
-	TOptional<float> LPFCutoffFrequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
+	uint8 bEnableLPFCutoff : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
-	TOptional<float> HPFCutoffFrequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(Units="Hz", Delta="0.1", ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableLPFCutoff"))
+	float LPFCutoff;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(InlineEditConditionToggle))
+	uint8 bEnableHPFCutoff : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(Units="Hz", Delta="0.1", ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0", EditCondition="bEnableHPFCutoff"))
+	float HPFCutoff;
+
+#if WITH_EDITORONLY_DATA
+	// Legacy fields kept for tagged-load matching; migrated in PostSerialize. UHT strips _DEPRECATED from the EngineName.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use bEnableLPFCutoff + LPFCutoff instead.")
+	UPROPERTY()
+	TOptional<float> LPFCutoffFrequency_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "Use bEnableHPFCutoff + HPFCutoff instead.")
+	UPROPERTY()
+	TOptional<float> HPFCutoffFrequency_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+};
+
+template<>
+struct TStructOpsTypeTraits<FSoundSubmixSendInfoBase> : public TStructOpsTypeTraitsBase2<FSoundSubmixSendInfoBase>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 UENUM(BlueprintType)
@@ -151,4 +192,14 @@ struct FSoundSubmixSendInfo : public FSoundSubmixSendInfoBase
 	/** Defines at what mix stage the send should happen.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESubmixSendStage SendStage = ESubmixSendStage::PostDistanceAttenuation;
+};
+
+// Trait specializations don't inherit; re-specialize for each serialized derived type.
+template<>
+struct TStructOpsTypeTraits<FSoundSubmixSendInfo> : public TStructOpsTypeTraitsBase2<FSoundSubmixSendInfo>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };

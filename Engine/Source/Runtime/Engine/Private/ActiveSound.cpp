@@ -592,8 +592,10 @@ void FActiveSound::SetSourceBusSend(EBusSendType BusSendType, const FSoundSource
 			(SendInfo.AudioBus && Info.AudioBus == SendInfo.AudioBus))
 		{
 			Info.SendLevel = SendInfo.SendLevel;
-			Info.LPFCutoffFrequency = SendInfo.LPFCutoffFrequency;
-			Info.HPFCutoffFrequency = SendInfo.HPFCutoffFrequency;
+			Info.bEnableLPFCutoff = SendInfo.bEnableLPFCutoff;
+			Info.LPFCutoff = SendInfo.LPFCutoff;
+			Info.bEnableHPFCutoff = SendInfo.bEnableHPFCutoff;
+			Info.HPFCutoff = SendInfo.HPFCutoff;
 
 			bHasNewBusSends = true;
 			NewBusSends.Add(TTuple<EBusSendType, FSoundSourceBusSendInfo>(BusSendType, SendInfo));
@@ -766,8 +768,10 @@ void FActiveSound::GetBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusS
 				if (bSameSourceBus || bSameAudioBus)
 				{
 					OutSendInfo.SendLevel = SendInfo.SendLevel;
-					OutSendInfo.LPFCutoffFrequency = SendInfo.LPFCutoffFrequency;
-					OutSendInfo.HPFCutoffFrequency = SendInfo.HPFCutoffFrequency;
+					OutSendInfo.bEnableLPFCutoff = SendInfo.bEnableLPFCutoff;
+					OutSendInfo.LPFCutoff = SendInfo.LPFCutoff;
+					OutSendInfo.bEnableHPFCutoff = SendInfo.bEnableHPFCutoff;
+					OutSendInfo.HPFCutoff = SendInfo.HPFCutoff;
 					bOverridden = true;
 					break;
 				}

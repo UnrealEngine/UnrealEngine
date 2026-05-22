@@ -1622,8 +1622,10 @@ void UAudioComponent::SetBusSendEffectInternal(USoundSourceBus* InSourceBus, UAu
 					const bool bSameAudioBus  = InfoToSend.AudioBus && (InfoToSend.AudioBus == Existing.AudioBus);
 					if (bSameSourceBus || bSameAudioBus)
 					{
-						InfoToSend.LPFCutoffFrequency = Existing.LPFCutoffFrequency;
-						InfoToSend.HPFCutoffFrequency = Existing.HPFCutoffFrequency;
+						InfoToSend.bEnableLPFCutoff = Existing.bEnableLPFCutoff;
+						InfoToSend.LPFCutoff = Existing.LPFCutoff;
+						InfoToSend.bEnableHPFCutoff = Existing.bEnableHPFCutoff;
+						InfoToSend.HPFCutoff = Existing.HPFCutoff;
 						break;
 					}
 				}
