@@ -70,7 +70,7 @@ template <> FString TG_Var_LogValue(TObjectPtr<UObject>& Value)
 	if (Value.Get())
 	{
 		auto Name = Value->GetClass()->GetName();
-		return FString::Printf(TEXT("%s <0x%0*llx>"), *Name, 8, Value.Get());
+		return FString::Printf(TEXT("%s [%s]"), *Name, *Value->GetName());
 	}
 	else
 		return TEXT("nullptr");
@@ -214,7 +214,7 @@ template <> void TG_Var_SetValueFromString(FGradientDir_TS& Value, const FString
 
 FString FTG_Var::LogHead() const
 {
-	return FString::Printf(TEXT("v%s<0x%0*llx>"), *GetId().ToString(), 8, Concept.Get());
+	return FString::Printf(TEXT("v%s"), *GetId().ToString());
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
