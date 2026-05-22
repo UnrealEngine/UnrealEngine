@@ -92,7 +92,6 @@
 #include "Tasks/Task.h"
 #include "UnrealEngine.h"
 #include "VertexFactory.h"
-#include "VisualizeTexture.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 static float GShadowLODDistanceFactor = 1;
@@ -1413,8 +1412,6 @@ void FProjectedShadowInfo::RenderDepth(
 				CSMDepthReuseRef.FrozenViewOrigin = FVector(DependentView->ViewMatrices.GetViewOrigin());
 				CSMDepthReuseRef.FrozenViewForward = DependentView->GetViewDirection();
 			}
-
-			CSMExt.NotifyCSMDepthRendered(GetLightSceneInfo().Id);
 		}
 	}
 }
@@ -1613,22 +1610,6 @@ static void UpdateCurrentFrameHZB(FLightSceneInfo& LightSceneInfo, const FPersis
 // Serialize tasks that touch the persistent shadow map.
 static UE::Tasks::FPipe GPersistentShadowsPipe(UE_SOURCE_LOCATION);
 
-/*
- *	True when this cascade is reusing last frame's CSM depth and should skip the depth raster
- *	this frame. Caller looks up CSMDepthReuse via FCSMSceneExtension::GetCSMDepthReuse and passes
- *	it in — two callsites need the pointer for other reasons (PreviousAtlas check) and would
- *	otherwise double-look up.
- */
-static bool IsCSMCascadeDepthReused(
-	const FScene* Scene,
-	const FProjectedShadowInfo* ProjectedShadowInfo,
-	const FCSMDepthReuse* CSMDepthReuse)
-{
-	return CSMDepthReuse != nullptr
-		&& CSMDepthReuse->bHasEverRendered
-		&& !ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse);
-}
-
 // Returns nanite views setup task
 static void RenderShadowDepthAtlasNanite(
 	FRDGBuilder& GraphBuilder,
@@ -1649,14 +1630,6 @@ static void RenderShadowDepthAtlasNanite(
 	auto& MovableShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 	auto& OtherShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 
-	/*
-	 *	Mirror the FProjectedShadowInfo::RenderDepth freeze when bCSMReuseEnabled. The non-Nanite path
-	 *	honors ShouldCSMRenderDepthThisFrame and short-circuits to the restore-and-return path when
-	 *	the cascade should reuse cached depth. Skip cascades that should reuse depth.
-	 */
-	const bool bCSMReuseEnabled = CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0;
-	FCSMSceneExtension* CSMExt = bCSMReuseEnabled ? &Scene.GetExtension<FCSMSceneExtension>() : nullptr;
-
 	for (int32 ShadowIndex = 0; ShadowIndex < ShadowMapAtlas.Shadows.Num(); ShadowIndex++)
 	{
 		FProjectedShadowInfo* ProjectedShadowInfo = ShadowMapAtlas.Shadows[ShadowIndex];
@@ -1664,18 +1637,6 @@ static void RenderShadowDepthAtlasNanite(
 		if (!ProjectedShadowInfo->bNaniteGeometry)
 		{
 			continue;
-		}
-
-		/*
-		 *	Skip Nanite shadow rasterization for cascades that the non-Nanite path reused.
-		 */
-		if (CSMExt && ProjectedShadowInfo->bDirectionalLight && ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex >= 0)
-		{
-			const FCSMDepthReuse* CSMDepthReuse = CSMExt->GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
-			if (IsCSMCascadeDepthReused(&Scene, ProjectedShadowInfo, CSMDepthReuse))
-			{
-				continue;
-			}
 		}
 
 		if (ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly)
@@ -1959,7 +1920,9 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 						bNewAtlas = false;
 					}
 
-					if (IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+					const bool bIsActuallyReused = !ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+													&& CSMDepthReuse != nullptr && CSMDepthReuse->bHasEverRendered;
+					if (bIsActuallyReused)
 					{
 						bHasReusedCascades = true;
 					}
@@ -1976,7 +1939,12 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 					{
 						const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
 
-						if (!IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+						const bool bIsActuallyReused =
+							!ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+							&& CSMDepthReuse != nullptr
+							&& CSMDepthReuse->bHasEverRendered;
+
+						if (!bIsActuallyReused)
 						{
 							AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
 						}
@@ -2035,16 +2003,6 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 			const FViewInfo& SceneView = Views[0];
 			RenderShadowDepthAtlasNanite(GraphBuilder, FeatureLevel, *Scene, ViewFamily, SceneView, GetSceneUniforms(), ShadowMapAtlas, AtlasIndex);
 		}
-
-		#if SUPPORTS_VISUALIZE_TEXTURE
-		/*
-		 *	Visualizer check point: when CSM reuse is enabled, no pass writes to the atlas on
-		 *	frozen frames, so RDG's pass-tracker never spawns a
-		 *	content-capture pass. Anchor a checkpoint here so `Vis WholeSceneShadowmap` keeps working
-		 *	regardless of freeze state. Cheap when no Vis is active (ShouldCapture returns nullopt).
-		 */
-		GVisualizeTexture.SetCheckPoint(GraphBuilder, ShadowMapAtlas.RenderTargets.DepthTarget.GetReference());
-		#endif // SUPPORTS_VISUALIZE_TEXTURE
 
 		// Make readable because AtlasDepthTexture is not tracked via RDG yet
 		ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ShadowDepthCaptureView.h"
 #include "SceneExtensions.h"
 #include "SceneManagement.h"
 #include "SceneRendering.h"
@@ -55,23 +54,6 @@ public:
 	}
 
 	FCachedShadowMapData(const FWholeSceneProjectedShadowInitializer& InInitializer, float InLastUsedTime);
-};
-
-/**
- * Captured-view freeze state for the CSM shadow-depth capture flow. One entry per directional
- * light that has an active capture (or has had one and is now in the frozen reuse phase).
- *
- * Lifecycle:
- *   SetCapturedView    : CapturedView.IsSet() == true,  bShadowDepthFrozen = false  (capture queued)
- *   NotifyCSMDepthRendered (called by ShadowDepthRendering after a successful CSM atlas write):
- *                        CapturedView.Reset(),          bShadowDepthFrozen = true   (now frozen)
- *   ClearCapturedView  : entry removed
- */
-class FShadowDepthCaptureState
-{
-public:
-	TOptional<FShadowDepthCaptureView> CapturedView;
-	bool bShadowDepthFrozen = false;
 };
 
 /**
@@ -158,12 +140,6 @@ public:
 	int32* GetPreviousDynamicCascadeMask(FLightSceneId LightId) const;
 	void SetPreviousDynamicCascadeMask(FLightSceneId LightId, int32 Mask) const;
 
-	const FShadowDepthCaptureView* GetCapturedView(FLightSceneId LightId) const;
-	bool IsShadowDepthFrozen(FLightSceneId LightId) const;
-	void SetCapturedView(FLightSceneId LightId, const FShadowDepthCaptureView& View) const;
-	void ClearCapturedView(FLightSceneId LightId) const;
-	void NotifyCSMDepthRendered(FLightSceneId LightId) const;
-
 private:
 	class FUpdater : public ISceneExtensionUpdater
 	{
@@ -189,7 +165,4 @@ private:
 
 	/** Map from light id to the previously applied dynamic cascade mask, for invalidation on change. */
 	mutable TMap<FLightSceneId, int32> PreviousDynamicCascadeMaskPerLight;
-
-	/** Mutable: render-thread accessors mutate cache state through const member functions. */
-	mutable TMap<FLightSceneId, FShadowDepthCaptureState> CapturedViewStatePerLight;
 };

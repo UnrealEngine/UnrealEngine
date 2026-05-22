@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "MobileBasePassRendering.h"
-#include "ShadowRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -427,7 +426,7 @@ void SetupMobileDirectionalLightUniformParameters(
 		Params.DirectionalLightColor = Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance();
 		Params.DirectionalLightDirectionAndShadowTransition = FVector4f((FVector3f)-Light->Proxy->GetDirection(), 0.f);
 
-		const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*Light, FeatureLevel, Light->IsPrecomputedLightingValid(), SceneView.MaxShadowCascades);
+		const FVector2D FadeParams = Light->Proxy->GetDirectionalLightDistanceFadeParameters(FeatureLevel, Light->IsPrecomputedLightingValid(), SceneView.MaxShadowCascades);
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.X = FadeParams.Y;
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.Y = -FadeParams.X * FadeParams.Y;
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.Z = FMath::Clamp(Light->Proxy->GetSpecularScale(), 0.f, 1.f);

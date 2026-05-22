@@ -2703,7 +2703,7 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 					const FProjectedShadowInfo* ProjectedShadowInfo = HeterogeneousVolumes::GetProjectedShadowInfo(VisibleLightInfo, ShadowIndex);
 					FShadowCascadeSettings ShadowCascadeSettings;
 					bool IsPrecomputedLightingValid = false;
-					GetShadowSplitBounds(*LightSceneInfo, View, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, IsPrecomputedLightingValid, &ShadowCascadeSettings);
+					LightSceneInfo->Proxy->GetShadowSplitBounds(View, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, IsPrecomputedLightingValid, &ShadowCascadeSettings);
 
 					float DepthSpan = ShadowCascadeSettings.SplitFar - ShadowCascadeSettings.SplitNear;
 					float QuantizeDepthSpan = FMath::FloorToDouble(DepthSpan);
