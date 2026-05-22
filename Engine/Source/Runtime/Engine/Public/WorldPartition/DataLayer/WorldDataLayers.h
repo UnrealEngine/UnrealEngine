@@ -276,8 +276,8 @@ private:
 	TArray<TObjectPtr<UDataLayerInstance>> TransientDataLayerInstances;
 
 	UE_DEPRECATED(5.8, "DeprecatedDataLayerNameToDataLayerInstance Property is no longer used.")
-	UPROPERTY()
-	TMap<FName, TWeakObjectPtr<UDataLayerInstance>> DeprecatedDataLayerNameToDataLayerInstance;
+	UPROPERTY(meta=(DeprecatedProperty))
+	TMap<FName, TWeakObjectPtr<UDataLayerInstance>> DeprecatedDataLayerNameToDataLayerInstance_DEPRECATED;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(all, "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead.")
