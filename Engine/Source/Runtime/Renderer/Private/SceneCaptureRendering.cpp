@@ -543,7 +543,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 	}
 }
 
-static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, int32 InTileID, int32 InNumXTiles, int32 InNumYTiles, FMatrix& OutProjectionMatrix)
+static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, float InNearPlane, float InFarPlane, int32 InTileID, int32 InNumXTiles, int32 InNumYTiles, FMatrix& OutProjectionMatrix)
 {
 	float const XAxisMultiplier = 1.0f;
 	float const YAxisMultiplier = InRenderTargetSize.X / float(InRenderTargetSize.Y);
@@ -551,8 +551,8 @@ static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, i
 	const float OrthoWidth = InOrthoWidth / 2.0f;
 	const float OrthoHeight = InOrthoWidth / 2.0f * XAxisMultiplier / YAxisMultiplier;
 
-	const float NearPlane = 0;
-	const float FarPlane = UE_FLOAT_HUGE_DISTANCE / 4.0f;
+	const float NearPlane = InNearPlane;
+	const float FarPlane = InFarPlane;
 
 	const float ZScale = 1.0f / (FarPlane - NearPlane);
 	const float ZOffset = -NearPlane;
@@ -1210,14 +1210,19 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 				}
 				else
 				{
+					// Support custom near plane and far plane while keeping the old defaults.
+					const float OrthoNearPlane = (CaptureComponent->bOverride_CustomNearClippingPlane) ? CaptureComponent->CustomNearClippingPlane : 0.0f;
+					const float OrthoFarPlane = CaptureComponent->MaxViewDistanceOverride > 0.0f ?
+						FMath::Max(CaptureComponent->MaxViewDistanceOverride, OrthoNearPlane + UE_KINDA_SMALL_NUMBER) : UE_FLOAT_HUGE_DISTANCE / 4.0f;
+
 					if (bEnableOrthographicTiling)
 					{
-						BuildOrthoMatrix(CaptureSize, CaptureComponent->OrthoWidth, CaptureComponent->TileID, NumXTiles, NumYTiles, ProjectionMatrix);
+						BuildOrthoMatrix(CaptureSize, CaptureComponent->OrthoWidth, OrthoNearPlane, OrthoFarPlane, CaptureComponent->TileID, NumXTiles, NumYTiles, ProjectionMatrix);
 						CaptureSize /= FIntPoint(NumXTiles, NumYTiles);
 					}
 					else
 					{
-						BuildOrthoMatrix(CaptureSize, CaptureComponent->OrthoWidth, -1, 0, 0, ProjectionMatrix);
+						BuildOrthoMatrix(CaptureSize, CaptureComponent->OrthoWidth, OrthoNearPlane, OrthoFarPlane, -1, 0, 0, ProjectionMatrix);
 					}
 				}
 			}
