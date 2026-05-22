@@ -28,7 +28,6 @@ FTetrahedralCollection::FTetrahedralCollection()
 void FTetrahedralCollection::Construct()
 {
 	FManagedArrayCollection::FConstructionParameters VerticesDependency(FGeometryCollection::VerticesGroup);
-	FManagedArrayCollection::FConstructionParameters TetrahedronDependency(FTetrahedralCollection::TetrahedralGroup);
 
 	// Tetrahedron Group
 	AddExternalAttribute<FIntVector4>(FTetrahedralCollection::TetrahedronAttribute, FTetrahedralCollection::TetrahedralGroup, Tetrahedron, VerticesDependency);
@@ -38,7 +37,8 @@ void FTetrahedralCollection::Construct()
 	AddExternalAttribute<TArray<int32>>(FTetrahedralCollection::IncidentElementsLocalIndexAttribute, FGeometryCollection::VerticesGroup, IncidentElementsLocalIndex);
 
 	// Geometry Group
-	AddExternalAttribute<int32>(FTetrahedralCollection::TetrahedronStartAttribute, FGeometryCollection::GeometryGroup, TetrahedronStart, TetrahedronDependency);
+	// TetrahedronStart is a range boundary, not a tet reference -- no TetrahedralGroup dependency.
+	AddExternalAttribute<int32>(FTetrahedralCollection::TetrahedronStartAttribute, FGeometryCollection::GeometryGroup, TetrahedronStart);
 	AddExternalAttribute<int32>(FTetrahedralCollection::TetrahedronCountAttribute, FGeometryCollection::GeometryGroup, TetrahedronCount);
 	AddExternalAttribute<FString>(FTetrahedralCollection::GuidAttribute, FGeometryCollection::GeometryGroup, Guid);
 	for (FString& g : Guid) { g = FGuid::NewGuid().ToString(); }
@@ -310,6 +310,8 @@ void FTetrahedralCollection::RemoveVertices(const TArray<int32>& SortedVertexInd
 	Param.bReindexDependentAttibutes = true;
 	Param.bDoValidation = false;
 	Super::RemoveElements(FGeometryCollection::VerticesGroup, SortedVertexIndices, Param);
+	TArray<int32> OldTetrahedronStart(TetrahedronStart.GetConstArray());
+	TArray<int32> OldTetrahedronCount(TetrahedronCount.GetConstArray());
 	const int32 NumVertices = NumElements(FGeometryCollection::VerticesGroup);
 	const int32 NumFaces = NumElements(FGeometryCollection::FacesGroup);
 	const int32 NumGeometry = NumElements(FGeometryCollection::GeometryGroup);
@@ -338,6 +340,29 @@ void FTetrahedralCollection::RemoveVertices(const TArray<int32>& SortedVertexInd
 		}
 	}
 	Super::RemoveElements(TetrahedralGroup, DeletedTetrahedralElements, Param);
+
+	// Rebuild GeometryGroup tet ranges: dependency reindex shifted TetrahedronStart but TetrahedronCount stayed stale.
+	{
+		const int32 NumGeometryGroup = NumElements(FGeometryCollection::GeometryGroup);
+		int32 NewStart = 0;
+		for (int32 GeomIdx = 0; GeomIdx < NumGeometryGroup; ++GeomIdx)
+		{
+			const int32 OldStart = OldTetrahedronStart[GeomIdx];
+			const int32 OldCount = OldTetrahedronCount[GeomIdx];
+			int32 NewCount = 0;
+			for (int32 OldIdx = OldStart; OldIdx < OldStart + OldCount; ++OldIdx)
+			{
+				if (TetrahedralElementsRemap.IsValidIndex(OldIdx) &&
+					TetrahedralElementsRemap[OldIdx] != INDEX_NONE)
+				{
+					++NewCount;
+				}
+			}
+			TetrahedronStart[GeomIdx] = NewCount > 0 ? NewStart : INDEX_NONE;
+			TetrahedronCount[GeomIdx] = NewCount;
+			NewStart += NewCount;
+		}
+	}
 
 	// --- Faces Group --
 	TArray<int32> DeletedFaceElements;
