@@ -1635,6 +1635,8 @@ private:
                 AttribMacro = GenerateForType(AttributeClass);
             }
 
+            bool bIsEditableAttribute = AttributeClass == _Program._editable.Get();
+
             TNodeRef<Clause> ValueClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::Synthetic, Clause::EPunctuation::Braces);
 
             // iterate each argument clause and append
@@ -1648,6 +1650,13 @@ private:
 
                     { // IDENT
                         TSPtr<CExprIdentifierData> AttribArgIdentData = AttribArgDef->Element().As<CExprIdentifierData>();
+                        if (bIsEditableAttribute && AttribArgIdentData->GetName().AsStringView() == "ToolTip")
+                        {
+                            // We exclude "ToolTip" from the digest so we don't have to write the logic to
+                            // ensure that the message is also part of the digest. In the future, if we ever
+                            // find a need to include the ToolTip, we can write that logic.
+                            continue;
+                        }
                         ArgIdent = TNodePtr<Identifier>::New(AttribArgIdentData->GetName().AsStringView(), NullWhence());
                     }
 
@@ -1931,7 +1940,7 @@ private:
 
         // Determine which attributable to put the attribute on
         Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
-        
+
         if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass->_Definition))
         {
             // Filter out Epic-internal attributes from public-only digests.
