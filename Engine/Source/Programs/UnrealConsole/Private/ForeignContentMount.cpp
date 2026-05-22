@@ -14,9 +14,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogForeignContentMount, Log, All);
 
 namespace UE::ForeignContent
 {
-	// If Input is a filesystem path that lives under some <X>/Engine/Content/
-	// directory, return that content dir. Used to detect "this is an asset in a
-	// foreign engine tree" so we can remount /Engine/ there before loading.
+	// If Input contains a filesystem path that lives under some <X>/Engine/Content/
+	// directory, return that content dir. Input may be a bare path OR a full
+	// command line containing a path argument (e.g. "-run=Foo -AssetPath=/x/Engine/Content/...");
 	static bool TryGetSourceEngineContentDir(const FString& Input, FString& OutContentDir)
 	{
 		FString Norm = Input;
@@ -27,7 +27,18 @@ namespace UE::ForeignContent
 		{
 			return false;
 		}
-		OutContentDir = Norm.Left(Idx + Marker.Len());
+		int32 PathStart = Idx;
+		while (PathStart > 0)
+		{
+			const TCHAR C = Norm[PathStart - 1];
+			if (C == TEXT('=') || C == TEXT(' ') || C == TEXT('\t')
+				|| C == TEXT('"') || C == TEXT('\''))
+			{
+				break;
+			}
+			--PathStart;
+		}
+		OutContentDir = Norm.Mid(PathStart, Idx + Marker.Len() - PathStart);
 		return true;
 	}
 
@@ -117,7 +128,16 @@ namespace UE::ForeignContent
 		{
 			return;
 		}
-		const FString DesiredAbs = FPaths::ConvertRelativePathToFull(SourceEngineContent);
+		// Normalize the candidate path so the equality check against the cached
+		// GRemappedEngineContent is valid. Canonical form:
+		// absolute, no "..", no "//", with a single trailing "/".
+		FString DesiredAbs = FPaths::ConvertRelativePathToFull(SourceEngineContent);
+		FPaths::CollapseRelativeDirectories(DesiredAbs);
+		FPaths::RemoveDuplicateSlashes(DesiredAbs);
+		if (!DesiredAbs.EndsWith(TEXT("/")))
+		{
+			DesiredAbs += TEXT("/");
+		}
 		if (DesiredAbs.Equals(GRemappedEngineContent, ESearchCase::IgnoreCase))
 		{
 			return; // already mapped to this engine tree
