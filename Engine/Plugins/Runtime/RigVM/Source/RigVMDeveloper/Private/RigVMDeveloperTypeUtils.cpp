@@ -378,7 +378,7 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 	{
 		if (UEnum* Enum = Cast<UEnum>(InPinType.PinSubCategoryObject))
 		{
-			OutCPPType = Prefix + Enum->GetFName().ToString() + Suffix;
+			OutCPPType = Prefix + CPPTypeFromEnum(Enum) + Suffix;
 			*OutCPPTypeObject = Enum;
 		}
 		else
