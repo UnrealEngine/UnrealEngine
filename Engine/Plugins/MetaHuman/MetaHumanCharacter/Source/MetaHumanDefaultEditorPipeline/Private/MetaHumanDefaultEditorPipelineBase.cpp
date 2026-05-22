@@ -74,6 +74,9 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "MeshBoneReduction.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "RenderingThread.h"
+#include "UObject/UObjectIterator.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -2306,6 +2309,34 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 		// See https://jira.it.epicgames.com/browse/MH-16372 for reference
 		if (!FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(ExistingAsset))
 		{
+			// Preemptively walk loaded MaterialInstances and null any TPVs pointing at this texture
+			if (UTexture* ExistingTexture = Cast<UTexture>(ExistingAsset))
+			{
+				for (TObjectIterator<UMaterialInstance> It; It; ++It)
+				{
+					UMaterialInstance* MI = *It;
+					if (!IsValid(MI))
+					{
+						continue;
+					}
+
+					bool bDirty = false;
+					for (FTextureParameterValue& TPV : MI->TextureParameterValues)
+					{
+						if (TPV.ParameterValue == ExistingTexture)
+						{
+							TPV.ParameterValue = nullptr;
+							bDirty = true;
+						}
+					}
+
+					if (bDirty)
+					{
+						MI->PostEditChange();
+					}
+				}
+			}
+
 			ExistingAsset->MarkAsGarbage();
 
 			// If the existing asset is a Material Instance, make sure that any child MIs are also released
