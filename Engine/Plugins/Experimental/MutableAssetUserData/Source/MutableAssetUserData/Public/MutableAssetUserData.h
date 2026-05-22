@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,6 +13,6 @@ struct FMutableAssetUserData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, Transient, Category = AssetUserData)
+	UPROPERTY(BlueprintReadWrite, Category = AssetUserData)
 	TObjectPtr<UAssetUserData> AssetUserData;
 };
