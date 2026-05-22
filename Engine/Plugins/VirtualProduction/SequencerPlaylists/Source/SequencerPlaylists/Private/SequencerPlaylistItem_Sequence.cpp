@@ -273,8 +273,12 @@ bool FSequencerPlaylistItemPlayer_Sequence::InternalPlay(
 	if (PlayParams.Direction == ESequencerPlaylistPlaybackDirection::Reverse)
 	{
 		WorkingSubSection->Parameters.TimeScale.ScaleBy(-1.0f);
-		WorkingSubSection->Parameters.StartFrameOffset =
-			SequencePlayRange.Size<FFrameNumber>() - WorkingSubSection->Parameters.StartFrameOffset;
+
+		// Reverse playback with bCanLoop=true makes the engine add NegativeRateOffset=Duration to the inner start offset, which lines the loop
+		// boundary up exactly with the section's first sample. LoopTime then mod-wraps the first iteration to a single frame and the take appears not
+		// to play. Offsetting the first loop by one full iteration cancels that alignment so every iteration plays the take end-to-start.
+		// 
+		WorkingSubSection->Parameters.FirstLoopStartFrameOffset = -SingleLoopDuration.FloorToFrame().Value;
 	}
 
 	ItemState.WeakPlaySections.Add(WorkingSubSection);
