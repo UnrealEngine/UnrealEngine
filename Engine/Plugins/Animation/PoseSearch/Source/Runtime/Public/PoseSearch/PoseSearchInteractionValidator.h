@@ -20,6 +20,9 @@ struct FInteractionValidator
 
 	const UObject* ValidatingAnimContext = nullptr;
 	FInteractionIsland* ValidatingIsland = nullptr;
+	// Set by the constructors when the PoseSearch.Interaction.EnableValidator CVar is false so
+	// the destructor knows to skip its counter bookkeeping.
+	bool bSkipValidation = false;
 };
 
 #define CheckInteractionThreadSafety(ValidationContext) const FInteractionValidator InteractionValidator(ValidationContext)
