@@ -234,7 +234,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	BlendedAlignmentError.Blend(FTransform::Identity, AlignmentError, CurrentBlendWeight);
 	// calculating where the mesh want to be with after applying the animation AND the blended portion from the alignement error (BlendedAlignmentError)
 	const FTransform CurrentMeshTransform = BlendedAlignmentError * CurrentAnimationTransform;
-	// converting CurrentMeshTransform to world actor space so we can set it to the FTransformAnimationAttribute
+	// CurrentMeshTransform converted back to world actor space, used only for VLOG debugging below.
 	const FTransform CurrentRootTransform = MeshToActorTransform.GetRelativeTransformReverse(CurrentMeshTransform);
 
 	FDeltaTimeRecord DeltaTime;
@@ -246,8 +246,14 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	{
 		FDecompressionTools::GetAnimationPose(AnimSequence, ExtractionContext, Keyframe.Pose, bUseRawData);
 
+		// Stash the warped world-space transform on the root bone so the standard
+		// FAnimNextExtractRootMotionTask will lift it onto RootTransformAttribute
+		// (and zero the bone) the same way it does for every other section.
 		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-		Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+		if (RootIndex != INDEX_NONE)
+		{
+			Keyframe.Pose.LocalTransformsView[RootIndex] = CurrentMeshTransform;
+		}
 	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
@@ -262,12 +268,6 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 	{
-		FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-		RootMotionAttribute->Value = CurrentMeshTransform;
-
-		FFloatAnimationAttribute* RootMotionWeightAttribute = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-		RootMotionWeightAttribute->Value = 1.f;
-
 		if (StitchData.bAuthoritativeRootMotion)
 		{
 			FIntegerAnimationAttribute* RootMotionIsAuthoritativeAttribute = Keyframe.Attributes.FindOrAdd<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
@@ -386,9 +386,6 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 	TSharedPtr<FMovieSceneStitchAnimEvaluationTask> EvalTask = MakeShared<FMovieSceneStitchAnimEvaluationTask>();
 	EvalTask->StitchData = StitchData;
 
-	FMovieSceneRootMotionSettings RootMotionSettings;
-	RootMotionSettings.RootMotionSpace = EMovieSceneRootMotionSpace::WorldSpace;
-
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
 		.Add(PoseSearchTrackComponents->StitchAnim, StitchData)
@@ -397,7 +394,6 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.AddConditional(BuiltInComponents->WeightChannel, &Weight, Weight.HasAnyData())
 		.AddTag(TrackComponents->Tags.AnimMixerPoseProducer)
 		.Add(AnimMixerComponents->Task, EvalTask)
-		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
 		.Add(AnimMixerComponents->Target, TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make())
 		.Add(AnimMixerComponents->MixerEntry, nullptr)
 		.Add(AnimMixerComponents->Priority, 0)

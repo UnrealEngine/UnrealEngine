@@ -30,6 +30,25 @@ namespace StitchAnimEditorConstants
 	const uint32 AnimationTrackHeight = 28;
 }
 
+namespace UE::MovieScene
+{
+	// Stitch sections always produce world-space root motion via motion matching.
+	// Attach a Root Motion Settings decoration defaulting to WorldSpace so the
+	// mixer's space-conversion pipeline applies the correct compensation.
+	static void AddDefaultStitchRootMotionDecoration(UMovieSceneStitchAnimSection* Section)
+	{
+		if (!Section)
+		{
+			return;
+		}
+
+		UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
+			Section, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+		RootMotionSettings->RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::WorldSpace);
+		Section->AddDecoration(RootMotionSettings);
+	}
+}
+
 #define LOCTEXT_NAMESPACE "FStitchAnimTrackEditor"
 
 USkeletalMeshComponent* AcquireSkeletalMeshFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr)
@@ -473,6 +492,8 @@ FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, 
 			// Set up default section timing (duplicating what AddNewAnimationOnRow does)
 			NewSection->SetRange(TRange<FFrameNumber>(KeyTime, KeyTime + (int32)FMath::FloorToInt(3.0f * MovieScene->GetTickResolution().AsDecimal())));
 
+			UE::MovieScene::AddDefaultStitchRootMotionDecoration(NewSection);
+
 			// Call the callback to add the section to the track
 			InSectionCallback(NewSection);
 
@@ -501,6 +522,8 @@ FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, 
 				StitchAnimTrack->Modify();
 
 				UMovieSceneStitchAnimSection* NewSection = Cast<UMovieSceneStitchAnimSection>(StitchAnimTrack->AddNewAnimationOnRow(KeyTime, PoseSearchDatabase, RowIndex));
+				UE::MovieScene::AddDefaultStitchRootMotionDecoration(NewSection);
+
 				KeyPropertyResult.bTrackModified = true;
 				KeyPropertyResult.SectionsCreated.Add(NewSection);
 
