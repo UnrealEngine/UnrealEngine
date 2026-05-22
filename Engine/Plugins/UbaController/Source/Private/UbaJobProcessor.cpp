@@ -315,7 +315,10 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 		OverlayFiles << Data.InputFileName;
 
 		// register the main input file as a virtual file
-		SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName), Data.InputFileData.GetData(), (uint64)Data.InputFileData.NumBytes(), true, false);
+		if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName), Data.InputFileData.GetData(), (uint64)Data.InputFileData.NumBytes(), true, false))
+		{
+			UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *Data.InputFileName);
+		}
 
 		// register each source file required for the batch of tasks as an individual virtual file, using the same base filename as the input file with a sourcefile index appended
 		TStringBuilder<512> SourceVirtualFileName;
@@ -326,7 +329,10 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 
 			OverlayFiles << ';' << SourceVirtualFileName;
 
-			SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(SourceVirtualFileName.ToString()), Source.GetData(), Source.GetSize(), true, false);
+			if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(SourceVirtualFileName.ToString()), Source.GetData(), Source.GetSize(), true, false))
+			{
+				UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *SourceVirtualFileName);
+			}
 		}
 
 		ConfigTable_AddValueString(*RootTable, TC("OverlayFiles"), FStringToUbaStringConversion(*OverlayFiles).Get());
