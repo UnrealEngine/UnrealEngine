@@ -36,6 +36,8 @@ namespace UE::Mutable::Private
 			return nullptr;
 		}
 	
+		const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
+
 		Ptr<NodeSkeletalMeshObjectConvert> Result = new NodeSkeletalMeshObjectConvert;
 
 		const uint8 NumLODs = Node.NumLODs;
@@ -45,67 +47,55 @@ namespace UE::Mutable::Private
 		// Find the streaming settings for the target platform
 		if (Node.LODSettings.bOverrideLODStreamingSettings)
 		{
-			if (Node.LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName()))
+			if (Node.LODSettings.bEnableLODStreaming.GetValueForPlatform(*PlatformName))
 			{
-				FirstLODResident = Node.LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
+				FirstLODResident = Node.LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*PlatformName);
 			}
 		}
 		
 		FirstLODResident = FMath::Clamp(FirstLODResident, 0, NumLODs - 1);
 		
-		uint8 FirstLODAvailable;
-	
-		// Find the MinLOD available for the target platform
-		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
-		{
-			// Array of Quality values for each of the scalability settings. The valid values go from [0,4] each one representing one Scalability setting:
-			//		0 = Low
-			//		4 = Cine = Cinematic
-			FSupportedQualityLevelArray SupportedQualityLevels = Node.LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*GenerationContext.CompilationContext->Options.TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
-			
-			// If no scalability settings are found, use the MaxLOD as the MinLOD to be used.
-			int32 MinValue = Node.LODSettings.MinQualityLevelLOD.Default;
-			for (const int32& QualityLevel : SupportedQualityLevels)
-			{
-				// check if we have data for the supported quality level or set to default.
-				if (Node.LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualityLevel))
-				{
-					MinValue = FMath::Min(Node.LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualityLevel), MinValue);
-				}
-				else 
-				{
-					MinValue = Node.LODSettings.MinQualityLevelLOD.GetDefault();
-					break;
-				}
-			}
+		Result->MinQualityLevelLODs = Node.LODSettings.MinQualityLevelLOD;
 
-			FirstLODAvailable = FMath::Max(0, MinValue);
+		// Strip quality levels for cook and when compiling for a platform different than the running platform (debugger)
+		if (GenerationContext.CompilationContext->Options.bIsCooking ||
+			!GenerationContext.CompilationContext->Options.TargetPlatform->IsRunningPlatform())
+		{
+			Result->MinQualityLevelLODs.StripQualityLevelForCooking(*PlatformName);
+			Result->MinQualityLevelLODs.Default = Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform);
+			Result->MinLODs.Default = Node.LODSettings.MinLOD.GetValueForPlatform(*PlatformName);
 		}
 		else
 		{
-			FirstLODAvailable = Node.LODSettings.MinLOD.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
+			Result->MinQualityLevelLODs.Default = FMath::Min(Result->MinQualityLevelLODs.Default, Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform));
+			Result->MinLODs = Node.LODSettings.MinLOD;
+		}
+		
+		uint8 FirstLODAvailable = 0;
+
+		// Find the MinLOD available for the target platform
+		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+		{
+			FirstLODAvailable = Result->MinQualityLevelLODs.Default;
+		}
+		else
+		{
+			FirstLODAvailable = Result->MinLODs.GetValueForPlatform(*PlatformName);
 		}
 
 		FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
+
+		// Adjust MinQualityLevelLODs to be higher than the FirstLODAvailable;
+		Result->MinQualityLevelLODs.Default = static_cast<int32>(FirstLODAvailable);
+		for (TTuple<int32, int32>& Pair : Result->MinQualityLevelLODs.PerQuality)
+		{
+			Pair.Value = FMath::Max(Pair.Value, static_cast<int32>(FirstLODAvailable));
+		}
 
 		Result->Name = FName(Node.GetSkeletalMeshName(&GenerationContext.MacroNodesStack));
 		Result->NumLODs = NumLODs;
 		Result->FirstLODResident = FirstLODResident;
 		Result->FirstLODAvailable = FirstLODAvailable;
-		
-		if (GenerationContext.CompilationContext->Options.bIsCooking)
-		{
-			const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
-			Result->MinLODs.Default = Node.LODSettings.MinLOD.GetValueForPlatform(*PlatformName);
-		}
-		else
-		{
-			Result->MinLODs = Node.LODSettings.MinLOD;
-		}
-		
-		Result->MinQualityLevelLODs = Node.LODSettings.MinQualityLevelLOD;
-		
-		const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
 
 		Result->LODInfos.SetNum(NumLODs);
 		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
@@ -126,12 +116,6 @@ namespace UE::Mutable::Private
 				LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
 				LODInfo.LODHysteresis = 0.02f;				
 			}
-		}
-		
-		Result->MinQualityLevelLODs.Default = FMath::Max(Result->MinQualityLevelLODs.Default, static_cast<int32>(FirstLODAvailable));
-		for (TTuple<int32, int32>& Pair : Result->MinQualityLevelLODs.PerQuality)
-		{
-			Pair.Value = FMath::Max(Pair.Value, static_cast<int32>(FirstLODAvailable));
 		}
 		
 		if (UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
