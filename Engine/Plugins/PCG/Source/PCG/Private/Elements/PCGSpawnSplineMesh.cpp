@@ -249,6 +249,11 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			SplineData->GetTangentsAtSegmentStart(IterState.ElementIndex, Dummy, LeaveTangent);
 			SplineData->GetTangentsAtSegmentStart(NextIndex, ArriveTangent, Dummy);
 
+			// Need to apply the transform to the tangents too, as we are working in world space (and tangents are in local space)
+			const FTransform SplineTransform = SplineData->GetTransform();
+			LeaveTangent = SplineTransform.TransformVector(LeaveTangent);
+			ArriveTangent = SplineTransform.TransformVector(ArriveTangent);
+
 			// Set Position
 			IterState.SMCBuilderParams.SplineMeshParams.StartPosition = Transform.GetLocation();
 			IterState.SMCBuilderParams.SplineMeshParams.StartTangent = LeaveTangent;
