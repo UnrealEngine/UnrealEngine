@@ -6991,7 +6991,7 @@ TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMa
 	}
 	else
 	{
-		UE_LOGF(LogMaterial, Warning, ("Failed to translate material resource (in %ls hierarchy) for Compilation Output. Returning Conservative Shader Layout"),
+		UE_LOGF(LogMaterial, Display, ("Failed to translate material resource (in %ls hierarchy) for Compilation Output. Returning Conservative Shader Layout"),
 			*ShaderInfoResource.GetFriendlyName());
 
 		ShaderInfoResource.GetShaderTypes(LayoutParams, ShaderTypeInfos, FConservativeShaderParameters(&ShaderInfoResource));
